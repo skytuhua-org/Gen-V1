@@ -1,8 +1,6 @@
 name: M12 evidence
 
 on:
-  push:
-    branches: [agent/m12-v3]
   workflow_dispatch:
 
 permissions:
@@ -20,7 +18,6 @@ env:
 jobs:
   linux-python-native:
     name: M12 Linux x64 Python native qualification
-    if: github.event_name == 'workflow_dispatch' || github.ref == 'refs/heads/agent/m12-v3'
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:

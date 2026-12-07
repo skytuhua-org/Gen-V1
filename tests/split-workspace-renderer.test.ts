@@ -365,5 +365,25 @@ it('exposes clipped tabs through scroll controls, an all-tabs menu and arrow-key
   await tab.waitForFunction(()=>{const node=document.activeElement as HTMLElement;const stripEl=document.querySelector('[data-split-pane="right"] .split-tab-strip') as HTMLElement;return node.offsetLeft+node.offsetWidth>stripEl.scrollLeft&&node.offsetLeft<stripEl.scrollLeft+stripEl.clientWidth;});
  }finally{await tab.close();}
 });
+it('opens a tool view additively as a tab in an occupied pane and keeps explicit parking intact',async()=>{
+ const tab=await page(true);try{
+  const pane=tab.locator('[data-split-pane="pane-main"]');
+  // Regression for #3856: an ordinary editor open in an occupied pane must add a tab, never park the visible view.
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'tool:terminal',kind:'terminal',binding:{authority:{kind:'local'},projectId:'p1'}},placement:'tab'});
+  await browserExpect(pane.getByRole('tablist')).toBeVisible();
+  await browserExpect(pane.getByRole('tab',{name:'one',exact:true})).toBeVisible();
+  await browserExpect(pane.getByRole('tab',{name:'tool:terminal',exact:true})).toBeVisible();
+  expect(await pane.getByRole('tab',{name:'tool:terminal',exact:true}).getAttribute('aria-selected')).toBe('true');
+  expect(await pane.getByRole('tab',{name:'one',exact:true}).getAttribute('aria-selected')).toBe('false');
+  expect(await tab.evaluate(()=>(window as unknown as {currentLayout:{parkedViewIds?:string[]}}).currentLayout.parkedViewIds??[])).toEqual([]);
+  // Explicit parking still removes the selected view into parked storage.
+  await issue(tab,'view.park',{viewId:'tool:terminal'});
+  await browserExpect(pane.getByRole('tablist')).toBeHidden();
+  expect(await tab.evaluate(()=>(window as unknown as {currentLayout:{parkedViewIds?:string[]}}).currentLayout.parkedViewIds??[])).toContain('tool:terminal');
+  // An explicit replace open for conversation return still replaces rather than adding a tab.
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'one',kind:'thread',binding:{authority:{kind:'local'},threadId:'one'}},placement:'replace'});
+  await browserExpect(pane.getByRole('tablist')).toBeHidden();
+  await browserExpect(pane.getByRole('button',{name:'Find one',exact:true})).toBeVisible();
+ }finally{await tab.close();}
 });
-
+});

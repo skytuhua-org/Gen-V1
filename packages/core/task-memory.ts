@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { HarnessError, type TaskMemory } from '../contracts/index.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, parseDurableStateJson } from '../storage/durable-rows.ts';
 import { memoryContainsSecret, redactMemorySecrets } from './memory-publication.ts';
 
 export const MEMORY_LIMITS = { entries: 12, entryBytes: 768, totalBytes: 4096 } as const;
@@ -9,16 +10,13 @@ function invalidMemoryState(): never {
   throw new HarnessError('MEMORY_STORE_INVALID', 'Durable task memory state is invalid.');
 }
 function memoryJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidMemoryState(); }
+  return parseDurableStateJson(body, invalidMemoryState);
 }
 function memoryRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: memoryJson(row.body) };
+  return durableStateRow(store, kind, id, invalidMemoryState);
 }
 function checkedMemoryState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidMemoryState();
-  return parsed.data;
+  return checkedDurableState(schema, value, invalidMemoryState);
 }
 const taskMemoryStateSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), key: z.string().min(1), content: z.string(),

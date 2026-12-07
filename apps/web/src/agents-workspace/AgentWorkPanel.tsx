@@ -165,7 +165,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     if (work.verification === 'VERIFIED') return 'verified: host evidence accepted';
     if (work.verification === 'REPORTED_BLOCKED') return 'reported blocked (not verified)';
     if (work.verification === 'REPORTED_INCOMPLETE') return 'reported incomplete (not verified)';
-    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete (not verified)' : 'reported outcome unavailable — not verified';
+    if (work.verification === 'REPORTED_UNVERIFIED') return work.reportedOutcome === 'COMPLETED' ? 'reported complete (not verified)' : 'reported outcome unavailable (not verified)';
     return work.state.replaceAll('_', ' ');
   };
   const evidenceLabel = (work: AgentWorkRow) => {
@@ -273,7 +273,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
             <button type="button" onClick={() => saveInputEdit(input)}>Save</button>
             <button type="button" onClick={() => setEditingInput(null)}>Keep original</button>
           </> : <span className="agents-input-text">{input.text}</span>}
-          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}{input.delivery === 'UNKNOWN' ? ' — awaiting native receipt reconciliation' : ''}{input.error ? `: ${input.error}` : ''}</span>
+          <span className="agents-input-delivery">{input.delivery.replaceAll('_', ' ').toLowerCase()}{input.delivery === 'UNKNOWN' ? ', awaiting native receipt reconciliation' : ''}{input.error ? `: ${input.error}` : ''}</span>
           {input.editable && editingInput?.inputId !== input.inputId && <>
             <button type="button" className="agents-icon" aria-label="Move input earlier" onClick={() => moveInput(input, -1)}><ArrowUp size={13}/></button>
             <button type="button" className="agents-icon" aria-label="Move input later" onClick={() => moveInput(input, 1)}><ArrowDown size={13}/></button>
@@ -288,9 +288,9 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           {output.outputStatus === 'missing' || output.outputStatus === 'changed' ?
             output.verification === 'VERIFIED' ? `Verified: reported output ${output.outputStatus} after acceptance.` : `Reported output ${output.outputStatus} (not verified).` :
             output.verification === 'VERIFIED' ? 'Verified: host evidence accepted.' :
-            output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked — not verified.' :
-            output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete — not verified.' :
-            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete (not verified).' : 'Reported outcome unavailable — not verified.' : 'No completed output reported.'}
+            output.verification === 'REPORTED_BLOCKED' ? 'Reported blocked (not verified).' :
+            output.verification === 'REPORTED_INCOMPLETE' ? 'Reported incomplete (not verified).' :
+            output.verification === 'REPORTED_UNVERIFIED' ? output.reportedOutcome === 'COMPLETED' ? 'Reported complete (not verified).' : 'Reported outcome unavailable (not verified).' : 'No completed output reported.'}
         </p>
         {output.outputStatus !== 'current' && output.outputStatus !== 'none' && <p className="agents-error" role="alert">The durable reported output is {output.outputStatus}; raw output and evidence are unavailable rather than verified.</p>}
         {output.evidence.length > 0 ? <ul aria-label="Evidence references" className="agents-work-evidence-list">

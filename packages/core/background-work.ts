@@ -53,7 +53,13 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   history: { from: string | null; to: string; at: string; note?: string }[];
 }
 
-export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> }
+export interface OwnedCommandSpec {
+  executable: string; argv: string[]; cwd: string; environment?: Record<string, string>;
+  /** Optional backend-owned bounded teardown plan run once after the primary
+   * process closes, before the worker writes its terminal receipt. The whole
+   * object is part of the immutable service spec digest. */
+  teardown?: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string>; timeoutMs?: number };
+}
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
 
@@ -665,6 +671,10 @@ export class BackgroundWorkCoordinator {
         const current = storedWork(this.store, workId);
         if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || this.draining)
           throw new HarnessError("CANCELLED", "The background admission changed before service publication.");
+        // Backend approval is revalidated at the scheduler publication fences
+        // as well as during plan preparation; approval lapse must never race
+        // into a new durable service registration or explicit start.
+        (backend as { assertCurrent?: () => void }).assertCurrent?.();
       };
       try {
         const serviceSpec = await backend.prepareServiceLaunch({

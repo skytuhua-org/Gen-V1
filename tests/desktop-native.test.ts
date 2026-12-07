@@ -2,7 +2,7 @@ import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
 import {EventEmitter} from 'node:events';
 import {desktopSurfaceKey,parseDesktopSurface} from '../packages/desktop-contract/index.ts';
 import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,pluginDesktopChannelAllowed,desktopSurfaceAllowed,isTrustedDesktopSender,needsEditorHandoff,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
-import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS,PERSONAL_INSTRUCTIONS_CHANNEL} from '../packages/desktop-contract/index.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
@@ -80,7 +80,7 @@ describe('native desktop surface authority',()=>{
  });
  it('restricts plug-in native IPC to its window lifecycle',()=>{
   const allowed=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach,DESKTOP_CHANNELS.zoom]);
-  for(const channel of Object.values(DESKTOP_CHANNELS))expect(pluginDesktopChannelAllowed(channel),channel).toBe(allowed.has(channel));
+  for(const channel of [...Object.values(DESKTOP_CHANNELS),PERSONAL_INSTRUCTIONS_CHANNEL])expect(pluginDesktopChannelAllowed(channel),channel).toBe(allowed.has(channel));
   expect(pluginDesktopChannelAllowed('harness-desktop:unknown')).toBe(false);
  });
  it('keeps plug-in task ownership distinct from personal surfaces',()=>{

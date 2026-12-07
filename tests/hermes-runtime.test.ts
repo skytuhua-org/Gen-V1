@@ -167,6 +167,19 @@ it('boots the shared source for library recovery, captures async settings and ex
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
 
+it('passes eval retry parity to the source app retry configuration without changing the default',async()=>{
+ for(const retryDisabled of [true,undefined]){
+  const f=await fixture({retryDisabled,settings:()=>({config:{agent:{existing:'preserved'},skills:{creation_nudge_interval:7}}})});
+  try{
+   await f.runtime.sourceRequest('skills.list');
+   const config=f.source().calls[0]?.params.config as {agent?:Record<string,unknown>};
+   expect(config.agent).toMatchObject({existing:'preserved'});
+   if(retryDisabled===true)expect(config.agent).toMatchObject({api_max_retries:1});
+   else expect(config.agent).not.toHaveProperty('api_max_retries');
+  }finally{await f.runtime.dispose();}
+ }
+});
+
 it('passes eval retry parity to the owned native transport factory without changing the default',async()=>{
  const adapter=():RuntimeAdapter=>({configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}});
  for(const retryDisabled of [true,undefined]){

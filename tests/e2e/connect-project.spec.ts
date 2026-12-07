@@ -128,7 +128,7 @@ test('Connect project validates an absolute folder before submit',async({page})=
   await folder.fill('foo');
   await name.click();
   const error=dialog.locator('#connect-project-path-error');
-  await expect(error).toHaveText('Enter an absolute folder path — it must start with / (or a drive letter on Windows).');
+  await expect(error).toHaveText('Enter an absolute folder path. It must start with / (or a drive letter on Windows).');
   await expect(folder).toHaveAttribute('aria-invalid','true');
   await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint connect-project-path-error');
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();

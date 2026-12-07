@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, agent/m05-v3]
+    branches: [main]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
   merge_group:
@@ -164,6 +164,19 @@ jobs:
         id: visuals
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: pnpm --dir plugins/personal-visuals install --ignore-workspace --frozen-lockfile
+
+      - name: Exercise offline eval fixtures
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: node --import tsx evals/smoke.ts
+
+      - name: Preserve offline eval summary
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: offline-eval-smoke-${{ github.run_id }}-${{ github.run_attempt }}
+          path: test-results/offline-eval-smoke.json
+          if-no-files-found: error
+          retention-days: 7
 
       - name: Exercise UI guard negative and positive fixtures
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}

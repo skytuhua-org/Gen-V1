@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {taskFixture,serveTaskFixture} from './task-interface-fixture';
 const spec={root:'text',elements:{text:{type:'Text',props:{text:'Checkout review'}}}};
-const overview=(nativeFork:string)=>({enabled:{branch:true,import:true},capabilities:{inspect:'SUPPORTED',quote:'SUPPORTED',nativeFork},captures:[],imports:[]});
+const overview=(nativeFork:string)=>({enabled:{branch:true,import:true},capabilities:{inspect:'SUPPORTED',quote:'SUPPORTED',nativeFork,adapters:[]},captures:[],branch:null,children:[],imports:[]});
 
 test('the History menu omits Fork when the engine can never support it',async({page})=>{
  const snapshot=taskFixture(spec);
@@ -66,7 +66,7 @@ test('the History menu keeps full entries legible and restores trigger focus',as
  const list=page.getByRole('menu',{name:'History',exact:true});
  const quote=list.getByRole('menuitem',{name:'Start new task with quoted context',exact:true});
  await expect(quote).toBeVisible();
- await expect(quote.locator('.ui-control-description')).toHaveText("A new task quoting selected messages — not a replay. Files don't change.");
+ await expect(quote.locator('.ui-control-description')).toHaveText("A new task quoting selected messages without replaying them. Files don't change.");
  await expect(list.getByRole('menuitem',{name:/Import ArchiveV1 JSON/}).locator('.ui-control-description')).toBeVisible();
  expect(await quote.getAttribute('title')).toBeNull();
  expect(await quote.getAttribute('aria-describedby')).toBeTruthy();

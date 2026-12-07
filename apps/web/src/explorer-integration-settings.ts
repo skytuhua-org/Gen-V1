@@ -8,8 +8,8 @@ import type { ExplorerIntegrationStatus } from '../../../packages/desktop-contra
 
 export const EXPLORER_INTEGRATION_TITLE = 'Show “Open in Gen V1” in File Explorer';
 export const EXPLORER_INTEGRATION_HELPER = 'Adds a right-click command on folders in Windows File Explorer that opens the folder as a project here.';
-export const EXPLORER_INTEGRATION_PARTIAL = 'Registration is incomplete — turn it off and on to repair.';
-export const EXPLORER_INTEGRATION_WRITE_FAILED = 'Couldn’t update File Explorer — Windows refused the registry write.';
+export const EXPLORER_INTEGRATION_PARTIAL = 'Registration is incomplete. Turn it off and on to repair.';
+export const EXPLORER_INTEGRATION_WRITE_FAILED = 'Couldn’t update File Explorer because Windows refused the registry write.';
 export const EXPLORER_INTEGRATION_READ_FAILED = 'Can’t tell whether the Explorer entry is registered.';
 
 /** The main-process IPC contract accepts Explorer integration reads/writes only

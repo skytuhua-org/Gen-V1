@@ -89,6 +89,41 @@ it('projects upstream Hermes skill rows with ISO offsets and absent optional met
   for (const field of ['sourceThreadId', 'sourceRunId', 'migrationError']) expect(skill).not.toHaveProperty(field);
 });
 
+it('does not trust contradictory SQL custody in archived or global metadata read models', async () => {
+  const f = await fixture();
+  f.store.internal('foreign-custody.fixture', null, () => {
+    f.store.put('archivedThread', 'second', 'foreign-thread', true);
+    f.store.put('account', 'foreign-account', 'foreign-thread', {id: 'foreign-account', providerId: 'openai', label: 'Foreign account', enabled: true, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z'});
+    f.store.put('skill', 'foreign-skill', 'foreign-thread', {name: 'foreign-skill', description: 'Foreign skill', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', patchCount: 0});
+    f.store.put('skill', 'custody-skill', null, {name: 'custody-skill', description: 'Canonical skill', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', useCount: 1, patchCount: 0});
+    f.store.put('skillUsage', 'custody-skill', 'foreign-thread', {count: 99, lastUsedAt: '2026-11-06T00:00:00Z'});
+    f.store.put('skillProposal', 'foreign-proposal', 'foreign-thread', {id: 'foreign-proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+    f.store.put('learningStatus', 'global', 'foreign-thread', {supported: true, status: 'idle', lastReview: null});
+    const base = f.store.get<Thread>('thread', 'empty')!;
+    f.store.put('workspaceProject', 'foreign-project', 'foreign-thread', {id: 'foreign-project', authority: {kind: 'plugin', pluginId: 'foreign'}, name: 'Foreign project'});
+    f.store.put('thread', 'foreign-project-thread', 'foreign-project-thread', {...base, id: 'foreign-project-thread', title: 'Foreign project task', projectId: 'foreign-project'});
+  });
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
+
+  const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+  expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('second');
+  expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('foreign-project-thread');
+  const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
+  expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('second');
+
+  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(settings.statusCode).toBe(200); expect(shellSettingsReadModelSchema.safeParse(settings.json()).success).toBe(true);
+  expect(settings.json().settings).toMatchObject({theme: 'dark', modelId: null});
+  expect(settings.json().accounts.some((row: {id: string}) => row.id === 'foreign-account')).toBe(false);
+  expect(settings.json().skills.some((row: {name: string}) => row.name === 'foreign-skill')).toBe(false);
+  expect(settings.json().skills.find((row: {name: string}) => row.name === 'custody-skill')).toMatchObject({useCount: 1});
+  expect(settings.json().skillProposals.some((row: {id: string}) => row.id === 'foreign-proposal')).toBe(false);
+  expect(settings.json().learning).toMatchObject({supported: false, status: 'idle'});
+
+  const references = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['skill-draft:foreign-skill']}});
+  expect(references.statusCode).toBe(200); expect(references.json().skills).toEqual([]);
+});
+
 it('reads only the selected draft identity/revision/schema references without losing valid transfer checks', async () => {
   const f = await fixture(), response = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['draft:empty', 'state:userState-private', 'request:decision:planning', 'draft:company']}});
   expect(response.statusCode).toBe(200); expect(draftTransferReferencesSchema.safeParse(response.json()).success).toBe(true);
@@ -254,7 +289,7 @@ it('filters granted resources by owner thread and binds cursors to that scope', 
   expect(all.json()).toMatchObject({total: 2});
   const owned = await f.app.inject({url: '/api/shell/resources?threadId=empty', headers: f.headers});
   expect(owned.statusCode).toBe(200);
-  expect(owned.json()).toMatchObject({total: 1, items: [{id: 'grant', threadId: 'empty'}], nextCursor: null});
+  expect(owned.json()).toMatchObject({total: 1, items: [{id: 'grant', threadId: 'empty', threadTitle: 'Empty draft'}], nextCursor: null});
   const other = await f.app.inject({url: '/api/shell/resources?threadId=second', headers: f.headers});
   expect(other.json()).toMatchObject({total: 1, items: [{id: 'grant-second', threadId: 'second'}]});
   const missing = await f.app.inject({url: '/api/shell/resources?threadId=archived', headers: f.headers});
