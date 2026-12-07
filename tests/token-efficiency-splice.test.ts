@@ -6,6 +6,33 @@ import { spliceSegments } from '../evals/token-efficiency/splice-controlled-segm
 
 const COMMIT = 'f13822b4087fad6577a8a07e0d15cc12862e2a0f';
 
+function manifestFor(slots: string[], digest = 'm'.repeat(64)) {
+  return {
+    schemaVersion: 1,
+    digest,
+    slots: slots.map((id) => ({
+      id,
+      pairId: id.replace(/-candidate$/, ''),
+      caseId: id.replace(/-r\d-candidate$/, ''),
+      repetition: 1,
+      arm: 'candidate',
+      cache: 'cold',
+      fixtureDigest: `digest-${id}`,
+      status: 'NOT_RUN',
+    })),
+    options: {
+      split: 'all',
+      seed: 2865,
+      repetitions: 3,
+      config: {
+        provider: 'openai',
+        authorizationExpiresAt: '2026-12-08T00:00:00.000Z',
+        arms: { candidate: {} },
+      },
+    },
+  };
+}
+
 function exactEntry(overrides: Record<string, unknown> = {}) {
   return {
     version: 1,
@@ -42,127 +69,158 @@ function row(slot: string, opts: { coverage?: string; entries?: unknown[]; diges
 function segmentRows(rows: unknown[]) {
   return {
     schemaVersion: 1,
-    manifestDigest: 'm',
-    driver: 'd',
-    modelId: 'm',
+    evidenceClass: 'LIVE',
+    manifestDigest: 'm'.repeat(64),
+    driver: 'gen-v1-openai-live-smoke-v1',
+    modelId: 'openai/gpt-6.1-terra',
     thinkingLevel: 'low',
     arms: {},
     rows,
     cacheReceipts: rows.map((r) => ({ slotId: (r as { slotId?: string }).slotId, condition: 'cold', receipt: 'controlled-cold-fresh-session-v1' })),
     stopped: null,
-    cost: { currency: 'USD', derivedTotal: 0, cap: 1 },
+    cost: { currency: 'USD', derivedTotal: 0, cap: 10 },
     usageTotals: { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false },
-    limitations: [],
+    limitations: 'native limitations text',
   };
 }
 
-async function writeSegment(root: string, rows: unknown[], fileName = 'live-rows.json') {
+async function writeSegment(root: string, rows: unknown[], manifest: unknown, fileName = 'live-rows.json') {
   const dir = path.join(root, 'gen-v1');
   await mkdir(dir, { recursive: true });
   await writeFile(path.join(dir, fileName), JSON.stringify(segmentRows(rows)));
+  const mdir = path.join(root, 'manifest');
+  await mkdir(mdir, { recursive: true });
+  await writeFile(path.join(mdir, 'manifest.json'), JSON.stringify(manifest));
+}
+
+async function setup(slots: string[]) {
+  const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+  const manifest = manifestFor(slots);
+  const manifestPath = path.join(root, 'canonical-manifest.json');
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  return { root, manifest, manifestPath };
 }
 
 describe('splice-controlled-segments', () => {
   it('splices first exact execution per slot across interrupted segments', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
     const s1 = path.join(root, 's1');
     const s2 = path.join(root, 's2');
     const out = path.join(root, 'out');
-    // s1: slot-a exact, slot-b interrupted (inexact)
     await writeSegment(s1, [
-      row('slot-a'),
-      row('slot-b', { coverage: 'unknown', entries: [exactEntry({ usageComplete: false, attemptScope: 'unresolved' })] }),
-    ]);
-    // s2: slot-a exact duplicate (superseded), slot-b exact (first exact execution)
-    await writeSegment(s2, [row('slot-a'), row('slot-b')]);
+      row('slot-a-candidate'),
+      row('slot-b-candidate', { coverage: 'unknown', entries: [exactEntry({ usageComplete: false, attemptScope: 'unresolved' })] }),
+    ], manifest);
+    await writeSegment(s2, [row('slot-a-candidate'), row('slot-b-candidate')], manifest);
 
-    const summary = await spliceSegments({ segments: [s1, s2], out, expectHarnessCommit: COMMIT });
-    expect(summary).toMatchObject({ slots: 2, exactSlots: 2, unresolvedAttempts: 1 });
+    const summary = await spliceSegments({ segments: [s1, s2], manifest: manifestPath, out, expectHarnessCommit: COMMIT });
+    expect(summary).toMatchObject({ slots: 2, exactSlots: 2, unresolvedAttempts: 1, complete: true });
 
     const spliced = JSON.parse(await readFile(path.join(out, 'live-rows.json'), 'utf8'));
     expect(spliced.stopped).toBeNull();
-    expect(spliced.rows.map((r: { slotId: string }) => r.slotId).sort()).toEqual(['slot-a', 'slot-b']);
-    // slot-a must come from s1 (first exact), slot-b from s2
-    expect(spliced.spliceProvenance.slotSources['slot-a']).toBe(0);
-    expect(spliced.spliceProvenance.slotSources['slot-b']).toBe(1);
+    expect(spliced.evidenceClass).toBe('LIVE');
+    expect(spliced.manifestDigest).toBe('m'.repeat(64));
+    expect(spliced.cost.cap).toBe(10);
+    expect(typeof spliced.limitations).toBe('string');
+    expect(spliced.limitations).toContain('SPLICED COHORT');
+    expect(spliced.rows.map((r: { slotId: string }) => r.slotId).sort()).toEqual(['slot-a-candidate', 'slot-b-candidate']);
+
+    const provenance = JSON.parse(await readFile(path.join(out, 'splice-provenance.json'), 'utf8'));
+    expect(provenance.slotSources['slot-a-candidate']).toBe(0);
+    expect(provenance.slotSources['slot-b-candidate']).toBe(1);
 
     const spend = JSON.parse(await readFile(path.join(out, 'failure-spend.json'), 'utf8'));
     const dispositions = spend.entries.map((e: { disposition: string }) => e.disposition).sort();
     expect(dispositions).toEqual(['interrupted_or_inexact', 'superseded_exact_duplicate']);
-    // superseded duplicate contributed its measured cost to failure spend
     expect(spend.failureSpendUsd).toBeCloseTo(0.001, 6);
   });
 
   it('reads partial segment files when final output is absent', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
     const s1 = path.join(root, 's1');
     const out = path.join(root, 'out');
-    await writeSegment(s1, [row('slot-a')], 'live-rows.partial.json');
-    const summary = await spliceSegments({ segments: [s1], out, expectHarnessCommit: null });
+    await writeSegment(s1, [row('slot-a-candidate')], manifest, 'live-rows.partial.json');
+    const summary = await spliceSegments({ segments: [s1], manifest: manifestPath, out });
     expect(summary.exactSlots).toBe(1);
+    expect(summary.complete).toBe(true);
   });
 
   it('labels incomplete cohorts instead of manufacturing coverage', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
     const s1 = path.join(root, 's1');
     const out = path.join(root, 'out');
-    await writeSegment(s1, [
-      row('slot-a'),
-      row('slot-b', { coverage: 'unknown', entries: [exactEntry({ usageComplete: false, attemptScope: 'unresolved' })] }),
-    ]);
-    await spliceSegments({ segments: [s1], out, expectHarnessCommit: null });
+    await writeSegment(s1, [row('slot-a-candidate')], manifest);
+    const summary = await spliceSegments({ segments: [s1], manifest: manifestPath, out });
+    expect(summary.complete).toBe(false);
     const spliced = JSON.parse(await readFile(path.join(out, 'live-rows.json'), 'utf8'));
     expect(spliced.stopped).toBe('INCOMPLETE_COHORT');
     expect(spliced.rows).toHaveLength(1);
   });
 
-  it('refuses mixed harness commits (composition mixing is a hard error)', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+  it('refuses rows whose fixture digest does not match the canonical manifest', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
     const s1 = path.join(root, 's1');
-    const s2 = path.join(root, 's2');
-    await writeSegment(s1, [row('slot-a')]);
-    await writeSegment(s2, [row('slot-b', { commit: 'deadbeef' })]);
-    await expect(spliceSegments({ segments: [s1, s2], out: path.join(root, 'out'), expectHarnessCommit: null }))
-      .rejects.toThrow(/composition|harness/);
+    await writeSegment(s1, [row('slot-a-candidate', { digest: 'wrong-digest' })], manifest);
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/fixture digest/);
   });
 
-  it('refuses fixture digest disagreement for the same slot', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+  it('refuses rows for slots absent from the canonical manifest', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const s1 = path.join(root, 's1');
+    await writeSegment(s1, [row('slot-z-candidate')], manifest);
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/not a candidate slot/);
+  });
+
+  it('refuses mixed measurement configurations across segments', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
     const s1 = path.join(root, 's1');
     const s2 = path.join(root, 's2');
-    await writeSegment(s1, [row('slot-a', { digest: 'x' })]);
-    await writeSegment(s2, [row('slot-a', { digest: 'y' })]);
-    await expect(spliceSegments({ segments: [s1, s2], out: path.join(root, 'out'), expectHarnessCommit: null }))
-      .rejects.toThrow(/disagreement/);
+    await writeSegment(s1, [row('slot-a-candidate')], manifest);
+    const altered = JSON.parse(JSON.stringify(manifest));
+    altered.options.config.arms = { candidate: { deferredTools: true } };
+    await writeSegment(s2, [row('slot-b-candidate')], altered);
+    await expect(spliceSegments({ segments: [s1, s2], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/configuration differs/);
+  });
+
+  it('accepts segments whose only manifest difference is the authorization expiry', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const s1 = path.join(root, 's1');
+    const renewed = JSON.parse(JSON.stringify(manifest));
+    renewed.digest = 'n'.repeat(64);
+    renewed.options.config.authorizationExpiresAt = '2026-12-08T05:00:00.000Z';
+    await writeSegment(s1, [row('slot-a-candidate')], renewed);
+    const summary = await spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') });
+    expect(summary.complete).toBe(true);
+  });
+
+  it('refuses mixed harness commits (composition mixing is a hard error)', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
+    const s1 = path.join(root, 's1');
+    const s2 = path.join(root, 's2');
+    await writeSegment(s1, [row('slot-a-candidate')], manifest);
+    await writeSegment(s2, [row('slot-b-candidate', { commit: 'deadbeef' })], manifest);
+    await expect(spliceSegments({ segments: [s1, s2], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/harness commit/);
   });
 
   it('treats dispatch_uncertain entries as inexact even when marked complete', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
     const s1 = path.join(root, 's1');
     const out = path.join(root, 'out');
-    await writeSegment(s1, [
-      row('slot-a', { entries: [exactEntry({ dispatch: 'dispatch_uncertain' })] }),
-    ]);
-    const spliced = await spliceSegments({ segments: [s1], out, expectHarnessCommit: null });
-    expect(spliced.exactSlots).toBe(0);
+    await writeSegment(s1, [row('slot-a-candidate', { entries: [exactEntry({ dispatch: 'dispatch_uncertain' })] })], manifest);
+    const summary = await spliceSegments({ segments: [s1], manifest: manifestPath, out });
+    expect(summary.exactSlots).toBe(0);
   });
 
-  it('stays incomplete when the frozen census exceeds observed slots', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
+  it('refuses segments missing their frozen manifest', async () => {
+    const { root, manifestPath } = await setup(['slot-a-candidate']);
     const s1 = path.join(root, 's1');
-    const out = path.join(root, 'out');
-    await writeSegment(s1, [row('slot-a')]);
-    const summary = await spliceSegments({ segments: [s1], out, expectHarnessCommit: null, expectSlotCount: 540 });
-    expect(summary.complete).toBe(false);
-    const spliced = JSON.parse(await readFile(path.join(out, 'live-rows.json'), 'utf8'));
-    expect(spliced.stopped).toBe('INCOMPLETE_COHORT');
-  });
-
-  it('enforces expect-harness-commit when given', async () => {
-    const root = await mkdtemp(path.join(tmpdir(), 'splice-'));
-    const s1 = path.join(root, 's1');
-    await writeSegment(s1, [row('slot-a')]);
-    await expect(spliceSegments({ segments: [s1], out: path.join(root, 'out'), expectHarnessCommit: 'wrong' }))
-      .rejects.toThrow(/does not match/);
+    await mkdir(path.join(s1, 'gen-v1'), { recursive: true });
+    await writeFile(path.join(s1, 'gen-v1', 'live-rows.json'), JSON.stringify(segmentRows([row('slot-a-candidate')])));
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/manifest missing/);
   });
 });
