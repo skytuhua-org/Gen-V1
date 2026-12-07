@@ -2,8 +2,8 @@ import {useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ArrowLeft,ArrowRight,LoaderCircle,RotateCcw,Square,X} from 'lucide-react';
 import type {DesktopBrowserBoundsResult,DesktopBrowserState,DesktopBrowserWidthPreset} from '../../../packages/desktop-contract';
 import {DesktopWindowActions,useDesktop} from './desktop-context';
-import {browserSlotRect} from './browser-slot-bounds';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import {browserSlotRect} from './browser-slot-bounds';
 const PRESETS:readonly DesktopBrowserWidthPreset[]=['fit',390,768];
 export interface BrowserSizingView {
  preset:DesktopBrowserWidthPreset;
