@@ -32,6 +32,9 @@ const mask = 'DETERMINISTIC_MASK';
 const native = 'NATIVE_SUMMARY';
 const hybrid = 'HYBRID';
 
+const holdAlternative = { status: 'HOLD_NATIVE_COMPACTION' } as const;
+const allAlternativesHeld = { recommendation: 'KEEP', alternatives: { [mask]: holdAlternative, [native]: holdAlternative, [hybrid]: holdAlternative } } as const;
+
 function costComparison(turns = 4) {
   const cut = {
     binding: { ...base, instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: '4'.repeat(64) },
@@ -95,12 +98,9 @@ it('keeps the full cut when the proved remaining work does not repay any approac
 it('holds otherwise matching cost bounds estimated for a shorter inference horizon', () => {
   const short = costComparison(1);
   const long = costComparison(4);
-  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
-  expect(compaction.evaluateCompactionCosts({ ...long, keep: short.keep, alternatives: short.alternatives })).toMatchObject({
-    recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
-  });
+  expect(compaction.evaluateCompactionCosts({ ...long, keep: short.keep, alternatives: short.alternatives })).toMatchObject(allAlternativesHeld);
   expect(compaction.evaluateCompactionCosts({ ...long, alternatives: { ...long.alternatives, [hybrid]: short.alternatives[hybrid] } }))
-    .toMatchObject({ recommendation: native, alternatives: { [hybrid]: hold } });
+    .toMatchObject({ recommendation: native, alternatives: { [hybrid]: holdAlternative } });
   expect(compaction.evaluateCompactionCosts(long)).toMatchObject({ recommendation: hybrid });
 });
 
@@ -126,16 +126,13 @@ it('prefers the deterministic mask on equal qualified lower-bound savings', () =
 
 it('holds every alternative without a proved next foreground inference and positive remaining-work lower bound', () => {
   const input = costComparison();
-  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
   for (const nextInference of [null, { ...input.nextInference, phase: 'auxiliary_summary' },
     ...[null, 0, -1, NaN, 1.25, Number.MAX_SAFE_INTEGER + 1].map(remainingInferencesLowerBound => ({
       ...input.nextInference, remainingInferencesLowerBound,
     })),
     { ...input.nextInference, cut: { ...input.current, requestId: 'previous-request' } },
   ]) {
-    expect(compaction.evaluateCompactionCosts({ ...input, nextInference } as CompactionCostDecisionInput)).toMatchObject({
-      recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
-    });
+    expect(compaction.evaluateCompactionCosts({ ...input, nextInference } as CompactionCostDecisionInput)).toMatchObject(allAlternativesHeld);
   }
 });
 
@@ -153,49 +150,35 @@ it('holds every alternative on owner, grant, configuration or source drift', () 
       binding: { ...current.binding, [field]: value },
     })),
   ];
-  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
   for (const change of changes) {
-    expect(compaction.evaluateCompactionCosts({ ...input, current: { ...current, ...change } }), JSON.stringify(change)).toMatchObject({
-      recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
-    });
+    expect(compaction.evaluateCompactionCosts({ ...input, current: { ...current, ...change } }), JSON.stringify(change)).toMatchObject(allAlternativesHeld);
   }
 });
 
 it('holds a cancelled, unready or oversized protected cut', () => {
   const input = costComparison();
-  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
   for (const change of [{ cancelled: true }, { current: null }, { retainedTailBytes: 1025 },
     { candidate: { ...input.candidate, status: 'DISCARDED' as const } }]) {
-    expect(compaction.evaluateCompactionCosts({ ...input, ...change }), JSON.stringify(change)).toMatchObject({
-      recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
-    });
+    expect(compaction.evaluateCompactionCosts({ ...input, ...change }), JSON.stringify(change)).toMatchObject(allAlternativesHeld);
   }
 });
 
 it('requires a current calibrated keep bound before comparing a projection', () => {
   const input = costComparison();
-  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
   for (const keep of [null, { ...input.keep, basis: null }, { ...input.keep, perInferenceLowerBound: null },
     { ...input.keep, basis: { kind: 'UTF8_BYTES' } }, { ...input.keep, basis: { ...tokenBasis, tokenizerDigest: 'unqualified' } },
     { ...input.keep, cut: { ...input.current, requestId: 'older-request' } },
   ]) {
-    expect(compaction.evaluateCompactionCosts({ ...input, keep } as CompactionCostDecisionInput)).toMatchObject({
-      recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold }, basis: null,
-    });
+    expect(compaction.evaluateCompactionCosts({ ...input, keep } as CompactionCostDecisionInput)).toMatchObject({ ...allAlternativesHeld, basis: null });
   }
 });
 
 it('keeps shadow mask and unsupported native apply outside the qualified alternatives', () => {
   const input = costComparison();
   const alternatives = { ...input.alternatives, [mask]: { ...input.alternatives[mask], protectedProjectionRef: null } };
-  const hold = { status: 'HOLD_NATIVE_COMPACTION' };
-  expect(compaction.evaluateCompactionCosts({ ...input, alternatives, nativeCasAvailable: false })).toMatchObject({
-    recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
-  });
+  expect(compaction.evaluateCompactionCosts({ ...input, alternatives, nativeCasAvailable: false })).toMatchObject(allAlternativesHeld);
   for (const nativeCasAvailable of [false, 'unknown']) {
-    expect(compaction.evaluateCompactionCosts({ ...input, nativeCasAvailable } as CompactionCostDecisionInput)).toMatchObject({
-      recommendation: 'KEEP', alternatives: { [mask]: hold, [native]: hold, [hybrid]: hold },
-    });
+    expect(compaction.evaluateCompactionCosts({ ...input, nativeCasAvailable } as CompactionCostDecisionInput)).toMatchObject(allAlternativesHeld);
   }
 });
 
@@ -249,10 +232,7 @@ it('compares monetary amounts at one pinned pricing convention without accepting
 
 it('holds unsafe comparison totals without rounding them into positive evidence', () => {
   const input = costComparison(Number.MAX_SAFE_INTEGER);
-  expect(compaction.evaluateCompactionCosts(input)).toMatchObject({
-    recommendation: 'KEEP', alternatives: { [mask]: { status: 'HOLD_NATIVE_COMPACTION' },
-      [native]: { status: 'HOLD_NATIVE_COMPACTION' }, [hybrid]: { status: 'HOLD_NATIVE_COMPACTION' } },
-  });
+  expect(compaction.evaluateCompactionCosts(input)).toMatchObject(allAlternativesHeld);
 });
 
 const setup = async () => {

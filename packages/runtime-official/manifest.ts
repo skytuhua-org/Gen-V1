@@ -31,10 +31,17 @@ export async function secureDirectory(dataDir: string, target: string): Promise<
 }
 
 /** A malformed byte must not silently change IDs in durable input receipts. */
-async function readManifestFile(path: string): Promise<Manifest> {
+async function readManifestFile(path: string): Promise<unknown> {
   const bytes = await readBoundFile(path, 4 * 1024 * 1024);
-  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)) as Manifest; }
+  try { return JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes)); }
   catch { throw mismatch(); }
+}
+
+function validManifest(value: unknown): value is Manifest {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const manifest = value as Manifest;
+  if (manifest.version !== 1 || !isOfficialRuntimeProviderId(manifest.provider) || typeof manifest.threadId !== 'string' || !manifest.threadId || (manifest.sessionId !== null && (typeof manifest.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(manifest.sessionId))) || !manifest.inputs || typeof manifest.inputs !== 'object' || Array.isArray(manifest.inputs)) return false;
+  return Object.entries(manifest.inputs).every(([uuid, receipt]) => /^[A-Za-z0-9_-]{1,200}$/.test(uuid) && !!receipt && Array.isArray(receipt.inputIds) && receipt.inputIds.length !== 0 && receipt.inputIds.every(id => typeof id === 'string' && !!id) && typeof receipt.runId === 'string' && Number.isSafeInteger(receipt.epoch) && typeof receipt.observed === 'boolean');
 }
 
 export async function readManifest(dataDir: string, sessionPath: string, provider?: OfficialProvider, threadId?: string): Promise<ManifestState> {
@@ -43,15 +50,12 @@ export async function readManifest(dataDir: string, sessionPath: string, provide
   if (!within(root, file) || !file.endsWith(`${process.platform === 'win32' ? '\\' : '/'}session.json`)) throw mismatch();
   const [realRoot, realFile] = await Promise.all([realpath(root), realpath(file)]);
   if (!within(realRoot, realFile) || !(await stat(realFile)).isFile()) throw mismatch();
-  let value: Manifest;
+  let value: unknown;
   try { value = await readManifestFile(realFile); } catch { throw mismatch(); }
-  if (value?.version !== 1 || !isOfficialRuntimeProviderId(value.provider) || typeof value.threadId !== 'string' || !value.threadId || (value.sessionId !== null && (typeof value.sessionId !== 'string' || !/^[A-Za-z0-9_-]{1,200}$/.test(value.sessionId))) || !value.inputs || typeof value.inputs !== 'object' || Array.isArray(value.inputs)) throw mismatch();
+  if (!validManifest(value)) throw mismatch();
   if ((provider && provider !== value.provider) || (threadId && threadId !== value.threadId)) throw mismatch();
   const expected = join(threadDirectory(dataDir, value.provider, value.threadId), 'session.json');
   if (resolve(expected) !== file || await realpath(dirname(expected)) !== dirname(realFile)) throw mismatch();
-  for (const [uuid, receipt] of Object.entries(value.inputs)) {
-    if (!/^[A-Za-z0-9_-]{1,200}$/.test(uuid) || !receipt || !Array.isArray(receipt.inputIds) || !receipt.inputIds.length || receipt.inputIds.some(id => typeof id !== 'string' || !id) || typeof receipt.runId !== 'string' || !Number.isSafeInteger(receipt.epoch) || typeof receipt.observed !== 'boolean') throw mismatch();
-  }
   return { path: realFile, value, dataDir };
 }
 
@@ -78,6 +82,7 @@ export function saveManifest(state: ManifestState): Promise<void> {
     await secureDirectory(state.dataDir, dirname(state.path));
     try {
       const previous = await readManifestFile(state.path);
+      if (!validManifest(previous)) throw mismatch();
       if (previous.version !== snapshot.version || previous.provider !== snapshot.provider || previous.threadId !== snapshot.threadId || (previous.sessionId && snapshot.sessionId && previous.sessionId !== snapshot.sessionId)) throw mismatch();
       snapshot.sessionId ??= previous.sessionId;
       for (const [uuid, receipt] of Object.entries(previous.inputs)) {

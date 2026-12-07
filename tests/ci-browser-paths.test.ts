@@ -1,8 +1,11 @@
+import {readFileSync} from 'node:fs';
+import {runInNewContext} from 'node:vm';
+import {parse} from 'yaml';
 import {expect,it,vi} from 'vitest';
 
 type Decision='matched'|'unaffected'|'uncertain';
 const {classifyBrowserComparison,detectBrowserPaths}=await import(new URL('../scripts/ci-browser-paths.mjs',import.meta.url).href) as {
-  classifyBrowserComparison(base:string,comparison:unknown):Decision;
+  classifyBrowserComparison(base:string,comparison:unknown,scope?:string):Decision;
   detectBrowserPaths(input:{repository:string;base:string;head:string;token?:string;request:(url:string,options:RequestInit)=>Promise<Response>}):Promise<Decision>;
 };
 
@@ -56,4 +59,34 @@ it('does not skip if the revision or API is unavailable',async()=>{
   expect(await detectBrowserPaths({repository,base,head,request})).toBe('uncertain');
   expect(await detectBrowserPaths({repository,base,head,request:async()=>{throw Error('timeout');}})).toBe('uncertain');
   expect(await detectBrowserPaths({repository,base,head,request:async()=>new Response('invalid JSON')})).toBe('uncertain');
+});
+
+it('selects the agents evidence inputs without reserving Windows for unrelated changes',()=>{
+  const decide=(files:unknown)=>classifyBrowserComparison(base,comparison(files),'agents-ui-evidence');
+  for(const path of ['apps/web/src/styles.css','packages/contracts/workspace.ts','packages/desktop-contract/index.ts',
+    'packages/core/split-workspace-layout.ts','third-party/vespin/inbox-columns.ts','.nvmrc','tests/e2e/agents-workspace-fixture.tsx',
+    'tests/e2e/vite.config.ts','pnpm-lock.yaml','.github/actions/setup/action.yml','.github/workflows/agents-ui-evidence.yml'])
+    expect(decide([file(path)]),path).toBe('matched');
+  expect(decide([file('SECURITY.md'),file('docs/guide.md'),file('apps/server/index.ts')])).toBe('unaffected');
+  expect(decide([{filename:'docs/moved.md',previous_filename:'apps/web/src/App.tsx',status:'renamed'}])).toBe('matched');
+  expect(decide(Array(300).fill(file('docs/guide.md')))).toBe('uncertain');
+});
+
+it('cancels superseded evidence per PR and runs Windows only for ready, relevant or uncertain changes',()=>{
+  const workflow=parse(readFileSync(new URL('../.github/workflows/agents-ui-evidence.yml',import.meta.url),'utf8'));
+  expect(workflow.on.pull_request.types).toEqual(['opened','synchronize','reopened','ready_for_review','converted_to_draft','closed']);
+  expect(Object.keys(workflow.on)).toEqual(['pull_request']);
+  expect(workflow.concurrency).toEqual({group:'agents-ui-evidence-pr-${{ github.event.pull_request.number }}','cancel-in-progress':true});
+  expect(workflow.jobs.evidence.needs).toBe('changes');
+  const runs=(job:'changes'|'evidence',action:string,draft:boolean,skip?:string,cancelled=false)=>runInNewContext(workflow.jobs[job].if,{
+    github:{event:{action,pull_request:{draft}}},needs:{changes:{outputs:{skip}}},cancelled:()=>cancelled,
+  });
+  expect(runs('changes','ready_for_review',false)).toBe(true);
+  expect(runs('changes','converted_to_draft',true)).toBe(false);
+  expect(runs('evidence','synchronize',false,'true')).toBe(false);
+  expect(runs('evidence','synchronize',false,'false')).toBe(true);
+  expect(runs('evidence','synchronize',false)).toBe(true);
+  expect(runs('evidence','converted_to_draft',true)).toBe(false);
+  expect(runs('evidence','closed',false)).toBe(false);
+  expect(runs('evidence','synchronize',false,'false',true)).toBe(false);
 });
