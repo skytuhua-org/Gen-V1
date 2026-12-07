@@ -1,7 +1,7 @@
 import {test,expect} from '@playwright/test';
 import {taskFixture,serveTaskFixture} from './task-interface-fixture';
 const spec={root:'text',elements:{text:{type:'Text',props:{text:'Checkout review'}}}};
-const overview=(nativeFork:string)=>({enabled:{branch:true,import:true},capabilities:{inspect:'SUPPORTED',quote:'SUPPORTED',nativeFork},captures:[],imports:[]});
+const overview=(nativeFork:string)=>({enabled:{branch:true,import:true},capabilities:{inspect:'SUPPORTED',quote:'SUPPORTED',nativeFork,adapters:[]},captures:[],branch:null,children:[],imports:[]});
 
 test('the History menu omits Fork when the engine can never support it',async({page})=>{
  const snapshot=taskFixture(spec);

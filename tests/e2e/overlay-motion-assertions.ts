@@ -69,6 +69,35 @@ export async function expectTooltipEntry(card: Locator) {
   for (const {time, background} of entry.samples) expect(background, `entry at ${time}ms`).toBe(entry.settled.background);
 }
 
+// Graph node details use the same 160ms pointer travel as tooltip cards, but
+// remain fully opaque during entry; keyboard modality uses the fade override.
+export async function expectGraphTooltipEntry(card: Locator) {
+  const entry = await card.evaluate(node => {
+    const animations = node.getAnimations();
+    for (const animation of animations) animation.pause();
+    const samples = [0, 1, 40, 80, 120, 159, 160].map(time => {
+      for (const animation of animations) animation.currentTime = time;
+      const style = getComputedStyle(node);
+      return {time, opacity: style.opacity, background: style.backgroundColor, transform: style.transform};
+    });
+    const durations = animations.map(animation => animation.effect!.getTiming().duration);
+    const opacities = animations.flatMap(animation => (animation.effect as KeyframeEffect).getKeyframes().map(frame => frame.opacity ?? '1'));
+    for (const animation of animations) animation.finish();
+    const style = getComputedStyle(node);
+    return {durations, opacities, samples, settled: {opacity: style.opacity, background: style.backgroundColor, transform: style.transform}};
+  });
+  expect(entry.durations).toEqual([160]);
+  expect(entry.opacities).toEqual(entry.opacities.map(() => '1'));
+  expect(entry.settled.opacity).toBe('1');
+  expect(entry.settled.background).toBe('rgb(15, 15, 15)');
+  expect(['none', 'matrix(1, 0, 0, 1, 0, 0)']).toContain(entry.settled.transform);
+  expect(entry.samples[0]!.transform).not.toBe('none');
+  for (const {time, opacity, background} of entry.samples) {
+    expect(opacity, `entry opacity at ${time}ms`).toBe('1');
+    expect(background, `entry background at ${time}ms`).toBe(entry.settled.background);
+  }
+}
+
 export async function expectVisibleKeyboardFocus(trigger: Locator) {
   await expect(trigger).toBeFocused();
   expect(await trigger.evaluate(node => {

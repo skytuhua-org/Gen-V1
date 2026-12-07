@@ -54,6 +54,8 @@ export type DesktopThreadExportResult = DesktopMemoryExportResult;
 export interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
 export interface DesktopLoginItemState {available:boolean;openAtLogin:boolean;enabledByWindows:boolean;startHidden:boolean}
 export interface DesktopLoginItemChange {openAtLogin:boolean;startHidden:boolean}
+export const PERSONAL_INSTRUCTIONS_CHANNEL = 'harness-desktop:personal-instructions';
+
 export interface DesktopBridge {
   exportProjectMemory?(serializedExport:string):Promise<DesktopMemoryExportResult>;
   exportSettings?(serialized:string,filename:string):Promise<DesktopSettingsExportResult>;
@@ -83,6 +85,7 @@ export interface DesktopBridge {
   openStartupApps?():Promise<void>;
   browser(command:DesktopBrowserCommand):Promise<void | DesktopBrowserBoundsResult>;
   openExternal?(url:string):Promise<void>;
+  personalInstructions?(action:'open'|'reveal'):Promise<void>;
   zoom(command:'in'|'out'|'reset'):Promise<void>;
   setZoomKeyPassthrough(active:boolean):Promise<void>;
   onState(listener:(state:DesktopState)=>void):()=>void;

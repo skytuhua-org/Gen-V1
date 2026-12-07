@@ -481,11 +481,16 @@ async function matrixMode(args: Record<string, string>) {
         await launched.terminate(); await pause(300);
         const childPid = Number(started?.childPid ?? 0);
         const stagingLeft = (await readdir(staging)).filter(name => name !== 'ledger').length;
-        const ledgerLeft = existsSync(join(staging, 'ledger')) ? (await readdir(join(staging, 'ledger'))).length : 0;
-        Object.assign(evidence, {started: !!started, mappingWhileRunning, workspaceAceWhileRunning: aceWhileRunning, rootAlive: alive(launched.pid), childAlive: alive(childPid), childPidObserved: childPid > 0, profileMappingExists: mappingExists(sid), workspaceAceRemains: aceState(workspace, sid), stagingEntries: stagingLeft, ledgerEntries: ledgerLeft});
+        // acl.lock is the launcher's intentional cross-launch ACL serialization
+        // lock, not per-launch custody residue. All other ledger entries must be
+        // removed with the launch's grant/profile/staging.
+        const ledgerEntries = existsSync(join(staging, 'ledger')) ? await readdir(join(staging, 'ledger')) : [];
+        const custodyLedgerEntries = ledgerEntries.filter(name => name !== 'acl.lock');
+        const ledgerLeft = custodyLedgerEntries.length;
+        Object.assign(evidence, {started: !!started, mappingWhileRunning, workspaceAceWhileRunning: aceWhileRunning, rootAlive: alive(launched.pid), childAlive: alive(childPid), childPidObserved: childPid > 0, profileMappingExists: mappingExists(sid), workspaceAceRemains: aceState(workspace, sid), stagingEntries: stagingLeft, ledgerEntries, custodyLedgerEntries, sharedAclLockPresent: ledgerEntries.includes('acl.lock')});
         status = started && childPid > 0 && mappingWhileRunning && aceWhileRunning === 'PRESENT' && !evidence.rootAlive && !evidence.childAlive && !evidence.profileMappingExists && evidence.workspaceAceRemains === 'ABSENT' && !stagingLeft && !ledgerLeft ? 'PASS' : started ? 'FAIL' : 'INCONCLUSIVE';
       } catch (error) { evidence.error = String((error as Error).message).slice(0, 240); }
-      add('forced-kill-cleanup', 'LIFECYCLE', status, 'terminate() during a running confined tree (workload + its child) kills both, removes the root grant, the AppContainer profile mapping and staging; running-state grant and mapping are observed first so cleanup is not vacuous', evidence); }
+      add('forced-kill-cleanup', 'LIFECYCLE', status, 'terminate() during a running confined tree (workload + its child) kills both, removes the root grant, the AppContainer profile mapping, per-launch staging and custody ledger records; running-state grant and mapping are observed first so cleanup is not vacuous. The shared acl.lock synchronization file is recorded separately and is not launch residue', evidence); }
     { const evidence: Record<string, unknown> = {}; let status: Status = 'INCONCLUSIVE';
       try {
         const profile = 'gen-m03-' + randomBytes(12).toString('hex'), statusFile = join(crashStaging, 'status.json'), envFile = join(crashStaging, 'environment.txt'), ledger = join(crashStaging, 'ledger');

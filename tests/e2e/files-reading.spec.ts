@@ -816,16 +816,112 @@ test("narrow keyboard selection keeps focus in the visible preview", async ({
 	await go();
 	await page.getByRole("button", { name: "ok.txt", exact: true }).focus();
 	await page.keyboard.press("Enter");
-	await expect(
-		page.getByRole("region", { name: "File content" }),
-	).toBeFocused();
+	await expect(page.locator(".files-preview-content")).toBeFocused();
 	await expect(
 		page.getByRole("navigation", { name: "Project files", exact: true }),
 	).toBeHidden();
 	await page.keyboard.press("Shift+Tab");
+	expect(
+		await page.evaluate(() =>
+			document.activeElement?.closest(".files-preview") !== null,
+		),
+	).toBe(true);
+});
+
+test("project file activation focuses the scrollable preview and End reaches its maximum", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	const longText = Array.from(
+		{ length: 140 },
+		(_, index) => `${index}: ・ ${"long project text ".repeat(8)}`,
+	).join("\n");
+	await project(page, [entry("long.txt")]);
+	await page.route("**/api/projects/*/file?*", (route) =>
+		route.fulfill({ json: text(longText) }),
+	);
+	await go();
+	await page.getByRole("button", { name: "long.txt", exact: true }).click();
+	const content = page.locator(".files-preview-content");
+	await expect(content).toBeFocused();
+	await expect(content).toHaveAttribute("aria-label", "File preview");
+	await expect(content).toContainText("・");
+	const metrics = await content.evaluate((node) => ({
+		max: node.scrollHeight - node.clientHeight,
+		overflowY: getComputedStyle(node).overflowY,
+	}));
+	expect(metrics.max).toBeGreaterThan(0);
+	expect(metrics.overflowY).toBe("auto");
+	const distanceToEnd = async () =>
+		metrics.max - (await content.evaluate((node) => node.scrollTop));
+	await page.keyboard.press("End");
+	await expect.poll(distanceToEnd).toBeLessThan(2);
+	await page.keyboard.press("Home");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(2);
 	await expect(
-		page.getByRole("button", { name: "Project files", exact: true }),
-	).toBeFocused();
+		page.getByRole("region", { name: "Numbered file text", exact: true }),
+	).toBeVisible();
+});
+
+test("granted UTF-8 file activation focuses the scrollable preview and uses native scroll keys", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?granted=1");
+	const longText = Array.from(
+		{ length: 130 },
+		(_, index) => `${index}:  emoji 🌿 ${"granted text ".repeat(9)}`,
+	).join("\n");
+	await granted(page, [entry("granted-long.txt")]);
+	await page.route("**/api/resources/*/content*", (route) =>
+		route.fulfill({ contentType: "text/plain; charset=utf-8", body: longText }),
+	);
+	await go();
+	await page
+		.getByRole("button", { name: "granted-long.txt", exact: true })
+		.click();
+	const content = page.locator(".files-preview-content");
+	await expect(content).toBeFocused();
+	await expect(content).toContainText(" emoji 🌿");
+	const max = await content.evaluate(
+		(node) => node.scrollHeight - node.clientHeight,
+	);
+	expect(max).toBeGreaterThan(0);
+	const distanceToEnd = async () =>
+		max - (await content.evaluate((node) => node.scrollTop));
+	await page.keyboard.press("End");
+	await expect.poll(distanceToEnd).toBeLessThan(2);
+	await page.keyboard.press("Home");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(2);
+	await page.keyboard.press("ArrowDown");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeGreaterThan(0);
+	const afterArrow = await content.evaluate((node) => node.scrollTop);
+	await page.keyboard.press("PageDown");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeGreaterThan(afterArrow);
+	const afterPage = await content.evaluate((node) => node.scrollTop);
+	await page.keyboard.press("PageUp");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(afterPage);
+	await page.keyboard.press("End");
+	await expect.poll(distanceToEnd).toBeLessThan(2);
+	await page.keyboard.press("ArrowUp");
+	await expect.poll(distanceToEnd).toBeGreaterThan(1);
+	await page.keyboard.press("Home");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeLessThan(2);
+	await page.keyboard.press("Space");
+	await expect.poll(async () =>
+		content.evaluate((node) => node.scrollTop),
+	).toBeGreaterThan(0);
 });
 
 test("project empty text, binary and too-large errors remain distinct", async ({
@@ -1541,7 +1637,7 @@ const launchEntries = () => [
 async function launchMocks(page: Page) {
 	await page.route("**/api/projects/*/files?*", (route) =>
 		route.fulfill({
-			json: { entries: launchEntries(), terminalDirectoryProof: "proof-root" },
+			json: { bindingId: "b".repeat(64), entries: launchEntries(), terminalDirectoryProof: "proof-root" },
 		}),
 	);
 	await page.route("**/api/projects/*/file?*", (route) =>

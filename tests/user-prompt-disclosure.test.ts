@@ -1,7 +1,7 @@
-import {afterAll,beforeAll,describe,it,expect} from 'vitest';
-import {build} from 'esbuild';
+import {beforeAll,describe,it,expect} from 'vitest';
 import {readFile} from 'node:fs/promises';
-import {chromium,type Browser,type Page} from '@playwright/test';
+import type {Page} from '@playwright/test';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 import {promptCapPx,promptOverflows} from '../apps/web/src/UserPromptDisclosure';
 import {isPromptClipBoundary,promptClipBoundary,rangeClippedBy,registerPromptClip} from '../apps/web/src/prompt-clips';
 
@@ -77,17 +77,14 @@ createRoot(document.getElementById('root')).render(<><div id="prompt-owner" styl
 `;
 
 describe('mounted user prompt disclosure ownership',()=>{
- let browser:Browser,script:string,css:string;
+ const browserFixture=bundledBrowserFixture(disclosureFixture);
+ let css:string;
  beforeAll(async()=>{
-  script=(await build({stdin:{contents:disclosureFixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',loader:{'.css':'empty'},define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0]!.text;
   css=(await Promise.all(['packages/ui-shell/tokens.css','apps/web/src/styles.css','apps/web/src/user-prompt-disclosure.css'].map(path=>readFile(path,'utf8')))).join('\n');
-  browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
  });
- afterAll(async()=>{await browser?.close();});
  async function settled(page:Page){await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));}
  async function open(reducedMotion:'reduce'|'no-preference'='reduce'){
-  const page=await browser.newPage({viewport:{width:1600,height:1000},reducedMotion});
-  await page.setContent('<div id="root"></div>');await page.addStyleTag({content:css});await page.addScriptTag({content:script});
+  const page=await browserFixture.open({newPage:{viewport:{width:1600,height:1000},reducedMotion},beforeScript:page=>page.addStyleTag({content:css})});
   await page.getByRole('button',{name:'Show more',exact:true}).waitFor();await settled(page);return page;
  }
  for(const focus of ['toggle','outside'])it(`keeps ${focus} focus when resize removes a previously toggled rail`,async()=>{

@@ -2,7 +2,8 @@ import { test, expect, type Page } from '@playwright/test';
 import { createHash } from 'node:crypto';
 import { resolve } from 'node:path';
 import {crc32, deflateSync} from 'node:zlib';
-const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/');
+// Vite treats /@fs//absolute and /@fs/absolute as distinct modules; use one slash while preserving Windows drive letters.
+const fixture = '/@fs/' + resolve('tests/e2e/usage-context-fixture.tsx').replaceAll('\\', '/').replace(/^\/+/, '');
 const update = async (page: Page, action: string) => {
   await expect(page.locator('html')).toHaveAttribute('data-usage-fixture-ready', 'true');
   await page.evaluate(value => window.dispatchEvent(new CustomEvent('usage-fixture', { detail: value })), action);
@@ -342,6 +343,32 @@ test('a token decrease after a command acknowledgement is not a compaction recei
   await context(page).getByRole('button', { name: 'Compact now', exact: true }).click(); await update(page, 'decrease');
   await expect(context(page)).toBeVisible(); await expect(context(page)).not.toContainText('Freed');
   expect(commands.map(value => [value.type, value.threadId])).toEqual([['run.compact', 'thread-one']]);
+});
+test('keyboard-initiated compaction restores action focus after success', async ({ page }) => {
+  await page.route('**/api/commands', route => route.fulfill({ json: { commandId: 'fixture', eventSeq: 1, result: {} } }));
+  await page.goto('/usage-context'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  const action = context(page).getByRole('button', { name: 'Compact now', exact: true });
+  await action.focus(); await expect(action).toBeFocused(); await page.keyboard.press('Enter');
+  await expect(action).toBeEnabled(); await expect(action).toBeFocused();
+  await update(page, 'accepted'); await expect(context(page)).toContainText('Freed 4K tokens'); await expect(action).toBeFocused();
+});
+test('keyboard-initiated compaction restores focus to the retry action after failure', async ({ page }) => {
+  await page.route('**/api/commands', route => route.fulfill({ status: 500, json: { error: { code: 'TEST', message: 'Synthetic compaction failure' } } }));
+  await page.goto('/usage-context'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  const action = context(page).getByRole('button', { name: 'Compact now', exact: true });
+  await action.focus(); await expect(action).toBeFocused(); await page.keyboard.press('Enter');
+  const retry = context(page).getByRole('button', { name: 'Retry compaction', exact: true });
+  await expect(retry).toBeEnabled(); await expect(retry).toBeFocused();
+});
+test('compaction completion does not steal deliberate focus movement', async ({ page }) => {
+  let reply: (() => Promise<void>) | undefined;
+  await page.route('**/api/commands', route => { reply = () => route.fulfill({ json: { commandId: 'fixture', eventSeq: 1, result: {} } }); });
+  await page.goto('/usage-context'); await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  const action = context(page).getByRole('button', { name: 'Compact now', exact: true });
+  await action.focus(); await page.keyboard.press('Enter'); await expect.poll(() => Boolean(reply)).toBe(true);
+  const category = context(page).getByRole('button', { name: 'Tools & MCP', exact: false });
+  await category.focus(); await reply!();
+  await expect(action).toBeEnabled(); await expect(category).toBeFocused();
 });
 test('a compaction error does not follow a different thread or session', async ({ page }) => {
   await page.route('**/api/commands', route => route.fulfill({ status: 500, json: { error: { code: 'TEST', message: 'Synthetic compaction failure' } } }));

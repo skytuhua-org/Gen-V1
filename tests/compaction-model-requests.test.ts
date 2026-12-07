@@ -87,6 +87,24 @@ it('denies archived, missing and cross-thread reads and unauthenticated requests
   expect((await f.get()).statusCode).toBe(404);
 });
 
+
+it('validates archived-owner markers while preserving canonical legacy compatibility', async () => {
+  const f = await fixture(); f.write(f.observation(1));
+  const mark = (custody: string | null, value: unknown) => f.store.internal('fixture.archive-evidence', custody, () => f.store.put('archivedThread', f.thread.id, custody, value));
+  mark(f.thread.id, false);
+  expect((await f.get()).statusCode).toBe(200);
+  mark(null, {id: f.thread.id, status: 'archived'});
+  expect((await f.get()).statusCode).toBe(404);
+  mark(f.thread.id, 1);
+  const malformed = await f.get();
+  expect(malformed.statusCode).toBe(400); expect(malformed.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
+  for (const marker of [false, true]) {
+    mark('foreign', marker);
+    const custody = await f.get();
+    expect(custody.statusCode).toBe(400); expect(custody.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
+  }
+});
+
 it.each(['', 'model-unknown', 'model-foreign'])('rejects a missing or foreign cursor %j without restarting pagination', async cursor => {
   const f = await fixture(); f.write(f.observation(1)); f.write({...f.observation(2), requestId: 'model-foreign'}, {candidateId: 'other'});
   expect((await f.get('?beforeRequestId=' + cursor)).statusCode).toBe(400);

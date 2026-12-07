@@ -9,6 +9,7 @@ import { MemoryExtractionCoordinator, type MemoryExtractionAdmission, type Memor
 import { MemoryConsolidator, checkpointBeforeCompaction } from './memory-consolidation.ts';
 import { assertMemoryAuxiliaryJsonRows, parseMemoryPreparedReceipt, storedMemoryAuxiliaryUsage, storedMemoryOutboxes, storedMemoryRevision, storedMemoryThread } from './memory-state.ts';
 import { SUPPLEMENTAL_EVIDENCE_HEADER, frameRequestSupplementalSources, requestPromptDigest, type RequestPreparationRelease, type RequestSupplementalSource } from './request-custody.ts';
+import { storedExecutionArchiveMarker } from './execution-context-state.ts';
 
 interface Prepared {
   preparation: RequestPreparationV1;
@@ -62,7 +63,7 @@ export class ProjectMemoryHost {
   }
   get busy(): boolean { return this.schedules.size > 0 || this.extractor.busy; }
   private thread(id: string): Thread { const thread = storedMemoryThread(this.store, id); if (!thread) return denied('The memory request owner is unavailable.', 'CAPABILITY_DENIED'); return thread; }
-  private eligible(thread: Thread): boolean { return !!thread.projectId && !thread.sideParentId && !['side', 'delegate'].includes(thread.kind ?? '') && !this.store.get('archivedThread', thread.id); }
+  private eligible(thread: Thread): boolean { return !!thread.projectId && !thread.sideParentId && !['side', 'delegate'].includes(thread.kind ?? '') && !storedExecutionArchiveMarker(this.store, thread.id); }
   private capture(entry: Prepared, access: MemoryAccess, started: number): void {
     if (this.closed || this.prepared.get(entry.preparation.requestId) !== entry || entry.state === 'REVOKED') denied('The memory preparation owner was released.', 'CANCELLED_RUN');
     const candidates = this.memory.accepted(access), tombstones = this.memory.tombstones(access);

@@ -7,7 +7,8 @@ import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 const fixture=()=>{const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Review the current changes.'}}}});snapshot.settings.theme='dark';return snapshot;};
 
 for(const policy of ['system','reduced','off'] as const)test(`sidebar keyboard collapse skips travel under ${policy}`,async({page})=>{
- const snapshot=fixture();snapshot.settings.preferences={motion:policy};await serveTaskFixture(page,snapshot);await openApp(page);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
+ const snapshot=fixture();snapshot.settings.preferences={...snapshot.settings.preferences,motion:policy};
+ await serveTaskFixture(page,snapshot);await openApp(page);await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await expect(page.locator('html')).toHaveAttribute('data-motion',policy);
  await page.evaluate(()=>{
   const animate=Element.prototype.animate,records:Keyframe[][]=[];Object.assign(window,{sidebarMotionRecords:records});

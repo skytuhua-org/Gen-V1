@@ -17,6 +17,7 @@ import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
+import { driverArgvDigest } from './driver-argv.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -476,9 +477,7 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   try {
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
-      usage: report.wholeTaskCoverage === 'complete'
-        ? report.attempts.filter(receipt => receipt.attemptScope === 'physical_attempt')
-        : report.attempts,
+      usage: report.attempts,
       usageCoverage: report.wholeTaskCoverage === 'complete' ? 'complete' : report.wholeTaskCoverage === 'incomplete' ? 'partial' : 'unknown',
     };
   } finally { store.close(); }
@@ -877,7 +876,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   if (config.accountScopeDigest !== accountScopeDigest(credential)) throw new Error('Manifest account scope does not match the supplied OAuth credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
-  const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
+  const argvDigest = driverArgvDigest(process.argv.slice(2));
   let hostArms = 0;
   for (const armName of ['baseline', 'candidate'] as const) {
     const arm = config.arms[armName];

@@ -6,7 +6,7 @@ import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 import { recordingRuntime } from "./fixtures/synthetic-runtime.ts";
-import type { StartRun, Thread, ArtifactRecord } from "../packages/contracts/index.ts";
+import type { StartRun, Thread, ArtifactRecord, UserStateRecord } from "../packages/contracts/index.ts";
 import * as widgets from "../packages/core/widgets.ts";
 import {Value} from '@sinclair/typebox/value';
 import type {TSchema} from '@sinclair/typebox';
@@ -74,6 +74,24 @@ it("requires the edit owner before accepting replacement submitted state",async(
  const submit={artifactId:artifact.id,revision:1,actionId:"choose",payload:{},submittedState:{note:"accepted"},baseStateRevision:0};
  await expect(x.send("action.submit",{...submit,clientId:"other"})).rejects.toMatchObject({code:"USER_EDIT_CONFLICT"});
  await expect(x.send("action.submit",{...submit,clientId:"owner"})).resolves.toMatchObject({result:{inputId:expect.any(String)}});
+});
+
+it("fails closed on malformed artifact, state, and lease authority evidence", async () => {
+ const x = await setup(), input = await x.run(), artifact = await x.present(input);
+ const originalArtifact = structuredClone(artifact);
+ x.store.internal("fixture.corrupt-artifact", x.thread.id, () => x.store.put("artifact", artifact.id, x.thread.id, { ...artifact, kind: "invalid" }));
+ await expect(x.send("artifact.pin", { artifactId: artifact.id, pinned: true })).rejects.toMatchObject({ code: "SERVICE_STORE_INVALID" });
+ x.store.internal("fixture.restore-artifact", x.thread.id, () => x.store.put("artifact", artifact.id, x.thread.id, originalArtifact));
+
+ const state = x.store.get<UserStateRecord>("userState", artifact.stateId)!, originalState = structuredClone(state);
+ x.store.internal("fixture.corrupt-state", x.thread.id, () => x.store.put("userState", state.id, x.thread.id, { ...state, revision: null }));
+ await expect(x.send("state.save", { stateId: state.id, baseRevision: 1, clientId: "owner", clientSequence: 1, values: {} })).rejects.toMatchObject({ code: "SERVICE_STORE_INVALID" });
+ x.store.internal("fixture.restore-state", x.thread.id, () => x.store.put("userState", state.id, x.thread.id, originalState));
+
+ await x.send("edit.begin", { stateId: state.id, clientId: "owner" });
+ const lease = x.store.get<{ id: string; expiresAt: number }>("lease", state.id)!;
+ x.store.internal("fixture.corrupt-lease", x.thread.id, () => x.store.put("lease", state.id, x.thread.id, { ...lease, expiresAt: null }));
+ await expect(x.send("state.save", { stateId: state.id, baseRevision: 1, clientId: "owner", clientSequence: 1, values: {} })).rejects.toMatchObject({ code: "SERVICE_STORE_INVALID" });
 });
 
 it("reopens a completed task when an agent action is accepted", async () => {

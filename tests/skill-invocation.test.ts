@@ -257,15 +257,21 @@ it('captures only a verified installed App package, without activating its host,
 it('uses the bundled manifest pin and denies an index replacement between custody and capture', async () => {
   const f = await fixture(), path = 'third-party/integrations/ponytail/skills/procedure/SKILL.md';
   await mkdir(dirname(join(f.root, path)), {recursive: true}); await writeFile(join(f.root, path), document);
-  const integrations = integrationIds.map(id => ({id, name: id, version: '1', upstream: {pin: 'exact-upstream'}, skills: id === 'ponytail' ? [{name: 'Procedure', path, description: 'Procedure'}] : [], files: id === 'ponytail' ? [{path, bytes: Buffer.byteLength(document), sha256: catalogHash(document)}] : []}));
+  const integrations = integrationIds.map(id => {
+    const license = {path: `third-party/integrations/${id}/LICENSE`, bytes: 7, sha256: catalogHash('license'), source: 'fixture'};
+    const skillFile = {path, bytes: Buffer.byteLength(document), sha256: catalogHash(document), source: 'fixture'};
+    const skills = id === 'ponytail' ? [{name: 'Procedure', path, description: 'Procedure'}] : [];
+    return {id, name: id, version: '1', license: ['MIT'], upstream: {repository: 'fixture', pin: 'exact-upstream'}, skills, files: [license, ...(id === 'ponytail' ? [skillFile] : [])], capabilities: {skills: skills.map(skill => id + ':' + skill.name), mcp: false, hooks: [], commands: skills.map(skill => skill.name)}};
+  });
+  const bytes = integrations.reduce((sum, item) => sum + item.files.reduce((total, file) => total + file.bytes, 0), 0);
   const manifestPath = join(f.root, 'third-party/integrations/manifest.json');
-  await writeFile(manifestPath, JSON.stringify({version: 1, integrations}));
+  await writeFile(manifestPath, JSON.stringify({version: 1, createdAt: new Date(0).toISOString(), integrations, bytes}));
   const catalog = new SkillCatalogRepository([bundledCatalog(f.root)]), ref = (await catalog.list()).skills[0].ref!;
   const request = {...f.request, payload: {...f.request.payload, skills: [bindSkillReference(ref)]}};
   const host = new PersonalSkillInvocations({...f.options, catalog}); expect((await host.prepare(request, f.signal)).guidance[0].entry.text).toBe(document);
   const check = catalog.checkReference.bind(catalog); let calls = 0;
   const racing = new PersonalSkillInvocations({...f.options, catalog: {async checkReference(...args: Parameters<typeof check>) {
-    const value = await check(...args); if (++calls === 1) {integrations[0].upstream.pin = 'changed'; await writeFile(manifestPath, JSON.stringify({version: 1, integrations}));} return value;
+    const value = await check(...args); if (++calls === 1) {integrations[0].upstream.pin = 'changed'; await writeFile(manifestPath, JSON.stringify({version: 1, createdAt: new Date(0).toISOString(), integrations, bytes}));} return value;
   }}});
   await expect(racing.prepare(request, f.signal)).rejects.toMatchObject({code: 'SKILL_RESELECT'});
 });
