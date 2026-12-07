@@ -19,6 +19,9 @@ import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
 const modelId = 'openai/gpt-6.1-terra';
 const driverId = 'pi-standalone-openai-live-smoke-v1';
+// Single source of truth for the bounded control retry policy; the durable evidence
+// configDigest below must encode these exact values or measurement provenance is mislabeled.
+const controlRetry = { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } };
 const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 
 export function supportsPiControlCase(task: TaskCase): boolean {
@@ -269,7 +272,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   const coverageByAttempt = new Map<string, StreamCoverage>();
   let rejected = 0;
   let invocation = 0;
-  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', retries: 0 }));
+  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', agentMaxRetries: controlRetry.maxRetries, providerMaxRetries: controlRetry.provider.maxRetries }));
   const emit = (receipt: PiAttemptUsage) => {
     receipts.push(receipt);
     if (receipt.attemptScope === 'unresolved' && !coverageByAttempt.has(receipt.attemptId)) {
@@ -370,7 +373,7 @@ async function runPiCacheWarmup(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } },
+      retry: controlRetry,
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -457,7 +460,7 @@ async function runPiSlot(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } },
+      retry: controlRetry,
     });
     const created = await createAgentSession({
       cwd: workspace,
