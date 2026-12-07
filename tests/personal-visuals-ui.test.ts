@@ -460,6 +460,9 @@ it("traps replacement confirmation focus and restores the correct owner", async 
 			original = await input.inputValue(),
 			dirty = original + "\n";
 		await input.fill(dirty);
+		// Settle the autosave before opening the replacement proposal; the fixture
+		// otherwise races the intentionally asynchronous write acknowledgement.
+		await frame.evaluate(() => window.__PV_FLUSH());
 		await frame.locator(".pv-status details summary").click();
 		const dependencies = frame.getByRole("button", {
 			name: "Dependencies",
