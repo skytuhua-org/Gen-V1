@@ -54,6 +54,9 @@ export function porcelainStatus(index:string,worktree:string):string{
  for(const [letter,word] of [['U','Unmerged'],['R','Renamed'],['C','Copied'],['D','Deleted'],['A','Added'],['T','Type changed'],['M','Modified'],['?','Untracked']] as const)if(codes.includes(letter))return word;
  return 'Modified';
 }
+export function viewedSaveStillCurrent(captured:{owner:string;view:ViewedView;fingerprint:string},current:{owner:string|undefined;view:ViewedView;identity:FileReviewIdentity|undefined}):boolean{
+ return current.owner===captured.owner&&current.view===captured.view&&!!current.identity&&!('unavailable'in current.identity)&&current.identity.fingerprint===captured.fingerprint;
+}
 const selectiveHunkSchema=z.strictObject({path:z.string(),index:z.number().int().nonnegative(),digest:Sha256Hex});
 const selectivePreviewSchema=z.strictObject({repositoryIdentity:z.string(),managedWorktreeId:z.string(),branch:z.string(),expectedHead:z.string().regex(/^[a-f0-9]{40}$/),candidates:z.array(selectiveHunkSchema.extend({patch:z.string(),attribution:z.enum(['proven','process-window','unattributed']),requiresExplicitSelection:z.boolean()})).max(2000)});
 type SelectivePreview=z.infer<typeof selectivePreviewSchema>;
@@ -82,10 +85,12 @@ function SelectiveCommitPanel({base,threadId,owner,active,onCommitted,onError}:{
 }
 function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=false,runActive,checkpointsAvailable}:{base:string;query:URLSearchParams;active:boolean;fallback:ReactNode;checkpointOwner?:CheckpointOwner;selectiveEnabled?:boolean;runActive?:boolean;checkpointsAvailable?:boolean}){
  const{value,error,errorCode,load,setError}=useProjectRequest<GitStatus>(base+'/git?'+query,active),[staged,setStaged]=useState(false),[pending,setPending]=useState(false),[syncTick,setSyncTick]=useState(0),[announcement,setAnnouncement]=useState('');
+ const viewSelection=useRef<ViewedView>('unstaged');
  const emptyDiff='No tracked changes in this view.';
  const diff=staged?value?.stagedDiff:value?.diff;
  const lines=useMemo(()=>diff?.trim()?splitDiffLines(diff):[],[diff]);
  const changeStage=(next:boolean)=>{
+  viewSelection.current=next?'staged':'unstaged';
   setStaged(next);
   if(!value)return;
   const first=(next?value.stagedDiff:value.diff)?.trim().split(/\r?\n/,1)[0]?.slice(0,160);
@@ -93,11 +98,12 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
  };
  const[unviewedOnly,setUnviewedOnly]=useState(false),[saving,setSaving]=useState<ReadonlySet<string>>(new Set()),[viewedError,setViewedError]=useState(''),[announce,setAnnounce]=useState('');
  const viewedBaseId=useId();
- const view:ViewedView=staged?'staged':'unstaged';
+ const view:ViewedView=viewSelection.current;
  interface ViewedChecklist{state:'loading'|'ready'|'error'|'none';states:Map<string,ViewedRowState>;viewed:number;total:number}
  const[checklist,setChecklist]=useState<ViewedChecklist>({state:'none',states:new Map(),viewed:0,total:0});
  const members=useMemo(()=>{const map=new Map<string,FileReviewIdentity|undefined>();for(const file of value?.files??[]){const identity=file.untracked?undefined:view==='staged'?file.review?.staged:file.review?.unstaged;if(identity!==undefined)map.set(file.path,identity);}return map;},[value,view]);
- const owner=value?.review?.owner,generation=useRef(0),focusedPath=useRef<string|null>(null),listRef=useRef<HTMLUListElement>(null),filterRef=useRef<HTMLButtonElement>(null),orderRef=useRef<string[]>([]);
+ const owner=value?.review?.owner,generation=useRef(0),ownerRef=useRef(owner),membersRef=useRef(members),focusedPath=useRef<string|null>(null),listRef=useRef<HTMLUListElement>(null),filterRef=useRef<HTMLButtonElement>(null),orderRef=useRef<string[]>([]);
+ ownerRef.current=owner;membersRef.current=members;
  useEffect(()=>{
   const captured=++generation.current;
   if(!active||!value){setChecklist({state:'none',states:new Map(),viewed:0,total:0});return;}
@@ -117,13 +123,16 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
  const setMark=async(path:string,mark:boolean)=>{
   const identity=members.get(path);
   if(!owner||!identity||'unavailable'in identity||saving.has(path))return;
+  const current=()=>viewedSaveStillCurrent({owner,view,fingerprint:identity.fingerprint},{owner:ownerRef.current,view:viewSelection.current,identity:membersRef.current.get(path)});
   setSaving(current=>new Set(current).add(path));setViewedError('');
   try{
    const committed=await mutateViewed(viewedKey(owner,view),record=>mark?markViewed(record,path,identity.fingerprint):unmarkViewed(record,path));
    if(!committed)throw new Error('conflict');
+   if(!current())return;
    setChecklist(current=>{const states=new Map(current.states);states.set(path,mark?'viewed':'unviewed');const next={...current,states,viewed:[...states.values()].filter(state=>state==='viewed').length};setAnnounce(`${next.viewed} of ${next.total} viewed.`);return next;});
-  }catch{setViewedError('Viewed status could not be saved. Retry.');setAnnounce('Viewed status could not be saved.');}
-  finally{setSaving(current=>{const next=new Set(current);next.delete(path);return next;});}
+  }catch{
+   if(current()){setViewedError('Viewed status could not be saved. Retry.');setAnnounce('Viewed status could not be saved.');}
+  }finally{setSaving(current=>{const next=new Set(current);next.delete(path);return next;});}
  };
  const retry=useCallback(()=>{generation.current++;setChecklist(current=>({...current,state:'loading'}));void load();},[load]);
  const apply=async(type:string,path:string)=>{if(!value||value.gitWrite!==true||pending)return;setPending(true);try{await post(base+'/actions',{id:crypto.randomUUID(),type,payload:{paths:[path],revision:value.revision,expectedHead:value.head},...(query.get('threadId')?{threadId:query.get('threadId')}:{})});await load();}catch(error){setError(message(error));}finally{setPending(false);}};
