@@ -41,3 +41,4 @@
 .split-thread-header>.chat-view-header>.header-actions{flex:none}
 @container(max-width:640px){.split-thread-header>.chat-view-header>.conversation-metadata{display:none}}
 .split-pane.is-collapsed .split-thread-header,.split-pane.is-collapsed .split-area-selector{display:none}
+.split-workspace .sr-only { position:absolute; width:1px; height:1px; margin:-1px; overflow:hidden; clip:rect(0,0,0,0); white-space:nowrap; }
