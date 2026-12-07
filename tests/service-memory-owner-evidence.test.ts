@@ -64,6 +64,7 @@ it('rejects custody-inconsistent durable thread owner evidence before idle learn
   await expect(x.memory.reviewAfter({ threadId: x.thread.id, runId: 'run-a', epoch: 1 }, true)).rejects.toMatchObject({ code: 'EXECUTION_CONTEXT_STORE_INVALID' });
   expect(x.start).not.toHaveBeenCalled();
 });
+
 it('uses validated stored thread evidence before idle curation admission', () => {
   const valid = fixture();
   expect(() => valid.memory.curateIdle()).not.toThrow();

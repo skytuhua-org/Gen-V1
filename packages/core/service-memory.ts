@@ -42,7 +42,7 @@ export interface ServiceMemoryHost {
 	releaseRequest(requestId: string): void;
 }
 
-function storedIdleThreads(store: Store): Thread[] {
+function storedMemoryThreads(store: Store): Thread[] {
 	const rows = store.db.prepare('SELECT id FROM entities WHERE kind=? ORDER BY rowid').all('thread') as { id: string }[];
 	return rows.flatMap(row => {
 		const thread = storedExecutionThread(store, row.id);
@@ -76,7 +76,7 @@ export class ServiceMemory {
 		return this.instance ??= new ProjectMemoryHost(this.host.store, {
 			extractionFactory: this.options.extractionFactory, extractionAdmission: this.options.extractionAdmission, extractionTimeoutMs: this.options.extractionTimeoutMs,
 			readFileSource: (owner, ref) => this.host.sourceWorkbench.retainedFile({ logicalOwner: owner, ref }),
-			canExtract: () => !this.host.isClosed() && !this.host.isClosing() && !this.host.predictionMutations() && !storedIdleThreads(this.host.store).some(thread => !!thread.runId || thread.status === 'working' || thread.status === 'awaiting_input'),
+			canExtract: () => !this.host.isClosed() && !this.host.isClosing() && !this.host.predictionMutations() && !storedMemoryThreads(this.host.store).some(thread => !!thread.runId || thread.status === 'working' || thread.status === 'awaiting_input'),
 			beforeExtract: async () => { if (this.host.reviewing()) await this.host.cancelReview(); },
 		});
 	}
@@ -119,7 +119,7 @@ export class ServiceMemory {
 		if (host.source()) return false;
 		if (host.isClosed() || !host.learningSupported() || host.learning.busy) return false;
 		const thread = storedExecutionThread(store, ctx.threadId), preferences = host.preferences();
-		if (!thread || thread.sideParentId || thread.mode === 'plan' || thread.epoch !== ctx.epoch || thread.runId || !thread.modelId || !isConnectionProviderId(modelProvider(thread.modelId)) || !['ready', 'completed'].includes(thread.status) || storedExecutionArchiveMarker(store, thread.id) || storedIdleThreads(store).some(item => item.runId) || host.hasGate(thread.id) || store.all<WorkbenchQueuedInput>('outbox', thread.id).some(input => input.status !== 'handled') || store.all<Operation>('operation', thread.id).some(op => ['prepared', 'running', 'unknown'].includes(op.status)) || !preferences.learningEnabled || !force && (!preferences.learningInterval || (host.learningCalls.get(thread.id) ?? 0) < preferences.learningInterval)) return false;
+		if (!thread || thread.sideParentId || thread.mode === 'plan' || thread.epoch !== ctx.epoch || thread.runId || !thread.modelId || !isConnectionProviderId(modelProvider(thread.modelId)) || !['ready', 'completed'].includes(thread.status) || storedExecutionArchiveMarker(store, thread.id) || storedMemoryThreads(store).some(item => item.runId) || host.hasGate(thread.id) || store.all<WorkbenchQueuedInput>('outbox', thread.id).some(input => input.status !== 'handled') || store.all<Operation>('operation', thread.id).some(op => ['prepared', 'running', 'unknown'].includes(op.status)) || !preferences.learningEnabled || !force && (!preferences.learningInterval || (host.learningCalls.get(thread.id) ?? 0) < preferences.learningInterval)) return false;
 		if (!store.all<Message>('message', thread.id).some(message => message.role === 'assistant' && message.runId === ctx.runId)) return false;
 		const job: LearningJob = { source: { ...ctx }, modelId: thread.modelId, accountId: thread.accountId ?? null, thinkingLevel: thread.thinkingLevel, prompt: learningReviewPrompt(store, thread, ctx, skillIndex(store)) };
 		host.learningCalls.set(thread.id, 0);
@@ -129,7 +129,7 @@ export class ServiceMemory {
 
 	curateIdle(): void {
 		const preferences = this.host.preferences(), stamp = Date.now(), store = this.host.store, host = this.host;
-		if (!preferences.skillCurator || host.reviewing() || stamp - host.lastActivity() < 2 * 60 * 60 * 1000 || storedIdleThreads(store).some(thread => thread.runId)) return;
+		if (!preferences.skillCurator || host.reviewing() || stamp - host.lastActivity() < 2 * 60 * 60 * 1000 || storedMemoryThreads(store).some(thread => thread.runId)) return;
 		const old = store.get<{ lastCuratedAt?: string }>('learningStatus', 'global');
 		if (old?.lastCuratedAt && stamp - Date.parse(old.lastCuratedAt) < 7 * 24 * 60 * 60 * 1000) return;
 		const source = host.source();
