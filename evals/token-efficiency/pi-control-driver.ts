@@ -13,7 +13,7 @@ import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cac
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
-import { observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
+import { completeExactPhysicalCoverage, observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
 import { upsertAttemptUsage, type AttemptUsageLedger } from '../../packages/runtime/token-usage-normalization.ts';
 import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
@@ -305,7 +305,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
   session.agent.streamFunction = observePiAttemptUsage(session.agent.streamFunction, model, phase, emit);
   return () => {
-    const complete = streams.length > 0 && rejected === 0 && streams.every(stream => stream.terminal && stream.physicalAttemptIds.size === 1);
+    const complete = completeExactPhysicalCoverage(receipts, rejected);
     const rows = [...ledger.values()]
       .filter(receipt => complete ? receipt.attemptScope === 'physical_attempt' : true)
       .map(receipt => ({

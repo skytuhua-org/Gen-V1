@@ -476,9 +476,7 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   try {
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
-      usage: report.wholeTaskCoverage === 'complete'
-        ? report.attempts.filter(receipt => receipt.attemptScope === 'physical_attempt')
-        : report.attempts,
+      usage: report.attempts,
       usageCoverage: report.wholeTaskCoverage === 'complete' ? 'complete' : report.wholeTaskCoverage === 'incomplete' ? 'partial' : 'unknown',
     };
   } finally { store.close(); }
