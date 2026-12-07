@@ -57,6 +57,7 @@ const executionResourceSchema = z.looseObject({
 });
 export function storedExecutionResources(store: Store, threadId: string): ResourceGrant[] {
   const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY id LIMIT 257').all('resource', threadId) as { id: string; threadId: string | null; body: string }[];
+  if (rows.length > 256) invalidExecutionContextState();
   return rows.map(row => {
     const resource = checkedExecutionState(executionResourceSchema, executionJson(row.body)) as unknown as ResourceGrant;
     if (resource.id !== row.id || resource.threadId !== threadId || row.threadId !== threadId) invalidExecutionContextState();
