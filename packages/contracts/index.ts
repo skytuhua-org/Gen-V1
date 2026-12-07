@@ -36,7 +36,7 @@ export interface CommandReceipt { commandId: string; eventSeq: number; result: u
 export interface ToolCall { name: string; args: Record<string, unknown> }
 export interface RuntimeEvent { type: string; threadId: string; runId: string; epoch: number; [key: string]: unknown }
 type NativeAttemptUsageBase = Pick<import('./token-efficiency.ts').AttemptUsageInputV1,
-  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef'>;
+  'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'pricing' | 'measurementRef' | 'measurementCoverage'>;
 export type NativeAttemptUsageV1 = Omit<NativeAttemptUsageBase, 'pricing'> & { pricing?: NativeAttemptUsageBase['pricing'] };
 export interface RuntimeCallbacks {
   onEvent: (event: RuntimeEvent) => void;
