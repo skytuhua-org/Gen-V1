@@ -195,7 +195,7 @@ test('ownerless usage retains details rather than assuming a destination',async(
 });
 test('Memory preserves its unsaved draft through navigation and reload',async({page})=>{
  await page.goto('/redundant-ui');await page.getByRole('button',{name:'Memory',exact:true}).click();
- const editor=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(editor).toBeEnabled();await editor.fill('Keep this unsaved owner A note.');
+ const editor=page.getByRole('textbox',{name:'Note content: decision',exact:true});await expect(editor).toBeEnabled();await editor.fill('Keep this unsaved owner A note.');
  await page.getByRole('button',{name:'Usage panel',exact:true}).click();
  await expect(page.getByRole('region',{name:'Thread memory',exact:true})).toHaveCount(0);
  await expect(editor).toHaveCount(0);

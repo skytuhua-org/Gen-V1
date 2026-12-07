@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
-import type {Browser, Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import type {Page} from '@playwright/test';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -38,12 +38,10 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 type HarnessWindow = {type(value: string): void; calls: string[]};
 
 describe('slash-command palette list navigation keys', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
-  afterAll(async () => {await browser?.close();});
+  const browserFixture = bundledBrowserFixture(fixture);
 
   async function open(): Promise<Page> {
-    const page = await openBundledPage(browser, script);
+    const page = await browserFixture.open();
     await page.evaluate(() => (window as unknown as HarnessWindow).type('/'));
     await page.locator('.composer-command-option').nth(14).waitFor({state: 'visible'});
     return page;
@@ -64,7 +62,6 @@ describe('slash-command palette list navigation keys', () => {
     await box.press('Home');
     await active(page, '-model');
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).calls.filter(url => url.includes('cursor=more')).length)).toBe(1);
-    await page.close();
   });
   it('PageDown and PageUp move by the rendered page size without wrapping', async () => {
     const page = await open();
@@ -78,7 +75,6 @@ describe('slash-command palette list navigation keys', () => {
     await active(page, '-model');
     await box.press('PageUp');
     await active(page, '-model');
-    await page.close();
   });
   it('Shift+End is left to the textarea and does not move the palette selection', async () => {
     const page = await open();
@@ -89,6 +85,5 @@ describe('slash-command palette list navigation keys', () => {
     await page.waitForTimeout(100);
     await active(page, '-model');
     expect(await page.evaluate(() => document.querySelector('textarea')!.selectionStart)).toBe(1);
-    await page.close();
   });
 });

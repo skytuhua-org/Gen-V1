@@ -1,0 +1,302 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-07T18:03:27.339Z",
+  "dataDir": "<harness-data>",
+  "projectRoot": "<review-project>",
+  "modelId": "openai/gpt-5.6-luna",
+  "status": "PASS",
+  "checks": {
+    "parentNativeSession": true,
+    "successAdvisory": true,
+    "exactSourceCut": true,
+    "successNotUnknownOrFailed": true,
+    "successCancellationSettled": true,
+    "liveModelEvidence": true,
+    "backgroundReviewPhase": true,
+    "mutableToolDenied": true,
+    "preemptionCancelled": true,
+    "preemptionPermitReleased": true,
+    "preemptionHistoricalAdvisory": true,
+    "foregroundCompleted": true
+  },
+  "events": [],
+  "availableModels": [
+    "openai/chat-latest",
+    "openai/gpt-4.1",
+    "openai/gpt-4.1-mini",
+    "openai/gpt-4o",
+    "openai/gpt-4o-2024-08-06",
+    "openai/gpt-4o-2024-11-20",
+    "openai/gpt-4o-mini",
+    "openai/gpt-5",
+    "openai/gpt-5-mini",
+    "openai/gpt-5-nano",
+    "openai/gpt-5-pro",
+    "openai/gpt-5.1",
+    "openai/gpt-5.2",
+    "openai/gpt-5.2-pro",
+    "openai/gpt-5.3-codex",
+    "openai/gpt-5.4",
+    "openai/gpt-5.4-mini",
+    "openai/gpt-5.4-nano",
+    "openai/gpt-5.4-pro",
+    "openai/gpt-5.5",
+    "openai/gpt-5.5-pro",
+    "openai/gpt-5.6-cyber",
+    "openai/gpt-5.6-luna",
+    "openai/gpt-5.6-sol",
+    "openai/gpt-5.6-terra",
+    "openai/gpt-6-astra",
+    "openai/gpt-6-astra-healthcare",
+    "openai/gpt-6-cyber",
+    "openai/gpt-6-luna",
+    "openai/gpt-6-sol",
+    "openai/gpt-6.1-sol",
+    "openai/gpt-6.1-sol-healthcare",
+    "openai/gpt-6.1-terra",
+    "openai/gpt-6.2-astra",
+    "openai/gpt-6.2-astra-healthcare",
+    "openai/gpt-6.2-sol",
+    "openai/gpt-6.2-sol-healthcare",
+    "openai/gpt-daybreak-blue-latest",
+    "openai/gpt-daybreak-red-latest",
+    "openai/o3",
+    "openai/o3-pro"
+  ],
+  "model": {
+    "id": "openai/gpt-5.6-luna",
+    "provider": "openai",
+    "name": "GPT-5.6 Luna",
+    "thinkingLevels": [
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ]
+  },
+  "setup": {
+    "projectId": "1d813a51-879a-40bf-8450-ab35c63fac19",
+    "threadId": "2c8b45a7-c679-4e45-b1a9-ec618064c501",
+    "resourceId": "08dbe772-d34d-4975-9b2c-42fc70e83e52"
+  },
+  "parent": {
+    "status": "ready",
+    "sessionPathPresent": true,
+    "modelId": "openai/gpt-5.6-luna",
+    "accountId": null,
+    "epoch": 1,
+    "runId": "24d50ae7-16c4-4766-9616-79846d95e0fe",
+    "sentAtMs": 1796666622283,
+    "turnTiming": {
+      "runId": "24d50ae7-16c4-4766-9616-79846d95e0fe",
+      "threadId": "2c8b45a7-c679-4e45-b1a9-ec618064c501",
+      "startedAt": "2026-12-07T18:03:45.243Z",
+      "endedAt": "2026-12-07T18:03:55.160Z",
+      "outcome": "completed"
+    }
+  },
+  "delegatedParent": {
+    "status": "ready",
+    "runId": "09b2cdff-92a9-481a-93a6-0d938ef199ad",
+    "turnTiming": {
+      "runId": "09b2cdff-92a9-481a-93a6-0d938ef199ad",
+      "threadId": "2c8b45a7-c679-4e45-b1a9-ec618064c501",
+      "startedAt": "2026-12-07T18:03:55.445Z",
+      "endedAt": "2026-12-07T18:04:01.424Z",
+      "outcome": "completed"
+    }
+  },
+  "toolDenial": {
+    "mutableTool": "ui_present",
+    "mutableDenied": {
+      "code": "INVALID_INPUT",
+      "message": "A review fork requires a pinned source cut, registered read-only tool list and explicit auxiliary budget."
+    }
+  },
+  "successLane": {
+    "workId": "a7166719-1ac4-42dc-9208-8c1043cdae6e",
+    "admittedState": "QUEUED",
+    "blockedReason": null,
+    "advisory": {
+      "forkId": "fork-a41dc72b7df0-369fdb78-7b6a-4450-95d8-cd748b22b1bb",
+      "parentThreadId": "2c8b45a7-c679-4e45-b1a9-ec618064c501",
+      "sourceCutDigest": "a41dc72b7df0ef34c8df4bf7177d4b9ebeac027eebf2de8aca652d4ad1a2bf7a",
+      "historical": false,
+      "contentLength": 1925,
+      "contentPreview": "1. **In-process child:** Cheapest and easiest to lock and revoke, but supervisor restart or host close terminates custody; grandchildren can outlive the parent unless explicitly tracked. Failure evidence: parent-death cleanup is not a durable guarantee.\n\n2. **Detached process tree:** Survives supervisor restart and may survive host close, but orphaned grandchildren, leaked locks, and budget revocation become recovery problems. Tradeoff: better availability, weaker ownership unless every descenda",
+      "modelEvidence": {
+        "budget": {
+          "maxCalls": 2,
+          "maxTokens": 16000
+        },
+        "requestCount": 1,
+        "inputTokens": 10378,
+        "outputTokens": 1253,
+        "cacheReadTokens": null,
+        "cacheWriteTokens": null,
+        "totalTokens": 11631,
+        "requests": [
+          {
+            "sequence": 1,
+            "phase": "background",
+            "outcome": "completed",
+            "usage": {
+              "inputTokens": 10378,
+              "outputTokens": 1253,
+              "cacheReadTokens": null,
+              "cacheWriteTokens": null,
+              "cost": null
+            },
+            "usageConvention": "provider-reported",
+            "timings": {
+              "queued": 1796666707894,
+              "acquired": 0.21980000000621658,
+              "runtimeReady": 0.3212000000057742,
+              "requestSent": 0.3224000000045635,
+              "firstProviderDelta": 20273.122700000007,
+              "firstPublicDelta": null,
+              "settled": 26573.93070000001,
+              "teardownConfirmed": 26573.994300000006
+            }
+          }
+        ]
+      }
+    },
+    "workAfter": {
+      "state": "RUNNING",
+      "outcome": null,
+      "error": null,
+      "invalidated": false
+    },
+    "occurrenceKey": "[\"a7166719-1ac4-42dc-9208-8c1043cdae6e:idle\",1,1796666701529]",
+    "cancellation": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "error": null,
+      "settledAtMs": 1796666735115,
+      "wakeupState": "CANCELLED"
+    }
+  },
+  "preemptionLane": {
+    "workId": "b4491856-bd02-4661-85c0-fc43dfc51e3f",
+    "admittedState": "QUEUED",
+    "blockedReason": null,
+    "runningObserved": {
+      "state": "RUNNING",
+      "startedAtMs": 1796666796065,
+      "lastRunAtMs": 1796666796065
+    },
+    "nativeSession": {
+      "path": "<pi-session>",
+      "mtimeMs": 1796666803826.517,
+      "birthtimeMs": 1796666803826.517,
+      "size": 48887
+    },
+    "dynamicPreemptTiming": {
+      "assistantSeenAtMs": 1796666820253,
+      "preemptionSentAtMs": 1796666820373,
+      "sendAfterAssistantMs": 120,
+      "nativeSessionMs": 1796666803826.517,
+      "runningToNativeMs": 7761.51708984375
+    },
+    "advisories": [
+      {
+        "occurrenceKey": "[\"b4491856-bd02-4661-85c0-fc43dfc51e3f:idle\",1,1796666795123]",
+        "invalidated": true,
+        "hasAdvisory": true,
+        "contentLength": 1752,
+        "historical": true,
+        "modelEvidence": {
+          "budget": {
+            "maxCalls": 2,
+            "maxTokens": 16000
+          },
+          "requestCount": 1,
+          "inputTokens": 10366,
+          "outputTokens": 812,
+          "cacheReadTokens": null,
+          "cacheWriteTokens": null,
+          "totalTokens": 11178,
+          "requests": [
+            {
+              "sequence": 1,
+              "phase": "background",
+              "outcome": "completed",
+              "usage": {
+                "inputTokens": 10366,
+                "outputTokens": 812,
+                "cacheReadTokens": null,
+                "cacheWriteTokens": null,
+                "cost": null
+              },
+              "usageConvention": "provider-reported",
+              "timings": {
+                "queued": 1796666801409,
+                "acquired": 0.25269999998272397,
+                "runtimeReady": 0.40599999998812564,
+                "requestSent": 0.40799999999580905,
+                "firstProviderDelta": 14102.709899999987,
+                "firstPublicDelta": null,
+                "settled": 18926.02799999999,
+                "teardownConfirmed": 18926.088499999983
+              }
+            }
+          ]
+        }
+      }
+    ],
+    "workAfter": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "error": "Cancellation requested by new foreground work.",
+      "settledAtMs": 1796666820639
+    },
+    "permitCustody": {
+      "heldBeforePreemption": true,
+      "heldAfterSettle": false,
+      "preemptionSentAtMs": 1796666820373,
+      "teardownSettlementAtMs": 1796666820639,
+      "settlementLatencyMs": 266,
+      "interpretation": "Settlement of an active preempted fork occurs only after the idle executor reports confirmed native teardown; the capacity permit must still have been held before preemption and be absent after settlement."
+    },
+    "foregroundAfter": {
+      "status": "ready",
+      "runId": null,
+      "proofRunId": "f02167f6-6b6b-4298-9591-a0842c3664c5",
+      "sessionPathPresent": true,
+      "sentAtMs": 1796666820373,
+      "turnTiming": {
+        "runId": "f02167f6-6b6b-4298-9591-a0842c3664c5",
+        "threadId": "2c8b45a7-c679-4e45-b1a9-ec618064c501",
+        "startedAt": "2026-12-07T18:07:00.447Z",
+        "endedAt": "2026-12-07T18:07:05.503Z",
+        "outcome": "completed"
+      }
+    }
+  },
+  "foregroundMessages": [
+    {
+      "contentPreview": "live parent ready.",
+      "runId": "24d50ae7-16c4-4766-9616-79846d95e0fe"
+    },
+    {
+      "contentPreview": "acknowledged.",
+      "runId": "09b2cdff-92a9-481a-93a6-0d938ef199ad"
+    },
+    {
+      "contentPreview": "foreground preempted idle.",
+      "runId": "f02167f6-6b6b-4298-9591-a0842c3664c5"
+    }
+  ],
+  "dispose": {
+    "service": true,
+    "store": true,
+    "profile": true
+  },
+  "finishedAt": "2026-12-07T18:07:05.745Z",
+  "candidateOnly": false,
+  "source": "exact merged main source head 4c40c54198fb9bc86c9be98c84da5ed79dd4e48b final live fork evidence",
+  "boundary": "Real OpenAI OAuth subscription path using the pinned Hermes/Pi wrapper. This artifact proves exact immutable source-cut custody, bounded auxiliary call/token accounting, mutable-tool denial, foreground coexistence, cancellation with confirmed teardown, and a late successful review result retained only as invalidated historical output. It does not claim strict provider-imposed pre-dispatch token hard-cap enforcement."
+}

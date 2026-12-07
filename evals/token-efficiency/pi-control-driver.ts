@@ -10,15 +10,19 @@ import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type
 import { cases, type TaskCase } from './cases.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
+import { driverArgvDigest } from './driver-argv.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
-import { observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
+import { completeExactPhysicalCoverage, observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
 import { upsertAttemptUsage, type AttemptUsageLedger } from '../../packages/runtime/token-usage-normalization.ts';
 import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
 const modelId = 'openai/gpt-6.1-terra';
 const driverId = 'pi-standalone-openai-live-smoke-v1';
+// Single source of truth for the bounded control retry policy; the durable evidence
+// configDigest below must encode these exact values or measurement provenance is mislabeled.
+const controlRetry = { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } };
 const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 
 export function supportsPiControlCase(task: TaskCase): boolean {
@@ -110,12 +114,12 @@ function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeou
   const controls = Object.values(config.arms).filter(arm => arm.harness === 'pi-standalone-sdk');
   const control = controls[0];
   if (controls.length !== 1 || !control || control.version !== '1.8.0' || control.driver.protocolVersion !== 1 || control.driver.commandId !== driverId ||
-    !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: true })) {
+    !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: false })) {
     throw new Error('Frozen manifest does not authorize exactly one version-pinned standalone Pi control arm');
   }
   const dependency = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@earendil-works/pi-coding-agent'];
   if (dependency !== '1.8.0') throw new Error('Standalone Pi control requires the source-pinned Pi SDK 1.8.0 dependency');
-  if (control.driver.argvDigest !== sha256(JSON.stringify(process.argv.slice(2)))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
+  if (control.driver.argvDigest !== driverArgvDigest(process.argv.slice(2))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
   if (head !== control.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen control-driver commit');
@@ -269,7 +273,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   const coverageByAttempt = new Map<string, StreamCoverage>();
   let rejected = 0;
   let invocation = 0;
-  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', retries: 0 }));
+  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', agentMaxRetries: controlRetry.maxRetries, providerMaxRetries: controlRetry.provider.maxRetries }));
   const emit = (receipt: PiAttemptUsage) => {
     receipts.push(receipt);
     if (receipt.attemptScope === 'unresolved' && !coverageByAttempt.has(receipt.attemptId)) {
@@ -305,7 +309,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
   session.agent.streamFunction = observePiAttemptUsage(session.agent.streamFunction, model, phase, emit);
   return () => {
-    const complete = streams.length > 0 && rejected === 0 && streams.every(stream => stream.terminal && stream.physicalAttemptIds.size === 1);
+    const complete = completeExactPhysicalCoverage(receipts, rejected);
     const rows = [...ledger.values()]
       .filter(receipt => complete ? receipt.attemptScope === 'physical_attempt' : true)
       .map(receipt => ({
@@ -328,18 +332,33 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
 }
 
-async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<'completed' | 'timeout' | 'failed'> {
+export function terminalAssistantError(messages: readonly unknown[], startIndex: number): string | undefined {
+  for (const message of messages.slice(startIndex).reverse()) {
+    const row = typeof message === 'object' && message !== null ? message as { role?: unknown; stopReason?: unknown; errorMessage?: unknown } : {};
+    if (row.role !== 'assistant' || row.stopReason !== 'error') continue;
+    return typeof row.errorMessage === 'string' && row.errorMessage ? row.errorMessage.slice(0, 1000) : 'assistant provider response failed';
+  }
+  return undefined;
+}
+
+async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<{ status: 'completed' | 'timeout' | 'failed'; error?: string }> {
   let timer: NodeJS.Timeout | undefined;
+  const messageStart = session.messages.length;
   try {
     const outcome = await Promise.race([
-      session.prompt(content).then(() => 'completed' as const, () => 'failed' as const),
-      new Promise<'timeout'>(resolvePromise => { timer = setTimeout(() => resolvePromise('timeout'), timeoutMs); }),
+      session.prompt(content).then(
+        () => ({ status: 'completed' as const }),
+        (error: unknown) => ({ status: 'failed' as const, error: (error instanceof Error ? error.message : String(error)).slice(0, 1000) }),
+      ),
+      new Promise<{ status: 'timeout' }>(resolvePromise => { timer = setTimeout(() => resolvePromise({ status: 'timeout' }), timeoutMs); }),
     ]);
-    if (outcome === 'timeout') {
+    if (outcome.status === 'timeout') {
       await session.abort().catch(() => undefined);
       await session.waitForIdle().catch(() => undefined);
+      return outcome;
     }
-    return outcome;
+    const assistantError = outcome.status === 'completed' ? terminalAssistantError(session.messages, messageStart) : undefined;
+    return assistantError ? { status: 'failed', error: assistantError } : outcome;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -361,7 +380,6 @@ async function runPiCacheWarmup(options: {
   const workspace = join(options.root, options.slot.id + '-warmup', 'workspace');
   let session: AgentSession | undefined;
   let finishUsage: (() => UsageObservation) | undefined;
-  let retryObserved = false;
   try {
     await mkdir(workspace, { recursive: true });
     await injectFixtures(workspace, options.task.fixtures);
@@ -371,7 +389,7 @@ async function runPiCacheWarmup(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+      retry: controlRetry,
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -388,22 +406,21 @@ async function runPiCacheWarmup(options: {
     session.subscribe(event => {
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
-      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
     });
     finishUsage = observeUsage(session, options.slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     const terminal = await promptWithTimeout(session, artifactClarifiedTurn(options.task, options.task.turns[0]!, 0), options.timeoutMs);
     const usage = finishUsage();
-    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    const cleanCoverage = usage.usageCoverage === 'complete';
     return {
       usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
       usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
-      settled: terminal === 'completed',
+      settled: terminal.status === 'completed',
       settledAtMs: Date.now(),
     };
   } catch {
     if (finishUsage) {
       const usage = finishUsage();
-      const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+      const cleanCoverage = usage.usageCoverage === 'complete';
       return {
         usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
         usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
@@ -459,7 +476,7 @@ async function runPiSlot(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+      retry: controlRetry,
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -474,27 +491,28 @@ async function runPiSlot(options: {
     session = created.session;
     let compaction = false;
     let effectCount = 0;
-    let retryObserved = false;
     const readObserver = createPiReadObserver();
     session.subscribe(event => {
       readObserver.event(event);
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
-      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
       if (event.type === 'tool_execution_end' && mutationTools.has(event.toolName)) effectCount++;
     });
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     let settledUserTurns = 0;
     let terminal: 'completed' | 'timeout' | 'failed' = 'completed';
+    let terminalError: string | undefined;
     for (const [turnIndex, turn] of task.turns.entries()) {
       if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
-      terminal = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
+      const prompted = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
+      terminal = prompted.status;
+      terminalError = prompted.error;
       if (terminal !== 'completed') break;
       settledUserTurns++;
     }
     const assistantText = session.getLastAssistantText() ?? '';
     const usage = finishUsage();
-    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    const cleanCoverage = usage.usageCoverage === 'complete';
     const measuredCoverage = cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage;
     if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
     return { row: {
@@ -506,6 +524,7 @@ async function runPiSlot(options: {
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       settledAt: new Date().toISOString(),
+      ...(terminalError ? { error: terminalError } : {}),
     }, cacheReceipt };
   } catch (error) {
     return { row: {
@@ -521,7 +540,7 @@ async function runPiSlot(options: {
   }
 }
 
-function numericCost(row: Pick<Row, 'usage'>): number | null {
+export function numericCost(row: Pick<Row, 'usage'>): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
   let measured = 0;
@@ -534,11 +553,14 @@ function numericCost(row: Pick<Row, 'usage'>): number | null {
   return measured ? sum : null;
 }
 
-function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
+export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as { attemptScope?: string; dispatch?: string; normalized?: { logicalInput?: number | null; totalOutput?: number | null } }[]) {
     if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') {
-      if (attempt.dispatch === 'dispatch_uncertain') total.unresolvedCoverage++;
+      if (attempt.dispatch === 'dispatch_uncertain') {
+        total.unresolvedCoverage++;
+        total.unknown = true;
+      }
       continue;
     }
     total.attempts++;
@@ -565,7 +587,7 @@ function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: strin
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Standalone Pi control uses SDK 1.8.0 with retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one provider response and no retry event.',
+    limitations: 'Standalone Pi control uses SDK 1.8.0 with bounded agent-level retries enabled (maximum two) and provider-level retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one reconciled provider response or an exactly accounted pre-stream rejection.',
   };
 }
 

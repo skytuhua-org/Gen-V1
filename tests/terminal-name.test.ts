@@ -140,3 +140,14 @@ describe('TerminalHost rename command (#1640 T02)', () => {
     await expect(host2.command(opened.id, 'project-a', 'thread-a', rename('Other'))).rejects.toMatchObject({ code: 'TERMINAL_ENDED' });
   });
 });
+
+describe('TerminalHost reopen after exit', () => {
+  it('rejects reopening a live-session id whose process already exited', async () => {
+    const { host } = fixture();
+    await host.open({ ...openInput, terminalId: 'term-1' });
+    spawned[0].emitExit(7);
+    // The dead session still sits in the host's session map (eviction keeps up to 48).
+    await expect(host.open({ ...openInput, terminalId: 'term-1' })).rejects.toMatchObject({ code: 'TERMINAL_ENDED' });
+    await expect(host.open({ ...openInput, terminalId: 'term-2' })).resolves.toMatchObject({ id: 'term-2', exited: false });
+  });
+});

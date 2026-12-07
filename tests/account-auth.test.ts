@@ -51,6 +51,23 @@ it('retains durable unconfirmed ownership and never probes a signing-in account'
   expect(await readAccountAuth(store,target,probe)).toMatchObject({state:'signing-in'}); holdAccountLogin(store,lease);endAccountLogin(store,lease);
   expect(await readAccountAuth(store,target,probe)).toMatchObject({state:'blocked'});expect(probe).not.toHaveBeenCalled();
 });
+it('rejects malformed or custody-inconsistent login lease evidence before readiness authority', async () => {
+  const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, key=JSON.stringify(['openai',null]), probe=vi.fn();
+  const valid={id:key,nonce:'123e4567-e89b-42d3-a456-426614174001',ownerPid:process.pid,expiresAt:Date.now()+60000};
+  store.internal('fixture.bad-login',null,()=>store.put('accountLogin',key,null,{...valid,expiresAt:String(valid.expiresAt)}));
+  await expect(readAccountAuth(store,target,probe)).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+  store.internal('fixture.foreign-login',null,()=>{store.remove('accountLogin',key);store.put('accountLogin','foreign-login-key',null,valid);});
+  await expect(readAccountAuth(store,target,probe)).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+  expect(probe).not.toHaveBeenCalled();
+});
+it('validates account-use evidence while retaining valid non-blocking rows', async () => {
+  const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, useId='123e4567-e89b-42d3-a456-426614174000';
+  const inspect=vi.fn(async()=>({state:'configured' as const,identity:unavailableIdentity(),message:'configured'}));
+  store.internal('fixture.valid-use',null,()=>store.put('accountUse',useId,null,{id:useId,nonce:'123e4567-e89b-42d3-a456-426614174001',providerId:'openai',accountId:null,ownerPid:process.pid}));
+  await expect(readAccountAuth(store,target,inspect)).resolves.toMatchObject({state:'configured'});
+  store.internal('fixture.bad-use',null,()=>store.put('accountUse',useId,null,{id:useId,nonce:'123e4567-e89b-42d3-a456-426614174001',providerId:'openai',accountId:null,ownerPid:process.pid,shutdownUnconfirmed:'true'}));
+  await expect(readAccountAuth(store,target,inspect)).rejects.toMatchObject({code:'ACCOUNT_STORE_INVALID'});
+});
 it('blocks local credential mutation during account use and releases mutation ownership only after completion', async () => {
   const {store}=await fixture(), target={providerId:'openai' as const,accountId:null}, resolver=accountResolver(store), use=resolver.claimUse!('openai',null), remove=vi.fn(async()=>{});
   await expect(signOutAccount(store,target,remove)).rejects.toMatchObject({code:'ACCOUNT_BUSY'});expect(remove).not.toHaveBeenCalled();resolver.releaseUse!(use);

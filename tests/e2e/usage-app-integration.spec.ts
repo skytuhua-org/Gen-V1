@@ -47,7 +47,7 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
   layout=applySplitWorkspaceCommand(layout,'pane.split',{paneId:'pane-main',newPaneId:'pane-other',splitId:'usage-split',axis:'horizontal',view:{id:'thread:other',kind:'thread',binding:{authority:{kind:'local'},threadId:'other'}}});
   await page.route('**/api/split-workspace?*',r=>r.fulfill({json:layout}));
   await page.route('**/api/split-workspace/profiles?*',r=>r.fulfill({json:[]}));
-  await page.route('**/api/split-workspace/commands',r=>{const c=r.request().postDataJSON();layout=applySplitWorkspaceCommand(layout,c.type,c.payload);return r.fulfill({json:{commandId:c.id,seq:1,result:layout}});});
+  await page.route('**/api/split-workspace/commands',r=>{const c=r.request().postDataJSON();layout=applySplitWorkspaceCommand(layout,c.type,c.payload);return r.fulfill({json:{commandId:c.id,eventSeq:1,result:layout}});});
  }
  await page.goto('/');await expect(page.locator('textarea[aria-label="Message"]').first()).toBeVisible({timeout:15000});return h;
 }
@@ -134,7 +134,7 @@ test('canonical App migrates the old Usage route without a modal and leaves save
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.activeTab)).toBe('notes');
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.openTabs)).toContain('notes');
  await expect(page.getByRole('region',{name:'Thread memory',exact:true})).toHaveCount(1);
- await expect(page.getByRole('textbox',{name:'Note preserved',exact:true})).toHaveValue('Keep the existing source decision.');
+ await expect(page.getByRole('textbox',{name:'Note content: preserved',exact:true})).toHaveValue('Keep the existing source decision.');
  await page.getByRole('button',{name:'Close Memory tab',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.activeTab)).toBe('artifact');
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.openTabs)).toEqual(['artifact']);

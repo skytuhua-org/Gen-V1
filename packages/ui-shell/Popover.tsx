@@ -73,8 +73,9 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
     const pointer = () => { modality.current = 'pointer'; };
     const keyboard = () => { modality.current = 'keyboard'; };
     owner.addEventListener('pointerdown', pointer, true);
+    owner.addEventListener('pointerover', pointer, true);
     owner.addEventListener('keydown', keyboard, true);
-    return () => { owner.removeEventListener('pointerdown', pointer, true); owner.removeEventListener('keydown', keyboard, true); };
+    return () => { owner.removeEventListener('pointerdown', pointer, true); owner.removeEventListener('pointerover', pointer, true); owner.removeEventListener('keydown', keyboard, true); };
   }, [anchor]);
   // Without an owner-managed `present`, stay mounted until the CSS exit finishes.
   const [exit, setExit] = useState({ open, leaving: false });

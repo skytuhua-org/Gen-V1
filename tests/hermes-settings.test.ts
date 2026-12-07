@@ -24,6 +24,15 @@ it('refuses typed-child metadata for a stale run owner',async()=>{
  });
  await expect(hermesSettings(store,{threadId:'child',runId:'old',epoch:1} as StartRun)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
 });
+it('fails closed for contradictory durable archive custody before prompt-module selection',async()=>{
+ const store=await fixture(),input={threadId:'main',runId:'run',epoch:1,modelId:'model',inputId:'input',prompt:'hello',resources:[],sessionPath:null} as StartRun;
+ store.internal('fixture',null,()=>{
+  store.put('thread','main','main',{id:'main',kind:'main',status:'working',runId:'run',epoch:1,modelId:'model',projectName:null});
+  store.put('archivedThread','main','foreign-thread',true);
+ });
+ await expect(hermesSettings(store,input,{promptModules:true})).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
+});
+
 it('rebases schema references without changing literal objects with a $ref key',async()=>{
  const store=await fixture(),ctx={threadId:'child',runId:'current',epoch:2};
  const literal={$ref:'#/literal'};

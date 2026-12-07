@@ -6,6 +6,8 @@ import './terminal-read.css';
 import {ariaKeyShortcuts} from './keyboard-bindings';
 import {TerminalFind} from './TerminalFind';
 import {captureTerminalExcerpt,type TerminalExcerpt} from './terminal-excerpts';
+import {openWebLink} from './open-web-link';
+import {terminalLinkHint,terminalLinkModifier,terminalLinkUrl} from './terminal-links';
 import {terminalNameHasForbidden,terminalReadResponseSchema,TERMINAL_NAME_MAX,TERMINAL_NAME_RAW_MAX,type TerminalReadResponse} from '../../../packages/contracts/terminal-session.ts';
 import {checkedResponse} from './response-validation';
 import {throttleLatest} from './coalesced-updates';
@@ -30,9 +32,11 @@ const post=(url:string,body:unknown,isCurrent:()=>boolean)=>authenticated(()=>{
  return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});
 }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'));
 
-export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean}){
+export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true,attachOnly}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean;attachOnly?:boolean}){
  const [selection,setSelection]=useState<TerminalExcerpt|null>(null),[adding,setAdding]=useState(false);
- const element=useRef<HTMLDivElement>(null);
+ const element=useRef<HTMLDivElement>(null),root=useRef<HTMLDivElement>(null),newTerminalButton=useRef<HTMLButtonElement>(null);
+ const lifecycleSequence=useRef(0),lifecycleFocus=useRef<{sequence:number;target:'new-terminal'|'terminal-input'}|null>(null);
+ const [linkHint,setLinkHint]=useState<'hint'|'failed'|null>(null);
  const [findOpen,setFindOpen]=useState(false),[findQuery,setFindQuery]=useState(''),[findCaseSensitive,setFindCaseSensitive]=useState(false),[findResult,setFindResult]=useState<{index:number;count:number}|null>(null),[findAvailable,setFindAvailable]=useState(false);
  const findInput=useRef<HTMLInputElement|null>(null),findToggle=useRef<HTMLButtonElement|null>(null),findDebounce=useRef<ReturnType<typeof setTimeout>|undefined>(undefined),findVia=useRef<'terminal'|'button'>('terminal');
  const findRowId=useId();
@@ -51,15 +55,47 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
  const renameFocusOwner=useRef<(()=>boolean)|null>(null);
  useLayoutEffect(()=>{if(editing)return;const current=renameFocusOwner.current;renameFocusOwner.current=null;if(current&&current===actions.current?.current&&current()&&!renameButton.current?.disabled)renameButton.current?.focus({preventScroll:true});},[editing]);
  useEffect(()=>()=>clearTimeout(findDebounce.current),[]);
+ useEffect(()=>()=>{lifecycleSequence.current++;lifecycleFocus.current=null;},[projectId,threadId,terminalId]);
+ useLayoutEffect(()=>{
+  const pending=lifecycleFocus.current;
+  if(!pending)return;
+  const container=root.current;
+  if(pending.sequence!==lifecycleSequence.current||!active||!container?.isConnected||!container.getClientRects().length){lifecycleFocus.current=null;return;}
+  const focused=container.ownerDocument.activeElement;
+  if(focused!==container.ownerDocument.body&&!(focused instanceof HTMLElement&&container.contains(focused))){lifecycleFocus.current=null;return;}
+  if(pending.target==='new-terminal'){
+   if(phase!=='ended')return;
+   const target=newTerminalButton.current;
+   if(!target?.isConnected||target.disabled)return;
+   lifecycleFocus.current=null;target.focus({preventScroll:true});return;
+  }
+  if(phase!=='starting'&&phase!=='running')return;
+  if(!container.querySelector('textarea[aria-label="Terminal input"]'))return;
+  lifecycleFocus.current=null;actions.current?.focusTerminal();
+ },[phase,active,generation,acknowledged]);
 
  useEffect(()=>{
   if(!active||!element.current)return;
   let disposed=false,confirmedId:string|undefined,cursor=0,ended=false,interrupted=false,reading=false,stopPending=false,readSequence=0;
-  let timer:ReturnType<typeof setTimeout>|undefined,observer:ResizeObserver|undefined,instance:import('@xterm/xterm').Terminal|undefined;
+  let timer:ReturnType<typeof setTimeout>|undefined,hintTimer:ReturnType<typeof setTimeout>|undefined,observer:ResizeObserver|undefined,instance:import('@xterm/xterm').Terminal|undefined;
   let search:import('@xterm/addon-search').SearchAddon|undefined;
-  let resizeThrottle:{queue():void;cancel():void}|undefined,sentCols=-1,sentRows=-1;
+  let resizeThrottle:{queue():void;cancel():void}|undefined,sentCols=-1,sentRows=-1,hoveredLink:string|null=null,suppressLinkClick=false;
   const controller=new AbortController();
   const ownerCurrent=()=>!disposed&&latest.current.active&&latest.current.projectId===projectId&&latest.current.threadId===threadId&&latest.current.terminalId===terminalId&&latest.current.generation===generation&&(!latest.current.isCurrent||latest.current.isCurrent());
+  const openLink=(url:string)=>{
+   void openWebLink(url).catch(()=>{if(ownerCurrent()){setLinkHint('failed');clearTimeout(hintTimer);hintTimer=setTimeout(()=>{if(ownerCurrent())setLinkHint(null);},4000);}});
+  };
+  const captureMouseDown=(event:MouseEvent)=>{
+   suppressLinkClick=!!(hoveredLink&&terminalLinkModifier(event));
+   if(!suppressLinkClick)return;
+   event.preventDefault();event.stopPropagation();instance?.focus();
+  };
+  const captureMouseUp=(event:MouseEvent)=>{
+   if(!suppressLinkClick)return;
+   suppressLinkClick=false;event.preventDefault();event.stopPropagation();
+   if(ownerCurrent()&&hoveredLink&&terminalLinkModifier(event))openLink(hoveredLink);
+  };
+  const hostElement=element.current;
   const matches=(value:TerminalRead,id:string)=>{
    if(value.id!==id||value.projectId!==projectId||value.threadId!==threadId)throw new Error('The terminal response does not match the owning session.');
   };
@@ -114,7 +150,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
     if(!ownerCurrent())return;
     matches(next,confirmedId);syncMeta(next);
     if(!next.exited)throw new Error('Terminal termination was not confirmed.');
-    readSequence++;clearTimeout(timer);controller.abort();append(next);interrupted=false;setRetrying(false);clearError();
+    readSequence++;clearTimeout(timer);clearTimeout(hintTimer);controller.abort();append(next);lifecycleFocus.current={sequence:++lifecycleSequence.current,target:'new-terminal'};interrupted=false;setRetrying(false);clearError();
    }catch(error){fail(error);if(ownerCurrent()&&!ended&&!interrupted&&!reading)timer=setTimeout(()=>void poll(),500);}
    finally{stopPending=false;if(ownerCurrent())setStopping(false);}
   },rename:async(text:string)=>{
@@ -129,7 +165,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    finally{if(ownerCurrent())setSaving(false);}
   }};
   actions.current=ownedActions;
-  setSelection(null);setAdding(false);setPhase('starting');clearError();setAcknowledged(false);setRetrying(false);setStopping(false);
+  setSelection(null);setAdding(false);setPhase('starting');setLinkHint(null);clearError();setAcknowledged(false);setRetrying(false);setStopping(false);
   nameRevRef.current=0;setTermName(null);setEditing(false);setDraft('');setSaving(false);setRenameError('');setNameNotice('');
   setFindOpen(false);setFindQuery('');setFindCaseSensitive(false);setFindResult(null);setFindAvailable(false);
   void(async()=>{
@@ -137,7 +173,22 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    if(!ownerCurrent())return;
    const colors=getComputedStyle(element.current!);
    instance=new Terminal({allowProposedApi:true,convertEol:false,fontSize:13,scrollback:2000,theme:{background:'#101010',foreground:'#dedede',selectionBackground:colors.getPropertyValue('--selection-bg').trim()||'#1f1f1f',selectionInactiveBackground:colors.getPropertyValue('--selection-bg').trim()||'#1f1f1f',selectionForeground:colors.getPropertyValue('--text').trim()||'#e6e6e6'}});
-   const fit=new FitAddon();instance.loadAddon(fit);instance.open(element.current!);fit.fit();
+   const fit=new FitAddon();instance.loadAddon(fit);
+   try{
+    const {WebLinksAddon}=await import('@xterm/addon-web-links');
+    const activate=(event:MouseEvent,raw:string)=>{
+     if(!ownerCurrent()||!terminalLinkModifier(event))return;
+     const url=terminalLinkUrl(raw);if(!url)return;
+     event.preventDefault();openLink(url);
+    };
+    const hover=(_event:MouseEvent,raw:string)=>{hoveredLink=terminalLinkUrl(raw);if(ownerCurrent()&&hoveredLink)setLinkHint('hint');};
+    const leave=()=>{hoveredLink=null;if(ownerCurrent())setLinkHint(current=>current==='hint'?null:current);};
+    instance.options.linkHandler={activate,hover,leave,allowNonHttpProtocols:false};
+    instance.loadAddon(new WebLinksAddon(activate,{hover,leave}));
+   }catch{}
+   instance.open(element.current!);fit.fit();
+   hostElement?.addEventListener('mousedown',captureMouseDown,true);
+   hostElement?.addEventListener('mouseup',captureMouseUp,true);
    void import('@xterm/addon-search').then(({SearchAddon})=>{
     if(!ownerCurrent()||!instance)return;
     search=new SearchAddon();instance.loadAddon(search);
@@ -148,8 +199,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    const requestedId=terminalId??saved??pending??(pendingId.current?.key===key?pendingId.current.id:crypto.randomUUID());
    pendingId.current={key,id:requestedId};
    // The host deduplicates caller IDs; retain an unconfirmed attempt on remount.
-   if(!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
-   const first=await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
+   if(!attachOnly&&!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
+   const first=attachOnly
+    ? await authenticated(()=>{
+       if(!ownerCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');
+       return fetch(`/api/terminals/${encodeURIComponent(requestedId)}?`+new URLSearchParams({projectId,cursor:'0',...(threadId?{threadId}:{})}),{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'))
+    : await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
    if(!ownerCurrent())return;
    matches(first,requestedId);syncMeta(first);confirmedId=first.id;setAcknowledged(true);
    writeString(key,first.id);remove(key+':pending');
@@ -158,7 +214,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    // with a trailing send so a drag cannot issue a request per frame.
    resizeThrottle=throttleLatest(150,()=>{if(!instance)return;const c=instance.cols,r=instance.rows;if(c===sentCols&&r===sentRows)return;sentCols=c;sentRows=r;void command({type:'resize',cols:c,rows:r}).catch(fail);});
    const canCapture=()=>ownerCurrent()&&latest.current.excerptComposer&&!latest.current.excerptComposer.readOnly&&latest.current.excerptComposer.projectId===projectId&&latest.current.excerptComposer.threadId===threadId;
-   instance.onSelectionChange(()=>{if(!canCapture()||!confirmedId||!threadId)return;const text=instance!.getSelection();setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);});
+   // Search clears and reselects synchronously. xterm can omit a second change
+   // event when it restores the same range, so read the final selection.
+   instance.onSelectionChange(()=>queueMicrotask(()=>{
+    if(!canCapture()||!confirmedId||!threadId)return;
+    const text=instance!.getSelection();
+    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);
+   }));
    instance.attachCustomKeyEventHandler(event=>{
     if(!event.isComposing&&ownerCurrent()&&search&&event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();latest.current.openFind('terminal');}return false;}
     if(!canCapture()||event.isComposing)return true;
@@ -174,12 +236,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    observer.observe(element.current!);
    if(!ended)timer=setTimeout(()=>void poll(),250);
   })().catch(error=>{if(ownerCurrent()){setPhase(error instanceof ApiError&&error.code==='TERMINAL_ENDED'?'ended':'unconfirmed');showError(error);}});
-  return()=>{disposed=true;readSequence++;clearTimeout(timer);controller.abort();observer?.disconnect();resizeThrottle?.cancel();instance?.dispose();if(actions.current===ownedActions)actions.current=null;};
+  return()=>{disposed=true;readSequence++;clearTimeout(timer);controller.abort();hostElement?.removeEventListener('mousedown',captureMouseDown,true);hostElement?.removeEventListener('mouseup',captureMouseUp,true);observer?.disconnect();resizeThrottle?.cancel();instance?.dispose();if(actions.current===ownedActions)actions.current=null;};
  },[projectId,threadId,terminalId,active,generation,key]);
 
  const restart=async()=>{
   const owner=actions.current;if(!owner?.current())return;
   if(terminalId){if(openAnother)try{await openAnother();}catch(error){if(owner.current())showError(error);}return;}
+  lifecycleFocus.current={sequence:++lifecycleSequence.current,target:'terminal-input'};
   pendingId.current=null;remove(key);remove(key+':pending');
   setGeneration(value=>value+1);
  };
@@ -196,5 +259,5 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
  const canStop=active&&acknowledged&&phase!=='ended'&&!stopping&&!!actions.current?.current();
  const label=stopping?'Stopping':({starting:'Starting',running:'Running','read-interrupted':'Read interrupted',ended:'Ended',unconfirmed:'Awaiting confirmation'} as const)[phase];
  if(errorCode==='PROJECT_NOT_CONNECTED')return <div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect} connectable={connectable}/></div>;
- return <div className="live-terminal terminal-read"><div className="panel-toolbar"><span className="terminal-name">{editing?<><label className="visually-hidden" htmlFor="terminal-name-input">Terminal name</label><input id="terminal-name-input" ref={nameInput} className="terminal-name-input" value={draft} placeholder="Terminal" disabled={saving} aria-invalid={!!(draftError||renameError)} aria-describedby="terminal-name-help terminal-name-error" onChange={event=>{setDraft(event.target.value);setRenameError('');}} onKeyDown={event=>{event.stopPropagation();if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();if(!draftError&&!saving)void actions.current?.rename(draft);}else if(event.key==='Escape'){event.preventDefault();cancelRename();}}}/><button disabled={!!draftError||saving} aria-busy={saving} onClick={()=>void actions.current?.rename(draft)}>{saving?'Saving…':'Save'}</button><button disabled={saving} onClick={()=>{cancelRename();}}>Cancel</button>{termName!==null&&<button disabled={saving} onClick={()=>setDraft('')}>Reset name</button>}<span id="terminal-name-help" className="terminal-name-help">Up to 64 characters. Leave blank to use Terminal. ({draftCount}/{TERMINAL_NAME_MAX})</span>{(draftError||renameError)&&<span id="terminal-name-error" className="error-text" role="alert">{draftError||renameError}</span>}</>:<><strong className="terminal-name-heading" title={termName??'Terminal'}>{termName??'Terminal'}</strong><button ref={renameButton} className="terminal-rename" disabled={!canRename} onClick={()=>{setDraft(termName??'');setRenameError('');setEditing(true);}}>Rename</button></>}</span><span role="status">{label}</span><span className="visually-hidden" aria-live="polite">{nameNotice}</span>{findAvailable&&<button type="button" ref={findToggle} className="quiet terminal-find-toggle" aria-label="Find in terminal" title="Find in terminal (Ctrl+F)" aria-expanded={findOpen} aria-controls={findRowId} onClick={()=>{findOpen?closeFind('button'):openFind('button');}}><Search size={14}/></button>}<button disabled={!canStop} onClick={()=>void actions.current?.stop()}>Stop</button>{phase==='read-interrupted'&&<button disabled={!active||retrying||stopping||!actions.current?.current()} aria-busy={retrying} onClick={()=>actions.current?.retry()}>Retry</button>}{(phase==='ended'||(error&&acknowledged))&&(!terminalId||openAnother?<button disabled={!active||stopping||!actions.current?.current()} onClick={()=>void restart()}>New terminal</button>:<span>Open a new terminal from the workspace.</span>)}</div>{error&&<p className="error-text" role="alert">{error}</p>}{findOpen&&<TerminalFind id={findRowId} query={findQuery} caseSensitive={findCaseSensitive} result={findResult} limit={FIND_HIGHLIGHT_LIMIT} inputRef={findInput} onQuery={value=>{setFindQuery(value);clearTimeout(findDebounce.current);if(value===''){actions.current?.clearFind();return;}findDebounce.current=setTimeout(()=>actions.current?.find(value,findCaseSensitive,'type'),120);}} onCaseSensitive={value=>{setFindCaseSensitive(value);if(findQuery)actions.current?.find(findQuery,value,'type');}} onNext={()=>findNext('next')} onPrevious={()=>findNext('previous')} onClose={closeFindRow}/>}<div className="xterm-host" ref={element} aria-label="Terminal output" aria-keyshortcuts={ariaKeyShortcuts(['terminal-find'])}/>{canAdd&&<div className="terminal-selection-actions"><button type="button" className="secondary" disabled={!selection||adding} onPointerDown={event=>event.preventDefault()} onClick={()=>void addSelection()}>Add selection to prompt</button><p>{selection?.truncated?`Selection truncated from ${selection.originalBytes} bytes. Review before sending.`:'Selection stays editable before sending. Ctrl+Shift+A selects output.'}</p></div>}</div>;
+ return <div ref={root} className="live-terminal terminal-read"><div className="panel-toolbar"><span className="terminal-name">{editing?<><label className="sr-only" htmlFor="terminal-name-input">Terminal name</label><input id="terminal-name-input" ref={nameInput} className="terminal-name-input" value={draft} placeholder="Terminal" disabled={saving} aria-invalid={!!(draftError||renameError)} aria-describedby="terminal-name-help terminal-name-error" onChange={event=>{setDraft(event.target.value);setRenameError('');}} onKeyDown={event=>{event.stopPropagation();if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();if(!draftError&&!saving)void actions.current?.rename(draft);}else if(event.key==='Escape'){event.preventDefault();cancelRename();}}}/><button disabled={!!draftError||saving} aria-busy={saving} onClick={()=>void actions.current?.rename(draft)}>{saving?'Saving…':'Save'}</button><button disabled={saving} onClick={()=>{cancelRename();}}>Cancel</button>{termName!==null&&<button disabled={saving} onClick={()=>setDraft('')}>Reset name</button>}<span id="terminal-name-help" className="terminal-name-help">Up to 64 characters. Leave blank to use Terminal. ({draftCount}/{TERMINAL_NAME_MAX})</span>{(draftError||renameError)&&<span id="terminal-name-error" className="error-text" role="alert">{draftError||renameError}</span>}</>:<><strong className="terminal-name-heading" title={termName??'Terminal'}>{termName??'Terminal'}</strong><button ref={renameButton} className="terminal-rename" disabled={!canRename} onClick={()=>{setDraft(termName??'');setRenameError('');setEditing(true);}}>Rename</button></>}</span><span role="status">{label}</span>{linkHint&&<span className="terminal-link-hint" aria-live="polite" data-state={linkHint==='failed'?'failed':undefined}>{linkHint==='failed'?'Could not open link':terminalLinkHint(navigator.platform)}</span>}<span className="sr-only" aria-live="polite">{nameNotice}</span>{findAvailable&&<button type="button" ref={findToggle} className="quiet terminal-find-toggle" aria-label="Find in terminal" title="Find in terminal (Ctrl+F)" aria-expanded={findOpen} aria-controls={findRowId} onClick={()=>{findOpen?closeFind('button'):openFind('button');}}><Search size={14}/></button>}<button disabled={!canStop} onClick={()=>void actions.current?.stop()}>Stop</button>{phase==='read-interrupted'&&<button disabled={!active||retrying||stopping||!actions.current?.current()} aria-busy={retrying} onClick={()=>actions.current?.retry()}>Retry</button>}{(phase==='ended'||(error&&acknowledged))&&(!terminalId||openAnother?<button disabled={!active||stopping||!actions.current?.current()} ref={newTerminalButton} onClick={()=>void restart()}>New terminal</button>:<span>Open a new terminal from the workspace.</span>)}</div>{error&&<p className="error-text" role="alert">{error}</p>}{findOpen&&<TerminalFind id={findRowId} query={findQuery} caseSensitive={findCaseSensitive} result={findResult} limit={FIND_HIGHLIGHT_LIMIT} inputRef={findInput} onQuery={value=>{setFindQuery(value);clearTimeout(findDebounce.current);if(value===''){actions.current?.clearFind();return;}findDebounce.current=setTimeout(()=>actions.current?.find(value,findCaseSensitive,'type'),120);}} onCaseSensitive={value=>{setFindCaseSensitive(value);if(findQuery)actions.current?.find(findQuery,value,'type');}} onNext={()=>findNext('next')} onPrevious={()=>findNext('previous')} onClose={closeFindRow}/>}<div className="xterm-host" ref={element} aria-label="Terminal output" aria-keyshortcuts={ariaKeyShortcuts(['terminal-find'])}/>{canAdd&&<div className="terminal-selection-actions"><button type="button" className="secondary" disabled={!selection||adding} onPointerDown={event=>event.preventDefault()} onClick={()=>void addSelection()}>Add selection to prompt</button><p>{selection?.truncated?`Selection truncated from ${selection.originalBytes} bytes. Review before sending.`:'Selection stays editable before sending. Ctrl+Shift+A selects output.'}</p></div>}</div>;
 }

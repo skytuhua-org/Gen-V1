@@ -1,5 +1,5 @@
 import {describe, expect, it} from 'vitest';
-import type {Thread} from '../packages/contracts/index.ts';
+import type {Message, Operation, Thread} from '../packages/contracts/index.ts';
 import {serverTestApp} from './fixtures/server-test-app.ts';
 
 async function fixture(messages = 4) {
@@ -10,7 +10,7 @@ async function fixture(messages = 4) {
     store.put('thread', 'archived', 'archived', {...thread, id: 'archived'});
     store.put('archivedThread', 'archived', 'archived', true);
     for (let i = 0; i < messages; i++) store.put('message', `m-${i}`, thread.id, {id: `m-${i}`, threadId: thread.id, role: i % 3 === 2 ? 'assistant' : 'user', content: `Stored body ${i}`, createdAt: '2026-11-06T00:00:0' + (i % 10) + 'Z', runId: null});
-    store.put('dataVersion', `plan:${thread.id}@1`, thread.id, {id: `plan:${thread.id}`, revision: 1, value: {version: 1, title: 'The plan', steps: [{id: 's1', title: 'Step one', status: 'completed', requirements: []}], agents: []}, provenance: 'harness:plan', createdAt: '2026-11-06T00:00:00Z'});
+    store.put('dataVersion', `plan:${thread.id}@1`, thread.id, {id: `plan:${thread.id}`, threadId: thread.id, revision: 1, value: {version: 1, title: 'The plan', steps: [{id: 's1', title: 'Step one', status: 'completed', requirements: []}], agents: []}, provenance: 'harness:plan', createdAt: '2026-11-06T00:00:00Z'});
     store.put('operation', 'op-1', thread.id, {id: 'op-1', threadId: thread.id, revision: 1, kind: 'bash', description: 'Ran tests', args: {}, resourceIds: [], preconditions: {}, status: 'succeeded', approved: true, createdAt: '2026-11-06T00:00:00Z'});
   });
   return {app, store, headers, host};
@@ -52,6 +52,46 @@ describe('thread markdown export route', () => {
       expect(response.json().error.code).toBe('NOT_FOUND');
       expect(response.headers['cache-control']).toBe('no-store');
     }
+  });
+
+  it('exports canonical untitled artifacts accepted by the host', async () => {
+    const f = await fixture(1);
+    f.store.internal('fixture.untitled-artifact', 'export-me', () => f.store.put('artifact', 'artifact-empty-title', 'export-me', {id: 'artifact-empty-title', threadId: 'export-me', title: '', purpose: 'Untitled interface', kind: 'structured'}));
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('### Artifact');
+  });
+
+  it('exports canonical rows whose owner exists only in SQL custody', async () => {
+    const f = await fixture(1);
+    const message = f.store.get<Message>('message', 'm-0')!;
+    f.store.internal('fixture.omit-redundant-owners', 'export-me', () => {
+      const { threadId: _messageThread, ...messageWithoutOwner } = message;
+      const operation = f.store.get<Operation>('operation', 'op-1')!;
+      const { threadId: _operationThread, ...operationWithoutOwner } = operation;
+      f.store.put('message', 'm-0', 'export-me', messageWithoutOwner);
+      f.store.put('operation', 'op-1', 'export-me', operationWithoutOwner);
+    });
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(200);
+    expect(response.body).toContain('Stored body 0');
+    expect(response.body).toContain('Ran tests');
+  });
+
+  it('rejects contradictory redundant owner fields', async () => {
+    const f = await fixture(1);
+    const message = f.store.get<Message>('message', 'm-0')!;
+    f.store.internal('fixture.contradictory-owner', 'export-me', () => f.store.put('message', 'm-0', 'export-me', { ...message, threadId: 'other-thread' }));
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(500);
+  });
+
+  it('fails closed when durable message evidence is malformed', async () => {
+    const f = await fixture(1);
+    const message = f.store.get<Message>('message', 'm-0')!;
+    f.store.internal('fixture.corrupt-message', 'export-me', () => f.store.put('message', 'm-0', 'export-me', { ...message, content: null }));
+    const response = await f.app.inject({url: path, headers: f.headers});
+    expect(response.statusCode).toBe(500);
   });
 
   it('fails exports over the byte bound as EXPORT_TOO_LARGE', async () => {

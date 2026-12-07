@@ -21,19 +21,19 @@ async function host(page:Page,fixture?:ConnectionFixture,platform='Linux x86_64'
   await page.route('**/api/workspace',(r:Route)=>r.fulfill({json:workspace}));
   await page.route('**/api/workspace/commands',async(r:Route)=>{
     const c=r.request().postDataJSON();h.commands.push(c);
-    if(c.type!=='workspace.project.connect')return r.fulfill({json:{result:workspace}});
+    if(c.type!=='workspace.project.connect')return r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:workspace}});
     if(!fixture)return r.fulfill({status:500,json:{error:{code:'UNAVAILABLE',message:'The selected path is unavailable'}}});
     await fixture.hold;
     if(!workspace.projects.some(project=>project.id===connected.id))workspace.projects.push(connected);
     workspace.state.revision++;s.seq++;
     const owner=s.threads.find(thread=>thread.id===c.payload.threadId);
     if(owner){owner.projectId=connected.id;owner.projectName=connected.name;}
-    await r.fulfill({json:{result:{...workspace,connectedProjectId:connected.id}}});
+    await r.fulfill({json:{commandId:c.id,eventSeq:s.seq,result:{...workspace,connectedProjectId:connected.id}}});
     if(owner)await h.publish();
   });
   await page.route(/\/api\/projects\/[^/]+\/context(?:\?|$)/,r=>{
     const url=new URL(r.request().url()),threadId=url.searchParams.get('threadId'),project=workspace.projects.find(item=>url.pathname.split('/')[3]===item.id);
-    return r.fulfill(project?{json:{...projectContext,project,threadId,workingCopy:null}}:{status:404,json:{error:{code:'NOT_FOUND'}}});
+    return r.fulfill(project?{json:{...projectContext,project,threadId}}:{status:404,json:{error:{code:'NOT_FOUND'}}});
   });
   await page.route('**/api/commands',async(r:Route)=>{
     const c=r.request().postDataJSON();h.commands.push(c);s.seq++;
@@ -64,6 +64,58 @@ test('Connect project opens from Project overview with Linux placeholder and nam
   const name=dialog.getByLabel('Project name',{exact:true});
   await expect(name).toHaveAttribute('aria-describedby','connect-project-name-hint');
   await expect(dialog.locator('#connect-project-name-hint')).toHaveText('Shown in the project picker · up to 100 characters');
+});
+
+for(const dismissal of ['cancel','escape','close','backdrop'] as const)test(`Connect project ${dismissal} dismissal from Project overview restores overview focus`,async({page})=>{
+  await host(page);
+  const dialog=await openDialog(page);
+  const overview=page.getByRole('button',{name:'Expand Project overview',exact:true});
+  await expect(dialog).toBeVisible();
+  if(dismissal==='cancel')await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  else if(dismissal==='escape')await page.keyboard.press('Escape');
+  else if(dismissal==='close')await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  else await page.mouse.click(20,20);
+  await expect(dialog).toHaveCount(0);
+  await expect(overview).toBeFocused();
+  await expect(page.locator('.project-overview-popover')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+for(const [width,motion] of [[1600,null],[900,null],[500,'reduce'],[280,'off']] as const)test(`Connect project escape dismissal restores overview focus at ${width}px with ${motion??'default'} motion`,async({page})=>{
+  await page.setViewportSize({width,height:width===1600?900:800});
+  if(motion==='reduce')await page.emulateMedia({reducedMotion:'reduce'});
+  await host(page);
+  if(motion==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
+  const dialog=await openDialog(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for(const fallback of [
+  {name:'Layouts',hide:['.workspace-overview-trigger'],target:'.workspace-layouts-trigger'},
+  {name:'the workspace panel toggle',hide:['.workspace-overview-trigger','.workspace-layouts-trigger'],target:'.workspace-panel-toggle'},
+  {name:'thread search',hide:['.workspace-overview-trigger','.workspace-layouts-trigger','.workspace-panel-toggle'],target:'input[aria-label="Search threads"]'},
+] as const)test(`Connect project overview dismissal falls back to ${fallback.name}`,async({page})=>{
+  await host(page);
+  const dialog=await openDialog(page);
+  await page.evaluate(selectors=>{for(const selector of selectors)document.querySelector(selector)?.remove();},fallback.hide);
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(fallback.target)).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+test('Connect project cancellation from Project picker restores the picker',async({page})=>{
+  await host(page,{mode:'empty'});
+  await page.getByRole('button',{name:'Select project',exact:true}).click();
+  const picker=page.getByRole('dialog',{name:'Select project',exact:true});
+  await picker.getByRole('button',{name:'Add project'}).click();
+  const connect=page.getByRole('dialog',{name:'Connect project',exact:true});
+  await connect.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(connect).toHaveCount(0);
+  await expect(picker).toBeVisible();
 });
 
 test('Connect project focuses and selects the retained name on reopen',async({page})=>{
@@ -128,7 +180,7 @@ test('Connect project validates an absolute folder before submit',async({page})=
   await folder.fill('foo');
   await name.click();
   const error=dialog.locator('#connect-project-path-error');
-  await expect(error).toHaveText('Enter an absolute folder path — it must start with / (or a drive letter on Windows).');
+  await expect(error).toHaveText('Enter an absolute folder path. It must start with / (or a drive letter on Windows).');
   await expect(folder).toHaveAttribute('aria-invalid','true');
   await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint connect-project-path-error');
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
@@ -174,7 +226,7 @@ test('Connect project conversation-level failure stays form-level and off the fo
   await page.route('**/api/workspace/commands',(r:Route)=>{
     const c=r.request().postDataJSON();
     if(c.type==='workspace.project.connect')return r.fulfill({status:409,json:{error:{code:'PROJECT_BUSY',message:'Connect a project before starting this thread.'}}});
-    return r.fulfill({json:{result:{state:{version:1,revision:2,activeCanvasId:'main',canvases:[],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}});
+    return r.fulfill({json:{commandId:c.id,eventSeq:2,result:{state:{version:1,revision:2,activeCanvasId:'main',canvases:[],disabledKinds:[],integrations:{},profiles:[]},projects:[]}}});
   });
   const dialog=await openDialog(page);
   const name=dialog.getByLabel('Project name',{exact:true});

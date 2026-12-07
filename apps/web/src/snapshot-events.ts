@@ -55,3 +55,40 @@ function insertByCreatedAt(messages: Message[], message: Message): Message[] {
   while (index > 0 && compareByCreatedAt(messages[index - 1]!, message) > 0) index--;
   return [...messages.slice(0, index), message, ...messages.slice(index)];
 }
+
+// Coalesced snapshot refresh with bounded stale re-fetch. A structural event
+// invalidates the cached snapshot and starts one shared fetch. When a patchable
+// delta lands mid-flight it advances the applied sequence past whatever the
+// fetch captured, so the arriving snapshot is dropped as stale — and with it
+// the structural change that triggered the refresh. Dropping must not consume
+// the invalidation: re-fetch instead, bounded so a continuously streaming
+// thread cannot starve the loop. A structural change persists in the store, so
+// each retry converges once the stream leaves a gap.
+export function createSnapshotRefresh(options: {
+  fetchSnapshot: () => Promise<Snapshot>;
+  applySnapshot: (value: Snapshot) => void;
+  currentSeq: () => number;
+  maxStaleRefetches?: number;
+}): { refresh: () => Promise<void> } {
+  const maxStaleRefetches = options.maxStaleRefetches ?? 3;
+  let pending: Promise<void> | null = null;
+  let again = false;
+  const refresh = (): Promise<void> => {
+    if (pending) { again = true; return pending; }
+    const run = (async () => {
+      let staleRefetches = 0;
+      do {
+        again = false;
+        const fetched = await options.fetchSnapshot();
+        options.applySnapshot(fetched);
+        if (options.currentSeq() > fetched.seq && staleRefetches < maxStaleRefetches) {
+          staleRefetches += 1;
+          again = true;
+        }
+      } while (again);
+    })();
+    pending = run;
+    return run.finally(() => { if (pending === run) pending = null; });
+  };
+  return { refresh };
+}

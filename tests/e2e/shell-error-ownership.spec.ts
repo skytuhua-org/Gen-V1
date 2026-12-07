@@ -12,7 +12,7 @@ test('failed handoffs have one dismissible shell presenter and keep drafts and c
  const fixture=await serveTaskFixture(page,snapshot),envelope={state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}},projects:[]};
  const workspaceCommands:HostCommand[]=[];
  await page.route('**/api/workspace',route=>route.fulfill({json:envelope}));
- await page.route('**/api/workspace/commands',route=>{workspaceCommands.push(route.request().postDataJSON());return route.fulfill({json:{result:envelope}});});
+ await page.route('**/api/workspace/commands',route=>{const command=route.request().postDataJSON();workspaceCommands.push(command);return route.fulfill({json:{commandId:command.id,eventSeq:1,result:envelope}});});
  await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await expect(draft).toBeEnabled();await draft.fill('Keep this draft after a failed handoff');
  await page.evaluate(async message=>{const path='/src/editor-handoff.ts',module=await import(/* @vite-ignore */ path);(window as Window & {releaseSyntheticGuard?:()=>void}).releaseSyntheticGuard=module.registerEditorHandoff('synthetic-unsaved',async()=>{throw Error(message);});},message);
  await page.getByRole('button',{name:'New thread',exact:true}).click();const alerts=page.getByRole('alert').filter({hasText:message});await expect(alerts).toHaveCount(1);

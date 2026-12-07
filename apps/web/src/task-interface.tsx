@@ -8,7 +8,7 @@ export { ArtifactTitle } from './task-context';
 export { RelationshipGraph } from './RelationshipGraph';
 import { inputPath, statePath, useChoiceValidation } from './task-context';
 import { useSecureArtifact } from './secure-artifact-context';
-import { StatusIcon, operationStatusKind, type StatusKind } from './task-status';
+import { ARTIFACT_STATUS_FLASH, StatusIcon, operationStatusKind, type ArtifactStatusFlash, type StatusKind } from './task-status';
 import { animateTask, reducedMotion, TASK_MOTION } from './task-motion';
 import './task-motion.css';
 import './document-preview.css';
@@ -107,7 +107,7 @@ export function ChoiceList({ element: { props } }: ComponentRenderProps) {
       <span className="task-choice-copy"><span>{option.label}</span>{option.description && <small>{option.description}</small>}</span>
       {option.detail && <span className="task-choice-detail">{option.detail}</span>}
     </label>)}
-    {custom && <div className="task-choice-custom"><label className={`task-choice ${customSelected ? 'is-selected' : ''}`}><input {...choiceInputProps} type="radio" name={group} checked={customSelected} required={required} onChange={() => { setChoosingCustom(true); if (!hasCustomValue) store.set(statePath(stateKey), ''); userEdited(); requestAnimationFrame(() => customInput.current?.focus()); }} /><span className="task-choice-copy">{custom.label}</span></label>{customSelected && <div className="task-choice-custom-row"><input {...choiceInputProps} ref={customInput} className={`task-choice-custom-input ${customError ? 'is-invalid' : ''}`} aria-label={custom.label + ' — custom answer'} aria-describedby={[invalid ? errorId : '', customError ? customErrorId : ''].filter(Boolean).join(' ') || undefined} aria-invalid={invalid || customError || undefined} placeholder={custom.placeholder} value={hasCustomValue ? String(value) : ''} maxLength={500} required={required} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); store.set(statePath(stateKey), undefined); setChoosingCustom(false); setCustomError(false); userEdited(); } }} onBlur={event => { const next = event.currentTarget.value; setCustomError(isEmail && next.length > 0 && !EMAIL_PATTERN.test(next)); if (!next && !required) setChoosingCustom(false); }} onChange={event => { store.set(statePath(stateKey), event.target.value); userEdited(); if (customError) setCustomError(isEmail && event.target.value.length > 0 && !EMAIL_PATTERN.test(event.target.value)); }} />{customError && <span id={customErrorId} role="alert" className="task-choice-custom-error">Enter a valid email address.</span>}</div>}</div>}
+    {custom && <div className="task-choice-custom"><label className={`task-choice ${customSelected ? 'is-selected' : ''}`}><input {...choiceInputProps} type="radio" name={group} checked={customSelected} required={required} onChange={() => { setChoosingCustom(true); if (!hasCustomValue) store.set(statePath(stateKey), ''); userEdited(); requestAnimationFrame(() => customInput.current?.focus()); }} /><span className="task-choice-copy">{custom.label}</span></label>{customSelected && <div className="task-choice-custom-row"><input {...choiceInputProps} ref={customInput} className={`task-choice-custom-input ${customError ? 'is-invalid' : ''}`} aria-label={custom.label + ', custom answer'} aria-describedby={[invalid ? errorId : '', customError ? customErrorId : ''].filter(Boolean).join(' ') || undefined} aria-invalid={invalid || customError || undefined} placeholder={custom.placeholder} value={hasCustomValue ? String(value) : ''} maxLength={500} required={required} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); store.set(statePath(stateKey), undefined); setChoosingCustom(false); setCustomError(false); userEdited(); } }} onBlur={event => { const next = event.currentTarget.value; setCustomError(isEmail && next.length > 0 && !EMAIL_PATTERN.test(next)); if (!next && !required) setChoosingCustom(false); }} onChange={event => { store.set(statePath(stateKey), event.target.value); userEdited(); if (customError) setCustomError(isEmail && event.target.value.length > 0 && !EMAIL_PATTERN.test(event.target.value)); }} />{customError && <span id={customErrorId} role="alert" className="task-choice-custom-error">Enter a valid email address.</span>}</div>}</div>}
     {invalid && <p className="task-choice-error" id={errorId}>Pick an option first.</p>}
   </fieldset>;
 }
@@ -190,6 +190,17 @@ function StatusPresentation({ view, receipt, operation, raw }: { view: StatusVie
   const previous = useRef(view), [leaving, setLeaving] = useState<StatusView | null>(null);
   const signature = JSON.stringify([view.status,operation&&raw&&typeof raw==='object'?(raw as {operationId?:unknown}).operationId:null]);
   const currentOpacity=useRef(1);
+  const flashSignature = JSON.stringify([signature, view.label]);
+  const previousFlash = useRef(flashSignature);
+  useLayoutEffect(() => {
+    if (previousFlash.current === flashSignature) return;
+    previousFlash.current = flashSignature;
+    const node = current.current;
+    if (!node?.closest('.task-tab-panel[hidden]')) return;
+    node.dispatchEvent(new CustomEvent<ArtifactStatusFlash>(ARTIFACT_STATUS_FLASH, {
+      bubbles: true, composed: true, detail: { status: view.status, label: view.label.trim() || view.status },
+    }));
+  }, [flashSignature, view.label, view.status]);
   useLayoutEffect(() => {
     const from = previous.current; previous.current = view;
     if (from.status === view.status) return;

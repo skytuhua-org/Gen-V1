@@ -11,6 +11,7 @@ import type {VerificationExecutorBinding, VerificationExecutorFactory} from './v
 import {hostFlagEnabled} from './host-flags.ts';
 import {ownerFor, type ToolEffectLedger} from './tool-effects.ts';
 import {observationMatchesThreadOwner} from './verification-gate.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 import {
   storedManagedVerification, storedVerificationApproval, storedVerificationDeclaration, storedVerificationEffect,
   storedVerificationObservations, storedVerificationOperation, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, storedVerificationWorkspacePath,
@@ -43,7 +44,7 @@ export class VerificationWorkflow {
   }
   private current(owner: ToolOwner): Thread {
     const thread = storedVerificationThread(this.store, owner.threadId);
-    if (!thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId || thread.mode === 'plan' || this.store.get('archivedThread', owner.threadId) || digest(ownerFor(thread)) !== digest(owner))
+    if (!thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId || thread.mode === 'plan' || storedExecutionArchiveMarker(this.store, owner.threadId) || digest(ownerFor(thread)) !== digest(owner))
       throw new HarnessError('APPROVAL_REQUIRED', 'The complete verification owner changed; prepare and review a new operation.');
     return thread;
   }

@@ -167,6 +167,31 @@ it('boots the shared source for library recovery, captures async settings and ex
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
 
+it('rejects self-classified background review phase outside an admitted read-only fork',async()=>{
+ const f=await fixture();
+ try{
+  await expect(f.runtime.start(run({executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  const child=f.runtime.createTaskRuntime();
+  child.configure({onEvent(){},onTool:async()=>({})});
+  await expect(child.start(run({threadId:'read-only-child',sessionPath:null,executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  await child.dispose();
+  expect(f.sources).toHaveLength(0);
+ }finally{await f.runtime.dispose();}
+});
+
+it('passes eval retry parity to the source app retry configuration without changing the default',async()=>{
+ for(const retryDisabled of [true,undefined]){
+  const f=await fixture({retryDisabled,settings:()=>({config:{agent:{existing:'preserved'},skills:{creation_nudge_interval:7}}})});
+  try{
+   await f.runtime.sourceRequest('skills.list');
+   const config=f.source().calls[0]?.params.config as {agent?:Record<string,unknown>};
+   expect(config.agent).toMatchObject({existing:'preserved'});
+   if(retryDisabled===true)expect(config.agent).toMatchObject({api_max_retries:1});
+   else expect(config.agent).not.toHaveProperty('api_max_retries');
+  }finally{await f.runtime.dispose();}
+ }
+});
+
 it('passes eval retry parity to the owned native transport factory without changing the default',async()=>{
  const adapter=():RuntimeAdapter=>({configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}});
  for(const retryDisabled of [true,undefined]){
@@ -197,6 +222,15 @@ it('passes scoped coding lane controls to the owned source',async()=>{
   const input=run();
   await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
   expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:3,skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false}});
   await f.settle();
  }finally{await f.runtime.dispose();}
 });
@@ -361,23 +395,24 @@ it('keeps the Hermes lease while a concurrent settled frame awaits forced source
   expect(f.events.filter(event=>event.type==='settled'&&event.runId===input.runId)).toHaveLength(1);
  }finally{confirm();await f.runtime.dispose();}
 });
-it('signals unconfirmed Hermes broker teardown without releasing native capacity or the account lease',async()=>{
- const f=await fixture(),input=run(),releasePermit=vi.fn(),rejected=vi.fn();
- const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,queuedMs:0,requestClass:'foreground'});
+it('signals unconfirmed Hermes broker teardown behind a custody hold without releasing the account lease',async()=>{
+ const f=await fixture(),input=run(),releasePermit=vi.fn(),releaseUnconfirmed=vi.fn(()=>({confirm:vi.fn()})),rejected=vi.fn();
+ const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,releaseUnconfirmedTeardown:releaseUnconfirmed,queuedMs:0,requestClass:'foreground'});
  try{
   await f.runtime.start(input);
   f.event('model_request',{sequence:1,inputIds:['input']});
   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'fixture',modelId:input.modelId,prompt:'Synthetic teardown fixture'})});
   await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());
   const native=f.natives[0];
-  vi.mocked(native.runtime.dispose).mockRejectedValueOnce(Error('Synthetic unconfirmed native teardown'));
+  vi.mocked(native.runtime.dispose).mockRejectedValue(Error('Synthetic unconfirmed native teardown'));
   native.callbacks.onEvent({...native.input,type:'settled'});
   expect((await response).status).toBe(400);
   f.event('settled');
   void f.runtime.start(run({runId:'blocked-by-native',epoch:2,inputId:'next'})).catch(rejected);
   await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
   await expect(f.runtime.cancel(input)).rejects.toBeInstanceOf(AggregateError);
-  expect(native.runtime.dispose).toHaveBeenCalledOnce();
+  expect(native.runtime.dispose).toHaveBeenCalled();
+  expect(releaseUnconfirmed).toHaveBeenCalledOnce();
   expect(releasePermit).not.toHaveBeenCalled();
   expect(f.accounts.claimUse).toHaveBeenCalledOnce();
   expect(f.accounts.releaseUse).not.toHaveBeenCalled();
@@ -1034,6 +1069,7 @@ it('review forks enforce immutable source identity, read-only tools, ownership a
  expect(starts).toEqual([]);
  await fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]});
  expect(starts).toHaveLength(1);
+ expect(starts[0]).toMatchObject({executionPhase:'background_review'});
  expect(fork.teardownConfirmed).toBe(false);
  await fork.dispose();
  expect(fork.teardownConfirmed).toBe(true);
@@ -1070,10 +1106,61 @@ it('materializes an exact internal source cut into a real read-only fork migrati
   await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
   const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
   expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.ctx).toMatchObject({phase:'background_review'});
   expect(started.sessionPath).not.toBe(parentPath);
   await fork.dispose();
   expect(fork.teardownConfirmed).toBe(true);
  }finally{await f.runtime.dispose();}
+});
+
+it('executes only admitted read-only host tools in a fork background phase',async()=>{
+ const f=await fixture({hostTools:[{name:'repository_files',description:'read repository',parameters:{}}]});
+ try{
+  const messages=[{role:'user',content:'tool source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:1,maxTokens:100},parentThreadId:'thread'});
+  const toolCalls:{name:string;args:Record<string,unknown>}[]=[];
+  fork.runtime.configure({onEvent(){},onTool:async call=>{toolCalls.push({name:call.name,args:call.args as Record<string,unknown>});return{ok:true};}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params,ctx=started.ctx as Record<string,unknown>;
+  expect((started.hostTools as {name:string}[]).map(tool=>tool.name)).toEqual(['repository_files']);
+  const call=(name:string)=>forkSource.options.onHostCall!({id:name,name,args:{path:'README.md'},ctx});
+  await expect(call('repository_files')).resolves.toEqual({ok:true});
+  expect(toolCalls).toEqual([{name:'repository_files',args:{path:'README.md'}}]);
+  await expect(call('ui_present')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  forkSource.options.onEvent?.({event:'settled',ctx,data:{}});
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
+it('review forks reconcile token over-spend before admitting another model request',async()=>{
+ const f=await fixture(),acquire=vi.spyOn(hermesRequestScheduler,'acquire'),observed:RuntimeEvent[]=[];
+ try{
+  const messages=[{role:'user',content:'budget source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:4,maxTokens:20},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:event=>observed.push(event),onTool:async()=>({})});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  const request=(sequence:number)=>{
+   forkSource.options.onEvent?.({event:'model_request',ctx:started.ctx as Record<string,unknown>,data:{sequence,inputIds:[]}});
+   return fetch(started.brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+(started.jobKey as string),'content-type':'application/json'},body:JSON.stringify({sessionId:started.sessionId,modelId:'openai/model',prompt:'bounded review request'})});
+  };
+  const first=request(1);
+  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+  const native=f.natives[0];
+  native.callbacks.onEvent({...native.input,type:'input.processing',inputIds:[native.input.inputId]});
+  native.callbacks.onEvent({...native.input,type:'assistant.message',content:'first answer'});
+  native.callbacks.onEvent({...native.input,type:'usage',usage:{inputTokens:15,outputTokens:10}});
+  native.callbacks.onEvent({...native.input,type:'settled'});
+  expect((await first).status).toBe(200);
+  expect(acquire).toHaveBeenCalledWith('openai',null,expect.any(AbortSignal),{requestClass:'background'});
+  expect(observed.find(event=>event.type==='model.observation')).toMatchObject({observation:{owner:{phase:'background'}}});
+  expect((await request(2)).status).toBe(400);
+  expect(f.natives).toHaveLength(1);
+  forkSource.options.onEvent?.({event:'settled',ctx:started.ctx as Record<string,unknown>,data:{}});
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{acquire.mockRestore();await f.runtime.dispose();}
 });
 
 function makeBareHermesEngine():HermesEngine{

@@ -9,6 +9,7 @@ import type {CheckObservationV1, VisualObservationV1} from '../contracts/verific
 import {verificationArtifactRecordSchema, verificationArtifactRefSchema, verificationArtifactRootSchema, type VerificationArtifactAttestation, type VerificationArtifactRecord, type VerificationArtifactRoot} from '../contracts/verification-artifacts.ts';
 import {digest, type Store} from '../storage/store.ts';
 import {observationMatchesThreadOwner} from './verification-gate.ts';
+import {storedExecutionArchiveMarker,storedExecutionThread} from './execution-context-state.ts';
 
 export const VERIFICATION_ARTIFACT_LIMITS = Object.freeze({logBytes: 64 * 1024, screenshotBytes: 8 * 1024 * 1024, executionCount: 50, executionBytes: 64 * 1024 * 1024, assessmentCount: 256, assessmentBytes: 64 * 1024 * 1024});
 interface AttestationBudget {remainingBytes: number; remainingArtifacts: number}
@@ -51,8 +52,8 @@ function directory(path: string, privateScope = false): ReturnType<typeof identi
 }
 
 function currentThread(store: Store, owner: ToolOwner, exact: boolean): Thread {
-  const thread = store.get<Thread>('thread', owner.threadId);
-  if (!observationMatchesThreadOwner({owner}, thread) || store.get('archivedThread', owner.threadId) ||
+  const thread = storedExecutionThread(store, owner.threadId);
+  if (!observationMatchesThreadOwner({owner}, thread) || storedExecutionArchiveMarker(store, owner.threadId) ||
       (exact && (thread!.runId !== owner.runId || thread!.epoch !== owner.epoch)))
     throw denied('The producing verification owner was revoked or changed.');
   return thread!;

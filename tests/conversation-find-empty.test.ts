@@ -1,6 +1,6 @@
-import { afterAll, beforeAll, it } from 'vitest';
-import { expect as browserExpect, type Browser, type Page } from '@playwright/test';
-import { createBundledAssetBrowser, openBundledPage } from './fixtures/bundled-browser.ts';
+import { it } from 'vitest';
+import { expect as browserExpect, type Page } from '@playwright/test';
+import { bundledAssetPageFixture } from './fixtures/bundled-browser.ts';
 
 // Issue #1724: the find trigger is disabled with an explanatory title while the
 // transcript has no messages, the Ctrl+F shortcut is a no-op then, and the bar
@@ -23,15 +23,10 @@ function App() {
 }
 createRoot(document.getElementById('root')!).render(<App />);
 `;
-
-let browser: Browser, javascript: string, css: string;
-beforeAll(async () => {
-  ({browser, javascript, css} = await createBundledAssetBrowser(entry, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}}));
-}, 30_000);
-afterAll(async () => { await browser?.close(); });
+const openStyled = bundledAssetPageFixture(entry, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}});
 
 async function mount(): Promise<Page> {
-  const page = await openBundledPage(browser, javascript, {beforeScript: page => page.addStyleTag({content: css})});
+  const page = await openStyled();
   await page.getByRole('button', { name: 'Find in conversation' }).waitFor();
   return page;
 }

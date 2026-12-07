@@ -59,6 +59,20 @@ it('canonicalizes legacy date-only account timestamps and filters invalid accoun
   expect(accounts.some((row: {id: string}) => row.id === '22222222-2222-4222-8222-222222222222')).toBe(false);
 });
 
+it('canonicalizes a valid unused skill and filters malformed proposal rows without hiding valid metadata', async () => {
+  const f = await fixture();
+  f.store.internal('skill-filter.fixture', null, () => {
+    f.store.put('skill', 'unused-skill', null, {name: 'unused-skill', description: 'Never used', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', patchCount: 0});
+    f.store.put('skillProposal', 'malformed-proposal', null, {id: 'malformed-proposal', createdAt: '', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+    f.store.put('skillProposal', 'valid-proposal', null, {id: 'valid-proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+  });
+  const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(response.statusCode).toBe(200);
+  expect(shellSettingsReadModelSchema.safeParse(response.json()).success).toBe(true);
+  expect(response.json().skills.find((item: {name: string}) => item.name === 'unused-skill')).toMatchObject({useCount: 0, lastUsedAt: null});
+  expect(response.json().skillProposals.map((item: {id: string}) => item.id)).toEqual(['valid-proposal']);
+});
+
 it('projects upstream Hermes skill rows with ISO offsets and absent optional metadata canonically', async () => {
   const f = await fixture();
   f.store.internal('skill.fixture', null, () => f.store.put('skill', 'upstream-skill', null, {
@@ -73,6 +87,41 @@ it('projects upstream Hermes skill rows with ISO offsets and absent optional met
   const skill = response.json().skills.find((item: {name: string}) => item.name === 'upstream-skill');
   expect(skill).toMatchObject({createdAt: '2000-01-01T00:00:00+00:00', updatedAt: '2000-01-02T00:00:00+00:00', lastUsedAt: '2000-01-03T00:00:00+00:00'});
   for (const field of ['sourceThreadId', 'sourceRunId', 'migrationError']) expect(skill).not.toHaveProperty(field);
+});
+
+it('does not trust contradictory SQL custody in archived or global metadata read models', async () => {
+  const f = await fixture();
+  f.store.internal('foreign-custody.fixture', null, () => {
+    f.store.put('archivedThread', 'second', 'foreign-thread', true);
+    f.store.put('account', 'foreign-account', 'foreign-thread', {id: 'foreign-account', providerId: 'openai', label: 'Foreign account', enabled: true, createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z'});
+    f.store.put('skill', 'foreign-skill', 'foreign-thread', {name: 'foreign-skill', description: 'Foreign skill', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', patchCount: 0});
+    f.store.put('skill', 'custody-skill', null, {name: 'custody-skill', description: 'Canonical skill', category: 'general', revision: 1, state: 'active', enabled: true, protected: false, origin: 'user', managed: false, author: 'user', createdAt: '2026-11-01T00:00:00Z', updatedAt: '2026-11-01T00:00:00Z', useCount: 1, patchCount: 0});
+    f.store.put('skillUsage', 'custody-skill', 'foreign-thread', {count: 99, lastUsedAt: '2026-11-06T00:00:00Z'});
+    f.store.put('skillProposal', 'foreign-proposal', 'foreign-thread', {id: 'foreign-proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty'}});
+    f.store.put('learningStatus', 'global', 'foreign-thread', {supported: true, status: 'idle', lastReview: null});
+    const base = f.store.get<Thread>('thread', 'empty')!;
+    f.store.put('workspaceProject', 'foreign-project', 'foreign-thread', {id: 'foreign-project', authority: {kind: 'plugin', pluginId: 'foreign'}, name: 'Foreign project'});
+    f.store.put('thread', 'foreign-project-thread', 'foreign-project-thread', {...base, id: 'foreign-project-thread', title: 'Foreign project task', projectId: 'foreign-project'});
+  });
+  f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
+
+  const navigation = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
+  expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('second');
+  expect(navigation.json().items.map((item: {id: string}) => item.id)).not.toContain('foreign-project-thread');
+  const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
+  expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('second');
+
+  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
+  expect(settings.statusCode).toBe(200); expect(shellSettingsReadModelSchema.safeParse(settings.json()).success).toBe(true);
+  expect(settings.json().settings).toMatchObject({theme: 'dark', modelId: null});
+  expect(settings.json().accounts.some((row: {id: string}) => row.id === 'foreign-account')).toBe(false);
+  expect(settings.json().skills.some((row: {name: string}) => row.name === 'foreign-skill')).toBe(false);
+  expect(settings.json().skills.find((row: {name: string}) => row.name === 'custody-skill')).toMatchObject({useCount: 1});
+  expect(settings.json().skillProposals.some((row: {id: string}) => row.id === 'foreign-proposal')).toBe(false);
+  expect(settings.json().learning).toMatchObject({supported: false, status: 'idle'});
+
+  const references = await f.app.inject({method: 'POST', url: '/api/shell/draft-references', headers: f.headers, payload: {keys: ['skill-draft:foreign-skill']}});
+  expect(references.statusCode).toBe(200); expect(references.json().skills).toEqual([]);
 });
 
 it('reads only the selected draft identity/revision/schema references without losing valid transfer checks', async () => {
@@ -150,7 +199,7 @@ it('withholds unknown nested learning and usage fields while keeping reported re
 
 it('withholds unknown retained proposal actor fields without reading proposal operations', async () => {
   const f = await fixture();
-  f.store.internal('proposal.fixture', null, () => f.store.put('skillProposal', 'proposal', null, {id: 'proposal', createdAt: '', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty', credential: 'NESTED_ACTOR_PRIVATE'}, operations: [{content: 'PROPOSAL_BODY_PRIVATE'}]}));
+  f.store.internal('proposal.fixture', null, () => f.store.put('skillProposal', 'proposal', null, {id: 'proposal', createdAt: '2026-11-06T00:00:00Z', status: 'pending', targets: ['read-case'], actor: {kind: 'agent', threadId: 'empty', credential: 'NESTED_ACTOR_PRIVATE'}, operations: [{content: 'PROPOSAL_BODY_PRIVATE'}]}));
   const response = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
   expect(response.statusCode).toBe(200);
   expect(response.json().skillProposals).toMatchObject([{id: 'proposal', actor: {kind: 'agent', threadId: 'empty'}}]);
@@ -207,7 +256,7 @@ it('keeps valid shell rows usable when stored projections contain legacy or malf
  const archive = await f.app.inject({url: '/api/shell/archive', headers: f.headers});
  expect(archive.statusCode).toBe(200); expect(archive.json()).toMatchObject({total: 2}); expect(archive.json().items.map((item: {id: string}) => item.id)).toContain('legacy-valid');
  const settings = await f.app.inject({url: '/api/shell/settings', headers: f.headers});
- expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview.usage).toMatchObject({inputTokens: 12}); expect(settings.json().learning.lastReview.usage).not.toHaveProperty('contextBreakdown'); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
+ expect(settings.statusCode).toBe(200); expect(settings.json().learning.lastReview).toBeNull(); expect(settings.json().counts).toMatchObject({threads: 3, archivedThreads: 2});
  const retry = await f.app.inject({url: '/api/shell/navigation', headers: f.headers});
  expect(retry.statusCode).toBe(200); expect(retry.json()).toMatchObject({total: navigation.json().total});
  expect(f.store.get<{title: string}>('thread', 'incomplete')).toMatchObject({title: 'Incomplete legacy row'});
@@ -240,7 +289,7 @@ it('filters granted resources by owner thread and binds cursors to that scope', 
   expect(all.json()).toMatchObject({total: 2});
   const owned = await f.app.inject({url: '/api/shell/resources?threadId=empty', headers: f.headers});
   expect(owned.statusCode).toBe(200);
-  expect(owned.json()).toMatchObject({total: 1, items: [{id: 'grant', threadId: 'empty'}], nextCursor: null});
+  expect(owned.json()).toMatchObject({total: 1, items: [{id: 'grant', threadId: 'empty', threadTitle: 'Empty draft'}], nextCursor: null});
   const other = await f.app.inject({url: '/api/shell/resources?threadId=second', headers: f.headers});
   expect(other.json()).toMatchObject({total: 1, items: [{id: 'grant-second', threadId: 'second'}]});
   const missing = await f.app.inject({url: '/api/shell/resources?threadId=archived', headers: f.headers});

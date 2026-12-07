@@ -79,6 +79,18 @@ describe('M10 #2048 production RUN admission binding', () => {
     expect(service.backgroundWork.work(work.workId)).toMatchObject({ outcome: 'SUCCEEDED', launchAdmission: { backendId: 'backend-a', profileId: WORKSPACE_EXECUTE_NO_NETWORK, executableSha256: launches[0]!.executableSha256 } });
   });
 
+
+  it('rejects malformed durable project-trust evidence before command admission', async () => {
+    const { root, store, argv } = await admittedFixture();
+    store.db.prepare('UPDATE entities SET body=? WHERE kind=?').run(JSON.stringify({ version: 1, record: { trustId: 'run-admission-trust', decision: 7 }, revokedAt: null }), 'projectTrust');
+    const service = createHermesService(store, runtimeStub(), { approvedBackendId: 'backend-a', backends: [observedBackend([])] });
+    cleanups.push(async () => { await service.dispose().catch(() => {}); });
+    __setCapabilityFlagForTests('jobs.backgroundV1', true);
+    const thread = (await service.command({ id: 'thread-create', type: 'thread.create', payload: { title: 'malformed trust admission' } })).result as Thread;
+    const work = (await service.command({ id: 'admit', type: 'background.work.admit', threadId: thread.id, payload: { kind: 'COMMAND', title: 'malformed trust command', command: { executable: process.execPath, argv, cwd: root, profileId: WORKSPACE_EXECUTE_NO_NETWORK } } })).result as import('../packages/core/background-work.ts').BackgroundWorkRecord;
+    await expect(service.backgroundWork.startCommand(work.workId)).rejects.toMatchObject({ code: 'HERMES_SERVICE_STORE_INVALID' });
+  });
+
   it('keeps production admission blocked when the operator backend is absent', async () => {
     const { root, store, argv } = await admittedFixture();
     const service = createHermesService(store, runtimeStub(), { approvedBackendId: null, backends: [] });

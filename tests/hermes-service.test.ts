@@ -153,6 +153,18 @@ async function preparedWrite(withProject=true){
  const op=await x.service.tool({name:'file_replace_prepare',args:{resourceId:grant.id,content:'after',expectedSha256:createHash('sha256').update('before').digest('hex')}},run) as {id:string;revision:number};
  return {...x,path,thread,run,op};
 }
+it('fails closed on malformed operation approval evidence',async()=>{
+ const x=await preparedWrite(),stored=x.store.get<Record<string,unknown>>('operation',x.op.id)!;
+ x.store.internal('fixture.corrupt-operation',x.thread.id,()=>x.store.put('operation',x.op.id,x.thread.id,{...stored,revision:null}));
+ await expect(x.send('operation.approve',{operationId:x.op.id,revision:x.op.revision},x.thread.id)).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
+});
+it('fails closed on malformed workspace evidence before preimage capture',async()=>{
+ __setCapabilityFlagForTests('workspace.provenanceV1',true);
+ const x=await preparedWrite(),binding=x.store.get<Record<string,unknown>>('workspaceBinding','workspace')!;
+ x.store.internal('fixture.corrupt-binding',x.thread.id,()=>x.store.put('workspaceBinding','workspace',x.thread.id,{...binding,path:null}));
+ const operation=x.store.get('operation',x.op.id)!,service=x.service as unknown as {captureEditPreimage(operation:unknown,evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>};
+ await expect(service.captureEditPreimage(operation,{path:x.path,bytes:Buffer.from('before'),sha256:createHash('sha256').update('before').digest('hex')})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
+});
 it('carries an actual approved replacement privately to the next idle source turn, never prepare or steering',async()=>{
  __setCapabilityFlagForTests('workspace.provenanceV1',true);
  const x=await preparedWrite(),{path,thread,run,op}=x;

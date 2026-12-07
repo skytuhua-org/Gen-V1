@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { buildWidgetServer } from "../apps/server/server.ts";
-import { readArtifactAuthority, readArtifactVersionAuthority } from "../apps/server/server-durable-state.ts";
+import { readArtifactAuthority, readArtifactVersionAuthority, readResourceGrantAuthority } from "../apps/server/server-durable-state.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import { WIDGET_WORKER_CSP } from "../packages/widgets/protocol.ts";
 import { serverTestApp } from './fixtures/server-test-app.ts';
@@ -164,6 +164,16 @@ it('fails closed when artifact authority custody contradicts the durable body',a
  });
  expect(readArtifactAuthority(store,'exact')).toMatchObject({id:'exact',threadId:'thread'});
  expect(readArtifactVersionAuthority(store,'exact',1)).toMatchObject({id:'exact',threadId:'thread'});
+});
+
+it('admits canonical generated-image provenance on resource grant authority',async()=>{
+ const {store}=await setup(),invalid=expect.objectContaining({code:'SERVER_STORE_INVALID'});
+ const provenance={kind:'generated-image',model:'gpt-image-2',promptSha256:'a'.repeat(64),generationId:'gen-1',index:0,size:'1024x1024',quality:'high',background:'auto',referenceIds:[]};
+ const resource={id:'generated',threadId:'thread',kind:'attachment',path:'/tmp/generated.png',label:'generated.png',writable:false,createdAt:'2026-01-01T00:00:00.000Z',provenance};
+ store.internal('fixture.generated-resource','thread',()=>store.put('resource','generated','thread',resource));
+ expect(readResourceGrantAuthority(store,'generated')).toMatchObject({id:'generated',provenance});
+ store.internal('fixture.bad-generated-resource','thread',()=>store.put('resource','bad-generated','thread',{...resource,id:'bad-generated',provenance:{...provenance,kind:'user-upload'}}));
+ expect(()=>readResourceGrantAuthority(store,'bad-generated')).toThrow(invalid);
 });
 
 it('fails closed on malformed durable route authority before thread or resource reads',async()=>{

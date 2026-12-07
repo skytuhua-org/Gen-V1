@@ -1,9 +1,9 @@
 import path from 'path';
 
 declare global { interface Window { setTab?: (id: string) => void } }
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {type Browser, type Page} from '@playwright/test';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import {beforeAll, describe, expect, it} from 'vitest';
+import {type Page} from '@playwright/test';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -24,14 +24,12 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
 
 describe('Workspace tab strip (#1741)', () => {
-  let browser: Browser, page: Page;
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000, plugins: [{name: 'stub-surface', setup(api) { api.onResolve({filter: /WorkspaceSurfaceBody$/}, () => ({path: path.resolve('tests/workspace-tabstrip-surface-stub.tsx')})); }}]});
+  let page: Page;
   beforeAll(async () => {
-    const bundled = await createBundledBrowser(fixture, {plugins: [{name: 'stub-surface', setup(api) { api.onResolve({filter: /WorkspaceSurfaceBody$/}, () => ({path: path.resolve('tests/workspace-tabstrip-surface-stub.tsx')})); }}]});
-    browser = bundled.browser;
-    page = await openBundledPage(browser, bundled.script, {newPage: {viewport: {width: 400, height: 800}}, html: '<style>:root{--right-panel-width:280px}.workspace-right-header{display:flex;overflow:hidden}.workspace-tab-item{display:flex;flex:0 0 auto}.workspace-right-header [role=tablist]{display:flex;overflow-x:auto;scrollbar-width:none}.workspace-right-header [role=tab]{white-space:nowrap;flex:0 0 auto}</style><div id="root"></div>', beforeScript: page => page.addScriptTag({content: 'if(!crypto.randomUUID)crypto.randomUUID=()=>"00000000-0000-4000-8000-000000000000";'})});
+    page = await browserFixture.open({cleanup: false, newPage: {viewport: {width: 400, height: 800}}, html: '<style>:root{--right-panel-width:280px}.workspace-right-header{display:flex;overflow:hidden}.workspace-tab-item{display:flex;flex:0 0 auto}.workspace-right-header [role=tablist]{display:flex;overflow-x:auto;scrollbar-width:none}.workspace-right-header [role=tab]{white-space:nowrap;flex:0 0 auto}</style><div id="root"></div>', beforeScript: page => page.addScriptTag({content: 'if(!crypto.randomUUID)crypto.randomUUID=()=>"00000000-0000-4000-8000-000000000000";'})});
     await page.locator('role=tab').first().waitFor();
   });
-  afterAll(async () => { await browser?.close(); }, 45000);
   const strip = () => page.locator('[role=tablist]');
   const active = () => page.locator('[role=tab][aria-selected="true"]');
 

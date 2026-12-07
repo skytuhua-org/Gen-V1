@@ -2,26 +2,32 @@
 .everyday-heading {display:flex;justify-content:space-between;align-items:center;gap:15px;margin-bottom:17px;}
 .everyday-heading h3 {font-size:14px;font-weight:550;}
 .everyday-heading>span {font-size:11px;color:var(--muted);}
-.everyday-metric-nav {display:flex;gap:0;border-bottom:1px solid var(--border);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;}
+.everyday-metric-nav {position:relative;display:flex;gap:0;border-bottom:1px solid var(--border);overflow:auto;scrollbar-width:thin;overscroll-behavior:contain;}
 .everyday-metric-nav button {position:relative;flex:0 1 auto;min-width:0;padding:9px 14px 10px;text-align:left;border-radius:0;}
 .everyday-metric-nav button:first-child {padding-left:0;}
 .everyday-metric-nav button>span {font-size:11px;color:var(--muted);}
 .everyday-metric-nav button>strong {font-size:15px;line-height:1.5;font-weight:550;font-variant-numeric:tabular-nums;}
 .everyday-metric-nav strong>small {font-size:10px;font-weight:400;margin-left:4px;}
-.everyday-metric-nav button[aria-selected=true]::after {content:'';position:absolute;bottom:0;left:0;right:14px;height:2px;background:var(--text);border-radius:2px;}
+.everyday-metric-indicator {position:absolute;top:0;left:0;height:2px;background:var(--text);border-radius:2px;transform-origin:left center;pointer-events:none;}
 .everyday-metric-nav button[aria-selected=true]>span {color:var(--text);}
 .everyday-metric-nav button:hover {background:var(--subtle);}
 .everyday-metric-nav button:focus-visible {outline-offset:-3px;}
-.everyday-selected-stat {padding:24px 0 4px;}
-.everyday-stat-label {font-size:12px;color:var(--muted);}
-.everyday-stat-result {display:flex;align-items:baseline;gap:7px;margin-top:4px;}
+.everyday-selected-stat {padding:16px 0 4px;}
+.everyday-metric-detail {display:flex;align-items:baseline;flex-wrap:wrap;gap:4px 8px;}
+.everyday-stat-label {font-size:12px;color:var(--muted);margin:0;}
+.everyday-stat-result {position:relative;display:flex;align-items:baseline;gap:7px;}
+.everyday-entry-tick {position:absolute;left:0;bottom:-2px;width:12px;height:2px;border-radius:1px;background:var(--text);transform-origin:left;pointer-events:none;}
+.everyday-entry-column-edge {position:absolute;top:0;left:0;right:0;height:2px;background:var(--selection-border);transform-origin:left;pointer-events:none;}
+.everyday-comparison-table thead th {position:relative;}
 .everyday-stat-value {font-size:32px;font-weight:550;letter-spacing:-.025em;line-height:1.35;font-variant-numeric:tabular-nums;}
 .everyday-stat-result>span {color:var(--muted);font-size:13px;}
 .everyday-stat-comparison {display:flex;flex-wrap:wrap;gap:6px;font-size:11px;color:var(--muted);margin-top:8px;}
 .everyday-stat-comparison>span {font-weight:550;}
 .everyday-stat-comparison.is-favorable>span {color:var(--success);}
 .everyday-stat-comparison.is-unfavorable>span {color:var(--danger);}
-.everyday-trend {position:relative;margin-top:17px;max-height:210px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
+.everyday-trend {position:relative;margin-top:12px;max-height:210px;display:grid;grid-template-columns:minmax(0,1fr);gap:8px;}
+.everyday-trend-empty {display:flex;align-items:center;justify-content:center;min-height:96px;max-height:none;}
+.everyday-trend-empty .everyday-trend-missing {position:static;}
 .everyday-trend[data-scaled=true] {grid-template-columns:64px minmax(0,1fr);}
 .everyday-trend-scale {position:relative;font-size:11px;line-height:1.25;color:var(--muted);font-variant-numeric:tabular-nums;text-align:right;}
 .everyday-trend-scale span {position:absolute;inset-inline:0;overflow-wrap:anywhere;}
@@ -35,9 +41,8 @@
 .everyday-trend-missing {position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted);}
 .everyday-trend-labels {display:flex;justify-content:space-between;font-size:10px;color:var(--muted);padding:0 2.5%;}
 .everyday-trend[data-scaled=true]+.everyday-trend-labels {margin-left:72px;padding-inline:calc(2.5% - 1.8px);}
-.everyday-source-values,.everyday-source {margin-top:15px;font-size:11px;color:var(--muted);}
-.everyday-source-values summary,.everyday-source summary {width:fit-content;cursor:pointer;}
-.everyday-source p {white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px;}
+.everyday-source-values {margin-top:15px;font-size:11px;color:var(--muted);}
+.everyday-source-values summary {width:fit-content;cursor:pointer;}
 .everyday-source-values table {margin-top:10px;border-collapse:collapse;width:100%;font-size:11px;text-align:left;font-variant-numeric:tabular-nums;}
 .everyday-source-values caption {text-align:left;margin:0 0 6px;color:var(--text);}
 .everyday-source-values :is(th,td) {padding:6px 8px;border-bottom:1px solid var(--border);font-weight:400;}
@@ -45,41 +50,51 @@
 .everyday-source-values tbody th,.everyday-source-values td {color:var(--text);}
 .everyday-empty {display:flex;align-items:center;gap:7px;color:var(--muted);font-size:12px;padding:16px 0;}
 .everyday-unavailable {font-size:12px;color:var(--muted);padding:14px 0;}
-.everyday-difference-toggle {display:flex;align-items:center;gap:7px;font-size:11px;color:var(--muted);}
+.everyday-option-text .everyday-selected-summary {height:18px;margin:0;font-size:11px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.everyday-column-details {margin-top:8px;font-size:11px;color:var(--muted);}
+.everyday-column-details summary {width:fit-content;cursor:pointer;font-size:11px;}
+.everyday-column-details p {margin:6px 0 0;overflow-wrap:anywhere;}
+.everyday-difference-toggle {display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--muted);cursor:pointer;user-select:none;}
 .everyday-difference-toggle input {width:13px;height:13px;}
-.everyday-comparison {margin-top:12px;}
+.everyday-comparison {margin-top:4px;}
+.everyday-comparison .everyday-heading {margin-bottom:8px;}
 .everyday-comparison-scroll {overflow:auto;max-width:100%;overscroll-behavior:contain;scrollbar-width:thin;}
-.everyday-option-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:10px;margin-top:10px;}
-.everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:9px;padding:11px 12px;min-width:0;border:1px solid var(--control-border);border-radius:10px;background:var(--surface);text-align:left;font-size:12px;line-height:1.5;}
-.everyday-option-card:hover:not([data-selected=true]) {background:var(--hover);}
-.everyday-option-card[data-selected=true] {border-color:var(--selection-border);background:var(--selection-bg);}
-.everyday-option-card:focus-visible {outline:2px solid var(--ui-focus-ring,#808080);outline-offset:3px;}
-.everyday-option-selector {display:flex;align-items:center;justify-content:center;height:15px;width:15px;flex:0 0 15px;border:1.5px solid var(--control-border);border-radius:50%;background:var(--surface);color:#fff;}
-.everyday-option-card[data-selected=true] .everyday-option-selector {border-color:var(--text);background:var(--accent);}
+.artifact[data-artifact-inline=true] .everyday-comparison .everyday-comparison-scroll {overflow:auto;}
+.everyday-option-grid {display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:8px;margin-top:6px;}
+.everyday-option-card {display:flex;align-items:center;justify-content:flex-start;gap:8px;padding:8px 11px;min-width:0;border:1px solid var(--control-border);border-radius:7px;background:var(--surface);text-align:left;font-size:12px;line-height:1.35;}
+.everyday-option-card:hover:not([data-selected=true]) {background:var(--subtle);}
+.everyday-option-card[data-selected=true] {border-color:var(--text);background:var(--subtle);}
+.everyday-option-card:focus-visible {outline:2px solid var(--ui-focus-ring,#808080);outline-offset:2px;}
+.everyday-option-selector {display:flex;align-items:center;justify-content:center;height:14px;width:14px;flex:0 0 14px;border:1.5px solid var(--control-border);border-radius:50%;background:var(--surface);color:var(--surface);}
+.everyday-option-card[data-selected=true] .everyday-option-selector {border-color:var(--text);background:var(--text);color:var(--surface);}
 .everyday-option-text {min-width:0;}
-.everyday-option-text strong {display:block;font-weight:550;overflow-wrap:anywhere;}
-.everyday-option-text small {display:block;font-size:10px;color:var(--muted);margin-top:2px;overflow-wrap:anywhere;}
-.everyday-diff {display:grid;margin-top:12px;border:1px solid var(--border);border-radius:8px;overflow:hidden;font-size:11px;line-height:1.5;}
+.everyday-option-text strong {display:block;font-weight:600;overflow-wrap:anywhere;}
+.everyday-option-text small {display:block;font-size:10px;color:var(--muted);margin-top:1px;overflow-wrap:anywhere;}
+.everyday-diff {display:grid;min-width:min-content;margin-top:8px;border:1px solid var(--border);border-radius:7px;overflow:hidden;font-size:11.5px;line-height:1.4;background:var(--surface);}
 .everyday-diff-row {display:grid;grid-template-columns:subgrid;grid-column:1/-1;border-bottom:1px solid var(--border);}
 .everyday-diff-row:last-child {border-bottom:0;}
-.everyday-diff-row>span {padding:8px 12px;min-width:0;overflow-wrap:anywhere;}
-.everyday-diff-row.is-head>span {font-size:10px;color:var(--muted);font-weight:400;padding:6px 12px;}
-.everyday-diff-label {color:var(--muted);font-size:10px;padding-top:9px;}
-.everyday-diff-label small {display:block;font-size:9px;margin-top:2px;}
-.everyday-diff-row .is-selected {background:var(--accent-soft);}
+.everyday-diff-row>span {padding:6px 10px;min-width:0;overflow-wrap:anywhere;}
+.everyday-diff-row.is-head>span {position:relative;font-size:10px;color:var(--muted);font-weight:550;padding:5px 10px;background:var(--subtle);}
+.everyday-diff-row.is-head .is-selected {color:var(--text);font-weight:650;background:var(--hover);}
+.everyday-diff-label {color:var(--muted);font-size:9.5px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;}
+.everyday-diff-label small {display:block;font-size:9px;text-transform:none;letter-spacing:0;margin-top:1px;}
+.everyday-diff-row .is-selected {background:var(--subtle);color:var(--text);font-weight:500;}
 .everyday-diff-row .is-unavailable {color:var(--muted);font-size:10px;}
-.everyday-comparison-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:12px;margin-top:17px;}
+.everyday-comparison-footer {display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:10px;margin-top:12px;}
 .everyday-comparison-footer p {display:flex;align-items:center;gap:8px;font-size:11px;}
 .everyday-comparison-footer p>span {color:var(--muted);}
 .everyday-comparison-footer p>strong {font-weight:550;}
 .everyday-comparison-footer .primary {font-size:11px;}
+.everyday-action-labels {display:grid;}
+.everyday-action-labels>span {grid-area:1/1;white-space:nowrap;}
+.everyday-action-labels>span[aria-hidden] {visibility:hidden;}
 @media(max-width:700px) {.everyday-heading{align-items:flex-start;gap:10px;}.everyday-heading>span{font-size:10px;}.everyday-metric-nav button{flex-basis:120px;padding:10px 12px;}.everyday-stat-value{font-size:28px;}.everyday-option-grid{grid-template-columns:minmax(0,1fr);}.everyday-diff .number{white-space:normal;overflow-wrap:anywhere;}.everyday-comparison-footer .primary{margin-left:auto;}}
 
 .everyday-source-values table { width:max-content; }
 .everyday-source-values :is(th,td) { padding:6px 12px 6px 0; }
 .everyday-source-values .number,.everyday-diff .number { text-align:right; white-space:nowrap; overflow:visible; text-overflow:clip; }
 .everyday-source-values tbody tr:hover,.everyday-diff-row:hover { background:var(--hover); }
-.everyday-diff-row:hover .is-selected { background:var(--accent-soft); }
+.everyday-diff-row:hover .is-selected { background:var(--subtle); }
 
 .artifact[data-artifact-inline=true] .artifact-content .everyday-source-values table { width:max-content; table-layout:auto; }
 .artifact[data-artifact-inline=true] .artifact-content .everyday-source-values .number,.artifact[data-artifact-inline=true] .artifact-content .everyday-diff .number { white-space:nowrap; overflow-wrap:normal; }
