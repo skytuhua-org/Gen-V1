@@ -44,7 +44,37 @@ export interface ScreeningComputation {
 }
 
 const DEFAULT_MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
+const ADVISORY_ID_DISPLAY_LIMIT = 4;
+const ADVISORY_ID_DISPLAY_CHARS = 80;
 const cacheKey = (identity: PackageIdentity) => JSON.stringify([identity.name, identity.version, identity.digest]);
+
+/** Advisory identifiers are diagnostic evidence, not the decision authority.
+ * Keep the durable reason inside its 500-character contract even when a
+ * database reports many or unusually long identifiers for one exact match. */
+function advisorySummary(input: readonly string[] | undefined): string {
+  const values = Array.isArray(input) ? input : [];
+  const unique = [...new Set(values.flatMap(value => {
+    if (typeof value !== 'string') return [];
+    const clean = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?').trim();
+    return clean ? [clean] : [];
+  }))];
+  const shown = unique.slice(0, ADVISORY_ID_DISPLAY_LIMIT).map(value => value.length > ADVISORY_ID_DISPLAY_CHARS ? value.slice(0, ADVISORY_ID_DISPLAY_CHARS - 1) + '…' : value);
+  const omitted = unique.length - shown.length;
+  const summary = shown.join(', ') || 'unidentified';
+  return omitted > 0 ? `${summary}, +${omitted} more` : summary;
+}
+function matchReason(database: string, input: readonly string[] | undefined): string {
+  const prefix = `Exact advisory match on ${database}: `;
+  const summary = advisorySummary(input);
+  const available = 500 - prefix.length - 1;
+  const bounded = summary.length > available ? [...summary].slice(0, Math.max(0, available - 1)).join('') + '…' : summary;
+  return prefix + bounded + '.';
+}
+function validateAdvisoryDatabase(advisory: AdvisoryDatabase): void {
+  if (typeof advisory.database !== 'string' || !advisory.database || advisory.database.length > 200) {
+    throw new HarnessError('INVALID_INPUT', 'Package screening requires a bounded advisory database identifier.');
+  }
+}
 // Historical records used a delimiter key. Read the exact old identity during
 // migration but write new records only under the collision-free key.
 const legacyCacheKey = (identity: PackageIdentity) => `${identity.name}@${identity.version}#${identity.digest}`;
@@ -62,6 +92,7 @@ function validateIdentity(identity: PackageIdentity): PackageIdentity {
 /** Run (or reuse a fresh cached) advisory check. UNAVAILABLE and stale cache
  * stay distinct from a clean lookup; KNOWN_BAD is exact-match only. */
 export async function screenPackage(identity: PackageIdentity, advisory: AdvisoryDatabase, options: ScreenPackageOptions = {}): Promise<ScreeningComputation> {
+  validateAdvisoryDatabase(advisory);
   const pkg = validateIdentity(identity);
   const now = options.now ?? Date.now;
   const maxAge = options.maxCacheAgeMs ?? DEFAULT_MAX_CACHE_AGE_MS;
@@ -146,7 +177,7 @@ export async function screenPackage(identity: PackageIdentity, advisory: Advisor
   let reason: string;
   if (result.status === 'MATCH') {
     status = 'KNOWN_BAD'; decision = 'DENY';
-    reason = `Exact advisory match on ${advisory.database}: ${(result.advisoryIds ?? []).join(', ') || 'unidentified'}.`;
+    reason = matchReason(advisory.database, result.advisoryIds);
   } else if (result.status === 'NO_MATCH' && freshSnapshot) {
     status = 'NO_KNOWN_MATCH'; decision = 'ALLOW';
     reason = `No exact advisory match in ${advisory.database} as of ${asOf}. A clean lookup is not evidence of safety and does not grant trust.`;
