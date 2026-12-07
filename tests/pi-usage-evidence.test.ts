@@ -178,9 +178,10 @@ const selected = {
 
 type Frame = Record<string, unknown>;
 
-async function measure(options: { events?: Frame[]; maxRetries?: number; stopReason?: string }): Promise<PiAttemptUsage[]> {
+async function measure(options: { events?: Frame[]; maxRetries?: number; stopReason?: string; httpStatus?: number }): Promise<PiAttemptUsage[]> {
   const emitted: PiAttemptUsage[] = [];
   const stream = vi.fn((model: typeof selected, _context: unknown, streamOptions: Record<string, unknown> | undefined) => {
+    if (options.httpStatus !== undefined) void (streamOptions as { onResponse?: (response: { status: number; headers: Record<string, string> }, actual: typeof selected) => void })?.onResponse?.({ status: options.httpStatus, headers: {} }, model);
     for (const event of options.events ?? []) {
       void (streamOptions as { onProviderStreamEvent?: (frame: unknown, actual: typeof selected) => void })?.onProviderStreamEvent?.(event, model);
     }
@@ -247,6 +248,29 @@ it('treats cache writes as a subset of input when deriving cost', async () => {
   };
   const emitted = await measure({ events: [created, cachedCompletion] });
   expect(emitted.at(-1)?.pricing).toMatchObject({ amount: 0.000102, currency: 'USD' });
+});
+
+it('treats a documented pre-stream client rejection as a zero-usage physical failure', async () => {
+  const emitted = await measure({ stopReason: 'error', httpStatus: 429 });
+  expect(emitted).toHaveLength(1);
+  expect(emitted[0]).toMatchObject({
+    attemptScope: 'physical_attempt', measurementCoverage: 'exact', dispatch: 'dispatched', outcome: 'failed',
+    source: 'provider_response', format: 'openai-responses',
+    raw: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, reportedCost: null },
+  });
+  expect(emitted[0]?.pricing).toMatchObject({ amount: 0, currency: 'USD' });
+  expect(emitted[0]?.measurementRef).toContain('pre-stream-rejection');
+  expect(completeExactPhysicalCoverage(emitted, 0)).toBe(true);
+});
+
+it('keeps server and network-era failures without a response uncertain', async () => {
+  const emitted = await measure({ stopReason: 'error', httpStatus: 500 });
+  expect(emitted).toHaveLength(1);
+  expect(emitted[0]).toMatchObject({
+    attemptScope: 'unresolved', measurementCoverage: 'exact', dispatch: 'dispatch_uncertain', outcome: 'failed',
+    raw: { input: null, output: null },
+  });
+  expect(completeExactPhysicalCoverage(emitted, 0)).toBe(false);
 });
 
 it('treats exact successful physical streams as complete without synthetic invocation rows', async () => {

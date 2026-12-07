@@ -28,6 +28,7 @@ export function completeExactPhysicalCoverage(receipts: readonly PiAttemptUsage[
 }
 
 const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
+const rejectedUsage: Readonly<Raw> = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, reportedCost: null };
 const maxResponseIdentities = 512;
 const object = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -91,6 +92,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     if (!exactCoverage) publish(coverage);
     let physicalObserved = false;
+    let preStreamRejection = false;
     const active = new Map<string, PiAttemptUsage>();
     const observe = (frame: unknown, actual: Model) => {
       // Never infer a raw format from a provider name or a compatible route.
@@ -126,7 +128,17 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     const settle = (outcome: Outcome) => {
       if (outcome === 'unknown') return;
-      if (!exactCoverage || !physicalObserved) publish({ ...coverage, outcome });
+      if (!exactCoverage || !physicalObserved) {
+        if (exactCoverage && outcome === 'failed' && preStreamRejection) {
+          const raw = { ...rejectedUsage };
+          publish({
+            ...coverage, attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome,
+            source: 'provider_response', format: 'openai-responses', raw,
+            pricing: derivedPricing(selected, raw), measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-pre-stream-rejection',
+          });
+        }
+        else publish({ ...coverage, outcome });
+      }
       if (outcome === 'completed') return;
       for (const receipt of active.values()) publish({ ...receipt, outcome });
       active.clear();
@@ -135,6 +147,12 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     try {
       result = await stream(model, context, {
         ...options,
+        async onResponse(response, actual) {
+          try {
+            if (!physicalObserved && response.status >= 400 && response.status < 500 && sameModel(selected, model) && sameModel(selected, actual)) preStreamRejection = true;
+          } catch { /* A malformed observation cannot change provider behavior. */ }
+          await options?.onResponse?.(response, actual);
+        },
         async onProviderStreamEvent(frame, actual) {
           try { observe(frame, actual); } catch { /* A malformed observation cannot change provider behavior. */ }
           await options?.onProviderStreamEvent?.(frame, actual);
