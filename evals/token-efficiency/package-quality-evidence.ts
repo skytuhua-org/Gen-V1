@@ -30,9 +30,25 @@ function workspaceFor(root: string, slot: { id: string; arm: 'baseline' | 'candi
 
 function secureOwnerOnly(path: string, directory: boolean): void {
   if (process.platform === 'win32') {
-    const owner = execFileSync('whoami', { encoding: 'utf8' }).trim();
-    if (!owner) throw new Error('Unable to determine the Windows owner for secure evidence output');
-    execFileSync('icacls', [path, '/inheritance:r', '/grant:r', `${owner}:F`], { stdio: 'pipe' });
+    const identityOutput = execFileSync('whoami', ['/user', '/fo', 'csv', '/nh'], { encoding: 'utf8' });
+    const sid = /S-1-\d(?:-\d+)+/.exec(identityOutput)?.[0];
+    if (!sid) throw new Error('Unable to determine the Windows owner SID for secure evidence output');
+    const script = `
+$ErrorActionPreference = 'Stop'
+$path = [System.IO.Path]::GetFullPath($env:GEN_V1_ACL_PATH)
+$acl = Get-Acl -LiteralPath $path
+foreach ($existing in @($acl.Access)) { [void]$acl.RemoveAccessRule($existing) }
+$acl.SetAccessRuleProtection($true, $false)
+$identity = New-Object System.Security.Principal.SecurityIdentifier($env:GEN_V1_ACL_SID)
+$inheritance = if ($env:GEN_V1_ACL_DIRECTORY -eq '1') { 'ContainerInherit,ObjectInherit' } else { 'None' }
+$rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity, 'FullControl', $inheritance, 'None', 'Allow')
+[void]$acl.SetAccessRule($rule)
+Set-Acl -LiteralPath $path -AclObject $acl
+`;
+    execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
+      env: { ...process.env, GEN_V1_ACL_PATH: path, GEN_V1_ACL_SID: sid, GEN_V1_ACL_DIRECTORY: directory ? '1' : '0' },
+      stdio: 'pipe',
+    });
     return;
   }
   chmodSync(path, directory ? 0o700 : 0o600);
@@ -161,7 +177,6 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
     for (const [name, content] of outputs) {
       const path = join(outDir, name);
       writeFileSync(path, content, { mode: 0o600 });
-      secureOwnerOnly(path, false);
     }
   } catch (error) {
     rmSync(outDir, { recursive: true, force: true });
