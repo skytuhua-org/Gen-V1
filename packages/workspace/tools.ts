@@ -427,7 +427,7 @@ export class ProjectTools{
   }
   return review;
  }
- private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string):Promise<GitStatus>{
+ private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string,retryDrift=false):Promise<GitStatus>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
   const head=(await git(['rev-parse','HEAD'])).trim(),raw=await git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
   const entries=raw.split('\0'),header=entries[0]??'';entries.shift();
@@ -450,20 +450,27 @@ export class ProjectTools{
    if(tracked.length){
     const lsFiles=await git(['ls-files','-s','-z']),index=lsEntries(lsFiles,1,2),headIndex=lsEntries(await git(['ls-tree','-r','-z','--full-tree','HEAD']),2);
     for(const file of tracked)file.review=await this.fileReview(file,index,headIndex,path,signal);
-    const[rawAgain,lsAgain,diffAgain,stagedDiffAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git(['diff','--full-index','--no-ext-diff','--no-textconv']),git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv'])]);
+    const[rawAgain,lsAgain,diffAgain,stagedDiffAgain,headAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git(['diff','--full-index','--no-ext-diff','--no-textconv']),git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),git(['rev-parse','HEAD'])]);
     const before={trackedStatus:trackedStatusPorcelain(raw),diff,stagedDiff,index:lsFiles},after={trackedStatus:trackedStatusPorcelain(rawAgain),diff:diffAgain,stagedDiff:stagedDiffAgain,index:lsAgain};
-    if(reviewSnapshotDrift(before,after))for(const file of tracked)file.review={staged:{unavailable:'Changed while reading. Refresh and try again.'},unstaged:{unavailable:'Changed while reading. Refresh and try again.'}};
+    const drifted=reviewSnapshotDrift(before,after)||headAgain.trim()!==head;
+    if(drifted&&retryDrift)throw new HarnessError('GIT_STATUS_CHANGED','Git status changed while reading.');
+    if(drifted)review=undefined;
     else for(const file of tracked){
-     const unstaged=file.review?.unstaged;
-     if(!unstaged||'unavailable'in unstaged)continue;
-     const verification=(await this.fileReview(file,index,headIndex,path,signal)).unstaged;
-     if(!verification||'unavailable'in verification||verification.fingerprint!==unstaged.fingerprint)file.review={...file.review,unstaged:{unavailable:'Changed while reading. Refresh and try again.'}};
+     const verification=await this.fileReview(file,index,headIndex,path,signal);
+     for(const kind of ['staged','unstaged'] as const){
+      const identity=file.review?.[kind],again=verification[kind];
+      if(!identity||'unavailable'in identity)continue;
+      if(!again||'unavailable'in again||again.fingerprint!==identity.fingerprint)file.review={...file.review,[kind]:{unavailable:'Changed while reading. Refresh and try again.'}};
+     }
     }
    }
-  }catch{review=undefined;}
+  }catch(error){if(error instanceof HarnessError&&error.code==='GIT_STATUS_CHANGED')throw error;review=undefined;}
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed,...(review?{review}:{})};
  }
- async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed,owner)=>this.status(metadata,path,signal,managed,owner)));}
+ async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed,owner)=>{
+  try{return await this.status(metadata,path,signal,managed,owner,true);}
+  catch(error){if(error instanceof HarnessError&&error.code==='GIT_STATUS_CHANGED')return this.status(metadata,path,signal,managed,owner,false);throw error;}
+ }));}
  /** Lazy guarded read of the working copy's package.json for the scripts picker; never throws for content problems. */
  async scriptSuggestions(projectId:string,threadId?:string):Promise<ProjectScriptSuggestions>{
   const bound=await this.binding(projectId,threadId),path=bound.path,target=join(path,'package.json'),signal=new AbortController().signal;
