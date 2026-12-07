@@ -28,9 +28,9 @@ describe('Notes field counters',()=>{
   expect(html).toContain('514/768 bytes');
   expect(html).not.toContain('257/768');
  });
- it('keeps the counter aria-hidden and flags it full exactly at the cap',()=>{
+ it('keeps the counter aria-hidden and neutral exactly at the cap',()=>{
   const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...note,content:'x'.repeat(768)},threadId:'t1'}));
-  expect(html).toContain('memory-count is-full');
+  expect(html).not.toContain('memory-count is-over');
   expect(html).toContain('aria-hidden="true">768/768 bytes');
  });
  it('blocks submit and exposes the byte overage when multibyte content exceeds the cap',()=>{
@@ -38,9 +38,35 @@ describe('Notes field counters',()=>{
   const field=html.match(/<textarea[^>]*>/)![0];
   expect(field).toContain('aria-invalid="true"');
   expect(html).toContain('1600/768 bytes');
-  expect(html).toContain('Maximum 768 UTF-8 bytes; over the limit by 832 bytes.');
+  expect(html).toContain('Shorten this note by 832 UTF-8 bytes.');
+  expect(html).toContain('role="alert"');
   const save=html.match(/<button[^>]*>Add note<\/button>/)![0];
   expect(save).toContain('disabled');
+ });
+
+ it('does not truncate input with maxLength and exposes visible key validation copy',()=>{
+  const html=renderToStaticMarkup(createElement(MemoryNote,{note:{...blank,key:'bad key',content:'valid'},threadId:'t1',fresh:true}));
+  const field=html.match(/<input[^>]*>/)![0];
+  expect(field).not.toContain('maxLength');
+  expect(field).toContain('pattern="[a-zA-Z0-9][a-zA-Z0-9_.\\-]{0,63}"');
+  expect(field).toContain('aria-invalid="true"');
+  expect(html).toContain('Use letters, digits, periods, underscores, and dashes; start with a letter or digit.');
+  expect(html).toContain('role="alert"');
+ });
+ it('keeps exact key and byte caps neutral and shows danger only over the limits',()=>{
+  const exact=renderToStaticMarkup(createElement(MemoryNote,{note:{...blank,key:'a'.repeat(64),content:'x'.repeat(768)},threadId:'t1',fresh:true}));
+  expect(exact).not.toContain('memory-count is-over');
+  expect(exact).not.toContain('aria-invalid="true"');
+  const over=renderToStaticMarkup(createElement(MemoryNote,{note:{...blank,key:'a'.repeat(65),content:'x'.repeat(769)},threadId:'t1',fresh:true}));
+  expect(over).toContain('Use 64 characters or fewer.');
+  expect(over).toContain('Shorten this note by 1 UTF-8 bytes.');
+  expect(over.match(/memory-count is-over/g)?.length).toBe(2);
+ });
+ it('renders a persistent visible textarea label and an h2 surface heading',()=>{
+  const html=renderToStaticMarkup(createElement(TaskMemory,{snapshot:{memory:[note]} as Snapshot,threadId:'t1'}));
+  expect(html).toContain('Note content');
+  expect(html).toContain('<h2>Thread memory</h2>');
+  expect(html).not.toContain('<h3>Thread memory</h3>');
  });
 });
 

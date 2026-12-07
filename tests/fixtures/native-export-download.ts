@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {EventEmitter} from 'node:events';
 import {runInNewContext} from 'node:vm';
 import {expect, it, vi} from 'vitest';
@@ -80,7 +81,7 @@ export function createNativeExportFixture<Result>(
   return {owner, contents, request, download, revoke: () => {current = false;}};
 }
 
-export function nativeExportContractTests<Result extends {status: string}>(fixture: (surface?: DesktopSurface) => Promise<NativeExportFixture<Result>>) {
+export function nativeExportContractTests<Result extends {status: string}>(fixture: (surface?: DesktopSurface) => Promise<NativeExportFixture<Result>>, label: string, admission: {filename: string; dialog: Record<string, unknown>; verifyText: (text: string) => void; url?: RegExp}) {
   it.each<DesktopSurface>([{kind: 'thread', threadId: 'thread-a'}, {kind: 'plan', threadId: 'thread-a'}, {kind: 'workspace', threadId: 'thread-a', tab: 'context'}])('allows the owning detached %j surface', async surface => {
     const f = await fixture(surface), pending = f.request(); await Promise.resolve(); const {item, event} = f.download();
     expect(event.preventDefault).not.toHaveBeenCalled(); item.emit('done', {}, 'cancelled'); expect((await pending).result?.status).toBe('cancelled');
@@ -137,6 +138,52 @@ export function nativeExportContractTests<Result extends {status: string}>(fixtu
     expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
   });
 
+
+  it('admits the exact payload once and acknowledges only a completed native save', async () => {
+    const f = await fixture(), pending = f.request(); let settled = false; void pending.then(() => {settled = true;});
+    await Promise.resolve();
+    const request = f.contents.requests[0], text = Buffer.from(request.url.split(',', 2)[1], 'base64').toString('utf8');
+    admission.verifyText(text); expect(request.filename).toBe(admission.filename);
+    if (admission.url) expect(request.url).toMatch(admission.url);
+    expect(f.contents.scripts[0].worldId).not.toBe(0); expect(f.contents.scripts[0].worldId).not.toBe(999);
+    const {item, event} = f.download(); expect(event.preventDefault).not.toHaveBeenCalled();
+    expect(item.dialog).toMatchObject(admission.dialog);
+    await Promise.resolve(); expect(settled).toBe(false);
+    const replay = f.download(); expect(replay.event.preventDefault).toHaveBeenCalledOnce();
+    item.emit('done', {}, 'completed');
+    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex')}});
+    expect(f.contents.listenerCount('destroyed')).toBe(0); expect(vi.getTimerCount()).toBe(0);
+  });
+
+
+  it.each(['origin', 'url', 'filename', 'chain', 'frame', 'contents'] as const)('does not consume the permit for a foreign %s', async field => {
+    const f = await fixture(), pending = f.request(); await Promise.resolve();
+    const changes: Partial<NativeDownload> = field === 'origin' ? {origin: ''} : field === 'url' ? {url: 'https://example.com/file.export'} : field === 'filename' ? {filename: 'other.export'} : field === 'chain' ? {chain: ['https://example.com/redirect']} : {};
+    const denied = f.download(changes, field === 'contents' ? new NativeContents() : f.contents, field === 'frame' ? {url: documentUrl} : f.contents.mainFrame);
+    expect(denied.event.preventDefault).toHaveBeenCalledOnce();
+    const admitted = f.download(); expect(admitted.event.preventDefault).not.toHaveBeenCalled(); admitted.item.emit('done', {}, 'cancelled');
+    expect((await pending).result?.status).toBe('cancelled');
+  });
+
+  it.each(['origin', 'url', 'filename', 'chain', 'frame'] as const)('retains only a fixed %s refusal reason until admission expiry', async field => {
+    const f = await fixture(), pending = f.request(); await Promise.resolve();
+    const privateValue = 'private-value-that-must-not-appear';
+    const changes: Partial<NativeDownload> = field === 'origin' ? {origin: privateValue} : field === 'url' ? {url: privateValue} : field === 'filename' ? {filename: privateValue} : field === 'chain' ? {chain: [privateValue]} : {};
+    expect(f.download(changes, f.contents, field === 'frame' ? {url: privateValue} : f.contents.mainFrame).event.preventDefault).toHaveBeenCalledOnce();
+    await vi.advanceTimersByTimeAsync(10_000);
+    expect((await pending).error?.message).toBe(label + ': the native download was not admitted before expiry (refusal=' + field.toUpperCase() + '_MISMATCH).');
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('cleans the admitted export when the native received-byte getter throws', async () => {
+    const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
+    item.getReceivedBytes = () => {throw Error('private-native-getter-detail');};
+    expect(() => item.emit('done', {}, 'completed')).not.toThrow();
+    expect((await pending).error?.message).toBe(label + ': native save completion could not be verified.');
+    expect(item.cancelled).toBe(true); expect(vi.getTimerCount()).toBe(0); expect(item.listenerCount('done')).toBe(0);
+    expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
+  });
+
   it('does not replace a live export with a second same-window request', async () => {
     const f = await fixture(), first = f.request(); await Promise.resolve(); expect((await f.request()).error).toBeInstanceOf(Error);
     expect(f.contents.requests).toHaveLength(1); f.download().item.emit('done', {}, 'cancelled'); expect((await first).result?.status).toBe('cancelled');
@@ -146,5 +193,27 @@ export function nativeExportContractTests<Result extends {status: string}>(fixtu
     const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
     f.contents.emit('destroyed'); expect((await pending).error).toBeInstanceOf(Error); expect(item.cancelled).toBe(true);
     item.emit('done', {}, 'completed'); expect(vi.getTimerCount()).toBe(0);
+  });
+}
+
+export function nativeExportCapacityTests<Policy extends {guard(session: never): void}, Input, Result extends {status: string}>(
+  createPolicy: () => Promise<Policy>,
+  input: () => Input,
+  exportDownload: (policy: Policy, owner: NativeExportOwner, input: Input) => Promise<Result>,
+) {
+  it('bounds active exports across windows and releases capacity after terminal cancellation', async () => {
+    const policy = await createPolicy();
+    const entries = Array.from({length: 5}, (_, index) => {
+      const contents = new NativeContents(); contents.id += index; policy.guard(contents.session as never);
+      const owner = {contents, surface: {kind: 'main' as const}, documentUrl, isCurrent: () => true};
+      const request = (): Promise<NativeExportOutcome<Result>> => exportDownload(policy, owner, input()).then(result => ({result}), error => ({error: error as Error}));
+      return {contents, request};
+    });
+    const pending = entries.slice(0, 4).map(entry => entry.request()); await Promise.resolve();
+    expect((await entries[4].request()).error).toBeInstanceOf(Error); expect(entries[4].contents.requests).toHaveLength(0);
+    entries[0].contents.emit('destroyed'); expect((await pending[0]).error).toBeInstanceOf(Error);
+    const next = entries[4].request(); await Promise.resolve(); expect(entries[4].contents.requests).toHaveLength(1);
+    for (const entry of entries.slice(1)) entry.contents.emit('destroyed');
+    await Promise.all([...pending, next]); expect(vi.getTimerCount()).toBe(0);
   });
 }

@@ -5,13 +5,20 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { Store } from '../packages/storage/store.ts';
 import { ProjectTools } from '../packages/workspace/tools.ts';
-import { withPathGuard, type GuardEntry } from '../packages/core/file-access.ts';
+import { removeOwnedFile, withPathGuard, type GuardEntry } from '../packages/core/file-access.ts';
 import type { LineAttributionPreview } from '../packages/contracts/file-line-attribution.ts';
 
 // The path guard is mocked to the real manifest entries it would capture; files,
 // byte reads, Git and ProjectTools.binding are real.
 vi.mock('../packages/core/file-access.ts', async original => ({
   ...await original<typeof import('../packages/core/file-access.ts')>(),
+  // Temporary Git-view custody cleanup is outside the custody under test. The
+  // exported removal helper otherwise invokes the real nested native guard even
+  // though this fixture deliberately mocks the guard boundary, which makes each
+  // Windows lookup exceed its request budget before attribution can complete.
+  removeOwnedFile: vi.fn<typeof removeOwnedFile>(async (path, _identity, _signal, _empty, directory) => {
+    await fs.rm(path, { recursive: directory === true, force: true });
+  }),
   withPathGuard: vi.fn<typeof withPathGuard>(async (paths, signal, action) => {
     signal.throwIfAborted();
     const manifest: GuardEntry[] = [];
