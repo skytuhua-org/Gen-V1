@@ -150,7 +150,8 @@ it('honors a stop request that exists before the detached worker starts',async()
 it('removes the scheduled task when failed-launch stop custody cannot be written',async()=>{
   const directory=root(),jobs=join(directory,'jobs');
   const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:jobs});
-  const control=supervisor as unknown as {runSchtasks(args:string[],timeoutMs?:number):{ok:boolean;stdout:string;stderr:string;status:number|null}};
+  const control=supervisor as unknown as {proven:boolean;runSchtasks(args:string[],timeoutMs?:number):{ok:boolean;stdout:string;stderr:string;status:number|null}};
+  control.proven=true;
   const calls:string[]=[];
   control.runSchtasks=(args)=>{
     calls.push(args[0]!);
