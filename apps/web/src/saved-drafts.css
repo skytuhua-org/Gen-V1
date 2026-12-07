@@ -14,6 +14,7 @@
 .saved-drafts-popover footer {color:var(--muted);font-size:12px;line-height:1.5;}
 .saved-drafts-dialog {width:min(560px,calc(100vw - var(--ui-space-4)*2));}
 .saved-drafts-dialog input {display:block;width:100%;margin-block:var(--ui-space-2);font:inherit;}
+.saved-drafts-field-error {margin:4px 0 0;color:var(--danger);font-size:12px;line-height:16px;}
 .saved-drafts-dialog p,.saved-drafts-dialog li {overflow-wrap:anywhere;}
 .saved-drafts-preview {white-space:pre-wrap;overflow-wrap:anywhere;max-height:200px;overflow:auto;font:inherit;}
 .saved-drafts-references ul {padding-inline-start:var(--ui-space-4);font-size:12px;}

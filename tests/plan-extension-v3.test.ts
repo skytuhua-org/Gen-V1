@@ -250,6 +250,22 @@ it('returns no plan extension when the canonical record is stale, missing, or no
   }
 });
 
+it('accepts legacy task threads without projectName in agent work routes', async () => {
+  const f = fixture();
+  const saved = f.extensions.put(f.extension());
+  const legacy: Partial<Thread> = {
+    id: f.threadId, title: 'Task', createdAt: 'now', updatedAt: 'now', kind: 'main',
+    status: 'working', epoch: 1, runId: 'run', modelId: null, sessionPath: null,
+  };
+  f.store.internal('legacy task fixture', f.threadId, () => f.store.put('thread', f.threadId, f.threadId, legacy as Thread));
+  const app = Fastify();
+  cleanups.push(() => app.close());
+  registerAgentWorkRoutes(app, {store: f.store, planExtensions: f.extensions} as Service);
+  const response = await app.inject({url: '/api/agent-work/plan?taskId=' + f.threadId});
+  expect(response.statusCode).toBe(200);
+  expect(response.json()).toMatchObject({extension: true, planId: f.planId, weights: saved.weights});
+});
+
 it('agent work rows and output evidence expose reported outcome and per-ref freshness without calling it acceptance', async () => {
   const f = fixture();
   const now = new Date().toISOString(), workId = 'work-evidence-detail', outputRef = {id: `out:${workId}`, revision: 1};
@@ -265,7 +281,7 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
     evidenceRefs: [{id: 'ev-current', revision: 1}, {id: 'ev-stale', revision: 1}, {id: 'ev-missing', revision: 1}, {id: 'ev-foreign', revision: 1}]};
   f.store.internal('agent evidence fixture', f.threadId, () => {
     f.store.put('thread', f.threadId, f.threadId, thread);
-    f.store.put('thread', 'child-evidence', f.threadId, {
+    f.store.put('thread', 'child-evidence', 'child-evidence', {
       ...thread, id: 'child-evidence', kind: 'delegate', parentThreadId: f.threadId,
       projectId: 'project-evidence', workspaceId: 'workspace-evidence', projectName: 'Evidence repository',
     });
@@ -281,6 +297,8 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
     f.store.put('data', 'ev-foreign', 'other-thread', {id: 'ev-foreign', threadId: 'other-thread', revision: 1, value: {outcome: 'PASS', requirementId: 'r1'}, provenance: 'harness:verification', createdAt: now});
   });
   const app = Fastify();
+  let routeError: unknown = null;
+  app.setErrorHandler((error, _request, reply) => { routeError = error; reply.status(500).send({error: 'handled'}); });
   cleanups.push(() => app.close());
   registerAgentWorkRoutes(app, {
     store: f.store,
@@ -308,6 +326,11 @@ it('agent work rows and output evidence expose reported outcome and per-ref fres
     expect.objectContaining({id: 'ev-missing', revision: 1, currentRevision: null, status: 'missing', reason: 'no durable evidence record exists at the claimed reference'}),
     expect.objectContaining({id: 'ev-foreign', revision: 1, currentRevision: 1, status: 'wrong-owner', reason: 'evidence belongs outside the parent task'}),
   ]);
+  const storedOutput = f.store.get<Record<string, unknown>>('data', outputRef.id)!;
+  f.store.internal('fixture.corruptOutputShape', f.threadId, () => f.store.put('data', outputRef.id, f.threadId, {...storedOutput, revision: 'corrupt'}));
+  const invalid = await app.inject({url: `/api/agent-work/output?taskId=${f.threadId}&workId=${workId}`});
+  expect(invalid.statusCode).toBe(500);
+  expect((routeError as {code?: string} | null)?.code).toBe('SERVER_STORE_INVALID');
 });
 
 it('fails closed on malformed or custody-inconsistent durable plan extensions', () => {

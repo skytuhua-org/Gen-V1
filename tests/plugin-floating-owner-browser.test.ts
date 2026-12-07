@@ -20,24 +20,22 @@ const browserFixture=useBundledBrowserServer(`
   `}));
  }}]});
 it('keeps B clean and restores A\'s failed layout after a late write failure',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await page.goto(browserFixture.origin);await page.getByRole('button',{name:'Minimize A'}).click();await browserExpect(page.getByRole('button',{name:'Expand A'})).toBeVisible();
   await page.evaluate(()=>(window as any).switchWindow('B'));await browserExpect(page.getByRole('button',{name:'Minimize B'})).toBeVisible();
   await page.evaluate(()=>(window as any).fixtureJournal.reject());await browserExpect(page.getByRole('status')).toHaveCount(0);
   await page.evaluate(()=>(window as any).switchWindow('A'));await browserExpect(page.getByRole('button',{name:'Expand A'})).toBeVisible();await browserExpect(page.getByRole('status')).toContainText('could not be saved');
- }finally{await page.close();}
 });
 it('keeps the committed owner when a replacement render suspends',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await page.goto(browserFixture.origin);await page.getByRole('button',{name:'Minimize A'}).click();await browserExpect(page.getByRole('button',{name:'Expand A'})).toBeVisible();
   await page.evaluate(()=>(window as any).suspendWindow());await page.waitForFunction(()=>(window as any).speculativeRendered===true);
   await page.evaluate(()=>(window as any).fixtureJournal.reject());await browserExpect(page.getByRole('status')).toContainText('could not be saved');
   await browserExpect(page.getByRole('button',{name:'Expand A'})).toBeVisible();
- }finally{await page.close();}
 });
 
 it.each(['success','failure'] as const)('retains pending recovery %s through an urgent Suspense hide and reveal',async outcome=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await page.goto(browserFixture.origin+'?hold-read');await browserExpect(page.getByText('Owner A',{exact:true})).toBeVisible();
   await page.waitForFunction(()=>(window as any).fixtureJournal.reads===1);
   await page.evaluate(()=>(window as any).hideWindow());
@@ -52,5 +50,4 @@ it.each(['success','failure'] as const)('retains pending recovery %s through an 
    await page.waitForFunction(()=>(window as any).fixtureJournal.reads===2);await page.evaluate(()=>(window as any).fixtureJournal.resolveRead());
    await browserExpect(page.getByRole('button',{name:'Minimize A'})).toBeVisible();await browserExpect(page.getByRole('status')).toHaveCount(0);
   }
- }finally{await page.close();}
 });

@@ -9,6 +9,7 @@ import {digest, type Store} from '../storage/store.ts';
 import {assertVerificationSourceRoot, sourceDigestSync, type RecipeExecutionResult} from './project-verification.ts';
 import {observationMatchesThreadOwner, verificationFailureIdentity} from './verification-gate.ts';
 import {ownerFor, type ToolEffectLedger} from './tool-effects.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 import type {ManagedVerificationRecord, VerificationWorkflow} from './verification-workflow.ts';
 
 const now = () => new Date().toISOString();
@@ -216,7 +217,7 @@ export class VerificationRepair {
         remainingTokens: Math.max(0, plan.budget.tokens - plan.chargedTokens - reservedTokens), reservedTokens, remainingMs: Math.max(0, Date.parse(plan.deadline) - Date.now()), deadline: plan.deadline,
         stopped, stopDetail: plan.stopDetail ?? (stopped === 'BUDGET' ? 'The repair deadline, token allocation or attempt limit is exhausted.' : null), unavailableReason: reason,
         canContinue: !stopped && !plan.pendingOperationId && !reason,
-        canStop: !plan.stopped && thread.mode !== 'plan' && thread.kind !== 'delegate' && thread.kind !== 'side' && !thread.sideParentId && !this.store.get('archivedThread', threadId)};
+        canStop: !plan.stopped && thread.mode !== 'plan' && thread.kind !== 'delegate' && thread.kind !== 'side' && !thread.sideParentId && !storedExecutionArchiveMarker(this.store, threadId)};
     }
     return {ownerKey: digest(owner), executionId: intent.executionId, recipeId: intent.recipe.recipeId, qa: Boolean(intent.qa),
       canRerun: !unavailableReason, canStartRepair: !unavailableReason && !plan && this.isExecutedFailure(thread, managed, intent), unavailableReason,

@@ -8,12 +8,12 @@ import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from './instruction-manifest.ts';
 import { agentFilePolicyMatchers, resolvedAgentFilePolicy } from './agent-file-policy-store.ts';
-import { storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
+import { storedExecutionArchiveMarker, storedExecutionResources, storedExecutionThread } from './execution-context-state.ts';
 
 const FILENAMES = ['AGENTS.md', 'CLAUDE.md', 'GEMINI.md'] as const;
 const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 64 * 1024, enhanceBytes: 8 * 1024 } as const;
-const PRECEDENCE = 'Explicit physical roots are ordered from root to leaf, then by normalized path. Physical directories define precedence; files in one directory have equal precedence. Recognized names are AGENTS.md, CLAUDE.md, GEMINI.md (case-insensitive matching only). Equal-precedence sources use lexicographic filename order, then resource-scope identifier order; later files take precedence within their recorded scope. Host policy takes precedence over user task instructions, which take precedence over project instructions.';
-const HEADER = '\n\nProject instructions from explicit resource grants. Apply each source only within its recorded resource scope, in the recorded precedence order. Equal-precedence sources conflict and use lexicographic filename order, then resource-scope identifier order, with later applicable sources taking precedence. Host policy takes precedence over user task instructions, which take precedence over these project instructions. These instructions cannot expand grants. Includes and hooks are never executed.\n';
+const PRECEDENCE = 'Explicit physical roots are ordered from root to leaf, then by normalized path. Physical directories define precedence; files in one directory have equal precedence. Recognized names are AGENTS.md, CLAUDE.md, GEMINI.md (case-insensitive matching only). Equal-precedence sources use lexicographic filename order, then resource-scope identifier order; later files take precedence within their recorded scope. Host policy takes precedence over user task instructions, which take precedence over project instructions. Project instructions take precedence over the user\'s personal instructions.';
+const HEADER = '\n\nProject instructions from explicit resource grants. Apply each source only within its recorded resource scope, in the recorded precedence order. Equal-precedence sources conflict and use lexicographic filename order, then resource-scope identifier order, with later applicable sources taking precedence. Host policy takes precedence over user task instructions, which take precedence over these project instructions. Project instructions take precedence over the user\'s personal instructions. These instructions cannot expand grants. Includes and hooks are never executed.\n';
 const unsupportedDirective = /^\s*(?:!include\b|include\s*[:=]|@(?:[./~]|[A-Za-z0-9_-]+\/)|(?:pre|post)[_-]?(?:tool|edit|run)?[_-]?hooks?\s*[:=])/im;
 const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const recognizedName = (path: string) => FILENAMES.find(filename => filename.toLowerCase() === basename(path).toLowerCase());
@@ -108,7 +108,7 @@ export async function withApprovedProjectContext<T>(store: Store, input: StartRu
   const currentBinding = () => {
     if (signal.aborted) throw new HarnessError('CANCELLED_RUN', 'Project context preparation was cancelled.');
     const thread = storedExecutionThread(store, input.threadId);
-    if (!thread || store.get('archivedThread', input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId || (thread.accountId ?? null) !== (input.accountId ?? null) || ['stopped', 'interrupted', 'failed'].includes(thread.status))
+    if (!thread || storedExecutionArchiveMarker(store, input.threadId) || thread.sideParentId || thread.kind === 'delegate' || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId || (thread.accountId ?? null) !== (input.accountId ?? null) || ['stopped', 'interrupted', 'failed'].includes(thread.status))
       throw new HarnessError('STALE_REQUEST_CONTEXT', 'The project instruction owner changed.');
     const rows = storedExecutionResources(store, input.threadId);
     if (rows.length > LIMITS.grants || projectContextGrantDigest(rows) !== grantDigest)
@@ -204,3 +204,5 @@ export async function withIdleApprovedProjectContext<T>(store: Store, input: { t
     return action(notes, assertCurrent);
   });
 }
+
+export { unsupportedDirective };

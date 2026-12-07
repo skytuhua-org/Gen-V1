@@ -79,6 +79,16 @@ it('hiding windows never changes running task state or account records',async()=
  expect(workspace.read().state.disabledKinds).toContain('thread');
 });
 
+it('fails closed on malformed stored project evidence before reads and renames', async () => {
+ const {workspace,store}=await fixture();
+ const project={id:'project-one',name:'Project',authority:{kind:'local'},createdAt:'2026-01-01T00:00:00.000Z'};
+ store.internal('fixture',null,()=>store.put('workspaceProject',project.id,null,project));
+ expect(command(workspace,'rename','project.rename',{projectId:project.id,name:'Renamed'}).result).toMatchObject({projects:[{id:project.id,name:'Renamed'}]});
+ store.internal('fixture',null,()=>store.put('workspaceProject',project.id,null,{...project,id:'other',name:null}));
+ expect(()=>workspace.read()).toThrow(/Durable workspace state is invalid/);
+ expect(()=>command(workspace,'rename-invalid','project.rename',{projectId:project.id,name:'Again'})).toThrow(/Durable workspace state is invalid/);
+});
+
 it('keeps legacy retired-canvas bindings on the explicit stored thread, never the active server thread (T05/R12)', async () => {
  const {store, workspace} = await fixture();
  const base = {title:'Owner', createdAt:'2026-01-01', updatedAt:'2026-01-01', epoch:0, modelId:null, sessionPath:null};

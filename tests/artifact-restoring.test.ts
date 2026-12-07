@@ -1,6 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
 import {chromium, type Browser} from '@playwright/test';
+import {newTestPage} from './fixtures/bundled-browser.ts';
 
 /** While an artifact is pending its body must never paint an empty region. */
 describe('artifact-restoring placeholder', () => {
@@ -12,7 +13,7 @@ describe('artifact-restoring placeholder', () => {
   afterAll(async () => { await browser?.close(); });
 
   it('covers the reserved content region while artifact content is pending', async () => {
-    const page = await browser.newPage();
+    const page = await newTestPage(browser);
     await page.setContent(`<style>${css}</style><div class="artifact artifact-frame-card" data-artifact-pending><div class="artifact-body" aria-busy="true"><div class="artifact-content" style="height:40px"></div><div class="artifact-restoring"><p role="status">Restoring Signed PDF…</p></div></div></div>`);
     const restoring = page.locator('.artifact-restoring');
     const styles = await restoring.evaluate(el => getComputedStyle(el));
@@ -22,20 +23,18 @@ describe('artifact-restoring placeholder', () => {
     const box = await restoring.boundingBox(), body = await page.locator('.artifact-body').boundingBox();
     expect(box!.height).toBe(body!.height);
     expect(await page.getByRole('status').isVisible()).toBe(true);
-    await page.close();
   });
 
   it('covers the reserved content region inside the canvas frame', async () => {
-    const page = await browser.newPage();
+    const page = await newTestPage(browser);
     await page.setContent(`<style>${css}</style><div class="artifact artifact-frame-canvas" data-artifact-pending><div class="artifact-body" aria-busy="true"><div class="artifact-content" style="height:40px"></div><div class="artifact-restoring"><p role="status">Restoring</p></div></div></div>`);
     const box = await page.locator('.artifact-restoring').boundingBox(), body = await page.locator('.artifact-body').boundingBox();
     expect(box!.height).toBe(body!.height);
     expect(await page.getByRole('status').isVisible()).toBe(true);
-    await page.close();
   });
 
   it('does not move the transcript below when the indicator swaps to content', async () => {
-    const page = await browser.newPage();
+    const page = await newTestPage(browser);
     await page.setContent(`<style>${css}</style><div class="artifact artifact-frame-card" data-artifact-pending><div class="artifact-body" aria-busy="true"><div class="artifact-content" style="height:40px"></div><div class="artifact-restoring"><p role="status">Restoring…</p></div></div></div><p id="below">next message</p>`);
     const before = (await page.locator('#below').boundingBox())!.y;
     await page.evaluate(() => {
@@ -44,6 +43,5 @@ describe('artifact-restoring placeholder', () => {
     });
     const after = (await page.locator('#below').boundingBox())!.y;
     expect(after).toBe(before);
-    await page.close();
   });
 });

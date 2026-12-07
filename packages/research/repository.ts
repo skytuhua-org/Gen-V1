@@ -8,6 +8,7 @@ import {
 } from '../contracts/research.ts';
 import {digest, type Store} from '../storage/store.ts';
 import {currentResearchGrant, researchDenied, researchHash} from './capture.ts';
+import {storedExecutionArchiveMarker} from '../core/execution-context-state.ts';
 
 const researchCursorPayloadSchema=z.strictObject({binding:researchHashSchema,after:z.string().regex(/^[a-f0-9]{64}:[A-Za-z0-9:_-]{1,200}$/)});
 /** Validate signed cursor payload fields before keyset paging arithmetic. */
@@ -70,7 +71,7 @@ export class PersonalResearchRepository implements ResearchProvider {
     const context = researchContextSchema.parse(input);
     if (context.authority.kind !== 'personal') return researchDenied();
     const thread = this.store.get<Thread>('thread', context.threadId);
-    if (!thread || this.store.get('archivedThread', thread.id) || thread.kind === 'delegate' || thread.sideParentId || thread.kind === 'side' || (thread.projectId ?? null) !== context.projectId) return researchDenied();
+    if (!thread || storedExecutionArchiveMarker(this.store, thread.id) || thread.kind === 'delegate' || thread.sideParentId || thread.kind === 'side' || (thread.projectId ?? null) !== context.projectId) return researchDenied();
     const project = context.projectId ? this.store.get<{authority?: {kind: string}}>('workspaceProject', context.projectId) : null;
     if (context.projectId && project?.authority?.kind !== 'local') return researchDenied();
     return digest({threadId: thread.id, epoch: thread.epoch, projectId: thread.projectId ?? null, workspaceId: thread.workspaceId ?? null, project});

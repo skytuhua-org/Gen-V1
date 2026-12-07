@@ -5,6 +5,7 @@ import {normalizePath} from 'vite';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
 import {planDataId, PLANNING_PROVENANCE} from '../../packages/contracts/planning';
 import {createSplitWorkspaceLayout, applySplitWorkspaceCommand} from '../../packages/core/split-workspace-layout';
+import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences.ts';
 
 const captures = resolve(process.env.GEN_VISUAL_MATRIX_DIR ?? resolve(process.env.GEN_BROWSER_OUTPUT_DIR ?? '.harness-visual-matrix', 'captures'));
 const sections = ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Browser', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses'];
@@ -21,7 +22,7 @@ async function fixtureModule(page: Page, module: string, theme: string, desktop 
 async function render(page: Page, surface: string, theme: 'dark' | 'light', captureName: string) {
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Synthetic visual acceptance fixture'}}}});
   snapshot.artifacts = []; snapshot.settings.theme = theme;
-  snapshot.settings.preferences = {showUsageFooter: false};
+  snapshot.settings.preferences = {...DEFAULT_PREFERENCES, showUsageFooter: false};
   snapshot.threads[0].title = 'Workspace acceptance';
   if (surface === 'docked') {
     snapshot.threads.push({...snapshot.threads[0], id: 'docked-thread', title: 'Docked investigation'});
@@ -31,7 +32,7 @@ async function render(page: Page, surface: string, theme: 'dark' | 'light', capt
   await serveTaskFixture(page, snapshot);
   if (surface.startsWith('settings-')) {
     await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: 1, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 1, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
-    await page.route('**/api/environment', route => route.fulfill({json: {revision: 0, entries: [], secretStorageAvailable: false}}));
+    await page.route('**/api/environment', route => route.fulfill({json: {revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals'}}));
     await page.route('**/api/integrations', route => route.fulfill({json: {integrations: []}}));
     await page.route('**/api/shell/archive?*', route => route.fulfill({json: {sequence: 1, total: 0, items: [], nextCursor: null}}));
     await fixtureModule(page, 'compact-settings-fixture.tsx', theme, surface === 'settings-Browser');
