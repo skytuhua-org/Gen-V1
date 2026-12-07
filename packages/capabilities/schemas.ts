@@ -14,7 +14,7 @@ export const toolSchemas = {
   repository_status: z.strictObject({ resourceId: id }),
   repository_diff: z.strictObject({ resourceId: id, path: relativePath.optional(), staged: z.boolean().optional() }),
   repository_log: z.strictObject({ resourceId: id, limit: z.number().int().min(1).max(50).optional() }),
-  file_replace_prepare: z.strictObject({ ...resource, content: z.string().max(2 * 1024 * 1024), expectedSha256: sha }),
+  file_replace_prepare: z.strictObject({ ...resource, content: z.string().max(2 * 1024 * 1024), expectedSha256: sha, changeSummary: z.string().min(1).max(500).optional() }),
   repository_test_prepare: z.strictObject({ resourceId: id, testFile: relativePath.refine(s => /(?:^|[\\/])[^\\/]+\.test\.(?:[cm]?[jt]s)$/.test(s) && !s.startsWith("-"), "Name one .test.js/.mjs/.cjs/.ts file"), recipe: z.literal("node-test").optional() }),
   text_import: z.strictObject({ ...resource, title: z.string().max(300).optional() }),
   knowledge_publish: z.strictObject({ sources: z.array(z.strictObject(resource)).min(1).max(20), title: z.string().min(1).max(300), value: z.json() }),

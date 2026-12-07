@@ -49,10 +49,13 @@ it("keeps conflicting edits to the same path as independent receipts", async () 
   expect(receipts[1]!.beforeDigest).toBe(sha256hex("v1"));
 });
 
-it("marks shell-window changes process-window-only and unexplained files unattributed", async () => {
-  const { journal, owner } = await fixture();
-  journal.recordProcessWindow({ invocationId: "shell-1", owner, workspaceIdentity: sha256hex("w"), repositoryId: "repo", path: "gen/out.txt", afterDigest: sha256hex("x") });
-  journal.recordUnattributed({ owner, workspaceIdentity: sha256hex("w"), repositoryId: "repo", path: "mystery.bin" });
+it("reads persisted process-window and unattributed receipts", async () => {
+  const { store, journal, owner } = await fixture();
+  const receipt = { version: 1, owner, workspaceIdentity: sha256hex("w"), repositoryId: "repo", beforeIdentity: null, beforeDigest: null, afterDigest: null, boundedBlobRefs: [], createdAt: "2026-01-01T00:00:00.000Z" };
+  store.internal("fixture.receipts", owner.threadId, () => {
+    store.put("workspaceEditReceipt", "receipt-1", owner.threadId, { ...receipt, journalId: "receipt-1", invocationId: "shell-1", path: "gen/out.txt", attribution: "PROCESS_WINDOW_ONLY" });
+    store.put("workspaceEditReceipt", "receipt-2", owner.threadId, { ...receipt, journalId: "receipt-2", invocationId: "process:fixture", path: "mystery.bin", attribution: "UNATTRIBUTED" });
+  });
   expect(journal.attribution(owner, "gen/out.txt")).toBe("process-window");
   expect(journal.attribution(owner, "mystery.bin")).toBe("unattributed");
   expect(journal.attribution(owner, "never.seen")).toBe("unattributed");

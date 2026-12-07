@@ -32,7 +32,7 @@ const post=(url:string,body:unknown,isCurrent:()=>boolean)=>authenticated(()=>{
  return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});
 }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'));
 
-export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean}){
+export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true,attachOnly}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean;attachOnly?:boolean}){
  const [selection,setSelection]=useState<TerminalExcerpt|null>(null),[adding,setAdding]=useState(false);
  const element=useRef<HTMLDivElement>(null);
  const [linkHint,setLinkHint]=useState<'hint'|'failed'|null>(null);
@@ -180,8 +180,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    const requestedId=terminalId??saved??pending??(pendingId.current?.key===key?pendingId.current.id:crypto.randomUUID());
    pendingId.current={key,id:requestedId};
    // The host deduplicates caller IDs; retain an unconfirmed attempt on remount.
-   if(!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
-   const first=await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
+   if(!attachOnly&&!terminalId&&!saved&&!writeString(key+':pending',requestedId))throw new Error('Could not retain the terminal start ID. Open a terminal from the workspace.');
+   const first=attachOnly
+    ? await authenticated(()=>{
+       if(!ownerCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');
+       return fetch(`/api/terminals/${encodeURIComponent(requestedId)}?`+new URLSearchParams({projectId,cursor:'0',...(threadId?{threadId}:{})}),{credentials:'same-origin',cache:'no-store',signal:controller.signal});
+      }).then(read<unknown>).then(value=>checkedResponse(terminalReadResponseSchema,value,'The terminal response is invalid.'))
+    : await post('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId:requestedId,cols:instance.cols,rows:instance.rows},ownerCurrent);
    if(!ownerCurrent())return;
    matches(first,requestedId);syncMeta(first);confirmedId=first.id;setAcknowledged(true);
    writeString(key,first.id);remove(key+':pending');
@@ -190,7 +195,13 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    // with a trailing send so a drag cannot issue a request per frame.
    resizeThrottle=throttleLatest(150,()=>{if(!instance)return;const c=instance.cols,r=instance.rows;if(c===sentCols&&r===sentRows)return;sentCols=c;sentRows=r;void command({type:'resize',cols:c,rows:r}).catch(fail);});
    const canCapture=()=>ownerCurrent()&&latest.current.excerptComposer&&!latest.current.excerptComposer.readOnly&&latest.current.excerptComposer.projectId===projectId&&latest.current.excerptComposer.threadId===threadId;
-   instance.onSelectionChange(()=>{if(!canCapture()||!confirmedId||!threadId)return;const text=instance!.getSelection();setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);});
+   // Search clears and reselects synchronously. xterm can omit a second change
+   // event when it restores the same range, so read the final selection.
+   instance.onSelectionChange(()=>queueMicrotask(()=>{
+    if(!canCapture()||!confirmedId||!threadId)return;
+    const text=instance!.getSelection();
+    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);
+   }));
    instance.attachCustomKeyEventHandler(event=>{
     if(!event.isComposing&&ownerCurrent()&&search&&event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();latest.current.openFind('terminal');}return false;}
     if(!canCapture()||event.isComposing)return true;

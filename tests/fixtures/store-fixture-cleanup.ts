@@ -5,15 +5,17 @@ import {rmSync} from "node:fs";
 // fixture directory is removed, and one failing cleanup must not skip the rest.
 const connections: (() => void)[] = [];
 const directories: string[] = [];
-afterEach(() => {
+export async function drainFixtureCleanups(pending: (() => void | Promise<void>)[]) {
   const errors: unknown[] = [];
-  for (const close of connections.splice(0).reverse()) {
-    try { close(); } catch (error) { errors.push(error); }
-  }
-  for (const dir of directories.splice(0)) {
-    try { rmSync(dir, {recursive: true, force: true}); } catch (error) { errors.push(error); }
+  while (pending.length) {
+    try { await pending.pop()!(); } catch (error) { errors.push(error); }
   }
   if (errors.length) throw new AggregateError(errors, "fixture cleanup failed");
+}
+
+afterEach(async () => {
+  const removeRoots = directories.splice(0).reverse().map(dir => () => rmSync(dir, {recursive: true, force: true}));
+  await drainFixtureCleanups([...removeRoots, ...connections.splice(0)]);
 });
 
 // SQLite refuses a second close; a test that closes a store itself must not

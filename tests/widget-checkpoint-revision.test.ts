@@ -20,7 +20,7 @@ const stubs:Record<string,string>={api:`export const widgetOrigin='https://widge
 export const getWidgetMount=async()=>{window.mountCalls=(window.mountCalls??0)+1;window.lastTicket={url:'https://widget.invalid/frame',token:'token',mountId:'mount-'+window.mountCalls,revision:window.artifactRevision??1};return window.lastTicket;};
 export const command=async(type,payload)=>{window.cmdCalls=(window.cmdCalls??[]);window.cmdCalls.push({type,payload});
 if(type==='edit.begin'){window.beginResolvers=(window.beginResolvers??[]);return new Promise(resolve=>{window.beginResolvers.push(resolve);});}
-if(type==='edit.end'){return {result:{released:true}};}
+if(type==='edit.end'){if(window.failNextLeaseEnd){window.failNextLeaseEnd=false;throw new Error('Edit host offline');}return {result:{released:true}};}
 if(type==='widget.checkpoint'){window.checkpointCalls=(window.checkpointCalls??[]);window.checkpointCalls.push(payload);
 if(window.forceReceiptRevision!=null)return {result:{id:'state-a',threadId:'thread-a',schemaVersion:1,revision:window.forceReceiptRevision,values:payload.values}};
 if(payload.baseStateRevision!==(window.canonicalRev??1))throw new Error('Checkpoint is stale');
@@ -48,6 +48,27 @@ describe('widget checkpoint revision binding (#1980)',()=>{
    await expect.poll(()=>page.evaluate(()=>window.acceptedCalls?.length)).toBe(1);
    await expect.poll(()=>page.evaluate(()=>window.cmdCalls?.some((c)=>c.type==='edit.end'))).toBe(true);
  }finally{await page.close();}});
+ it('acknowledges a saved checkpoint once and retries only cleanup for its original owner',async()=>{
+   const page=await initPage(browser,script);
+   try {
+     await page.evaluate(()=>{
+       Object.assign(window,{failNextLeaseEnd:true});
+       window.sendWidget('checkpoint',{requestId:'saved',stateSchemaVersion:1,values:{count:7}});
+     });
+     await expect.poll(()=>page.evaluate(()=>window.beginResolvers?.length)).toBe(1);
+     await page.evaluate(()=>window.beginResolvers[0]({result:{}}));
+     await expect.poll(()=>page.evaluate(()=>window.cmdCalls.filter(c=>c.type==='edit.end').length)).toBe(1);
+     expect(await page.evaluate(()=>window.posts.filter(p=>p.payload?.requestId==='saved').map(p=>p.type))).toEqual(['checkpoint.ack']);
+     expect(await page.evaluate(()=>window.canonicalRev)).toBe(2);
+     expect(await page.evaluate(()=>window.acceptedCalls)).toEqual([[{count:7},2]]);
+     await expect.poll(()=>page.locator('.widget-mount-error').textContent()).toContain('checkpoint was saved');
+     await page.getByRole('button',{name:'Retry widget'}).click();
+     await expect.poll(()=>page.evaluate(()=>window.cmdCalls.filter(c=>c.type==='edit.end').length)).toBe(2);
+     const owners=await page.evaluate(()=>window.cmdCalls.filter(c=>c.type==='edit.end').map(c=>c.payload.clientId));
+     expect(owners).toEqual(['widget:widget-a:mount-1','widget:widget-a:mount-1']);
+     expect(await page.evaluate(()=>window.checkpointCalls.length)).toBe(1);
+   } finally {await page.close();}
+ });
  it('keeps the draft bound to the observed revision when a delayed lease resolves',async()=>{const page=await initPage(browser,script);try{
    await page.evaluate(()=>window.sendWidget('checkpoint',{requestId:'r1',stateSchemaVersion:1,values:{count:7}}));
    await expect.poll(()=>page.evaluate(()=>window.beginResolvers?.length)).toBe(1);
