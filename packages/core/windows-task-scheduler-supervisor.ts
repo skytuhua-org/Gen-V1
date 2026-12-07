@@ -81,9 +81,8 @@ function writeJsonFile(path: string, value: unknown): void {
   mkdirSync(dirname(path), { recursive: true });
   const temporary = `${path}.tmp`;
   writeFileSync(temporary, `${JSON.stringify(value, null, 2)}\n`);
-  // Windows rename does not reliably replace an existing destination. Missing
-  // or malformed status is unproven evidence, never success.
-  rmSync(path, { force: true });
+  // Node uses Windows replacement rename semantics here; keeping the prior
+  // destination until the atomic replacement avoids a missing-status window.
   renameSync(temporary, path);
 }
 
