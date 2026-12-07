@@ -167,6 +167,11 @@ test('trace timing summary treats start-only spans as a partial lower bound',asy
  await expect(page.locator('.trace-stat-total')).toHaveText('180 ms+');await expect(page.getByRole('treeitem',{name:'Started step',exact:true})).toContainText('No timing in this record');
 });
 
+test('partial trace timing floors rounded totals to remain a lower bound',async({page})=>{
+ await fixture(page,'TraceWaterfall',{revision:'partial-floor',spans:[{id:'done',name:'Complete step',status:'ok',startMs:0,durationMs:50},{id:'started',name:'Started step',status:'unknown',startMs:179.999}]});await page.goto('/');
+ await expect(page.locator('.trace-stat-total')).toHaveText('179.99 ms+');
+});
+
 test('trace service labels truncate before hiding step names',async({page})=>{
  await fixture(page,'TraceWaterfall',{revision:'labels',spans:[{id:'long-service',name:'Parse document',service:'very-long-service-name-'.repeat(6),status:'ok',startMs:0,durationMs:10}]});await page.goto('/');
  const metrics=await page.getByRole('treeitem',{name:'Parse document',exact:true}).locator('.trace-span-label').evaluate(label=>{const name=label.querySelector('strong')!.getBoundingClientRect(),service=label.querySelector('small')!,serviceRect=service.getBoundingClientRect(),box=label.getBoundingClientRect();return {nameWidth:name.width,serviceWidth:serviceRect.width,serviceScroll:service.scrollWidth,boxWidth:box.width};});

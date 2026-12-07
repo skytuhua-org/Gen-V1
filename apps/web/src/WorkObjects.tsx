@@ -264,7 +264,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
   <header className="work-object-heading trace-heading">
    {data.title?<h3>{data.title}</h3>:<span/>}
    <div className="trace-summary">
-    {layout.timed&&<span className="trace-stat-total">{milliseconds(layout.end-layout.start)}{layout.partial?'+':''}</span>}
+    {layout.timed&&<span className="trace-stat-total">{milliseconds(layout.partial?Math.floor((layout.end-layout.start)*100)/100:layout.end-layout.start)}{layout.partial?'+':''}</span>}
     {errorCount>0&&<><span className="trace-sep" aria-hidden="true">&middot;</span><span className="trace-stat-error">{errorCount} {errorCount===1?'error':'errors'}</span></>}
     <span className="trace-sep" aria-hidden="true">&middot;</span>
     <span className="trace-count">{layout.filtering?`${layout.rows.length} of ${data.spans.length} steps`:`${data.spans.length} steps in this trace`}</span>
