@@ -422,7 +422,8 @@ test('malformed background drawer and output responses fail closed', async ({ pa
   await expect(card(page, seeded.work.workId)).toHaveCount(0);
 
   corruptView = false;
-  await surface.getByRole('button', { name: 'Retry', exact: true }).click();
+  // A host refresh can clear the error and its Retry button as soon as the fixture recovers.
+  await surface.getByRole('button', { name: 'Refresh', exact: true }).click();
   const owned = card(page, seeded.work.workId);
   await expect(owned).toBeVisible();
   await owned.getByRole('button', { name: `Output for ${seeded.work.title}`, exact: true }).click();

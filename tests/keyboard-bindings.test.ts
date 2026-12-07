@@ -79,6 +79,37 @@ function unregisteredMatchers(files: Record<string, string>): string[] {
   return found;
 }
 
+describe('editable-target global shortcut policy', () => {
+  const globalHandlers = ['apps/web/src/App.tsx', 'apps/web/src/WorkspaceHost.tsx'] as const;
+  it('rejects every global binding inside editable targets before the registry chain runs', () => {
+    for (const file of globalHandlers) {
+      const text = source(file);
+      expect(text, file).toContain('if (editableTarget) {');
+      const guard = text.indexOf('if (editableTarget) {');
+      // The guard is an early return: the editable branch ends the handler before any binding is evaluated.
+      expect(text.slice(guard, guard + 320), file).toContain('return;');
+      // The defective modifier-conditioned suppression is gone: bindings may never fire from text entry.
+      expect(text, file).not.toContain('!event.ctrlKey && !event.metaKey && !event.altKey && editableTarget');
+    }
+  });
+  it('makes stop consumption conditional on an actually working owner in both handlers', () => {
+    expect(source('apps/web/src/App.tsx')).toContain('if (stopOwner()) event.preventDefault()');
+    const host = source('apps/web/src/WorkspaceHost.tsx');
+    expect(host).toContain('if (shortcuts.current.stopFocused()) event.preventDefault()');
+    // stopFocused returns false unless a working agent was found and stop was initiated.
+    expect(host).toContain("if(!agent||agent.status!=='working')return false");
+  });
+  it('never matches modifier-less or foreign-modifier chords for editor keys', () => {
+    // AltGr is ctrl+alt on Windows keyboards: a ctrl-only chord must not fire for it.
+    expect(matchesShortcut({key: 'x', ctrlKey: true, altKey: true, shiftKey: false, metaKey: false}, 'Ctrl+X')).toBe(false);
+    // Option/Alt chords produce characters on macOS; alt-less chords must not match them either.
+    expect(matchesShortcut({key: 'n', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false}, 'Ctrl+N')).toBe(false);
+    expect(matchesShortcut({key: 'n', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false}, 'N')).toBe(false);
+    // Plain editor keys never match plain-letter global chords when a modifier is held.
+    expect(matchesShortcut({key: 't', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false}, 'T')).toBe(false);
+  });
+});
+
 describe('keyboard binding registry', () => {
   it('declares one chord source, a known scope and readable handlers for every binding', () => {
     const ids = new Set<string>(), labels = new Set<string>();

@@ -74,6 +74,17 @@ describe('Notes delete confirmation interaction',()=>{
    expect(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Confirm forget date-format');
   }finally{await page.close();}
  });
+ it('warns that forgetting a dirty note discards unsaved changes',async()=>{
+  const page=await openPage();
+  try{
+   await page.fill('textarea','Unsaved edit.');
+   await page.click(trash);
+   const confirm=page.locator('.memory-delete-confirm');
+   await confirm.waitFor();
+   expect(await confirm.textContent()).toBe('Forget “date-format” and discard unsaved changes?');
+   expect(await confirm.getAttribute('aria-label')).toBe('Confirm forget date-format and discard unsaved changes');
+  }finally{await page.close();}
+ });
  it('sends memory.delete only from the confirm step',async()=>{
   const page=await openPage();
   try{

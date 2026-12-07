@@ -17,7 +17,7 @@ const MemoryReview=lazy(()=>import('./ProjectMemoryReview').then(module=>({defau
 
 export interface ProjectContextSurfaceProps {picker?:boolean;thread?:Thread;snapshot:Snapshot;planOpen?:boolean;onTogglePlan?:()=>void;fullPlanVisible?:boolean;onShowChanges?:()=>void;onSelectThread?:(id:string)=>void;onConnect?:()=>void;onContext?:(context:ProjectContext|null)=>void;onOpenDetailedPlan?:()=>void;defaultPlanOpen?:boolean;composerChangesAvailable?:boolean;refresh?:()=>Promise<void>;
  /** Workspace envelope projects, used for the project model-defaults editor and prune (#1481). */
- workspaceProjects?:{id:string;authority:WorkspaceAuthority}[];modelDefaultsRequest?:number;}
+ workspaceProjects?:{id:string;authority:WorkspaceAuthority;rootPath?:string}[];modelDefaultsRequest?:number;}
 
 export function ProjectContextSurface({picker=false,thread,snapshot,planOpen,onTogglePlan,fullPlanVisible=false,onShowChanges,onSelectThread,onConnect,onContext,onOpenDetailedPlan,defaultPlanOpen=false,composerChangesAvailable=false,refresh,workspaceProjects,modelDefaultsRequest}:ProjectContextSurfaceProps){
  const project=useProjectContext((thread as Thread&{projectId?:string}|undefined)?.projectId,thread?.id,undefined,thread?.epoch),[open,setOpen]=useState(defaultPlanOpen),[memoryOwner,setMemoryOwner]=useState(''),plan=selectPlanRecord(snapshot,thread?.id),memoryLauncher=useRef<HTMLButtonElement>(null);
@@ -27,7 +27,8 @@ export function ProjectContextSurface({picker=false,thread,snapshot,planOpen,onT
  // The memory review has its own owner-bound host admission. Do not make its
  // launcher wait on unrelated Git/file details; the workspace envelope already
  // carries the exact project authority needed for local-memory availability.
- const envelopeLocal=envelopeProject?.authority.kind==='local',contextLocal=project.context?.project.authority.kind==='local'&&project.context.project.id===thread?.projectId&&project.context.threadId===thread?.id,localProject=envelopeProject?envelopeLocal:contextLocal;
+ const hasLocalRoot=(value?:{authority:WorkspaceAuthority;rootPath?:string|null})=>value?.authority.kind==='local'&&typeof value.rootPath==='string'&&value.rootPath.length>0;
+ const context=project.context,envelopeLocal=hasLocalRoot(envelopeProject),contextLocal=Boolean(context&&context.project.id===thread?.projectId&&context.threadId===thread?.id&&hasLocalRoot(context.project)),localProject=envelopeProject?envelopeLocal:contextLocal;
  useEffect(()=>{setMemoryOwner('');},[memoryKey]);
  useEffect(()=>{onContext?.(project.context);},[onContext,project.context]);
  const preferences=getPreferences(snapshot.settings ?? {});
