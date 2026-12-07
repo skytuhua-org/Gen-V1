@@ -238,6 +238,28 @@ test('the All list follows staged and unstaged comparison membership',async({pag
  await expect(panel.locator('.live-change-list')).not.toContainText('new.txt');
 });
 
+test('tracked rows stay visible when review metadata is unavailable',async({page})=>{
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true});
+ await expect(panel.locator('.live-change-list')).toContainText('source.ts');
+ await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Discard changes to source.ts',exact:true})).toBeVisible();
+});
+
+test('a tracked row without per-file review metadata stays visible but cannot be marked',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[
+  {path:'tracked.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}},
+  {path:'missing-identity.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0},
+ ];
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const row=panel.locator('.live-change-list li',{hasText:'missing-identity.txt'});
+ await expect(row).toBeVisible();
+ await expect(row.getByRole('button',{name:'Stage',exact:true})).toBeVisible();
+ await expect(row.getByRole('button',{name:'Discard changes to missing-identity.txt',exact:true})).toBeVisible();
+ await expect(row.getByRole('checkbox',{name:'Mark missing-identity.txt as viewed',exact:true})).toBeDisabled();
+ await expect(row).toContainText('Review identity is unavailable.');
+});
+
 test('viewed marks propagate across open panels without erasing another panel’s mark',async({page})=>{
  const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
  const files=[
@@ -258,6 +280,24 @@ test('viewed marks propagate across open panels without erasing another panel’
  await expect(second.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
  await expect(first.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
  await expect(first.getByRole('checkbox',{name:'Mark b.txt as unviewed',exact:true})).toBeChecked();
+});
+
+test('a stale panel cannot reopen or erase a mark written from a refreshed panel',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await second.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(first.locator('.live-change-list')).toContainText('Changed since viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
 });
 
 test('PR submission rechecks the worktree before creating or reviewing',async({page})=>{
