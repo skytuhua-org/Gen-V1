@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 import type { HostCommand, TaskMemory as Note } from '../../packages/contracts';
 import type { MemoryFixture, Setup } from './fixtures/memory-recovery';
 
@@ -146,19 +147,71 @@ test('the UTF-8 byte cap gates submit and an exactly-full note still saves', asy
   await page.getByRole('button', { name: 'Add memory note' }).click();
   await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('bytecap');
   const content = page.getByRole('textbox', { name: 'New thread note', exact: true });
-  await content.fill('🙂'.repeat(384)); // 768 UTF-16 units, admitted by maxLength, but 1536 UTF-8 bytes
+  await content.fill('🙂'.repeat(384)); // 1536 UTF-8 bytes; validation must not discard the extra input
   await expect(content).toHaveAttribute('aria-invalid', 'true');
-  const limit = page.locator(`#${await content.getAttribute('aria-describedby')}`);
-  await expect(limit).toHaveText('Maximum 768 UTF-8 bytes; over the limit by 768 bytes.');
+  const describedBy = (await content.getAttribute('aria-describedby'))?.split(/\s+/) ?? [];
+  const limit = page.locator(`#${describedBy[0]}`);
+  const fieldError = page.locator(`#${describedBy[1]}`);
+  await expect(limit).toHaveText('Maximum 768 UTF-8 bytes');
+  await expect(fieldError).toHaveText('Shorten this note by 768 UTF-8 bytes.');
+  await expect(fieldError).toHaveAttribute('role', 'alert');
   const add = page.getByRole('button', { name: 'Add note', exact: true });
   await expect(add).toBeDisabled();
   await content.fill('x'.repeat(768));
   await expect(content).not.toHaveAttribute('aria-invalid', 'true');
   await expect(limit).toHaveText('Maximum 768 UTF-8 bytes');
+  await expect(fieldError).toHaveCount(0);
   await expect(add).toBeEnabled();
   await add.click();
   await expect.poll(() => commands.length).toBe(1);
   expect(commands[0]).toMatchObject({ type: 'memory.save', payload: { key: 'bytecap', content: 'x'.repeat(768), baseRevision: 0 } });
+});
+
+test('client validation explains key and byte limits without dropping input', async ({ page }) => {
+  const commands = await mount(page, { notes: [] });
+  await page.getByRole('button', { name: 'Add memory note' }).click();
+  const key = page.getByRole('textbox', { name: 'Note key', exact: true });
+  const content = page.getByRole('textbox', { name: 'New thread note', exact: true });
+  const add = page.getByRole('button', { name: 'Add note', exact: true });
+  await expect(page.locator('.memory-field-label')).toHaveText('Note content');
+  await expect(key).not.toHaveAttribute('maxLength', /./);
+  await expect(content).not.toHaveAttribute('maxLength', /./);
+
+  await key.fill('bad key');
+  expect(await key.evaluate((node: HTMLInputElement) => node.validity.valid)).toBe(false);
+  await expect(key).toHaveAttribute('aria-invalid', 'true');
+  const keyError = page.locator('.memory-field-error').first();
+  await expect(keyError).toHaveText('Use letters, digits, periods, underscores, and dashes; start with a letter or digit.');
+  await expect(keyError).toHaveAttribute('role', 'alert');
+  expect((await key.getAttribute('aria-describedby'))?.split(/\s+/)).toContain(await keyError.getAttribute('id'));
+
+  await key.fill('validkey');
+  await content.fill('é'.repeat(400));
+  await expect(content).toHaveValue('é'.repeat(400));
+  await expect(content).toHaveAttribute('aria-invalid', 'true');
+  const contentError = page.locator('.memory-field-error').first();
+  await expect(contentError).toHaveText('Shorten this note by 32 UTF-8 bytes.');
+  await expect(add).toBeDisabled();
+  await content.press('Control+Enter');
+  expect(commands).toEqual([]);
+  await expect(content).toBeFocused();
+
+  await key.fill('a'.repeat(65));
+  await expect(keyError).toHaveText('Use 64 characters or fewer.');
+  await content.press('Control+Enter');
+  expect(commands).toEqual([]);
+  await expect(key).toBeFocused();
+
+  await key.fill('a'.repeat(64));
+  await content.fill('x'.repeat(768));
+  await expect(page.locator('.memory-field-error')).toHaveCount(0);
+  await expect(page.locator('.memory-count').first()).toHaveText('64/64');
+  await expect(page.locator('.memory-count').nth(1)).toHaveText('768/768 bytes');
+  await expect(add).toBeEnabled();
+  await content.press('Control+Enter');
+  await expect.poll(() => commands.length).toBe(1);
+  expect(commands[0]).toMatchObject({ type: 'memory.save', payload: { key: 'a'.repeat(64), content: 'x'.repeat(768), baseRevision: 0 } });
+  expect((await new AxeBuilder({ page }).include('.task-memory').withRules(['heading-order']).analyze()).violations).toEqual([]);
 });
 
 test('duplicate create key explains the conflict and focuses the existing note', async ({ page }) => {
