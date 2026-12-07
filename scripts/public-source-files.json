@@ -3850,6 +3850,7 @@
     "tests/capabilities.test.ts",
     "tests/capture-ui/helpers-edges.test.ts",
     "tests/capture-ui/recording-cursor.test.ts",
+    "tests/capture-ui/test-utils.ts",
     "tests/changes-viewed-state.test.ts",
     "tests/chat-backdrop.test.ts",
     "tests/chat-gesture-audit.test.ts",

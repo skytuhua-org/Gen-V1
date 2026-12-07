@@ -1,17 +1,15 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
+import { captureTempDir } from './test-utils.ts';
 
 it('returns a missing encoder error to the recording caller even if it stops later', () => {
-  const directory = mkdtempSync(join(tmpdir(), 'gen-record-no-encoder-'));
+  const directory = captureTempDir('gen-record-no-encoder-');
   const env = Object.fromEntries(Object.entries(process.env).filter(([key]) => key.toLowerCase() !== 'path'));
   env.PATH = directory;
   const source = new URL('../../scripts/review-capture.ts', import.meta.url).href;
-  try {
-    const child = spawnSync(process.execPath, ['--unhandled-rejections=strict', '--input-type=module', '--eval', `
+  const child = spawnSync(process.execPath, ['--unhandled-rejections=strict', '--input-type=module', '--eval', `
       import { recordWindow } from ${JSON.stringify(source)};
       const calls = [];
       const session = {
@@ -36,14 +34,11 @@ it('returns a missing encoder error to the recording caller even if it stops lat
       }
     `], {
       cwd: fileURLToPath(new URL('../..', import.meta.url)), env, encoding: 'utf8', timeout: 4500,
-    });
-    expect(child.status, child.stderr).toBe(0);
-    expect(JSON.parse(child.stdout)).toMatchObject({
-      code: 'ENOENT',
-      message: expect.stringContaining('ffmpeg'),
-      calls: ['Page.startScreencast', 'Page.stopScreencast', 'detach'],
-    });
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
+  });
+  expect(child.status, child.stderr).toBe(0);
+  expect(JSON.parse(child.stdout)).toMatchObject({
+    code: 'ENOENT',
+    message: expect.stringContaining('ffmpeg'),
+    calls: ['Page.startScreencast', 'Page.stopScreencast', 'detach'],
+  });
 });
