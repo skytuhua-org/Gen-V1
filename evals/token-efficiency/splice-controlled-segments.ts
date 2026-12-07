@@ -29,13 +29,16 @@
  *  - output coverage short of the manifest census is labelled incomplete;
  *    the tool never manufactures coverage.
  *
- * The output rows file is exactly shape-compatible with a native live-driver
- * live-rows.json so downstream consumers (pi-control-driver --gen-v1-rows,
- * replay report, analyzer) need no changes: evidenceClass stays 'LIVE' (the
- * rows genuinely are live-executed evidence), the embedded free-text
- * limitations string discloses the spliced custody, and full machine-readable
- * provenance accompanies the cohort in splice-provenance.json and
- * failure-spend.json. This tool executes no measurement itself.
+ * The output rows file is shape-compatible with a native live-driver
+ * live-rows.json plus one machine-readable splice custody marker; pairing
+ * (pi-control-driver) and replay (report.ts) propagate that marker and its
+ * failure-spend reference through their own outputs, so no downstream
+ * artifact can present spliced rows as ordinary uninterrupted LIVE evidence.
+ * evidenceClass stays 'LIVE' (the rows genuinely are live-executed evidence),
+ * the embedded free-text limitations string discloses the spliced custody,
+ * and full machine-readable provenance accompanies the cohort in
+ * splice-provenance.json and failure-spend.json. This tool executes no
+ * measurement itself.
  */
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
@@ -184,6 +187,7 @@ export async function spliceSegments(args: SpliceArgs): Promise<{ slots: number;
   for (const [index, root] of args.segments.entries()) {
     const { file, sourceFile } = await readSegmentRows(root);
     if (file.schemaVersion !== 1) fail(`${root}: unsupported schemaVersion ${String(file.schemaVersion)}`);
+    if (file.evidenceClass !== 'LIVE') fail(`${root}: segment evidenceClass is not LIVE — refusing non-live input`);
     if (!Array.isArray(file.rows)) fail(`${root}: rows missing`);
     let segmentManifest: Manifest;
     try {
@@ -219,6 +223,9 @@ export async function spliceSegments(args: SpliceArgs): Promise<{ slots: number;
     for (const row of segment.file.rows as Row[]) {
       const slot = String(row.slotId ?? '');
       if (!slot) fail(`${segment.root}: row missing slotId`);
+      if (typeof row.harnessCommit !== 'string' || row.harnessCommit.length < 8) {
+        fail(`${segment.root}: row slot ${slot} missing harnessCommit provenance`);
+      }
       const manifestSlot = manifestSlots.get(slot);
       if (!manifestSlot) fail(`${segment.root}: row slot ${slot} is not a slot of the canonical manifest`);
       if (row.fixtureDigest !== manifestSlot.fixtureDigest) {
@@ -293,10 +300,17 @@ export async function spliceSegments(args: SpliceArgs): Promise<{ slots: number;
     }
   }
 
-  // Cohort assembly in canonical manifest slot order.
+  // Cohort assembly in canonical manifest slot order. Every chosen slot must
+  // carry its cache receipt — a silently incomplete receipt array would
+  // downgrade the paired cache-protocol verification without disclosure.
   const rows = [...candidateSlots.keys()]
     .filter((slot) => chosen.has(slot))
     .map((slot) => chosen.get(slot)!.row);
+  for (const row of rows) {
+    if (!receiptBySlot.has(String(row.slotId))) {
+      fail(`chosen slot ${String(row.slotId)} lacks a cache receipt in every segment — refusing incomplete receipt provenance`);
+    }
+  }
 
   const usageTotals = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   let derivedTotal = 0;
@@ -336,6 +350,12 @@ export async function spliceSegments(args: SpliceArgs): Promise<{ slots: number;
     cost: { currency: 'USD', derivedTotal, cap },
     usageTotals,
     limitations,
+    splice: {
+      digest: spliceDigest,
+      segments: segments.length,
+      failureSpendUsd,
+      unresolvedAttempts,
+    },
   };
 
   await mkdir(args.out, { recursive: true });

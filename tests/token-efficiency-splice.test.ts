@@ -3,6 +3,7 @@ import { mkdtemp, mkdir, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { spliceSegments } from '../evals/token-efficiency/splice-controlled-segments.js';
+import { combinedDocument } from '../evals/token-efficiency/pi-control-driver.js';
 
 const COMMIT = 'f13822b4087fad6577a8a07e0d15cc12862e2a0f';
 
@@ -249,5 +250,70 @@ describe('splice-controlled-segments', () => {
     await writeSegment(s1, [row('slot-a-candidate'), row('slot-a-baseline')], manifest);
     await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
       .rejects.toThrow(/multiple arms/);
+  });
+
+  it('emits a machine-readable splice custody marker', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const s1 = path.join(root, 's1');
+    const out = path.join(root, 'out');
+    await writeSegment(s1, [row('slot-a-candidate')], manifest);
+    await spliceSegments({ segments: [s1], manifest: manifestPath, out });
+    const spliced = JSON.parse(await readFile(path.join(out, 'live-rows.json'), 'utf8'));
+    expect(spliced.splice).toMatchObject({ segments: 1, failureSpendUsd: 0, unresolvedAttempts: 0 });
+    expect(spliced.splice.digest).toMatch(/^[0-9a-f]{64}$/);
+  });
+
+  it('refuses non-LIVE input segments', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const s1 = path.join(root, 's1');
+    await mkdir(path.join(s1, 'gen-v1'), { recursive: true });
+    const ledger = segmentRows([row('slot-a-candidate')]);
+    ledger.evidenceClass = 'SYNTHETIC_OFFLINE';
+    await writeFile(path.join(s1, 'gen-v1', 'live-rows.json'), JSON.stringify(ledger));
+    await mkdir(path.join(s1, 'manifest'), { recursive: true });
+    await writeFile(path.join(s1, 'manifest', 'manifest.json'), JSON.stringify(manifest));
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/not LIVE/);
+  });
+
+  it('refuses rows missing harnessCommit provenance', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const s1 = path.join(root, 's1');
+    const bad = row('slot-a-candidate') as Record<string, unknown>;
+    delete bad.harnessCommit;
+    await writeSegment(s1, [bad], manifest);
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/harnessCommit/);
+  });
+
+  it('refuses chosen slots lacking cache receipts', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    const s1 = path.join(root, 's1');
+    await mkdir(path.join(s1, 'gen-v1'), { recursive: true });
+    const ledger = segmentRows([row('slot-a-candidate')]) as Record<string, unknown>;
+    ledger.cacheReceipts = [];
+    await writeFile(path.join(s1, 'gen-v1', 'live-rows.json'), JSON.stringify(ledger));
+    await mkdir(path.join(s1, 'manifest'), { recursive: true });
+    await writeFile(path.join(s1, 'manifest', 'manifest.json'), JSON.stringify(manifest));
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/cache receipt/);
+  });
+
+  it('pairing propagates splice custody and rejects malformed markers', async () => {
+    const splice = { digest: 'b'.repeat(64), segments: 2, failureSpendUsd: 0.5, unresolvedAttempts: 1 };
+    const manifest = { digest: 'm'.repeat(64), slots: [] } as never;
+    const pi = { rows: [], cacheReceipts: [], stopped: null, cost: { derivedTotal: 0.1, cap: 1 }, driver: 'pi-standalone-openai-live-smoke-v1' } as never;
+    const genV1 = {
+      evidenceClass: 'LIVE', manifestDigest: 'm'.repeat(64), driver: 'gen-v1-openai-live-smoke-v1',
+      rows: [], cost: { derivedTotal: 0.2 }, splice,
+    };
+    const combined = combinedDocument(manifest, genV1, pi);
+    expect(combined.splice).toEqual(splice);
+    expect(combined.limitations).toContain('SPLICED GEN-V1 COHORT');
+    expect(combined.limitations).toContain(splice.digest);
+    const unspliced = combinedDocument(manifest, { ...genV1, splice: undefined }, pi);
+    expect('splice' in unspliced).toBe(false);
+    expect(unspliced.limitations).not.toContain('SPLICED');
+    expect(() => combinedDocument(manifest, { ...genV1, splice: { digest: 'not-a-digest' } }, pi)).toThrow(/custody/);
   });
 });

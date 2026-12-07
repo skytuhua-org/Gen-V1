@@ -60,6 +60,12 @@ export const replayInputSchema = z.strictObject({
     unknown: z.boolean(),
   }).optional(),
   limitations: z.string().max(4000).optional(),
+  splice: z.strictObject({
+    digest,
+    segments: z.number().int().positive(),
+    failureSpendUsd: z.number().nonnegative(),
+    unresolvedAttempts: z.number().int().nonnegative(),
+  }).optional(),
 });
 type RecordedRow = z.infer<typeof recordedRowSchema>;
 
@@ -174,6 +180,7 @@ export function replay(manifest: Manifest, input: unknown) {
     verifiedSuccesses: slots.filter(slot => slot.status === 'SUCCESS_VERIFIED').length,
     usage: attemptCoverage(recording.rows, notRun),
     cacheProtocol: recording.cacheReceipts ? cacheProtocol : null,
+    splice: recording.splice ?? null,
     // Keep dispositions and sanitized counters without copying raw execution or assistant text.
     rows: recording.rows.map(({ evidence, ...row }) => ({ ...row, captures: evidence?.captures.map(capture => ({
       channel: capture.channel, key: capture.key,

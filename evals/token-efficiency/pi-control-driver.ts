@@ -600,9 +600,23 @@ type LiveRowsDocument = {
   cacheReceipts?: CacheReceipt[];
   stopped?: string | null;
   cost?: { derivedTotal?: number };
+  splice?: unknown;
 };
 
-function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: ReturnType<typeof outputDocument>) {
+function validateSpliceCustody(splice: unknown): { digest: string; segments: number; failureSpendUsd: number; unresolvedAttempts: number } | null {
+  if (splice === undefined || splice === null) return null;
+  if (typeof splice !== 'object') throw new Error('Gen-V1 splice custody marker is not an object');
+  const marker = splice as Record<string, unknown>;
+  if (typeof marker.digest !== 'string' || !/^[0-9a-f]{64}$/.test(marker.digest)
+    || typeof marker.segments !== 'number' || !Number.isInteger(marker.segments) || marker.segments < 1
+    || typeof marker.failureSpendUsd !== 'number' || !(marker.failureSpendUsd >= 0)
+    || typeof marker.unresolvedAttempts !== 'number' || !Number.isInteger(marker.unresolvedAttempts) || marker.unresolvedAttempts < 0) {
+    throw new Error('Gen-V1 splice custody marker is malformed — refusing to pair rows whose custody cannot be disclosed');
+  }
+  return marker as { digest: string; segments: number; failureSpendUsd: number; unresolvedAttempts: number };
+}
+
+export function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: ReturnType<typeof outputDocument>) {
   if (genV1.evidenceClass !== 'LIVE' || genV1.manifestDigest !== manifest.digest || genV1.driver !== 'gen-v1-openai-live-smoke-v1' || !Array.isArray(genV1.rows)) {
     throw new Error('Gen-V1 row ledger does not match this frozen manifest and live driver');
   }
@@ -618,6 +632,8 @@ function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: Retur
   });
   const genCost = genV1.cost?.derivedTotal;
   if (typeof genCost !== 'number' || !Number.isFinite(genCost)) throw new Error('Gen-V1 row ledger lacks bounded derived cost provenance');
+  const splice = validateSpliceCustody(genV1.splice);
+  const baseLimitations = 'Paired ledger concatenates independently executed Gen-V1 production-host and standalone Pi rows for the same frozen slots. It is a bounded smoke pilot, not final holdout qualification or a quality/competition claim.';
   return {
     schemaVersion: 1 as const,
     evidenceClass: 'LIVE' as const,
@@ -631,7 +647,10 @@ function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: Retur
     stopped: genV1.stopped ?? pi.stopped,
     cost: { currency: 'USD' as const, derivedTotal: genCost + pi.cost.derivedTotal, cap: pi.cost.cap },
     usageTotals: usageTotals(ordered),
-    limitations: 'Paired ledger concatenates independently executed Gen-V1 production-host and standalone Pi rows for the same frozen slots. It is a bounded smoke pilot, not final holdout qualification or a quality/competition claim.',
+    limitations: splice
+      ? `SPLICED GEN-V1 COHORT (digest ${splice.digest}): rows originate from ${splice.segments} interrupted segment executions composed under first-exact-execution-per-slot custody with USD ${splice.failureSpendUsd.toFixed(4)} disclosed failure spend; full provenance accompanies the source ledger as splice-provenance.json and failure-spend.json. ` + baseLimitations
+      : baseLimitations,
+    ...(splice ? { splice } : {}),
   };
 }
 
