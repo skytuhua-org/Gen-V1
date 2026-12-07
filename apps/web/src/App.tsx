@@ -10,7 +10,7 @@ import {isConnectionProviderId,isSubscriptionProviderId} from '../../../packages
 import {WorkspaceNotificationContext,WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
 import { ENHANCE_MAX_DRAFT_BYTES, ENHANCE_UNAVAILABLE_TEXT, useComposerEnhance } from './useComposerEnhance';
-import { applyRuntimeEvent } from './snapshot-events';
+import { applyRuntimeEvent, createSnapshotRefresh } from './snapshot-events';
 import { journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord, journalSubscribe, journalWrite } from './journal';
 import {SavedDrafts} from './SavedDrafts';
 import {savedDraftSlotState} from './saved-drafts';
@@ -851,8 +851,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const renameInput = useRef<HTMLInputElement>(null), renameSelected = useRef(false);
   const [title, setTitle] = useState('');
   const [systemDark, setSystemDark] = useState(() => matchMedia('(prefers-color-scheme: dark)').matches);
-  const refreshPending = useRef<Promise<void> | null>(null);
-  const refreshAgain = useRef(false);
   const apply = useCallback((value: Snapshot) => { if (value.seq >= snapshotRef.current.seq) {
     reconcileRunProgress(value);
     const previous = snapshotRef.current;
@@ -864,12 +862,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     value.messages = dedupeReplayedFrames(value.messages);
     snapshotRef.current = value; setSnapshot(value);
   } }, []);
+  const snapshotRefresh = useMemo(() => createSnapshotRefresh({ fetchSnapshot: getSnapshot, applySnapshot: apply, currentSeq: () => snapshotRef.current.seq }), [apply]);
   const refresh = useCallback(async (value?: Snapshot): Promise<void> => {
     if (value) { apply(value); return; }
-    if (refreshPending.current) { refreshAgain.current = true; return refreshPending.current; }
-    refreshPending.current = (async () => { do { refreshAgain.current = false; apply(await getSnapshot()); } while (refreshAgain.current); })();
-    try { await refreshPending.current; } finally { refreshPending.current = null; }
-  }, [apply]);
+    await snapshotRefresh.refresh();
+  }, [apply, snapshotRefresh]);
   const localWorkspaceState=useWorkspaceState(loaded&&!host&&!navigationOnly&&(!pinnedThreadId||Boolean(embeddedThreadId))),workspaceState=host?.workspace??localWorkspaceState,workspaceEnvelope=workspaceState.envelope,activeCanvas=workspaceEnvelope?.state.canvases.find(canvas=>canvas.id===workspaceEnvelope.state.activeCanvasId),customDock=Boolean(activeCanvas?.preset==='custom'&&!retainedWorkspace&&!pinnedThreadId&&!navigationOnly),canvasActive=Boolean(activeCanvas&&!customDock&&(activeCanvas.preset!=='workspace'||retainedWorkspace)&&!pinnedThreadId&&!navigationOnly),canvasPanels=useMemo(()=>activeCanvas?(activeCanvas.preset==='all-agents'?liveThreadPanels(snapshot.threads,activeCanvas):activeCanvas.panels):[],[activeCanvas,snapshot.threads]);
   const splitEnabled=loaded&&!pinnedThreadId&&!navigationOnly&&(!activeCanvas||activeCanvas.preset==='workspace'),splitWorkspaceId='workspace';
   const splitProfiles=useSplitWorkspaceProfiles(splitEnabled,splitWorkspaceId);
