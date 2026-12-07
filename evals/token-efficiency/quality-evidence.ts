@@ -109,7 +109,7 @@ function sanitizeEvidence(value: unknown, redactions: string[]): unknown {
     for (const pattern of identityReplacements) {
       text = text.replace(pattern, match => {
         redactions.push(match);
-        return '[harness]';
+        return 'Harness';
       });
     }
     return text;
