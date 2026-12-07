@@ -199,9 +199,10 @@ describe('splice-controlled-segments', () => {
 
   it('accepts segments differing only in driver argvDigest (execution selection is not measurement configuration)', async () => {
     const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
-    manifest.options.config.arms = { candidate: { driver: { argvDigest: 'a'.repeat(64) } } };
-    manifest.options.config.budget = { costOrAllowance: 10, taskTimeoutMs: 120000 };
-    manifest.options.config.model = 'openai/gpt-6.1-terra';
+    const configA = manifest.options.config as Record<string, unknown>;
+    configA.arms = { candidate: { driver: { argvDigest: 'a'.repeat(64) } } };
+    configA.budget = { costOrAllowance: 10, taskTimeoutMs: 120000 };
+    configA.model = 'openai/gpt-6.1-terra';
     await writeFile(manifestPath, JSON.stringify(manifest));
     const s1 = path.join(root, 's1');
     const s2 = path.join(root, 's2');
@@ -218,7 +219,7 @@ describe('splice-controlled-segments', () => {
 
   it('still refuses segments differing in a semantic budget field', async () => {
     const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
-    manifest.options.config.budget = { costOrAllowance: 10, taskTimeoutMs: 120000 };
+    (manifest.options.config as Record<string, unknown>).budget = { costOrAllowance: 10, taskTimeoutMs: 120000 };
     await writeFile(manifestPath, JSON.stringify(manifest));
     const s1 = path.join(root, 's1');
     const s2 = path.join(root, 's2');
