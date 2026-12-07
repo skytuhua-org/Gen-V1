@@ -99,6 +99,24 @@ describe('M16-S06 dispatch serialization, rate and observation freshness', () =>
     expect(dispatched).toEqual([]);
   });
 
+  it('rejects malformed observation evidence at enqueue and driver reobservation', async () => {
+    const { dispatcher, now } = harness();
+    const mistyped = { ...observation(now.value), observedAtMs: String(now.value) as unknown as number };
+    expect(codeOf(() => dispatcher.enqueue({ grant: grant(now.value), action: click, observation: mistyped }))).toBe('INVALID_INPUT');
+
+    const dispatched: string[] = [];
+    const driver: ControlDriverHandle = {
+      observe: async () => ({ ...observation(now.value), geometry: { ...geometry, width: 'wide' as unknown as number } }),
+      dispatch: async action => { dispatched.push(action.actionId); return { receipt: 'rcpt' }; },
+      cancelInput: async () => {},
+    };
+    const malformedDriver = new ControlDispatcher({ driver, registration, nowMs: () => now.value, sleepMs: async ms => { now.value += ms; } });
+    const item = malformedDriver.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value) });
+    await malformedDriver['draining'];
+    expect(item).toMatchObject({ outcome: 'REJECTED', reason: 'INVALID_INPUT' });
+    expect(dispatched).toEqual([]);
+  });
+
   it('records only current post-dispatch observations as post-action evidence', async () => {
     const run = async (postTimestamp: (now: number) => number) => {
       const now = { value: 1_000_000 };

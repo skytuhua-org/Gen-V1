@@ -6,7 +6,7 @@ import {
   CONTROL_QUEUE_CAP,
   classifyControlAction,
   controlActionV1Schema,
-  controlTargetIdentityV1Schema,
+  targetObservationV1Schema,
   type ControlActionV1,
   type ControlDriverRegistrationV1,
   type ControlMode,
@@ -66,6 +66,11 @@ export interface QueuedControlAction {
 
 const observationTimeCurrent = (observedAtMs: number, nowMs: number) =>
   observedAtMs <= nowMs && nowMs - observedAtMs <= CONTROL_MAX_OBSERVATION_AGE_MS;
+function checkedObservation(value: unknown): TargetObservationV1 {
+  const parsed = targetObservationV1Schema.safeParse(value);
+  if (!parsed.success) throw new HarnessError('INVALID_INPUT', 'A target observation must match its bounded schema.');
+  return parsed.data;
+}
 function assertObservationTime(observedAtMs: number, nowMs: number): void {
   if (observedAtMs > nowMs) throw new HarnessError('OBSERVATION_STALE', 'The target observation is future-dated; observe again before input.');
   if (!observationTimeCurrent(observedAtMs, nowMs)) throw new HarnessError('OBSERVATION_STALE', 'The target observation is stale; observe again before input.');
@@ -125,22 +130,22 @@ export class ControlDispatcher {
     // is an allowlist, never a floor.
     if (!input.grant.permittedOperations.includes(input.action.action)) throw new HarnessError('CAPABILITY_DENIED', `Operation ${input.action.action} is not consented for this target.`);
     if (this.queue.length + (this.inFlight ? 1 : 0) >= CONTROL_QUEUE_CAP) throw new HarnessError('QUEUE_FULL', 'The control input queue is full.');
-    assertObservationTime(input.observation.observedAtMs, this.now());
-    if (!sameTargetIdentity(input.grant.target, input.observation.target)) throw new HarnessError('TARGET_MISMATCH', 'The observation does not describe the granted target.');
-    controlTargetIdentityV1Schema.parse(input.observation.target);
+    const inputObservation = checkedObservation(input.observation);
+    assertObservationTime(inputObservation.observedAtMs, this.now());
+    if (!sameTargetIdentity(input.grant.target, inputObservation.target)) throw new HarnessError('TARGET_MISMATCH', 'The observation does not describe the granted target.');
     const item: QueuedControlAction = {
       action: controlActionV1Schema.parse({
         actionId: `action-${randomUUID()}`,
         grantId: input.grant.grantId,
-        target: input.observation.target,
+        target: inputObservation.target,
         action: input.action.action,
         redactedParameters: input.action.redactedParameters,
-        preObservationRef: input.observation.observationId,
+        preObservationRef: inputObservation.observationId,
         postObservationRef: null,
         effectReceipt: null,
       }),
       grant: input.grant,
-      observation: input.observation,
+      observation: inputObservation,
       generation: this.generation,
       outcome: 'QUEUED',
     };
@@ -154,7 +159,7 @@ export class ControlDispatcher {
    * DPI change or an identity mismatch invalidates the queued action — a new
    * observation is requested instead of rescaling an old click (S06/D03). */
   private async freshObservation(driver: ControlDriverHandle, item: QueuedControlAction): Promise<TargetObservationV1> {
-    const observed = await driver.observe(item.grant.target);
+    const observed = checkedObservation(await driver.observe(item.grant.target));
     if (!sameTargetIdentity(observed.target, item.grant.target)) throw new HarnessError('TARGET_MISMATCH', 'The controlled target changed identity; renew consent.');
     // A tab that navigated to an origin outside the consent loses input
     // authority even when identity and geometry are unchanged (S03). An
