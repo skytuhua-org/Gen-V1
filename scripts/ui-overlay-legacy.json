@@ -346,11 +346,11 @@
     },
     {
       "file": "plugins/personal-visuals/src/frontend.tsx",
-      "line": 893,
+      "line": 995,
       "column": 6,
       "rule": "ad-hoc-overlay",
       "message": "overlay role dialog: use packages/ui-shell primitives; legacy occurrences require an individually reviewed migration entry.",
-      "fingerprint": "13891236480947e300352ab84f9dfc0327f765334f7de15f86dd6cc89fff3bc0",
+      "fingerprint": "6a24bfca7e08540c2435ffa584733d619b1aac3c664370188695d3ef10c10356",
       "reason": "Public optional visuals: migrate existing document/diagram dialogs and backdrops to shared Modal.",
       "evidence": "<section",
       "disposition": "staged-migration"
