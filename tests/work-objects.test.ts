@@ -1,5 +1,6 @@
 import {describe,expect,it} from 'vitest';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardProposal} from '../packages/ui-catalog/work-objects';
+import {architectureNodeName,workflowCardName} from '../apps/web/src/WorkObjects';
 
 const board={revision:'r1',lanes:[{id:'todo',label:'To do'},{id:'doing',label:'In progress'}],cards:[{id:'one',laneId:'todo',title:'Review retry ordering'}]};
 const graph={revision:'r1',layers:[{id:'client',label:'Client'},{id:'server',label:'Server'}],nodes:[{id:'web',layerId:'client',label:'Web',kind:'client'},{id:'api',layerId:'server',label:'API',kind:'service'}],edges:[{from:'web',to:'api',label:'Requests'}]};
@@ -46,5 +47,17 @@ describe('source-bound work objects',()=>{
   const spans=[{id:'root',name:'Request',status:'ok',startMs:0,durationMs:100},{id:'child',parentId:'root',name:'Database',status:'unknown'}];
   expect(WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse({revision:'trace-1',spans}).success).toBe(true);
   for(const value of [[{...spans[0],durationMs:-1}],[{...spans[0],startMs:Infinity}],[{...spans[1],parentId:'absent'}],[{...spans[0],parentId:'child'},spans[1]]])expect(WORK_OBJECT_DATA_SCHEMAS.TraceWaterfall.safeParse({revision:'r1',spans:value}).success).toBe(false);
+ });
+ it('composes complete deterministic workflow card accessible names',()=>{
+  const retry={id:'retry',laneId:'ready',tag:'Runtime',title:'Keep retries ordered',owner:'Mira'};
+  expect(workflowCardName(retry,false)).toBe('Runtime, Keep retries ordered, Mira');
+  expect(workflowCardName(retry,true)).toBe('Runtime, Keep retries ordered, Mira, Moved — not sent');
+  expect(workflowCardName({id:'untagged',laneId:'ready',title:'Prepare migration notes'},false)).toBe('Work item, Prepare migration notes, Unassigned');
+ });
+ it('composes architecture node accessible names in kind-label order',()=>{
+  expect(architectureNodeName({id:'preview',layerId:'client',kind:'client',label:'Document preview'})).toBe('client, Document preview');
+  expect(architectureNodeName({id:'parser',layerId:'service',kind:'service',label:'Bounded parser'})).toBe('service, Bounded parser');
+  expect(architectureNodeName({id:'queue',layerId:'service',kind:'queue',label:'Draft queue'})).toBe('queue, Draft queue');
+  expect(architectureNodeName({id:'store',layerId:'service',kind:'store',label:'Resource store'})).toBe('store, Resource store');
  });
 });

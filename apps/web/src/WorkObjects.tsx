@@ -52,6 +52,10 @@ function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decora
  * pointer-validated move claims one; keyboard, restore and remote updates settle. */
 type PendingMove={cardId:string;laneId:string;revision:string;rects:Map<string,DOMRect>};
 
+export function workflowCardName(card:WorkflowData['cards'][number],moved:boolean){
+ return [card.tag??'Work item',card.title,card.owner??'Unassigned',moved?'Moved — not sent':null].filter(Boolean).join(', ');
+}
+
 export function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
@@ -108,7 +112,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
     return <section key={lane.id} role="region" aria-label={lane.label} className="workflow-lane" data-drop-target={dropLane===lane.id} onDragOver={event=>{if(!dragged.current||stale)return;event.preventDefault();event.dataTransfer.dropEffect='move';setDropLane(lane.id);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setDropLane(null);}} onDrop={event=>{event.preventDefault();const cardId=dragged.current;dragged.current=null;setDropLane(null);if(cardId)move(cardId,lane.id,'pointer');}}>
      <header><span className={`workflow-lane-mark mark-${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?2:cards.some(card=>placements.get(card.id)!==card.laneId)?1:0}`} aria-hidden="true"/><h4>{lane.label}</h4>{' '}<span className="workflow-lane-count">{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
      <div className="workflow-lane-cards">{cards.map(card=><article key={card.id} className="workflow-card" data-work-card={card.id} data-selected={selected?.id===card.id} draggable={!stale} onDragStart={event=>{if(stale){event.preventDefault();return;}dragged.current=card.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);select(card.id);}} onDragEnd={()=>{dragged.current=null;setDropLane(null);}}>
-      <button type="button" className="workflow-card-select" data-card-select={card.id} aria-label={card.title} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag">{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span><strong>{card.title}</strong><span className="workflow-card-owner">{card.owner?<><span className="workflow-avatar" aria-hidden="true">{card.owner.slice(0,1).toUpperCase()}</span>{card.owner}</>:<span>Unassigned</span>}{placements.get(card.id)!==card.laneId&&<span className="workflow-local">Moved — not sent</span>}</span></button>
+      <button type="button" className="workflow-card-select" data-card-select={card.id} aria-label={workflowCardName(card,placements.get(card.id)!==card.laneId)} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag">{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span><strong>{card.title}</strong><span className="workflow-card-owner">{card.owner?<><span className="workflow-avatar" aria-hidden="true">{card.owner.slice(0,1).toUpperCase()}</span>{card.owner}</>:<span>Unassigned</span>}{placements.get(card.id)!==card.laneId&&<span className="workflow-local">Moved — not sent</span>}</span></button>
      </article>)}{!cards.length&&<p className="workflow-lane-empty">Drop a card here</p>}</div>
     </section>;
    })}
@@ -138,6 +142,9 @@ function useSelectionHalo(){
  };
 }
 const nodeIcons={client:Monitor,service:Server,store:Database,queue:Layers};
+export function architectureNodeName(node:ArchitectureData['nodes'][number]){
+ return `${node.kind}, ${node.label}`;
+}
 function architectureLayout(data:ArchitectureData,availableWidth?:number){
  if(availableWidth!==undefined){
   const width=Math.max(174,availableWidth),columns=Math.max(1,Math.floor(width/190)),columnWidth=width/columns,positions=new Map<string,{x:number;y:number}>(),labels=new Map<string,{x:number;y:number}>();let top=0;
@@ -186,7 +193,7 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
     const route=vertical?`M${from.x+72} ${fromY} C${from.x+72} ${middle},${to.x+72} ${middle},${to.x+72} ${toY}`:`M${start} ${from.y+33} C${start+(forward?curve:-curve)} ${from.y+33},${end-(forward?curve:-curve)} ${to.y+33},${end} ${to.y+33}`;
     return <g key={JSON.stringify([edge.from,edge.to])} data-focused={connected} data-dimmed={focus&&selected&&!connected?'true':'false'}><title>{data.nodes.find(node=>node.id===edge.from)!.label} to {data.nodes.find(node=>node.id===edge.to)!.label}{edge.label?`: ${edge.label}`:''}</title><path className="architecture-edge" d={route} markerEnd={`url(#${markerId})`}/></g>;
    })}</svg>
-   {data.nodes.map((node,index)=>{const position=layout.positions.get(node.id)!,Icon=nodeIcons[node.kind];return <button type="button" className={`architecture-node is-${node.kind}`} data-architecture-node={node.id} data-dimmed={focus&&selected&&!neighbors.has(node.id)?'true':'false'} key={node.id} style={{left:position.x,top:position.y}} aria-label={node.label} aria-pressed={selected?.id===node.id} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')} onKeyDown={event=>keyboard(event,index)}><Icon size={17} aria-hidden="true"/><span><small>{node.kind}</small><strong>{node.label}</strong></span></button>;})}
+   {data.nodes.map((node,index)=>{const position=layout.positions.get(node.id)!,Icon=nodeIcons[node.kind];return <button type="button" className={`architecture-node is-${node.kind}`} data-architecture-node={node.id} data-dimmed={focus&&selected&&!neighbors.has(node.id)?'true':'false'} key={node.id} style={{left:position.x,top:position.y}} aria-label={architectureNodeName(node)} aria-pressed={selected?.id===node.id} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')} onKeyDown={event=>keyboard(event,index)}><Icon size={17} aria-hidden="true"/><span><small>{node.kind}</small><strong>{node.label}</strong></span></button>;})}
   </div></div>
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')}><span>{node.label}<small>{edge.label?`${outgoing?'\u2192':'\u2190'} ${edge.label}`:outgoing?'\u2192 outgoing':'\u2190 incoming'}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No connections in the supplied map.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No architecture nodes were supplied.</p>}
