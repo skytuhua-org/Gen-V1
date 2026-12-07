@@ -41,6 +41,7 @@ static class Native {
   [DllImport("kernel32.dll", SetLastError=true)] public static extern uint WaitForSingleObject(IntPtr h, uint ms);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool GetExitCodeProcess(IntPtr p, out uint code);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool CloseHandle(IntPtr h);
+  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool MoveFileExW(string existing, string replacement, int flags);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern IntPtr GetStdHandle(int n);
   [DllImport("kernel32.dll", SetLastError=true)] public static extern bool SetHandleInformation(IntPtr h, uint mask, uint flags);
 }
@@ -187,14 +188,17 @@ static class Program {
   }
 
   static string LedgerPath(Options o) { return Path.Combine(o.Ledger, o.Profile + ".ledger"); }
-  static void WriteLedger(Options o) {
+  static void WriteLedger(Options o, string state) {
     var path = LedgerPath(o);
     var current = System.Diagnostics.Process.GetCurrentProcess();
     var lines = new List<string>();
     lines.Add("pid " + current.Id);
     lines.Add("started " + current.StartTime.ToUniversalTime().Ticks);
+    lines.Add("state " + state);
     foreach (var d in o.Rw) lines.Add("rw " + d); foreach (var d in o.Ro) lines.Add("ro " + d);
-    File.WriteAllLines(path, lines.ToArray(), new UTF8Encoding(false));
+    var draft = path + ".tmp";
+    File.WriteAllLines(draft, lines.ToArray(), new UTF8Encoding(false));
+    if (!Native.MoveFileExW(draft, path, 1 | 8)) throw Fail("MoveFileExW(ledger)");
   }
 
   // The ledger records launcher process metadata as evidence, while the
@@ -273,15 +277,47 @@ static class Program {
   static FileLock Reserve(Options o, List<string> roots) {
     var deadline = DateTime.UtcNow.AddSeconds(60);
     while (true) {
-      var gate = AclLock(o.Ledger); bool busy = false;
+      var gate = AclLock(o.Ledger); bool busy = false, cleanedDeadOverlap = false;
       if (Directory.Exists(o.Ledger)) foreach (var path in Directory.GetFiles(o.Ledger, "gen-m03-*.ledger")) {
         string other = Path.GetFileNameWithoutExtension(path);
         if (other == o.Profile) continue;
         var custody = LedgerCustody(other, o.Ledger);
-        if (custody == CustodyEvidence.Dead) continue;
-        foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) if (line.Length > 3 && (line.StartsWith("rw ") || line.StartsWith("ro "))) foreach (var root in roots) if (Overlaps(root, line.Substring(3))) busy = true;
-        if (custody == CustodyEvidence.Unknown) busy = true;
+        var overlap = false;
+        var state = "reserved";
+        var orphan = new Options { Mode = "cleanup", Profile = other, Ledger = o.Ledger };
+        foreach (var line in File.ReadAllLines(path, Encoding.UTF8)) {
+          if (line.StartsWith("state ")) state = line.Substring(6);
+          if (line.Length > 3 && (line.StartsWith("rw ") || line.StartsWith("ro "))) {
+            string declared = line.Substring(3);
+            if (line.StartsWith("rw ")) orphan.Rw.Add(declared); else orphan.Ro.Add(declared);
+            foreach (var root in roots) if (Overlaps(root, declared)) overlap = true;
+          }
+        }
+        if (!overlap) {
+          if (custody == CustodyEvidence.Unknown) busy = true;
+          continue;
+        }
+        // Waiting launchers have exact revocation identity but no grant or
+        // reservation. Ignoring live waiters avoids mutual ledger deadlock;
+        // the ACL lock serializes the transition to reserved.
+        if (custody == CustodyEvidence.Live && state == "waiting") continue;
+        // A dead overlapping ledger can still own an unrestored DACL snapshot.
+        // Never snapshot over it: clean it under this ACL lock first, then
+        // rescan so the new launch records only post-cleanup bytes.
+        if (custody == CustodyEvidence.Dead) {
+          int cleanupResult;
+          try { cleanupResult = Cleanup(orphan, true); }
+          catch { Release(gate); throw; }
+          if (cleanupResult != 0) {
+            Release(gate);
+            throw new LauncherError(6, "A dead overlapping launch could not be cleaned before reserving its roots.");
+          }
+          cleanedDeadOverlap = true;
+          continue;
+        }
+        busy = true;
       }
+      if (cleanedDeadOverlap) { Release(gate); Thread.Sleep(25); continue; }
       if (!busy) return gate;
       Release(gate);
       if (DateTime.UtcNow > deadline) throw new LauncherError(6, "Another live launch holds an overlapping root.");
@@ -361,7 +397,8 @@ static class Program {
     return o;
   }
 
-  static int Cleanup(Options o) {
+  static int Cleanup(Options o) { return Cleanup(o, false); }
+  static int Cleanup(Options o, bool aclLockHeld) {
     IntPtr raw; var sid = ContainerSid(o.Profile, false, out raw);
     var failures = new List<string>();
     var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
@@ -376,20 +413,28 @@ static class Program {
         return 4;
       }
     }
-    // Roots are touched only if this launch reserved them (its ledger exists).
-    if (File.Exists(ledger)) {
-      var gate = AclLock(o.Ledger);
-      try {
+    // Root revocation, byte-exact restore, verification and evidence removal
+    // are one ACL-lock critical section. A waiter cannot snapshot the root in
+    // the gap between restore and ledger deletion and then lose its own grant
+    // to this launcher's stale bytes.
+    FileLock gate = null;
+    try {
+      if (!aclLockHeld) gate = AclLock(o.Ledger);
+      // Roots are touched only if this launch reserved them (its ledger exists).
+      if (File.Exists(ledger)) {
         foreach (var dir in roots) try { SetRootGrant(dir, sid, 0, false); } catch (Exception e) { failures.Add(dir + ": " + e.Message); }
         RestoreSnapshot(o, failures);
-      } finally { Release(gate); }
-    }
-    int hr = Native.DeleteAppContainerProfile(o.Profile);
-    foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
-    if (hr != 0 && hr != unchecked((int)0x80070002)) failures.Add("DeleteAppContainerProfile 0x" + hr.ToString("x8"));
-    if (failures.Count > 0) { foreach (var f in failures) Console.Error.WriteLine("GEN_APPC_CLEANUP_FAILURE " + f); return 4; }
-    if (File.Exists(ledger)) File.Delete(ledger);
-    if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
+      }
+      int hr = Native.DeleteAppContainerProfile(o.Profile);
+      foreach (var dir in roots) try { VerifyTree(dir, sid, failures); } catch (Exception e) { failures.Add(dir + ": verification failed: " + e.Message); }
+      if (hr != 0 && hr != unchecked((int)0x80070002)) failures.Add("DeleteAppContainerProfile 0x" + hr.ToString("x8"));
+      if (failures.Count == 0) {
+        if (File.Exists(ledger)) File.Delete(ledger);
+        if (File.Exists(AclPath(o))) File.Delete(AclPath(o));
+      }
+      // The shared acl.lock critical-section anchor is intentionally retained:
+      // deleting it while held could create a reincarnated unlocked path.
+    } finally { if (gate != null) Release(gate); }
     // A forced-killed launcher cannot run its finalizer, so an external cleanup
     // must remove the profile liveness file once the kernel lock is really dead.
     // RunConfined still owns its own lock here; its finalizer removes that file.
@@ -446,7 +491,13 @@ static class Program {
     return result;
   }
 
-  static void WriteStatus(string path, string json) { var draft = path + ".tmp"; File.WriteAllText(draft, json); if (File.Exists(path)) File.Delete(path); File.Move(draft, path); }
+  static void WriteStatus(string path, string json) {
+    var draft = path + ".tmp";
+    File.WriteAllText(draft, json);
+    // MOVEFILE_REPLACE_EXISTING|MOVEFILE_WRITE_THROUGH: readers either see the
+    // complete prior status or the complete next status, never a delete/move gap.
+    if (!Native.MoveFileExW(draft, path, 1 | 8)) throw Fail("MoveFileExW(status)");
+  }
 
   static int RunConfined(Options o) {
     var live = Liveness(o.Profile, o.Ledger);
@@ -455,12 +506,14 @@ static class Program {
       var roots = new List<string>(o.Rw); roots.AddRange(o.Ro);
       try {
         Directory.CreateDirectory(o.Ledger);
+        // The ledger identity exists before overlapping-root reservation so an
+        // approval revocation can stop even a launcher that is still waiting.
+        // The DACL snapshot is still complete before any grant is written.
+        WriteLedger(o, "waiting");
         var gate = Reserve(o, roots);
         try {
-          // The snapshot is complete before the ledger exists, so a ledger always
-          // has a restorable snapshot; a failed snapshot leaves no ledger and no grant.
+          WriteLedger(o, "reserved");
           WriteSnapshot(o, roots);
-          WriteLedger(o);
           foreach (var dir in o.Rw) SetRootGrant(dir, sid, FileSystemRights.Modify, true);
           foreach (var dir in o.Ro) SetRootGrant(dir, sid, FileSystemRights.ReadAndExecute, true);
         } finally { Release(gate); }

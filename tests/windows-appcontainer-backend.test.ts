@@ -1,5 +1,5 @@
 import {existsSync,readdirSync,readFileSync,statSync} from 'node:fs';
-import {mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
+import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir,release} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -81,6 +81,26 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const backend=createWindowsAppContainerBackend({backendId:'windows-appcontainer-v1',launcherPath:launcher,stagingRoot:join(base,'staging'),installed:true,approved:false,proof:null,approvedConfiguration:configuration(launcher,launcherSha256)});
     const executableSha256=sha256(await readFile(process.execPath));
     return{base,workspace,outside,backend,executableSha256};
+  }
+  async function directLauncher(f:{base:string;workspace:string},profile:string,script:string){
+    const {spawn}=await import('node:child_process');
+    const staging=join(f.base,'staging'),ledger=join(staging,'ledger'),status=join(staging,profile+'.status.json'),env=join(staging,profile+'.env.txt');
+    await mkdir(staging,{recursive:true});
+    const node=join(f.workspace,'node.exe');
+    if(!existsSync(node))await copyFile(process.execPath,node);
+    const scriptName=profile+'.js';await writeFile(join(f.workspace,scriptName),script);
+    await writeFile(env,'SystemRoot='+(process.env.SystemRoot??'C:/Windows')+'\nLOCALAPPDATA='+staging);
+    const child=spawn(launcher,['run','--profile',profile,'--ledger',ledger,'--cwd',f.workspace,'--status',status,'--env-file',env,'--timeout-ms','60000','--rw',f.workspace,'--',node,'--preserve-symlinks','--preserve-symlinks-main',scriptName],{stdio:['ignore','pipe','pipe'],windowsHide:true});
+    let output='';child.stdout!.on('data',chunk=>{output+=chunk});child.stderr!.on('data',chunk=>{output+=chunk});
+    const exit=new Promise<number|null>(resolve=>child.once('exit',resolve));
+    return{child,exit,ledger,status,output:()=>output,staging};
+  }
+  async function directStatus(path:string,state='RUNNING'){
+    for(let attempt=0;attempt<240;attempt++){
+      try{const parsed=JSON.parse(await readFile(path,'utf8'));if(parsed.state===state)return parsed;}catch{}
+      await new Promise(resolve=>setTimeout(resolve,25));
+    }
+    throw new Error('direct launcher status not observed: '+state);
   }
   it('confines file access to the declared root and cleans up the AppContainer profile',async()=>{
     const f=await nativeFixture('confine');
@@ -257,6 +277,86 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(existsSync(join(staging,'ledger',profile+'.ledger'))).toBe(false);
     expect(existsSync(join(staging,'ledger',profile+'.live'))).toBe(false);
   },120_000);
+  it('revokes a launcher that is still waiting for an overlapping root',async()=>{
+    const f=await nativeFixture('waiting-revoke');
+    const {spawnSync}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    await writeFile(join(f.workspace,'hang.js'),'setInterval(()=>{},1000)');
+    const first=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','hang.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace],timeoutMs:300_000}) as never);
+    try{
+      const profile='gen-m03-'+randomBytes(12).toString('hex');
+      const waiting=await directLauncher(f,profile,'setInterval(()=>{},1000)');
+      const ledgerPath=join(waiting.ledger,profile+'.ledger');
+      let ledgerText='';
+      for(let attempt=0;attempt<240;attempt++){
+        try{ledgerText=await readFile(ledgerPath,'utf8');if(ledgerText.includes('state waiting'))break;}catch{}
+        await new Promise(resolve=>setTimeout(resolve,25));
+      }
+      expect(ledgerText).toContain('state waiting');
+      expect(existsSync(waiting.status)).toBe(false);
+      const revoke=spawnSync(launcher,['revoke','--profile',profile,'--ledger',waiting.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+      expect(revoke.status).toBe(0);
+      expect(revoke.stdout+revoke.stderr).toContain('GEN_APPC_REVOKE_OK');
+      for(let attempt=0;attempt<200&&waiting.child.exitCode===null;attempt++)await new Promise(resolve=>setTimeout(resolve,25));
+      expect(waiting.child.exitCode).not.toBeNull();
+      expect(existsSync(ledgerPath)).toBe(false);
+    }finally{await first.terminate().catch(()=>{});}
+  },120_000);
+
+  it('cleans a dead overlapping launch before snapshotting and restores no stale grants',async()=>{
+    const f=await nativeFixture('dead-overlap-cleanup');
+    const {spawnSync}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    const dacl=(path:string)=>spawnSync('powershell',['-NoProfile','-NonInteractive','-Command','(Get-Acl -LiteralPath $env:M03_ACL_PATH).Sddl'],{encoding:'utf8',windowsHide:true,env:{...process.env,M03_ACL_PATH:path}}).stdout.trim();
+    const before=dacl(f.workspace);
+    const firstProfile='gen-m03-'+randomBytes(12).toString('hex');
+    const first=await directLauncher(f,firstProfile,'setInterval(()=>{},1000)');
+    const firstStatus=await directStatus(first.status);
+    expect(firstStatus.state).toBe('RUNNING');
+    spawnSync('taskkill',['/pid',String(first.child.pid),'/f'],{windowsHide:true});
+    await Promise.race([first.exit,new Promise(resolve=>setTimeout(resolve,5_000))]);
+    expect(existsSync(join(first.ledger,firstProfile+'.ledger'))).toBe(true);
+    const secondProfile='gen-m03-'+randomBytes(12).toString('hex');
+    const second=await directLauncher(f,secondProfile,"const fs=require('fs');setInterval(()=>{try{fs.appendFileSync('beats.txt','x')}catch{}},40);setInterval(()=>{},1000)");
+    await directStatus(second.status);
+    // Reservation itself must remove the dead overlap before taking the new snapshot.
+    expect(existsSync(join(first.ledger,firstProfile+'.ledger'))).toBe(false);
+    for(let attempt=0;attempt<100&&!existsSync(join(f.workspace,'beats.txt'));attempt++)await new Promise(resolve=>setTimeout(resolve,25));
+    const beatPath=join(f.workspace,'beats.txt');
+    expect(existsSync(beatPath)).toBe(true);
+    const sizeBefore=statSync(beatPath).size;
+    // A late external cleanup for the dead service must no longer erase the live waiter's grant.
+    const late=spawnSync(launcher,['cleanup','--profile',firstProfile,'--ledger',first.ledger,'--rw',f.workspace],{encoding:'utf8',windowsHide:true,timeout:60_000});
+    expect(late.status).toBe(0);
+    await new Promise(resolve=>setTimeout(resolve,350));
+    expect(statSync(beatPath).size).toBeGreaterThan(sizeBefore);
+    const revoke=spawnSync(launcher,['revoke','--profile',secondProfile,'--ledger',second.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+    expect(revoke.status).toBe(0);
+    expect(dacl(f.workspace)).toBe(before);
+  },120_000);
+
+  it('never exposes a missing-status gap during launcher exit publication',async()=>{
+    const f=await nativeFixture('atomic-status');
+    const {spawn}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    const watcherPath=join(f.base,'watch-status.js');
+    await writeFile(watcherPath,"const fs=require('fs');const [path,out]=process.argv.slice(2);let seen=false,gap=false,invalid=0,reads=0,exitedAt=0;const end=Date.now()+5000;while(Date.now()<end){try{const s=JSON.parse(fs.readFileSync(path,'utf8'));seen=true;reads++;if(s.state==='EXITED'&&!exitedAt)exitedAt=Date.now();if(exitedAt&&Date.now()-exitedAt>250)break}catch(e){if(seen&&e.code==='ENOENT')gap=true;else if(seen)invalid++}}fs.writeFileSync(out,JSON.stringify({seen,gap,invalid,reads}))");
+    for(let round=0;round<4;round++){
+      const profile='gen-m03-'+randomBytes(12).toString('hex');
+      const status=join(f.base,'staging',profile+'.status.json'),resultPath=join(f.base,'watch-'+round+'.json');
+      const watcher=spawn(process.execPath,[watcherPath,status,resultPath],{stdio:'ignore',windowsHide:true});
+      const direct=await directLauncher(f,profile,'process.exit(0)');
+      const watcherExit=new Promise<number|null>(resolve=>watcher.once('exit',resolve));
+      const directExit=await Promise.race([direct.exit.then(()=> 'direct' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),10_000))]);
+      expect(directExit).toBe('direct');
+      const watcherDone=await Promise.race([watcherExit.then(()=> 'watcher' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),8_000))]);
+      expect(watcherDone).toBe('watcher');
+      const result=JSON.parse(await readFile(resultPath,'utf8'));
+      expect(result).toMatchObject({seen:true,gap:false,invalid:0});
+      expect(result.reads).toBeGreaterThan(0);
+    }
+  },120_000);
+
   it('builds byte-identical launchers from the same source',async()=>{
     const {buildWindowsAppContainerLauncher}=await import('../scripts/build-windows-appcontainer-launcher.ts');
     const again=await buildWindowsAppContainerLauncher(join(root,'bin2','gen-appcontainer-launcher.exe'));
