@@ -1,0 +1,52 @@
+{
+ "schemaVersion": 1,
+ "status": "PASS-CANDIDATE-NATIVE-CANONICAL-CUSTODY",
+ "recordedAt": "2026-12-06T23:11:13.582338Z",
+ "source": "PR #3883 candidate evidence head 553109c9308df405d16a647f86cbc4af70a89dfd; activated trusted install was built from implementation head 6671e20403910524fb29bbd3df1b61b3458719c7, and the later commit is docs-only evidence",
+ "backendId": "windows-appcontainer-v1",
+ "workId": "a8372af8-4c94-4a6a-ab5d-78f457be4608",
+ "outputRef": "fc68df09-b49c-4ffc-938e-76331317cd0a",
+ "nativeExecution": {
+  "state": "SETTLED",
+  "outcome": "SUCCEEDED",
+  "pid": 10208,
+  "creationToken": "windows-appcontainer:S-1-15-2-569080609-2703934292-1890560281-1908806834-57329786-820458501-2133681085:10208",
+  "capturedAt": "2026-12-06T22:18:16.989Z"
+ },
+ "canonicalCustody": {
+  "handle": "fc68df09-b49c-4ffc-938e-76331317cd0a",
+  "owner": {
+   "threadId": "installed-m10-run-owner",
+   "workspaceId": "[null,null]",
+   "accountId": null
+  },
+  "bytes": 524288,
+  "digest": "090e808d50a0f09fa7c7f5af8985ea93777066d2524a01a889ca7f0d6baaabcd",
+  "mediaType": "text/plain",
+  "operation": "read-result-range",
+  "digestMatchesPayload": true
+ },
+ "outputFacts": {
+  "retainedBytes": 524288,
+  "exactlyAtWindowCapBytes": 524288,
+  "euroScalarCount": 174727,
+  "doneOffset": 524181,
+  "replacementCharacterBytes": 0,
+  "cleanupMarkerPresent": true,
+  "digestSha256": "090e808d50a0f09fa7c7f5af8985ea93777066d2524a01a889ca7f0d6baaabcd"
+ },
+ "interpretation": "A real approved AppContainer process emitted more than the 512 KiB retained-output window using three-byte UTF-8 scalars. The activated installed host retained exactly the bounded window, published a canonical UUID outputRef, and the canonical custody payload digest matches the final retained bytes with no replacement-character corruption. The trailing GEN_APPC_CLEANUP_OK line is backend cleanup output after DONE, so DONE is not required to be the final byte.",
+ "boundary": "This artifact proves native execution plus canonical custody publication. Authorized context_result_read ranges, owner drift, delayed close, account/workspace drift, and byte-boundary behavior are proven by the exact production-Service regression tests in tests/background-work-v3.test.ts; it is not by itself a claim that every #2014 matrix row or final merged-source gate is closed.",
+ "launchAdmission": {
+  "backendId": "windows-appcontainer-v1",
+  "backendConfigurationDigest": "fcfe1c8283553cb746e54edc670c3e22f93c354042435f3772180d21ceed6783",
+  "platformProofRef": "m03-windows-appcontainer-native-proof.json",
+  "profileId": "WORKSPACE_EXECUTE_NO_NETWORK",
+  "profileVersion": 1,
+  "executableSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+  "networkPolicy": {
+   "mode": "none"
+  },
+  "secretRefs": []
+ }
+}
