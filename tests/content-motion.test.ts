@@ -2,6 +2,7 @@ import {beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
 import type {Page} from '@playwright/test';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import {closePageAfterTest} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -34,6 +35,7 @@ describe('content motion', () => {
   const browserFixture = useBundledBrowserServer(fixture, {scriptPath: null, htmlContentType: 'text/html', edgeOnWindows: true, html: script => `<meta charset="utf-8"><style>${css}</style><div id="root"></div><script>${script}</script>`});
   async function open(): Promise<Page> {
     const page = await browserFixture.browser.newPage();
+    closePageAfterTest(page);
     await page.goto(`${browserFixture.origin}/`);
     return page;
   }
@@ -47,12 +49,10 @@ describe('content motion', () => {
     expect(await leaving.getAttribute('aria-hidden')).toBe('true');
     await leaving.waitFor({state: 'detached', timeout: 3000});
     await expect.poll(() => page.locator('.resource-chip').count()).toBe(0);
-    await page.close();
   });
 
   it('does not resurrect an attachment removed while motion was reduced', async () => {
     const page = await open();
-    try {
       await page.locator('.resource-chip').waitFor();
       await page.emulateMedia({reducedMotion:'reduce'});
       await page.evaluate('window.drop()');
@@ -67,7 +67,6 @@ describe('content motion', () => {
       await page.locator('.resource-chip').waitFor();
       expect(await page.locator('.resource-chip').count()).toBe(1);
       expect(await page.locator('.resource-chip').textContent()).toContain('b.ts');
-    } finally { await page.close(); }
   });
 
   it('animates native details disclosure via ::details-content', async () => {
@@ -78,12 +77,10 @@ describe('content motion', () => {
     expect(parseFloat(duration)).toBeGreaterThan(0);
     await page.locator('summary').click();
     await expect.poll(async () => details.evaluate(el => getComputedStyle(el, '::details-content').blockSize)).not.toBe('0px');
-    await page.close();
   });
 
   it('retains chip identity through polling and reverses removal without remounting',async()=>{
     const page=await open();
-    try{
       const chip=page.locator('.composer-attachment-item');await chip.waitFor();const identity=await chip.elementHandle();
       const result=await chip.evaluate(async node=>{
         for(const animation of node.getAnimations())animation.finish();
@@ -103,12 +100,10 @@ describe('content motion', () => {
       expect(await page.locator('.resource-chip').count()).toBe(1);
       await chip.evaluate(node=>node.getAnimations().forEach(animation=>animation.finish()));
       await expect.poll(()=>chip.getAttribute('data-leaving')).toBeNull();
-    }finally{await page.close();}
   });
 
   for(const policy of ['system','reduced','off','os'] as const)it(`chip motion obeys ${policy} and can empty the band`,async()=>{
     const page=await open();
-    try{
       await page.locator('.resource-chip').waitFor();
       const frames=await page.evaluate(async policy=>{
         document.documentElement.dataset.motion=policy==='os'?'system':policy;
@@ -122,18 +117,15 @@ describe('content motion', () => {
       else expect(frames!.some(frame=>frame.transform==='scale(0.96)')).toBe(true);
       await page.evaluate(()=>{document.querySelectorAll('.composer-attachment-item').forEach(node=>node.getAnimations().forEach(animation=>animation.finish()));(window as unknown as {drop:()=>void}).drop();});
       await page.locator('.composer-attachment-band').waitFor({state:'detached'});
-    }finally{await page.close();}
   });
 
   it('removes panel travel monotonically without an overshoot',async()=>{
     const page=await open();
-    try{
       const frames=await page.locator('#panel').evaluate(node=>{
         (node as HTMLElement).dataset.state='open';
         return node.getAnimations().flatMap(animation=>(animation.effect as KeyframeEffect).getKeyframes()).filter(frame=>frame.transform).map(frame=>new DOMMatrix(frame.transform as string).m41);
       });
       expect(frames.length).toBeGreaterThan(1);expect(frames.every(value=>value>=0&&value<=14)).toBe(true);expect(frames.at(-1)).toBe(0);
-    }finally{await page.close();}
   });
 
   it('gives tab panels and arriving messages an entrance', async () => {
@@ -142,7 +134,6 @@ describe('content motion', () => {
     await panel.waitFor();
     expect(await panel.evaluate(el => getComputedStyle(el).animationName)).toBe('ui-item-in');
     expect(await page.locator('.message[data-arrival]').evaluate(el => getComputedStyle(el).animationName)).toBe('ui-item-in');
-    await page.close();
   });
 
   it('animates the welcome empty state once and stays still under reduced motion', async () => {
@@ -154,7 +145,6 @@ describe('content motion', () => {
     expect(await empty.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
     await page.evaluate(`document.documentElement.dataset.motion='off'`);
     expect(await empty.evaluate(el => getComputedStyle(el).animationName)).toBe('none');
-    await page.close();
   });
 
   it('plays the workspace panel exit before unmount', async () => {
@@ -163,6 +153,5 @@ describe('content motion', () => {
     await panel.waitFor({state: 'attached'});
     expect(await panel.evaluate(el => getComputedStyle(el).animationName)).toBe('panel-exit');
     await expect.poll(() => page.evaluate(`Boolean(window.left)`), {timeout: 3000}).toBe(true);
-    await page.close();
   });
 });
