@@ -11,7 +11,11 @@ import { buildServer, type ServerOptions } from '../../apps/server/server.ts';
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const action of close.splice(0)) await action(); });
 
-const emptyRuntime = (): RuntimeAdapter => ({ configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] });
+export function testRuntimeAdapter(overrides: Partial<RuntimeAdapter> = {}): RuntimeAdapter {
+  return { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}, ...overrides };
+}
+
+const emptyRuntime = (): RuntimeAdapter => testRuntimeAdapter({ invalidateModels: vi.fn(async () => {}) });
 
 type ServerTestAppBase = {
   root: string;

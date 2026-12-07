@@ -1,13 +1,12 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { serviceTestFixture, testRuntimeAdapter } from './fixtures/server-test-app.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
-import type { RuntimeAdapter, RuntimeCallbacks, RuntimeUsage, Thread } from '../packages/contracts';
+import type { RuntimeCallbacks, RuntimeUsage, Thread } from '../packages/contracts';
 
 afterEach(() => {__setCapabilityFlagForTests('context.compilerV1', undefined);});
 function fixture(additionalTool?: () => Promise<unknown>) {
   let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [],
-    start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime = testRuntimeAdapter({ configure: value => { callbacks = value; } });
   const { store, service } = serviceTestFixture('m04-relevance-host-', { runtime, serviceOptions: { additionalTool }, removeRoot: true, removeRootRetries: 5 });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 1 };
   const update = (patch: Partial<Thread>) => store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {

@@ -1,5 +1,5 @@
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
-import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { serviceTestFixture, testRuntimeAdapter } from './fixtures/server-test-app.ts';
 import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -18,9 +18,7 @@ const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
 it('only projects minimal, current request observations under the host flag', async () => {
   let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = { configure: next => { callbacks = next; }, models: async () => [],
-    start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {},
-    history: async () => [], dispose: async () => {} };
+  const runtime = testRuntimeAdapter({ configure: next => { callbacks = next; } });
   cleanup.push(async () => { __setCapabilityFlagForTests('context.compilerV1', undefined); });
   const { store } = serviceTestFixture('m04-observation-', { runtime, removeRoot: true, removeRootRetries: 5, cleanup });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 4 };
@@ -64,9 +62,7 @@ it('only projects minimal, current request observations under the host flag', as
 
 it('retains a background review model observation after the foreground owner settles', async () => {
   let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = { configure: next => { callbacks = next; }, models: async () => [],
-    start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {},
-    history: async () => [], dispose: async () => {} };
+  const runtime = testRuntimeAdapter({ configure: next => { callbacks = next; } });
   cleanup.push(async () => { __setCapabilityFlagForTests('models.requestMetricsV1', undefined); });
   const source = {
     runtime: { sourceBusy: false, reviewBusy: false, cancelBackground: async () => {}, sourceRequest: async () => { throw new Error('unused'); } },
@@ -95,8 +91,7 @@ it('retains a background review model observation after the foreground owner set
 });
 
 it('spills only large catalog results and retrieves the exact range under the same live owner', async () => {
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {},
-    followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime = testRuntimeAdapter();
   cleanup.push(async () => {
     __setCapabilityFlagForTests('context.compilerV1', undefined);
     __setCapabilityFlagForTests('tools.deferredV1', undefined);
@@ -125,11 +120,10 @@ it('spills only large catalog results and retrieves the exact range under the sa
 it('projects only metadata for admitted host input without changing the model-visible prompt', async () => {
   async function submit(compiler: boolean) {
     let captured = '';
-    const runtime: RuntimeAdapter = {
-      configure: () => {}, models: async () => [{ id: 'test/model', name: 'Fixture model', provider: 'test' }],
-      start: async input => { captured = input.prompt; }, followUp: async () => {}, cancel: async () => {},
-      compact: async () => {}, history: async () => [], dispose: async () => {},
-    };
+    const runtime = testRuntimeAdapter({
+      models: async () => [{ id: 'test/model', name: 'Fixture model', provider: 'test' }],
+      start: async input => { captured = input.prompt; },
+    });
     const { store, service, close } = serviceTestFixture('m04-host-projection-', { runtime, removeRoot: true, removeRootRetries: 5, cleanup });
     __setCapabilityFlagForTests('context.compilerV1', compiler);
     try {
@@ -159,7 +153,7 @@ it('projects only metadata for admitted host input without changing the model-vi
 it('captures the automatic compaction requirement from the host flag without adding model-visible instructions', async () => {
   async function submit(enabled: boolean) {
     let captured:import('../packages/contracts').StartRun|undefined,callbacks!:RuntimeCallbacks;
-    const runtime:RuntimeAdapter={configure:next=>{callbacks=next;},models:async()=>[{id:'test/model',name:'Fixture',provider:'test'}],start:async input=>{captured=input;},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
+    const runtime=testRuntimeAdapter({configure:next=>{callbacks=next;},models:async()=>[{id:'test/model',name:'Fixture',provider:'test'}],start:async input=>{captured=input;}});
     const {store,service,close}=serviceTestFixture('m04-auto-policy-',{runtime,removeRoot:true,removeRootRetries:5,cleanup});
     __setCapabilityFlagForTests('context.lossAwareCompactionV1',enabled);
     try{
@@ -197,8 +191,7 @@ it('captures the automatic compaction requirement from the host flag without add
 
 it('does not implement loss-aware compaction by calling legacy native compaction', async () => {
   let calls = 0;
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {},
-    followUp: async () => {}, cancel: async () => {}, compact: async () => { calls++; }, history: async () => [], dispose: async () => {} };
+  const runtime = testRuntimeAdapter({ compact: async () => { calls++; } });
   const { store, service, close } = serviceTestFixture('m04-compaction-gate-', { runtime, removeRoot: true, removeRootRetries: 5, cleanup });
   try {
     const threadId = 'thread-compact-fixture';
@@ -256,12 +249,11 @@ async function ownedCompactionFixture(requestContextEnabled = false) {
     callbacks.onEvent({...ctx, type: 'compaction.start', reason: 'manual'});
     return confirm(ctx, envelope);
   };
-  const runtime: RuntimeAdapter = {
+  const runtime: RuntimeAdapter = testRuntimeAdapter({
     configure: value => {callbacks = value;}, models: async () => [{id: 'test/model', provider: 'test', name: 'Fixture model'}],
-    start: vi.fn(async () => {}), followUp: async () => {}, cancel: vi.fn(async () => {}), history: async () => [], dispose: async () => {},
-    compact: vi.fn(async () => {throw new Error('Loss-aware compaction reached the legacy path.');}),
+    start: vi.fn(async () => {}), cancel: vi.fn(async () => {}), compact: vi.fn(async () => {throw new Error('Loss-aware compaction reached the legacy path.');}),
     compactProtected: vi.fn(protectedCompact), nativeHistoryDigest: vi.fn(async () => nativeSnapshot()),
-  };
+  });
   let service = new Service(store, runtime, {requestContextEnabled});
   store.internal('fixture', threadId, () => {
     store.put('thread', threadId, threadId, {id: threadId, title: 'Fixture', runId: null, epoch: 4, status: 'ready', modelId: 'test/model', accountId: null,

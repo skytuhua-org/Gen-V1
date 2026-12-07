@@ -10,6 +10,7 @@ import { PROJECT_MEMORY_LIMITS, projectMemoryViewSchema } from '../packages/cont
 import { Service } from '../packages/core/service.ts';
 import { digest } from '../packages/storage/store.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
+import { testRuntimeAdapter } from './fixtures/server-test-app.ts';
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { try { for (const close of cleanup.splice(0).reverse()) await close(); } finally { vi.useRealTimers(); } });
@@ -18,11 +19,11 @@ async function freePort() {
   const address = server.address(); if (!address || typeof address === 'string') throw Error('Missing local test port');
   await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())); return address.port;
 }
-const runtime = (): RuntimeAdapter => ({ configure() {}, models: async () => [],
+const runtime = (): RuntimeAdapter => testRuntimeAdapter({
   start: async () => { throw Error('Purge host verification performs no model inference'); },
   followUp: async () => { throw Error('Purge host verification performs no model inference'); },
-  cancel: async () => {}, compact: async () => { throw Error('Purge host verification does not replace native compaction'); },
-  history: async () => [], dispose: async () => {} });
+  compact: async () => { throw Error('Purge host verification does not replace native compaction'); },
+});
 
 it.each([true, false])('schedules one bounded purge per host tick and preserves WAL/restart custody (memory enabled: %s)', async memoryEnabled => {
   // Only the settled source/item precondition and maintenance clock are

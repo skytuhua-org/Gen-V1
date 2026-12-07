@@ -3,8 +3,8 @@ import { renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
-import type { ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts';
-import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import type { ResourceGrant, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts';
+import { serviceTestFixture, testRuntimeAdapter } from './fixtures/server-test-app.ts';
 import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanup: Array<() => Promise<void>> = [];
@@ -83,9 +83,9 @@ it('allows a canonical session update and new task notes without granting change
 it('retires stopped owners across 129 public conversations and ignores old settlement after a replacement starts', async () => {
   __setCapabilityFlagForTests('context.compilerV1', true);
   const starts = new Map<string, StartRun>(); let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model' }],
-    start: async input => { starts.set(input.threadId, input); }, followUp: async () => {},
-    cancel: async ctx => { callbacks.onEvent({ ...ctx, type: 'settled', aborted: true }); }, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime = testRuntimeAdapter({ configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Fixture model' }],
+    start: async input => { starts.set(input.threadId, input); },
+    cancel: async ctx => { callbacks.onEvent({ ...ctx, type: 'settled', aborted: true }); } });
   const { service } = serviceTestFixture('m04-admission-stop-', { runtime, storePath: root => join(root, 'profile'), removeRoot: true, removeRootRetries: 5, cleanup });
   let previous!: StartRun;
   for (let index = 0; index < 129; index++) {
