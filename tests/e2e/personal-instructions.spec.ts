@@ -85,6 +85,38 @@ test('a focus reload adopts an external edit when the editor is clean', async ({
   expect(host.errors).toEqual([]);
 });
 
+test('a recreated file conflicts with a draft written after adopting a deletion', async ({page}) => {
+  // Regression: after the clean editor adopts a deletion, a recreated file is
+  // a digest change like any other — accepting it silently would overwrite
+  // the recreation on the next save.
+  const host = await setup(page);
+  host.setView({text: '', digest: null, bytes: 0, updatedAt: null, status: 'OK'} as unknown as PersonalInstructionsView);
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(host.editor).toHaveValue('');
+  await host.editor.fill('My new draft.');
+  host.setView({text: 'Recreated instructions.', digest: 'd'.repeat(64), bytes: 24, updatedAt: '2026-11-23T00:00:00.000Z', status: 'OK'});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Changed on disk.')).toBeVisible();
+  await expect(host.editor).toHaveValue('My new draft.');
+  expect(host.errors).toEqual([]);
+});
+
+test('adopting the disk version after undoing local edits clears the conflict prompt', async ({page}) => {
+  // Regression: once the draft matches the loaded text again the reload
+  // adopts the disk version; a stale conflict prompt left behind would
+  // discard a later draft through its Reload button.
+  const host = await setup(page);
+  await host.editor.fill('My local draft.');
+  host.setView({text: 'External edit.', digest: 'c'.repeat(64), bytes: 14, updatedAt: '2026-11-22T00:00:00.000Z', status: 'OK'});
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(page.getByText('Changed on disk.')).toBeVisible();
+  await host.editor.fill('Prefer pnpm.\n');
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await expect(host.editor).toHaveValue('External edit.');
+  await expect(page.getByText('Changed on disk.')).toHaveCount(0);
+  expect(host.errors).toEqual([]);
+});
+
 test('revert restores the stored text and the off switch dims the editor', async ({page}) => {
   const host = await setup(page);
   await host.editor.fill('A draft the user abandons.');

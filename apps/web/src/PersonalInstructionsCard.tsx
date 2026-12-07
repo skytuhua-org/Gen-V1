@@ -28,11 +28,14 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
     const previous = loaded.current.digest;
     setView(next);
     if (!keepDraft) { loaded.current = {digest: next.digest, text: next.text}; setDraft(next.text); setConflict(false); }
-    else if (previous !== null && next.digest !== previous) {
+    else if (next.digest !== previous) {
       // A clean editor has nothing to lose: adopt the external edit instead of
       // pinning the stale digest, which would fail the next save and turn the
-      // conflict Reload into a discard of a brand-new draft.
-      if (editing.current === loaded.current.text) { loaded.current = {digest: next.digest, text: next.text}; setDraft(next.text); }
+      // conflict Reload into a discard of a brand-new draft. A null previous
+      // digest is a real state once a deletion was adopted, so a recreated
+      // file must pass the same dirty check. Adoption also settles any stale
+      // conflict prompt; leaving it armed would discard a later draft.
+      if (editing.current === loaded.current.text) { loaded.current = {digest: next.digest, text: next.text}; setDraft(next.text); setConflict(false); }
       else setConflict(true);
     }
     else loaded.current = {digest: next.digest, text: next.text};
