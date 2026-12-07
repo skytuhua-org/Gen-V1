@@ -123,13 +123,29 @@ function canonicalize(value: unknown): string {
 }
 
 /** Cohort- and configuration-defining manifest equality: everything except the
- * digest itself (generation-specific because it covers the authorization expiry)
- * and the authorization expiry timestamp, which is per-generation bookkeeping,
- * not measurement configuration. */
+ * digest itself (generation-specific because it covers the authorization expiry),
+ * the authorization expiry timestamp, which is per-generation bookkeeping, and
+ * the per-arm driver argv digest. The argv digest is excluded because the only
+ * argv dimension it uniquely captures is `--case-prefix`, which is execution
+ * *selection* (which manifest slots execute), not measurement configuration —
+ * chunked executions of one frozen cohort select disjoint slot subsets with
+ * identical per-row measurement conditions. Every other semantic argv dimension
+ * is independently compared through its own config field: the model through
+ * `config.model`, the cost cap through `config.budget.costOrAllowance`, the
+ * timeout through `config.budget.taskTimeoutMs`, locations are non-semantic by
+ * design, and every arm flag is compared in full. Those fields therefore remain
+ * part of the canonical comparison here; a manifest lacking them fails the
+ * comparison rather than weakening it. */
 function stripGenerationSpecific(manifest: Manifest): unknown {
   const copy = JSON.parse(JSON.stringify(manifest)) as Manifest;
   delete copy.digest;
-  if (copy.options?.config) delete copy.options.config.authorizationExpiresAt;
+  if (copy.options?.config) {
+    delete copy.options.config.authorizationExpiresAt;
+    const arms = (copy.options.config as { arms?: Record<string, { driver?: { argvDigest?: unknown } }> }).arms;
+    if (arms) for (const arm of Object.values(arms)) {
+      if (arm?.driver) delete arm.driver.argvDigest;
+    }
+  }
   return copy;
 }
 
