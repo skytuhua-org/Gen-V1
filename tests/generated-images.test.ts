@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync, existsSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -121,4 +121,12 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   const hostileId = await storeThreadAttachment({ dataDir }, 't1', '../escape', 'x.png', png());
   expect(hostileId.grant.path).not.toContain('escape');
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-12', 'x.png', png(), { fileName: '../escape.png' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+});
+
+it('fails closed as a duplicate when an existing upload cannot be bounded and compared', async () => {
+  const dataDir = tempDir();
+  const uploadKey = createHash('sha256').update('cmd-large').digest('hex');
+  mkdirSync(join(dataDir, 'attachments', 't1'), { recursive: true });
+  writeFileSync(join(dataDir, 'attachments', 't1', `${uploadKey}-x.png`), Buffer.alloc(ATTACHMENT_MAX_BYTES + 1));
+  await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-large', 'x.png', png())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });
 });

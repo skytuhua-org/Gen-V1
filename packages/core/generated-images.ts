@@ -3,9 +3,10 @@
 // `resource.upload` command so generated files and user uploads behave identically:
 // `wx` semantics, idempotent-by-id re-stores, and a DUPLICATE_COMMAND on byte drift.
 import { createHash } from "node:crypto";
-import { mkdir, readFile, writeFile } from "node:fs/promises";
+import { mkdir, writeFile } from "node:fs/promises";
 import { basename, resolve, sep } from "node:path";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
+import { readBoundFile } from "./file-access.ts";
 
 export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 export const GENERATED_IMAGE_MAX_DIMENSION = 4096;
@@ -127,7 +128,13 @@ async function writeThreadAttachment(
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
     created = false;
-    if (!(await readFile(path)).equals(data)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content");
+    let existing: Buffer;
+    try {
+      existing = await readBoundFile(path, ATTACHMENT_MAX_BYTES);
+    } catch {
+      throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has unreadable or different content");
+    }
+    if (!existing.equals(data)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content");
   }
   const grant: ResourceGrant = {
     id: grantId, threadId, path, label, kind: "attachment", writable: false,
