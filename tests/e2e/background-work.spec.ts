@@ -1,4 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
+import { AxeBuilder } from '@axe-core/playwright';
 
 async function fixture(page: Page) {
   const requests: string[] = [], errors: string[] = [];
@@ -16,6 +17,20 @@ async function fixture(page: Page) {
 }
 const calls = (page: Page) => page.evaluate(() => window.backgroundWork.calls);
 const card = (page: Page, workId: string) => page.locator(`.background-card[data-work-id="${workId}"]`);
+
+test('pane toolbar has no nested banner landmark and keeps its visual keyboard contract', async ({ page }) => {
+  await fixture(page);
+  const toolbar = page.locator('.background-toolbar');
+  await expect(toolbar).toHaveJSProperty('tagName', 'DIV');
+  await expect(page.getByRole('heading', { name: 'Background work', level: 2, exact: true })).toHaveCount(1);
+  await page.evaluate(() => { (document.activeElement as HTMLElement | null)?.blur(); document.body.focus(); });
+  await page.keyboard.press('Tab');
+  await expect(page.getByRole('button', { name: 'Refresh', exact: true })).toBeFocused();
+  const style = await toolbar.evaluate(element => getComputedStyle(element));
+  expect({ display: style.display, alignItems: style.alignItems, gap: style.gap, minHeight: style.minHeight, padding: style.padding, position: style.position, top: style.top, zIndex: style.zIndex }).toEqual({ display: 'flex', alignItems: 'center', gap: '8px', minHeight: '46px', padding: '8px 16px', position: 'sticky', top: '0px', zIndex: '1' });
+  const results = await new AxeBuilder({ page }).include('.background-work').analyze();
+  expect(results.violations.filter(violation => violation.id.startsWith('landmark'))).toEqual([]);
+});
 
 test('drawer shows every required state with command, owner, elapsed and Open child task', async ({ page }) => {
   const { requests, errors } = await fixture(page);
