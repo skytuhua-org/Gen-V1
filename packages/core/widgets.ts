@@ -5,10 +5,10 @@ import { createHash } from "node:crypto";
 const ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
 // Enable only after storage, startup, and browser responsiveness gates pass.
 export const GENERATED_APPS_ENABLED = true;
-function compileSchema(schema: Record<string, unknown>) {
+function compileSchema(schema: Record<string, unknown>, enforceSerializedByteLimit = true) {
   const schemaBytes = serializedJsonBytes(schema);
   if (schemaBytes === null) throw new HarnessError("INVALID_SCHEMA", "Schema must be bounded JSON evidence");
-  if (schemaBytes > 16384) throw new HarnessError("INVALID_SCHEMA", "Schema exceeds the supported size");
+  if (enforceSerializedByteLimit ? schemaBytes > 16384 : JSON.stringify(schema).length > 16384) throw new HarnessError("INVALID_SCHEMA", "Schema exceeds the supported size");
   let nodes = 0;
   function visit(value: unknown, depth: number): void {
     if (!value || typeof value !== "object") return;
@@ -31,7 +31,7 @@ function compileSchema(schema: Record<string, unknown>) {
 export function admitSchema(schema: Record<string, unknown>): void { compileSchema(schema); }
 export function validateJson(schema: Record<string, unknown>, value: unknown): void {
   try {
-    const validate = compileSchema(schema), valid = validate(value);
+    const validate = compileSchema(schema, false), valid = validate(value);
     if (typeof valid !== 'boolean') { void Promise.resolve(valid).catch(() => {}); throw new HarnessError('INVALID_SCHEMA', 'Only synchronous validation is supported'); }
     if (!valid) throw new HarnessError("INVALID_INPUT", "Input does not match its declared schema", validate.errors?.map(e => ({ path: e.instancePath, message: e.message })));
   } catch (error) {

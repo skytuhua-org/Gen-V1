@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { admitSchema } from '../packages/core/widgets.ts';
+import { admitSchema, validateJson } from '../packages/core/widgets.ts';
 import { integrationPrepareArgsSchema } from '../packages/contracts/integration-secrets.ts';
 import { isPlainJsonValue, serializedJsonBytes, utf8ByteLength } from '../packages/contracts/json-evidence.ts';
 
@@ -45,6 +45,11 @@ describe('serialized JSON evidence', () => {
     expect(serializedJsonBytes(compactCharactersWideBytes)).toBeGreaterThan(16384);
     expect(() => admitSchema(compactAscii)).not.toThrow();
     expect(() => admitSchema(compactCharactersWideBytes)).toThrow(expect.objectContaining({ code: 'INVALID_SCHEMA' }));
+
+    const legacyCharacterBounded = { type: 'string', const: 'valid', description: 'µ'.repeat(8200) };
+    expect(serializedJsonBytes(legacyCharacterBounded)).toBeGreaterThan(16384);
+    expect(JSON.stringify(legacyCharacterBounded).length).toBeLessThan(16384);
+    expect(() => validateJson(legacyCharacterBounded, 'valid')).not.toThrow();
 
     const circular: Record<string, unknown> = { type: 'object' };
     circular.self = circular;
