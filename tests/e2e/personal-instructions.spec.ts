@@ -133,6 +133,7 @@ test('revert restores the stored text and the off switch dims the editor', async
 
 test('malformed host evidence is rejected without replacing the loaded digest', async ({page}) => {
   const host = await setup(page);
+  await expect(host.editor).toHaveValue('Prefer pnpm.\n');
   host.setView({text: 'Forged host edit.', digest: null, bytes: 17, updatedAt: null, status: 'OK'} as PersonalInstructionsView);
   await page.evaluate(() => window.dispatchEvent(new Event('focus')));
   await expect(page.getByText('The personal instructions response is invalid.')).toBeVisible();
