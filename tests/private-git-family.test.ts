@@ -250,3 +250,13 @@ it('leaves untracked and deleted-side rows without fingerprints and keeps legacy
  expect(legacyA.review?.owner).toBe(legacyB.review?.owner);
  expect(legacyA.files[0]?.review?.unstaged).toEqual({fingerprint:expect.any(String)});
 },60000);
+
+it('preserves cancellation raised during review identity computation',async()=>{
+ const f=await fixture(),binding=await f.add('cancel-review');
+ await writeFile(join(binding.path,'one.txt'),'changed\n');
+ const controller=new AbortController(),inner=f.tools as any,original=inner.fileReview;
+ inner.fileReview=async(...args:unknown[])=>{controller.abort();return original.apply(f.tools,args);};
+ try{
+  await expect(inner.status(binding.workspace!.gitDirectory,binding.path,controller.signal,true,'owner')).rejects.toMatchObject({code:'CANCELLED'});
+ }finally{inner.fileReview=original;}
+},60000);

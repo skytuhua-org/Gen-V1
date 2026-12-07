@@ -401,6 +401,7 @@ export class ProjectTools{
   return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false,owner),expected);
  }
  private async fileReview(file:GitFile,index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal):Promise<{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>{
+  if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
   const review:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}={};
   const conflict=unmerged(file);
   const blob=(entry:{mode:string;sha:string;stage:number}|undefined):[string,string]|undefined=>entry&&entry.stage===0&&entry.mode!=='160000'?[entry.mode,entry.sha]:undefined;
@@ -420,7 +421,7 @@ export class ProjectTools{
     else if(indexed.mode==='160000')review.unstaged={unavailable:'Submodule entries cannot be marked viewed.'};
     else{
      let result:[string,string]|undefined;
-     if(file.worktree!=='D'){try{result=await worktreeDigest(root,file.path,signal);}catch(error){review.unstaged={unavailable:reviewReason(error)};}}
+     if(file.worktree!=='D'){try{result=await worktreeDigest(root,file.path,signal);}catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;review.unstaged={unavailable:reviewReason(error)};}}
      if(!review.unstaged)review.unstaged={fingerprint:reviewFingerprint('unstaged',file.path,undefined,blob(indexed),result)};
     }
    }
@@ -464,7 +465,7 @@ export class ProjectTools{
      }
     }
    }
-  }catch(error){if(error instanceof HarnessError&&error.code==='GIT_STATUS_CHANGED')throw error;review=undefined;}
+  }catch(error){if(error instanceof HarnessError&&(error.code==='GIT_STATUS_CHANGED'||error.code==='CANCELLED'))throw error;review=undefined;}
   return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed,...(review?{review}:{})};
  }
  async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed,owner)=>{

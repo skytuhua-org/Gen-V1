@@ -116,15 +116,21 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
   staleViewSnapshot.current=null;
   setChecklist(current=>({...current,state:'loading',total:members.size}));
   const key=viewedKey(owner,view);
-  void journalReadRecord(key).then(async record=>{
-   const stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members);
-   if(generation.current!==captured)return;
-   if(JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
-   if(generation.current!==captured)return;
-   const reopened=[...states.values()].filter(state=>state==='changed').length;
-   setChecklist({state:'ready',states,viewed:[...states.values()].filter(state=>state==='viewed').length,total:members.size});
-   if(reopened)setAnnounce(reopened===1?'1 file changed since viewed.':`${reopened} files changed since viewed.`);
-  }).catch(()=>{if(generation.current===captured)setChecklist(current=>({...current,state:'error',total:members.size}));});
+  let cancelled=false;
+  const hydrate=async()=>{
+   try{
+    const record=await journalReadRecord(key),stored=parseViewedRecord(record?.value),{record:next,states}=reconcileViewed(stored,members);
+    if(cancelled||generation.current!==captured)return;
+    if(JSON.stringify(next)!==JSON.stringify(stored)&&!await mutateViewed(key,current=>mergeReconciledViewed(stored,next,current)))throw new Error('Viewed status could not be saved.');
+    if(cancelled||generation.current!==captured)return;
+    const reopened=[...states.values()].filter(state=>state==='changed').length;
+    setChecklist({state:'ready',states,viewed:[...states.values()].filter(state=>state==='viewed').length,total:members.size});
+    if(reopened)setAnnounce(reopened===1?'1 file changed since viewed.':`${reopened} files changed since viewed.`);
+   }catch{if(!cancelled&&generation.current===captured)setChecklist(current=>({...current,state:'error',total:members.size}));}
+  };
+  const unsubscribe=journalSubscribe(key,()=>{void hydrate();});
+  void hydrate();
+  return()=>{cancelled=true;unsubscribe();};
  },[value,view,owner,members,active]);
  const setMark=async(path:string,mark:boolean)=>{
   const identity=members.get(path);
@@ -161,7 +167,7 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
    else setDiscardError(message(error));
   }finally{setDiscardPending(false);}
  };
- const rows=(value?.files??[]).map(file=>({file,identity:members.get(file.path),member:members.has(file.path),state:checklist.states.get(file.path)??'unviewed'as ViewedRowState}));
+ const rows=(value?.files??[]).filter(file=>file.untracked?view==='unstaged':members.has(file.path)).map(file=>({file,identity:members.get(file.path),member:members.has(file.path),state:checklist.states.get(file.path)??'unviewed'as ViewedRowState}));
  const visible=unviewedOnly?rows.filter(row=>!row.file.untracked&&row.member&&row.state!=='viewed'):rows;
  const visiblePaths=visible.map(row=>row.file.path);
  useLayoutEffect(()=>{

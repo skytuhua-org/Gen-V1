@@ -92,6 +92,15 @@ it('mutateViewed retries CAS conflicts and stops after three attempts',async()=>
  expect(vi.mocked(journalCompareAndSwap)).toHaveBeenCalledTimes(3);
 });
 
+it('mutateViewed retries a same-path conflict against the latest committed value',async()=>{
+ vi.mocked(journalReadRecord)
+  .mockResolvedValueOnce({value:{version:1,entries:[]},updatedAt:1,generation:'g0'} as never)
+  .mockResolvedValueOnce({value:{version:1,entries:[{path:'a.txt',fingerprint:fp('1'),changedSinceViewed:false}]},updatedAt:2,generation:'g1'} as never);
+ vi.mocked(journalCompareAndSwap).mockResolvedValueOnce(false as never).mockResolvedValueOnce(true as never);
+ await expect(mutateViewed('key',record=>markViewed(record,'a.txt',fp('2')))).resolves.toBe(true);
+ expect(vi.mocked(journalCompareAndSwap).mock.calls.at(-1)?.[2]).toEqual({version:1,entries:[{path:'a.txt',fingerprint:fp('2'),changedSinceViewed:false}]});
+});
+
 it('mutateViewed commits the merged record once CAS succeeds',async()=>{
  vi.mocked(journalReadRecord).mockResolvedValue({value:{version:1,entries:[{path:'b.txt',fingerprint:fp('b'),changedSinceViewed:false}]},updatedAt:1,generation:'g'} as never);
  vi.mocked(journalCompareAndSwap).mockResolvedValue(true as never);
