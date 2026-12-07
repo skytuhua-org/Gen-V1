@@ -259,10 +259,10 @@ export function BackgroundWorkView(props: BackgroundWorkViewProps) {
   };
   const announce = loading || error || !data ? '' : `Background work updated: ${data.works.length} work item(s), ${data.schedules.length} schedule(s), ${data.intake.records.length} intake record(s).`;
   return <div className="background-work">
-    <header className="background-toolbar">
+    <div className="background-toolbar">
       <h2>Background work</h2>
       <button ref={refreshButton} type="button" className="quiet" onClick={props.onRefresh}>Refresh</button>
-    </header>
+    </div>
     <p className="sr-only" role="status" aria-live="polite">{announce}</p>
     <p className="background-close-warning" role="note">
       {data?.closeSummary.serviceSupervisorProven
