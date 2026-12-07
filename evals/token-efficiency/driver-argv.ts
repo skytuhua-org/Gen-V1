@@ -9,8 +9,11 @@ const nonsemanticLocationArgs = new Set(['--manifest', '--out', '--auth-file', '
  * replication invocations impossible without weakening provenance. */
 export function semanticDriverArgv(argv: readonly string[]): string[] {
   const semantic: [string, string][] = [];
+  const seen = new Set<string>();
   for (let index = 0; index < argv.length; index++) {
     const arg = argv[index]!;
+    if (seen.has(arg)) throw new Error(`Frozen driver argv repeats option: ${arg}`);
+    seen.add(arg);
     if (nonsemanticLocationArgs.has(arg)) {
       semantic.push([arg, '<redacted-location>']);
       index++;
