@@ -1,11 +1,14 @@
 import Ajv from "ajv";
 import { HarnessError, type WidgetDefinition } from "../contracts/index.ts";
+import { serializedJsonBytes } from "../contracts/json-evidence.ts";
 import { createHash } from "node:crypto";
 const ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
 // Enable only after storage, startup, and browser responsiveness gates pass.
 export const GENERATED_APPS_ENABLED = true;
 function compileSchema(schema: Record<string, unknown>) {
-  if (JSON.stringify(schema).length > 16384) throw new HarnessError("INVALID_SCHEMA", "Schema exceeds the supported size");
+  const schemaBytes = serializedJsonBytes(schema);
+  if (schemaBytes === null) throw new HarnessError("INVALID_SCHEMA", "Schema must be bounded JSON evidence");
+  if (schemaBytes > 16384) throw new HarnessError("INVALID_SCHEMA", "Schema exceeds the supported size");
   let nodes = 0;
   function visit(value: unknown, depth: number): void {
     if (!value || typeof value !== "object") return;

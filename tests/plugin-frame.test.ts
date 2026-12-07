@@ -21,4 +21,17 @@ describe('isolated plugin frame protocol', () => {
   it('returns bounded sanitized failures without leaking host errors', () => {
     expect(pluginFrameReply('request-1',null,Error('Bearer private-token'))).toEqual({type:'gen.plugin.reply',id:'request-1',ok:false,error:'This plug-in request could not complete. Your saved work is retained.'});
   });
+  it('rejects non-JSON input and measures the frame bound as UTF-8 bytes', () => {
+    const input = {type:'gen.plugin.request',session:'session-123',id:'request-1',pluginId:'sample-plugin',operation:'conversation.load',input:{scopeId:'project-a'}};
+    expect(parsePluginFrameRequest({...input,input:undefined},'sample-plugin','session-123')).toBeNull();
+    const hidden = {...input} as Record<string,unknown>;
+    Object.defineProperty(hidden,'secret',{value:true});
+    expect(parsePluginFrameRequest(hidden,'sample-plugin','session-123')).toBeNull();
+    const circular:Record<string,unknown> = {}; circular.self = circular;
+    expect(parsePluginFrameRequest({...input,input:circular},'sample-plugin','session-123')).toBeNull();
+    const wideBytes = 'µ'.repeat(525000);
+    expect(JSON.stringify(wideBytes).length).toBeLessThan(1024*1024);
+    expect(parsePluginFrameRequest({...input,input:wideBytes},'sample-plugin','session-123')).toBeNull();
+  });
+
 });
