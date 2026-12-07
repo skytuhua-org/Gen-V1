@@ -64,6 +64,13 @@ export interface QueuedControlAction {
   settled?: Promise<QueuedControlAction>;
 }
 
+const observationTimeCurrent = (observedAtMs: number, nowMs: number) =>
+  observedAtMs <= nowMs && nowMs - observedAtMs <= CONTROL_MAX_OBSERVATION_AGE_MS;
+function assertObservationTime(observedAtMs: number, nowMs: number): void {
+  if (observedAtMs > nowMs) throw new HarnessError('OBSERVATION_STALE', 'The target observation is future-dated; observe again before input.');
+  if (!observationTimeCurrent(observedAtMs, nowMs)) throw new HarnessError('OBSERVATION_STALE', 'The target observation is stale; observe again before input.');
+}
+
 export interface ControlDispatcherOptions {
   driver?: ControlDriverHandle;
   registration?: ControlDriverRegistrationV1;
@@ -118,7 +125,7 @@ export class ControlDispatcher {
     // is an allowlist, never a floor.
     if (!input.grant.permittedOperations.includes(input.action.action)) throw new HarnessError('CAPABILITY_DENIED', `Operation ${input.action.action} is not consented for this target.`);
     if (this.queue.length + (this.inFlight ? 1 : 0) >= CONTROL_QUEUE_CAP) throw new HarnessError('QUEUE_FULL', 'The control input queue is full.');
-    if (this.now() - input.observation.observedAtMs > CONTROL_MAX_OBSERVATION_AGE_MS) throw new HarnessError('OBSERVATION_STALE', 'The target observation is stale; observe again before queuing input.');
+    assertObservationTime(input.observation.observedAtMs, this.now());
     if (!sameTargetIdentity(input.grant.target, input.observation.target)) throw new HarnessError('TARGET_MISMATCH', 'The observation does not describe the granted target.');
     controlTargetIdentityV1Schema.parse(input.observation.target);
     const item: QueuedControlAction = {
@@ -154,7 +161,7 @@ export class ControlDispatcher {
     // unreported origin is never a member of a declared list.
     if (item.grant.target.kind === 'BROWSER_TAB' && item.grant.allowedOrigins.length > 0 && (observed.target.origin === null || !item.grant.allowedOrigins.includes(observed.target.origin))) throw new HarnessError('NEEDS_NEW_PERMISSION', 'The controlled tab navigated to an unconsented origin; renew consent.');
     if (JSON.stringify(observed.geometry) !== JSON.stringify(item.observation.geometry)) throw new HarnessError('TARGET_MOVED', 'The controlled target moved or changed DPI; observe again.');
-    if (this.now() - observed.observedAtMs > CONTROL_MAX_OBSERVATION_AGE_MS) throw new HarnessError('OBSERVATION_STALE', 'The fresh observation arrived stale.');
+    assertObservationTime(observed.observedAtMs, this.now());
     return observed;
   }
 
@@ -192,18 +199,20 @@ export class ControlDispatcher {
             // Rate-limit spacing binds dispatch attempts, not only successes.
             this.lastDispatchAt = this.now();
             const result = await driver.dispatch(item.action);
+            const dispatchSettledAt = this.now();
             // UNCERTAIN set by stop() survives: a delivered-or-hung dispatch is
             // never claimed DISPATCHED after Stop.
             if (item.outcome === 'QUEUED') item.outcome = 'DISPATCHED';
-            // Post-action evidence must postdate the action; a failed
-            // post-observation stays null rather than mislabelling the
-            // pre-dispatch observation as the resulting state.
+            // Post-action evidence must postdate the action; a failed,
+            // future-dated, stale or pre-dispatch post-observation stays null
+            // rather than mislabelling earlier evidence as the resulting state.
             let postObservationRef: string | null = null;
             try {
               const post = await driver.observe(item.grant.target);
+              const postReadAt = this.now();
               // An observation of a different target is not evidence for this
-              // action; only a matching post-observation is recorded.
-              if (sameTargetIdentity(post.target, item.grant.target)) postObservationRef = post.observationId;
+              // action; only a matching current post-dispatch observation is recorded.
+              if (sameTargetIdentity(post.target, item.grant.target) && post.observedAtMs >= dispatchSettledAt && observationTimeCurrent(post.observedAtMs, postReadAt)) postObservationRef = post.observationId;
             } catch { postObservationRef = null; }
             item.action = { ...item.action, postObservationRef, effectReceipt: result.receipt };
           }
