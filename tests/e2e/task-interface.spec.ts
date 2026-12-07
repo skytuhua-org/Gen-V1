@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
+import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 import { validateSurface } from '../../packages/ui-catalog';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { BOOT_TIMEOUT, openApp } from './app-ready';
