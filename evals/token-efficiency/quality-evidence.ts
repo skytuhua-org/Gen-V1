@@ -96,10 +96,11 @@ export interface QualityEvidencePackagingInput {
 }
 
 const identityReplacements = [
-  /\bGen-V1\b/gi,
+  /\bGen[-\s]V1\b/gi,
   /\bstandalone\s+Pi\b/gi,
   /\bcandidate\s+harness\b/gi,
   /\bbaseline\s+harness\b/gi,
+  /\bPi\b/g,
 ] as const;
 
 function sanitizeEvidence(value: unknown, redactions: string[]): unknown {

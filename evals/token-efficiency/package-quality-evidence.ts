@@ -1,4 +1,5 @@
 import { createHash, randomBytes } from 'node:crypto';
+import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -21,13 +22,28 @@ function validArtifactPath(path: string): boolean {
     && path.split('/').every(part => Boolean(part) && part !== '.' && part !== '..');
 }
 
-function workspaceFor(root: string, slot: { id: string; arm: 'baseline' | 'candidate' }): string {
-  return slot.arm === 'candidate'
-    ? join(root, 'gen-v1.fixtures', 'candidate', slot.id)
-    : join(root, 'pi-control.hosts', slot.id, 'workspace');
+function workspaceFor(root: string, slot: { id: string; arm: 'baseline' | 'candidate' }, harness: string): string {
+  if (harness === 'gen-v1-production-host') return join(root, 'gen-v1.fixtures', slot.arm, slot.id);
+  if (harness === 'pi-standalone-sdk') return join(root, 'pi-control.hosts', slot.id, 'workspace');
+  throw new Error(`Unsupported harness workspace layout for ${slot.arm}: ${harness}`);
 }
 
-export function collectArtifactFiles(root: string, slots: readonly { id: string; arm: 'baseline' | 'candidate' }[], rows: readonly QualityEvidenceRow[]) {
+function secureOwnerOnly(path: string, directory: boolean): void {
+  if (process.platform === 'win32') {
+    const owner = execFileSync('whoami', { encoding: 'utf8' }).trim();
+    if (!owner) throw new Error('Unable to determine the Windows owner for secure evidence output');
+    execFileSync('icacls', [path, '/inheritance:r', '/grant:r', `${owner}:F`], { stdio: 'pipe' });
+    return;
+  }
+  chmodSync(path, directory ? 0o700 : 0o600);
+}
+
+export function collectArtifactFiles(
+  root: string,
+  slots: readonly { id: string; arm: 'baseline' | 'candidate' }[],
+  rows: readonly QualityEvidenceRow[],
+  armHarnesses: Readonly<Record<'baseline' | 'candidate', string>>,
+) {
   const rowsBySlot = new Map(rows.map(row => [row.slotId, row]));
   const artifactFiles: Record<string, Record<string, string | null>> = {};
   for (const slot of slots) {
@@ -37,7 +53,7 @@ export function collectArtifactFiles(root: string, slots: readonly { id: string;
     if (!Array.isArray(capture.value) || capture.value.some(path => typeof path !== 'string' || !validArtifactPath(path))) {
       throw new Error(`Invalid changedPaths capture for ${slot.id}`);
     }
-    const workspace = workspaceFor(root, slot);
+    const workspace = workspaceFor(root, slot, armHarnesses[slot.arm]);
     if (!existsSync(workspace) || !statSync(workspace).isDirectory()) {
       throw new Error(`Missing archived workspace for ${slot.id}`);
     }
@@ -45,10 +61,7 @@ export function collectArtifactFiles(root: string, slots: readonly { id: string;
     const files: Record<string, string | null> = {};
     for (const path of capture.value as string[]) {
       const fullPath = join(workspace, ...path.split('/'));
-      if (!existsSync(fullPath)) {
-        files[path] = null;
-        continue;
-      }
+      if (!existsSync(fullPath)) throw new Error(`Incomplete archived artifact evidence for ${slot.id}: ${path}`);
       const realFile = realpathSync(fullPath);
       const containment = relative(realWorkspace, realFile);
       if (containment === '..' || containment.startsWith(`..${sep}`) || isAbsolute(containment)) {
@@ -86,7 +99,7 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
     fixturesDigest: string;
     codingInputsDigest: string;
     slots: Parameters<typeof packageQualityEvidence>[0]['slots'];
-    options: { config: { arms: { baseline: { commit: string }; candidate: { commit: string } } } };
+    options: { config: { arms: { baseline: { commit: string; harness?: unknown }; candidate: { commit: string; harness?: unknown } } } };
   };
   const { digest: manifestDigest, ...manifestBody } = manifest;
   if (hashJson(manifestBody) !== manifestDigest) throw new Error('Frozen manifest self-digest mismatch');
@@ -110,7 +123,14 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
   if (unknownCategories.length) throw new Error(`Unknown or duplicate larger-task categories: ${unknownCategories.join(', ')}`);
   const combined = readJson(join(root, 'pi-control', 'combined-rows.json')) as { manifestDigest: string; rows: QualityEvidenceRow[] };
   if (combined.manifestDigest !== manifest.digest) throw new Error('Combined rows do not match the frozen manifest digest');
-  const artifactFiles = collectArtifactFiles(root, manifest.slots, combined.rows);
+  const armHarnesses = {
+    baseline: manifest.options.config.arms.baseline.harness,
+    candidate: manifest.options.config.arms.candidate.harness,
+  };
+  if (typeof armHarnesses.baseline !== 'string' || typeof armHarnesses.candidate !== 'string') {
+    throw new TypeError('Frozen manifest does not declare both arm harness identities');
+  }
+  const artifactFiles = collectArtifactFiles(root, manifest.slots, combined.rows, armHarnesses as Record<'baseline' | 'candidate', string>);
   const blindingKey = options.blindingKey ?? randomBytes(32).toString('hex');
   const packaged = packageQualityEvidence({
     cases,
@@ -131,6 +151,7 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
   mkdirSync(dirname(outDir), { recursive: true });
   mkdirSync(outDir, { mode: 0o700 });
   try {
+    secureOwnerOnly(outDir, true);
     const outputs = [
       ['blinding-key.secret', blindingKey],
       ['pregrader-batch.json', `${JSON.stringify(packaged.batch, null, 2)}\n`],
@@ -140,9 +161,8 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
     for (const [name, content] of outputs) {
       const path = join(outDir, name);
       writeFileSync(path, content, { mode: 0o600 });
-      chmodSync(path, 0o600);
+      secureOwnerOnly(path, false);
     }
-    chmodSync(outDir, 0o700);
   } catch (error) {
     rmSync(outDir, { recursive: true, force: true });
     throw error;
