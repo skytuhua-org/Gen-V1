@@ -31,7 +31,7 @@ export const secretScanResultV1Schema = z.strictObject({
   skipped: z.array(z.strictObject({ path: bounded(1024), reason: z.enum(['binary', 'not-utf8', 'too-large']) })).max(500),
   incomplete: z.union([
     z.literal(false),
-    z.strictObject({ reasons: z.array(z.enum(['file-cap', 'total-cap', 'commit-cap', 'unreadable', 'long-line-truncated'])).min(1).max(8) }),
+    z.strictObject({ reasons: z.array(z.enum(['file-cap', 'total-cap', 'commit-cap', 'unreadable', 'long-line-truncated', 'finding-cap'])).min(1).max(8) }),
   ]),
 });
 

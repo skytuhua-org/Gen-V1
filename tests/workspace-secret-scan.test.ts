@@ -215,3 +215,24 @@ describe('secret scan contracts', () => {
     expect(workspaceActionPayloadSchemas['create-pr'].safeParse(pr).success).toBe(true);
   });
 });
+describe('scan completeness hardening (review round ac52ff6c4)', () => {
+  it('marks long-line scans incomplete even when the secret sits entirely beyond the limit', () => {
+    const { host } = fixture();
+    const padding = 'x'.repeat(5000);
+    const diff = `diff --git a/src/big.ts b/src/big.ts\nindex 1111111..2222222 100644\n--- a/src/big.ts\n+++ b/src/big.ts\n@@ -0,0 +1,1 @@\n+${padding}${TOKEN}\n`;
+    const result = scanPush(host, diff);
+    expect(result.findings.length).toBe(0);
+    expect(result.incomplete).not.toBe(false);
+    expect((result.incomplete as { reasons: string[] }).reasons).toContain('long-line-truncated');
+  });
+
+  it('caps findings at 500 with finding-cap so the approval schema stays satisfiable', () => {
+    const { host } = fixture();
+    const lines = Array.from({ length: 510 }, (_, i) => `+token${i} = "gh` + `p_${gen(36, i % 50)}"`).join('\n');
+    const diff = `diff --git a/src/many.ts b/src/many.ts\nindex 1111111..2222222 100644\n--- a/src/many.ts\n+++ b/src/many.ts\n@@ -0,0 +1,510 @@\n${lines}\n`;
+    const result = scanPush(host, diff);
+    expect(result.findings.length).toBeLessThanOrEqual(500);
+    expect(result.incomplete).not.toBe(false);
+    expect((result.incomplete as { reasons: string[] }).reasons).toContain('finding-cap');
+  });
+});
