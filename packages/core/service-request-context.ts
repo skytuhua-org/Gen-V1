@@ -1,6 +1,8 @@
 import { lstatSync, realpathSync } from "node:fs";
 import { resolve } from "node:path";
+import { z } from 'zod';
 import { Store, digest } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 import { capabilityEnabled } from "./capability-flags.ts";
 import { HarnessError, type RunContext, type RuntimeAdapter, type StartRun, type Thread } from "../contracts/index.ts";
 import type { WorkbenchQueuedInput } from './source-workbench.ts';
@@ -13,12 +15,39 @@ import { INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1
 
 import { storedWorkspaceBinding, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { storedExecutionResources, storedExecutionTaskMemories } from './execution-context-state.ts';
-import type { AgentInputV1 } from '../contracts/agent-work.ts';
+import { AgentInputV1Schema, type AgentInputV1 } from '../contracts/agent-work.ts';
 
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
 };
+
+function invalidRequestContextState(): never {
+  throw new HarnessError('REQUEST_CONTEXT_STORE_INVALID', 'Durable request-context admission state is invalid.');
+}
+function checkedRequestContextState<T>(schema: z.ZodType<T>, value: unknown): T {
+  return checkedDurableState(schema, value, invalidRequestContextState);
+}
+const queuedInputEvidenceSchema = z.looseObject({
+  id: z.string().min(1).max(256),
+  threadId: z.string().min(1),
+  status: z.enum(['persisted', 'processing', 'handled']),
+  runId: z.string().nullable(),
+});
+function storedQueuedInputEvidence(store: Store, inputId: string): WorkbenchQueuedInput | null {
+  const row = durableStateRow(store, 'outbox', inputId, invalidRequestContextState);
+  if (!row) return null;
+  const input = checkedRequestContextState(queuedInputEvidenceSchema, row.value) as unknown as WorkbenchQueuedInput;
+  if (input.id !== inputId || row.threadId !== input.threadId) invalidRequestContextState();
+  return input;
+}
+function storedAgentInputEvidence(store: Store, inputId: string): AgentInputV1 | null {
+  const row = durableStateRow(store, 'agentInputV1', inputId, invalidRequestContextState);
+  if (!row) return null;
+  const input = checkedRequestContextState(AgentInputV1Schema, row.value);
+  if (input.inputId !== inputId || input.textRef.id !== inputId || row.threadId !== input.taskId) invalidRequestContextState();
+  return input;
+}
 
 /** Minimal source integration the request-context domain reads. */
 export interface RequestContextSource {
@@ -120,9 +149,9 @@ export class ServiceRequestContext {
 		const basis = this.authorityBasis(thread, request.modelId, request.thinkingLevel);
 		if (basis.accountId !== request.accountId || digest(basis) !== owner.basis) throw stale();
 		for (const id of request.inputIds) {
-			const input = typeof id === 'string' && id.length <= 256 ? this.host.store.get<WorkbenchQueuedInput>('outbox', id) : null;
+			const input = typeof id === 'string' && id.length <= 256 ? storedQueuedInputEvidence(this.host.store, id) : null;
 			if (input && input.threadId === thread.id && input.runId === request.ctx.runId && ['processing', 'handled'].includes(input.status)) continue;
-			const typed = typeof id === 'string' && id.length <= 256 ? this.host.store.get<AgentInputV1>('agentInputV1', id) : null;
+			const typed = typeof id === 'string' && id.length <= 256 ? storedAgentInputEvidence(this.host.store, id) : null;
 			// Inputs admitted before child startup have no run ID until adapter entry.
 			if (!typed || typed.targetOwner.threadId !== thread.id || typed.targetOwner.epoch !== request.ctx.epoch ||
 				(typed.targetOwner.runId !== null && typed.targetOwner.runId !== request.ctx.runId) || !['ENTERED_RUNTIME', 'HANDLED'].includes(typed.delivery)) throw stale();

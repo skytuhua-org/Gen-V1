@@ -1541,7 +1541,7 @@ const launchEntries = () => [
 async function launchMocks(page: Page) {
 	await page.route("**/api/projects/*/files?*", (route) =>
 		route.fulfill({
-			json: { entries: launchEntries(), terminalDirectoryProof: "proof-root" },
+			json: { bindingId: "b".repeat(64), entries: launchEntries(), terminalDirectoryProof: "proof-root" },
 		}),
 	);
 	await page.route("**/api/projects/*/file?*", (route) =>

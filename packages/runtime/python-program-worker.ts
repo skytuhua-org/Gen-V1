@@ -6,6 +6,7 @@ import { isAbsolute, join, resolve } from 'node:path';
 import type { Duplex } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { z } from 'zod';
+import { sha256Hex as sha256 } from '../core/hash.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { DEFAULT_PROGRAM_LIMITS, programLimitsSchema, type ProgramBackendProof, type ProgramExecutionRequest, type ProgramExecutor } from '../contracts/tool-program.ts';
@@ -48,7 +49,6 @@ export interface PythonProgramWorkerOptions {
   approved: boolean;
 }
 const failure = (code: string, message: string) => new HarnessError(code, message);
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 
 type Checkpoint = () => void;
 const noCheckpoint: Checkpoint = () => {};

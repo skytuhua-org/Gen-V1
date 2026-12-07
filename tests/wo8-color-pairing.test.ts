@@ -4,7 +4,8 @@ import {validateSurface} from '../packages/ui-catalog';
 
 const css=readFileSync(new URL('../apps/web/src/styles.css',import.meta.url),'utf8');
 const luminance=(hex:string)=>{
-  const channels=hex.slice(1).match(/.{2}/g)!.map(value=>parseInt(value,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
+  const normalized=hex.length===4?`#${hex[1]}${hex[1]}${hex[2]}${hex[2]}${hex[3]}${hex[3]}`:hex;
+  const channels=normalized.slice(1).match(/.{2}/g)!.map(value=>parseInt(value,16)/255).map(value=>value<=.04045?value/12.92:((value+.055)/1.055)**2.4);
   return channels[0]*.2126+channels[1]*.7152+channels[2]*.0722;
 };
 const contrast=(a:string,b:string)=>{const x=luminance(a),y=luminance(b);return (Math.max(x,y)+.05)/(Math.min(x,y)+.05);};
@@ -139,3 +140,82 @@ it('renders catalog Timeline status aliases with fixed theme semantics under cus
   }
  }finally{await browser.close();}
 },30000);
+
+describe('3780-T02 semantic token remediation',()=>{
+ const read=(path:string)=>readFileSync(new URL(path,import.meta.url),'utf8');
+ const leasedFiles=[
+  '../apps/web/src/styles.css','../apps/web/src/context-inspector.css','../apps/web/src/dependency-check.css',
+  '../apps/web/src/thread-switcher.css','../apps/web/src/workspace-tools.css','../apps/web/src/exploration-tools.css',
+  '../apps/web/src/task-interface.css','../apps/web/src/shell.css','../apps/web/src/connections.css',
+  '../packages/ui-shell/tokens.css','../packages/ui-shell/controls.css',
+ ];
+ it('no undefined audit-named tokens remain in the affected files',()=>{
+  const banned=[/--ui-overlay-z(?![\w-])/,/--ui-warning-text(?![\w-])/,/--ui-success-text(?![\w-])/,/--ui-muted(?![\w-])/,/--ui-text(?![\w-])/,/--ui-text-dim(?![\w-])/,/--ui-border(?![\w-])/,/--surface-hover(?![\w-])/,/--ui-accent(?![\w-])/,/--ui-accent-soft(?![\w-])/,/--ui-hover(?![\w-])/,/--ui-surface(?![\w-])/,/--ui-mono(?![\w-])/,/--ui-skeleton(?![\w-])/,/--warning(?![\w-])/,/--ok(?![\w-])/];
+  for(const path of leasedFiles){
+   const source=read(path);
+   for(const pattern of banned){
+    const uses=[...source.matchAll(new RegExp('var\\(\\s*'+pattern.source,'g'))];
+    expect(uses.length,`${path} must not reference undefined token ${pattern.source}`).toBe(0);
+   }
+  }
+ });
+ const tokensFor=(theme:string)=>{
+  const source=read('../apps/web/src/styles.css');
+  const tokens:Record<string,string>={};
+  for(const match of source.matchAll(/(:root(?:\[data-theme="dark"\])?)\s*\{([^}]+)\}/g)){
+   if(theme==='light'&&match[1]!==':root')continue;
+   if(theme==='dark'&&match[1]===':root'&&!match[0].startsWith(':root[data-theme')){for(const token of match[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))tokens[token[1]]=token[2].trim();continue;}
+   for(const token of match[2].matchAll(/(--[\w-]+)\s*:\s*([^;]+);/g))tokens[token[1]]=token[2].trim();
+  }
+  const resolve=(key:string):string=>{const value=tokens[key];return value&&value.startsWith('var(')?resolve(value.slice(4,-1).split(',')[0].trim()):value;};
+  return resolve;
+ };
+ for(const theme of ['light','dark'])describe(`${theme} theme replacement contrast`,()=>{
+  it('semantic foregrounds read at AA on the surface',()=>{
+   const resolve=tokensFor(theme);
+   const surface=resolve('--surface');
+   for(const fg of ['--warning-fg','--success-fg','--muted','--text','--accent-fg','--danger-fg','--category-fg']){
+    expect(contrast(resolve(fg),surface),`${theme} ${fg} on --surface`).toBeGreaterThanOrEqual(4.5);
+   }
+  });
+  it('status marks and focus ring meet 3:1 non-text contrast',()=>{
+   const resolve=tokensFor(theme);
+   const surface=resolve('--surface');
+   expect(contrast(resolve('--success'),surface),`${theme} success dot`).toBeGreaterThanOrEqual(3);
+   expect(contrast(resolve('--muted'),surface),`${theme} focus ring (--ui-focus-ring resolves to --muted)`).toBeGreaterThanOrEqual(3);
+  });
+ });
+ it('no global input/textarea outline suppression remains; wrapper-scoped suppression only',()=>{
+  const source=read('../apps/web/src/styles.css');
+  expect(source).not.toMatch(/input:focus-visible,textarea:focus-visible\s*\{\s*outline:\s*none/);
+  expect(source).toMatch(/\.composer-input>textarea:focus-visible[^{]*\{[^}]*outline:\s*none/);
+  expect(source).toMatch(/\.search-field[^{]*input:focus-visible[^{]*\{[^}]*outline:\s*none/);
+ });
+ it('wrappers that suppress child outlines supply their own measured focus-within ring',()=>{
+  const shell=read('../apps/web/src/shell.css');
+  expect(shell).toMatch(/\.composer:focus-within\s*\{[^}]*border-color:\s*var\(--ui-focus-ring/);
+  const styles=read('../apps/web/src/styles.css');
+  expect(styles).toMatch(/\.search-field:focus-within\s*\{[^}]*outline:\s*2px solid var\(--ui-focus-ring/);
+ });
+ it('popup options use a distinct focus outline, not background alone',()=>{
+  const controls=read('../packages/ui-shell/controls.css');
+  const match=controls.match(/\.ui-control-popup \.ui-control-option:focus-visible\s*\{([^}]+)\}/);
+  expect(match,'popup option focus rule exists').not.toBeNull();
+  expect(match![1]).toContain('outline: 2px solid var(--ui-focus-ring)');
+  expect(match![1]).not.toMatch(/outline:\s*none/);
+ });
+ it('context popovers layer within the popup band, never above the toaster',()=>{
+  const inspector=read('../apps/web/src/context-inspector.css');
+  expect(inspector).not.toContain('--ui-overlay-z');
+  const detail=inspector.match(/\.context-category-detail\.ui-popover\s*\{([^}]+)\}/);
+  expect(detail,'detail popover rule exists').not.toBeNull();
+  expect(detail![1]).toContain('z-index:calc(var(--ui-popup-layer) + 1)');
+ });
+ it('app-level data-motion reduced/off variants accompany media-only motion rules in the affected files',()=>{
+  for(const path of ['../apps/web/src/dependency-check.css','../apps/web/src/thread-switcher.css','../apps/web/src/connections.css','../apps/web/src/exploration-tools.css','../apps/web/src/shell.css']){
+   const source=read(path);
+   if(!source.includes('prefers-reduced-motion'))continue;
+   expect(source,`${path} honours the app data-motion attribute`).toContain('[data-motion="reduced"]');
+  }
+ });
+});

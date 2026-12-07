@@ -1,6 +1,5 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 import type {Dispatch, SetStateAction} from 'react';
 import type {UiPreferences} from '../packages/contracts/preferences';
 
@@ -44,19 +43,8 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
 
 describe('SettingsTransfer', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
-  afterAll(async () => { await browser?.close(); }, 45000);
-  async function open(desktop = true): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: `window.desktopMode=${desktop};`});
-    await page.addScriptTag({content: script});
-    return page;
-  }
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
+  const open = (desktop = true) => browserFixture.open({beforeScript: page => page.addScriptTag({content: `window.desktopMode=${desktop};`})});
   const file = (body: object | string, name = 'gen-settings-2026-11-22.json') => ({name, mimeType: 'application/json', buffer: Buffer.from(typeof body === 'string' ? body : JSON.stringify(body))});
   const settingsFile = (preferences: object, extra: object = {}) => ({format: 'gen.settings', version: 1, exportedAt: '2026-11-21T18:00:00.000Z', appVersion: '0.6.5', theme: 'dark', preferences, ...extra});
 

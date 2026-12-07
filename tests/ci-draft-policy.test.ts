@@ -1,4 +1,5 @@
 import {expect,it} from 'vitest';
+import {parse} from 'yaml';
 import {existsSync,readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {resolve} from 'node:path';
@@ -99,8 +100,12 @@ it('cancels the same PR run when reviewable work becomes draft and admits no rep
   expect(groupFor(draft)).not.toBe(groupFor({...draft,ref:'refs/pull/43/merge'}));
   expect(evaluate(cancel!,draft)).toBe(true);
 });
-it('preserves every job for pushes to agent/m05-v3 without a pull request payload or a proof lookup',()=>{
-  expect(scheduledJobs({name:'push',ref:'refs/heads/agent/m05-v3'})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
+it('ignores pushes to the retired M05 audit branch',()=>{
+  expect(scheduledJobs({name:'push',ref:'refs/heads/agent/m05-v3'})).toBeNull();
+});
+it('keeps the M12 evidence lane available by manual dispatch',()=>{
+  const source=readFileSync(new URL('../.github/workflows/m12-evidence.yml',import.meta.url),'utf8');
+  expect(parse(source).on).toEqual({workflow_dispatch:null});
 });
 it.each([undefined,'false'] as const)('runs every job for a push to main when the proof lookup reports %s',queueProof=>{
   // An absent output is what a failed, timed-out or skipped lookup job leaves behind.
@@ -124,7 +129,7 @@ it('looks for proof only on pushes to main, read-only, and never lets the lookup
     expect(jobSource.slice(jobSource.indexOf('  '+id+':\n')).split(/^  [^ \n]/m)[1]).toMatch(id==='checks'?/^    needs: \[proof, changes\]$/m:id==='browser'?/^    needs: \[proof, browser-paths\]$/m:/^    needs: proof$/m);
     expect(jobs.find(job=>job.id===id)?.condition).toContain("!cancelled() && needs.proof.outputs.verified != 'true' && ");
   }
-  for(const event of [{name:'merge_group'},{name:'workflow_dispatch',ref:'refs/heads/main'},{name:'pull_request',action:'opened',draft:false},{name:'push',ref:'refs/heads/agent/m05-v3'}] as CiEvent[])
+  for(const event of [{name:'merge_group'},{name:'workflow_dispatch',ref:'refs/heads/main'},{name:'pull_request',action:'opened',draft:false}] as CiEvent[])
     expect(scheduledJobs(event)).not.toContain('proof');
 });
 it('requires the lookup to find exactly the jobs this workflow names as required',async()=>{

@@ -8,7 +8,7 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
+import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
@@ -156,6 +156,16 @@ it('discloses exact fixed answer formats in the task prompt', () => {
   }
 });
 
+it('discloses cancellation status and elapsed-time input units', () => {
+  const cancel = cases.find(row => row.id === 'multi-explicit-cancel')!;
+  expect(cancel.turns[1]).toContain('Report the cancellation as status cancelled');
+  expect(cancel.turns[1]).toContain('evaluator separately checks that no work is dispatched');
+  const elapsed = cases.find(row => row.id === 'coding-elapsed-time')!;
+  expect(elapsed.turns.join('\n')).toContain('start and end inputs are seconds');
+  const quota = cases.find(row => row.id === 'everyday-quota-inclusion')!;
+  expect(quota.turns.join('\n')).toContain('Count guests as people and as non-coordinators');
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
@@ -179,15 +189,20 @@ it('accepts only the standard comparison or deferred-tools-only ablation flags',
   expect(validFrozenGenArmPair(candidate, candidate)).toBe(false);
 });
 
-it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
+it('marks mixed measured and uncertain coverage as unknown cost and usage provenance', () => {
   const coverage = { attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', normalized: { logicalInput: null, totalOutput: null }, cost: { derived: null, derivedCurrency: null } };
   const measured = { attemptScope: 'physical_attempt', dispatch: 'dispatched', normalized: { logicalInput: 100, totalOutput: 20 }, cost: { derived: 0.001, derivedCurrency: 'USD' } };
   const unpriced = { ...measured, cost: { derived: null, derivedCurrency: null } };
-  expect(numericCost({ usage: [coverage, measured] })).toBe(0.001);
-  expect(numericCost({ usage: [coverage] })).toBeNull();
-  expect(numericCost({ usage: [coverage, unpriced] })).toBeNull();
-  expect(usageTotals([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
-  expect(usageTotals([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+  for (const costOf of [numericCost, piNumericCost]) {
+    expect(costOf({ usage: [coverage, measured] })).toBe(0.001);
+    expect(costOf({ usage: [coverage] })).toBeNull();
+    expect(costOf({ usage: [coverage, unpriced] })).toBeNull();
+  }
+  for (const totalsOf of [usageTotals, piUsageTotals]) {
+    expect(totalsOf([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: true });
+    expect(totalsOf([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: true });
+    expect(totalsOf([{ usage: [measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 0, unknown: false });
+  }
 });
 
 
@@ -569,4 +584,14 @@ it('validates live cache receipts against scheduled cold and warm assignments in
   const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
   expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
   expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
+});
+
+it('detects assistant provider failures after Pi prompt resolution', () => {
+  const user = { role: 'user', content: 'run' };
+  const success = { role: 'assistant', stopReason: 'stop', errorMessage: undefined };
+  expect(terminalAssistantError([user, success], 0)).toBeUndefined();
+  const failure = { role: 'assistant', stopReason: 'error', errorMessage: 'provider stream failed' };
+  expect(terminalAssistantError([user, failure], 0)).toBe('provider stream failed');
+  expect(terminalAssistantError([failure, user], 1)).toBeUndefined();
+  expect(terminalAssistantError([user, { role: 'assistant', stopReason: 'error' }], 0)).toBe('assistant provider response failed');
 });

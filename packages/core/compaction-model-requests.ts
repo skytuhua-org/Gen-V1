@@ -3,7 +3,7 @@ import { Sha256Hex } from '../contracts/hashing.ts';
 import {HarnessError} from '../contracts/index.ts';
 import {MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1} from '../contracts/model-request.ts';
 import {Store, compactionOwnerKey, digest, type CompactionAttemptRecord} from '../storage/store.ts';
-import { checkedCompactionAttempt, checkedExecutionThread, parseExecutionJson } from './execution-context-state.ts';
+import { checkedCompactionAttempt, checkedExecutionThread, parseExecutionJson, storedExecutionArchiveMarker } from './execution-context-state.ts';
 
 const identity = z.string().min(1).max(200);
 const context = modelRequestObservationV1Schema.shape.owner.pick({threadId: true, runId: true, epoch: true});
@@ -24,7 +24,7 @@ export function readCompactionModelRequests(store: Store, threadId: string, cand
     const sequence = store.sequence;
     const threadRow = store.db.prepare("SELECT body FROM entities WHERE kind='thread' AND id=? AND thread_id=id").get(threadId) as {body: string} | undefined;
     const thread = threadRow ? checkedExecutionThread(parseExecutionJson(threadRow.body)) : undefined;
-    if (!thread || thread.id !== threadId || !thread.modelId || !thread.sessionPath || store.get('archivedThread', threadId)) throw missing();
+    if (!thread || thread.id !== threadId || !thread.modelId || !thread.sessionPath || storedExecutionArchiveMarker(store, threadId)) throw missing();
     const ownerKey = compactionOwnerKey(thread, thread.modelId, thread.accountId ?? null);
     const attemptRow = store.db.prepare("SELECT body FROM entities WHERE kind='compactionAttempt' AND id=? AND thread_id=?").get(candidateId, threadId) as {body: string} | undefined;
     const attempt = attemptRow ? checkedCompactionAttempt<CompactionAttemptRecord>(parseExecutionJson(attemptRow.body)) : undefined, binding = attempt?.metadata?.binding;

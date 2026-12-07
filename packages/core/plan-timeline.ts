@@ -6,6 +6,7 @@ import { AgentJobSchema, PLAN_LIMITS, PLANNING_PROVENANCE, PlanRecordSchema, Pla
 import { PlanExtensionV1Schema, type PlanExtensionV1 } from '../contracts/agent-work.ts';
 import type { AgentInputTicket } from '../contracts/agent-input.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows, parseDurableStateJson } from '../storage/durable-rows.ts';
 
 export interface CanonicalPlanJobs {
   threadId: string; runId: string; epoch: number; jobs: AgentJob[];
@@ -169,23 +170,16 @@ function invalidPlanningState(): never {
   throw new HarnessError('PLAN_STORE_INVALID', 'Durable planning state is invalid.');
 }
 function checkedPlanningState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidPlanningState();
-  return parsed.data;
+  return checkedDurableState(schema, value, invalidPlanningState);
 }
 function parsePlanningJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidPlanningState(); }
+  return parseDurableStateJson(body, invalidPlanningState);
 }
 function planningStoreRow(store: Store, kind: string, rowId: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, rowId) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: parsePlanningJson(row.body) };
+  return durableStateRow(store, kind, rowId, invalidPlanningState);
 }
 function planningStoreRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
-  const rows = threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);
-  return (rows as { id: string; threadId: string | null; body: string }[]).map(row => ({ id: row.id, threadId: row.threadId, value: parsePlanningJson(row.body) }));
+  return durableStateRows(store, kind, invalidPlanningState, { threadId });
 }
 
 export function storedPlanningThread(store: Store, threadId: string): Thread | null {

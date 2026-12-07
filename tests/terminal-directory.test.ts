@@ -100,6 +100,15 @@ describe('terminalDirectoryProofs', () => {
 		const old = proofs.mint(subject, Date.now() - 11 * 60 * 1000);
 		expect(proofs.verify(old, subject)).toBe(false);
 		expect(proofs.verify('v1.zzzz.' + 'a'.repeat(43), subject)).toBe(false);
+		// The final base64url character carries only four meaningful digest bits,
+		// so several spellings decode to identical bytes. Every mutation of it —
+		// including decode-colliding ones — must reject; only canonical spells verify.
+		const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_';
+		const last = proof[proof.length - 1]!;
+		for (const replacement of alphabet) {
+			if (replacement === last) continue;
+			expect(proofs.verify(proof.slice(0, -1) + replacement, subject), `mutation to ${replacement}`).toBe(false);
+		}
 	});
 });
 
@@ -149,7 +158,10 @@ describe('TerminalHost directory launch', () => {
 	it('rejects forged, foreign-owner and expired proofs', async () => {
 		const { host, root } = fixture();
 		const good = await mint(root, 'packages/demo app');
-		await expect(host.open(dir('packages/demo app', good.slice(0, -1) + (good.endsWith('A') ? 'B' : 'A')))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+		const forgedParts = good.split('.');
+		const mac = forgedParts.at(-1)!;
+		forgedParts[forgedParts.length - 1] = (mac.startsWith('A') ? 'B' : 'A') + mac.slice(1);
+		await expect(host.open(dir('packages/demo app', forgedParts.join('.')))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
 		const foreign = await mint(root, 'packages/demo app', { projectId: 'project-b' });
 		await expect(host.open(dir('packages/demo app', foreign))).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
 		const stale = await (async () => {
