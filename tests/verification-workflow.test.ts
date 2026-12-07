@@ -289,6 +289,27 @@ it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('r
   } finally {release(); await pending.catch(() => {});}
 });
 
+it('does not retire a QA child when its durable thread custody is contradictory', async () => {
+  let entered = false, release!: () => void;
+  const cleanup = new Promise<void>(resolve => {release = resolve;});
+  const runtime = qaRuntime(async (callbacks, ctx) => {await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);});
+  const f = await fixture({qaRuntimeFactory: policy => {
+    const native = runtime.factory(policy);
+    return {...native, dispose: async () => {entered = true; await cleanup; await native.dispose();}};
+  }});
+  const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
+  const pending = f.service.dispatchOperation(operation.id);
+  try {
+    await vi.waitFor(() => expect(entered).toBe(true), {timeout: 5000, interval: 10});
+    const input = runtime.created[0].input!, before = f.store.get<Thread>('thread', input.threadId)!;
+    f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'thread', input.threadId);
+    release(); await expect(pending).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+    expect(f.store.get<Thread>('thread', input.threadId)).toEqual(before);
+    expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({cleanupConfirmed: null})]);
+    expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown'});
+  } finally {release(); await pending.catch(() => {});}
+});
+
 it('rejects QA source reads and structured findings outside the exact approved source inputs', async () => {
   const runtime = qaRuntime(async (callbacks, ctx) => {
     await expect(callbacks.onTool({name: 'qa_context', args: {path: 'not-approved.ts'}}, ctx)).rejects.toMatchObject({code: 'QA_SCOPE_CHANGED'});

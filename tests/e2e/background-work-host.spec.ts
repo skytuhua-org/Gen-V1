@@ -430,6 +430,32 @@ test('malformed background drawer and output responses fail closed', async ({ pa
   await expect(owned).not.toContainText('forged-output');
 });
 
+test('desktop background work refreshes after registering workspace notifications', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  const updatedTitle = 'Updated before workspace subscription';
+  let firstSnapshot = true;
+  await page.route('**/api/background', async route => {
+    if (!firstSnapshot) return route.continue();
+    firstSnapshot = false;
+    const response = await route.fetch();
+    await page.evaluate(() => {
+      // Exercise the drawer's native notification branch after the shared
+      // browser host fixture has booted.
+      Object.assign(window, { harnessDesktop: { onWorkspaceChanged: () => () => {} } });
+    });
+    // Simulate a durable change between reading the initial snapshot and
+    // installing the desktop invalidation listener. It sends no replay.
+    host.store.internal('fixture.background-subscription-gap', seeded.thread.id, () => {
+      const work = host.service.backgroundWork.work(seeded.work.workId);
+      host.store.put('backgroundWork', work.workId, seeded.thread.id, { ...work, title: updatedTitle });
+    });
+    await route.fulfill({ response });
+  });
+
+  await openBackgroundWork(page);
+  await expect(card(page, seeded.work.workId)).toContainText(updatedTitle);
+});
+
 test('actual host denies unauthenticated and forged-CSRF human commands before service admission', async ({ page, host }) => {
   const seeded = await seedHumanStep(host);
   await openBackgroundWork(page);

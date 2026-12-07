@@ -118,7 +118,7 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result: {} } });
   });
   await page.route('**/api/workspace', route => route.fulfill({ json: { projects: [], state: { version: 1, revision: 0, activeCanvasId: 'workspace-default', canvases: [{ version: 1, id: 'workspace-default', name: 'Workspace', preset: 'workspace', viewport: { x: 0, y: 0, zoom: 1 }, panels: [], filter: 'active', projectIds: [] }], profiles: [], disabledKinds: [], integrations: {} } } }));
-  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
+  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } }));
   await openApp(page);
   const width = page.viewportSize()?.width ?? 1440;
   if (width <= 700) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
@@ -286,6 +286,19 @@ test('provider, accent and project pickers each have one keyboard stop and move 
  await oneStop(project);
  await page.keyboard.press('Tab');
  await expect(dialog.getByRole('textbox',{name:'Custom color for Keyboard project',exact:true})).toBeFocused();
+});
+
+test('settings search hides but does not unmount unsaved appearance edits',async({page})=>{
+  const {dialog,nav,search}=await openSettings(page);
+  await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
+  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});
+  await size.fill('20');
+  await search.fill('chat width');
+  await expect(dialog.getByRole('button',{name:/^Chat width/})).toBeVisible();
+  await expect(size).toBeHidden();
+  await search.fill('');
+  await expect(size).toBeVisible();
+  await expect(size).toHaveValue('20');
 });
 
 test('saving a project color preserves the active appearance preview',async({page})=>{
@@ -522,12 +535,12 @@ test('preferences and supported environment actions remain usable after search r
   await nav.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
   await expect(search).toHaveValue('');
-  const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, updatedAt: '2026-11-05T00:00:00.000Z' };
+  const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, configured: true, updatedAt: '2026-11-05T00:00:00.000Z' };
   const mutations: { method: string; payload: Record<string, unknown> }[] = [];
   await page.route('**/api/environment', async route => {
     const request = route.request();
     mutations.push({ method: request.method(), payload: request.postDataJSON() });
-    await route.fulfill({ json: { revision: mutations.length, entries: request.method() === 'PUT' ? [entry] : [], secretStorageAvailable: false } });
+    await route.fulfill({ json: { revision: mutations.length, entries: request.method() === 'PUT' ? [entry] : [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } });
   });
   await dialog.getByLabel('Store as a protected secret', { exact: true }).uncheck();
   await dialog.getByLabel('Variable name', { exact: true }).fill('EXAMPLE_VALUE');

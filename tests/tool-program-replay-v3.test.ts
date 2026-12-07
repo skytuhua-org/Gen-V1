@@ -123,6 +123,19 @@ describe('M12 actual JavaScript durable replay', () => {
     },
   );
 
+  it('rejects foreign-custody nested-call evidence before replaying private receipts', async () => {
+    const { f, program, result } = await completed();
+    const receipts = nestedEffects(f).map(effect => effect.invocationId);
+    const invocationId = `${program.programId}:call:0`;
+    const retained = f.store.get<NestedCallV1>('nestedCall', invocationId)!;
+    f.store.internal('m12.fixture.foreign-nested-custody', 'foreign-thread', () => {
+      f.store.put('nestedCall', invocationId, 'foreign-thread', retained);
+    });
+    const replay = await f.programs.run(program.programId, REPLAY_OWNER, executor, { replay: true });
+    expect(replay).toMatchObject({ state: 'FAILED', error: { code: 'REPLAY_DIVERGED', originalResultRef: result.resultRef } });
+    expectReadReceiptsUnchanged(f, 1, receipts);
+  });
+
   it('rejects an actual registry definition change even after the host discloses the replacement', async () => {
     const { f, program } = await completed();
     const receipts = nestedEffects(f).map(effect => effect.invocationId);

@@ -1,5 +1,5 @@
 import {expect, test, type Page} from '@playwright/test';
-import {expectTooltipEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
+import {expectOpaqueEntry, expectTooltipEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
 
 const trigger = (page: Page) => page.getByRole('button', {name: 'Thread trigger', exact: true});
 const card = (page: Page) => page.getByRole('dialog', {name: /^Thread details:/});
@@ -9,10 +9,10 @@ async function fixture(page: Page, query = '') {
 async function open(page: Page) {await trigger(page).focus(); await expect(card(page)).toBeVisible();}
 
 for (const width of [1024, 1440]) test(`thread focus and hover cards enter at tooltip timing at ${width}px`, async ({page}) => {
-  await page.setViewportSize({width, height: 1000}); await fixture(page);
+  await page.setViewportSize({width, height: 1000}); await page.emulateMedia({reducedMotion: 'no-preference'}); await fixture(page);
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]');
   await page.keyboard.press('Tab'); await expectVisibleKeyboardFocus(trigger(page));
-  await expectTooltipEntry(card(page));
+  await expectOpaqueEntry(card(page));
   await trigger(page).press('Escape'); await expect(card(page)).toHaveCount(0);
   await page.getByRole('button', {name: 'Next control'}).focus();
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]'); await trigger(page).hover();

@@ -37,6 +37,8 @@ Use the [tool authority matrix](docs/review-evidence/issue-3503/tool-authority-m
 
 The backend data directory defaults to `%LOCALAPPDATA%\GenerativeHarness`. It can contain credentials, attachments, conversations, skill files and operation receipts. The native window/session profile defaults to `%APPDATA%\GenerativeHarnessDesktop`.
 
+On Windows, the host can authenticate tool effects with a signing key bound to the application profile and protected by Windows Data Protection (DPAPI) for the current user. This capability is unavailable on Linux and macOS. When effect auditing or bound tool approvals are enabled and the host cannot create or reopen that key, existing history remains readable. The host refuses new actions that need an authenticated approval. Attempts to sign an effect report `EFFECT_KEY_UNAVAILABLE`.
+
 Keep these directories and raw test evidence out of source control. Close the application before copying a profile for backup. Removing a local account registration or signing out locally does not imply that a provider revoked remote sessions or grants.
 
 For verification scope and known acceptance limits, see [the completion report](docs/archive/2026-11-01-product-completion.md).

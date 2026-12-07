@@ -343,6 +343,31 @@ for(const modifier of ['Control','Meta'])test(`${modifier}+F opens and refocuses
  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
 });
 
+test('adding a Find match to the prompt stays available after search refresh and requires a click',async({page})=>{
+ const api=await mount(page);
+ const excerpts=await page.evaluateHandle(()=>{
+  const recorded:string[]=[];
+  window.terminalFixture.update({excerptComposer:{projectId:'project-a',threadId:'thread-a',addExcerpt:async excerpt=>{recorded.push(excerpt.text);}}});
+  return recorded;
+ });
+ await page.getByRole('button',{name:'Find in terminal',exact:true}).click();
+ await page.locator('.terminal-find input').fill('before');
+ await expect(page.locator('.terminal-find-counter')).toHaveText('1 of 1');
+ // A write refreshes the active match even when its range does not move.
+ await page.evaluate(()=>new Promise<void>(resolve=>{
+  const terminal=window.terminalFixture.instances[0];
+  const listener=terminal.onSelectionChange(()=>{listener.dispose();resolve();});
+  terminal.write('unrelated output\r\n');
+ }));
+ expect(await page.evaluate(()=>window.terminalFixture.instances[0].getSelection())).toBe('before');
+ expect(await excerpts.jsonValue()).toEqual([]);
+ const add=page.getByRole('button',{name:'Add selection to prompt'});
+ await expect(add).toBeEnabled();
+ await add.click();
+ await expect.poll(()=>excerpts.jsonValue()).toEqual(['before']);
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
 test('terminal find leaves composing and extra-modifier find keys unhandled',async({page})=>{
  const api=await mount(page);
  await page.getByRole('button',{name:'Find in terminal',exact:true}).click();
@@ -606,6 +631,7 @@ for(const theme of ['dark','light'])test(`${theme} link hint fits narrow and wid
  await page.mouse.move(point.x,point.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  await page.screenshot({path:info.outputPath(`06-${theme}-link-hint.png`)});
  await page.setViewportSize({width:320,height:600});await page.waitForTimeout(250);
+ await page.mouse.move(8,8);
  const point2=await linkCell(page,'example.com');
  await page.mouse.move(point2.x,point2.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
