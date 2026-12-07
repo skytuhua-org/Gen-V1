@@ -13,7 +13,9 @@ it.each<[string, 'none' | undefined, boolean]>([
 ])('%s', async (_title, cursor, installsCursor) => {
   mockCaptureProcesses();
   const { page, calls } = recordingPageDouble({ tracePage: true });
-  const stop = await recordWindow({} as BrowserServer, page, 'fixture.mp4', cursor ? { cursor } : undefined);
+  const stop = cursor
+    ? await recordWindow({} as BrowserServer, page, 'fixture.mp4', { cursor })
+    : await recordWindow({} as BrowserServer, page, 'fixture.mp4');
   await stop();
   expect(calls.includes('install-init-script')).toBe(installsCursor);
   expect(calls.filter(call => call === 'evaluate')).toHaveLength(1);
