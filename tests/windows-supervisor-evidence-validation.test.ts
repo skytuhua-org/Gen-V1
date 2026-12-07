@@ -1,5 +1,5 @@
 import {spawn} from 'node:child_process';
-import {existsSync,mkdtempSync,mkdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
+import {existsSync,mkdtempSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {realpathSync} from 'node:fs';
@@ -145,4 +145,23 @@ it('honors a stop request that exists before the detached worker starts',async()
   expect(JSON.parse(readFileSync(receiptPath,'utf8'))).toMatchObject({specDigest,childPid:null,exitCode:null,termination:'CANCELLED',stopAcknowledged:true});
   expect(JSON.parse(readFileSync(statusPath,'utf8'))).toMatchObject({state:'exited',childPid:null,termination:'CANCELLED'});
   expect(existsSync(stdoutPath)).toBe(false);
+});
+
+it('removes the scheduled task when failed-launch stop custody cannot be written',async()=>{
+  const directory=root(),jobs=join(directory,'jobs');
+  const supervisor=new WindowsTaskSchedulerSupervisor({jobsRoot:jobs});
+  const control=supervisor as unknown as {runSchtasks(args:string[],timeoutMs?:number):{ok:boolean;stdout:string;stderr:string;status:number|null}};
+  const calls:string[]=[];
+  control.runSchtasks=(args)=>{
+    calls.push(args[0]!);
+    if(args[0]==='/Query')return{ok:false,stdout:'',stderr:'',status:1};
+    if(args[0]==='/Run'){
+      if(existsSync(jobs))for(const entry of readdirSync(jobs))rmSync(join(jobs,entry),{recursive:true,force:true});
+      return{ok:false,stdout:'',stderr:'simulated uncertain start',status:1};
+    }
+    return{ok:true,stdout:'',stderr:'',status:0};
+  };
+  await expect(supervisor.launch({workId:crypto.randomUUID(),deadlineMs:Date.now()+30_000,spec:{executable:process.execPath,argv:['-e','0'],cwd:directory}})).rejects.toThrowError(expect.objectContaining({code:'CLEANUP_FAILED'}));
+  expect(calls).toContain('/End');
+  expect(calls).toContain('/Delete');
 });
