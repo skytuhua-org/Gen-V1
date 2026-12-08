@@ -18,7 +18,7 @@ export class ElectronVersionError extends Error {
   }
 }
 
-const exactVersion = /^\d+\.\d+\.\d+$/;
+const exactVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const artifactBase = (version: string) => `https://artifacts.electronjs.org/headers/dist/v${version}`;
 
 // Pin provenance: Electron 45.5.0 SHASUMS256.txt published at the artifactBase

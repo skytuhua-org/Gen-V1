@@ -40,6 +40,9 @@ describe('readPackageElectronVersion', () => {
     ['leading whitespace', packageJson(' 45.5.0'), 'ELECTRON_VERSION_INVALID'],
     ['trailing whitespace', packageJson('45.5.0 '), 'ELECTRON_VERSION_INVALID'],
     ['partial version', packageJson('45.5'), 'ELECTRON_VERSION_INVALID'],
+    ['leading-zero major', packageJson('045.5.0'), 'ELECTRON_VERSION_INVALID'],
+    ['leading-zero minor', packageJson('45.05.0'), 'ELECTRON_VERSION_INVALID'],
+    ['leading-zero patch', packageJson('45.5.00'), 'ELECTRON_VERSION_INVALID'],
     ['prerelease version', packageJson('45.5.0-beta.1'), 'ELECTRON_VERSION_INVALID'],
   ])('rejects %s with a typed deterministic error', (_name, content, code) => {
     const path = content === null ? join(tmpdir(), 'electron-version-missing-package.json') : packageFixture(content);
@@ -81,7 +84,7 @@ describe('electronBuildInputPin', () => {
     expect(() => electronBuildInputPin(version)).toThrowError(expect.objectContaining({code: 'ELECTRON_PIN_UNKNOWN'}));
   });
 
-  it.each(['^45.5.0', '45.5', ' 45.5.0', '45.5.0 '])('rejects malformed pin lookup %s', version => {
+  it.each(['^45.5.0', '45.5', ' 45.5.0', '45.5.0 ', '045.5.0', '45.05.0'])('rejects malformed pin lookup %s', version => {
     expect(() => electronBuildInputPin(version)).toThrowError(expect.objectContaining({code: 'ELECTRON_VERSION_INVALID'}));
   });
 });
