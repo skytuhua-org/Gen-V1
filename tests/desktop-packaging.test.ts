@@ -254,6 +254,47 @@ describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>
    rmSync(dir,{recursive:true,force:true});
   }
  });
+ it('stages the real legal payloads through stageLegalFiles and the verifier guards them (T04 seam)',async()=>{
+  const {stageLegalFiles,assertRequiredRuntimeFiles}=await import('../scripts/desktop-assets.ts');
+  const dir=mkdtempSync(join(tmpdir(),'legal-seam-')),source=join(dir,'source'),resources=join(dir,'resources'),host=join(resources,'host');
+  try{
+   mkdirSync(join(source,'third-party/vespin'),{recursive:true});
+   writeFileSync(join(source,'LICENSE'),'root-license-body');
+   writeFileSync(join(source,'THIRD_PARTY_NOTICES.md'),'notices-body');
+   writeFileSync(join(source,'third-party/vespin/LICENSE'),'vespin-license-body');
+   writeFileSync(join(source,'third-party/vespin/NOTICE'),'vespin-notice-body');
+   mkdirSync(host,{recursive:true});
+   // Synthesize only the non-legal required entries; the four legal payloads must arrive through the real copy seam.
+   const legal=new Set(['host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE']);
+   for(const file of REQUIRED_RUNTIME_FILES){
+    if(legal.has(file))continue;
+    const target=join(resources,file);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,'staged');
+   }
+   await stageLegalFiles(source,host);
+   // Positive: the real copy seam lands exact payload bytes in the host layout.
+   expect(readFileSync(join(host,'LICENSE'),'utf8')).toBe('root-license-body');
+   expect(readFileSync(join(host,'THIRD_PARTY_NOTICES.md'),'utf8')).toBe('notices-body');
+   expect(readFileSync(join(host,'third-party/vespin/LICENSE'),'utf8')).toBe('vespin-license-body');
+   expect(readFileSync(join(host,'third-party/vespin/NOTICE'),'utf8')).toBe('vespin-notice-body');
+   // Positive: with the seam staged, the afterPack verifier accepts the resources layout.
+   await expect(assertRequiredRuntimeFiles(resources)).resolves.toBeUndefined();
+   // Negative: deleting any seam-staged legal payload trips the same verifier.
+   for(const file of ['LICENSE','THIRD_PARTY_NOTICES.md','third-party/vespin/LICENSE','third-party/vespin/NOTICE']){
+    const target=join(host,file),body=readFileSync(target,'utf8');
+    rmSync(target);
+    await expect(assertRequiredRuntimeFiles(resources),file).rejects.toThrow('Packaged runtime is incomplete');
+    writeFileSync(target,body);
+   }
+   // Negative: a missing source payload fails staging instead of silently skipping it.
+   rmSync(join(source,'THIRD_PARTY_NOTICES.md'));
+   const second=join(dir,'host2');mkdirSync(second,{recursive:true});
+   await expect(stageLegalFiles(source,second)).rejects.toThrow();
+  }finally{
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
  it('requires the seven legal/runtime entries',()=>{
   expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining([
    'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE',

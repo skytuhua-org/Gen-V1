@@ -1,7 +1,7 @@
 import {publicRuntimeSourceAllowed} from './public-source.ts';
 import {PACKAGED_ELECTRON_VERSION} from './electron-release-identity.ts';
 import {createHash} from 'node:crypto';
-import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile} from 'node:fs/promises';
+import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile,readdir} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
 
 export function readDesktopOutputRoot(args:string[]):string{
@@ -69,7 +69,23 @@ export const REQUIRED_RUNTIME_FILES=[
 ] as const;
 
 export async function assertRequiredRuntimeFiles(resources:string):Promise<void>{
- for(const file of REQUIRED_RUNTIME_FILES){if(!(await lstat(resolve(resources,file))).isFile())throw Error('Packaged runtime is incomplete: '+file);}
+ for(const file of REQUIRED_RUNTIME_FILES){const stat=await lstat(resolve(resources,file)).catch(()=>null);if(!stat?.isFile())throw Error('Packaged runtime is incomplete: '+file);}
+}
+
+async function copyLegalTree(source:string,target:string):Promise<void>{
+ await mkdir(target,{recursive:true});
+ for(const entry of await readdir(source,{withFileTypes:true})){
+  if(entry.isSymbolicLink())throw Error('Asset links are unsupported');
+  const input=resolve(source,entry.name),output=resolve(target,entry.name);
+  if(entry.isDirectory())await copyLegalTree(input,output);else await copyFile(input,output);
+ }
+}
+
+/** Stages the legal release identity payloads (root license, third-party notices, vendored Vespin license files) into the packaged host. */
+export async function stageLegalFiles(root:string,host:string):Promise<void>{
+ await copyLegalTree(resolve(root,'third-party/vespin'),resolve(host,'third-party/vespin'));
+ await copyFile(resolve(root,'LICENSE'),resolve(host,'LICENSE'));
+ await copyFile(resolve(root,'THIRD_PARTY_NOTICES.md'),resolve(host,'THIRD_PARTY_NOTICES.md'));
 }
 
 /** Called after Electron Builder has copied the native addon and assembled the app archive. */

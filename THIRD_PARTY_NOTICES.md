@@ -49,15 +49,15 @@ project retains its own copyright and license terms.
 | Integration | Version/pin | License | Local path |
 | --- | --- | --- | --- |
 | Biome | `2.6.4` | MIT / Apache-2.0 | `third-party/integrations/biome` |
-| context7 | `4.4.4` | MIT | `third-party/integrations/context7` |
-| emil | `a81dbca` | MIT | `third-party/integrations/emil` |
-| graphify | `0.9.100` | Apache-2.0 / MIT | `third-party/integrations/graphify` |
-| humanizer | `3.1.0` | MIT | `third-party/integrations/humanizer` |
-| impeccable | `4.8.0` / engine `0.1.18` | Apache-2.0 | `third-party/integrations/impeccable` |
-| ponytail | `5.3.3` | MIT | `third-party/integrations/ponytail` |
-| promptfoo | `0.126.0` | MIT | `third-party/integrations/promptfoo` |
-| spec-kit | `1.2.5` | MIT | `third-party/integrations/spec-kit` |
-| superpowers | `7.0.1` | MIT | `third-party/integrations/superpowers` |
+| Context7 | `4.4.4` | MIT | `third-party/integrations/context7` |
+| Emil | `a81dbca` | MIT | `third-party/integrations/emil` |
+| Graphify | `0.9.100` | Apache-2.0 / MIT | `third-party/integrations/graphify` |
+| Humanizer | `3.1.0` | MIT | `third-party/integrations/humanizer` |
+| Impeccable | `4.8.0` / engine `0.1.18` | Apache-2.0 | `third-party/integrations/impeccable` |
+| Ponytail | `5.3.3` | MIT | `third-party/integrations/ponytail` |
+| Promptfoo | `0.126.0` | MIT | `third-party/integrations/promptfoo` |
+| Spec Kit | `1.2.5` | MIT | `third-party/integrations/spec-kit` |
+| Superpowers | `7.0.1` | MIT | `third-party/integrations/superpowers` |
 
 The pinned MIT-licensed `node-pty` 1.1.0 package includes the reviewed
 [Windows cleanup patch](patches/node-pty-1.1.0.patch). It closes the owned ConPTY
