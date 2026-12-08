@@ -10,9 +10,9 @@ const NAME=/^[@A-Za-z0-9][A-Za-z0-9:._@/+-]{0,99}$/;
 const CAP=50,BODY_MAX=500;
 const truncateBody=(value:string)=>{
  if(value.length<=BODY_MAX)return value;
- const truncated=value.slice(0,BODY_MAX),last=truncated.charCodeAt(truncated.length-1);
- // Do not manufacture a lone high surrogate at the truncation boundary.
- return last>=0xd800&&last<=0xdbff?truncated.slice(0,-1):truncated;
+ const truncated=value.slice(0,BODY_MAX),last=truncated.charCodeAt(truncated.length-1),next=value.charCodeAt(BODY_MAX);
+ // Do not manufacture a lone surrogate by splitting a valid pair at the boundary.
+ return last>=0xd800&&last<=0xdbff&&next>=0xdc00&&next<=0xdfff?truncated.slice(0,-1):truncated;
 };
 
 const packageName=(pkg:unknown)=>typeof pkg==='object'&&pkg!==null?pkg as Record<string,unknown>:undefined;
