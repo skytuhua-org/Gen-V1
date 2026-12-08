@@ -188,15 +188,35 @@ const jsonKeyPattern = (field: string) => [...field].map(ch => {
   const offset = codePoint - 0x10000, high = 0xd800 + (offset >> 10), low = 0xdc00 + (offset & 0x3ff);
   return `(?:${escapeRegExp(ch)}|${jsonUnicodeEscape(high)}${jsonUnicodeEscape(low)})`;
 }).join('');
-const jsonUnicodeEscapedValue = (value: string) => [...value].map(ch => {
-  if (ch === '"') return '\\"';
-  if (ch === '\\') return '\\\\';
-  const codePoint = ch.codePointAt(0)!;
-  if (codePoint >= 0x20 && codePoint < 0x7f) return ch;
-  if (codePoint <= 0xffff) return '\\u' + codePoint.toString(16).padStart(4, '0');
-  const offset = codePoint - 0x10000, high = 0xd800 + (offset >> 10), low = 0xdc00 + (offset & 0x3ff);
-  return '\\u' + high.toString(16) + '\\u' + low.toString(16);
-}).join('');
+const jsonSimpleEscapes: Record<string, string> = { '"': '"', '\\': '\\', '/': '/', b: '\b', f: '\f', n: '\n', r: '\r', t: '\t' };
+/** Decode valid JSON string escape sequences once, retaining a UTF-16 index
+ * map back to the input. This recognizes arbitrary literal/\uXXXX mixtures in
+ * linear input order without compiling a large backtracking alternation. */
+const jsonEscapeView = (text: string): { decoded: string; origin: number[] } => {
+  let decoded = '';
+  const origin: number[] = [];
+  for (let index = 0; index < text.length;) {
+    const simple = text[index] === '\\' ? jsonSimpleEscapes[text[index + 1] ?? ''] : undefined;
+    if (simple !== undefined) {
+      decoded += simple;
+      origin.push(index);
+      index += 2;
+      continue;
+    }
+    const hex = text[index] === '\\' && text[index + 1] === 'u' && /^[0-9a-fA-F]{4}$/.test(text.slice(index + 2, index + 6)) ? text.slice(index + 2, index + 6) : '';
+    if (hex) {
+      decoded += String.fromCharCode(parseInt(hex, 16));
+      origin.push(index);
+      index += 6;
+      continue;
+    }
+    decoded += text[index];
+    origin.push(index);
+    index++;
+  }
+  origin.push(text.length);
+  return { decoded, origin };
+};
 const percentInsensitiveMatcher = (variant: string) => {
   let source = '';
   for (let index = 0; index < variant.length; index++) {
@@ -218,14 +238,14 @@ const percentInsensitiveMatcher = (variant: string) => {
 };
 
 export function createSecretRedactor(secrets: Iterable<string>, options?: { fields?: readonly string[]; structuredText?: boolean }): SecretRedactor {
-  const variants = new Set<string>();
+  const variants = new Set<string>(), trackedSecrets = new Set<string>();
   for (const secret of secrets) {
     if (typeof secret !== 'string' || secret.length < MIN_TRACKED_SECRET_LENGTH) continue;
+    trackedSecrets.add(secret);
     const percent = encodeURIComponent(secret);
     const base64 = Buffer.from(secret, 'utf8').toString('base64');
     variants.add(secret);
     variants.add(JSON.stringify(secret).slice(1, -1));
-    variants.add(jsonUnicodeEscapedValue(secret));
     variants.add(percent);
     variants.add(percent.replace(/%20/g, '+'));
     variants.add(base64);
@@ -271,6 +291,18 @@ export function createSecretRedactor(secrets: Iterable<string>, options?: { fiel
     for (const { pattern } of variantMatchers) {
       pattern.lastIndex = 0;
       for (const match of cleanText.matchAll(pattern)) ranges.push([match.index, match.index + match[0].length]);
+    }
+    if (trackedSecrets.size) {
+      const escapedView = jsonEscapeView(cleanText);
+      for (const secret of trackedSecrets) {
+        let offset = 0;
+        for (;;) {
+          const index = escapedView.decoded.indexOf(secret, offset);
+          if (index === -1) break;
+          ranges.push([escapedView.origin[index]!, escapedView.origin[index + secret.length]!]);
+          offset = index + secret.length;
+        }
+      }
     }
     for (const pattern of fieldPatterns) {
       pattern.lastIndex = 0;

@@ -139,9 +139,27 @@ describe('structured secret redaction',()=>{
   const redactor=createSecretRedactor([secret]);
   const escaped='unicode-\\u00E9\\uD83D\\uDE00\\u000A-secret';
   expect(redactor.redact(`prefix "${escaped}" suffix`).text).toBe('prefix "[REDACTED]" suffix');
+  const mixed='unicode-\\u00e9😀\\u000a-secret';
+  expect(redactor.redact(`prefix "${mixed}" suffix`).text).toBe('prefix "[REDACTED]" suffix');
   const padded=Buffer.from('padding-secret','utf8').toString('base64');
   expect(padded.endsWith('=')).toBe(true);
   expect(createSecretRedactor(['padding-secret']).redact(`data=${padded.replace(/=+$/,'')}`).text).toBe('data=[REDACTED]');
+ });
+
+ it('matches arbitrary mixtures of literal and unicode-escaped ASCII characters',()=>{
+  const secret='ascii-secret-value',redactor=createSecretRedactor([secret]);
+  for(const encoded of ['\\u0061scii-secret-value','\\u0061\\u0073\\u0063ii-secret-value','ascii-s\\u0065cret-valu\\u0065']){
+   expect(redactor.redact(`prefix ${encoded} suffix`).text).toBe('prefix [REDACTED] suffix');
+   expect(redactor.redact(`{"token":"${encoded}"}`).text).toBe('{"token":"[REDACTED]"}');
+  }
+  expect(redactor.redact('prefix \\U0061scii-secret-value suffix').redactions).toBe(0);
+  expect(redactor.redact('prefix \\\\u0061scii-secret-value suffix').redactions).toBe(0);
+ });
+
+ it('matches valid simple JSON escapes for special characters in known values',()=>{
+  const secret='complex'+'"'+'\\'+'/'+'\n'+'-secret';
+  const encoded='complex'+'\\u0022'+'\\u005c'+'\\/'+'\\n'+'-secret';
+  expect(createSecretRedactor([secret]).redact(`prefix "${encoded}" suffix`).text).toBe('prefix "[REDACTED]" suffix');
  });
  it('matches wrapped base64 with LF or CRLF lines and no required trailing newline',()=>{
   const secret='wrap-secret-'.repeat(8),base64=Buffer.from(secret,'utf8').toString('base64');
