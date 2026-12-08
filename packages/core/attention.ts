@@ -4,7 +4,7 @@ import { HarnessError, type Snapshot, type Thread, type WorkspaceEvent } from '.
 import { attentionCommandSchema, attentionItemSchema, type AttentionCommand, type AttentionDelivery, type AttentionEnvelope, type AttentionItem } from '../contracts/attention.ts';
 import { getPreferences } from '../contracts/preferences.ts';
 import { Store } from '../storage/store.ts';
-import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
+import { checkedDurableState, durableStateRow, durableStateRows, parseDurableStateJson } from '../storage/durable-rows.ts';
 
 interface RunFailure {threadId:string;runId:string;epoch:number;projectId:string|null;occurredAt:string}
 interface StoredAttention {item:AttentionItem;claimedKey?:string;pending:boolean;queuedAt?:string;epoch?:number}
@@ -83,11 +83,19 @@ export class AttentionRepository {
    list.push(failure);
    byThread.set(failure.threadId,list);
   }
+  // Runtime intent rows are loaded with raw bodies and parsed per row: the
+  // pre-batch semantics treat malformed JSON or schema-invalid evidence as
+  // absent (suppression can never be proven by untrusted evidence), so one
+  // corrupt row must never make the whole inbox unreadable. The generic bulk
+  // loader parses every row eagerly and cannot express that isolation.
   const intents=new Map<string,{threadId:string|null;kind?:string}>();
-  for(const {id,threadId,value} of durableStateRows(this.store,'runtimeIntent',invalidAttentionState)){
-   let kind:string|undefined;
-   try{kind=(checkedDurableState(runtimeIntentSchema,value,invalidAttentionState) as {kind?:string}).kind;}catch(error){if(!attentionEvidenceError(error))throw error;continue;}
-   intents.set(id,{threadId,kind});
+  const intentRows=this.store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('runtimeIntent') as {id:string;threadId:string|null;body:string}[];
+  for(const row of intentRows){
+   try{
+    const value=parseDurableStateJson(row.body,invalidAttentionState);
+    const kind=(checkedDurableState(runtimeIntentSchema,value,invalidAttentionState) as {kind?:string}).kind;
+    intents.set(row.id,{threadId:row.threadId,kind});
+   }catch(error){if(!attentionEvidenceError(error))throw error;}
   }
   return{byThread,intents};
  }

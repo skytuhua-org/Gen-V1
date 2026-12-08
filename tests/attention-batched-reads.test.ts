@@ -65,6 +65,25 @@ it('delivery claims reuse the projection rows without per-item durable reads',()
  expect(duringClaim).toBeLessThan(30);
 });
 
+it('treats malformed runtime-intent evidence as absent rather than fatal',()=>{
+ const{store}=setup();
+ seedFailures(store,2,1);
+ // One corrupt runtimeIntent body anywhere in durable state must never make
+ // the inbox unreadable: suppression evidence that cannot be trusted is absent.
+ store.db.prepare("INSERT INTO entities (kind,id,thread_id,body) VALUES ('runtimeIntent','run-0-0','thread-0','{not json')").run();
+ const attention=new AttentionRepository(store);
+ const items=attention.read().items;
+ expect(items.filter(item=>item.kind==='thread-failed').length).toBeGreaterThanOrEqual(2);
+ expect(()=>attention.claimDelivery()).not.toThrow();
+});
+
+it('keeps genuinely invalid run-failure evidence fail-closed',()=>{
+ const{store}=setup();
+ seedFailures(store,2,1);
+ store.db.prepare("INSERT INTO entities (kind,id,thread_id,body) VALUES ('runFailure','broken','thread-0','{not json')").run();
+ expect(()=>new AttentionRepository(store).read()).toThrowError(/attention state is invalid/i);
+});
+
 it('still publishes genuine failures through the batched path',()=>{
  const{store}=setup();
  seedFailures(store,2,1);
