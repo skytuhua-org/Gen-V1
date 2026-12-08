@@ -388,3 +388,40 @@ it("retains a dirty managed worktree when its operation is cancelled", async () 
   expect((await lstat(f.workspace.path)).isDirectory()).toBe(true);
   expect(await readFile(dirty, "utf8")).toBe("dirty-work\n");
 });
+
+it("reports binary and encoding omissions while committing only the visible selection", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "visible.txt"), "visible\n");
+  await writeFile(join(f.workspace.path, "binary.dat"), Buffer.from([0, 1, 2]));
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates.map((candidate) => candidate.path)).toEqual(["visible.txt"]);
+  expect(preview.omittedCount).toBe(2);
+  expect(preview.omissions).toEqual(expect.arrayContaining([
+    { path: "binary.dat", reason: "binary-or-oversized" },
+    { path: "latin.txt", reason: "encoding" },
+  ]));
+  const result = await approveAndCommit(f, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, ["visible.txt"]),
+    message: "commit visible only",
+    scope: f.scope,
+  });
+  expect(result.applied).toBe(true);
+  expect(git(f.workspace.path, "show", "--name-only", "--format=", "HEAD").trim()).toBe("visible.txt");
+  const remaining = git(f.workspace.path, "status", "--porcelain");
+  expect(remaining).toContain("binary.dat");
+  expect(remaining).toContain("latin.txt");
+});
+
+it("reports files beyond the selective preview cap without admitting them", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  for (let index = 0; index < 205; index++) await writeFile(join(f.workspace.path, `bulk-${String(index).padStart(3, "0")}.txt`), `bulk ${index}\n`);
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates).toHaveLength(200);
+  expect(preview.omittedCount).toBe(6);
+  expect(preview.omissions).toHaveLength(6);
+  expect(preview.omissions.every((omission) => omission.reason === "preview-cap")).toBe(true);
+  expect(preview.candidates.some((candidate) => preview.omissions.some((omission) => omission.path === candidate.path))).toBe(false);
+});
