@@ -412,7 +412,7 @@ it("reports no change for identical files beyond the line comparison limit", () 
 
 // These exercise the real Windows guard and replacement implementation, unlike
 // the deterministic sharing/custody model in checkpoint-store-atomic-v3.
-it.runIf(process.platform === "win32")("reuses a natively pinned blob and atomically repairs corrupt prior-format bytes", async () => {
+it.runIf(process.platform === "win32")("fails closed while a blob is natively pinned, then reuses it after release and repairs corrupt bytes", async () => {
   const { project, service, owner, store } = await fixture();
   const bytes = Buffer.from("native checkpoint bytes\n");
   await writeFile(join(project, "native.txt"), bytes);
@@ -421,10 +421,13 @@ it.runIf(process.platform === "win32")("reuses a natively pinned blob and atomic
   const blob = join(store.dataDir, "checkpoint-store", "blobs", ref);
   const identity = await lstat(blob, { bigint: true });
   await withPathGuard([{ path: blob, leaf: true, readOnly: true }], new AbortController().signal, async () => {
-    const reused = await service.createFromBytes({ owner, files: [{ path: "native.txt", data: bytes }] });
-    expect(reused.files[0]!.blobRef).toBe(ref);
+    await expect(service.createFromBytes({ owner, files: [{ path: "native.txt", data: bytes }] })).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
+    expect(await readFile(blob)).toEqual(bytes);
     expect((await lstat(blob, { bigint: true })).ino).toBe(identity.ino);
   });
+  const reused = await service.createFromBytes({ owner, files: [{ path: "native.txt", data: bytes }] });
+  expect(reused.files[0]!.blobRef).toBe(ref);
+  expect((await lstat(blob, { bigint: true })).ino).toBe(identity.ino);
   await writeFile(blob, "partial");
   await service.detail(owner, first.id);
   expect(store.get<{ retention: string }>("workspaceCheckpoint", first.id)!.retention).toBe("MISSING");

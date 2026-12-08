@@ -31,7 +31,7 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 
 /** Inline markdown contexts (headings, tables, <summary>) get this escaping. */
 export function escapeInline(text: string): string {
-  return text.replace(/\r?\n/g, ' ').replace(/[|<>`*_[\]]/g, match => '\\' + match);
+  return text.replace(/\r\n|[\r\n]/g, ' ').replace(/[\\&|<>`*_[\]]/g, match => '\\' + match);
 }
 
 /** A fence one backtick longer than the body's longest run keeps content inside its block. */
@@ -41,6 +41,15 @@ export function fenceFor(text: string): string {
   return '`'.repeat(Math.max(3, longest + 1));
 }
 
+/** Inline code uses a delimiter longer than every contained backtick run. */
+function inlineCode(text: string): string {
+  const normalized = text.replace(/\r\n|[\r\n]/g, ' ');
+  let longest = 0;
+  for (const match of normalized.matchAll(/`+/g)) longest = Math.max(longest, match[0].length);
+  const delimiter = '`'.repeat(longest + 1), padding = normalized.startsWith('`') || normalized.endsWith('`') ? ' ' : '';
+  return delimiter + padding + normalized + padding + delimiter;
+}
+
 /** Best-effort pattern redaction, never a guarantee the output is secret-free. */
 export function redact(text: string, home?: string): string {
   const variants = new Set<string>();
@@ -48,9 +57,13 @@ export function redact(text: string, home?: string): string {
     const trimmed = home.replace(/[\\/]+$/, '');
     if (trimmed) { variants.add(trimmed); variants.add(trimmed.replace(/\//g, '\\')); variants.add(trimmed.replace(/\\/g, '/')); }
   }
+  const homePatterns = [...variants].map(variant => {
+    const windowsPath = /^(?:[a-z]:[\\/]|\\\\)/i.test(variant);
+    return new RegExp(escapeRegExp(variant) + '(?=$|[\\\\/\\s"\'.,;:!?)\\]])', windowsPath ? 'gi' : 'g');
+  });
   return redactMemorySecrets(text).split('\n').map(line => {
     let redacted = line;
-    for (const variant of variants) redacted = redacted.replace(new RegExp(escapeRegExp(variant) + '(?=[\\\\/])', 'g'), '~');
+    for (const pattern of homePatterns) redacted = redacted.replace(pattern, '~');
     redacted = redactMemorySecrets(redacted);
     return memoryContainsSecret(redacted) ? '[redacted line]' : redacted;
   }).join('\n');
@@ -61,8 +74,10 @@ const decoder = new TextDecoder();
 export function truncate(text: string, capBytes: number): string {
   const bytes = encoder.encode(text);
   if (bytes.length <= capBytes) return text;
-  const cut = decoder.decode(bytes.subarray(0, capBytes));
-  return cut + `\n… [truncated ${bytes.length - encoder.encode(cut).length} bytes]`;
+  let end = Math.max(0, Math.min(Math.trunc(capBytes), bytes.length));
+  while (end > 0 && end < bytes.length && (bytes[end] & 0xc0) === 0x80) end--;
+  const cut = decoder.decode(bytes.subarray(0, end));
+  return cut + `\n… [truncated ${bytes.length - end} bytes]`;
 }
 
 /** `<slugified title>-<YYYY-MM-DD>.md`; slug is lowercase ASCII [a-z0-9-], ≤60 chars. */
@@ -72,7 +87,13 @@ export function slugFilename(title: string, date: string, home?: string): string
   return `${slug}-${date}.md`;
 }
 
-const timeOf = (iso: string) => (/(?:T| )(\d{2}:\d{2}:\d{2})/.exec(iso)?.[1] ?? iso) + 'Z';
+const timeOf = (value: string) => {
+  const time = /(?:T| )(\d{2}:\d{2}:\d{2})/.exec(value)?.[1];
+  if (!time) return value;
+  if (!/(?:Z|[+-]\d{2}:?\d{2})$/.test(value)) return time + 'Z';
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed) ? value : new Date(parsed).toISOString().slice(11, 19) + 'Z';
+};
 const iso = (value: string | undefined) => value ?? '—';
 
 function planLines(plan: PlanRecord | null, revision: number, model: ThreadExportModel, ctx: { home?: string }): string[] {
@@ -104,7 +125,7 @@ function planLines(plan: PlanRecord | null, revision: number, model: ThreadExpor
   return lines;
 }
 
-const sensitiveJsonKey = /(?:api[_-]?key|access[_-]?token|client[_-]?secret|password|passwd|secret|authorization)/i;
+const sensitiveJsonKey = /(?:api[_-]?key|access[_-]?token|refresh[_-]?token|auth[_-]?token|client[_-]?secret|password|passwd|secret|authorization|^token$)/i;
 function redactJsonValue(value: unknown, home?: string, sensitive = false): unknown {
   if (typeof value === 'string') return sensitive ? '[redacted]' : redact(value, home);
   if (Array.isArray(value)) return value.map(item => redactJsonValue(item, home, sensitive));
@@ -141,8 +162,8 @@ function contextLine(message: Message, ctx: { home?: string }): string | null {
   if (!message.sourceRefs?.length) return null;
   const parts = message.sourceRefs.map(ref => {
     const locator = ref.source;
-    if (locator.kind === 'FILE_RANGE') return `file \`${escapeInline(redact(locator.path ?? locator.sourceId, ctx.home))}\` L${locator.range.startLine}–${locator.range.endLine}`;
-    if (locator.kind === 'DIFF_HUNK') return `diff \`${escapeInline(redact(locator.path, ctx.home))}\` L${locator.range.startLine}–${locator.range.endLine}`;
+    if (locator.kind === 'FILE_RANGE') return `file ${inlineCode(redact(locator.path ?? locator.sourceId, ctx.home))} L${locator.range.startLine}–${locator.range.endLine}`;
+    if (locator.kind === 'DIFF_HUNK') return `diff ${inlineCode(redact(locator.path, ctx.home))} L${locator.range.startLine}–${locator.range.endLine}`;
     if (locator.kind === 'ARTIFACT_REGION') return `artifact ${escapeInline(locator.sourceId)} ${escapeInline(locator.binding)}`;
     return `message ${escapeInline(locator.sourceId)}`;
   });
@@ -170,7 +191,7 @@ export function renderThreadMarkdown(model: ThreadExportModel, options: { home?:
   const flushActivity = () => {
     if (!activity.length) return;
     out.push(`<details><summary>Tool activity (${activity.length})</summary>`, '');
-    for (const item of activity) out.push(`- ${timeOf(item.createdAt)} \`${escapeInline(redact(item.content, ctx.home))}\``);
+    for (const item of activity) out.push(`- ${timeOf(item.createdAt)} ${inlineCode(redact(item.content, ctx.home))}`);
     out.push('', '</details>', '');
     activity.length = 0;
   };

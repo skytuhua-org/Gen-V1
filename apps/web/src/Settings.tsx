@@ -16,7 +16,7 @@ import type { SettingsInventoryRow } from './settings-inventory';
 import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
 import { EXPLORER_INTEGRATION_TITLE, explorerIntegrationRowModel, explorerIntegrationSurfaceAllowed } from './explorer-integration-settings';
 import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } from '../../../packages/desktop-contract/index';
-import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, chordFor, chordNeedsModifier, findChordConflict, shortcutKeys, isReservedChord } from './keyboard-bindings';
+import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, captureKeyForChord, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
 import { SettingsTransfer } from './SettingsTransfer';
@@ -64,6 +64,7 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
   'in-app-notifications': { key: 'inAppNotifications', description: 'Show notices for other tasks in the app.' },
   'live-usage': { key: 'showUsageFooter', description: 'Show the compact Live usage summary.' },
   'send-shortcut': { key: 'sendShortcut', options: ['enter', 'mod-enter-multiline', 'mod-enter'], labels: ['Enter to send', 'Ctrl / ⌘ Enter; expandable input', 'Ctrl / ⌘ Enter to send'], description: 'Shift Enter inserts a new line.' },
+  'paste-collapse': { key: 'pasteCollapse', options: ['off', '20', '40', '100'], labels: ['Off', 'Over 20 lines', 'Over 40 lines', 'Over 100 lines'], description: 'Long pastes become an attachment chip. Pastes over 4,000 characters also collapse. Ctrl+Shift+V pastes inline.' },
   'diff-layout': { key: 'diffLayout', options: ['stacked', 'split'], labels: ['Stacked', 'Side by side'], description: 'Layout for recorded before/after comparisons. Unified source patches stay verbatim.' },
   'hide-whitespace-changes': { key: 'hideWhitespace', description: 'In recorded comparisons, hide unchanged and whitespace-only lines. In unified patches, hide whitespace emphasis without changing the patch text.' },
   'default-diff-file-state': { key: 'diffDefaultExpanded', description: 'Expand executor diff records when opening review.' },
@@ -77,7 +78,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'), row('explorer-integration', EXPLORER_INTEGRATION_TITLE, 'general', 'windows file explorer right click context menu folder open project shell verb registry'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
   row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
-  row('harness-personal-instructions', 'Personal instructions', 'chat', 'personal instructions global AGENTS.md custom rules always every project'), row('send-shortcut', 'Send shortcut', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('image-generation', 'Image generation', 'chat', 'pictures media create'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
+  row('harness-personal-instructions', 'Personal instructions', 'chat', 'personal instructions global AGENTS.md custom rules always every project'), row('send-shortcut', 'Send shortcut', 'chat'), row('paste-collapse', 'Collapse long pastes', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('image-generation', 'Image generation', 'chat', 'pictures media create'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
   row('harness-local-models', 'Available models', 'providers', 'refresh runtime'), row('default-model', 'Default model', 'providers'), row('harness-accounts', 'Accounts', 'providers', 'subscriptions sign in credentials'), row('harness-runtime', 'Local runtime & environments', 'providers', 'environment variables secret local host'), row('network-proxy', 'Network proxy', 'providers', 'proxy corporate networking HTTPS_PROXY NO_PROXY bypass endpoint credentials'),
   ...SUBSCRIPTION_CONNECTIONS.map(connection => row(`provider-${connection.id}`, connection.label, 'providers', `${connection.id} ${connection.description}`)),
   ...APPEARANCE_FIELDS.filter(field => field.id !== 'chat-width' && field.id !== 'word-wrap').map(field => row(field.id, field.label, 'appearance', field.terms)),
@@ -217,7 +218,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
   const desktop = useDesktop();
   const [error, setError] = useState(''), [conflict, setConflict] = useState<{chord: string; label: string} | null>(null);
   useEffect(() => { if (!error) return; const timer = setTimeout(() => setError(''), 4000); return () => clearTimeout(timer); }, [error]);
-  const defaultValue = DEFAULT_PREFERENCES.keybindings[action];
+  const defaultValue = resolveKeybindingsForPlatform(DEFAULT_PREFERENCES.keybindings, Boolean(desktop))[action];
   const commit = (chord: string) => {
     const clash = PREFERENCE_BINDINGS.find(binding => binding.preference !== action && bindings[binding.preference] === chord);
     if (clash) { setConflict({ chord, label: clash.label }); setError(''); return; }
@@ -230,7 +231,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
     if (event.nativeEvent.isComposing || event.keyCode === 229 || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey || event.altKey))) return;
     event.preventDefault(); event.stopPropagation();
     if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
-    const key = event.key === ',' ? 'Comma' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+    const key = captureKeyForChord(event);
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     const reserved = ['Backspace', 'Delete', 'Enter', 'Escape', ' '].includes(event.key);
     const reject = (message: string) => { setConflict(null); setError(message); };
@@ -259,7 +260,7 @@ export interface LeaveGuardChannel { current: {dirty: () => boolean; pending: ()
 export interface SettingsActions {
   environmentSettings?: ReactNode; openBrowser?: (url: string) => Promise<void>;
   modelError: string; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>;
-  close: () => void; addResource: () => void; initialSection?: string; leaveGuard?: LeaveGuardChannel;
+  close: () => void; addResource: () => void; initialSection?: string; leaveGuard?: LeaveGuardChannel; keybindings?: UiPreferences['keybindings'];
 }
 export function Settings({snapshot, ...actions}: SettingsActions & {snapshot: Snapshot}) {
   return <SettingsView {...actions} data={settingsDataFromSnapshot(snapshot)} draftReferences={() => Promise.resolve(snapshotDraftReferences(snapshot))}/>;
@@ -371,7 +372,7 @@ export function resolveSettingsFocusTarget(root: HTMLElement, target: Pick<Pendi
   return owner;
 }
 
-export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
+export function SettingsView({data, draftReferences, modelError, refresh, loadModels, close, addResource, initialSection = 'general', environmentSettings, openBrowser, leaveGuard, keybindings}: SettingsActions & {data: SettingsData; draftReferences: DraftReferenceSource}) {
   const desktop = useDesktop();
   useLayoutEffect(() => registerEditorHandoff('settings-writes', settleSettingsOperations), []);
   const navigation = useRef<HTMLElement>(null), content = useRef<HTMLDivElement>(null);
@@ -411,6 +412,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   useEffect(()=>onAccountCatalogChanged(async (target,reason)=>{if(reason!=='reconciled'&&(selectedAccounts.current?.[target.providerId]??null)===target.accountId)await loadNewTaskModels(true,target);}),[loadNewTaskModels]);
   const refreshModels = async (force = false, target?: AccountAuthTarget) => { await Promise.all([loadModels(force, target), loadNewTaskModels(force, target)]); };
   const preferences = getPreferences(data.settings);
+  const keybindingsForPlatform = keybindings ?? resolveKeybindingsForPlatform(preferences.keybindings, Boolean(desktop));
   const [browserUrl, setBrowserUrl] = useState(preferences.browserStartUrl);
   const [quickAskStatus, setQuickAskStatus] = useState<QuickAskRegistration>('off');
   // setQuickAskConfig resolves with the live registration; re-applying the same config seeds the status on every open since onQuickAskRegistration only emits transitions.
@@ -502,7 +504,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
     if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
     if (item.id === 'secret-scan') return { description: preferenceRows[item.id]!.description, control: <SecretScanControl enabled={preferences.secretScan} busy={busy} onChange={value => update({ secretScan: value })}/> };
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
-    if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={preferences.keybindings[action]} bindings={preferences.keybindings} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
+    if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
     if (item.id.startsWith('license-')) { const notice = DEPENDENCY_NOTICES.find(([name]) => name === item.title)!; return { description: `Version ${notice[1]} · ${notice[2]}. Complete LICENSE and NOTICE files remain in the installed package.`, control: <a href={`https://www.npmjs.com/package/${encodeURIComponent(notice[0])}/v/${notice[1]}`} target="_blank" rel="noreferrer" aria-label={`Package notice for ${notice[0]}`}>Package notice<ExternalLink size={12} aria-hidden="true" focusable="false"/></a> }; }
 
     switch (item.id) {
@@ -552,10 +554,10 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('start-at-sign-in') && <StartupSettings/>}
       {matches('settings-transfer') && <section className="settings-row" data-setting-id="settings-transfer"><SettingsTransfer theme={data.settings.theme} preferences={preferences} persist={persist}/></section>}
       {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
-      {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={preferences.keybindings.quickAsk} bindings={preferences.keybindings} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
+      {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={keybindingsForPlatform.quickAsk} bindings={keybindingsForPlatform} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
       {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
       {matches('explorer-integration') && explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind) && desktop?.bridge.explorerIntegration && <ExplorerIntegrationRow api={desktop.bridge.explorerIntegration}/>}
-      {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={preferences.keybindings} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
+      {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={keybindingsForPlatform} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
       {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}
       {matches('harness-runtime') && <details className="settings-runtime-details" data-setting-id="harness-runtime"><summary>Environment variables and advanced runtime settings</summary>{environmentSettings ?? <p className="settings-card-intro">Environment controls are unavailable in this view.</p>}</details>}
       {matches('network-proxy') && <div data-setting-id="network-proxy"><NetworkProxySettings/></div>}

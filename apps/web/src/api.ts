@@ -4,6 +4,7 @@ import type {AccountAuthTarget} from '../../../packages/contracts/authentication
 import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
 import {skillDetailResponseSchema,skillProposalResponseSchema,type SkillDetail,type SkillProposal} from '../../../packages/contracts/skills.ts';
 import {toolEffectContextResponseSchema,toolEffectObservationResponseSchema} from '../../../packages/contracts/tool-effects.ts';
+import {modelRequestObservationV1Schema} from '../../../packages/contracts/model-request.ts';
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
@@ -74,16 +75,33 @@ const resourceTreeSchema = z.object({
   entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.enum(['file', 'directory']), bytes: z.number() })),
   truncated: z.boolean(),
 });
-const messageSchema = z.object({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable() });
+const messageSchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable() });
 const threadMessagesSchema = z.object({ messages: z.array(messageSchema), truncated: z.number() });
 const threadSearchSchema = z.object({ threadIds: z.array(nonEmpty) });
 const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional() });
+const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
+const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
+const nullableFinite = z.number().finite().nullable();
+const snapshotUsageSchema = z.looseObject({
+  // Durable pre-ledger usage rows may carry only the counters they originally
+  // recorded. Validate every field that is present without requiring fields
+  // whose absence is already supported persisted state.
+  contextTokens: nullableFinite.optional(), contextWindow: nullableFinite.optional(), inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(),
+  cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
+  sessionPercent: nullableFinite.optional(), weeklyPercent: nullableFinite.optional(),
+});
 const snapshotSchema = z.looseObject({
-  seq: z.number(), threads: z.array(z.unknown()), messages: z.array(z.unknown()), artifacts: z.array(z.unknown()),
-  userStates: z.array(z.unknown()), data: z.array(z.unknown()), requests: z.array(z.unknown()),
-  operations: z.array(z.unknown()), resources: z.array(z.unknown()), usage: z.record(z.string(), z.unknown()),
+  seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), threads: z.array(snapshotEntitySchema), messages: z.array(messageSchema), artifacts: z.array(snapshotThreadEntitySchema),
+  userStates: z.array(snapshotThreadEntitySchema), data: z.array(snapshotThreadEntitySchema), requests: z.array(snapshotThreadEntitySchema),
+  operations: z.array(snapshotThreadEntitySchema), resources: z.array(snapshotThreadEntitySchema), usage: z.record(z.string(), snapshotUsageSchema),
+  modelRequests: z.record(z.string(), z.array(modelRequestObservationV1Schema)).optional(),
   settings: z.looseObject({}), activeThreadId: z.string().nullable(),
 });
+const workspaceEventSchema = z.looseObject({
+  seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), id: nonEmpty, type: nonEmpty,
+  threadId: nonEmpty.nullable(), payload: z.unknown(), occurredAt: z.string(),
+}).refine(value => 'payload' in value);
 
 export let csrfToken = '';
 export let widgetOrigin = 'http://localhost:4318';
@@ -243,7 +261,7 @@ export const getCredentialSlot=(scope:CredentialScope,key:string)=>authenticated
 export const saveCredentialSlot=(scope:CredentialScope,key:string,token:string,version:number)=>authenticated(()=>fetch(credentialPath(scope,key),{method:'PUT',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({threadId:scope.threadId,artifactRevision:scope.revision,token,version})})).then(readSchema(credentialMetadataSchema));
 export const removeCredentialSlot=(scope:CredentialScope,key:string,version:number)=>authenticated(()=>fetch(credentialPath(scope,key),{method:'DELETE',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({threadId:scope.threadId,artifactRevision:scope.revision,version})})).then(readSchema(credentialMetadataSchema));
 
-export function subscribe(after: number, accept: (event: WorkspaceEvent) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
+export function subscribe(after: number, accept: (event: WorkspaceEvent | null) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
   const desktop=window.harnessDesktop;
   if(desktop?.onWorkspaceChanged){
     let closed=false,pending=false,again=false,connected=true,retry=250,timer:ReturnType<typeof setTimeout>|undefined;
@@ -267,8 +285,20 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
   let sequence = after;
   const receive = (message: MessageEvent<string>) => {
     try {
-      const event = JSON.parse(message.data) as WorkspaceEvent;
-      if (!Number.isSafeInteger(event.seq) || event.seq <= sequence) return;
+      const value = JSON.parse(message.data) as unknown;
+      const parsed = workspaceEventSchema.safeParse(value);
+      if (!parsed.success) {
+        // A sequence-bearing malformed envelope is acknowledged so replay cannot
+        // loop forever, but it never enters state. The null signal requests one
+        // coalesced snapshot resync from the caller instead.
+        const seq = (value as { seq?: unknown } | null)?.seq;
+        if (!Number.isSafeInteger(seq) || (seq as number) <= sequence) return;
+        sequence = seq as number;
+        accept(null);
+        return;
+      }
+      const event = parsed.data as WorkspaceEvent;
+      if (event.seq <= sequence) return;
       sequence = event.seq;
       accept(event);
     } catch { /* An invalid event cannot replace the last durable snapshot. */ }

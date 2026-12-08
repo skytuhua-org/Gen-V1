@@ -131,6 +131,39 @@ const splitFileDiff = (patch: string, path: string): FileSection => {
   return { path, header: patch.slice(0, headerEnd), hunks };
 };
 
+const patchPathNeedsQuote = (path: string) => {
+  for (const byte of Buffer.from(path, "utf8")) {
+    if (byte < 0x20 || byte === 0x7f || byte >= 0x80 || byte === 0x22 || byte === 0x5c) return true;
+  }
+  return false;
+};
+
+// Match Git patch path quoting semantics: non-ASCII and control bytes are
+// C-quoted as escaped UTF-8 bytes, while an unquoted path containing spaces
+// is terminated with a TAB on ---/+++ lines. The synthetic new-file patch
+// must use the same spelling or `git apply` parses spaces and non-ASCII
+// bytes as a different file name.
+const quotePatchPath = (path: string) => {
+  let escaped = "";
+  for (const byte of Buffer.from(path, "utf8")) {
+    if (byte === 0x22) escaped += '\\"';
+    else if (byte === 0x5c) escaped += '\\\\';
+    else if (byte < 0x20 || byte === 0x7f || byte >= 0x80) escaped += `\\${byte.toString(8).padStart(3, "0")}`;
+    else escaped += String.fromCharCode(byte);
+  }
+  return `"${escaped}"`;
+};
+
+const diffGitPatchPath = (path: string, prefix: "a/" | "b/") => {
+  const candidate = `${prefix}${path}`;
+  return patchPathNeedsQuote(candidate) ? quotePatchPath(candidate) : candidate;
+};
+
+const filePatchPath = (path: string, prefix: "a/" | "b/") => {
+  const formatted = diffGitPatchPath(path, prefix);
+  return formatted.startsWith('"') || !path.includes(" ") ? formatted : formatted + String.fromCharCode(9);
+};
+
 const newFilePatch = (path: string, text: string): FileSection => {
   const lines = text.split("\n");
   const count = text === "" ? 0 : text.endsWith("\n") ? lines.length - 1 : lines.length;
@@ -140,12 +173,18 @@ const newFilePatch = (path: string, text: string): FileSection => {
   const hunks = count === 0 ? "" : `@@ -0,0 +1,${count} @@\n${body.join("\n")}\n`;
   return {
     path,
-    header: `diff --git a/${path} b/${path}\nnew file mode 100644\nindex 0000000..0000000\n--- /dev/null\n+++ b/${path}\n`,
+    header: `diff --git ${diffGitPatchPath(path, "a/")} ${diffGitPatchPath(path, "b/")}\nnew file mode 100644\nindex 0000000..0000000\n--- /dev/null\n+++ ${filePatchPath(path, "b/")}\n`,
     hunks: [hunks],
   };
 };
 
 const execFileAsync = promisify(execFile);
+
+// Git otherwise treats `*`/`?`/`[...]` in a pathspec as a glob. Candidate
+// paths come from `-z` status output and are already exact, so every pathspec
+// lookup must opt out of that expansion. (`check-attr` takes literal pathnames,
+// not pathspecs, and intentionally does not use this prefix.)
+const literalPathspec = (path: string) => `:(literal)${path}`;
 
 const repositoryIdentity = (binding: WorkspaceBinding) =>
   sha256hex(JSON.stringify(["repository", binding.commonDirectory, binding.commonDirectoryIdentity.dev, binding.commonDirectoryIdentity.ino]));
@@ -224,7 +263,7 @@ export class SelectiveCommitService {
     for (const path of allNames.slice(200)) omit(path, "preview-cap");
     const sections: FileSection[] = [];
     for (const path of names) {
-      const status = (await git(["status", "--porcelain=v1", "--", path], readOnlyGit)).slice(0, 2);
+      const status = (await git(["status", "--porcelain=v1", "--", literalPathspec(path)], readOnlyGit)).slice(0, 2);
       if (status === "??") {
         const bytes = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
         if (bytes === null) { omit(path, "unreadable"); continue; }
@@ -247,7 +286,7 @@ export class SelectiveCommitService {
         "--no-pager", "--no-replace-objects",
         "-c", "core.hooksPath=" + nullFile, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
         "-c", "submodule.recurse=false", "-c", "diff.external=", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "credential.helper=",
-        "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path,
+        "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", literalPathspec(path),
       ], {
         cwd: worktree,
         encoding: "buffer",
@@ -506,8 +545,8 @@ export class SelectiveCommitService {
         // Recheck selected preimage blobs: the private index must contain the
         // exact expectedHead blob for every selected path.
         for (const path of selectedPaths) {
-          const staged = await git(["ls-files", "-s", "--", path], environment);
-          const expected = await git(["ls-tree", input.expectedHead, "--", path]);
+          const staged = await git(["ls-files", "-s", "--", literalPathspec(path)], environment);
+          const expected = await git(["ls-tree", input.expectedHead, "--", literalPathspec(path)]);
           const stagedOid = /^[0-9]+ ([0-9a-f]{40}) /.exec(staged)?.[1] ?? null;
           const expectedOid = /^[0-9]+ [a-z]+ ([0-9a-f]{40})/.exec(expected)?.[1] ?? null;
           if (stagedOid !== expectedOid) throw new HarnessError("REVISION_CHANGED", `The preimage for ${path} changed. Refresh before committing.`);

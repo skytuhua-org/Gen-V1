@@ -8,7 +8,7 @@ async function choose(page:Page,name:string,label:string){await page.getByRole('
 
 const suppliedBoard={revision:'board-7',title:'Release preparation',lanes:[{id:'ready',label:'Ready'},{id:'review',label:'In review'},{id:'done',label:'Prepared'}],cards:[{id:'retry',laneId:'ready',title:'Keep retries ordered',detail:'Review queue ordering before the release.',tag:'Runtime',owner:'Mira'},{id:'grant',laneId:'ready',title:'Bound document grants',tag:'Security',owner:'Jules'},{id:'notes',laneId:'review',title:'Prepare migration notes',tag:'Docs',owner:'Sam'}]};
 const suppliedGraph={revision:'architecture-2',title:'Document processing path',layers:[{id:'experience',label:'Experience'},{id:'boundary',label:'Boundary'},{id:'storage',label:'Storage'}],nodes:[{id:'preview',layerId:'experience',label:'Document preview',kind:'client',detail:'Shows the granted document.',facts:[{label:'Input',value:'Granted resource ID'}]},{id:'parser',layerId:'boundary',label:'Bounded parser',kind:'service',detail:'Parses only the supplied resource.'},{id:'queue',layerId:'boundary',label:'Draft queue',kind:'queue'},{id:'files',layerId:'storage',label:'Resource store',kind:'store',detail:'Retains the supplied source bytes.'}],edges:[{from:'preview',to:'parser',label:'Preview request'},{from:'parser',to:'files',label:'Resource read'},{from:'queue',to:'files',label:'Draft storage'}]};
-const retryName='Runtime, Keep retries ordered, Mira',retryMovedName=retryName+', Moved — not sent',notesName='Docs, Prepare migration notes, Sam',parserName='service, Bounded parser',queueName='queue, Draft queue',previewName='client, Document preview';
+const retryName='Runtime Keep retries ordered Mira',retryMovedName=retryName+' Moved (not sent)',notesName='Docs Prepare migration notes Sam',parserName='service Bounded parser',queueName='queue Draft queue',previewName='client Document preview';
 const suppliedTrace={revision:'trace-4',title:'Import request',spans:[{id:'request',name:'Import request',service:'gateway',status:'ok',startMs:0,durationMs:240},{id:'grant',parentId:'request',name:'Validate grant',service:'gateway',status:'ok',startMs:12,durationMs:32},{id:'parse',parentId:'request',name:'Parse document',service:'worker',status:'error',startMs:48,durationMs:170,detail:'The supplied record reports a page limit failure.'},{id:'fetch',parentId:'parse',name:'Read source bytes',service:'storage',status:'ok',startMs:58,durationMs:65},{id:'unknown',parentId:'request',name:'Legacy adapter',service:'adapter',status:'unknown'}]};
 async function fixture(page:Page,kind:'WorkflowBoard'|'ArchitectureCanvas'|'TraceWaterfall',data:unknown,values:Record<string,unknown>={},action?:Parameters<typeof serveTaskFixture>[2]){
  const snapshot=taskFixture({root:'view',elements:{view:{type:kind,props:{dataBinding:'data',stateKey:'view',actionId:'ask'}}}} as TaskSpec,{data},values);
@@ -34,8 +34,8 @@ test('shared board move keyboard commits the exact proposal and a source change 
  await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · no unsent changes');
  await expect(page.locator('.work-object-legend').first()).toHaveText('Lane dots show moved cards — empty = none · half-filled = some · filled = all');
  await page.getByRole('button',{name:retryName,exact:true}).click();
- const move=page.getByRole('combobox',{name:'Move selected card',exact:true});await move.focus();await move.press('ArrowDown');
- await expect(page.getByRole('listbox',{name:'Move selected card',exact:true})).toBeVisible();
+ const move=page.getByRole('combobox',{name:'Change lane',exact:true});await move.focus();await move.press('ArrowDown');
+ await expect(page.getByRole('listbox',{name:'Change lane',exact:true})).toBeVisible();
  await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:retryMovedName,exact:true})).toBeFocused();
  await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');
  await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
@@ -53,12 +53,12 @@ test('lane dots classify moved cards as none, some or all per lane',async({page}
  const mark=(lane:string)=>page.getByRole('region',{name:lane}).locator('.workflow-lane-mark');
  await expect(mark('Ready')).toHaveClass(/mark-0/);await expect(mark('In review')).toHaveClass(/mark-0/);await expect(mark('Prepared')).toHaveClass(/mark-0/);
  await page.getByRole('button',{name:retryName,exact:true}).click();
- await page.getByRole('combobox',{name:'Move selected card',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+ await page.getByRole('combobox',{name:'Change lane',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
  await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');
  await expect(mark('Ready')).toHaveClass(/mark-0/);
  await expect(mark('In review')).toHaveClass(/mark-1/);
  await page.getByRole('button',{name:notesName,exact:true}).click();
- await page.getByRole('combobox',{name:'Move selected card',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+ await page.getByRole('combobox',{name:'Change lane',exact:true}).focus();await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
  await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Prepare migration notes');
  await expect(mark('In review')).toHaveClass(/mark-2/);
  await expect(mark('Prepared')).toHaveClass(/mark-2/);
@@ -88,7 +88,7 @@ test('board pointer drop moves a card and changed or removed source cards cannot
  host.setInput('data',{...suppliedBoard,revision:'board-8',cards:suppliedBoard.cards.filter(card=>card.id!=='grant')});await host.publish();await expect(page.getByRole('button',{name:'No moves to send',exact:true})).toBeDisabled();await expect(page.getByText('The source moved on. Your local move is out of date. Reset to the source or re-do the move.',{exact:true})).toBeVisible();expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(0);
 });
 test('board reset keeps the original source draft recoverable when that revision returns',async({page})=>{
- const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Move selected card','In review');
+ const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Change lane','In review');
  host.setInput('data',{...suppliedBoard,revision:'board-8'});await host.publish();await page.getByRole('button',{name:'Reset to source',exact:true}).click();await expect.poll(()=>(host.snapshot.userStates[0].values.view as { placements?: { cardId?: string; laneId?: unknown }[]; previous?: { sourceRevision?: unknown }; collapsedIds?: unknown; sourceRevision?: unknown })?.previous?.sourceRevision).toBe('board-7');
  host.setInput('data',suppliedBoard);await host.publish();await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');await expect(page.getByRole('button',{name:/^Send \d+ card/,exact:true})).toBeEnabled();await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);expect((host.commands.find(command=>command.type==='action.submit')!.payload.payload as { sourceRevision?: unknown }).sourceRevision).toBe('board-7');
 });
@@ -115,7 +115,7 @@ test('trace rows expose complete accessible names in a valid tree',async({page})
 
 test('trace rows omit absent service from accessible naming',async({page})=>{
  await fixture(page,'TraceWaterfall',{revision:'no-service',spans:[{id:'plain',name:'Plain step',status:'ok'}]});await page.goto('/');
- const row=page.getByRole('treeitem',{name:'Plain step No timing in this record status ok',exact:true});await expect(row).toBeVisible();expect(await row.getAttribute('aria-labelledby')).toBe('plain-name plain-timing plain-status');
+ const row=page.getByRole('treeitem',{name:'Plain step No timing in this record status ok',exact:true});await expect(row).toBeVisible();const labelledBy=(await row.getAttribute('aria-labelledby'))!.split(/\s+/);expect(labelledBy).toHaveLength(3);const prefix=labelledBy[0]!.match(/^(.*)-plain-name$/)![1];expect(prefix).toBeTruthy();expect(labelledBy).toEqual([`${prefix}-plain-name`,`${prefix}-plain-timing`,`${prefix}-plain-status`]);for(const token of labelledBy)expect(await row.evaluate((node,id)=>Boolean(node.ownerDocument.getElementById(id)),token)).toBe(true);
 });
 
 const navigationTrace={revision:'navigation-1',spans:[{id:'parent',name:'Parent',status:'ok'},{id:'branch',parentId:'parent',name:'Branch',status:'ok'},{id:'leaf',parentId:'branch',name:'Leaf',status:'error'},{id:'other',name:'Other root',status:'unknown'}]};
@@ -212,7 +212,7 @@ test('invalid replacement data shows an honest unavailable state without externa
  const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));const {host}=await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');await page.getByRole('button',{name:previewName,exact:true}).click();host.setInput('data',{...suppliedGraph,edges:[{from:'preview',to:'absent'}]});await host.publish();await expect(page.getByText('Architecture data is unavailable from the connected source.',{exact:true})).toBeVisible();await expect(page.locator('.architecture-canvas svg')).toHaveCount(0);expect(errors).toEqual([]);
 });
 test('pending proposal actions do not block local board movement or duplicate submission',async({page})=>{
- let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{await pending;return {};});try{await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Move selected card','In review');await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect(page.getByRole('button',{name:'Sending\u2026',exact:true})).toBeDisabled();await choose(page,'Move selected card','Prepared');await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Keep retries ordered');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);}finally{release();}
+ let release!:()=>void;const pending=new Promise<void>(resolve=>{release=resolve;});const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{await pending;return {};});try{await page.goto('/');await page.getByRole('button',{name:retryName,exact:true}).click();await choose(page,'Change lane','In review');await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect(page.getByRole('button',{name:'Sending\u2026',exact:true})).toBeDisabled();await choose(page,'Change lane','Prepared');await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Keep retries ordered');expect(host.commands.filter(command=>command.type==='action.submit')).toHaveLength(1);}finally{release();}
 });
 test('batched theme and narrow captures preserve distinct geometry and reduced motion',async({page},info)=>{
  // This case captures three surfaces in three theme and viewport combinations.
@@ -380,4 +380,51 @@ test('failed submission keeps unsent copy, placements and exact failure status (
  await expect(card).toContainText('Moved (not sent)');
  await expect(page.getByRole('button',{name:'Send 1 card',exact:true})).toBeEnabled();
  await expect(page.getByText('fixture rejection',{exact:false})).toBeVisible();
+});
+
+test('workflow cards expose exact speech-compatible accessible names (issue #4145 R1-R4)',async({page})=>{
+ await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
+ for(const name of ['Runtime Keep retries ordered Mira','Security Bound document grants Jules','Docs Prepare migration notes Sam'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+ // Move without sending: exact moved name with visible punctuation form.
+ const card=page.getByRole('button',{name:'Runtime Keep retries ordered Mira',exact:true});await card.click();await card.press('Alt+ArrowRight');
+ await expect(page.getByRole('button',{name:'Runtime Keep retries ordered Mira Moved (not sent)',exact:true})).toBeFocused();
+ // Unassigned owner and missing tag fallbacks join the same chain.
+ await fixture(page,'WorkflowBoard',{revision:'fallbacks',lanes:[{id:'ready',label:'Ready'}],cards:[{id:'bare',laneId:'ready',title:'Prepare migration notes'}]});await page.goto('/');
+ await expect(page.getByRole('button',{name:'Work item Prepare migration notes Unassigned',exact:true})).toBeVisible();
+ const axe=await new AxeBuilder({page}).include('.workflow-board').analyze();
+ expect(axe.violations.filter(violation=>violation.id==='label-content-name-mismatch')).toEqual([]);
+});
+
+test('lane selector is named Change lane and described by the selected card title (issue #4145 R6)',async({page})=>{
+ await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
+ await page.getByRole('button',{name:'Runtime Keep retries ordered Mira',exact:true}).click();
+ const lane=page.getByRole('combobox',{name:'Change lane',exact:true});
+ await expect(lane).toBeVisible();
+ const describedBy=await lane.getAttribute('aria-describedby');
+ expect(describedBy).toBeTruthy();
+ expect(await page.evaluate(id=>document.getElementById(id)?.textContent,describedBy!)).toBe('Keep retries ordered');
+});
+
+test('architecture nodes expose exact kind-label speech-compatible names (issue #4145 R5)',async({page})=>{
+ await fixture(page,'ArchitectureCanvas',suppliedGraph);await page.goto('/');
+ for(const name of ['client Document preview','service Bounded parser','queue Draft queue','store Resource store'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+ const axe=await new AxeBuilder({page}).include('.architecture-canvas').analyze();
+ expect(axe.violations.filter(violation=>violation.id==='label-content-name-mismatch')).toEqual([]);
+});
+
+test('two identical trace artifacts produce zero duplicate ids and resolvable references (issue #4145 R8)',async({page})=>{
+ const snapshot=taskFixture({root:'view',elements:{view:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
+ await serveTaskFixture(page,snapshot);await page.goto('/');
+ const result=await page.evaluate(()=>{
+  const ids=[...document.querySelectorAll('[id]')].map(node=>node.id);
+  const counts=new Map();for(const id of ids)counts.set(id,(counts.get(id)??0)+1);
+  const duplicates=[...counts.entries()].filter(([,count])=>count>1).map(([id])=>id);
+  const dangling=[];for(const row of document.querySelectorAll('[aria-labelledby]'))for(const token of (row.getAttribute('aria-labelledby')??'').split(/\s+/).filter(Boolean))if(!document.getElementById(token))dangling.push(token);
+  return {duplicates,dangling,idCount:ids.length};
+ });
+ expect(result.idCount).toBeGreaterThan(0);
+ expect(result.duplicates).toEqual([]);
+ expect(result.dangling).toEqual([]);
+ // Both copies keep the exact #3896 name composition.
+ for(const name of ['Import request gateway 240 ms status ok','Parse document worker 170 ms status error'])await expect(page.getByRole('treeitem',{name,exact:true})).toHaveCount(2);
 });
