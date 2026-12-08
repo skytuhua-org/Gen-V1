@@ -231,6 +231,24 @@ describe('splice-controlled-segments', () => {
       .rejects.toThrow(/configuration differs/);
   });
 
+  it('refuses segments whose arm driver argvDigest is missing or malformed', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    (manifest.options.config as Record<string, unknown>).arms = { candidate: { driver: { argvDigest: 'a'.repeat(64) } } };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const s1 = path.join(root, 's1');
+    const missing = JSON.parse(JSON.stringify(manifest));
+    delete missing.options.config.arms.candidate.driver.argvDigest;
+    await writeSegment(s1, [row('slot-a-candidate')], missing);
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/argvDigest missing or malformed/);
+    const s2 = path.join(root, 's2');
+    const malformed = JSON.parse(JSON.stringify(manifest));
+    malformed.options.config.arms.candidate.driver.argvDigest = 'not-a-digest';
+    await writeSegment(s2, [row('slot-a-candidate')], malformed);
+    await expect(spliceSegments({ segments: [s2], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/argvDigest missing or malformed/);
+  });
+
   it('refuses mixed harness commits (composition mixing is a hard error)', async () => {
     const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
     const s1 = path.join(root, 's1');

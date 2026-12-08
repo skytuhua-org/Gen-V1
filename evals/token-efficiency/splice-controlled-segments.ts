@@ -143,7 +143,16 @@ function stripGenerationSpecific(manifest: Manifest): unknown {
     delete copy.options.config.authorizationExpiresAt;
     const arms = (copy.options.config as { arms?: Record<string, { driver?: { argvDigest?: unknown } }> }).arms;
     if (arms) for (const arm of Object.values(arms)) {
-      if (arm?.driver) delete arm.driver.argvDigest;
+      if (arm?.driver) {
+        // Presence and shape stay validated even though the value is redacted:
+        // a missing or malformed custody digest is not a generation difference,
+        // it is evidence the segment could not have come from the strict frozen
+        // driver, and must fail rather than canonicalize equal.
+        if (typeof arm.driver.argvDigest !== 'string' || !/^[0-9a-f]{64}$/.test(arm.driver.argvDigest)) {
+          throw new Error('splice-controlled-segments: arm driver argvDigest missing or malformed — refusing segment without intact frozen-driver custody');
+        }
+        delete arm.driver.argvDigest;
+      }
     }
   }
   return copy;
