@@ -154,7 +154,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
   }, [compacting, thread?.runId]);
   useEffect(() => {
     const document = panel.current?.ownerDocument;
-    if (document && action.current?.disabled && !panel.current?.contains(document.activeElement)) panel.current?.focus();
+    if (document && action.current?.disabled && document.activeElement === document.body) panel.current?.focus();
   }, [compacting, thread?.runId]);
   const compact = async () => {
     if (!thread?.sessionPath || thread.runId || locked.current || compacting || unavailable || !contextData) return;
