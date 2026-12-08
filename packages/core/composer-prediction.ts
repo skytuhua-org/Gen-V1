@@ -22,6 +22,15 @@ const empty=(input:PredictionRequest):PredictionResult=>({suggestion:null,replyI
 // Only a settled run is closing when its deadline fires; its reported usage still reaches the caller.
 const timedOut=(owner:Owner):PredictionResult=>({...empty(owner.slot.basis),...(owner.closing&&Object.keys(owner.usage).length?{usage:{...owner.usage}}:{})});
 const same=(left:RunContext,right:RunContext)=>left.threadId===right.threadId&&left.runId===right.runId&&left.epoch===right.epoch;
+const retryDelaysMs=[25,100] as const;
+const pause=(ms:number)=>new Promise<void>(resolve=>{const timer=setTimeout(resolve,ms);timer.unref?.();});
+const retryCleanup=async(operation:()=>Promise<void>):Promise<boolean>=>{
+ for(let attempt=0;;attempt++){
+  try{await operation();return true;}catch{
+   const delay=retryDelaysMs[attempt];if(delay===undefined)return false;await pause(delay);
+  }
+ }
+};
 
 /** Canonical chat text only: no attachments, tools, native history or profile data. */
 export function predictionContext(messages:readonly Message[]):string {
@@ -151,7 +160,7 @@ export class ComposerPredictions {
   if(!success){clearTimeout(owner.timer);owner.resolve(empty(owner.slot.basis));}
   owner.closing=Promise.resolve().then(async()=>{
    let cleanupFailed=false;
-   try{const adapter=await owner.creating;if(!success)try{await adapter.cancel(owner.context);}catch{/* Disposal must still confirm teardown. */}try{await adapter.dispose();}catch{cleanupFailed=true;}}
+   try{const adapter=await owner.creating;if(!success&&!await retryCleanup(()=>adapter.cancel(owner.context)))cleanupFailed=true;if(!await retryCleanup(()=>adapter.dispose()))cleanupFailed=true;}
    catch{success=false;}
    if(owner.startup){const [startup]=await Promise.allSettled([owner.startup]);if(startup.status==='rejected')success=false;}
    // The caller deadline covers settlement and teardown; it never releases the native slot.

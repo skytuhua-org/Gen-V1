@@ -109,7 +109,7 @@ import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '..
 import type {SplitDropEdge,SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
 import {WorkspaceSplitLayout,PaneCompactContext} from './WorkspaceSplitLayout';
 import {getSplitWorkspace,sendSplitWorkspaceCommand,useSplitWorkspaceState} from './split-workspace-api';
-import {readConversationPlacement,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
+import {readConversationPlacement,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,chooseCascadeIndex,raiseStoredFloatingPlacement,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
 import {clampChatRect,readChatLayout,resetChatLayout,type ChatLayout,type ChatRect} from '../../../packages/ui-shell/chat-layout.ts';
 const storedChatLayout=():ChatLayout=>{try{return readChatLayout(localStorage);}catch{return {mode:'full',detached:false};}};
 import {useSplitWorkspaceProfiles,useSplitLayoutProfileActions} from './split-workspace-profiles';
@@ -118,6 +118,7 @@ import {toolPlacementCommand} from './split-tool-placement';
 import {useAppearance} from './useAppearance';
 import {EnvironmentSettings} from './EnvironmentSettings';
 import {PublishReviewSheet} from './PublishReview';
+import {ThreadPullRequestCard} from './ThreadPullRequestCard';
 import {loadPublishDraft} from './publish-api';
 import {PlanStatus} from './PlanStatus';
 import './workspace-integration.css';
@@ -265,7 +266,7 @@ function SendStopButton({working,busy,label,title,disabled,ariaKeyShortcuts,aria
  const icon=(key:string)=>key==='stop'?<CircleStop size={20}/>:key==='busy'?<LoaderCircle size={17} className="spinning"/>:<ArrowUp size={19}/>;
  return <button type="button" className={`send-button${working?' stop-button':''}`} aria-label={label} disabled={disabled} title={title} aria-keyshortcuts={ariaKeyShortcuts} aria-describedby={ariaDescribedBy} onClick={onClick}>{leaving&&<span className="send-swap-icon" data-leaving aria-hidden="true" onAnimationEnd={()=>setLeaving(null)}>{icon(leaving)}</span>}<span className="send-swap-icon" key={iconKey}>{icon(iconKey)}</span></button>;
 }
-function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, onComposerChangesAvailability, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, inspectChanges, reportError,onSide, predictionBlocked, selectProject, usageOpen=false, onShowUsage, onNewTask, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError }: { starterInput?:{current:((value:string)=>void)|null}; usageOpen?:boolean; onShowUsage?:()=>void; modelResolution?:ComposerModelResolution; onEditProjectDefaults?:()=>void; modelPickerRequest?:number; onModelPickerOpened?:(request:number)=>void; sharedComposers?: SharedAgentComposers; onComposerChangesAvailability?:ComposerChangesAvailability; selectProject?:(id:string|undefined,opener?:HTMLElement|null,prepare?:PrepareThread)=>void; predictionBlocked: boolean; thread: Thread | undefined; models: ModelInfo[]; modelId: string; setModelId: (id: string) => void; snapshot: Snapshot; ensureThread: (prepare: PrepareThread) => Promise<string>; busy: boolean; runAction: (action: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; setup: () => void; openResource: (id: string, opener?: HTMLElement | null) => void; browseProject:(id:string)=>void;inspectChanges:()=>void; reportError: (error: string) => void;onSide:(content:string)=>Promise<void>; onNewTask?:(modelId:string)=>void; restoredSurface?:boolean; dockRef?:(el:HTMLElement|null)=>void; onSendError?: (payload: SendErrorPayload) => void }) {
+function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, onComposerChangesAvailability, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, inspectChanges, reportError,onSide, predictionBlocked, selectProject, usageOpen=false, onShowUsage, onNewTask, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, openPullRequestPanel }: { starterInput?:{current:((value:string)=>void)|null}; usageOpen?:boolean; onShowUsage?:()=>void; modelResolution?:ComposerModelResolution; onEditProjectDefaults?:()=>void; modelPickerRequest?:number; onModelPickerOpened?:(request:number)=>void; sharedComposers?: SharedAgentComposers; onComposerChangesAvailability?:ComposerChangesAvailability; selectProject?:(id:string|undefined,opener?:HTMLElement|null,prepare?:PrepareThread)=>void; predictionBlocked: boolean; thread: Thread | undefined; models: ModelInfo[]; modelId: string; setModelId: (id: string) => void; snapshot: Snapshot; ensureThread: (prepare: PrepareThread) => Promise<string>; busy: boolean; runAction: (action: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; setup: () => void; openResource: (id: string, opener?: HTMLElement | null) => void; browseProject:(id:string)=>void;inspectChanges:()=>void; reportError: (error: string) => void;onSide:(content:string)=>Promise<void>; onNewTask?:(modelId:string)=>void; restoredSurface?:boolean; dockRef?:(el:HTMLElement|null)=>void; onSendError?: (payload: SendErrorPayload) => void; openPullRequestPanel?:()=>void }) {
   const key = thread?.id ?? 'new';
   const compact = useContext(PaneCompactContext);
   const draftsReasonId = useId();
@@ -526,6 +527,8 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     await command('thread.mode',{mode},thread.id);await refresh();
   };
   const [publishReview,setPublishReview]=useState<{projectId:string;threadId:string}|null>(null);
+  const [publishTick,setPublishTick]=useState(0);
+  const handlePublished=useCallback(()=>setPublishTick(value=>value+1),[]);
   const preparePR=async()=>{
     const projectId=thread?.projectId;
     if(projectId&&thread){
@@ -538,7 +541,8 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
   };
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
-    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)}/>}
+    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={handlePublished}/>}
+    {thread?.projectId&&<ThreadPullRequestCard key={publishTick} projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
     {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
     {error && <div className="composer-error" role="alert"><span>{error}</span><span className="composer-error-actions">{resumeRequired&&thread&&<button className="quiet" disabled={!modelId} onClick={resume}>Resume thread</button>}<button className="icon-button" aria-label="Dismiss composer error" onClick={dismissError}><X size={14} /></button></span></div>}
@@ -1027,7 +1031,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     if (!loaded) return;
     let active = true;
     const key = 'workspace-sync:'+notificationOwner;
-    const stop = subscribe(snapshotRef.current.seq, event => {if(event.type.startsWith('workspace.')||event.type.startsWith('project.')||event.type.startsWith('split-workspace.'))window.dispatchEvent(new Event('harness:workspace-changed'));const patched=applyRuntimeEvent(snapshotRef.current,event);if(patched)apply(patched);else void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});}); }, setOnline, refresh);
+    const stop = subscribe(snapshotRef.current.seq, event => {if(event===null){void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});});return;}if(event.type.startsWith('workspace.')||event.type.startsWith('project.')||event.type.startsWith('split-workspace.'))window.dispatchEvent(new Event('harness:workspace-changed'));const patched=applyRuntimeEvent(snapshotRef.current,event);if(patched)apply(patched);else void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});}); }, setOnline, refresh);
     return () => { active = false; stop(); for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
   }, [loaded, refresh, apply, notifications, notificationOwner]);
 
@@ -1603,7 +1607,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const placementBase=(layout:SplitWorkspaceLayout,mainPaneId:string):ConversationPlacementRecord=>mainPlacement??{version:1,workspaceId:layout.id,mainPaneId,mainSelection:{kind:'new'},floating:{},mainBasis:mainBasisOf(layout,mainPaneId)};
   // Placement commands all follow pending-intent → acknowledged send → commit-or-recover (T02/T03). commit runs only when the expectation holds.
-  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout)=>void)=>{
+  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout,floating:ConversationPlacementRecord['floating'])=>void)=>{
     writePlacementRecord({...base,pending:intent});
     try{
       await prepareWorkspace();
@@ -1616,20 +1620,21 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         if(!(cause instanceof ApiError)||cause.code!=='WORKSPACE_CHANGED')throw cause;
         next=await convSplitState.send(type,payload);
       }
-      if(expectationHolds(next,intent.expectation))commit(next);
-      else writePlacementRecord({...base,pending:undefined,recovery:'layout-changed'});
+      const committedRaw=readPlacementRaw(next.id),committedFloating=committedRaw?readConversationPlacement(committedRaw,next,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId).floating:base.floating;
+      if(expectationHolds(next,intent.expectation))commit(next,committedFloating);
+      else writePlacementRecord({...base,floating:committedFloating,pending:undefined,recovery:'layout-changed'});
     }catch(cause){const message=messageOf(cause);convSplitState.dismissError(message);reportError(message);}
   };
   // Detach parks the conversation and floats it on the same plane; main becomes explicitly empty (T02/R02).
   const detachConversation=async(view:SurfaceRef,requestedRect?:ChatRect)=>{
     const current=convSplitState.layout;
     if(!current||view.kind!=='thread'||view.binding.authority.kind!=='local')return;
-    const mainPaneId=resolveMainPaneId(current),viewport={width:window.innerWidth,height:window.innerHeight},rect=clampChatRect(requestedRect??DEFAULT_FLOAT_RECT,viewport);
-    const base=placementBase(current,mainPaneId);
+    const mainPaneId=resolveMainPaneId(current),base=placementBase(current,mainPaneId),viewport={width:window.innerWidth,height:window.innerHeight},cascadeIndex=chooseCascadeIndex(base.floating),rect=clampChatRect(requestedRect??{...DEFAULT_FLOAT_RECT,x:DEFAULT_FLOAT_RECT.x+cascadeIndex*24,y:DEFAULT_FLOAT_RECT.y+cascadeIndex*24},viewport);
     const expectation=capturePlacementExpectation(current,{type:'view.park',payload:{viewId:view.id}},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'detach',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'empty'},desiredMainPaneId:mainPaneId,floatingAdd:{[view.id]:{view,rect}},floatingRemove:[],expectation};
-    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},next=>{
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:{...base.floating,[view.id]:{view,rect}},mainBasis:mainBasisOf(next,mainPaneId)});
+    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},(next,floating)=>{
+      const nextFloating=floating[view.id]?floating:{...floating,[view.id]:{view,rect}};
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next);
       placedThread.current=focusedThreadId??null;setSelectedId(focusedThreadId??null);removeStored(storageKeys.selectedThread);/* Selection remains usable. */
     });
@@ -1642,9 +1647,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const base=placementBase(current,mainPaneId);
     const expectation=capturePlacementExpectation(current,{type:'view.open',payload:{paneId:mainPaneId,view,placement:'replace'}},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'return',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'thread',threadId},desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},next=>{
-      const floating={...base.floating};delete floating[view.id];
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating,mainBasis:mainBasisOf(next,mainPaneId)});
+    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},(next,floating)=>{
+      const nextFloating={...floating};delete nextFloating[view.id];
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
     });
   };
@@ -1657,11 +1662,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const payload={paneId,newPaneId:'pane-'+crypto.randomUUID(),splitId:'split-'+crypto.randomUUID(),axis:edge==='left'||edge==='right'?'horizontal':'vertical',before:edge==='left'||edge==='top',view,...(outer?{outer:true}:{})};
     const expectation=capturePlacementExpectation(current,{type:'pane.split',payload},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'dock',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:base.mainSelection,desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'pane.split',payload,next=>{
-      const floating={...base.floating};delete floating[view.id];
+    await runPlacementCommand(base,intent,'pane.split',payload,(next,floating)=>{
+      const nextFloating={...floating};delete nextFloating[view.id];
       const activeViewId=next.panes[mainPaneId]?.activeViewId,activeView=activeViewId?next.views[activeViewId]:undefined;
       const activeThreadId=activeView?.kind==='thread'&&activeView.binding.authority.kind==='local'?activeView.binding.threadId:undefined;
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating,mainBasis:mainBasisOf(next,mainPaneId)});
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
     });
   };
@@ -1670,6 +1675,14 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const base=mainPlacement;
     if(!base||!base.floating[viewId])return;
     writePlacementRecord({...base,floating:{...base.floating,[viewId]:{...base.floating[viewId],rect}}});
+  };
+  const raiseFloat=(viewId:string)=>{
+    const current=convSplitState.layout;
+    if(!current||!mainPlacement?.floating[viewId])return;
+    const next=raiseStoredFloatingPlacement(readPlacementRaw(current.id),current.id,viewId);
+    if(!next)return;
+    writePlacementRecord(next);
+    setLayout(value=>({...value}));
   };
   // Explicit main navigation publishes the main selection, clearing any explicit-empty override (T02/R02).
   const publishMainSelection=(layout:SplitWorkspaceLayout)=>{
@@ -1796,7 +1809,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     setRetryingMainLayout(true);
     void convSplitState.refresh().catch(()=>{}).finally(()=>setRetryingMainLayout(false));
   };
-  const renderSplitRoot=()=>{const planeLayout=customDock?customConversationLayout:convSplitState.layout;return planeLayout?<div className="split-root-workarea"><SummaryLayout active={!rightWindowOpen&&Boolean(sharedUsageOwner)&&preferences.showUsageFooter&&liveUsageOpen} summaries={contextSummaries}><WorkspaceSplitLayout layout={planeLayout} onCommand={convSendSplitCommand} prepare={prepareWorkspace} renderView={renderConversationView} onActiveViewsChange={updateLiveUsageViews} floating={mainPlacement?Object.fromEntries(Object.entries(mainPlacement.floating).map(([id,entry])=>[id,entry.rect])):undefined} onReturnFloat={returnConversation} onDetachView={detachConversation} onMoveFloat={moveFloat} onDockFloat={dockFloat} emptyMainPaneId={!customDock&&mainPlacement?.mainSelection.kind==='empty'?resolveMainPaneId(planeLayout):undefined} title={view=>view.kind==='thread'?displayThreadTitle(snapshot.threads.find(item=>item.id===view.binding.threadId),'Unavailable conversation'):view.kind==='workspace'&&view.binding.resourceId==='agent-inbox'?'Agent inbox':view.kind==='workspace'&&view.binding.resourceId==='background-work'?'Background work':panelLabels[view.kind]} onDropThread={async(id,paneId,edge,outer)=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);await placeSplitThread(id,paneId,edge,outer).catch(cause=>reportError(messageOf(cause)));}} editorOptions={['thread','browser','files','diff','notes','plan','terminal','linked-pull-requests','context','usage','inbox','background-work'].map(id=>({id,title:id==='inbox'?'Agent inbox':id==='background-work'?'Background work':panelLabels[id as WorkspacePanelKind]}))} onSelectEditor={(kind,paneId)=>kind==='inbox'?openInbox(paneId):kind==='background-work'?openBackgroundWork(paneId):openSplitTool(kind as WorkspacePanelKind,paneId)}/></SummaryLayout>{convSplitState.error&&!layoutChooserOpen&&<p className="split-layout-error" role="alert">{convSplitState.error}</p>}</div>:<><DeferredUnmount open={Boolean(convSplitState.error)} render={(leaving,onExitEnd)=><div className="workspace-error" {...(leaving?{"data-leaving":true,onAnimationEnd:onExitEnd}:{})}><span role="alert">{convSplitState.error}</span><button type="button" className="quiet" disabled={retryingMainLayout} onClick={retryMainLayout}>Retry workspace layout</button></div>}/>{!convSplitState.error&&<LoadingState pending hasContent={false} label="Opening workspace layout..." skeleton={<WorkspaceSkeleton sidebar={false}/>} className="view-loading-state"/>}</>;};
+  const renderSplitRoot=()=>{const planeLayout=customDock?customConversationLayout:convSplitState.layout;return planeLayout?<div className="split-root-workarea"><SummaryLayout active={!rightWindowOpen&&Boolean(sharedUsageOwner)&&preferences.showUsageFooter&&liveUsageOpen} summaries={contextSummaries}><WorkspaceSplitLayout layout={planeLayout} onCommand={convSendSplitCommand} prepare={prepareWorkspace} renderView={renderConversationView} onActiveViewsChange={updateLiveUsageViews} floating={mainPlacement?Object.fromEntries(Object.entries(mainPlacement.floating).map(([id,entry])=>[id,entry.rect])):undefined} onReturnFloat={returnConversation} onDetachView={detachConversation} onMoveFloat={moveFloat} onRaiseFloat={raiseFloat} onDockFloat={dockFloat} emptyMainPaneId={!customDock&&mainPlacement?.mainSelection.kind==='empty'?resolveMainPaneId(planeLayout):undefined} title={view=>view.kind==='thread'?displayThreadTitle(snapshot.threads.find(item=>item.id===view.binding.threadId),'Unavailable conversation'):view.kind==='workspace'&&view.binding.resourceId==='agent-inbox'?'Agent inbox':view.kind==='workspace'&&view.binding.resourceId==='background-work'?'Background work':panelLabels[view.kind]} onDropThread={async(id,paneId,edge,outer)=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);await placeSplitThread(id,paneId,edge,outer).catch(cause=>reportError(messageOf(cause)));}} editorOptions={['thread','browser','files','diff','notes','plan','terminal','linked-pull-requests','context','usage','inbox','background-work'].map(id=>({id,title:id==='inbox'?'Agent inbox':id==='background-work'?'Background work':panelLabels[id as WorkspacePanelKind]}))} onSelectEditor={(kind,paneId)=>kind==='inbox'?openInbox(paneId):kind==='background-work'?openBackgroundWork(paneId):openSplitTool(kind as WorkspacePanelKind,paneId)}/></SummaryLayout>{convSplitState.error&&!layoutChooserOpen&&<p className="split-layout-error" role="alert">{convSplitState.error}</p>}</div>:<><DeferredUnmount open={Boolean(convSplitState.error)} render={(leaving,onExitEnd)=><div className="workspace-error" {...(leaving?{"data-leaving":true,onAnimationEnd:onExitEnd}:{})}><span role="alert">{convSplitState.error}</span><button type="button" className="quiet" disabled={retryingMainLayout} onClick={retryMainLayout}>Retry workspace layout</button></div>}/>{!convSplitState.error&&<LoadingState pending hasContent={false} label="Opening workspace layout..." skeleton={<WorkspaceSkeleton sidebar={false}/>} className="view-loading-state"/>}</>;};
   const conversationTitle=displayThreadTitle(thread);
   const conversationHeaderLabel=thread?.projectName?thread.projectName+' / '+conversationTitle:conversationTitle;
   const interfaceFont = preferences.interfaceFont === 'system' ? '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif' : preferences.interfaceFont === 'Inter' ? '"Inter Variable", sans-serif' : preferences.interfaceFont;
@@ -1886,7 +1899,8 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
       {loaded && thread && threadWorking(thread) && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.artifacts.some(artifact => artifact.threadId === thread.id && artifact.lifecycle === 'active')) && <RunStrip thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} />}
-      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} browseProject={id=>revealWorkspaceTool('files',id)} inspectChanges={()=>revealWorkspaceTool('diff')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
+      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} browseProject={id=>revealWorkspaceTool('files',id)} inspectChanges={()=>revealWorkspaceTool('diff')} openPullRequestPanel={()=>revealWorkspaceTool('pull-request')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
+
 
     </ChatView></div></SourceWorkbenchProvider>
     </SummaryLayout>}
