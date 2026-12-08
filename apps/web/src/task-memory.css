@@ -62,6 +62,14 @@
 :root[data-motion=off] .task-memory .memory-resume,
 :root[data-motion=off] .task-memory :is(.memory-note>.error-text,.memory-field-error,.memory-recovery,.memory-note>details) { animation:none !important; }
 .memory-note footer .memory-saved { color: var(--success); }
+
+.memory-empty{margin-top:16px;padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface);display:grid;justify-items:start;gap:6px}
+.memory-empty>svg{color:var(--muted);width:18px;height:18px}
+.memory-empty>strong{color:var(--text);font-size:13px;font-weight:600;line-height:18px}
+.memory-empty>p{margin:0;max-width:42ch;color:var(--muted);font-size:12px;font-weight:400;line-height:18px}
+.memory-empty>button{margin-top:4px;min-height:32px}
+@media (max-width:340px){.memory-empty{padding:12px}.memory-empty>button{width:100%}}
+
 .memory-delete-actions{display:flex;flex:1 1 220px;gap:8px;min-width:0;margin-right:auto;align-items:flex-start}
 .memory-delete-actions .memory-delete-confirm{flex:1 1 160px;margin-right:0;min-height:32px}
 .memory-delete-cancel{min-height:32px;padding:6px 10px;font-size:12px;line-height:18px;flex:0 0 auto}
