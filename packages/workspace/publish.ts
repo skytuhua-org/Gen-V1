@@ -211,6 +211,15 @@ export class PublishService {
     return 'uncertain';
   }
 
+  /** The confirmed commit outcome result is the post-commit git status; its
+   * head is the produced-publish fence. Missing or malformed evidence must
+   * never adopt a headless confirmation, or later unreviewed commits would
+   * pass the resume validation unfenced. */
+  private recoveredCommitHead(record: { result?: unknown } | null): string | undefined {
+    const head = (record?.result as { head?: unknown } | undefined)?.head;
+    return typeof head === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) ? head : undefined;
+  }
+
   /** Read-only recovery inspection: transitions uncertain steps out of uncertain
    * only where the durable journal proves the outcome. Never writes workspace or
    * remote state; persists resolved step transitions and a recovered result. */
@@ -227,8 +236,18 @@ export class PublishService {
       const staged = resolve('stage');
       const resolved = staged === 'confirmed' ? resolve('commit') : staged;
       if (resolved !== 'uncertain') {
-        operation.steps.commit = step(resolved);
-        changed = true;
+        if (resolved === 'confirmed') {
+          // Adopt only with the produced-head evidence; a headless confirmation
+          // would leave later unreviewed commits unfenced on resume.
+          const head = this.recoveredCommitHead(this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'commit')));
+          if (head) {
+            operation.steps.commit = step('confirmed', { receiptId: this.envelopeId(operation, 'commit'), head });
+            changed = true;
+          }
+        } else {
+          operation.steps.commit = step(resolved);
+          changed = true;
+        }
       }
     }
     if ((operation.steps.push.state === 'uncertain' || operation.steps.pr.state === 'uncertain')) {
@@ -284,8 +303,16 @@ export class PublishService {
         if (commitJournal?.status === 'confirmed') {
           // Crash between the commit confirmation and the step write: adopt the
           // journal truth before validating, or the moved head reads as drift.
-          existing.steps.commit = step('confirmed', { receiptId: this.envelopeId(existing, 'commit') });
-          this.saved(existing);
+          // The produced head is the resume fence; without it the outcome stays
+          // uncertain rather than confirming headless.
+          const recoveredHead = this.recoveredCommitHead(commitJournal);
+          if (recoveredHead) {
+            existing.steps.commit = step('confirmed', { receiptId: this.envelopeId(existing, 'commit'), head: recoveredHead });
+            this.saved(existing);
+          } else {
+            existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The commit outcome evidence is incomplete. Inspect before retrying.' } });
+            adopted = true;
+          }
         } else if (commitJournal?.status === 'started' || stageJournal?.status === 'started') {
           existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
           adopted = true;
@@ -379,7 +406,14 @@ export class PublishService {
       // the moved working copy by design.
       if (operation.steps.commit.state !== 'confirmed') {
         const commitRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'commit'));
-        if (commitRecord?.status === 'confirmed') this.setStep(operation, 'commit', step('confirmed', { receiptId: this.envelopeId(operation, 'commit') }));
+        if (commitRecord?.status === 'confirmed') {
+          const recoveredHead = this.recoveredCommitHead(commitRecord);
+          if (recoveredHead) this.setStep(operation, 'commit', step('confirmed', { receiptId: this.envelopeId(operation, 'commit'), head: recoveredHead }));
+          else {
+            this.setStep(operation, 'commit', step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The commit outcome evidence is incomplete. Inspect before retrying.' } }));
+            return operation;
+          }
+        }
       }
       const prJournal = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'pr'));
       if (!operation.result && prJournal?.status === 'confirmed') {

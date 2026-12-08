@@ -365,7 +365,7 @@ it('adopts a journal-confirmed commit and resumes past the moved head',async()=>
  }));
  vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
   if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
-  if(id==='publish-1:commit')return{status:'confirmed' as const,type:'project.commit'};
+  if(id==='publish-1:commit')return{status:'confirmed' as const,type:'project.commit',result:{head:next}};
   return null;
  });
  vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head:next,revision:nextRevision}));
@@ -393,4 +393,40 @@ it('refuses to continue when the staged content changed after the review',async(
  const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
  await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
  expect(execute).not.toHaveBeenCalled();
+});
+
+it('fences recovered commits: an inspect-resolved commit refuses later unreviewed heads',async()=>{
+ // Recovery adoption must carry the produced head, or resume would push commits
+ // the approval never covered.
+ const fixture=await uncertainFixture({status:'confirmed',type:'project.commit',result:{head:next}});
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps.commit).toMatchObject({state:'confirmed',head:next});
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head:'f'.repeat(40),revision:nextRevision}));
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(execute).not.toHaveBeenCalled();
+});
+
+it('fences recovered commits: crash adoption refuses later unreviewed heads before any pull request write',async()=>{
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'not-started'},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
+  if(id==='publish-1:commit')return{status:'confirmed' as const,type:'project.commit',result:{head:next}};
+  return null;
+ });
+ // The branch advanced beyond the recovered publish commit.
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head:'f'.repeat(40),revision:nextRevision}));
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(execute).not.toHaveBeenCalled();
+});
+
+it('keeps a journal-confirmed commit uncertain when the produced-head evidence is missing',async()=>{
+ const fixture=await uncertainFixture({status:'confirmed',type:'project.commit'});
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps.commit.state).toBe('uncertain');
 });
