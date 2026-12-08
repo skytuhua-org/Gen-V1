@@ -11,7 +11,7 @@ export interface WidgetRuntimeOptions {
 }
 export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const { iframe, identity, html, stateSchemaVersion } = options;
-  let disposed = false, frameReady = false, workerReady = false, lastRender: unknown, published: unknown, pendingPing = '', pendingPingStartedAt = 0, lastWatchdogTick = performance.now(), windowStart = performance.now(), messages = 0;
+  let disposed = false, frameReady = false, workerReady = false, lastRender: unknown, published: unknown, pendingPing = '', pendingPingStartedAt = 0, startupStartedAt = performance.now(), lastWatchdogTick = performance.now(), windowStart = performance.now(), messages = 0;
   let workerSource: string | undefined, workerStarted = false;
   const pendingMessages: Record<string, unknown>[] = [];
   const abort = new AbortController();
@@ -19,7 +19,7 @@ export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const postWorker = (message: Record<string, unknown>) => frame('worker.post', message);
   function startWorker() {
     if (disposed || !frameReady || !workerSource || workerStarted) return;
-    workerStarted = true;
+    workerStarted = true; startupStartedAt = performance.now();
     frame('worker.start', { source: workerSource }); workerSource = undefined;
   }
   // Only this fixed trusted host asset is fetched, never a model-provided URL.
@@ -52,8 +52,11 @@ export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const watchdog = setInterval(() => {
     const now = performance.now(), suspended = now - lastWatchdogTick > 1000;
     lastWatchdogTick = now;
-    if (!workerReady) return;
-    if (suspended) { pendingPing = ''; pendingPingStartedAt = 0; }
+    if (suspended) { pendingPing = ''; pendingPingStartedAt = 0; if (!workerReady) startupStartedAt = now; }
+    if (!workerReady) {
+      if (now - startupStartedAt > 2000) fail('Generated app exceeded its execution limit. Its worker was terminated.');
+      return;
+    }
     if (!pendingPing) {
       pendingPing = crypto.randomUUID(); pendingPingStartedAt = now;
       postWorker({ type: 'ping', nonce: pendingPing });

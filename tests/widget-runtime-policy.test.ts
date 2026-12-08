@@ -115,9 +115,9 @@ function widgetControllerFixture(){
  const send=(type:string,payload?:unknown)=>messageListener?.({source:frameWindow,data:{channel:'harness-widget',...identity,type,payload}} as MessageEvent);
  const worker=(payload:unknown)=>send('worker.message',payload);
  return {
-  async start(){
+  async start(options:{workerReady?:boolean}={}){
    await new Promise(resolve=>setImmediate(resolve));
-   send('ready');worker({type:'ready'});
+   send('ready');if(options.workerReady!==false)worker({type:'ready'});
   },
   tick(){intervals[1]?.();},
   advance(ms:number){now+=ms;},
@@ -158,6 +158,25 @@ describe('widget watchdog timer suspension',()=>{
   const fixture=widgetControllerFixture();
   try{
    await fixture.start();fixture.tick();
+   for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+
+ it('still fails a worker that never becomes ready after the bounded startup deadline',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+ it('renews the never-ready startup deadline after host timer suspension',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
    for(let round=0;round<9;round++){fixture.advance(250);fixture.tick();}
    expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
   }finally{fixture.cleanup();}
