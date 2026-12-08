@@ -52,7 +52,7 @@ async function makeWorktree(dataDir: string, root: string, workspaceId: string, 
 const OLD = new Date(Date.now() - 3 * 24 * 60 * 60 * 1000).toISOString();
 
 function seedThread(store: Store, over: Record<string, unknown>) {
-  const thread = { id: 'thread-1', title: 'T', projectId: 'project-1', status: 'completed', runId: null, updatedAt: OLD, ...over } as Thread;
+  const thread = { id: 'thread-1', title: 'T', projectId: 'project-1', status: 'completed', runId: null, updatedAt: OLD, kind: 'delegate', ...over } as Thread;
   store.internal('fixture.thread', thread.id, () => { store.put('thread', thread.id, thread.id, thread); });
   return thread;
 }
@@ -111,6 +111,85 @@ it('preserves active, immature, dirty, unmanaged and replaced worktrees with exa
   for (const c of [...cases.map(c => c.ws), 'a5'.padEnd(8, 'e'), 'a7'.padEnd(8, 'g')]) {
     expect(lstatSync(join(dataDir, 'worktrees', c)).isDirectory()).toBe(true);
   }
+});
+
+it('removes a worktree whose branch committed divergent content cleanly', async () => {
+  const { store, dataDir, root } = fixture();
+  seedThread(store, { id: 'thread-1' });
+  const { path, binding, common } = await makeWorktree(dataDir, root, 'c1cccccc', 'thread-1');
+  const branch = binding.branch;
+  // The branch carries committed work the main checkout does not have: the
+  // linked-worktree probe must still report clean. Probing through the common
+  // directory would misreport this exact case as dirty.
+  writeFileSync(join(path, 'branch-only.txt'), 'committed-on-branch');
+  git(['add', 'branch-only.txt'], path);
+  git(['-c', 'user.email=test@example.com', '-c', 'user.name=test', 'commit', '-m', 'branch work'], path);
+  seedBinding(store, binding);
+  const report = await collectWorktreeGarbage(store, { git: 'git' });
+  expect(report.entries).toEqual([expect.objectContaining({ workspaceId: 'c1cccccc', outcome: 'removed' })]);
+  expect(() => lstatSync(path)).toThrow();
+  // Every committed byte stays recoverable through the preserved branch ref.
+  const shown = git(['show', branch + ':branch-only.txt'], common);
+  expect(shown).toBe('committed-on-branch');
+});
+
+it('preserves a worktree containing ignored files', async () => {
+  const { store, dataDir, root } = fixture();
+  seedThread(store, { id: 'thread-1' });
+  const { path, binding } = await makeWorktree(dataDir, root, 'c2cccccc', 'thread-1');
+  // Ignored content commonly includes credentials or operator state; plain
+  // worktree remove deletes it without requiring force, so it must count as
+  // dirty for collection purposes.
+  writeFileSync(join(path, '.gitignore'), 'secret.txt\n');
+  git(['add', '.gitignore'], path);
+  git(['-c', 'user.email=test@example.com', '-c', 'user.name=test', 'commit', '-m', 'ignore rules'], path);
+  writeFileSync(join(path, 'secret.txt'), 'operator-secret');
+  seedBinding(store, binding);
+  const report = await collectWorktreeGarbage(store, { git: 'git' });
+  expect(report.entries[0]).toMatchObject({ outcome: 'dirty' });
+  expect(lstatSync(join(path, 'secret.txt')).isFile()).toBe(true);
+});
+
+it('removes a production-shaped worktree carrying only the host pin marker', async () => {
+  const { store, dataDir, root } = fixture();
+  seedThread(store, { id: 'thread-1' });
+  const { path, binding } = await makeWorktree(dataDir, root, 'c3cccccc', 'thread-1');
+  writeFileSync(join(path, '.harness-directory-guard'), '');
+  seedBinding(store, binding);
+  const report = await collectWorktreeGarbage(store, { git: 'git' });
+  expect(report.entries[0]).toMatchObject({ outcome: 'removed' });
+  expect(() => lstatSync(path)).toThrow();
+});
+
+it('preserves terminal main and side threads as resumable', async () => {
+  const { store, dataDir, root } = fixture();
+  // Main and side conversation threads can be resumed after completion, so
+  // their bindings are never eligible even when terminal and mature.
+  seedThread(store, { id: 'th-main', kind: 'main' });
+  seedThread(store, { id: 'th-side', kind: 'side' });
+  const main = await makeWorktree(dataDir, root, 'c4cccccc', 'th-main');
+  const side = await makeWorktree(dataDir, root, 'c5cccccc', 'th-side');
+  seedBinding(store, main.binding);
+  seedBinding(store, side.binding);
+  const report = await collectWorktreeGarbage(store, { git: 'git' });
+  const byId = new Map(report.entries.map(e => [e.workspaceId, e.outcome]));
+  expect(byId.get('c4cccccc')).toBe('resumable-thread');
+  expect(byId.get('c5cccccc')).toBe('resumable-thread');
+  expect(lstatSync(main.path).isDirectory()).toBe(true);
+  expect(lstatSync(side.path).isDirectory()).toBe(true);
+});
+
+it('persists a bounded operator receipt without private paths', async () => {
+  const { store, dataDir, root } = fixture();
+  seedThread(store, { id: 'thread-1' });
+  const { binding } = await makeWorktree(dataDir, root, 'c6cccccc', 'thread-1');
+  seedBinding(store, binding);
+  await collectWorktreeGarbage(store, { git: 'git' });
+  const receipt = store.get('maintenanceWorktreeGc', 'latest') as { removed?: number; entries?: { workspaceId: string }[]; recordedAt?: string } | null;
+  expect(receipt).toBeTruthy();
+  expect(receipt?.removed).toBe(1);
+  expect(receipt?.entries?.[0]?.workspaceId).toBe('c6cccccc');
+  expect(JSON.stringify(receipt)).not.toContain(binding.path);
 });
 
 it('reports missing worktrees without failure and never touches unbound directories', async () => {

@@ -1,4 +1,4 @@
-import { lstat, readdir } from "node:fs/promises";
+import { lstat, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../storage/store.ts";
 import type { Thread } from "../contracts/index.ts";
@@ -13,11 +13,15 @@ import type { WorkspaceBinding } from "./tools.ts";
  * any terminal write to it is newer than the cutoff (#3701). */
 export const WORKTREE_GC_MATURITY_MS = 24 * 60 * 60 * 1000;
 export const WORKTREE_GC_BATCH_LIMIT = 64;
+/** Receipts persist one bounded record per run so operators can see what was
+ * collected, deferred or preserved without user content or private paths. */
+export const WORKTREE_GC_RECEIPT_LIMIT = 200;
 
 export type WorktreeGcOutcome =
   | "removed"
   | "would-remove"
   | "active-thread"
+  | "resumable-thread"
   | "immature"
   | "dirty"
   | "missing"
@@ -47,9 +51,16 @@ export interface WorktreeGcOptions {
   maturityMs?: number;
   batchLimit?: number;
   git?: string;
+  /** Skip persisting the bounded receipt record (tests only). */
+  skipReceipt?: boolean;
 }
 
 const TERMINAL_THREAD_STATUSES = new Set(["completed", "failed"]);
+/** The host pin marker is written into every guarded managed worktree root by
+ * the path-guard mechanism; it is host metadata, never user content, so its
+ * presence alone does not make a worktree dirty. The exclusion matches the
+ * exact leaf semantics the rest of the host already uses. */
+const GUARD_MARKER_STATUS = "?? .harness-directory-guard";
 
 function inside(root: string, candidate: string): boolean {
   const base = root.replaceAll("\\", "/").replace(/\/+$/, "") + "/";
@@ -57,19 +68,32 @@ function inside(root: string, candidate: string): boolean {
   return normalized.startsWith(base) && !normalized.slice(base.length).includes("/");
 }
 
-async function worktreeClean(executable: string, metadata: string, worktree: string): Promise<boolean | null> {
+/** Cleanliness evidence must come from the linked worktree's own metadata:
+ * probing through the common directory uses the main checkout's HEAD and
+ * index, which misreports every divergent branch. Ignored files count as
+ * dirty because plain `git worktree remove` deletes them without requiring
+ * force, and ignored content commonly includes credentials or operator state
+ * that must never be collected. The exact host pin marker is the sole
+ * exclusion; everything else — modified, staged, untracked or ignored —
+ * preserves the worktree. Returns null when git cannot answer. */
+async function worktreeClean(executable: string, gitDirectory: string, worktree: string): Promise<boolean | null> {
   try {
-    const out = await nativeGit(executable, metadata, worktree, ["status", "--porcelain", "--no-renames"], new AbortController().signal);
-    return out.trim().length === 0;
+    const out = await nativeGit(executable, gitDirectory, worktree, ["status", "--porcelain", "--no-renames", "--ignored"], new AbortController().signal);
+    const lines = out.split("\n").map((line) => line.replace(/\r$/, "")).filter((line) => line.length > 0);
+    return lines.every((line) => line === GUARD_MARKER_STATUS);
   } catch {
     return null;
   }
 }
 
 /** Collect finished managed working copies whose owning thread is terminal and
- * inactive. Never deletes refs: branches always survive, so committed work
- * stays recoverable; dirty, replaced, missing, active or unverifiable
- * worktrees are preserved with an explicit receipt (#3701). */
+ * inactive. Eligibility is restricted to the exact managed-child terminal
+ * lifecycle: only delegate child threads, whose transcripts are read-only once
+ * finished and can never be resumed, may lose their working copy. Main and
+ * side conversation threads stay resumable after completion, so their
+ * bindings are always preserved. Never deletes refs: branches always survive,
+ * so committed work stays recoverable; dirty, replaced, missing, active or
+ * unverifiable worktrees are preserved with an explicit receipt (#3701). */
 export async function collectWorktreeGarbage(store: Store, options: WorktreeGcOptions = {}): Promise<WorktreeGcReport> {
   const dryRun = options.dryRun === true;
   const now = options.now ?? Date.now();
@@ -89,6 +113,7 @@ export async function collectWorktreeGarbage(store: Store, options: WorktreeGcOp
 
       const thread = storedWorkspaceCustodyThread(store, binding.threadId) as Thread | null;
       if (!thread || thread.runId || !TERMINAL_THREAD_STATUSES.has(String(thread.status))) { entry.outcome = "active-thread"; continue; }
+      if (thread.kind !== "delegate") { entry.outcome = "resumable-thread"; continue; }
       const updatedAt = Date.parse(String(thread.updatedAt ?? ""));
       if (!Number.isFinite(updatedAt) || now - updatedAt < maturityMs) { entry.outcome = "immature"; continue; }
 
@@ -97,13 +122,17 @@ export async function collectWorktreeGarbage(store: Store, options: WorktreeGcOp
       if (!info.isDirectory() || info.isSymbolicLink()) { entry.outcome = "replaced"; entry.reason = "path is not an ordinary directory"; continue; }
       if (!sameIdentity(await directoryIdentity(binding.path), binding.identity)) { entry.outcome = "replaced"; entry.reason = "directory identity changed"; continue; }
 
-      const clean = await worktreeClean(executable, binding.commonDirectory, binding.path);
+      const clean = await worktreeClean(executable, binding.gitDirectory, binding.path);
       if (clean === null) { entry.outcome = "unverified"; entry.reason = "git status could not be read"; continue; }
       if (!clean) { entry.outcome = "dirty"; continue; }
 
       if (report.removed + report.deferred >= batchLimit) { report.deferred++; entry.outcome = "unverified"; entry.reason = "batch limit reached"; continue; }
       if (dryRun) { entry.outcome = "would-remove"; report.removed++; continue; }
 
+      // The host pin marker is host metadata, not user content; plain
+      // worktree removal refuses untracked files, so the marker is retired
+      // first. Everything else untracked or ignored already failed the probe.
+      await rm(join(binding.path, ".harness-directory-guard"), { force: true });
       // Plain removal — never forced: Git re-checks cleanliness itself, so a
       // worktree that gained changes after the status probe is still refused.
       // The branch is deliberately never deleted; refs are recovery paths.
@@ -117,6 +146,24 @@ export async function collectWorktreeGarbage(store: Store, options: WorktreeGcOp
       entry.reason = String(error instanceof Error ? error.message : error).slice(0, 200);
       report.deferred++;
     }
+  }
+
+  if (!options.skipReceipt) {
+    // Bounded operator evidence: identifiers, outcomes and short reasons only —
+    // no user content, credentials or private paths. One latest record per run
+    // keeps the surface small while making silent partial collection visible.
+    const entries = report.entries.slice(0, WORKTREE_GC_RECEIPT_LIMIT);
+    store.privateDiagnosticTransaction(() => {
+      store.put("maintenanceWorktreeGc", "latest", null, {
+        recordedAt: new Date(now).toISOString(),
+        dryRun: report.dryRun,
+        scannedBindings: report.scannedBindings,
+        removed: report.removed,
+        deferred: report.deferred,
+        entries,
+        truncated: report.entries.length - entries.length,
+      });
+    });
   }
   return report;
 }
