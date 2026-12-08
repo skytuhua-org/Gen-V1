@@ -3641,6 +3641,7 @@
     "packages/workspace/terminal.ts",
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
+    "packages/workspace/worktree-gc.ts",
     "patches/node-pty-1.1.0.patch",
     "playwright.config.ts",
     "plugins/personal-visuals/README.md",
@@ -6403,6 +6404,7 @@
     "packages/workspace/terminal.ts",
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
+    "packages/workspace/worktree-gc.ts",
     "tests/skill-materialize.test.ts"
   ]
 }
