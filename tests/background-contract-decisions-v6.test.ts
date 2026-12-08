@@ -169,7 +169,7 @@ describe("M10-D03 clock movement", () => {
     let finishOld!: () => void, finishNew!: () => void;
     const old = new Promise<void>(resolve => { finishOld = resolve; });
     const next = new Promise<void>(resolve => { finishNew = resolve; });
-    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now,
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, limits: { leaseMs: interval * 3 },
       deliver: async ({ occurrence }) => {
         await (occurrence.scheduledDueAtMs === anchor ? old : next);
         return { status: "DELIVERED" };
