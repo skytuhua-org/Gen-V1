@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
 import Ajv from 'ajv';
 import {z} from 'zod';
 import {Store, digest} from '../storage/store.ts';
@@ -120,7 +121,7 @@ interface WorkArtifact { id: string; workId: string; kind: 'raw-output' | 'late-
 /** Path containment for grant paths, normalized for Windows separators and
  * case; a grant outside the proven worktree loses its writable bit. */
 function pathWithin(candidate: string, root: string): boolean {
-  const norm = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const norm = (value: string) => resolve(value).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const parent = norm(root), child = norm(candidate);
   return child === parent || child.startsWith(parent + '/');
 }
