@@ -40,7 +40,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   const [sourceThreads, setSourceThreads] = useState<string[]>([]), [source, setSource] = useState<MemorySourceDetail>();
   const [editor, setEditor] = useState<MemoryItemV1>(), [editorText, setEditorText] = useState<string>(), [forget, setForget] = useState<{item: MemoryItemV1; preview: MemoryForgetPreview}>();
   const [detailPending, setDetailPending] = useState(false);
-  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null), pendingTabFocus = useRef<Tab | undefined>(undefined);
+  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; text: string; itemId: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null), pendingTabFocus = useRef<Tab | undefined>(undefined);
   const scope = useRef<MemoryScope | undefined>(undefined), pendingRead = useRef<AbortController | undefined>(undefined), pendingDetail = useRef<AbortController | undefined>(undefined);
   const configDirty = useRef(false), retry = useRef<{signature: string; commandId: string} | undefined>(undefined);
   const ownerKey = memoryOwnerKey(owner), id = useId();
@@ -116,7 +116,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   }
   const blocked = busy || loading, mutationBlocked = blocked || readOnly, rows = view?.items.filter(({item}) => tab === 'Accepted' ? item.state === 'ACCEPTED' || item.state === 'EXPIRED' && !rejectedProposal(item) : tab === 'Proposals' ? item.state === 'PROPOSED' || rejectedProposal(item) : tab === 'Conflicts' ? item.state === 'CONFLICT' : false) ?? [];
   const sourceScopeDirty = view ? sourceScopeSelectionDirty(sourceThreads, view.sourceThreadIds) : false, sourceScopeStatus = sourceScopeDirty ? sourceThreads.length ? 'Unsaved source conversation changes.' : 'Select at least one source conversation.' : '', sourceScopeStatusId = `${id}-source-scope-status`;
-  const rememberFocusedAction = (target: HTMLElement) => {focusedMemoryAction.current = {label: target.getAttribute('aria-label') ?? target.textContent ?? '', element: target};};
+  const rememberFocusedAction = (target: HTMLElement) => {focusedMemoryAction.current = {label: target.getAttribute('aria-label') ?? target.textContent ?? '', text: target.textContent ?? '', itemId: target.closest('.project-memory-row')?.getAttribute('data-memory-item-id') ?? '', element: target};};
   useEffect(() => {
     let cancelled = false, second = 0;
     const first = requestAnimationFrame(() => {second = requestAnimationFrame(() => {
@@ -132,7 +132,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
           if (!action.element.matches(':disabled') && focused !== action.element && focusMissing) action.element.focus();
           return;
         }
-        const sameLogicalAction = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label);
+        const rowButtons = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).filter(button => !action.itemId || button.closest('.project-memory-row')?.getAttribute('data-memory-item-id') === action.itemId), sameLogicalAction = rowButtons.find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label) ?? rowButtons.find(button => button.textContent === action.text);
         if (sameLogicalAction) {
           if (!sameLogicalAction.matches(':disabled') && focusMissing) sameLogicalAction.focus();
           return;
@@ -195,7 +195,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
 
 function MemoryRow({row, projectName, disabled, readOnly, onAction, onFocusAction, onEdit, onSource, onForget}: {row: Row; projectName: string; disabled: boolean; readOnly: boolean; onAction: (operation: MemoryAction) => Promise<boolean>; onFocusAction: (target: HTMLElement) => void; onEdit: (item: MemoryItemV1) => void; onSource: (item: MemoryItemV1, ref: MemorySourceRefV1) => void; onForget: (item: MemoryItemV1) => void}) {
   const {item} = row, mutationBlocked = disabled || readOnly, reactivates = item.state === 'EXPIRED', editLabel = reactivates ? 'Edit and reactivate' : item.state === 'PROPOSED' ? 'Edit and accept' : 'Edit', name = memoryDisplayName(item), memoryName = `memory “${name}”`;
-  return <article className="project-memory-row" aria-label={`Memory “${name}”`}>
+  return <article className="project-memory-row" data-memory-item-id={item.id} aria-label={`Memory “${name}”`}>
     <header><strong>{label(item.kind)}</strong><span>{rejectedProposal(item) ? 'Rejected' : label(item.state)} · revision {item.revision}</span></header>
     <p className="project-memory-text">{item.text}</p>
     <dl className="project-memory-metadata"><dt>Project</dt><dd>{projectName}</dd><dt>Age</dt><dd><time dateTime={item.observedAt} title={date(item.observedAt)}>{age(item.observedAt)}</time></dd><dt>Expiry</dt><dd>{item.expiresAt ? <time dateTime={item.expiresAt}>{date(item.expiresAt)}</time> : 'None'}</dd><dt>Last used</dt><dd>{row.lastUsedAt ? <time dateTime={row.lastUsedAt}>{date(row.lastUsedAt)}</time> : 'Never'}</dd><dt>Asserted by</dt><dd>{label(item.assertedBy.kind)} · {item.sensitivity === 'SENSITIVE' ? 'Sensitive' : 'Normal sensitivity'}</dd><dt>Source</dt><dd>{item.sourceRefs.map((ref, index) => <span className="project-memory-source" key={`${ref.digest}:${index}`}><span>{label(ref.sourceKind)} · {label(ref.observedStatus)}</span><button type="button" disabled={disabled} aria-label={`View pinned source ${index + 1} for ${memoryName}`} onFocus={event => onFocusAction(event.currentTarget)} onClick={() => onSource(item, ref)}>View pinned source</button></span>)}</dd></dl>
