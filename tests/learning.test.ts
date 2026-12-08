@@ -29,6 +29,8 @@ it('reserves a separate account-pinned learning session and publishes only after
  const x=await setup(),source=job();expect(await x.coordinator.start(source)).toBe(true);
  const input=x.runtime.inputs[0];expect(input).toMatchObject({modelId:source.modelId,accountId:source.accountId,resources:[],sessionPath:null});
  expect(input.threadId).not.toBe(source.source.threadId);expect(input.runId).not.toBe(source.source.runId);expect(input.prompt).toContain(source.prompt);expect(input.prompt).toContain('quoted');
+ expect(input.prompt).toContain('fresh-read update targets');expect(input.prompt).toContain('pending approval is not applied');expect(input.prompt.match(/No change is valid/g)).toHaveLength(1);
+ expect(Buffer.byteLength(input.prompt)-Buffer.byteLength(source.prompt)).toBeLessThan(1000);
  expect(x.coordinator.busy).toBe(true);expect(x.result).not.toHaveBeenCalled();
  x.runtime.event('settled');await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.runtime.disposed).toBe(1);expect(x.coordinator.busy).toBe(false);
  expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',toolCalls:0,appliedChanges:0});
