@@ -6,3 +6,9 @@ export function safeExternalHttpsUrl(value:string|undefined|null):string|undefin
  if(parsed.protocol.toLowerCase()!=='https:'||!parsed.hostname||parsed.username||parsed.password)return undefined;
  return value;
 }
+
+/** Human-facing label for an already validated HTTPS URL. */
+export function safeExternalHttpsLinkLabel(value:string):'Open on GitHub'|'Open external details'{
+ const hostname=new URL(value).hostname.toLowerCase();
+ return hostname==='github.com'||hostname.endsWith('.github.com')?'Open on GitHub':'Open external details';
+}
