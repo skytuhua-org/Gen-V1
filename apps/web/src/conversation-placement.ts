@@ -33,6 +33,39 @@ export interface ConversationPlacementRecord{
  recovery?:'layout-changed';
 }
 
+/** Choose one of eight deterministic cascade slots, cyclically skipping exact occupied x/y pairs. */
+export function chooseCascadeIndex(floating:Record<string,FloatingPlacementEntry>):number{
+ const entries=Object.values(floating),start=entries.length%8,occupied=new Set(entries.map(entry=>`${entry.rect.x},${entry.rect.y}`));
+ for(let step=0;step<8;step++){
+  const index=(start+step)%8;
+  if(!occupied.has(`${48+index*24},${48+index*24}`))return index;
+ }
+ return start;
+}
+/** Floating key order is the renderer-local back-to-front stacking order. */
+export function raiseFloatingPlacement(record:ConversationPlacementRecord,viewId:string):ConversationPlacementRecord{
+ const keys=Object.keys(record.floating),entry=record.floating[viewId];
+ if(!entry||keys[keys.length-1]===viewId)return record;
+ const floating:Record<string,FloatingPlacementEntry>={};
+ for(const key of keys)if(key!==viewId)floating[key]=record.floating[key]!;
+ floating[viewId]=entry;
+ return {...record,floating};
+}
+/** Reorder stored floating keys without projecting their rectangles through viewport reconciliation. Returns null when no write is needed. */
+export function raiseStoredFloatingPlacement(raw:string|null,workspaceId:string,viewId:string):ConversationPlacementRecord|null{
+ if(!raw||raw.length>65536||!parseRecord(raw,workspaceId)?.floating[viewId])return null;
+ let value:unknown;try{value=JSON.parse(raw);}catch{return null;}
+ if(!value||typeof value!=='object')return null;
+ const storedFloating=(value as {floating?:unknown}).floating;
+ if(!storedFloating||typeof storedFloating!=='object')return null;
+ const entries=storedFloating as Record<string,unknown>,keys=Object.keys(entries);
+ if(keys[keys.length-1]===viewId)return null;
+ const floating:Record<string,unknown>={};
+ for(const key of keys)if(key!==viewId)floating[key]=entries[key];
+ floating[viewId]=entries[viewId];
+ return {...(value as Record<string,unknown>),floating} as ConversationPlacementRecord;
+}
+
 export const conversationPlacementKey=(workspaceId:string)=>`harness:conversation-placement:v1:${workspaceId}`;
 const DEFAULT_RECT:ChatRect={x:40,y:40,width:420,height:520};
 const finite=(value:unknown,fallback:number)=>typeof value==='number'&&Number.isFinite(value)?value:fallback;
@@ -223,7 +256,7 @@ export function readConversationPlacement(raw:string|null,layout:SplitWorkspaceL
 
  if(stored&&intent){
   if(layout.revision===intent.baseRevision){
-   // The command never landed: keep the last acknowledged state and drop the unapplied intent.
+   // The command never landed: keep the last acknowledged state without applying the intent.
    mainSelection=stored.mainSelection;mainBasis=stored.mainBasis;
   }else if(expectationHolds(layout,intent.expectation)){
    // The command landed as captured: publish the desired local state once, without resending.
@@ -261,4 +294,10 @@ export function readConversationPlacement(raw:string|null,layout:SplitWorkspaceL
  }
 
  return {version:1,workspaceId:layout.id,mainPaneId,mainSelection,floating,mainBasis,...(recovery?{recovery}:{})};
+}
+
+/** Raw unresolved intent local placement writes must carry forward without changing reader reconciliation semantics. */
+export function readUnresolvedPlacementIntent(raw:string|null,layout:SplitWorkspaceLayout):PendingPlacementIntent|undefined{
+ const pending=parseRecord(raw,layout.id)?.pending;
+ return pending&&layout.revision===pending.baseRevision?pending:undefined;
 }

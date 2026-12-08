@@ -109,7 +109,7 @@ import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '..
 import type {SplitDropEdge,SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
 import {WorkspaceSplitLayout,PaneCompactContext} from './WorkspaceSplitLayout';
 import {getSplitWorkspace,sendSplitWorkspaceCommand,useSplitWorkspaceState} from './split-workspace-api';
-import {readConversationPlacement,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
+import {readConversationPlacement,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,chooseCascadeIndex,raiseStoredFloatingPlacement,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
 import {clampChatRect,readChatLayout,resetChatLayout,type ChatLayout,type ChatRect} from '../../../packages/ui-shell/chat-layout.ts';
 const storedChatLayout=():ChatLayout=>{try{return readChatLayout(localStorage);}catch{return {mode:'full',detached:false};}};
 import {useSplitWorkspaceProfiles,useSplitLayoutProfileActions} from './split-workspace-profiles';
@@ -128,7 +128,9 @@ import {BackgroundWork} from './BackgroundWork';
 import {ConversationFind,useConversationFindControls} from './ConversationFind';
 import {UserPromptDisclosure} from './UserPromptDisclosure';
 import {canLoadConversationHistory} from './conversation-find';
-import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerptDraftKey,readTerminalExcerpts,serializeTerminalExcerpts,type TerminalExcerpt} from './terminal-excerpts';
+import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerptDraftKey,readTerminalExcerpts,type TerminalExcerpt} from './terminal-excerpts';
+import {changePastedTexts,clearAcceptedPastes,pasteDraftKey,readPastedTexts,serializeComposerPrompt,shouldCollapse,normalizePaste,countLines,lineLabel,PASTED_TEXT_MAX_COUNT,PASTED_TEXT_MAX_BYTES,type PastedText} from './pasted-text';
+import {insertDraftText} from './saved-drafts';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {CiMessageChip} from './CiFailurePanel';
@@ -304,8 +306,16 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
   const excerpts=shared?sharedState.excerpts??[]:localExcerpts;
   useEffect(()=>{if(shared)return;let current=true;setExcerptsReady(false);const accept=(value:unknown)=>{try{setLocalExcerpts(readTerminalExcerpts(value));setExcerptsReady(true);}catch{setExcerptsReady(false);setError('Terminal excerpts could not be recovered. Keep this workspace open.');}};const unsubscribe=journalSubscribe(excerptDraftKey(key),accept);void journalReadRecord(excerptDraftKey(key)).then(record=>{if(current)accept(record?.value);}).catch(()=>{if(current)setError('Terminal excerpts could not be recovered. Keep this workspace open.');});return()=>{current=false;unsubscribe();};},[key,shared]);
   const updateExcerpt=(id:string,text?:string)=>sharedComposers&&sharedTarget?(text===undefined?sharedComposers.removeExcerpt(sharedTarget,id):sharedComposers.editExcerpt(sharedTarget,id,text)):changeTerminalExcerpts(key,current=>text===undefined?current.filter(e=>e.id!==id):current.map(e=>e.id===id?editTerminalExcerpt(e,text):e));
+  const [localPastes,setLocalPastes]=useState<PastedText[]>([]),[pastesReady,setPastesReady]=useState(false);
+  const pastes=shared?sharedState.pastes??[]:localPastes;
+  useEffect(()=>{if(shared)return;let current=true;setPastesReady(false);const accept=(value:unknown)=>{try{setLocalPastes(readPastedTexts(value));setPastesReady(true);}catch{setPastesReady(false);setError('Pasted text drafts could not be recovered. Keep this workspace open.');}};const unsubscribe=journalSubscribe(pasteDraftKey(key),accept);void journalReadRecord(pasteDraftKey(key)).then(record=>{if(current)accept(record?.value);}).catch(()=>{if(current)setError('Pasted text drafts could not be recovered. Keep this workspace open.');});return()=>{current=false;unsubscribe();};},[key,shared]);
+  const updatePaste=(id:string,text?:string)=>{justCollapsed.current=undefined;return sharedComposers&&sharedTarget?(text===undefined?sharedComposers.removePaste(sharedTarget,id):sharedComposers.editPaste(sharedTarget,id,text)):changePastedTexts(draftTarget.current,current=>text===undefined?current.filter(p=>p.id!==id):current.map(p=>p.id===id?{...p,text}:p));};
+  const justCollapsed=useRef<{id:string;caret:number;draft:string;generation:string|undefined;text:string}|undefined>(undefined),inlineOverride=useRef<number|undefined>(undefined);
+  const [pasteCaption,setPasteCaption]=useState(''),[pasteAnnouncement,setPasteAnnouncement]=useState(''),pasteCaptionTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
+  const announcePaste=(lines:number)=>{const mod=/mac/i.test(navigator.platform)?'⌘Z':'Ctrl+Z';setPasteAnnouncement(`Pasted ${lineLabel(lines)} as an attachment. Press ${mod} to paste inline.`);setPasteCaption(`Pasted as attachment · ${mod} to paste inline`);clearTimeout(pasteCaptionTimer.current);pasteCaptionTimer.current=setTimeout(()=>{setPasteCaption('');setPasteAnnouncement('');},6000);};
+  const insertPasteText=(text:string)=>{const area=input.current;if(!area)return;const wasBrowsing=promptHistory.browsing;if(wasBrowsing)promptHistory.onDraftChange();const base=wasBrowsing?draftLatest.current:area.value;const result=insertDraftText(base,text,wasBrowsing?base.length:area.selectionStart);area.focus();updateDraft(result.text);requestAnimationFrame(()=>{area.setSelectionRange(result.caret,result.caret);});};
   const [contextOpen, setContextOpen] = useState(false);
-  const memoryPrompt = useMemo(() => {try {return serializeTerminalExcerpts(draft, excerpts);} catch {return undefined;}}, [draft, excerpts]);
+  const memoryPrompt = useMemo(() => {try {return serializeComposerPrompt(draft, pastes, excerpts);} catch {return undefined;}}, [draft, pastes, excerpts]);
   const memoryOwner = thread?.projectId && !threadParent(thread) && !delegatedThread(thread) && draftProject.context?.threadId === thread.id && draftProject.context.project.id === thread.projectId && draftProject.context.project.authority.kind === 'local' ? {projectId: thread.projectId, threadId: thread.id, accountId: thread.accountId ?? null} : undefined;
   const preparedMemory = useProjectMemoryPreparation(memoryOwner && memoryPrompt !== undefined && modelId ? {owner: memoryOwner, prompt: memoryPrompt, modelId, thinkingLevel: thinkingLevel || null, ownerVersion: JSON.stringify([thread?.epoch, thread?.sessionPath, thread?.workspaceId, Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right))])} : undefined, contextOpen, busy || working || Boolean(shared && sharedState.retry));
   const contextAnchor = useRef<HTMLButtonElement>(null);
@@ -394,7 +404,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     resize(); const observer = new ResizeObserver(resize); observer.observe(textarea.parentElement!); if (ghost.current) observer.observe(ghost.current);
     return () => observer.disconnect();
   }, [draft, prediction.candidate, preferences.fontSize, preferences.promptFont]);
-  const updateDraft = (value: string) => { prediction.dismiss(); draftLatest.current = value; setDraft(value); if (sharedComposers && sharedTarget) {void sharedComposers.edit(sharedTarget, value); return;} void journalWrite(`draft:${draftTarget.current}`, value).catch(() => setError('Draft could not be stored locally. Keep this tab open.')); };
+  const updateDraft = (value: string) => { prediction.dismiss(); justCollapsed.current=undefined; setPasteCaption(''); draftLatest.current = value; setDraft(value); if (sharedComposers && sharedTarget) {void sharedComposers.edit(sharedTarget, value); return;} void journalWrite(`draft:${draftTarget.current}`, value).catch(() => setError('Draft could not be stored locally. Keep this tab open.')); };
   useLayoutEffect(() => {
     if (!starterInput) return;
     starterInput.current = ready ? value => {
@@ -422,6 +432,9 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
       const selected=await journalReadRecord(skillDraftKey(key));
       await journalWrite(skillDraftKey(id),readSkillBindings(selected?.value));
       if(retireSource&&selected)await journalCompareAndSwap(skillDraftKey(key),selected.generation,[]);
+      const pasted=await journalReadRecord(pasteDraftKey(key));
+      await journalWrite(pasteDraftKey(id),readPastedTexts(pasted?.value));
+      if(retireSource&&pasted)await journalCompareAndSwap(pasteDraftKey(key),pasted.generation,[]);
       if(!thread&&draftMode==='plan')await command('thread.mode',{mode:'plan'},id);
     }
     const generation = id !== key ? await journalWrite(`draft:${id}`, source?.value ?? fallback) : journalGeneration(`draft:${key}`);
@@ -436,15 +449,18 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     dismissError(); setResuming(true);
     void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{modelId,thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
   };
+  const effectiveDraft = promptHistory.browsing ? promptHistory.shown : draft;
   const send = async () => {
     enhance.invalidate();
-    if (busy || !skillsReady || !shared&&!excerptsReady || !draft.trim() && !excerpts.length && !retry) return;
-    const sideCommand=!retry&&/^\/(?:btw|side)(?:\s|$)/i.exec(draft.trim());
+    if (busy || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !effectiveDraft.trim() && !excerpts.length && !pastes.length && !retry) return;
+    if (promptHistory.browsing) promptHistory.onDraftChange();
+    const sideCommand=!retry&&/^\/(?:btw|side)(?:\s|$)/i.exec(effectiveDraft.trim());
     if(sideCommand){
       if(!thread){setError('Start a main conversation before asking a side question.');return;}
       if(skills.length){setError('Selected skills apply only to the main conversation. Remove them before sending a side question.');return;}
+      if(pastes.length){setError("Side questions can't include pasted text. Insert it as text or remove it.");return;}
       const generation=journalGeneration(`draft:${key}`);setError('');
-      try{await onSide(draft.trim().slice(sideCommand[0].length).trim());await journalCompareAndSwap(`draft:${key}`,generation,'');}catch(cause){fail(cause);}
+      try{await onSide(effectiveDraft.trim().slice(sideCommand[0].length).trim());await journalCompareAndSwap(`draft:${key}`,generation,'');}catch(cause){fail(cause);}
       return;
     }
     if (working && workbench?.draft?.sendMode !== 'AFTER_CURRENT' || unavailable) return;
@@ -454,14 +470,15 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     document.addEventListener('compositionstart',compositionStarted,true);
     try{await runAction(async () => {
       setError('');
-      const submittedDraft = draft, submittedSkills = skills.slice(), submittedThinking = thinkingLatest.current || null;
-      const submittedGeneration = journalGeneration(`draft:${key}`), submittedExcerptGeneration = journalGeneration(excerptDraftKey(key));
+      const submittedDraft = effectiveDraft, submittedSkills = skills.slice(), submittedThinking = thinkingLatest.current || null;
+      const submittedGeneration = journalGeneration(`draft:${key}`), submittedExcerptGeneration = journalGeneration(excerptDraftKey(key)), submittedPasteGeneration = journalGeneration(pasteDraftKey(key));
       let submittedPrompt = submittedDraft;
       let failedSend: SendErrorPayload | undefined, accepted = false, submittedThreadId: string | undefined;
       const queueFocusRestore=(id:string,success:boolean)=>{if(restoreFocus)trackComposerFocusRestore(id,success?0:restoreCaret,restoreOrigin,()=>composingAfterSend.composing);};
       try {
         const submittedExcerpts=readTerminalExcerpts(excerpts,thread?.projectId?{projectId:thread.projectId,threadId:thread.id}:undefined);
-        submittedPrompt = serializeTerminalExcerpts(submittedDraft, submittedExcerpts);
+        const submittedPastes=readPastedTexts(pastes);
+        submittedPrompt = serializeComposerPrompt(submittedDraft, submittedPastes, submittedExcerpts);
         const requestContextId = retry ? undefined : preparedMemory.requestContextId({prompt: submittedPrompt, modelId, thinkingLevel: submittedThinking});
         let migrated: Awaited<ReturnType<typeof migrateDraft>> | undefined;
         const id = await ensureThread(async id => { migrated = await migrateDraft(id, submittedDraft, true); });
@@ -469,7 +486,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
 
         if (sharedComposers) {
           const target: ConversationComposerTarget = {kind: 'conversation', projectId:thread?.projectId, workspaceId:thread?.workspaceId, threadId: id, modelId, working};
-          await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration}});
+          await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration,pastes:submittedPastes,pasteGeneration:submittedPasteGeneration}});
           const completion=sharedComposers.getSnapshot(target);
           queueFocusRestore(id,!completion.error&&!completion.retry);
           await refresh(); return;
@@ -480,6 +497,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
           pendingSend.current.settle();
           await clearAcceptedSkills(skillDraftKey(id),submittedSkills);
           await clearAcceptedExcerpts(id,submittedExcerptGeneration);
+          await clearAcceptedPastes(id,submittedPastes);
           await journalCompareAndSwap(`draft:${key}`, submittedGeneration, '');
           if (id !== key && migrated && migrated.source?.generation === submittedGeneration) await journalCompareAndSwap(`draft:${id}`, migrated.generation, '');
         }};
@@ -549,15 +567,54 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     {working && draft.trim() && !(workbench?.enabled && workbench.draft?.sendMode === 'AFTER_CURRENT') && !/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim()) && <p className="composer-hint">The agent is working. Start the message with /btw to send a side question.</p>}
     <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
       <WorkbenchComposer title={displayThreadTitle(thread)} working={working} disabled={busy||!ready||retry}/>
-      <ComposerAttachments resources={resources} excerpts={excerpts} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onRemoveResource={resource=>command('resource.revoke',{resourceId:resource.id},thread?.id??'').then(()=>refresh()).catch(cause=>{setError(`Could not remove ${resource.label}: ${messageOf(cause)}`);throw cause;})} removeBlocked={thread&&delegatedThread(thread)?'read-only':undefined} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
+      <ComposerAttachments resources={resources} excerpts={excerpts} pastes={pastes} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onEditPaste={(id,text)=>updatePaste(id,text)} onRemovePaste={id=>updatePaste(id)} onInsertPaste={(id,text)=>{insertPasteText(text);void updatePaste(id);}} onRemoveResource={resource=>command('resource.revoke',{resourceId:resource.id},thread?.id??'').then(()=>refresh()).catch(cause=>{setError(`Could not remove ${resource.label}: ${messageOf(cause)}`);throw cause;})} removeBlocked={thread&&delegatedThread(thread)?'read-only':undefined} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
       <ComposerSkillBindings bindings={skills} retry={retry} onRemove={id=>{void (sharedComposers&&sharedTarget?sharedComposers.removeSkill(sharedTarget,id):localSkills.remove(id)).catch(cause=>fail(cause));}}/>
       <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||predictionBlocked} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={chooseMode} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
       <PromptHistorySearch ref={historySearch} input={input} open={promptHistory.searchOpen} entries={promptHistory.entries} titles={historyTitles} onClose={promptHistory.closeSearch} onChoose={promptHistory.choose}/>
 
       <div className="composer-entry-row">
       <div className="composer-input">
-        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : compact ? 'Ask…' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => { prediction.dismiss(); enhance.invalidate(); const images = pastedImageFiles(event.clipboardData, new Date()); if (!images.length) return; event.preventDefault(); if (busy || retry) return; void upload(images); }} onCompositionStart={() => { prediction.dismiss(); setComposing(true); enhance.invalidate(); }} onCompositionEnd={() => setComposing(false)} onKeyDown={event => {
+        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : compact ? 'Ask…' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onBlur={() => { justCollapsed.current = undefined; }} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => {
+          prediction.dismiss();
+          const images = pastedImageFiles(event.clipboardData, new Date());
+          if (images.length) { event.preventDefault(); if (busy || retry) return; void upload(images); return; }
+          if (inlineOverride.current !== undefined && performance.now() - inlineOverride.current < 500) { inlineOverride.current = undefined; enhance.invalidate(); return; }
+          const raw = event.clipboardData?.getData('text/plain');
+          if (!raw?.trim()) return;
+          const text = normalizePaste(raw), bytes = new TextEncoder().encode(text).length;
+          if (bytes > PASTED_TEXT_MAX_BYTES) { event.preventDefault(); setError(`This paste is ${Math.ceil(bytes / 1024)} KB. Gen sends at most 64 KB per message. Attach it as a file instead.`); return; }
+          if (busy || retry || !shouldCollapse(text, preferences.pasteCollapse) || pastes.length >= PASTED_TEXT_MAX_COUNT) { enhance.invalidate(); return; }
+          event.preventDefault();
+          const area = event.currentTarget;
+          if (area.selectionStart !== area.selectionEnd) document.execCommand('delete');
+          const chip: PastedText = {version: 1, id: crypto.randomUUID(), createdAt: new Date().toISOString(), text};
+          const caret = area.selectionStart;
+          justCollapsed.current = {id: chip.id, caret, draft: draftLatest.current, generation: journalGeneration(`draft:${key}`), text};
+          void (sharedComposers && sharedTarget ? sharedComposers.addPaste(sharedTarget, chip) : changePastedTexts(draftTarget.current, current => [...current, chip])).then(() => announcePaste(countLines(text))).catch(cause => {
+            if (area.isConnected) {
+              area.focus(); area.setSelectionRange(caret, caret);
+              if (document.execCommand('insertText', false, text)) updateDraft(area.value);
+              else { const result = insertDraftText(area.value, text, caret); updateDraft(result.text); area.setSelectionRange(result.caret, result.caret); }
+            }
+            setError(cause instanceof Error ? cause.message : 'Pasted text could not be stored. Keep this workspace open.');
+          });
+        }} onCompositionStart={() => { prediction.dismiss(); setComposing(true); enhance.invalidate(); }} onCompositionEnd={() => setComposing(false)} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
+          if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'v' || event.key === 'V')) { inlineOverride.current = performance.now(); return; }
+          const undo = justCollapsed.current;
+          if ((event.ctrlKey || event.metaKey) && !event.shiftKey && (event.key === 'z' || event.key === 'Z') && undo && draftLatest.current === undo.draft && journalGeneration(`draft:${key}`) === undo.generation && pastes.some(paste => paste.id === undo.id)) {
+            event.preventDefault();
+            justCollapsed.current = undefined;
+            void updatePaste(undo.id);
+            const area = input.current;
+            if (area) {
+              area.focus(); area.setSelectionRange(undo.caret, undo.caret);
+              if (document.execCommand('insertText', false, undo.text)) updateDraft(area.value);
+              else { const result = insertDraftText(area.value, undo.text, undo.caret); updateDraft(result.text); area.setSelectionRange(result.caret, result.caret); }
+            }
+            return;
+          }
+          if (event.key !== 'Control' && event.key !== 'Meta' && event.key !== 'Shift' && event.key !== 'Alt') justCollapsed.current = undefined;
           const submitKey = event.key === 'Enter' && !event.shiftKey && (preferences.sendShortcut === 'enter' || event.ctrlKey || event.metaKey);
           if (submitKey && /^\/(?:btw|side)$/i.test(draft.trim())) { event.preventDefault(); void send(); return; }
           if(commands.current?.keyDown(event))return;
@@ -572,7 +629,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
       </div>
       {showTaskActions(thread?.projectId??null)&&<ComposerTaskActions changeSummary={changes} onChanges={inspectChanges} onCreatePR={preparePR} disabled={busy||!ready} working={working}/>}
       </div>
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : prediction.candidate ? `Suggested message: ${prediction.candidate} Tab to accept. Escape to dismiss.` : ''}</span>
+      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pasteAnnouncement || (promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : prediction.candidate ? `Suggested message: ${prediction.candidate} Tab to accept. Escape to dismiss.` : '')}</span>
       <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
       {enhance.message && <div className="composer-enhance-status" role="status" aria-live="polite" aria-atomic="true">{enhance.pending && <span className="composer-enhance-ring" aria-hidden="true" />}<span>{enhance.message}</span>{enhance.phase === 'applied' && <button type="button" className="composer-enhance-undo" onClick={enhance.restore}>Undo</button>}</div>}
       <ComposerToolbar modelPickerRef={modelPicker} models={models} modelId={modelId} onModelChange={id=>{chooseThinking('');setModelId(id);}} modelSource={modelResolution?.source} modelProjectColor={modelResolution?.projectColor} modelProjectName={modelResolution?.projectName} modelScopeHint={modelResolution?.source==='project'?'Project default · applies to this thread only when changed.':thread?'New conversations only.':'Applies to new tasks.'} onModelNewTask={onNewTask} onModelSettings={setup} thinkingLevel={thinkingLevel} onThinkingChange={chooseThinking} projectLabel={thread?.projectName??project?.label} changeSummary={changes} threadProjectId={thread?.projectId??null} onProject={async()=>{if(!selectProject){await addResource();return;}const opener=document.activeElement as HTMLElement|null;selectProject(thread?.id,opener,thread?undefined:id=>migrateDraft(id,draftLatest.current,true));}} onChanges={inspectChanges} onCreatePR={preparePR} onTranscript={text=>{const current=draftLatest.current;updateDraft(current+(current&&!/\s$/.test(current)?' ':'')+text);}} disabled={busy||!ready} working={working} separateActions
@@ -580,10 +637,10 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
         leading={<>{savedDraftOwner?<SavedDrafts owner={savedDraftOwner} input={input} disabled={busy||!ready||retry||predictionBlocked}/>:savedDraftSlot==='loading'?<button type="button" className="quiet saved-drafts-trigger" disabled title="Loading saved drafts…">Saved drafts</button>:savedDraftSlot==='retry'?<button type="button" className="quiet saved-drafts-trigger" title="Saved drafts are unavailable. Click to retry." onClick={()=>draftProject.refresh()}>Saved drafts</button>:<><button type="button" className="quiet saved-drafts-trigger" disabled aria-describedby={draftsReasonId} title="Start a conversation to save named drafts.">Saved drafts</button><span id={draftsReasonId} className="sr-only">Start a conversation to save named drafts.</span></>}<button type="button" className="icon-button attach-button" aria-label="Attach files" title="Attach files" disabled={busy} onClick={()=>file.current?.click()}><Plus size={18}/></button><input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/></>}
         runtime={<>{thread?.accountId!=null&&<span className="composer-account" title="Account for this task">{snapshot.accounts?.find(account=>account.id===thread.accountId)?.label??'Account unavailable'}</span>}<span className="pill runtime-pill" title="Local workspace"><Laptop size={14}/>Local</span>{(()=>{const plan=(thread?.mode??draftMode)==='plan',modeLabel=plan?'Plan':'Build',nextModeLabel=plan?'Build':'Plan',modeName=`Task mode: ${modeLabel}. Switch to ${nextModeLabel}.`;return <button type="button" className="mode-toggle" aria-label={modeName} aria-pressed={plan} title={working||busy?'Wait for the active run to finish to change task mode.':modeName} disabled={working||busy} onClick={()=>{void chooseMode(plan?'build':'plan').catch(cause=>setError(messageOf(cause)));}}>{plan?<PenLine size={15}/>:<Bot size={15}/>}<span>{modeLabel}</span></button>;})()}{preferences.showUsageFooter&&onShowUsage&&<button type="button" className="composer-tool composer-usage-launcher" aria-label={usageOpen?'Hide live usage':'Show live usage'} title={usageOpen?'Hide live usage':'Show live usage'} aria-pressed={usageOpen} onClick={onShowUsage}><Activity size={15}/></button>}</>}
         context={preferences.showComposerContext&&<span className="context-anchor"><button ref={contextAnchor} type="button" className="icon-button context-button" aria-label="Inspect context usage" aria-expanded={contextOpen} onClick={()=>setContextOpen(value=>!value)}><SlidersHorizontal size={15}/></button><ContextInspector open={contextOpen} anchor={contextAnchor} usage={thread?snapshot.usage[thread.id]:undefined} usageThreadId={thread?.id} thread={thread} hasTranscript={Boolean(thread && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.messagesTruncated?.[thread.id]))} close={()=>setContextOpen(false)} refresh={refresh} memoryRecall={preparedMemory.memoryRecall} memoryPreparation={memoryOwner ? {pending: preparedMemory.pending, error: preparedMemory.error, refresh: preparedMemory.refresh, disabled: busy || working} : undefined}/></span>}
-        trailing={<>{working&&workbench?.enabled&&workbench.draft?.sendMode==='AFTER_CURRENT'&&<button type="button" className="secondary" disabled={busy||!retry&&preparedMemory.blocked||!ready||!draft.trim()} onClick={()=>void send()}>Queue after current</button>}{working&&/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim())&&<button type="button" className="send-button" aria-label="Send side question" disabled={busy||!ready} onClick={()=>void send()}><ArrowUp size={17}/></button>}<SendStopButton working={working} busy={busy} label={working?'Stop agent':retry?'Retry send':'Send message'} title={working?undefined:unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={working?undefined:preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} ariaDescribedBy={working||!unavailable?undefined:sendReasonId} disabled={working?Boolean(shared&&sharedState.stopping):Boolean(busy||!retry&&preparedMemory.blocked||!skillsReady||unavailable||!draft.trim()&&!excerpts.length&&!retry||!ready||!shared&&!excerptsReady)} onClick={working?()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}:()=>void send()}/>{!working&&unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}</>}
+        trailing={<>{working&&workbench?.enabled&&workbench.draft?.sendMode==='AFTER_CURRENT'&&<button type="button" className="secondary" disabled={busy||!retry&&preparedMemory.blocked||!ready||!effectiveDraft.trim()&&!pastes.length} onClick={()=>void send()}>Queue after current</button>}{working&&/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim())&&<button type="button" className="send-button" aria-label="Send side question" disabled={busy||!ready} onClick={()=>void send()}><ArrowUp size={17}/></button>}<SendStopButton working={working} busy={busy} label={working?'Stop agent':retry?'Retry send':'Send message'} title={working?undefined:unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={working?undefined:preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} ariaDescribedBy={working||!unavailable?undefined:sendReasonId} disabled={working?Boolean(shared&&sharedState.stopping):Boolean(busy||!retry&&preparedMemory.blocked||!skillsReady||unavailable||!effectiveDraft.trim()&&!excerpts.length&&!pastes.length&&!retry||!ready||!shared&&(!excerptsReady||!pastesReady))} onClick={working?()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}:()=>void send()}/>{!working&&unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}</>}
       />
     </ComposerView>
-    <div className={`composer-caption${preferences.composerPredictions ? ' composer-caption-reserved' : ''}`}>{prediction.candidate ? <span className="composer-prediction-controls"><span className="composer-prediction-keyboard" aria-hidden="true">Tab to accept · Esc to dismiss</span><button type="button" className="composer-prediction-use" onPointerDown={event => event.preventDefault()} onClick={acceptPrediction}>Use suggestion</button></span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : enhanceReason ? <span role="status" className="composer-caption-copy">{enhanceReason}</span> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
+    <div className={`composer-caption${preferences.composerPredictions ? ' composer-caption-reserved' : ''}`}>{pasteCaption ? <span className="muted">{pasteCaption}</span> : prediction.candidate ? <span className="composer-prediction-controls"><span className="composer-prediction-keyboard" aria-hidden="true">Tab to accept · Esc to dismiss</span><button type="button" className="composer-prediction-use" onPointerDown={event => event.preventDefault()} onClick={acceptPrediction}>Use suggestion</button></span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : enhanceReason ? <span role="status" className="composer-caption-copy">{enhanceReason}</span> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
   </div>;
 }
 
@@ -1603,7 +1660,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const placementBase=(layout:SplitWorkspaceLayout,mainPaneId:string):ConversationPlacementRecord=>mainPlacement??{version:1,workspaceId:layout.id,mainPaneId,mainSelection:{kind:'new'},floating:{},mainBasis:mainBasisOf(layout,mainPaneId)};
   // Placement commands all follow pending-intent → acknowledged send → commit-or-recover (T02/T03). commit runs only when the expectation holds.
-  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout)=>void)=>{
+  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout,floating:ConversationPlacementRecord['floating'])=>void)=>{
     writePlacementRecord({...base,pending:intent});
     try{
       await prepareWorkspace();
@@ -1616,20 +1673,21 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         if(!(cause instanceof ApiError)||cause.code!=='WORKSPACE_CHANGED')throw cause;
         next=await convSplitState.send(type,payload);
       }
-      if(expectationHolds(next,intent.expectation))commit(next);
-      else writePlacementRecord({...base,pending:undefined,recovery:'layout-changed'});
+      const committedRaw=readPlacementRaw(next.id),committedFloating=committedRaw?readConversationPlacement(committedRaw,next,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId).floating:base.floating;
+      if(expectationHolds(next,intent.expectation))commit(next,committedFloating);
+      else writePlacementRecord({...base,floating:committedFloating,pending:undefined,recovery:'layout-changed'});
     }catch(cause){const message=messageOf(cause);convSplitState.dismissError(message);reportError(message);}
   };
   // Detach parks the conversation and floats it on the same plane; main becomes explicitly empty (T02/R02).
   const detachConversation=async(view:SurfaceRef,requestedRect?:ChatRect)=>{
     const current=convSplitState.layout;
     if(!current||view.kind!=='thread'||view.binding.authority.kind!=='local')return;
-    const mainPaneId=resolveMainPaneId(current),viewport={width:window.innerWidth,height:window.innerHeight},rect=clampChatRect(requestedRect??DEFAULT_FLOAT_RECT,viewport);
-    const base=placementBase(current,mainPaneId);
+    const mainPaneId=resolveMainPaneId(current),base=placementBase(current,mainPaneId),viewport={width:window.innerWidth,height:window.innerHeight},cascadeIndex=chooseCascadeIndex(base.floating),rect=clampChatRect(requestedRect??{...DEFAULT_FLOAT_RECT,x:DEFAULT_FLOAT_RECT.x+cascadeIndex*24,y:DEFAULT_FLOAT_RECT.y+cascadeIndex*24},viewport);
     const expectation=capturePlacementExpectation(current,{type:'view.park',payload:{viewId:view.id}},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'detach',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'empty'},desiredMainPaneId:mainPaneId,floatingAdd:{[view.id]:{view,rect}},floatingRemove:[],expectation};
-    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},next=>{
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:{...base.floating,[view.id]:{view,rect}},mainBasis:mainBasisOf(next,mainPaneId)});
+    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},(next,floating)=>{
+      const nextFloating=floating[view.id]?floating:{...floating,[view.id]:{view,rect}};
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next);
       placedThread.current=focusedThreadId??null;setSelectedId(focusedThreadId??null);removeStored(storageKeys.selectedThread);/* Selection remains usable. */
     });
@@ -1642,9 +1700,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const base=placementBase(current,mainPaneId);
     const expectation=capturePlacementExpectation(current,{type:'view.open',payload:{paneId:mainPaneId,view,placement:'replace'}},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'return',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'thread',threadId},desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},next=>{
-      const floating={...base.floating};delete floating[view.id];
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating,mainBasis:mainBasisOf(next,mainPaneId)});
+    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},(next,floating)=>{
+      const nextFloating={...floating};delete nextFloating[view.id];
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
     });
   };
@@ -1657,11 +1715,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const payload={paneId,newPaneId:'pane-'+crypto.randomUUID(),splitId:'split-'+crypto.randomUUID(),axis:edge==='left'||edge==='right'?'horizontal':'vertical',before:edge==='left'||edge==='top',view,...(outer?{outer:true}:{})};
     const expectation=capturePlacementExpectation(current,{type:'pane.split',payload},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'dock',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:base.mainSelection,desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'pane.split',payload,next=>{
-      const floating={...base.floating};delete floating[view.id];
+    await runPlacementCommand(base,intent,'pane.split',payload,(next,floating)=>{
+      const nextFloating={...floating};delete nextFloating[view.id];
       const activeViewId=next.panes[mainPaneId]?.activeViewId,activeView=activeViewId?next.views[activeViewId]:undefined;
       const activeThreadId=activeView?.kind==='thread'&&activeView.binding.authority.kind==='local'?activeView.binding.threadId:undefined;
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating,mainBasis:mainBasisOf(next,mainPaneId)});
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
     });
   };
@@ -1670,6 +1728,14 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const base=mainPlacement;
     if(!base||!base.floating[viewId])return;
     writePlacementRecord({...base,floating:{...base.floating,[viewId]:{...base.floating[viewId],rect}}});
+  };
+  const raiseFloat=(viewId:string)=>{
+    const current=convSplitState.layout;
+    if(!current||!mainPlacement?.floating[viewId])return;
+    const next=raiseStoredFloatingPlacement(readPlacementRaw(current.id),current.id,viewId);
+    if(!next)return;
+    writePlacementRecord(next);
+    setLayout(value=>({...value}));
   };
   // Explicit main navigation publishes the main selection, clearing any explicit-empty override (T02/R02).
   const publishMainSelection=(layout:SplitWorkspaceLayout)=>{
@@ -1796,7 +1862,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     setRetryingMainLayout(true);
     void convSplitState.refresh().catch(()=>{}).finally(()=>setRetryingMainLayout(false));
   };
-  const renderSplitRoot=()=>{const planeLayout=customDock?customConversationLayout:convSplitState.layout;return planeLayout?<div className="split-root-workarea"><SummaryLayout active={!rightWindowOpen&&Boolean(sharedUsageOwner)&&preferences.showUsageFooter&&liveUsageOpen} summaries={contextSummaries}><WorkspaceSplitLayout layout={planeLayout} onCommand={convSendSplitCommand} prepare={prepareWorkspace} renderView={renderConversationView} onActiveViewsChange={updateLiveUsageViews} floating={mainPlacement?Object.fromEntries(Object.entries(mainPlacement.floating).map(([id,entry])=>[id,entry.rect])):undefined} onReturnFloat={returnConversation} onDetachView={detachConversation} onMoveFloat={moveFloat} onDockFloat={dockFloat} emptyMainPaneId={!customDock&&mainPlacement?.mainSelection.kind==='empty'?resolveMainPaneId(planeLayout):undefined} title={view=>view.kind==='thread'?displayThreadTitle(snapshot.threads.find(item=>item.id===view.binding.threadId),'Unavailable conversation'):view.kind==='workspace'&&view.binding.resourceId==='agent-inbox'?'Agent inbox':view.kind==='workspace'&&view.binding.resourceId==='background-work'?'Background work':panelLabels[view.kind]} onDropThread={async(id,paneId,edge,outer)=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);await placeSplitThread(id,paneId,edge,outer).catch(cause=>reportError(messageOf(cause)));}} editorOptions={['thread','browser','files','diff','notes','plan','terminal','linked-pull-requests','context','usage','inbox','background-work'].map(id=>({id,title:id==='inbox'?'Agent inbox':id==='background-work'?'Background work':panelLabels[id as WorkspacePanelKind]}))} onSelectEditor={(kind,paneId)=>kind==='inbox'?openInbox(paneId):kind==='background-work'?openBackgroundWork(paneId):openSplitTool(kind as WorkspacePanelKind,paneId)}/></SummaryLayout>{convSplitState.error&&!layoutChooserOpen&&<p className="split-layout-error" role="alert">{convSplitState.error}</p>}</div>:<><DeferredUnmount open={Boolean(convSplitState.error)} render={(leaving,onExitEnd)=><div className="workspace-error" {...(leaving?{"data-leaving":true,onAnimationEnd:onExitEnd}:{})}><span role="alert">{convSplitState.error}</span><button type="button" className="quiet" disabled={retryingMainLayout} onClick={retryMainLayout}>Retry workspace layout</button></div>}/>{!convSplitState.error&&<LoadingState pending hasContent={false} label="Opening workspace layout..." skeleton={<WorkspaceSkeleton sidebar={false}/>} className="view-loading-state"/>}</>;};
+  const renderSplitRoot=()=>{const planeLayout=customDock?customConversationLayout:convSplitState.layout;return planeLayout?<div className="split-root-workarea"><SummaryLayout active={!rightWindowOpen&&Boolean(sharedUsageOwner)&&preferences.showUsageFooter&&liveUsageOpen} summaries={contextSummaries}><WorkspaceSplitLayout layout={planeLayout} onCommand={convSendSplitCommand} prepare={prepareWorkspace} renderView={renderConversationView} onActiveViewsChange={updateLiveUsageViews} floating={mainPlacement?Object.fromEntries(Object.entries(mainPlacement.floating).map(([id,entry])=>[id,entry.rect])):undefined} onReturnFloat={returnConversation} onDetachView={detachConversation} onMoveFloat={moveFloat} onRaiseFloat={raiseFloat} onDockFloat={dockFloat} emptyMainPaneId={!customDock&&mainPlacement?.mainSelection.kind==='empty'?resolveMainPaneId(planeLayout):undefined} title={view=>view.kind==='thread'?displayThreadTitle(snapshot.threads.find(item=>item.id===view.binding.threadId),'Unavailable conversation'):view.kind==='workspace'&&view.binding.resourceId==='agent-inbox'?'Agent inbox':view.kind==='workspace'&&view.binding.resourceId==='background-work'?'Background work':panelLabels[view.kind]} onDropThread={async(id,paneId,edge,outer)=>{setSelectedPluginId(null);setSelectedPluginWorkspace(null);await placeSplitThread(id,paneId,edge,outer).catch(cause=>reportError(messageOf(cause)));}} editorOptions={['thread','browser','files','diff','notes','plan','terminal','linked-pull-requests','context','usage','inbox','background-work'].map(id=>({id,title:id==='inbox'?'Agent inbox':id==='background-work'?'Background work':panelLabels[id as WorkspacePanelKind]}))} onSelectEditor={(kind,paneId)=>kind==='inbox'?openInbox(paneId):kind==='background-work'?openBackgroundWork(paneId):openSplitTool(kind as WorkspacePanelKind,paneId)}/></SummaryLayout>{convSplitState.error&&!layoutChooserOpen&&<p className="split-layout-error" role="alert">{convSplitState.error}</p>}</div>:<><DeferredUnmount open={Boolean(convSplitState.error)} render={(leaving,onExitEnd)=><div className="workspace-error" {...(leaving?{"data-leaving":true,onAnimationEnd:onExitEnd}:{})}><span role="alert">{convSplitState.error}</span><button type="button" className="quiet" disabled={retryingMainLayout} onClick={retryMainLayout}>Retry workspace layout</button></div>}/>{!convSplitState.error&&<LoadingState pending hasContent={false} label="Opening workspace layout..." skeleton={<WorkspaceSkeleton sidebar={false}/>} className="view-loading-state"/>}</>;};
   const conversationTitle=displayThreadTitle(thread);
   const conversationHeaderLabel=thread?.projectName?thread.projectName+' / '+conversationTitle:conversationTitle;
   const interfaceFont = preferences.interfaceFont === 'system' ? '-apple-system, BlinkMacSystemFont, "Inter Variable", "Segoe UI", system-ui, sans-serif' : preferences.interfaceFont === 'Inter' ? '"Inter Variable", sans-serif' : preferences.interfaceFont;
