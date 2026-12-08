@@ -99,9 +99,9 @@ async function verifyCurrentPiUi(options:ReturnType<typeof parseCurrentPiArgumen
  const signal=()=>{stopping=true;};process.on('SIGINT',signal);process.on('SIGTERM',signal);
  try{
   lifecycle.phase='launching-owned-host';
-  const [port,widgetPort]=await verificationPorts();
-  host=await launchHost({dataDir,port,widgetPort,dev:false},{createRuntime:()=>createPiRuntime({dataDir:runtimeProfile}),createService:(store,runtime)=>service=new CurrentPiVerificationService(store,runtime,options.modelId,value=>{if(trace.length>=256)throw new HarnessError('VERIFICATION_LIMIT','Discovery trace limit reached.');trace.push(value);})});
-  const boot=await fetch(host.origin+'/api/bootstrap',{signal:AbortSignal.timeout(10000)});if(!boot.ok)throw Error('Owned host bootstrap failed.');const session=await boot.json() as {csrfToken:string};const cookie=boot.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+  const [port,widgetPort]=await verificationPorts(),launchToken=randomUUID().replaceAll('-','');
+  host=await launchHost({dataDir,port,widgetPort,dev:false,launchToken},{createRuntime:()=>createPiRuntime({dataDir:runtimeProfile}),createService:(store,runtime)=>service=new CurrentPiVerificationService(store,runtime,options.modelId,value=>{if(trace.length>=256)throw new HarnessError('VERIFICATION_LIMIT','Discovery trace limit reached.');trace.push(value);})});
+  const boot=await fetch(host.origin+'/api/bootstrap',{headers:{'x-harness-launch':launchToken},signal:AbortSignal.timeout(10000)});if(!boot.ok)throw Error('Owned host bootstrap failed.');const session=await boot.json() as {csrfToken:string};const cookie=boot.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
   const send=async(type:string,payload:Record<string,unknown>,threadId?:string)=>{
    const response=await fetch(host!.origin+'/api/commands',{method:'POST',headers:{cookie,'content-type':'application/json','x-harness-csrf':session.csrfToken},body:JSON.stringify({id:randomUUID(),type,payload,...(threadId?{threadId}:{})}),signal:AbortSignal.timeout(30000)});
    const result=await response.json() as CommandReceipt&{error?:{code?:string}};if(!response.ok)throw new HarnessError(result.error?.code??'VERIFICATION_HTTP','The owned verification command was rejected.');return result;

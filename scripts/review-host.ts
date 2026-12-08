@@ -243,9 +243,10 @@ export async function openReviewHost(folder: string, port = 4347) {
       if(scenario==='catalog'){const annotation=join(folder,'resources','export-panel.svg');await writeFile(annotation,ANNOTATION_REVIEW_IMAGE);grants.annotation=(await grant(annotation,'file')).id;}
       runtime.grants.set(thread.id, grants);
     }
-    app = await buildServer(service, { port, dev: false });
+    const launchToken = randomUUID().replaceAll('-', '');
+    app = await buildServer(service, { port, dev: false, launchToken });
     await app.listen({ port, host: '127.0.0.1' });
-    return { app, service, store, runtime, threads, close };
+    return { app, service, store, runtime, threads, launchToken, close };
   } catch (error) {
     try { await close(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Could not start or clean up the review host.'); }

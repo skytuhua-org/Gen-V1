@@ -63,7 +63,7 @@ export async function serverTestApp(prefix: string, options: ServerTestAppOption
   const service = options.service ? await options.service({ root, store, runtime }) : new Service(store, runtime, serviceOptions);
   if (options.recover) await service.recover();
   await options.beforeBuild?.({ root, store, runtime, service });
-  const port = options.port ?? 4317, app = await buildServer(service, { port, dev: false, ...serverOptions });
+  const port = options.port ?? 4317, app = await buildServer(service, { port, dev: true, ...serverOptions });
   const context = { root, store, runtime, service, app };
   close.push(async () => {
     try {

@@ -15,7 +15,8 @@ function startupErrorDiagnostic(error:unknown):{category:string;code:string|null
  }catch{return {category:'unknown',code:null};}
 }
 
-const startupStarted=Date.now(),token=process.env.HARNESS_DESKTOP_LAUNCH_TOKEN;
+const startupStarted=Date.now(),startupEnv={...process.env},token=startupEnv.HARNESS_DESKTOP_LAUNCH_TOKEN;
+if(token!==undefined)delete process.env.HARNESS_DESKTOP_LAUNCH_TOKEN;
 const validToken=token!==undefined&&/^[a-f0-9]{32,128}$/i.test(token);
 let host:RunningHost|undefined,closing=false,requestedClose=false,deadline:ReturnType<typeof setTimeout>|undefined;
 const message=(value:Record<string,unknown>)=>new Promise<void>(resolve=>{
@@ -46,7 +47,9 @@ process.on('message',(value:unknown)=>{
 
 try{
  if(token!==undefined&&!validToken)throw new Error('HARNESS_DESKTOP_LAUNCH_TOKEN must be 32 to 128 hexadecimal characters.');
- host=await launchHost({...readHostOptions(),controlChannel});
+ const options=readHostOptions(startupEnv);
+ if(options.dev&&!validToken)process.stderr.write('Development harness is running without a desktop launch token; do not use this mode with untrusted local processes.\n');
+ host=await launchHost({...options,controlChannel});
  if(requestedClose)await close();
  else{
   process.stdout.write(`Harness host: ${host.origin}\n`);

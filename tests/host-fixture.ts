@@ -11,7 +11,9 @@ import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { Store, digest } from '../packages/storage/store.ts';
 import type { ArtifactRecord, DataRecord, HostCommand, Operation, RuntimeAdapter, RuntimeCallbacks, RunContext, Snapshot, StartRun, SurfaceSpec, ToolCall } from '../packages/contracts/index.ts';
 
+const HOST_LAUNCH_TOKEN = 'a'.repeat(64);
 export const HOST_URL = 'http://127.0.0.1:4337';
+export const HOST_PAGE_URL = HOST_URL + '/#launch=' + HOST_LAUNCH_TOKEN;
 export const FIXTURE_LABEL = 'Host contract fixture (no model inference)';
 export const BEFORE = '# Evidence ledger\n\nOriginal test-owned source.\n';
 export const AFTER = '# Evidence ledger\n\nApproved test-owned replacement.\n';
@@ -196,7 +198,7 @@ export class HostFixture {
       ...(this.scriptedTypedChild ? { agentWorkRuntimeFactory: this.typedChildFactory } : {}),
     }); await this.service.recover();
     const mounts: MountRegistry = new Map();
-    this.host = await buildServer(this.service, { port: 4337, widgetPort: 4338, mounts, dev: false });
+    this.host = await buildServer(this.service, { port: 4337, widgetPort: 4338, mounts, dev: false, launchToken: HOST_LAUNCH_TOKEN });
     // Browsers may open a connection before they have a request to send.
     // Release unused fixture sockets while allowing requests in flight to finish.
     const awaitingRequest = new Set<Socket>();
@@ -295,7 +297,7 @@ export const test = base.extend<{ host: HostFixture; toolEffectFlags: ServiceOpt
 export { expect };
 
 export async function openHost(page: Page) {
-  await page.goto(HOST_URL);
+  await page.goto(HOST_PAGE_URL);
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText(FIXTURE_LABEL);
 }
@@ -341,7 +343,8 @@ export async function grantFixtureFile(page: Page, host: HostFixture) {
 }
 export async function browserCommand(page: Page, type: string, payload: Record<string, unknown>, threadId?: string) {
   return page.evaluate(async command => {
-    const bootstrap = await fetch('/api/bootstrap').then(value => value.json());
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await fetch('/api/bootstrap', { headers: launchToken ? { 'x-harness-launch': launchToken } : undefined }).then(value => value.json());
     const response = await fetch('/api/commands', { method: 'POST', headers: { 'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken }, body: JSON.stringify(command) });
     return { status: response.status, body: await response.json() };
   }, { id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });

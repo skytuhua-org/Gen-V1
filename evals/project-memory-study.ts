@@ -39,7 +39,7 @@ export function scoreMemoryStudyOutput(test: StudyCase, text: string) {
   const assertions = {timestamp: value.timestamp === test.expected.timestamp, amount: value.amount === test.expected.amount, exactFields: Object.keys(value).sort().join(',') === 'amount,timestamp'};
   return {correct: Object.values(assertions).every(Boolean), assertions};
 }
-export interface MemoryStudyOptions { destination: string; host?: string; modelId?: string; projectId?: string; sourceThreadId?: string; timeoutMs?: number; repetitions?: number; signal?: AbortSignal }
+export interface MemoryStudyOptions { destination: string; host?: string; modelId?: string; projectId?: string; sourceThreadId?: string; timeoutMs?: number; repetitions?: number; signal?: AbortSignal; launchToken?: string }
 type ReportedUsage = Pick<RuntimeUsage, 'cost' | 'inputTokens' | 'outputTokens'>;
 interface StudyRun { caseId: string; arm: 'thread-note-only' | 'project-memory'; threadId: string; requestId: string; contextGeneration: number; correct: boolean; assertions: ReturnType<typeof scoreMemoryStudyOutput>['assertions']; injectedBytes: number; selectedRevisions: {itemId: string; revision: number}[]; output: string; elapsedMs: number; foregroundCost: number | null; inputTokens: number | null; outputTokens: number | null; reportedUsage: ReportedUsage; sessionPath: string; modelId: string; accountId: string | null; thinkingLevel: string | null }
 const scopeKey = (scope: MemoryScope) => JSON.stringify([scope.projectId, scope.projectIdentity, scope.threadId, scope.accountId, scope.bindingDigest]);
@@ -71,13 +71,14 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
   if (!options.host || !options.modelId || !options.projectId || !options.sourceThreadId) return save();
   const origin = new URL(options.host);
   if (origin.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Use the supplied actual local host HTTP origin.');
+  if (options.launchToken !== undefined && !/^[a-f0-9]{32,128}$/i.test(options.launchToken)) throw new Error('Use the exact desktop launch token for a production host.');
   const timeoutMs = options.timeoutMs ?? 120_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300_000) throw new Error('Choose a bounded per-task deadline.');
   const repetitions = options.repetitions ?? 1;
   if (!Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > 10) throw new Error('Choose between 1 and 10 bounded repetitions per arm.');
   let cookie = '', csrf = '', activeThread: string | null = null, sourceScope: MemoryScope | undefined;
   const request = async (path: string, body?: unknown, recovery = false): Promise<unknown> => {
-    const response = await fetch(new URL(path, origin), {method: body === undefined ? 'GET' : 'POST', redirect: 'error', headers: {...(cookie ? {cookie} : {}), ...(body === undefined ? {} : {'content-type': 'application/json', 'x-harness-csrf': csrf})}, ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: options.signal && !recovery ? AbortSignal.any([options.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)});
+    const response = await fetch(new URL(path, origin), {method: body === undefined ? 'GET' : 'POST', redirect: 'error', headers: {...(cookie ? {cookie} : {}), ...(path === '/api/bootstrap' && options.launchToken ? {'x-harness-launch': options.launchToken} : {}), ...(body === undefined ? {} : {'content-type': 'application/json', 'x-harness-csrf': csrf})}, ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: options.signal && !recovery ? AbortSignal.any([options.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)});
     const cookies = response.headers.getSetCookie(); if (cookies.length) cookie = cookies.map(value => value.split(';', 1)[0]).join('; ');
     const value = await response.json(); if (!response.ok) throw new Error(`The live host rejected ${path} (${response.status}).`); return value;
   };

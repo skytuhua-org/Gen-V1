@@ -26,7 +26,7 @@ async function fixture(withServer = true) {
 	let app: Awaited<ReturnType<typeof buildServer>> | undefined;
 	let headers: Record<string, string> = {};
 	if (withServer) {
-		app = await buildServer(service, { port: 4318, dev: false });
+		app = await buildServer(service, { port: 4318, dev: true });
 		const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4318' } });
 		headers = { host: '127.0.0.1:4318', cookie: String(bootstrap.headers['set-cookie']).split(';')[0]!, 'x-harness-csrf': bootstrap.json().csrfToken };
 	}

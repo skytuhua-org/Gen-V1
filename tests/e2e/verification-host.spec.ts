@@ -6,14 +6,15 @@ import type {Operation, Thread} from '../../packages/contracts/index.ts';
 import type {ApprovalV1, ToolEffectRecord} from '../../packages/contracts/tool-effects.ts';
 import type {VerificationIntent} from '../../packages/contracts/verification-workflow.ts';
 import type {VerificationPanelModel} from '../../packages/core/verification-read-models.ts';
-import {INJECTED_LOG, VERIFICATION_CHANGED_SOURCE, VERIFICATION_FIXTURE_LABEL, VERIFICATION_HOST_URL, VERIFICATION_REPAIR_PROMPT, type VerificationHostFixture, test, expect} from '../verification-host-fixture.ts';
+import {INJECTED_LOG, VERIFICATION_CHANGED_SOURCE, VERIFICATION_FIXTURE_LABEL, VERIFICATION_HOST_PAGE_URL, VERIFICATION_REPAIR_PROMPT, type VerificationHostFixture, test, expect} from '../verification-host-fixture.ts';
 
 // No page.route, mocked fetch/SSE, direct approval/observation insert, native
 // guard replacement, user project, provider call or real process execution.
 const panel = (page: Page) => page.getByRole('region', {name: 'Verification', exact: true});
 async function post(page: Page, type: string, payload: unknown, threadId: string, id = randomUUID()) {
   return page.evaluate(async command => {
-    const bootstrap = await fetch('/api/bootstrap').then(response => response.json());
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await fetch('/api/bootstrap', { headers: launchToken ? { 'x-harness-launch': launchToken } : undefined }).then(response => response.json());
     const response = await fetch('/api/commands', {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(command)});
     return {status: response.status, body: await response.json()};
   }, {id, type, threadId, payload});
@@ -32,7 +33,7 @@ async function receipt(info: TestInfo, name: string, value: unknown) {
   await info.attach(name, {path, contentType: 'application/json'});
 }
 async function createProject(page: Page, host: VerificationHostFixture, prompt = 'Keep this parent task open while its verification is reviewed.') {
-  await page.goto(VERIFICATION_HOST_URL);
+  await page.goto(VERIFICATION_HOST_PAGE_URL);
   await expect(page.getByRole('textbox', {name: 'Message', exact: true})).toBeVisible();
   await expect(page.getByRole('combobox', {name: 'Model', exact: true})).toHaveText(VERIFICATION_FIXTURE_LABEL);
   expect((await page.context().cookies()).find(cookie => cookie.name === 'harness_session')).toMatchObject({httpOnly: true, sameSite: 'Strict'});
