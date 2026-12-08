@@ -353,3 +353,28 @@ it('adopts a started journal as uncertain instead of blindly retrying the write'
  expect(operation.steps).toMatchObject({push:{state:'uncertain'},pr:{state:'uncertain'}});
  expect(execute).not.toHaveBeenCalled();
 });
+
+it('adopts a journal-confirmed commit and resumes past the moved head',async()=>{
+ // Crash after the commit journal confirmed but before the step write: the head
+ // moved because our own commit landed, so validation must adopt the journal
+ // truth rather than read the advance as unreviewed drift.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'not-started'},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
+  if(id==='publish-1:commit')return{status:'confirmed' as const,type:'project.commit'};
+  return null;
+ });
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head:next,revision:nextRevision}));
+ vi.mocked(fixture.outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ const operation=publishOperationV1Schema.parse(await fixture.publish.execute('project',validRequest));
+ expect(operation.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}});
+ // The commit envelope never re-executed: only the pull request step ran.
+ expect(vi.mocked(fixture.outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id)).toEqual(['publish-1:pr']);
+});

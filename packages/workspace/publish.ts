@@ -281,7 +281,12 @@ export class PublishService {
       if (existing.steps.commit.state !== 'confirmed') {
         const commitJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'commit'));
         const stageJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'));
-        if (commitJournal?.status === 'started' || stageJournal?.status === 'started') {
+        if (commitJournal?.status === 'confirmed') {
+          // Crash between the commit confirmation and the step write: adopt the
+          // journal truth before validating, or the moved head reads as drift.
+          existing.steps.commit = step('confirmed', { receiptId: this.envelopeId(existing, 'commit') });
+          this.saved(existing);
+        } else if (commitJournal?.status === 'started' || stageJournal?.status === 'started') {
           existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
           adopted = true;
         }
@@ -300,7 +305,11 @@ export class PublishService {
       if (existing.steps.commit.state !== 'confirmed') {
         // The commit step never completed: the working copy must still be the
         // reviewed one, or continue would publish changes the user never saw.
-        if (resumedStatus.head !== request.head || resumedStatus.revision !== request.revision)
+        // Once our own staging is journaled, the index revision legitimately
+        // differs from the review; the head and file-selection invariants still
+        // bind every byte the retry can commit.
+        const stagedAlready = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'))?.status === 'confirmed';
+        if (resumedStatus.head !== request.head || (!stagedAlready && resumedStatus.revision !== request.revision))
           throw new HarnessError('REVISION_CHANGED', 'The reviewed working copy changed. Refresh before publishing.');
         const paths = resumedStatus.files.map((file) => file.path);
         if (paths.length && (request.selectedPaths.length !== paths.length || !paths.every((path) => request.selectedPaths.includes(path))))
@@ -310,7 +319,7 @@ export class PublishService {
         // push would carry content the approval never covered.
         throw new HarnessError('REVISION_CHANGED', 'The branch advanced beyond the reviewed publish commit. Refresh before publishing.');
       }
-      return this.run(existing, resumedStatus);
+      return this.serialized(request.id, () => this.run(existing, resumedStatus));
     }
     this.thread(projectId, request.threadId);
     const status = await this.projects.gitStatus(projectId, request.threadId);
@@ -339,7 +348,18 @@ export class PublishService {
     });
     const operation = (admitted ?? storedPublishOperation(this.store, request.id)) as PublishOperationV1;
     if (!admitted) return operation;
-    return this.run(operation, status);
+    return this.serialized(request.id, () => this.run(operation, status));
+  }
+
+  /** In-process serialization per operation: concurrent recovery executions
+   * must not interleave journal reads, or both sides can issue GitHub writes.
+   * Cross-process separation comes from the durable journal itself. */
+  private readonly lanes = new Map<string, Promise<unknown>>();
+  private async serialized<T>(id: string, write: () => Promise<T>): Promise<T> {
+    const prior = this.lanes.get(id) ?? Promise.resolve();
+    const lane = prior.then(write, write);
+    this.lanes.set(id, lane);
+    try { return await lane; } finally { if (this.lanes.get(id) === lane) this.lanes.delete(id); }
   }
 
   private async run(operation: PublishOperationV1, status: Awaited<ReturnType<ProjectTools['gitStatus']>>): Promise<PublishOperationV1> {
