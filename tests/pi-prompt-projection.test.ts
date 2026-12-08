@@ -37,7 +37,7 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
 });
 
 type Cancellation = 'before-dispatch' | 'after-dispatch';
-async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation) {
+async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, transportSessionId?: string) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-projection-'));
@@ -45,7 +45,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
   vi.spyOn(nativeRuntime, 'hasConfiguredAuth').mockReturnValue(true);
   const external = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Provider network is disabled in this fixture.'));
   const model = nativeRuntime.getModels('openai')[0]!;
-  const input = { ...makeInput(name), modelId: 'openai/' + model.id };
+  const input = { ...makeInput(name), modelId: 'openai/' + model.id, ...(transportSessionId ? { transportSessionId } : {}) };
   const originalWire = envelope.encodeInput(input);
   const ipc = new EventEmitter();
   const events: RuntimeEvent[] = [];
@@ -195,6 +195,14 @@ it('projects only current transport IDs out of exact provider messages and prese
   expect(first.request.tools ?? []).toEqual([]);
   expect(typeof first.request.prompt_cache_key).toBe('string');
   expect(first.request.prompt_cache_key).not.toEqual(second.request.prompt_cache_key);
+});
+
+it('uses an explicit host transport session as provider cache affinity', async () => {
+  const stable = 'hermes-' + 'a'.repeat(56);
+  const first = await capture('cache-first', true, false, undefined, stable);
+  const second = await capture('cache-second', true, false, undefined, stable);
+  expect(first.request.prompt_cache_key).toBe(stable);
+  expect(second.request.prompt_cache_key).toBe(stable);
 });
 
 it('keeps the existing SDK context output if it changed the staged envelope', async () => {

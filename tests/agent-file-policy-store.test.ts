@@ -7,7 +7,7 @@ import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
 import { buildServer } from '../apps/server/server.ts';
 import { workspaceHost } from '../apps/server/workspace-host.ts';
-import { readAgentFilePolicy, resolvedAgentFilePolicy, saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
+import { agentFilePolicyMatchers, readAgentFilePolicy, resolvedAgentFilePolicy, saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
 import { AGENT_FILE_POLICY_DEFAULTS } from '../packages/contracts/agent-file-policy.ts';
 
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('Policy tests must not spawn a terminal.'); } }));
@@ -81,6 +81,17 @@ describe('agent file policy store', () => {
 		saveAgentFilePolicy(f.store, 'global', 0, 'x');
 		expect(() => saveAgentFilePolicy(f.store, 'global', 0, 'y')).toThrow(/changed\. Reload/);
 		expect(saveAgentFilePolicy(f.store, 'global', 1, 'y')).toMatchObject({ revision: 2 });
+	});
+
+	it('fails closed on invalid persisted rules while preserving save as the recovery path', async () => {
+		const f = await fixture(false);
+		f.store.internal('fixture.corrupt-policy', 'fixture', () => {
+			f.store.put('agentFilePolicy', 'global', null, { revision: 1, rules: ['!hax'] });
+		});
+		expect(() => readAgentFilePolicy(f.store, 'global')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_AUTHORITY_STORE_INVALID' }));
+		expect(() => agentFilePolicyMatchers(f.store, f.projectId)).toThrowError(expect.objectContaining({ code: 'WORKSPACE_AUTHORITY_STORE_INVALID' }));
+		expect(saveAgentFilePolicy(f.store, 'global', 0, '*.pem')).toMatchObject({ scope: 'global', revision: 1 });
+		expect(readAgentFilePolicy(f.store, 'global')).toMatchObject({ revision: 1, rules: ['*.pem'], explicit: true });
 	});
 
 	it('emits a scope+revision invalidation event without rules', async () => {

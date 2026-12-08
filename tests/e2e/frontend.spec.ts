@@ -439,8 +439,11 @@ test('reported context categories and accepted compaction remain anchored and ke
   await expect(inspector.getByRole('progressbar', { name: 'Context used' })).toHaveAttribute('value', '26');
   await expect(inspector).toContainText('Category breakdown not reported');
   expect(state.commands.filter(item => item.type === 'run.compact')).toHaveLength(1);
+  await anchor.focus();
+  await expect(anchor).toBeFocused();
   state.snapshot.threads[0]!.runId = 'active-keyboard-run'; state.snapshot.threads[0]!.status = 'working'; state.snapshot.seq += 10; await emit(page, state.snapshot.seq);
   await expect(page.getByRole('button', { name: 'Stop agent', exact: true })).toBeVisible();
+  await expect(anchor).toBeFocused();
   await inspector.focus();
   await page.keyboard.press('Escape');
   await expect(inspector).toHaveCount(0); await expect(anchor).toBeFocused();
