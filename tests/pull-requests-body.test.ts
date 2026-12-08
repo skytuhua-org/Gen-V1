@@ -154,19 +154,6 @@ it('keeps long linked rows inside narrow panels and exposes semantic selection',
   const selectedBackground = await firstRow.evaluate(row => getComputedStyle(row).backgroundColor);
   expect(selectedBackground).not.toBe('rgba(0, 0, 0, 0)');
   expect(selectedBackground).not.toBe('transparent');
-it('moves focus to the Title input after keyboard and pointer activation of New draft PR', async () => {
-  const page = await mount(false, []);
-  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
-  await trigger.focus();
-  await page.keyboard.press('Enter');
-  await browserExpect(page.locator('.pr-draft-form input').first()).toBeFocused({ timeout: 8000 });
-  expect(await page.evaluate(() => (document.activeElement as HTMLElement)?.closest('.pr-draft-form') !== null)).toBe(true);
-  // cancel returns focus to the trigger
-  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
-  await browserExpect(trigger).toBeFocused({ timeout: 8000 });
-  // pointer activation lands on Title too
-  await trigger.click();
-  await browserExpect(page.locator('.pr-draft-form input').first()).toBeFocused({ timeout: 8000 });
   await page.close();
 });
 
@@ -176,13 +163,6 @@ it('preserves focus on keyboard selection and removes row transition under reduc
   const secondRow = page.locator('.live-change-list li').nth(1);
   const secondButton = secondRow.getByRole('button');
   await secondButton.focus();
-it('returns focus to New draft PR when preparation fails', async () => {
-  const page = await mount(false, []);
-  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
-  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
-  await page.unroute('**/api/git**');
-  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
-  await trigger.focus();
   await page.keyboard.press('Enter');
   await browserExpect(secondButton).toHaveAttribute('aria-current', 'true');
   await browserExpect(secondRow).toHaveAttribute('data-selected', 'true');
@@ -197,8 +177,6 @@ it('returns focus to New draft PR when preparation fails', async () => {
     expect(duration.split(',').every(value => value.trim() === '0s')).toBe(true);
   }
   await page.evaluate(() => { delete document.documentElement.dataset.motion; });
-  await browserExpect(trigger).toBeFocused({ timeout: 8000 });
-  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
   await page.close();
 });
 
@@ -223,6 +201,34 @@ it('uses token-backed neutral selection in dark and light themes', async () => {
   const darkRead = await read(); expect(darkRead).toMatchObject({ expected: '#1f1f1f', hover: '#262626', radius: '8px' });
   const background = (await read()).background;
   expect(background).toBe('rgb(31, 31, 31)');
+  await page.close();
+it('moves focus to the Title input after keyboard and pointer activation of New draft PR', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await browserExpect(page.locator('.pr-draft-form input').first()).toBeFocused({ timeout: 8000 });
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement)?.closest('.pr-draft-form') !== null)).toBe(true);
+  // cancel returns focus to the trigger
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await browserExpect(trigger).toBeFocused({ timeout: 8000 });
+  // pointer activation lands on Title too
+  await trigger.click();
+  await browserExpect(page.locator('.pr-draft-form input').first()).toBeFocused({ timeout: 8000 });
+  await page.close();
+});
+it('returns focus to New draft PR when preparation fails', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await page.unroute('**/api/git**');
+  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await browserExpect(trigger).toBeFocused({ timeout: 8000 });
+  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
+  await page.close();
+});
 it('wires link validation errors to the input and clears them when valid', async () => {
   const page = await mount(false, []);
   const input = page.locator('.pr-link-form input');
@@ -239,7 +245,6 @@ it('wires link validation errors to the input and clears them when valid', async
   expect((await input.getAttribute('aria-describedby')) ?? '').not.toContain('pr-link-error');
   await page.close();
 });
-
 it('keeps compact controls at least 28px high', async () => {
   const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://x', state: 'OPEN' }], detailFixture);
   for (const name of ['Refresh', 'New draft PR', 'Link']) {
@@ -248,4 +253,5 @@ it('keeps compact controls at least 28px high', async () => {
     expect(box!.height, name).toBeGreaterThanOrEqual(28);
   }
   await page.close();
+});
 });
