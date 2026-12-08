@@ -1,15 +1,14 @@
-import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {existsSync,readFileSync,readdirSync,statSync,writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
+import {sha256FileSync as hash,sha256Hex} from './hashing.ts';
 import {commandEvidenceSchema,implementationEvidenceV3Schema,sourceLockV3Schema,validateImplementationEvidence,bundleStatus,type PhaseEvidence} from '../packages/contracts/implementation-evidence';
 import {capabilityEnabled} from '../packages/core/capability-flags';
 
 const root='docs/implementation/v3', prefix=`${root}/M15-`;
 const read=(path:string)=>readFileSync(path,'utf8');
 const json=(path:string)=>JSON.parse(read(path));
-const hash=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
 const write=(path:string,value:unknown)=>writeFileSync(path,JSON.stringify(value,null,2)+'\n');
 const gitOutput=(...args:string[])=>execFileSync('git',args,{encoding:'utf8',stdio:['ignore','pipe','pipe']});
 const git=(...args:string[])=>gitOutput(...args).trim();
@@ -89,7 +88,7 @@ for(const command of embedded){
  check(Boolean(record)&&JSON.stringify(record!.command)===JSON.stringify(command),`Embedded command differs from immutable receipt: ${command.boundedLogRef}`);
  let log:Buffer|undefined;
  try{log=readFileSync(command.boundedLogRef);}catch{/* Record the unavailable log as an integrity failure below. */}
- check(Boolean(log)&&createHash('sha256').update(log!).digest('hex')===command.logDigest,`Missing or mismatched command log: ${command.boundedLogRef}`);
+ check(Boolean(log)&&sha256Hex(log!)===command.logDigest,`Missing or mismatched command log: ${command.boundedLogRef}`);
  if(log)check(log.toString('utf8').startsWith(`argv: ${JSON.stringify(command.argv)}\ncwd: ${command.cwdIdentity}\nexitCode: ${command.exitCode}\ntermination: ${command.termination}\n`),`Log observation header differs: ${command.boundedLogRef}`);
  check(Date.parse(command.endedAt)>=Date.parse(command.startedAt),`Invalid command timing: ${command.boundedLogRef}`);
 }

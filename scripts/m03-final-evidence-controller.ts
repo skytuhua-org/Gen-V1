@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from './hashing.ts';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -139,7 +139,6 @@ const localPath = (root: string, path: string) => {
 export const repositoryIo = (root: string): ControllerIo => ({
   readBytes: path => { const full = localPath(root, path); return full && existsSync(full) ? readFileSync(full) : null; },
 });
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const issue = (code: string, message: string, phase?: string): EvidenceIssue => ({ code, message, ...(phase ? { phase } : {}) });
 const parseJson = (bytes: Buffer | null): unknown => { try { return bytes ? JSON.parse(bytes.toString('utf8')) : undefined; } catch { return undefined; } };
 const sameArgv = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, index) => item === b[index]);

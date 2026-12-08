@@ -1,9 +1,9 @@
 import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {readFile, writeFile, mkdir} from 'node:fs/promises';
 import type {Server} from 'node:https';
 import {join} from 'node:path';
 import {promisify} from 'node:util';
+import {sha256Hex} from './hashing.ts';
 
 export interface OwnedProviderRequest {
   index: number;
@@ -48,7 +48,7 @@ export async function prepareOwnedProviderFixture(options: {fixtureDir: string; 
     hostsPath,
     originalHosts,
     caPath: caCrt,
-    caSha256: createHash('sha256').update(await readFile(caCrt)).digest('hex'),
+    caSha256: sha256Hex(await readFile(caCrt)),
     serverKey: await readFile(serverKey),
     serverCrt: await readFile(serverCrt),
   };

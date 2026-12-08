@@ -230,9 +230,13 @@ it('compares monetary amounts at one pinned pricing convention without accepting
   }
 });
 
-it('holds unsafe comparison totals without rounding them into positive evidence', () => {
+it('saturates proved comparison savings without dropping qualified evidence', () => {
   const input = costComparison(Number.MAX_SAFE_INTEGER);
-  expect(compaction.evaluateCompactionCosts(input)).toMatchObject(allAlternativesHeld);
+  const qualified = { status: 'QUALIFIED', minimumSavings: Number.MAX_SAFE_INTEGER } as const;
+  expect(compaction.evaluateCompactionCosts(input)).toMatchObject({
+    recommendation: hybrid,
+    alternatives: { [mask]: qualified, [native]: qualified, [hybrid]: qualified },
+  });
 });
 
 const setup = async () => {

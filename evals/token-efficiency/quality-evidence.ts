@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { z } from 'zod';
 import { artifactClarifiedTurn } from './answer-artifact.ts';
 import {
@@ -8,7 +8,6 @@ import {
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const jsonValue: z.ZodType<unknown> = z.json();
-const sha256 = (content: string) => createHash('sha256').update(content).digest('hex');
 
 export function canonicalJson(value: unknown): string {
   if (value === null || typeof value === 'number' || typeof value === 'boolean' || typeof value === 'string') return JSON.stringify(value);
