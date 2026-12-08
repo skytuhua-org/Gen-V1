@@ -43,32 +43,43 @@ export function PairedDevicesPanel() {
   const [challenge, setChallenge] = useState<{ pairingId: string; challenge: string; expiresAt: string } | null>(null);
   const [evidenceConsents, setEvidenceConsents] = useState<Record<string, boolean>>({});
   const lifecycle = useDisposal();
-  const requestSeq = useRef(0);
-  const requestAbort = useRef<AbortController | null>(null);
+  const surfaceSeq = useRef(0);
+  const surfaceAbort = useRef<AbortController | null>(null);
+  const mutationSeq = useRef(0);
+  const mutationAbort = useRef<AbortController | null>(null);
   const busyRef = useRef(false);
-  useEffect(() => () => { requestSeq.current += 1; requestAbort.current?.abort(); }, []);
+  useEffect(() => () => {
+    surfaceSeq.current += 1; mutationSeq.current += 1;
+    surfaceAbort.current?.abort(); mutationAbort.current?.abort();
+  }, []);
   const load = useCallback((polling: PollingTaskState) => {
-    const { request, signal } = nextRequest(requestSeq, requestAbort);
+    const { request, signal } = nextRequest(surfaceSeq, surfaceAbort);
     return authenticated(() => fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store', signal }))
       .then(read<unknown>).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.'))
-      .then(value => { if (!polling.disposed && !lifecycle.disposed && request === requestSeq.current) { setSurface(value); setError(''); } })
-      .catch(cause => { if (!lifecycle.disposed && request === requestSeq.current) throw cause; });
+      .then(value => { if (!polling.disposed && !lifecycle.disposed && request === surfaceSeq.current) { setSurface(value); setError(''); } })
+      .catch(cause => { if (!lifecycle.disposed && request === surfaceSeq.current) throw cause; });
   }, [lifecycle]);
   const report = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)), []);
   usePolling(load, 5000, report);
-  const run = (action: (signal: AbortSignal) => Promise<unknown>) => {
+  const run = (action: (signal: AbortSignal, active: () => boolean) => Promise<unknown>) => {
     if (busyRef.current) return;
-    const { signal } = nextRequest(requestSeq, requestAbort);
+    surfaceSeq.current += 1; surfaceAbort.current?.abort();
+    const { request, signal } = nextRequest(mutationSeq, mutationAbort);
+    const active = () => !lifecycle.disposed && request === mutationSeq.current;
     busyRef.current = true; setBusy(true);
-    void action(signal).then(() => load(lifecycle)).catch(cause => { if (!lifecycle.disposed) setError(cause instanceof Error ? cause.message : String(cause)); }).finally(() => { busyRef.current = false; if (!lifecycle.disposed) setBusy(false); });
+    void action(signal, active).then(() => { if (active()) return load(lifecycle); }).catch(cause => { if (!lifecycle.disposed) setError(cause instanceof Error ? cause.message : String(cause)); }).finally(() => { busyRef.current = false; if (!lifecycle.disposed) setBusy(false); });
   };
 
-  const issue = () => run(async signal => { setChallenge(await settingsOperation(() => post('/api/device-pairing/challenges', {}, signal).then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')))); });
-  const confirm = (pending: PendingRow) => run(async signal => {
+  const issue = () => run(async (signal, active) => {
+    const next = await settingsOperation(() => post('/api/device-pairing/challenges', {}, signal).then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')));
+    if (active()) setChallenge(next);
+  });
+  const confirm = (pending: PendingRow) => run(async (signal, active) => {
     await settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/confirm`, {
       scopes: pending.requestedScopes, projects: pending.requestedProjects,
       ...(pending.requestedScopes.includes('VIEW_EVIDENCE') ? { evidenceConsent: evidenceConsents[pending.pairingId] === true } : {}),
     }, signal));
+    if (!active()) return;
     setChallenge(null); setEvidenceConsents(current => { const next = { ...current }; delete next[pending.pairingId]; return next; });
   });
   const deny = (pending: PendingRow) => run(signal => settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`, {}, signal)));

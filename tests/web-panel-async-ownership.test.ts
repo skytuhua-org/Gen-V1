@@ -12,7 +12,7 @@ import {createRoot} from 'react-dom/client';
 import {ControlConsentPanel} from './apps/web/src/ControlConsentPanel';
 import {PairedDevicesPanel} from './apps/web/src/PairedDevicesPanel';
 import {AgentFileProtection} from './apps/web/src/AgentFileProtection';
-window.commands=[];window.posts=[];window.controlRequests=[];window.targetRequests=[];window.deviceRequests=[];window.policyRequests=[];window.controlFetches=0;
+window.commands=[];window.posts=[];window.postRequests=[];window.controlRequests=[];window.targetRequests=[];window.deviceRequests=[];window.policyRequests=[];window.controlFetches=0;
 window.jsonResponse=value=>({ok:true,status:200,json:async()=>value});
 window.fetch=(url,init={})=>{
  const text=String(url),method=init.method||'GET';
@@ -34,7 +34,9 @@ window.fetch=(url,init={})=>{
   return Promise.resolve(window.jsonResponse({pairingId:'pair-new',challenge:'abcdef0123456789'.repeat(4),expiresAt:'2100-01-01T00:00:00.000Z'}));
  }
  if(text.startsWith('/api/device-pairing/')||text.startsWith('/api/devices/')){
-  window.posts.push({url:text,method,body:init.body?JSON.parse(init.body):undefined});
+  const body=init.body?JSON.parse(init.body):undefined;
+  if(window.holdPosts)return new Promise(resolve=>window.postRequests.push({url:text,method,body,resolve,signal:init.signal}));
+  window.posts.push({url:text,method,body});
   return Promise.resolve(window.jsonResponse({}));
  }
  if(text.startsWith('/api/agent-file-policy')){
@@ -167,7 +169,6 @@ describe("web panel async ownership and consent", () => {
 		expect(await page.evaluate(() => (window as any).posts.some((post: any) => post.url === "/api/device-pairing/pair-2/confirm"))).toBe(false);
 	});
 
-
 	it("aborts a superseded paired-device surface fetch when action ownership changes", async () => {
 		const page = await open({ panel: "paired", holdDevices: true });
 		await expect.poll(() => page.evaluate(() => (window as any).deviceRequests.length)).toBe(1);
@@ -177,6 +178,21 @@ describe("web panel async ownership and consent", () => {
 			url: "/api/device-pairing/challenges", method: "POST",
 		}));
 		await browserExpect(page.getByText("Pairing code")).toBeVisible();
+	});
+
+	it("keeps pairing mutations independent from polling surface ownership", async () => {
+		const pending = pendingEvidence("pair-long", "Laptop");
+		const page = await open({ panel: "paired", surface: { devices: [], pending: [pending], readOnly: true, submitInputAvailable: false } });
+		const row = page.locator("[data-pairing-id=pair-long]");
+		await row.getByLabel("Explicitly consent to evidence read access").check();
+		await page.evaluate(() => { (window as any).holdDevices = true; (window as any).holdPosts = true; });
+		await row.getByRole("button", { name: "Approve read-only access" }).click();
+		await expect.poll(() => page.evaluate(() => (window as any).postRequests.length)).toBe(1);
+		await expect.poll(() => page.evaluate(() => (window as any).deviceRequests.length), { timeout: 6500 }).toBe(1);
+		expect(await page.evaluate(() => (window as any).postRequests[0]?.signal.aborted)).toBe(false);
+		await page.evaluate(() => (window as any).postRequests[0].resolve((window as any).jsonResponse({})));
+		await expect.poll(() => page.evaluate(() => (window as any).deviceRequests[0]?.signal.aborted)).toBe(true);
+		expect(await page.evaluate(() => (window as any).postRequests[0]?.signal.aborted)).toBe(false);
 	});
 
 	it("ignores a stale global policy response after a newer project scope load", async () => {
@@ -202,7 +218,6 @@ describe("web panel async ownership and consent", () => {
 		await page.getByRole("button", { name: "Reload" }).click();
 		await browserExpect(page.locator(".afp-status")).toContainText("policy load failed");
 	});
-
 
 	it("retires target evidence when the pending consent identity changes", async () => {
 		const candidate = { target, title: "Example tab" };
