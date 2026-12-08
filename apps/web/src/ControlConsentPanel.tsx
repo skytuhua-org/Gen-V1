@@ -26,19 +26,27 @@ const validatedCommandControl = (result: unknown) => checked(controlCommandResul
 
 const post = <T,>(url: string, body: unknown = {}) => authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })).then(read<T>);
 
-export function ControlConsentPanel({ threadId }: { threadId: string }) {
+export function ControlConsentPanel(props: { threadId: string }) {
+  return <ControlConsentPanelForThread key={props.threadId} {...props} />;
+}
+
+function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
   const [model, setModel] = useState<ControlSurfaceModelV1 | null>(null);
   const [targets, setTargets] = useState<ControlTargetCandidateV1[] | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
   const [busy, setBusy] = useState(false);
-  const [note, setNote] = useState<string | null>(null);
+  const [note, setNote] = useState<{ text: string; alert: boolean } | null>(null);
   const [capture, setCapture] = useState<{ artifactRef: string; sha256: string } | null>(null);
-  const current = useRef(threadId);
   const lifecycle = useDisposal();
-  current.current = threadId;
-  const load = useCallback((polling: PollingTaskState) => authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control`, { credentials: 'same-origin', cache: 'no-store' }))
-    .then(read<unknown>).then(value => checked(controlSurfaceResponseSchema, value))
-    .then(body => { if (!polling.disposed && !lifecycle.disposed && current.current === threadId) setModel(body.control); }), [threadId, lifecycle]);
+  const modelSeq = useRef(0), targetSeq = useRef(0), captureSeq = useRef(0);
+  const owns = (sequence: { current: number }, request: number) => !lifecycle.disposed && request === sequence.current;
+  const failureMessage = (cause: unknown, fallback: string) => ({ text: cause instanceof Error ? cause.message : fallback, alert: true });
+  const load = useCallback((polling: PollingTaskState) => {
+    const request = ++modelSeq.current;
+    return authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control`, { credentials: 'same-origin', cache: 'no-store' }))
+      .then(read<unknown>).then(value => checked(controlSurfaceResponseSchema, value))
+      .then(body => { if (!polling.disposed && owns(modelSeq, request)) setModel(body.control); });
+  }, [threadId, lifecycle]);
   usePolling(load, 4000);
   // The indicator exists only while control is live or consent is pending;
   // an untouched capability stays silent rather than claiming activity.
@@ -62,23 +70,30 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
     // Target selection is explicit: the approved driver names each candidate
     // and the user picks the exact one the grant binds to (S02/U02).
     const loadTargets = () => {
+      const request = ++targetSeq.current;
       setBusy(true); setNote(null); setTargets(null); setSelected(null);
       void authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control-targets?mode=${encodeURIComponent(pending.mode)}`, { credentials: 'same-origin', cache: 'no-store' }))
         .then(read<unknown>).then(value => checked(controlTargetsResponseSchema, value))
-        .then(body => { setTargets(body.candidates); if (!body.candidates.length) setNote('No target is available for this mode.'); })
-        .catch(cause => setNote(cause instanceof Error ? cause.message : 'Targets could not be listed.'))
-        .finally(() => setBusy(false));
+        .then(body => { if (!owns(targetSeq, request)) return; setTargets(body.candidates); if (!body.candidates.length) setNote({ text: 'No target is available for this mode.', alert: false }); })
+        .catch(cause => { if (owns(targetSeq, request)) setNote(failureMessage(cause, 'Targets could not be listed.')); })
+        .finally(() => { if (!lifecycle.disposed) setBusy(false); });
     };
     const approve = () => {
       if (selected === null || !targets?.[selected]) return;
+      const request = ++modelSeq.current;
       setBusy(true); setNote(null);
       void command('control.grant', { consentId: pending.consentId, target: targets[selected].target }, threadId)
-        .then(receipt => { setModel(validatedCommandControl(receipt.result)); setTargets(null); })
-        .catch(cause => setNote(cause instanceof Error ? cause.message : 'The consent could not be granted.'))
-        .finally(() => setBusy(false));
+        .then(receipt => { if (!owns(modelSeq, request)) return; setModel(validatedCommandControl(receipt.result)); setTargets(null); })
+        .catch(cause => { if (owns(modelSeq, request)) setNote(failureMessage(cause, 'The consent could not be granted.')); })
+        .finally(() => { if (!lifecycle.disposed) setBusy(false); });
     };
     const decline = () => {
-      void command('control.stop', {}, threadId).then(receipt => { setModel(validatedCommandControl(receipt.result)); setTargets(null); }).catch(() => {});
+      const request = ++modelSeq.current;
+      setBusy(true); setNote(null);
+      void command('control.stop', {}, threadId)
+        .then(receipt => { if (!owns(modelSeq, request)) return; setModel(validatedCommandControl(receipt.result)); setTargets(null); })
+        .catch(cause => { if (owns(modelSeq, request)) { setNote(failureMessage(cause, 'The consent could not be declined.')); refresh(); } })
+        .finally(() => { if (!lifecycle.disposed) setBusy(false); });
     };
     return (
       <section className="control-consent-panel" aria-label="Browser and desktop control">
@@ -99,7 +114,7 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
             ))}
           </ul>
         )}
-        {note && <p>{note}</p>}
+        {note && <p role={note.alert ? 'alert' : 'status'}>{note.text}</p>}
         <p>Screenshots can include private data and are not automatically redacted.</p>
         <p>
           <button type="button" onClick={approve} disabled={busy || selected === null}>Approve</button>
@@ -111,13 +126,21 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
   const grant = model.activeGrant!;
   // Independent Stop (S04/U01): revokes the grant through the host command
   // path; only this thread's own control connection is closed (G03).
-  const stop = () => { void command('control.stop', {}, threadId).then(receipt => { setModel(validatedCommandControl(receipt.result)); }).catch(() => {}); };
+  const stop = () => {
+    const request = ++modelSeq.current;
+    setBusy(true); setNote(null);
+    void command('control.stop', {}, threadId)
+      .then(receipt => { if (owns(modelSeq, request)) setModel(validatedCommandControl(receipt.result)); })
+      .catch(cause => { if (owns(modelSeq, request)) { setNote(failureMessage(cause, 'The control session could not be stopped.')); refresh(); } })
+      .finally(() => { if (!lifecycle.disposed) setBusy(false); });
+  };
   const captureTarget = () => {
+    const request = ++captureSeq.current;
     setBusy(true); setNote(null);
     void post<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control-capture`)
-      .then(value => { const body = checked(controlCaptureResponseSchema, value); setCapture({ artifactRef: body.capture.artifactRef, sha256: body.capture.sha256 }); })
-      .catch(cause => setNote(cause instanceof Error ? cause.message : 'The capture failed.'))
-      .finally(() => { setBusy(false); refresh(); });
+      .then(value => { if (!owns(captureSeq, request)) return; const body = checked(controlCaptureResponseSchema, value); setCapture({ artifactRef: body.capture.artifactRef, sha256: body.capture.sha256 }); })
+      .catch(cause => { if (owns(captureSeq, request)) setNote(failureMessage(cause, 'The capture failed.')); })
+      .finally(() => { if (!lifecycle.disposed) { setBusy(false); refresh(); } });
   };
   return (
     <section className="control-consent-panel" aria-label="Browser and desktop control" role="status">
@@ -125,8 +148,8 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
       <p>{MODE_LABEL[grant.mode] ?? grant.mode} · Observe {grant.capturePermission ? 'allowed' : 'not allowed'} · Interact {grant.permittedOperations.length ? grant.permittedOperations.join(', ') : 'not allowed'}</p>
       {model.expiryMs !== null && <p>Permission expires in {Math.max(0, Math.ceil(model.expiryMs / 1000))}s{grant.allowedOrigins.length ? ` · Origins: ${grant.allowedOrigins.join(', ')}` : ''}</p>}
       {grant.capturePermission && <p><button type="button" onClick={captureTarget} disabled={busy}>Capture</button>{capture && <span> saved {capture.artifactRef} (sha256 {capture.sha256.slice(0, 12)}…)</span>}</p>}
-      {note && <p>{note}</p>}
-      <button type="button" onClick={stop}>Stop</button>
+      {note && <p role={note.alert ? 'alert' : 'status'}>{note.text}</p>}
+      <button type="button" onClick={stop} disabled={busy}>Stop</button>
     </section>
   );
 }
