@@ -144,8 +144,20 @@ export class Store {
   hasInvalidSchedulerJson(): boolean {
     return this.db.prepare(`SELECT 1 FROM entities INDEXED BY wakeup_invalid_json WHERE ${invalidSchedulerJson} LIMIT 1`).get() !== undefined;
   }
+  private preflightSchemaVersion(): void {
+    const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
+    if (!table) return;
+    const row = this.connection.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM migrations").get() as { version: unknown };
+    if (typeof row.version === "number" && row.version > 1) {
+      throw new HarnessError("STORAGE_DOWNGRADE_UNSUPPORTED", `Database schema version ${row.version} is newer than this binary supports (1).`);
+    }
+  }
+
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
-    this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+    this.connection.exec("PRAGMA busy_timeout=5000");
+    this.preflightSchemaVersion();
+    this.connection.exec("PRAGMA journal_mode=WAL");
+    this.connection.exec("PRAGMA foreign_keys=ON");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
