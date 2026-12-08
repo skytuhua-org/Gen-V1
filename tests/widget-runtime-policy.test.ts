@@ -193,4 +193,26 @@ describe('widget watchdog timer suspension',()=>{
    expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
   }finally{fixture.cleanup();}
  });
+ it('does not repeatedly forgive an unresponsive worker through continuous background throttling',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   expect(fixture.pings()).toHaveLength(1);
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.pings()).toHaveLength(2);
+   for(let round=0;round<9;round++){fixture.advance(1000);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+   expect(fixture.pings()).toHaveLength(2);
+  }finally{fixture.cleanup();}
+ });
+ it('does not repeatedly renew the startup deadline through continuous background throttling',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   for(let round=0;round<9;round++){fixture.advance(1000);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
 });

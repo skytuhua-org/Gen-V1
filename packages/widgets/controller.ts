@@ -11,7 +11,7 @@ export interface WidgetRuntimeOptions {
 }
 export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const { iframe, identity, html, stateSchemaVersion } = options;
-  let disposed = false, frameReady = false, workerReady = false, lastRender: unknown, published: unknown, pendingPing = '', pendingPingStartedAt = 0, startupStartedAt = performance.now(), lastWatchdogTick = performance.now(), windowStart = performance.now(), messages = 0;
+  let disposed = false, frameReady = false, workerReady = false, lastRender: unknown, published: unknown, pendingPing = '', pendingPingTicks = 0, pendingPingRenewedAfterSuspension = false, startupTicks = 0, startupRenewedAfterSuspension = false, lastWatchdogTick = performance.now(), windowStart = performance.now(), messages = 0;
   let workerSource: string | undefined, workerStarted = false;
   const pendingMessages: Record<string, unknown>[] = [];
   const abort = new AbortController();
@@ -19,7 +19,7 @@ export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const postWorker = (message: Record<string, unknown>) => frame('worker.post', message);
   function startWorker() {
     if (disposed || !frameReady || !workerSource || workerStarted) return;
-    workerStarted = true; startupStartedAt = performance.now();
+    workerStarted = true; startupTicks = 0;
     frame('worker.start', { source: workerSource }); workerSource = undefined;
   }
   // Only this fixed trusted host asset is fetched, never a model-provided URL.
@@ -52,24 +52,27 @@ export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const watchdog = setInterval(() => {
     const now = performance.now(), suspended = now - lastWatchdogTick > 1000;
     lastWatchdogTick = now;
-    if (suspended) { pendingPing = ''; pendingPingStartedAt = 0; if (!workerReady) startupStartedAt = now; }
+    if (suspended) {
+      if (pendingPing && !pendingPingRenewedAfterSuspension) { pendingPing = ''; pendingPingTicks = 0; }
+      if (!workerReady && !startupRenewedAfterSuspension) { startupTicks = 0; startupRenewedAfterSuspension = true; }
+    }
     if (!workerReady) {
-      if (now - startupStartedAt > 2000) fail('Generated app exceeded its execution limit. Its worker was terminated.');
+      if (++startupTicks > 8) fail('Generated app exceeded its execution limit. Its worker was terminated.');
       return;
     }
     if (!pendingPing) {
-      pendingPing = crypto.randomUUID(); pendingPingStartedAt = now;
+      pendingPing = crypto.randomUUID(); pendingPingTicks = 0; pendingPingRenewedAfterSuspension = suspended;
       postWorker({ type: 'ping', nonce: pendingPing });
       return;
     }
-    if (now - pendingPingStartedAt > 2000) fail('Generated app exceeded its execution limit. Its worker was terminated.');
+    if (++pendingPingTicks > 8) fail('Generated app exceeded its execution limit. Its worker was terminated.');
   }, 250);
   function receiveWorker(data: { type?: string; nonce?: string; event?: string; payload?: unknown }) {
     if (disposed) return;
     const now = performance.now(); if (now - windowStart >= 1000) { windowStart = now; messages = 0; }
     if (++messages > 80) { fail('Generated app exceeded its update limit.'); return; }
     if (!data || typeof data !== 'object') { fail('Generated app sent an invalid message.'); return; }
-    if (data.type === 'pong') { if (data.nonce === pendingPing) { pendingPing = ''; pendingPingStartedAt = 0; } return; }
+    if (data.type === 'pong') { if (data.nonce === pendingPing) { pendingPing = ''; pendingPingTicks = 0; pendingPingRenewedAfterSuspension = false; } return; }
     if (data.type === 'ready') { if (workerReady) { fail('Generated app sent a duplicate startup message.'); return; } workerReady = true; postWorker({ type: 'start', html, stateSchemaVersion }); for (const message of pendingMessages.splice(0)) postWorker(message); return; }
     if (data.type === 'fatal') { fail('Generated app exceeded a runtime limit or used an unsupported capability.'); return; }
     if (data.type === 'render') { if (!validateRender(data.payload)) { fail('Generated app sent an invalid DOM update.'); return; } lastRender = data.payload; return; }
