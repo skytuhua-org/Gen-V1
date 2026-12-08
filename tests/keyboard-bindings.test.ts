@@ -3,7 +3,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DEFAULT_PREFERENCES, getPreferences} from '../packages/contracts/preferences';
-import {KEYBOARD_BINDINGS, KEYBOARD_SCOPES, PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, RESERVED_CHORDS, ariaKeyShortcuts, ariaShortcut, bindingChords, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, readChord, shortcutKeys, shortcutPlatform, type KeyboardBinding} from '../apps/web/src/keyboard-bindings';
+import {KEYBOARD_BINDINGS, KEYBOARD_SCOPES, PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, RESERVED_CHORDS, ariaKeyShortcuts, ariaShortcut, bindingChords, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, readChord, resolveKeybindingsForPlatform, shortcutKeys, shortcutPlatform, type KeyboardBinding} from '../apps/web/src/keyboard-bindings';
 import {KeyboardReference} from '../apps/web/src/KeyboardReference';
 import {SettingsView} from '../apps/web/src/Settings';
 import type {SettingsData} from '../apps/web/src/settings-data';
@@ -39,7 +39,7 @@ function predicate(text: string, chord: string): boolean {
 /** Why a handler does not register this binding, or null when it does: it reads the registry chord, or its own predicate matches the chord's modifiers. */
 function unregistered(binding: KeyboardBinding, text: string): string | null {
   if (binding.scope === 'System') return text.includes('toElectronAccelerator') ? null : 'a call to toElectronAccelerator';
-  if (binding.preference) return text.includes(`keybindings.${binding.preference}`) ? null : `keybindings.${binding.preference}`;
+  if (binding.preference) return text.includes(`keybindings.${binding.preference}`) || text.includes(`keybindingsForPlatform.${binding.preference}`) ? null : `keybindings.${binding.preference}`;
   if (text.includes(`chordFor('${binding.id}')`)) return null;
   const missing = chords(binding).filter(chord => !predicate(text, chord));
   return missing.length ? `a predicate for ${missing.join(', ')}` : null;
@@ -73,7 +73,7 @@ const MATCHER_ARGUMENT = /matchesShortcut\(\s*[A-Za-z_$][\w$]*\s*,\s*((?:[^()]|\
 function unregisteredMatchers(files: Record<string, string>): string[] {
   const preferences = new Set<string>(PREFERENCE_BINDINGS.map(binding => binding.preference)), literals = new Set(KEYBOARD_BINDINGS.flatMap(chords)), found: string[] = [];
   for (const [file, text] of Object.entries(files)) for (const match of text.matchAll(MATCHER_ARGUMENT)) {
-    const argument = match[1]!.trim(), preference = /^preferences\.keybindings\.([A-Za-z0-9]+)$/.exec(argument), literal = /^'([^']+)'$/.exec(argument), registered = /^chordFor\('([^']+)'\)$/.exec(argument);
+    const argument = match[1]!.trim(), preference = /^(?:preferences\.keybindings|keybindingsForPlatform)\.([A-Za-z0-9]+)$/.exec(argument), literal = /^'([^']+)'$/.exec(argument), registered = /^chordFor\('([^']+)'\)$/.exec(argument);
     if (registered ? !KEYBOARD_BINDINGS.some(binding => binding.id === registered[1]) : preference ? !preferences.has(preference[1]!) : literal ? !literals.has(literal[1]!) : true) found.push(`${file}: matchesShortcut(…, ${argument})`);
   }
   return found;
@@ -107,6 +107,11 @@ describe('editable-target global shortcut policy', () => {
     expect(matchesShortcut({key: 'n', ctrlKey: false, altKey: true, shiftKey: false, metaKey: false}, 'N')).toBe(false);
     // Plain editor keys never match plain-letter global chords when a modifier is held.
     expect(matchesShortcut({key: 't', ctrlKey: true, altKey: false, shiftKey: false, metaKey: false}, 'T')).toBe(false);
+  });
+  it('matches digit chords by physical key when Shift exposes a symbol', () => {
+    expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, 'Alt+Shift+2')).toBe(true);
+    expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, 'Alt+Shift+3')).toBe(false);
+    expect(matchesShortcut({key: '2', code: 'Numpad2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, 'Alt+Shift+2')).toBe(true);
   });
 });
 
@@ -265,6 +270,40 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(findChordConflict('Ctrl+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('ArrowDown', 'threadSidebar3')).toBe('Next prompt from history');
     expect(findChordConflict('Shift+Alt+ArrowDown', 'threadSidebar3')).toBeNull();
+  });
+});
+
+describe('platform thread-switching defaults (#4063 T01)', () => {
+  it('returns the input object unchanged on desktop', () => {
+    const keybindings = {...DEFAULT_PREFERENCES.keybindings};
+    expect(resolveKeybindingsForPlatform(keybindings, true)).toBe(keybindings);
+    expect(resolveKeybindingsForPlatform(keybindings, true).threadCycleForward).toBe('Ctrl+Tab');
+    expect(resolveKeybindingsForPlatform(keybindings, true).threadSidebar1).toBe('Ctrl+1');
+  });
+  it('maps exact legacy browser defaults without rewriting unrelated or unread bindings', () => {
+    const stored = {...DEFAULT_PREFERENCES.keybindings, search: 'Alt+K'};
+    const resolved = resolveKeybindingsForPlatform(stored, false);
+    expect(resolved).not.toBe(stored);
+    expect(stored.threadCycleForward).toBe('Ctrl+Tab');
+    expect(resolved.threadCycleForward).toBe('Alt+Shift+ArrowRight');
+    expect(resolved.threadCycleBackward).toBe('Alt+Shift+ArrowLeft');
+    for (let slot = 1; slot <= 9; slot += 1) expect(resolved[`threadSidebar${slot}` as keyof typeof resolved]).toBe(`Alt+Shift+${slot}`);
+    expect(resolved.threadNextUnread).toBe('Alt+Shift+U');
+    expect(resolved.search).toBe('Alt+K');
+  });
+  it('preserves custom thread-switching overrides in the browser', () => {
+    const stored = {...DEFAULT_PREFERENCES.keybindings, threadCycleForward: 'Ctrl+Alt+Tab', threadSidebar2: 'Alt+2'};
+    const resolved = resolveKeybindingsForPlatform(stored, false);
+    expect(resolved.threadCycleForward).toBe('Ctrl+Alt+Tab');
+    expect(resolved.threadSidebar2).toBe('Alt+2');
+    expect(resolved.threadCycleBackward).toBe('Alt+Shift+ArrowLeft');
+    expect(resolved.threadSidebar1).toBe('Alt+Shift+1');
+  });
+  it('capitalizes Tab in visual shortcut labels', () => {
+    expect(shortcutKeys('Ctrl+Tab', 'other')).toBe('Ctrl+Tab');
+    expect(shortcutKeys('Ctrl+Shift+Tab', 'other')).toBe('Ctrl+Shift+Tab');
+    expect(shortcutKeys('Ctrl+Tab', 'other')).not.toContain('tab');
+    expect(ariaShortcut('Ctrl+Tab')).toBe('Control+Tab');
   });
 });
 

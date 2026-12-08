@@ -164,6 +164,7 @@ export function ShellSidebar({
   onConnectProject,
   ensureManualOrder,
   pageControls,
+  positionalShortcuts = false,
 }: {
   elementRef: RefObject<HTMLElement | null>;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -201,6 +202,8 @@ export function ShellSidebar({
   archive: (id: string) => void;
   /** Switch sidebar ordering to manual so a drag reorder becomes visible; resolves true when it changed. */
   ensureManualOrder?: () => Promise<boolean>;
+  /** Advertise the owner window's positional row shortcuts on each visible row. */
+  positionalShortcuts?: boolean;
 }) {
   const workspace = useWorkspace();
   const desktop = useDesktop();
@@ -488,6 +491,9 @@ export function ShellSidebar({
     const showStatus = Boolean(item.runId) || item.status !== 'ready';
     const copy=item.kind==='side'||item.kind==='delegate'?null:item.workspaceId??null;
     const scope:ThreadHoverScope={authority:{kind:'local'},threadId:item.id,projectId:item.projectId??null,workingCopyId:copy,revision:item.threadRevision??threadNavigationRevision(item)};
+    const positionalIndex = navigableIndexes.get(item.id);
+    const positionalShortcut = positionalShortcuts && positionalIndex !== undefined && positionalIndex < 9 ? ariaKeyShortcuts([`thread-sidebar-${positionalIndex + 1}`], preferences.keybindings) : '';
+    const rowAriaShortcuts = [rowShortcuts, positionalShortcut].filter(Boolean).join(' ');
 
 
     return (
@@ -519,7 +525,7 @@ export function ShellSidebar({
             reorder.begin(item);
           }}
           onDragEnd={reorder.end}
-          aria-keyshortcuts={rowShortcuts}
+          aria-keyshortcuts={rowAriaShortcuts}
           aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
             let hoverKeyHandled = false;

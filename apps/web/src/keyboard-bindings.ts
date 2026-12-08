@@ -78,6 +78,43 @@ export const PREFERENCE_BINDINGS: readonly {preference: keyof UiPreferences['key
 /** Thread-switching preferences that must keep a primary modifier so plain typing is never intercepted. */
 export const MODIFIER_REQUIRED_BINDINGS: ReadonlySet<keyof UiPreferences['keybindings']> = new Set(['threadCycleForward', 'threadCycleBackward', 'threadNextUnread', 'threadSidebar1', 'threadSidebar2', 'threadSidebar3', 'threadSidebar4', 'threadSidebar5', 'threadSidebar6', 'threadSidebar7', 'threadSidebar8', 'threadSidebar9']);
 
+const LEGACY_THREAD_SWITCHING_DEFAULTS = {
+  threadCycleForward: 'Ctrl+Tab',
+  threadCycleBackward: 'Ctrl+Shift+Tab',
+  threadSidebar1: 'Ctrl+1',
+  threadSidebar2: 'Ctrl+2',
+  threadSidebar3: 'Ctrl+3',
+  threadSidebar4: 'Ctrl+4',
+  threadSidebar5: 'Ctrl+5',
+  threadSidebar6: 'Ctrl+6',
+  threadSidebar7: 'Ctrl+7',
+  threadSidebar8: 'Ctrl+8',
+  threadSidebar9: 'Ctrl+9',
+} as const;
+const BROWSER_THREAD_SWITCHING_DEFAULTS = {
+  threadCycleForward: 'Alt+Shift+ArrowRight',
+  threadCycleBackward: 'Alt+Shift+ArrowLeft',
+  threadSidebar1: 'Alt+Shift+1',
+  threadSidebar2: 'Alt+Shift+2',
+  threadSidebar3: 'Alt+Shift+3',
+  threadSidebar4: 'Alt+Shift+4',
+  threadSidebar5: 'Alt+Shift+5',
+  threadSidebar6: 'Alt+Shift+6',
+  threadSidebar7: 'Alt+Shift+7',
+  threadSidebar8: 'Alt+Shift+8',
+  threadSidebar9: 'Alt+Shift+9',
+} as const;
+
+/** Browser builds substitute deliverable defaults only for unmodified legacy thread-switching defaults; desktop values never change. */
+export function resolveKeybindingsForPlatform(keybindings: UiPreferences['keybindings'], desktop: boolean): UiPreferences['keybindings'] {
+  if (desktop) return keybindings;
+  const resolved = {...keybindings};
+  for (const key of Object.keys(LEGACY_THREAD_SWITCHING_DEFAULTS) as (keyof typeof LEGACY_THREAD_SWITCHING_DEFAULTS)[]) {
+    if (keybindings[key] === LEGACY_THREAD_SWITCHING_DEFAULTS[key]) resolved[key] = BROWSER_THREAD_SWITCHING_DEFAULTS[key];
+  }
+  return resolved;
+}
+
 /** Splits a canonical chord with the same literal-plus rule matchesShortcut applies. */
 export function readChord(chord: string) {
   const binding = chord.toLowerCase().trim(), plus = binding === '+' || binding.endsWith('++');
@@ -111,7 +148,7 @@ export function findChordConflict(chord: string, exclude: keyof UiPreferences['k
 
 const macModifiers: Record<string, string> = {ctrl: '⌘', meta: '⌘', alt: '⌥', shift: '⇧'};
 const displayModifiers: Record<string, string> = {ctrl: 'Ctrl', meta: 'Meta', alt: 'Alt', shift: 'Shift'};
-const displayKeys: Record<string, string> = {comma: ',', esc: 'Esc', escape: 'Esc', home: 'Home', end: 'End', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '↩', space: 'Space'};
+const displayKeys: Record<string, string> = {comma: ',', esc: 'Esc', escape: 'Esc', home: 'Home', end: 'End', tab: 'Tab', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '↩', space: 'Space'};
 const spellKey = (key: string, named: string | undefined) => named ?? (/^[a-z]$/.test(key) ? key.toUpperCase() : key);
 const ariaModifiers: Record<string, string> = {ctrl: 'Control', meta: 'Meta', alt: 'Alt', shift: 'Shift'};
 const ariaKeys: Record<string, string> = {comma: ',', esc: 'Escape', escape: 'Escape', enter: 'Enter', home: 'Home', tab: 'Tab', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', space: 'Space'};
