@@ -78,8 +78,9 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
         // Prune at insertion, not only on consume: abandoned frame loads never
         // run the completion route, so without this the pending set grows
         // unbounded. The cap refuses to mint rather than overwriting valid
-        // entries; a refused frame renders without proof exactly like a
-        // session-less frame, and the consume route stays one-time.
+        // entries; a refused frame renders without proof and fails closed
+        // through the host's visible unavailable/recovery path, and the
+        // consume route stays one-time.
         const now=Date.now();
         for(const [key,value] of frameBootstraps)if(value.expires<now)frameBootstraps.delete(key);
         if(frameBootstraps.size<FRAME_BOOTSTRAP_CAP)frameBootstraps.set(bootstrap,{pluginId:manifest.id,session,expires:now+60_000});

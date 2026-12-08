@@ -4644,6 +4644,7 @@
     "tests/planning.test.ts",
     "tests/plugin-floating-owner-browser.test.ts",
     "tests/plugin-floating-owner.test.ts",
+    "tests/plugin-frame-bootstrap-bounds.test.ts",
     "tests/plugin-frame-custody.test.ts",
     "tests/plugin-frame.test.ts",
     "tests/plugin-host.test.ts",
