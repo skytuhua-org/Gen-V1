@@ -19,7 +19,7 @@ import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { stat, open, readFile, mkdir, type FileHandle } from "node:fs/promises";
-import { existsSync, lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
+import { existsSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, relative, resolve, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
