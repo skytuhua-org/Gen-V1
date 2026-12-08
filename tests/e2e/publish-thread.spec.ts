@@ -152,15 +152,19 @@ test('the card shows the published pull request with its check summary after rel
 test('refresh checks reloads the rollup on demand',async({page})=>{
  await prepare(page);
  await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:operation}));
- let fetches=0;
- await page.route('**/api/projects/project/pull-requests/9?*',route=>{fetches+=1;return route.fulfill({json:detailsPayload(fetches>1?[pass,pass]:[pass,fail])});});
+ let fetches=0;const urls:string[]=[];
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>{fetches+=1;urls.push(route.request().url());return route.fulfill({json:detailsPayload(fetches>1?[pass,pass]:[pass,fail])});});
  await open(page);
  const card=page.getByRole('region',{name:'Published pull request',exact:true});
  await expect(card).toContainText('1 failed',{timeout:15000});
+ expect(urls.every(url=>!url.includes('refresh=1'))).toBe(true);
  const before=fetches;
  await card.getByRole('button',{name:'Refresh checks',exact:true}).click();
  await expect.poll(()=>fetches).toBeGreaterThan(before);
  await expect(card).toContainText('2 passed');
+ // A manual click bypasses the server observation cache; ordinary loads and
+ // polling keep the cached path so backoff still protects the provider.
+ expect(urls[urls.length-1]).toContain('refresh=1');
 });
 
 test('polling never fires while hidden and stops after thirty minutes',async({page})=>{

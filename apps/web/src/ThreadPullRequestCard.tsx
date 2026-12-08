@@ -24,8 +24,8 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
  const mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
 
- const loadChecks=useCallback(async(number:number,signal?:AbortSignal)=>{
-  const response=await authenticated(()=>fetch('/api/projects/'+encodeURIComponent(projectId)+'/pull-requests/'+number+'?threadId='+encodeURIComponent(threadId),{credentials:'same-origin',cache:'no-store',signal}));
+ const loadChecks=useCallback(async(number:number,signal?:AbortSignal,fresh?:boolean)=>{
+  const response=await authenticated(()=>fetch('/api/projects/'+encodeURIComponent(projectId)+'/pull-requests/'+number+'?threadId='+encodeURIComponent(threadId)+(fresh?'&refresh=1':''),{credentials:'same-origin',cache:'no-store',signal}));
   const details=await read<PullRequestDetails>(response);
   return details;
  },[projectId,threadId]);
@@ -54,7 +54,7 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
   if(!number)return;
   if(manual)setRefreshing(true);
   try{
-   const details=await loadChecks(number);
+   const details=await loadChecks(number,undefined,manual);
    if(!mounted.current)return;
    setTitle(details.item.title);setDraft(details.item.isDraft===true);
    setChecks(checkRows(details.item.statusCheckRollup));
