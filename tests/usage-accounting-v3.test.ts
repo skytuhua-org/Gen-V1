@@ -41,19 +41,19 @@ it('missing usage publishes as unreported, not zero-filled',async()=>{
  expect(result.usage).toMatchObject({inputTokens:null,outputTokens:null,cacheReadTokens:null,cacheWriteTokens:null,cost:null});
  expect(observation!.usageConvention).toBe('unreported');
 });
-it('reuses the authenticated ACP session identity for stable native cache affinity across sequential requests',async()=>{
+it('keeps native cache affinity stable when short-lived ACP session IDs change across sequential requests',async()=>{
  const first=native(),second=native(),natives=[first,second];
  let index=0;
  const b=await createHermesBroker({input,createRuntime:()=>natives[index++]!.runtime});
  try{
   for(const [offset,n] of natives.entries()){
    b.expect({sequence:offset+1,inputIds:['i'],phase:'foreground'});
-   const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque'});
+   const response=post(b,{sessionId:'acp-'+(offset+1),modelId:input.modelId,prompt:'opaque'});
    await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
    n.event('settled');
    await (await response).json();
   }
-  const digest=createHash('sha256').update(JSON.stringify([input.threadId,'acp']),'utf8').digest('hex');
+  const digest=createHash('sha256').update(input.threadId,'utf8').digest('hex');
   expect(first.input.threadId).toBe('hermes-model-'+digest);
   expect(second.input.threadId).toBe(first.input.threadId);
   expect(first.input.transportSessionId).toBe('hermes-'+digest.slice(0,56));
