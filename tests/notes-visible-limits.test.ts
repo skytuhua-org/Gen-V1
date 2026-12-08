@@ -106,7 +106,7 @@ describe('thread memory byte-cap add control (issue #4095)',()=>{
  it('disables Add memory note at exactly 4096 bytes with the byte-cap copy wired in',()=>{
   const unit=Buffer.byteLength(JSON.stringify([{key:'a',content:''}]))-2; // per-note overhead excluding content
   const content=4096-unit-2; // array brackets
-  const notes=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
+  const notes:Note[]=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
   const html=panel(notes,'t1');
   expect(Buffer.byteLength(JSON.stringify(notes.map(({key,content})=>({key,content}))))).toBe(4096);
   expect(html).toContain('id="memory-byte-limit-note"');
@@ -118,13 +118,13 @@ describe('thread memory byte-cap add control (issue #4095)',()=>{
  it('keeps Add memory note enabled at 4095 bytes and shows count-cap copy alone at twelve notes',()=>{
   const unit=Buffer.byteLength(JSON.stringify([{key:'a',content:''}]))-2;
   const content=4095-unit-2;
-  const under=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
+  const under:Note[]=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
   const htmlUnder=panel(under,'t1');
   expect(Buffer.byteLength(JSON.stringify(under.map(({key,content})=>({key,content}))))).toBe(4095);
   const addUnder=htmlUnder.match(/<button[^>]*aria-label="Add memory note"[^>]*>/)![0];
   expect(addUnder).not.toContain('disabled');
   expect(htmlUnder).not.toContain('memory-byte-limit-note');
-  const twelve=Array.from({length:12},(_,i)=>({id:'n'+i,threadId:'t1',key:'k'+i,content:'x',revision:1,author:'user',updatedAt:''}));
+  const twelve:Note[]=Array.from({length:12},(_,i)=>({id:'n'+i,threadId:'t1',key:'k'+i,content:'x',revision:1,author:'user' as const,updatedAt:''}));
   const htmlTwelve=panel(twelve,'t1');
   expect(htmlTwelve).toContain('id="memory-count-limit-note"');
   expect(htmlTwelve).toContain('12 notes saved. Remove a note to add another.');
