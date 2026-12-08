@@ -105,19 +105,35 @@ it('rejects a changed Cursor model on active authority and rejects unsupported c
  }finally{await runtime.dispose();}
 });
 
-it('rediscovers an invalidated scoped official catalog without probing unaffected providers', async () => {
+it('rediscovers an invalidated scoped official catalog instead of serving a partial unscoped cache', async () => {
   row().status = 'available';
   const dataDir = await data(); await marker(dataDir);
   const runtime = createOfficialRuntime({dataDir}); runtime.configure(callbacks);
   try {
     expect((await runtime.models()).map(model => model.provider)).toContain('cursor-sdk');
     await runtime.invalidateModels!({providerId: 'cursor-sdk'});
-    expect((await runtime.models()).map(model => model.provider)).not.toContain('cursor-sdk');
-    expect(fake.discoverCursor).toHaveBeenCalledTimes(1);
+    expect((await runtime.models()).map(model => model.provider)).toContain('cursor-sdk');
+    expect(fake.discoverCursor).toHaveBeenCalledTimes(2);
+    expect(fake.mcp).toHaveBeenCalledTimes(4);
     expect((await runtime.models({providerId: 'claude-code'})).map(model => model.provider)).toEqual(['claude-code']);
-    expect(fake.mcp).toHaveBeenCalledTimes(2);
+    expect(fake.mcp).toHaveBeenCalledTimes(4);
     expect((await runtime.models({providerId: 'cursor-sdk'})).map(model => model.provider)).toEqual(['cursor-sdk']);
     expect(fake.discoverCursor).toHaveBeenCalledTimes(2);
-    expect(fake.mcp).toHaveBeenCalledTimes(2);
+    expect(fake.mcp).toHaveBeenCalledTimes(4);
+  } finally { await runtime.dispose(); }
+});
+
+it('reuses a cold scoped catalog without mistaking it for a complete unscoped catalog', async () => {
+  row().status = 'available';
+  const dataDir = await data(); await marker(dataDir);
+  const runtime = createOfficialRuntime({dataDir}); runtime.configure(callbacks);
+  try {
+    expect((await runtime.models({providerId: 'cursor-sdk'})).map(model => model.provider)).toEqual(['cursor-sdk']);
+    expect((await runtime.models({providerId: 'cursor-sdk'})).map(model => model.provider)).toEqual(['cursor-sdk']);
+    expect(fake.discoverCursor).toHaveBeenCalledTimes(1);
+    expect((await runtime.models()).map(model => model.provider)).toEqual(['claude-code', 'gemini-cli', 'cursor-sdk']);
+    expect(fake.discoverCursor).toHaveBeenCalledTimes(2);
+    expect((await runtime.models()).map(model => model.provider)).toEqual(['claude-code', 'gemini-cli', 'cursor-sdk']);
+    expect(fake.discoverCursor).toHaveBeenCalledTimes(2);
   } finally { await runtime.dispose(); }
 });

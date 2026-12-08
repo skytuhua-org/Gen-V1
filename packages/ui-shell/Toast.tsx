@@ -4,6 +4,7 @@ import { createPortal } from 'react-dom';
 import { topModal, subscribeTopModal } from './Modal';
 import { isComposing } from './list-navigation';
 import { refocusWithin } from './focus-retention';
+import { readMotionPolicy } from './motion-policy';
 import './tokens.css';
 import './feedback.css';
 
@@ -110,7 +111,7 @@ export function Toaster({ dock }: { dock?: HTMLElement | null } = {}) {
   useLayoutEffect(() => {
     const root = stack.current;
     if (!root) return;
-    const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches || root.ownerDocument.documentElement.dataset.motion !== 'system';
+    const reduced = readMotionPolicy() !== 'full';
     const tops = new Map<number, number>();
     for (const child of root.querySelectorAll<HTMLElement>('.ui-toast')) {
       const id = Number(child.dataset.toastId);

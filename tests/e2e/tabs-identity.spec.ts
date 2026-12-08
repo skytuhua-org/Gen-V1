@@ -149,6 +149,38 @@ const expectAligned = async (tab: import('@playwright/test').Locator) => {
   expect((await indicatorDelta(tab)).width).toBeGreaterThan(0);
 };
 
+test('keyboard tab scrolling follows the effective motion policy', async ({ page }) => {
+  const spec = tabsSpec(['Details', 'Preview']); validateSurface(spec);
+  await serveTaskFixture(page, taskFixture(spec, { operation }, { selectedTab: 'Details' }));
+  await page.goto('/');
+  await page.evaluate(() => {
+    Object.assign(window, { tabScrollBehaviors: [] });
+    const original = Element.prototype.scrollIntoView;
+    Element.prototype.scrollIntoView = function(options?: boolean | ScrollIntoViewOptions) {
+      if (typeof options === 'object' && options.block === 'nearest' && options.inline === 'nearest') (window as unknown as { tabScrollBehaviors: (string | undefined)[] }).tabScrollBehaviors.push(options.behavior);
+      return original.call(this, options);
+    };
+  });
+  const details = page.locator('.artifact-content').getByRole('tab', { name: 'Details', exact: true });
+  const behaviors = () => page.evaluate(() => (window as unknown as { tabScrollBehaviors: (string | undefined)[] }).tabScrollBehaviors);
+  const jump = async (motion: string | undefined) => {
+    await page.evaluate(value => {
+      if (value === undefined) delete document.documentElement.dataset.motion;
+      else document.documentElement.dataset.motion = value;
+    }, motion);
+    await details.focus();
+    await details.press('ArrowRight');
+    await expect(page.locator('.artifact-content').getByRole('tab', { name: 'Preview', exact: true })).toBeFocused();
+    return (await behaviors()).at(-1);
+  };
+  expect(await jump('system')).toBe('smooth');
+  expect(await jump(undefined)).toBe('smooth');
+  expect(await jump('reduced')).toBe('auto');
+  expect(await jump('off')).toBe('auto');
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  expect(await jump('system')).toBe('auto');
+});
+
 test('pointer selection travels one indicator; source updates keep it still', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await recordTabEffects(page);

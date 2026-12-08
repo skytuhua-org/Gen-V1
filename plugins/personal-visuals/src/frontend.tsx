@@ -39,6 +39,10 @@ host.registerPlugin(manifest, {
 	},
 });
 type Receipt = { documentId: string; revision: number; requestId: string };
+const edgeDisplayLabel = (label: string) => {
+	const characters = Array.from(label);
+	return characters.length > 48 ? `${characters.slice(0, 47).join("")}…` : label;
+};
 function VisualCanvas({
 	document,
 	selected,
@@ -271,6 +275,8 @@ function VisualCanvas({
 						{document.edges.map((edge) => {
 							const a = layout.nodes[edge.from],
 								b = layout.nodes[edge.to],
+								displayLabel = edgeDisplayLabel(edge.label),
+								labelClamped = displayLabel !== edge.label,
 								path = `M${a.x + a.width},${a.y + a.height / 2} C${a.x + a.width + 50},${a.y + a.height / 2} ${b.x - 50},${b.y + b.height / 2} ${b.x},${b.y + b.height / 2}`;
 							return (
 								<g
@@ -295,12 +301,15 @@ function VisualCanvas({
 										}}
 									/>
 									{edge.label && (
-										<text
-											x={(a.x + a.width + b.x) / 2}
-											y={(a.y + a.height / 2 + b.y + b.height / 2) / 2 - 8}
-										>
-											{edge.label}
-										</text>
+										<>
+											{labelClamped && <title>{edge.label}</title>}
+											<text
+												x={(a.x + a.width + b.x) / 2}
+												y={(a.y + a.height / 2 + b.y + b.height / 2) / 2 - 8}
+											>
+												{displayLabel}
+											</text>
+										</>
 									)}
 								</g>
 							);
