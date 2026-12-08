@@ -307,8 +307,11 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     inputId: 'operation-result:operation', inputIds: ['operation-result:operation'], sessionPath: 'settled-session',
     prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
   };
+  store.internal('fixture.receiptActiveSkill', null, () => store.put('skill', 'active-skill', null, { name: 'active-skill', enabled: true, state: 'active', protected: false, migrationError: null }));
   const receiptLane = await hermesSettings(store, receiptInput, optedIn);
+  store.internal('fixture.removeReceiptActiveSkill', null, () => store.remove('skill', 'active-skill'));
   expect(receiptLane.plainAnswerLane).toBe(true);
+  expect(receiptLane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect(receiptLane.answerLane).toBe('scoped-coding');
   expect(receiptLane.plainAnswerFreshSession).toBe(true);
   expect(receiptLane.hostTools).toEqual([]);
