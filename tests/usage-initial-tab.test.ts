@@ -16,6 +16,13 @@ describe('initialUsageTab precedence (issue #4129 T01)',()=>{
   expect(initialUsageTab([base({cacheWriteTokens:1})])).toBe('Tokens');
   expect(initialUsageTab([base({cost:null,inputTokens:7})])).toBe('Tokens');
  });
+ it('selects Tokens for positive defensive totalTokens or contextTokens shapes',()=>{
+  expect(initialUsageTab([base({totalTokens:5} as never)])).toBe('Tokens');
+  expect(initialUsageTab([base({contextTokens:5} as never)])).toBe('Tokens');
+  expect(initialUsageTab([base({totalTokens:0} as never)])).toBe('Cost');
+  expect(initialUsageTab([base({contextTokens:-1} as never)])).toBe('Cost');
+  expect(initialUsageTab([base({totalTokens:NaN} as never)])).toBe('Cost');
+ });
  it('cost precedence beats tokens',()=>{
   expect(initialUsageTab([base({cost:{amount:0.01},inputTokens:99})])).toBe('Cost');
  });

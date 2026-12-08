@@ -46,13 +46,18 @@ const REQUEST_METRICS = [
   ['cacheWriteTokens', 'Cache write'],
 ] as const;
 export function UsageDialog({ open, onClose, reports = [], requests = [], loading = false, error, onRefresh }: UsageDialogProps) {
-  const [tab, setTab] = useState<typeof tabs[number]>('Cost'), [scope, setScope] = useState(''), [provider, setProvider] = useState('');
-  const wasOpen = useRef(false);
+  const [tab, setTab] = useState<typeof tabs[number]>(() => open ? initialUsageTab(reports) : 'Cost'), [scope, setScope] = useState(''), [provider, setProvider] = useState('');
+  const [prevOpen, setPrevOpen] = useState(open);
+  if (open !== prevOpen) {
+    // React's adjust-state-during-render pattern: the first committed frame of a
+    // closed-to-open transition already carries the computed tab semantics.
+    setPrevOpen(open);
+    if (open) setTab(initialUsageTab(reports));
+  }
   const [refreshing, setRefreshing] = useState(false), [refreshError, setRefreshError] = useState('');
   const pending = useRef(false), generation = useRef(0), id = useId();
   useEffect(() => { generation.current++; return () => { generation.current++; }; }, [open]);
   useEffect(() => { if (!open) { pending.current = false; setRefreshing(false); setRefreshError(''); } }, [open]);
-  useEffect(() => { if (open && !wasOpen.current) setTab(initialUsageTab(reports)); wasOpen.current = open; }, [open, reports]);
   const scopes = [...new Map(reports.map(report => [report.scopeId, report.scopeLabel])).entries()];
   const reportProviders = new Map(reports.map(report => [report.providerId, report.providerLabel]));
   const isRequests = tab === 'Requests';

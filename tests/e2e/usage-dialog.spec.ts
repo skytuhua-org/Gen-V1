@@ -73,9 +73,25 @@ for (const theme of ['dark', 'light'] as const) test(`renders the computed initi
   await selected(page, 'Tokens');
 });
 
-test('renders the computed initial tab at narrow width and under reduced motion', async ({ page }) => {
-  await page.setViewportSize({ width: 480, height: 800 });
+test('renders the computed initial tab at exactly 390x700 and under reduced motion', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 700 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await mount(page, [withTokens]);
   await selected(page, 'Tokens');
+});
+
+test('renders the computed initial tab under forced colors', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await mount(page, [withTokens]);
+  await selected(page, 'Tokens');
+  await expect(tab(page, 'Tokens')).toBeVisible();
+});
+
+test('the first committed frame already selects the computed tab (no effect-driven second commit)', async ({ page }) => {
+  await mount(page, [withTokens], false);
+  await page.evaluate(() => (window as never as { usageFixture: { setOpen(o: boolean): void } }).usageFixture.setOpen(true));
+  // aria-selected must be correct synchronously after the state update flushes,
+  // not only after a passive-effect second commit: assert before any timer/idle work.
+  await selected(page, 'Tokens');
+  await expect(tab(page, 'Cost')).toHaveAttribute('tabindex', '-1');
 });
