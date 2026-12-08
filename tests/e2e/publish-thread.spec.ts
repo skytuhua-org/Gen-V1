@@ -124,3 +124,67 @@ test('keyboard-only approval posts the reviewed operation',async({page})=>{
  await expect(sheet.getByRole('status',{name:'Publish progress',exact:true})).toContainText('confirmed',{timeout:15000});
  await expect(sheet).toContainText('#9',{timeout:15000});
 });
+
+// T07: in-thread pull request card in the composer dock.
+const detailsPayload=(rollup:unknown[])=>({item:{number:9,title:'Reviewed publish',isDraft:true,state:'OPEN',headRefOid:head,files:[],statusCheckRollup:rollup},head,revision,canReview:false});
+const pass={name:'Linux tests',status:'COMPLETED',conclusion:'SUCCESS'},fail={name:'Windows tests',status:'COMPLETED',conclusion:'FAILURE',detailsUrl:'https://example.test/run/1'};
+
+test('the card shows the published pull request with its check summary after reload',async({page})=>{
+ await prepare(page);
+ await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:operation}));
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>route.fulfill({json:detailsPayload([pass,fail])}));
+ await open(page);
+ const card=page.getByRole('region',{name:'Published pull request',exact:true});
+ await expect(card).toBeVisible({timeout:15000});
+ await expect(card).toContainText('#9');
+ await expect(card).toContainText('Reviewed publish');
+ await expect(card).toContainText('Draft');
+ await expect(card.getByRole('link',{name:'View on GitHub',exact:true})).toHaveAttribute('href','https://github.com/fixture/project/pull/9');
+ await expect(card).toContainText('1 failed');
+ await expect(card).toContainText('1 passed');
+ await expect(card.getByRole('button',{name:'Refresh checks',exact:true})).toBeVisible();
+ // Reload: the card returns because the operation record is server-side.
+ await page.reload();
+ await expect(page.getByRole('region',{name:'Published pull request',exact:true})).toBeVisible({timeout:15000});
+});
+
+test('refresh checks reloads the rollup on demand',async({page})=>{
+ await prepare(page);
+ await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:operation}));
+ let fetches=0;
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>{fetches+=1;return route.fulfill({json:detailsPayload(fetches>1?[pass,pass]:[pass,fail])});});
+ await open(page);
+ const card=page.getByRole('region',{name:'Published pull request',exact:true});
+ await expect(card).toContainText('1 failed',{timeout:15000});
+ const before=fetches;
+ await card.getByRole('button',{name:'Refresh checks',exact:true}).click();
+ await expect.poll(()=>fetches).toBeGreaterThan(before);
+ await expect(card).toContainText('2 passed');
+});
+
+test('polling never fires while hidden and stops after thirty minutes',async({page})=>{
+ await prepare(page);
+ await page.clock.install();
+ const liveOperation={...operation,createdAt:new Date().toISOString()};
+ await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:liveOperation}));
+ let fetches=0;
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>{fetches+=1;return route.fulfill({json:detailsPayload([pass])});});
+ await open(page);
+ await expect(page.getByRole('region',{name:'Published pull request',exact:true})).toBeVisible({timeout:15000});
+ const initial=fetches;
+ // Hidden window: no polling requests even after several intervals.
+ await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>true});});
+ await page.clock.runFor(5*60*1000);
+ expect(fetches).toBe(initial);
+ // Visible again inside the thirty-minute window: polling resumes.
+ await page.evaluate(()=>{Object.defineProperty(document,'hidden',{configurable:true,get:()=>false});});
+ await page.clock.runFor(60*1000);
+ expect(fetches).toBeGreaterThan(initial);
+ const resumed=fetches;
+ // Inside the window polling continues; once the window closes it stops entirely.
+ await page.clock.runFor(25*60*1000);
+ const settled=fetches;
+ expect(settled).toBeGreaterThan(resumed);
+ await page.clock.runFor(10*60*1000);
+ expect(fetches).toBe(settled);
+});
