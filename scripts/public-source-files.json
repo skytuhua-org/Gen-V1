@@ -4363,6 +4363,7 @@
     "tests/e2e/ui-shell-controls-fixture.tsx",
     "tests/e2e/ui-shell-controls.playwright.config.ts",
     "tests/e2e/ui-shell-controls.spec.ts",
+    "tests/e2e/ui-shell-overlays-entry.tsx",
     "tests/e2e/ui-shell-overlays-fixture.tsx",
     "tests/e2e/ui-shell-overlays.playwright.config.ts",
     "tests/e2e/ui-shell-overlays.spec.ts",
