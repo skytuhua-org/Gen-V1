@@ -252,3 +252,17 @@ test('a confirmed pull request with an unfinished link step still offers recover
  await expect.poll(()=>continues).toBe(1);
  await expect(page.getByRole('region',{name:'Published pull request',exact:true})).toBeVisible({timeout:15000});
 });
+
+test('a completed clean-tree publish renders the ordinary card, not recovery',async({page})=>{
+ // Clean-tree publishes legitimately skip the commit step (not-applied); that
+ // terminal state must not read as incomplete once the link is confirmed.
+ const cleanTree={...operation,steps:{commit:{state:'not-applied'},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}}};
+ await prepare(page);
+ await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:cleanTree}));
+ const details=(checks:unknown[])=>detailsPayload(checks);
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>route.fulfill({json:details([pass,pass])}));
+ await open(page);
+ await expect(page.getByRole('region',{name:'Published pull request',exact:true})).toBeVisible({timeout:15000});
+ await expect(page.getByRole('region',{name:'Interrupted publish',exact:true})).toHaveCount(0);
+ await expect(page.getByRole('button',{name:/Continue from/})).toHaveCount(0);
+});

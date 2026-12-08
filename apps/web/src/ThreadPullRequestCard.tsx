@@ -89,8 +89,10 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
  const stoppedAt=steps?uncertainStep??stepOrder.find(name=>steps[name].state==='not-started'||steps[name].state==='not-applied'):undefined;
  // Recovery is keyed on unfinished step state, not on result absence: the
  // result is written before the final link write, so a crash in between still
- // owes inspection and continuation for the link step.
- const unfinished=steps!==undefined&&stepOrder.some(name=>steps[name].state!=='confirmed');
+ // owes inspection and continuation for the link step. Completion is exactly
+ // the confirmed link — a not-applied commit is terminal-fine for clean-tree
+ // publishes and must not read as incomplete.
+ const unfinished=steps!==undefined&&steps.link.state!=='confirmed';
  const canContinue=operation&&steps!==undefined&&unfinished&&!stepOrder.some(name=>steps[name].state==='uncertain')&&!recovering;
  const checkWhatHappened=async()=>{
   setRecovering(true);
