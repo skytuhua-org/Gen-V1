@@ -4497,6 +4497,7 @@
     "tests/hermes-runtime.test.ts",
     "tests/hermes-service.test.ts",
     "tests/hermes-settings.test.ts",
+    "tests/hermes-task-pool-routing.test.ts",
     "tests/hermes_atomic_controls.py",
     "tests/hermes_completed_writes_stale.py",
     "tests/hermes_integration_revocation.py",
