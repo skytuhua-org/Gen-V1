@@ -7,10 +7,11 @@ import {ApiError,command,getSkill,getSkillProposal} from './api';
 import {journalCompareAndSwap,journalGeneration,journalRead,journalWrite} from './journal';
 import {toast} from '../../../packages/ui-shell/Toast';
 import './skill-library.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 type Act=(type:string,payload:Record<string,unknown>)=>Promise<CommandReceipt>;
 type Draft={content:string;description:string;baseRevision:number};
-const message=(cause:unknown)=>cause instanceof Error?cause.message:'The skill could not be updated. Your draft is retained.';
+const message=(cause:unknown)=>errorMessage(cause, 'The skill could not be updated. Your draft is retained.');
 
 function SkillEditor({skill,act,locked}:{skill:SkillSummary;act:Act;locked:boolean}){
  const [detail,setDetail]=useState<SkillDetail>(),[draft,setDraft]=useState<Draft>(),[latest,setLatest]=useState<SkillDetail>(),[history,setHistory]=useState<SkillDetail>(),[file,setFile]=useState<{path:string;content:string}>(),[error,setError]=useState(''),[busy,setBusy]=useState(false),[dirty,setDirty]=useState(false);
