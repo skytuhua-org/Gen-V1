@@ -7,11 +7,12 @@ import { Service } from '../packages/core/service';
 import type { RuntimeAdapter } from '../packages/contracts';
 import { DEFAULT_PREFERENCES, getPreferences, mergePreferences, projectIdentityKeySchema } from '../packages/contracts/preferences';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanup: (() => void | Promise<void>)[] = [];
 afterEach(async () => { for (const clean of cleanup.splice(0)) await clean(); });
 const key = '["local","project-a"]';
-const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 describe('project model defaults preferences', () => {
   it('round-trips a valid entry through mergePreferences', () => {

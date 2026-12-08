@@ -6,6 +6,7 @@ import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 import type { ToolProgramResult } from '../packages/core/tool-programs.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 // The model-visible python_cell reply is measured and bounded as the complete
 // final envelope, including the host's kernelId and generation. A synthetic
@@ -23,7 +24,7 @@ async function fixture(execute: ProgramExecutor['execute']) {
     const identity: PythonKernelIdentity = { owner, interpreterDigest: hash, configurationDigest: hash, cwdIdentity: 'synthetic-cwd', toolRegistryDigest, executionProfileDigest: hash };
     return { identity, factory: executor };
   } };
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
   const { store, service } = serviceTestFixture('m12-python-envelope-', { runtime, serviceOptions: { toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true },
     toolEffectAuthenticator: testEffectAuthenticator(), toolPrograms: { flags: { 'tools.pythonKernelV1': true }, python } }, storePath: root => join(root, 'state'), removeRoot: true, cleanup: cleanups });
   const thread: Thread = { id: 'thread', title: 'Python envelope', projectName: null, status: 'working', epoch: 1, runId: 'run', modelId: null,

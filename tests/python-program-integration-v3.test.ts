@@ -16,6 +16,7 @@ import type { ToolOwner, ToolEffectRecord } from '../packages/contracts/tool-eff
 import type { ToolProgramResult } from '../packages/core/tool-programs.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { pythonQualificationProfile } from './fixtures/python-qualification-profile.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const qualification = pythonQualificationProfile();
 const cleanups: (() => Promise<void>)[] = [], executors: ProgramExecutor[] = [];
@@ -56,7 +57,7 @@ async function fixture(options: { approved?: boolean; platformProof?: PlatformPr
   const provider = createPythonProgramProvider({ runtime, platformProof: options.platformProof ?? proof, approved: options.approved ?? true,
     configuration: async configuredOwner => { configurationOwners.push(structuredClone(configuredOwner)); await host.wait; return host.current; } });
   const store = new Store(join(directory, 'state'));
-  const adapter: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const adapter: RuntimeAdapter = testRuntimeAdapter();
   const service = new Service(store, adapter, { toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true },
     toolEffectAuthenticator: testEffectAuthenticator(),
     toolPrograms: { flags: { 'tools.pythonKernelV1': true }, python: provider } });

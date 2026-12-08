@@ -3,12 +3,13 @@ import { randomUUID } from 'node:crypto';
 import { AttentionRepository } from '../packages/core/attention.ts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
 function setup() {
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
   const { store, service } = serviceTestFixture('gen-mute-', { runtime, removeRoot: true, removeRootRetries: 20, removeRootRetryDelay: 100, cleanup: cleanups });
   const attention = new AttentionRepository(store);
   const thread: Thread = { id: 'thread-a', title: 'Busy monitor', projectName: 'P', projectId: 'p1', status: 'working', epoch: 1, runId: 'run-a', modelId: null, sessionPath: null, createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' };
