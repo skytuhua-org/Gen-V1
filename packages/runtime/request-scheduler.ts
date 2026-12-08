@@ -6,8 +6,15 @@ export type RequestClass = 'foreground' | 'background';
 export const requestClassFor = (phase: ModelRequestPhaseV1): RequestClass =>
   phase === 'foreground' ? 'foreground' : 'background';
 
+export interface TeardownHold {
+  /** Clear the hold only after the unconfirmed native teardown is later confirmed. */
+  confirm(): void;
+}
+
 export interface ModelPermit {
   release(): void;
+  /** Release capacity while retaining a same-lane custody hold for a failed teardown. */
+  releaseUnconfirmedTeardown(): TeardownHold;
   /** Milliseconds this request waited for a permit. */
   queuedMs: number;
   requestClass: RequestClass;
@@ -24,7 +31,8 @@ export interface RequestAdmission {
 /**
  * Capacity scheduling with foreground/background class metadata. The
  * per-account concurrency limit is unchanged: a permit owns one actual model
- * request including its confirmed teardown, and a foreground request may pass
+ * request through teardown. Failed teardown can release the concurrency slot
+ * only after recording a same-lane custody hold; a foreground request may pass
  * queued idle work but can never steal an active permit. Bounded aging promotes
  * a background waiter that has waited `agingMs`, so idle work cannot starve.
  * Queue delays are recorded in a bounded ring for request observations.
@@ -43,6 +51,9 @@ export class RequestScheduler {
     const key = JSON.stringify([providerId, accountId]);
     const lane = this.lanes.get(key) ?? { active: 0, queue: [] };
     this.lanes.set(key, lane);
+    if (lane.teardownHolds?.size) {
+      return Promise.reject(new HarnessError('HERMES_CLEANUP_UNCONFIRMED', 'The previous native cleanup could not be confirmed; retry cleanup before starting new work.'));
+    }
     return new Promise((resolve, reject) => {
       const waiter: Waiter = { signal, resolve, reject, requestClass: meta.requestClass ?? 'foreground', enqueuedAt: now(), now, agingMs: meta.agingMs ?? this.agingMs };
       waiter.abort = () => {
@@ -59,7 +70,7 @@ export class RequestScheduler {
   }
 
   private drain(key: string, lane: Lane): void {
-    while (lane.active < this.limit && lane.queue.length) {
+    while (!lane.teardownHolds?.size && lane.active < this.limit && lane.queue.length) {
       // The first foreground or aged waiter wins. Queue position breaks ties
       // without comparing timestamps from unrelated clocks.
       const promoted = lane.queue.findIndex(waiter =>
@@ -81,9 +92,31 @@ export class RequestScheduler {
           lane.active--;
           this.drain(key, lane);
         },
+        releaseUnconfirmedTeardown: () => {
+          if (released) return { confirm: () => {} };
+          released = true;
+          lane.active--;
+          const token = {};
+          const error = () => new HarnessError('HERMES_CLEANUP_UNCONFIRMED', 'The previous native cleanup could not be confirmed; retry cleanup before starting new work.');
+          for (const queued of lane.queue.splice(0)) {
+            queued.signal?.removeEventListener('abort', queued.abort!);
+            queued.reject(error());
+          }
+          const hold = {
+            confirm: () => {
+              const holds = lane.teardownHolds;
+              if (!holds?.delete(token)) return;
+              if (!holds.size) lane.teardownHolds = undefined;
+              this.drain(key, lane);
+            },
+          };
+          (lane.teardownHolds ??= new Map()).set(token, hold);
+          this.drain(key, lane);
+          return hold;
+        },
       });
     }
-    if (!lane.active && !lane.queue.length && this.lanes.get(key) === lane) this.lanes.delete(key);
+    if (!lane.active && !lane.queue.length && !lane.teardownHolds?.size && this.lanes.get(key) === lane) this.lanes.delete(key);
   }
 
   /** Bounded recent queue delays, oldest first. */
@@ -102,7 +135,7 @@ type Waiter = {
   now: () => number;
   agingMs: number;
 };
-type Lane = { active: number; queue: Waiter[] };
+type Lane = { active: number; queue: Waiter[]; teardownHolds?: Map<object, TeardownHold> };
 
 export const hermesRequestScheduler = new RequestScheduler(2);
 

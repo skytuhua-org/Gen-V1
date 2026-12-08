@@ -5,6 +5,7 @@ import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { stat, readdir, lstat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { readBoundFile, withResourceGrant } from "../../packages/core/file-access.ts";
+import { readPackageVersion } from "./package-metadata.ts";
 import { resolve, extname, basename, join } from "node:path";
 import { z } from "zod";
 import { Service } from "../../packages/core/service.ts";
@@ -47,7 +48,7 @@ import {SessionBranchReadModels} from '../../packages/core/session-branches.ts';
 import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
-import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,readMessageSearchRows,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
+import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
 import {VerificationArtifactStore} from '../../packages/core/verification-artifacts.ts';
 import {buildThreadExport} from '../../packages/core/thread-export.ts';
@@ -75,7 +76,6 @@ function tooManyRequests(reply: FastifyReply, retryAfter: number) {
 
 // Build output resolves beside this module; the launch directory is not trusted input.
 const assets = fileURLToPath(new URL("../..", import.meta.url));
-const PACKAGE_METADATA_MAX_BYTES = 64 * 1024;
 const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
 const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
@@ -250,7 +250,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/export.md', async (request, reply) => {
     const { id } = request.params;
     if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    const version = JSON.parse((await readBoundFile(fileURLToPath(new URL('../../package.json', import.meta.url)), PACKAGE_METADATA_MAX_BYTES)).toString('utf8')).version as string;
+    const version = await readPackageVersion();
     const model = buildThreadExport(service.store, id, { version, now: new Date().toISOString() });
     const document = renderThreadMarkdown(model, { home: homedir() });
     if (new TextEncoder().encode(document).length > THREAD_EXPORT_MAX_BYTES) throw new HarnessError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte limit.');
@@ -349,11 +349,18 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request) => {
     if ((request.query.q !== undefined && typeof request.query.q !== 'string') || (request.query.threads !== undefined && typeof request.query.threads !== 'string')) throw new HarnessError('INVALID_INPUT', 'Search parameters must be single values');
+    if (request.query.threads === undefined) throw new HarnessError('INVALID_INPUT', 'Deep thread search requires an explicit threads scope');
     const query = (request.query.q ?? '').slice(0, 500).toLocaleLowerCase();
     if (!query) return { threadIds: [] };
-    const ids = (request.query.threads ?? '').slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)).slice(0, 200);
-    const threadIds = ids.filter(id => readThreadAuthority(service.store, id) && !archivedThreadPresent(service.store, id)
-      && readMessageSearchRows(service.store, id).some(message => message.content.toLocaleLowerCase().includes(query)));
+    const ids = [...new Set(request.query.threads.slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)))].slice(0, 200);
+    // Sequential per-thread scan: the same rows in the same input order as the
+    // synchronous filter, but each large history now yields inside
+    // messageContentIncludes so concurrent routes stay responsive.
+    const threadIds: string[] = [];
+    for (const id of ids) {
+      if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) continue;
+      if (await messageContentIncludes(service.store, id, query)) threadIds.push(id);
+    }
     return { threadIds };
   });
   app.get("/api/models", { config: { desktopRequestBudget: "models" } }, async (request, reply) => {
@@ -376,6 +383,15 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   app.post('/api/composer-prediction/cancel',{bodyLimit:1024},async(request,reply)=>{
     z.strictObject({}).optional().parse(request.body);reply.header('Cache-Control','no-store');await service.cancelComposerPredictions();return{cancelled:true};
+  });
+  const enhanceInput=z.strictObject({draft:z.string().min(1).max(8192).refine(value=>value.trim().length>0&&Buffer.byteLength(value)<=8192),target:z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('thread'),threadId:z.string().min(1).max(200),modelId:z.string().min(1).max(300).optional()}),z.strictObject({kind:z.literal('new'),modelId:z.string().min(1).max(300)})])});
+  const enhanceStatus=(error:unknown):number=>{const code=error instanceof HarnessError?error.code:'';return code==='ENHANCE_NOT_FOUND'?404:['ENHANCE_BUSY','ENHANCE_STALE','ENHANCE_CANCELLED','ACCOUNT_SELECTION_CHANGED','STALE_REQUEST_CONTEXT','CANCELLED_RUN'].includes(code)?409:['ENHANCE_TIMEOUT'].includes(code)?504:['ENHANCE_PROVIDER','ENHANCE_INVALID_OUTPUT','ENHANCE_OUTPUT_LIMIT','ENHANCE_TOOL_DENIED'].includes(code)?502:['ENHANCE_UNAVAILABLE','ENHANCE_UNSUPPORTED','ENHANCE_CLEANUP_FAILED'].includes(code)||code.startsWith('ACCOUNT_')||code.startsWith('AI_AUTH')||code.startsWith('PI_AUTH')?503:400;};
+  app.post('/api/composer-enhance',{bodyLimit:64*1024},async(request,reply)=>{
+    reply.header('Cache-Control','no-store');const input=enhanceInput.parse(request.body),controller=new AbortController();
+    const close=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.once('close',close);
+    try{return await service.composerEnhance(input,controller.signal);}
+    catch(error){if(error instanceof HarnessError)return reply.code(enhanceStatus(error)).send({error:{code:error.code,message:error.message}});throw error;}
+    finally{reply.raw.removeListener('close',close);}
   });
   registerAccountAuthRoutes(app,service);
   registerWorkspaceRoutes(app,service);

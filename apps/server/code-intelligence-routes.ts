@@ -1,6 +1,6 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../../packages/core/hash.ts';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { z } from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
@@ -18,19 +18,34 @@ import { hostFlagEnabled, type RegisteredHostFlag } from '../../packages/core/ho
 import { ProjectVerificationService } from '../../packages/core/project-verification.ts';
 import type { CheckObservationV1 } from '../../packages/contracts/verification.ts';
 import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
-import type { Operation, ResourceGrant, Thread } from '../../packages/contracts/index.ts';
+import type { Operation } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, codeIntelligenceProblemRecordSchema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
 import { canonical, fileSha256, inside } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
 import { dirname, join, relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
+import { storedExecutionOperation, storedExecutionThread } from '../../packages/core/execution-context-state.ts';
+import { readResourceGrantAuthority } from './server-durable-state.ts';
 import { randomUUID } from 'node:crypto';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
-const signal = () => new AbortController().signal;
+const detachedSignal = () => new AbortController().signal;
+
+function clientSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal {
+  const controller = new AbortController();
+  const cleanup = () => {
+    request.raw.removeListener('aborted', aborted);
+    reply.raw.removeListener('close', close);
+  };
+  const aborted = () => { cleanup(); controller.abort(); };
+  const close = () => { cleanup(); if (!reply.raw.writableEnded) controller.abort(); };
+  request.raw.once('aborted', aborted);
+  reply.raw.once('close', close);
+  if (request.raw.aborted || reply.raw.destroyed) aborted();
+  return controller.signal;
+}
 
 /** Approved language servers: installed executables only, never downloaded,
  * launched under the project execution profile. An absent server is
@@ -100,6 +115,63 @@ interface PreviewOperationV1 {
 const diagnosticRecordKind = 'codeIntelligenceObservation';
 const previewOperationKind = 'codeIntelligencePreviewOperation';
 const fileReplaceSchemaDigest = sha('file_replace_prepare:{files:[{path,content}]}');
+const invalidCodeIntelligenceState = (): never => { throw new HarnessError('CODE_INTELLIGENCE_STORE_INVALID', 'Durable code intelligence state is invalid.'); };
+function codeIntelligenceRow(store: Service['store'], kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
+  if (!row) return null;
+  try { return { threadId: row.threadId, value: JSON.parse(row.body) }; }
+  catch { return invalidCodeIntelligenceState(); }
+}
+function checkedCodeIntelligenceState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidCodeIntelligenceState();
+  return parsed.data as T;
+}
+const diagnosticRecordEvidenceSchema = codeIntelligenceProblemRecordSchema.extend({
+  version: z.literal(1), projectId: identifier, threadId: identifier.nullable(), path: z.string().min(1).max(4096),
+});
+function checkedDiagnosticRecord(value: unknown, id: string, custody: string | null): DiagnosticRecordV1 {
+  const record = checkedCodeIntelligenceState(diagnosticRecordEvidenceSchema, value) as unknown as DiagnosticRecordV1;
+  if (record.id !== id || record.threadId !== custody) invalidCodeIntelligenceState();
+  return record;
+}
+function storedDiagnosticRecord(store: Service['store'], id: string): DiagnosticRecordV1 | null {
+  const row = codeIntelligenceRow(store, diagnosticRecordKind, id);
+  return row ? checkedDiagnosticRecord(row.value, id, row.threadId) : null;
+}
+function scanDiagnosticRecords(store: Service['store'], projectId: string): DiagnosticRecordV1[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(diagnosticRecordKind) as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
+    let value: unknown;
+    try { value = JSON.parse(row.body); }
+    catch { invalidCodeIntelligenceState(); }
+    // `projectId` is the diagnostic ownership boundary; `threadId` is only
+    // attribution. Rows validly owned by another project are outside this scan,
+    // while missing/malformed ownership remains fail-closed evidence.
+    const attribution = z.looseObject({ projectId: identifier }).safeParse(value);
+    if (attribution.success && attribution.data.projectId !== projectId) return [];
+    return [checkedDiagnosticRecord(value, row.id, row.threadId)];
+  });
+}
+const previewOperationEvidenceSchema = z.strictObject({
+  version: z.literal(1), operationId: identifier, previewId: identifier, projectId: identifier, threadId: identifier,
+  path: z.string().min(1).max(4096), proposedDigest: Sha256Hex, createdAt: z.string().max(64),
+});
+function checkedPreviewOperation(value: unknown, operationId: string, custody: string | null): PreviewOperationV1 {
+  const link = checkedCodeIntelligenceState(previewOperationEvidenceSchema, value) as PreviewOperationV1;
+  if (link.operationId !== operationId || link.threadId !== custody) invalidCodeIntelligenceState();
+  return link;
+}
+function storedPreviewOperation(store: Service['store'], operationId: string): PreviewOperationV1 | null {
+  const row = codeIntelligenceRow(store, previewOperationKind, operationId);
+  return row ? checkedPreviewOperation(row.value, operationId, row.threadId) : null;
+}
+function storedApproval(store: Service['store'], approvalId: string): ApprovalV1 | null {
+  const row = codeIntelligenceRow(store, 'approval', approvalId);
+  if (!row) return null;
+  const approval = checkedCodeIntelligenceState(approvalSchema, row.value);
+  if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidCodeIntelligenceState();
+  return approval;
+}
 const languageForPath = (path: string): string | null => {
   if (/\.(ts|tsx|mts|cts)$/i.test(path)) return 'typescript';
   if (/\.(js|jsx|mjs|cjs)$/i.test(path)) return 'javascript';
@@ -148,7 +220,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   // so they have nothing to discard.
   if (typeof service.onRunEnd === 'function') {
     service.onRunEnd(threadId => {
-      const thread = service.store.get<Thread>('thread', threadId);
+      const thread = storedExecutionThread(service.store, threadId);
       if (thread?.projectId) previews.discardOwner(sha(`${thread.projectId}:${threadId}`));
     });
   }
@@ -159,7 +231,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   // is acting for a thread. A later epoch cannot inherit or address handles
   // owned by an earlier run; project-level hosts keep a project-scoped owner.
   const debugOwner = (projectId: string, threadId?: string) => {
-    const thread = threadId ? service.store.get<Thread>('thread', threadId) : undefined;
+    const thread = threadId ? storedExecutionThread(service.store, threadId) : undefined;
     return debugOwnerKey({ projectId, threadId, runId: thread?.runId ?? null, epoch: thread?.epoch ?? 0 });
   };
   const journalRoot = service.store.dataDir;
@@ -188,15 +260,16 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
    * id the caller merely supplies cannot satisfy this. */
   const consumeApproval = (owner: ToolOwner, approvalId: string, kind: string, args: Record<string, unknown>) => {
     service.store.internal('code-intelligence.approval.consumed', owner.threadId, () => {
-      let approval: ApprovalV1;
-      try { approval = approvalSchema.parse(service.store.get('approval', approvalId)); }
+      let approval: ApprovalV1 | null = null;
+      try { approval = storedApproval(service.store, approvalId); }
       catch { throw new HarnessError('APPROVAL_REQUIRED', 'The approval is unavailable or malformed.'); }
+      if (!approval) throw new HarnessError('APPROVAL_REQUIRED', 'The approval is unavailable or malformed.');
       if (approval.owner.threadId !== owner.threadId)
         throw new HarnessError('APPROVAL_REQUIRED', 'The approval belongs to another owner.');
       if (approval.remainingUses < 1 || approval.expiresAt <= new Date().toISOString())
         throw new HarnessError('APPROVAL_REQUIRED', 'The approval expired or was already consumed.');
-      const operation = service.store.get<Operation>('operation', approval.operationId);
-      const thread = service.store.get<Thread>('thread', owner.threadId);
+      const operation = storedExecutionOperation(service.store, approval.operationId);
+      const thread = storedExecutionThread(service.store, owner.threadId);
       if (!operation || !thread || operation.threadId !== owner.threadId || !operation.approved)
         throw new HarnessError('APPROVAL_REQUIRED', 'Approve the prepared operation first.');
       if (approval.actionCommitment !== actionCommitment(operation, thread))
@@ -225,7 +298,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
   const recordObservation = (input: { projectId: string; threadId?: string; root: string; path: string; operationId?: string | null; observation: DiagnosticObservationV1 }): DiagnosticRecordV1 => {
     const threadId = input.threadId ?? null;
     const id = sha([input.projectId, threadId, input.observation.workspaceIdentity, input.path].join('\0'));
-    const prior = service.store.get<DiagnosticRecordV1>(diagnosticRecordKind, id);
+    const prior = storedDiagnosticRecord(service.store, id);
     const diff = intelligence.diffDiagnostics(prior?.observation ?? null, input.observation);
     const relativePath = relative(input.root, input.path).split(sep).join('/') || input.path;
     const record: DiagnosticRecordV1 = {
@@ -235,8 +308,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     };
     service.store.internal('code-intelligence.observation.recorded', threadId, () => {
       service.store.put(diagnosticRecordKind, id, threadId, record);
-      const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
-        .filter(row => row.projectId === input.projectId)
+      const rows = scanDiagnosticRecords(service.store, input.projectId)
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
       for (const stale of rows.slice(200)) service.store.remove(diagnosticRecordKind, stale.id);
       return { id };
@@ -270,7 +342,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     let grantKind: 'file' | 'project' | null = null;
     let grantPath: string | null = null;
     if (typeof args.resourceId === 'string') {
-      const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
+      const grant = readResourceGrantAuthority(service.store, args.resourceId);
       if (!grant || grant.threadId !== operation.threadId || (grant.kind !== 'file' && grant.kind !== 'project')) return null;
       grantKind = grant.kind;
       grantPath = grant.path;
@@ -297,13 +369,14 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     return canonicalTarget;
   };
   const buildPreviewForOperation = async (operation: Operation, expectedPath?: string): Promise<boolean> => {
-    const thread = service.store.get<Thread>('thread', operation.threadId);
-    if (!thread?.projectId) return false;
-    const target = writeTargetForOperation(operation);
-    if (!target) return false;
-    const owner = sha(`${thread.projectId}:${operation.threadId}`);
+    let owner: string | null = null;
     let previewId: string | null = null;
     try {
+      const thread = storedExecutionThread(service.store, operation.threadId);
+      if (!thread?.projectId) return false;
+      const target = writeTargetForOperation(operation);
+      if (!target) return false;
+      owner = sha(`${thread.projectId}:${operation.threadId}`);
       const canonicalTarget = await canonicalWriteTarget(target);
       if (!canonicalTarget || (expectedPath && canonicalTarget !== expectedPath)) return false;
       const raw = JSON.stringify({ files: [{ path: canonicalTarget, content: target.content }] });
@@ -326,13 +399,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       });
       return true;
     } catch {
-      if (previewId) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
+      if (previewId && owner) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
       return false;
     }
   };
   const previewBuilds = new Map<string, Promise<boolean>>();
   const ensurePreviewForOperation = (operation: Operation): Promise<boolean> => {
-    const existingLink = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    const existingLink = storedPreviewOperation(service.store, operation.id);
     if (existingLink?.threadId === operation.threadId) {
       const owner = sha(`${existingLink.projectId}:${existingLink.threadId}`);
       if (previews.get(existingLink.previewId, owner)) return Promise.resolve(true);
@@ -352,7 +425,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     : () => {};
   const discardPreviewForTerminalOperation = (operation: Operation) => {
     if (operation.kind !== 'file.replace' || operation.status === 'succeeded') return;
-    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    const link = storedPreviewOperation(service.store, operation.id);
     if (!link || link.threadId !== operation.threadId) return;
     const owner = sha(`${link.projectId}:${link.threadId}`);
     try { previews.discard(link.previewId, owner); } catch { /* already settled or discarded */ }
@@ -367,14 +440,14 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
    * operation/preview; this guard never writes and never approves by itself. */
   const guardPreviewApproval = async (operation: Operation) => {
     if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace') return;
-    const thread = service.store.get<Thread>('thread', operation.threadId);
+    const thread = storedExecutionThread(service.store, operation.threadId);
     // Code-intelligence previews are project/workspace scoped. Legacy edits in
     // threads without a project never entered this surface and remain governed
     // by their ordinary operation approval and execution preconditions.
     if (!thread?.projectId) return;
     if (!(await ensurePreviewForOperation(operation)))
       throw new HarnessError('APPROVAL_REQUIRED', 'The exact edit preview is unavailable; prepare the write again.');
-    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    const link = storedPreviewOperation(service.store, operation.id);
     if (!link || link.threadId !== operation.threadId)
       throw new HarnessError('APPROVAL_REQUIRED', 'Wait for the exact edit preview before approving this write.');
     const owner = sha(`${link.projectId}:${link.threadId}`);
@@ -397,7 +470,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     : () => {};
 
   const settlePreviewForCompletedWrite = (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
-    const link = service.store.get<PreviewOperationV1>(previewOperationKind, operation.id);
+    const link = storedPreviewOperation(service.store, operation.id);
     if (!link || link.threadId !== operation.threadId) return;
     const owner = sha(`${link.projectId}:${link.threadId}`);
     const preview = previews.get(link.previewId, owner);
@@ -408,7 +481,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
 
   const observeCompletedWrite = async (operation: Operation, evidence: { path: string; sha256: string; bytes: number }) => {
     if (!hostFlagEnabled('coding.intelligenceV1', env) || operation.kind !== 'file.replace' || operation.status !== 'succeeded') return;
-    const thread = service.store.get<Thread>('thread', operation.threadId);
+    const thread = storedExecutionThread(service.store, operation.threadId);
     if (!thread?.projectId || !thread.workspaceId) return;
     const language = languageForPath(evidence.path);
     if (!language) return;
@@ -428,7 +501,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       observation = await intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language, descriptor, profileDigest,
         path, beforeDigest, afterDigest: evidence.sha256, text: bytes.toString('utf8'),
-        editInvocationId: operation.id, wait: 'delayed', signal: signal(),
+        editInvocationId: operation.id, wait: 'delayed', signal: detachedSignal(),
       });
       feedDiagnosticObservation(thread.projectId, thread.id, bound, descriptor, observation, startedAt);
     } catch {
@@ -494,8 +567,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
       await binding(projectId, query.threadId);
-      const rows = service.store.all<DiagnosticRecordV1>(diagnosticRecordKind)
-        .filter(row => row.projectId === projectId && (query.threadId === undefined || row.threadId === query.threadId))
+      const rows = scanDiagnosticRecords(service.store, projectId)
+        .filter(row => query.threadId === undefined || row.threadId === query.threadId)
         .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt)).slice(0, 100);
       return { problems: rows.map(row => ({ id: row.id, relativePath: row.relativePath, operationId: row.operationId, recordedAt: row.recordedAt, observation: row.observation, introduced: row.introduced, existing: row.existing })) };
     });
@@ -508,7 +581,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       return { previews: previews.list(sha(`${projectId}:${query.threadId ?? ''}`)) };
     });
 
-    scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       gate('coding.intelligenceV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = observeSchema.parse(request.body);
@@ -523,14 +597,15 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language: input.language,
         descriptor, profileDigest,
         path: canonicalTarget, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
-        editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: signal(),
+        editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: client,
       });
       feedDiagnosticObservation(projectId, input.threadId, bound, descriptor, result, startedAt);
       recordObservation({ projectId, threadId: input.threadId, root: bound.root, path: canonicalTarget, operationId: input.editInvocationId ?? null, observation: result });
       return result;
     });
 
-    scope.post('/api/projects/:projectId/intelligence/navigate', { bodyLimit: 8 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/intelligence/navigate', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       gate('coding.intelligenceV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = navigateSchema.parse(request.body);
@@ -543,7 +618,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       return intelligence.navigate({
         root: bound.root, path: canonicalTarget, language: input.language, descriptor: await languageServerDescriptor(input.language),
         profileDigest, kind: input.kind, position: input.position, grantedRoots: [bound.root],
-        signal: signal(), text, afterDigest: sha(text),
+        signal: client, text, afterDigest: sha(text),
       });
     });
 
@@ -600,14 +675,14 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           const covered = async (target: { path: string; beforeDigest: string | null; proposedDigest: string }): Promise<boolean> => {
             const sealedAt = await realpath(resolve(boundRoot, target.path)).catch(() => null);
             for (const id of receipts) {
-              const operation = service.store.get<Operation>('operation', id);
+              const operation = storedExecutionOperation(service.store, id);
               const args = operation?.args as { resourceId?: unknown; path?: unknown; expectedSha256?: unknown; content?: unknown } | undefined;
               if (!operation || operation.kind !== 'file.replace' || operation.status !== 'succeeded' || !operation.approved
                 || operation.threadId !== input.threadId || args?.path !== target.path
                 || args.expectedSha256 !== target.beforeDigest
                 || typeof args.content !== 'string' || sha(args.content) !== target.proposedDigest
                 || typeof args.resourceId !== 'string') continue;
-              const grant = service.store.get<ResourceGrant>('resource', args.resourceId);
+              const grant = readResourceGrantAuthority(service.store, args.resourceId);
               if (!grant || grant.threadId !== input.threadId) continue;
               // `executeDomainOperation` resolves args.path against the
               // operation's grant, not the preview's workspace: the receipt
@@ -640,7 +715,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       }
     });
 
-    scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = renameSchema.parse(request.body);
       if (input.command !== 'inspect') gate('coding.renameV1');
@@ -658,7 +734,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             root: bound.root, descriptor: await languageServerDescriptor(input.language), profileDigest,
             path: canonicalTarget, language: input.language, position: input.position, newName: input.newName,
             grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId ?? randomUUID(),
-            signal: signal(), text, afterDigest: sha(text),
+            signal: client, text, afterDigest: sha(text),
           });
           const review = [];
           for (const target of plan.textEdits) {
@@ -691,7 +767,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           const plan = renamePlanV1Schema.parse(input.plan);
           consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
             'code-intelligence.rename.apply', { plan, workspaceIdentity: bound.workspaceIdentity, exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root] });
-          return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
+          return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: client });
         }
         case 'inspect': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
@@ -732,12 +808,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         }
         case 'recover': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Recover requires a planId.');
-          return intelligence.recoverRename({ journalRoot, planId: input.planId, grantedRoots: [bound.root], signal: signal() });
+          return intelligence.recoverRename({ journalRoot, planId: input.planId, grantedRoots: [bound.root], signal: client });
         }
       }
     });
 
-    scope.post('/api/projects/:projectId/debug', { bodyLimit: 256 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/debug', { bodyLimit: 256 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       gate('coding.debuggerV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = debugSchema.parse(request.body);
@@ -778,18 +855,18 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         const bound = await binding(projectId, input.threadId);
         consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
           'code-intelligence.debug.launch', { recipeDigest: digest(input.recipe), workspaceIdentity: bound.workspaceIdentity });
-        const launched = await debug.launch({ owner, recipe: input.recipe, signal: signal() });
+        const launched = await debug.launch({ owner, recipe: input.recipe, signal: client });
         feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`, input.recipe);
         return launched;
       }
       if (!input.sessionId) throw new HarnessError('INVALID_INPUT', 'The command requires a sessionId.');
       if ((['threads', 'stackTrace', 'scopes', 'variables'] as const).includes(input.command as never)) {
-        const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, signal());
+        const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, client);
         const recipeForEvidence = sessionRecipe(input.sessionId);
         if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug inspect ${input.command}`, recipeForEvidence);
         return inspected;
       }
-      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, signal()); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
+      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, client); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
       if (!(DEBUG_EFFECT_COMMANDS as readonly string[]).includes(input.command))
         throw new HarnessError('CAPABILITY_DENIED', 'Unknown debug command.');
       if (!input.approvalId) throw new HarnessError('APPROVAL_REQUIRED', 'Effectful debug commands require current approval.');
@@ -800,12 +877,12 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       };
       const admission = () => consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId!,
         'code-intelligence.debug.effect', effectInput);
-      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, signal(), admission);
+      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, client, admission);
       const recipeForEvidence = sessionRecipe(input.sessionId);
       if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug effect ${input.command}`, recipeForEvidence);
       return effected;
     });
   });
 
-  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); approvalGuardUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
+  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); approvalGuardUnsubscribe(); await intelligence.dispose(); await debug?.dispose(detachedSignal()); });
 }

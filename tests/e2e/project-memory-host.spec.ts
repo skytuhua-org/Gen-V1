@@ -2,6 +2,8 @@ import type { Page } from '@playwright/test';
 import { mkdir, lstat, realpath } from 'node:fs/promises';
 import { join } from 'node:path';
 import { memoryPreparedRequestSchema, type MemoryPreparedRequest, type MemoryTombstoneV1 } from '../../packages/contracts/project-memory.ts';
+import { WorkspaceRepository } from '../../packages/core/workspace-layout.ts';
+import type { Thread } from '../../packages/contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../packages/contracts/model-request.ts';
 import { MEMORY_STUDY_POLICY, runMemoryStudy } from '../../evals/project-memory-study.ts';
 import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT, MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_URL, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
@@ -91,6 +93,37 @@ async function createMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
   await expect.poll(() => memoryHost.extractions[0]!.disposed).toBe(true);
   return { thread, proposed };
 }
+
+test('memory launcher follows the real project-root connection transition', async ({page, memoryHost}) => {
+  const created = await memoryHost.service.command({id: 'memory-launcher-thread-setup', type: 'thread.create', payload: {projectName: 'Memory launcher project'}});
+  new WorkspaceRepository(memoryHost.store).migrateProjects();
+  const setup = created.result as Thread;
+  const migrated = memoryHost.store.get<Thread>('thread', setup.id)!;
+  expect(migrated.projectId).toBeTruthy();
+  await page.goto(MEMORY_HOST_URL);
+  await expect(composer(page)).toBeVisible();
+  await page.locator(`[data-thread-id="${setup.id}"] .thread-item`).click();
+  const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
+  if (await expand.isVisible()) await expand.click();
+  const open = page.getByRole('button', {name: 'Project memory', exact: true});
+  await expect(open).toBeDisabled();
+  const memoryReads = () => memoryHost.requests.filter(request => request.url.includes('/memory')).length;
+  const before = memoryReads();
+  await open.evaluate((button: HTMLButtonElement) => button.click());
+  expect(memoryReads()).toBe(before);
+
+  await page.getByRole('button', {name: 'Connect this project to a local folder', exact: true}).click();
+  const connection = page.getByRole('dialog', {name: 'Connect project', exact: true});
+  await connection.getByRole('textbox', {name: 'Project name', exact: true}).fill('Memory launcher project');
+  await connection.getByRole('textbox', {name: 'Local folder', exact: true}).fill(memoryHost.projectPath);
+  await connection.getByRole('button', {name: 'Connect project', exact: true}).click();
+  await expect(connection).toHaveCount(0);
+  if (await expand.isVisible()) await expand.click();
+  await expect(open).toBeEnabled();
+  await open.press('Enter');
+  await expect(review(page)).toBeVisible();
+  await expect(review(page).getByRole('tab', {name: 'Accepted', exact: true})).toBeVisible();
+});
 
 test('R10-M05 empty review tabs, composition guard and composer draft use the actual App surface', async ({page, memoryHost}, info) => {
   const thread = await connectMemoryProject(page, memoryHost);

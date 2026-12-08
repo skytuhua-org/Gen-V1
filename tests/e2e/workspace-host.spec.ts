@@ -6,6 +6,7 @@ import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../../packa
 import type {SplitWorkspaceLayout} from '../../packages/contracts/split-workspace';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
 import type {DesktopState, DesktopWindowInfo} from '../../packages/desktop-contract/index.ts';
+import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences.ts';
 
 declare global { interface Window {
   publishOwner: (owned?: boolean, threadId?: string) => void;
@@ -19,7 +20,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Synthetic host fixture'}}}});
   snapshot.threads[0] = {...snapshot.threads[0], id: 'parent-a', title: 'Project investigation', projectId: 'project-a', projectName: 'Alpha', status: working ? 'working' : 'ready', runId: working ? 'run-a' : null};
   snapshot.activeThreadId = 'parent-a'; snapshot.artifacts = []; snapshot.userStates = []; snapshot.data = []; snapshot.messages = [];
-  snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {showUsageFooter: false, archiveConfirmation, unpinConfirmation: true}};
+  snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {...DEFAULT_PREFERENCES, showUsageFooter: false, archiveConfirmation, unpinConfirmation: true}};
   if (pinned) snapshot.threads[0].presentation = {pinned: true};
   const emptyDraft = {...snapshot.threads[0], id: 'empty-draft', title: sameThreadTitles ? snapshot.threads[0].title : 'Empty draft stays in navigation', status: 'ready' as const, runId: null};
   snapshot.threads.push(emptyDraft);
@@ -58,7 +59,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
       return route.fulfill({status: 503, json: {error: {code: 'UNAVAILABLE', message: 'Could not open the replacement workspace'}}});
     }
     if (input.type === 'workspace.canvas.select') envelope.state.activeCanvasId = input.payload.canvasId;
-    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, seq: 1, result: envelope}});
+    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, eventSeq: 1, result: envelope}});
   });
   const dockReads={failMetadata:false};
   const dockLayouts=new Map<string,SplitWorkspaceLayout>(),dockCommands:unknown[]=[],profiles=new Map<string,{id:string;name:string;updatedAt:string;layout:SplitWorkspaceLayout}>();
@@ -70,10 +71,11 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
    if(command.type==='split-workspace.profile.save'){const profile={id:payload.profileId??'saved-'+profiles.size,name:payload.name,updatedAt:'2026-11-06T12:00:00.000Z',layout:structuredClone(current)};profiles.set(profile.id,profile);result={version:2,layout:current,profile:{id:profile.id,updatedAt:profile.updatedAt}};}
    else if(command.type==='split-workspace.profile.apply'){const next={...structuredClone(profiles.get(payload.profileId)!.layout),id,revision:current.revision+1};dockLayouts.set(id,next);result=next;}
    else{const next=applySplitWorkspaceCommand(current,command.type,payload);dockLayouts.set(id,next);result=next;}
-   return route.fulfill({json:{commandId:command.id,seq:1,result}});
+   return route.fulfill({json:{commandId:command.id,eventSeq:1,result}});
   });
   await page.route('**/api/shell-settings', route => route.fulfill({json: snapshot.settings}));
-  await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: 1, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project-a', name: 'Alpha'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
+  await page.route('**/api/environment', route => route.fulfill({json: {revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals'}}));
+  await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: snapshot.seq, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project-a', name: 'Alpha'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
   await page.route('**/api/shell/archive?*', route => route.fulfill({json: {sequence: 1, total: 0, items: [], nextCursor: null}}));
   await page.route('**/api/shell/navigation?*', route => {const archived = new URL(route.request().url()).searchParams.get('archived') === 'true'; return route.fulfill({json: {sequence: 1, total: archived ? 0 : rows.length, items: archived ? [] : rows, nextCursor: null, order: 'created-desc', stats: {pinned: 0, working: 1, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0}}});});
   await page.route('**/api/shell/navigation/*', route => route.fulfill({json: rows.find(row => row.id === new URL(route.request().url()).pathname.split('/').at(-1))}));
@@ -571,10 +573,10 @@ test('PR hover opens the shared linked-pull-requests surface in Workspace, not a
   await page.route('**/api/projects/project-a/context*', route => route.fulfill({json: {project: {id: 'project-a', name: 'Alpha', authority: {kind: 'local'}, rootPath: 'C:/synthetic/alpha', createdAt: '2026-11-06T00:00:00.000Z'}, threadId: 'parent-a', workingCopy: {id: 'copy-a', path: 'C:/synthetic/alpha'}, threadRevision: 'rev-hover-1', machineName: 'Synthetic host', editor: {available: false, label: 'Editor'}, branch: 'feature/fixture', head: null, changes: {added: 1, removed: 0, files: 1}, lineage: [], scripts: [], capabilities: {git: true, terminal: false, pullRequests: true}}}));
   await page.route('**/api/projects/project-a/pull-requests/**', route => {
     const number = Number(new URL(route.request().url()).pathname.split('/').at(-1));
-    if (number === 7 || number === 8) return route.fulfill({json: {item: {number, title: number === 7 ? 'Review me' : 'Saved selection', headRefOid: 'a'.repeat(40), state: 'open', files: [], statusCheckRollup: []}, head: 'a'.repeat(40), revision: 'b'.repeat(64), canReview: false}});
-    return route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', state: 'open'}]}});
+    if (number === 7 || number === 8) return route.fulfill({json: {item: {number, title: number === 7 ? 'Review me' : 'Saved selection', headRefOid: 'a'.repeat(40), state: 'OPEN', files: [], statusCheckRollup: []}, head: 'a'.repeat(40), revision: 'b'.repeat(64), canReview: false}});
+    return route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', url: 'https://github.com/synthetic/alpha/pull/7', state: 'OPEN'}]}});
   });
-  await page.route('**/api/projects/project-a/pull-requests?*', route => route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', state: 'open'}]}}));
+  await page.route('**/api/projects/project-a/pull-requests?*', route => route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', url: 'https://github.com/synthetic/alpha/pull/7', state: 'OPEN'}]}}));
   await page.route('**/api/projects/project-a/git*', route => route.fulfill({json: {branch: 'feature/fixture', head: 'abcdef1234', revision: 'rev-1', files: [], gitWrite: false, stagedDiff: '', diff: ''}}));
   await page.locator('[data-thread-id="parent-a"] .thread-item').hover();
   const action = page.getByRole('button', {name: /Open PR #7/});
@@ -593,8 +595,8 @@ test('review: restored archived conversation becomes available in monitor naviga
  const composer = page.getByRole('textbox', {name:'Message to Project investigation', exact:true});
  await composer.fill('Keep the monitor draft through restore');
  let restored=false;
- const row={id:'restored-thread',title:'Restored canonical conversation',status:'ready' as const,runId:null,projectId:null,projectName:null,createdAt:'2026-11-06',updatedAt:'2026-11-06'};
- await page.route('**/api/shell/settings',route=>route.fulfill({json:{sequence:1,settings:{theme:'dark'},accounts:[],skills:[],skillProposals:[],learning:{supported:true,status:'idle',lastReview:null},projects:[],resources:[],resourcePage:{total:0,nextCursor:null},counts:{threads:3,archivedThreads:restored?0:1,artifacts:0,resources:0,uncertainOperations:0}}}));
+ const row={id:'restored-thread',title:'Restored canonical conversation',status:'ready' as const,runId:null,projectName:null,createdAt:'2026-11-06T00:00:00.000Z',updatedAt:'2026-11-06T00:00:00.000Z'};
+ await page.route('**/api/shell/settings',route=>route.fulfill({json:{sequence:1,settings:{theme:'dark',modelId:null},accounts:[],skills:[],skillProposals:[],learning:{supported:true,status:'idle',lastReview:null},projects:[],resources:[],resourcePage:{total:0,nextCursor:null},counts:{threads:3,archivedThreads:restored?0:1,artifacts:0,resources:0,uncertainOperations:0}}}));
  await page.route('**/api/shell/archive?*',route=>route.fulfill({json:{sequence:1,total:restored?0:1,items:restored?[]:[row],nextCursor:null}}));
  await page.route('**/api/shell/navigation?*',route=>route.fulfill({json:{sequence:2,total:restored?1:0,items:restored?[row]:[],nextCursor:null,order:'created-desc',stats:{pinned:0,working:0,waiting:0,settled:1,minOrder:0,maxOrder:0}}}));
  await page.route('**/api/shell/navigation/restored-thread', route=>route.fulfill({json:row}));
@@ -1021,13 +1023,43 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
   await expect(input).toHaveValue(original);
   await expect(page.getByText('Chrome keeps that shortcut. Pick another.', {exact: true})).toBeVisible();
   expect(writes()).toHaveLength(0);
-  await page.keyboard.press('Alt+K');
+  await input.focus();
+  await page.keyboard.press('Alt+k');
   await expect(input).toHaveValue('Alt+K');
   await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {search: 'Alt+K'}}});
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(page.locator('input[aria-label="Search threads"]')).toHaveAttribute('title', /Alt\+K/);
 });
 
+
+test('browser thread-switching reference and Reset use platform defaults', async ({page}) => {
+  const h = await fixture(page);
+  await page.waitForSelector('input[aria-label="Search threads"]');
+  await page.evaluate(() => document.body.focus());
+  await page.keyboard.press('Control+,');
+  await page.getByRole('tab', {name: 'Keyboard Shortcuts'}).click();
+  const input = page.getByRole('textbox', {name: 'Next open thread shortcut'});
+  await expect(input).toHaveValue('Alt+Shift+ArrowRight');
+  const reference = page.locator('[data-setting-id="harness-keyboard-reference"]');
+  await expect(reference.locator('[data-binding-id="thread-cycle-forward"]')).toContainText('Alt+Shift+→');
+  await expect(reference.locator('[data-binding-id="thread-cycle-backward"]')).toContainText('Alt+Shift+←');
+  await expect(reference).not.toContainText('Ctrl+tab');
+  const writes = () => h.commands.filter(command => command.type === 'settings.update');
+  await input.click();
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(input).toHaveValue('Alt+Shift+P');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadCycleForward: 'Alt+Shift+P'}}});
+  const reset = page.getByRole('button', {name: 'Reset Next open thread to Alt+Shift+ArrowRight'});
+  await expect(reset).toBeVisible();
+  await reset.click();
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadCycleForward: 'Alt+Shift+ArrowRight'}}});
+  await expect(input).toHaveValue('Alt+Shift+ArrowRight');
+  const positional = page.getByRole('textbox', {name: 'Sidebar thread 1 shortcut'});
+  await positional.click();
+  await page.keyboard.press('Alt+Shift+1');
+  await expect(positional).toHaveValue('Alt+Shift+1');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadSidebar1: 'Alt+Shift+1'}}});
+});
 
 test('closing Settings returns focus to the invoker', async ({page}) => {
   await fixture(page);

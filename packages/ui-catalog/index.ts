@@ -53,7 +53,7 @@ const schemas = {
   Toggle: z.strictObject({ stateKey: key, label: text, required: z.boolean().optional(), disabled: z.boolean().optional() }),
   Button: z.strictObject({ label: text, actionId: key, disabled: z.boolean().optional(), tone: z.enum(["default", "primary", "danger"]).optional(), payload: z.record(key, z.unknown()).optional(), payloadFromState }),
   Code: z.strictObject({ code: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),
-  Diff: z.strictObject({ before: optionalText, after: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),
+  Diff: z.strictObject({ before: optionalText, after: optionalText, diff: optionalText, content: optionalText, language: z.string().max(40).optional(), dataBinding: binding }),
   Document: z.strictObject({ text: optionalText, dataBinding: binding, resourceId: opaqueId.optional(), resourcePath: z.string().min(1).max(1024).refine(path => !/[\u0000-\u001f:]/.test(path) && !/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path)).optional(), title: optionalText, linkLabel: z.string().max(200).optional(), download: z.boolean().optional(), presentation: z.enum(['inline','window']).optional(), editableStateKey: key.optional() }).refine(value => !value.editableStateKey || value.presentation === 'window', 'Editable documents use window presentation'),
   Image: z.strictObject({ src: z.string().max(2048).refine(s => {
     try { const url = new URL(s); return ["http:", "https:"].includes(url.protocol) && !url.username && !url.password && !/[\u0000-\u0020\\]/.test(s); } catch { return false; }
@@ -122,6 +122,19 @@ export function validateSurface(spec: unknown): void {
       if (node.type === "Tabs" && node.children?.length && node.children.length !== (node.props.labels as string[]).length) throw new Error("Tabs labels and children must match");
       if (node.type === "Steps" && node.children?.length && node.children.length !== (node.props.steps as unknown[]).length) throw new Error("Steps and child panels must match");
       for (const child of node.children ?? []) if (!Object.hasOwn(parsed.elements, child)) throw new Error(`Dangling reference ${child}`);
+    }
+    // Child references are ownership edges, not DAG references. Sharing or
+    // repeating one child expands exponentially during rendering even though
+    // the serialized graph itself is small; the root likewise cannot be
+    // admitted as descendant content.
+    const childOwner = new Map<string, string>();
+    for (const id of ids) {
+      for (const child of parsed.elements[id].children ?? []) {
+        if (child === parsed.root) throw new Error("Surface root cannot be a child");
+        const owner = childOwner.get(child);
+        if (owner !== undefined) throw new Error(`Shared child reference ${child}`);
+        childOwner.set(child, id);
+      }
     }
     const active = new Set<string>(), heights = new Map<string, number>();
     function height(id: string): number {

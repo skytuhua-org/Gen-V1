@@ -1,3 +1,4 @@
+import { z } from "zod";
 import {
   HarnessError,
   type InputRequest,
@@ -13,6 +14,7 @@ import type { UiPreferences } from "../contracts/preferences.ts";
 import type { SkillActor, SkillChangeResult } from "../contracts/skills.ts";
 import type { HermesSourceLibrary } from "../runtime-hermes/library.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow, parseDurableStateJson } from "../storage/durable-rows.ts";
 import type { LearningCoordinator, LearningJob, LearningOutcome, LearningToolResult } from "./learning.ts";
 import type { ToolEffectLedger } from "./tool-effects.ts";
 import { searchSessions } from "./learning-context.ts";
@@ -33,6 +35,88 @@ const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string
   return p[key] as string;
 };
 const now = () => new Date().toISOString();
+
+function invalidLearningState(): never {
+  throw new HarnessError("LEARNING_STORE_INVALID", "Durable learning authority state is invalid.");
+}
+const learningThreadSchema = z.looseObject({
+  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable().optional(),
+  status: z.enum(["ready", "working", "awaiting_input", "stopped", "interrupted", "completed", "failed"]),
+  modelId: z.string().nullable().optional(), thinkingLevel: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
+  kind: z.enum(["main", "side", "delegate"]).optional(), sideParentId: z.string().nullable().optional(), mode: z.enum(["plan", "build"]).optional(),
+});
+function storedLearningThread(store: Store, threadId: string): Thread | null {
+  const row = durableStateRow(store, "thread", threadId, invalidLearningState);
+  if (!row) return null;
+  const thread = checkedDurableState(learningThreadSchema, row.value, invalidLearningState) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidLearningState();
+  return thread;
+}
+function learningArchived(store: Store, threadId: string): boolean {
+  const row = store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get("archivedThread", threadId) as { body: string } | undefined;
+  if (!row) return false;
+  return Boolean(parseDurableStateJson(row.body, invalidLearningState));
+}
+const learningActiveThreadSchema = z.looseObject({ id: z.string().min(1), runId: z.string().nullable().optional() });
+function storedLearningActiveThreads(store: Store): { id: string; runId?: string | null }[] {
+  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all("thread") as { id: string; threadId: string | null; body: string }[];
+  return rows.map((row) => {
+    const thread = checkedDurableState(learningActiveThreadSchema, parseDurableStateJson(row.body, invalidLearningState), invalidLearningState);
+    if (thread.id !== row.id || row.threadId !== row.id) invalidLearningState();
+    return thread;
+  });
+}
+const learningOperationSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1),
+  status: z.enum(["prepared", "running", "succeeded", "failed", "cancelled", "unknown"]),
+});
+function storedLearningOperations(store: Store, threadId: string): Operation[] {
+  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid").all("operation", threadId) as { id: string; threadId: string | null; body: string }[];
+  return rows.map((row) => {
+    const operation = checkedDurableState(learningOperationSchema, parseDurableStateJson(row.body, invalidLearningState), invalidLearningState) as unknown as Operation;
+    if (operation.id !== row.id || operation.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
+    return operation;
+  });
+}
+const learningReviewSchema = z.looseObject({
+  sourceThreadId: z.string().min(1), sourceRunId: z.string().min(1), modelId: z.string(), accountId: z.string().nullable(),
+  status: z.enum(["reviewing", "completed", "settled", "cancelled", "failed", "limit", "timeout"]), startedAt: z.string(), finishedAt: z.string().optional(),
+  toolCalls: z.number().int().nonnegative(), inputBytes: z.number().nonnegative(), appliedChanges: z.number().int().nonnegative(),
+  usage: z.looseObject({}).optional(), error: z.string().optional(), cleanupConfirmed: z.boolean().optional(), engine: z.literal("hermes-source").optional(), summary: z.string().optional(),
+});
+const learningStatusSchema = z.looseObject({
+  supported: z.boolean(), status: z.enum(["idle", "reviewing", "blocked"]), lastReview: learningReviewSchema.nullable(), lastCuratedAt: z.string().optional(),
+});
+function storedLearningStatus(store: Store): Snapshot["learning"] | null {
+  const row = durableStateRow(store, "learningStatus", "global", invalidLearningState);
+  if (!row) return null;
+  if (row.threadId !== null) invalidLearningState();
+  return checkedDurableState(learningStatusSchema, row.value, invalidLearningState) as Snapshot["learning"];
+}
+const learningRequestSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), status: z.string(),
+  detailRequests: z.array(z.looseObject({ id: z.string().min(1), status: z.enum(["pending", "resolved", "failed"]) })).optional(),
+});
+const learningOutboxSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), runId: z.string().nullable().optional(), status: z.string() });
+function storedLearningPendingRequests(store: Store, threadId: string): InputRequest[] {
+  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid").all("request", threadId) as { id: string; threadId: string | null; body: string }[];
+  return rows.flatMap((row) => {
+    const value = parseDurableStateJson(row.body, invalidLearningState);
+    if (!value || typeof value !== "object" || Array.isArray(value)) invalidLearningState();
+    if ((value as { status?: unknown }).status !== "pending") return [];
+    const request = checkedDurableState(learningRequestSchema, value, invalidLearningState) as unknown as InputRequest;
+    if (request.id !== row.id || request.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
+    return [request];
+  });
+}
+function storedLearningRunOutbox(store: Store, id: string, threadId: string, runId: string): Outbox | null {
+  const row = durableStateRow(store, "outbox", id, invalidLearningState);
+  if (!row) return null;
+  if (!row.value || typeof row.value !== "object" || Array.isArray(row.value) || (row.value as { runId?: unknown }).runId !== runId) return null;
+  const input = checkedDurableState(learningOutboxSchema, row.value, invalidLearningState) as unknown as Outbox;
+  if (input.id !== id || input.threadId !== threadId || row.threadId !== threadId) invalidLearningState();
+  return input;
+}
 
 /** Cross-domain calls a `ServiceSkills` needs back into `Service`. */
 export interface ServiceSkillsHost {
@@ -74,8 +158,7 @@ export class ServiceSkills {
         ? {
             threadId: ctx.threadId,
             runId: ctx.runId,
-            evidence: this.host.store
-              .all<Operation>("operation", ctx.threadId)
+            evidence: storedLearningOperations(this.host.store, ctx.threadId)
               .filter((op) => op.status === "succeeded")
               .slice(-8)
               .map((op) => op.id),
@@ -139,15 +222,16 @@ export class ServiceSkills {
   private assertLearningSource(job: LearningJob): Thread {
     const { host } = this;
     host.learning.assertCurrent(job);
-    const source = host.thread(job.source.threadId);
+    const source = storedLearningThread(host.store, job.source.threadId);
+    if (!source || learningArchived(host.store, job.source.threadId)) throw new HarnessError("NOT_FOUND", "Thread unavailable");
     if (
       host.isClosed() ||
       source.epoch !== job.source.epoch ||
       source.runId ||
       !["ready", "completed"].includes(source.status) ||
-      host.store.all<Thread>("thread").some((thread) => thread.runId) ||
+      storedLearningActiveThreads(host.store).some((thread) => thread.runId) ||
       host.hasGate(source.id) ||
-      host.store.all<Operation>("operation", source.id).some((op) => ["prepared", "running", "unknown"].includes(op.status))
+      storedLearningOperations(host.store, source.id).some((op) => ["prepared", "running", "unknown"].includes(op.status))
     )
       throw new HarnessError("CANCELLED_RUN", "The source task changed during learning.");
     return source;
@@ -174,7 +258,7 @@ export class ServiceSkills {
   learningResult(job: LearningJob, outcome: LearningOutcome): void {
     const { host } = this;
     host.store.internal("learning.finished", job.source.threadId, () => {
-      const old = host.store.get<Snapshot["learning"]>("learningStatus", "global");
+      const old = storedLearningStatus(host.store);
       host.store.put("learningStatus", "global", null, {
         ...old,
         supported: host.learningSupported(),
@@ -195,11 +279,12 @@ export class ServiceSkills {
   /** Called inside the same transaction as terminal authority changes. */
   failUnansweredDetails(ctx: RunContext, error: string): void {
     const { host } = this;
-    for (const request of host.store.all<InputRequest>("request", ctx.threadId).filter((item) => item.status === "pending")) {
+    for (const request of storedLearningPendingRequests(host.store, ctx.threadId)) {
       let changed = false;
       const details = request.detailRequests?.map((detail) => {
-        const input = host.store.get<Outbox>("outbox", detail.id);
-        if (detail.status !== "pending" || input?.runId !== ctx.runId) return detail;
+        if (detail.status !== "pending") return detail;
+        const input = storedLearningRunOutbox(host.store, detail.id, ctx.threadId, ctx.runId);
+        if (!input) return detail;
         changed = true;
         return { ...detail, status: "failed" as const, error };
       });

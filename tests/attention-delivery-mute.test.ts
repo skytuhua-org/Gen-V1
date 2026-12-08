@@ -10,11 +10,12 @@ import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { handleDesktopControl } from '../apps/server/desktop-controls.ts';
 import type { AttentionDelivery } from '../packages/contracts/attention.ts';
 import type { RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 
-const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 // Personal threads carry no projectId; that exercises the undefined-vs-absent ownership path.
 const thread = (id: string): Thread => ({ id, title: `Thread ${id}`, projectName: null, status: 'working', epoch: 1, runId: `run-${id}`, modelId: null, sessionPath: null, createdAt: '2026-11-04T00:00:00.000Z', updatedAt: '2026-11-04T00:00:00.000Z' });

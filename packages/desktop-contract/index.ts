@@ -11,14 +11,17 @@ export type DesktopSurface =
   | {kind:'agent';threadId:string;agentId:string}
   | {kind:'browser';browserId:string}
   | {kind:'quick-ask'};
-export interface DesktopBrowserState {url:string;title:string;canGoBack:boolean;canGoForward:boolean;loading:boolean;error?:string}
+export interface DesktopBrowserFindState {open:boolean;openRequest:number;query:string;ordinal:number;matches:number;searching:boolean;error?:string}
+export interface DesktopBrowserState {url:string;title:string;canGoBack:boolean;canGoForward:boolean;loading:boolean;error?:string;find?:DesktopBrowserFindState}
 export interface DesktopBounds {x:number;y:number;width:number;height:number}
 export interface DesktopLayoutEntry {surface:DesktopSurface;bounds:DesktopBounds;visible:boolean;alwaysOnTop:boolean;dockedBrowserId?:string;displayId?:string;placement?:{displayId:string;workArea:DesktopBounds;bounds:DesktopBounds}}
 export interface DesktopLayout {version:1;windows:DesktopLayoutEntry[]}
 export type DesktopWindowControl={windowId:string;type:'visibility';visible:boolean}|{windowId:string;type:'always-on-top';enabled:boolean};
 export interface DesktopWindowInfo {id:string;surface:DesktopSurface;ready:boolean;minimized:boolean;visible?:boolean;alwaysOnTop?:boolean;bounds?:DesktopBounds;displayId?:string}
 interface DesktopUpdateStatus {state:'unavailable'|'idle'|'checking'|'current'|'downloading'|'ready'|'deferred'|'failed'|'installing';message:string;version?:string;percent?:number}
-export interface DesktopState {windows:DesktopWindowInfo[];browser?:DesktopBrowserState;dockedBrowser?:{browserId:string;state:DesktopBrowserState};focusSurface?:DesktopSurface;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string}}
+export interface DesktopBrowserBookmark {id:string;url:string;title:string;createdAt:string;updatedAt:string}
+export interface DesktopBrowserBookmarks {revision:number;items:DesktopBrowserBookmark[];limit:number;notice?:string}
+export interface DesktopState {windows:DesktopWindowInfo[];browser?:DesktopBrowserState;dockedBrowser?:{browserId:string;state:DesktopBrowserState};browserBookmarks?:DesktopBrowserBookmarks;focusSurface?:DesktopSurface;backendError?:string;layoutError?:string;closeCancelled?:boolean;update?:DesktopUpdateStatus;nativeTitleBar?:boolean;appZoom?:{factor:number;sequence:number;origin?:string}}
 export interface DesktopContext extends DesktopState {windowId:string;surface:DesktopSurface}
 export interface DesktopWorkspaceChange {connected:boolean;sequence:number}
 export type QuickAskRegistration='off'|'ready'|'in-use'|'invalid';
@@ -42,19 +45,24 @@ export interface DesktopBrowserBoundsResult {
   hidden:boolean;
   fallback?:'insufficient-space';
 }
-export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number};widthPreset?:DesktopBrowserWidthPreset};
+export type DesktopBrowserCommand = {type:'open'}|{type:'close'}|{type:'navigate';url:string}|{type:'back'|'forward'|'reload'|'stop'}|{type:'bounds';bounds:{x:number;y:number;width:number;height:number};widthPreset?:DesktopBrowserWidthPreset}|{type:'find-open'}|{type:'find-query';query:string}|{type:'find-next'}|{type:'find-prev'}|{type:'find-close'}|{type:'bookmark-add';keepQuery?:boolean}|{type:'bookmark-update';id:string;title?:string;keepQuery?:boolean}|{type:'bookmark-remove';id:string}|{type:'bookmark-restore';bookmark:DesktopBrowserBookmark}|{type:'bookmark-open';id:string}|{type:'bookmark-notice-dismiss'}|{type:'overlay';open:boolean};
+export const DESKTOP_BROWSER_FIND_QUERY_LIMIT=1024;
 export type DesktopProjectPathAction = 'reveal'|'open';
 export interface DesktopProjectPathRequest {projectId:string;threadId?:string;path:string;action:DesktopProjectPathAction}
 export interface DesktopProjectPathResult {action:DesktopProjectPathAction}
 export interface DesktopMemoryExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
+export interface DesktopSettingsExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
 export type ExplorerIntegrationState='enabled'|'disabled'|'partial'|'unknown';
 export interface ExplorerIntegrationStatus {state:ExplorerIntegrationState;enabled:boolean;marker:0|1|null}
 export type DesktopThreadExportResult = DesktopMemoryExportResult;
 export interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
 export interface DesktopLoginItemState {available:boolean;openAtLogin:boolean;enabledByWindows:boolean;startHidden:boolean}
 export interface DesktopLoginItemChange {openAtLogin:boolean;startHidden:boolean}
+export const PERSONAL_INSTRUCTIONS_CHANNEL = 'harness-desktop:personal-instructions';
+
 export interface DesktopBridge {
   exportProjectMemory?(serializedExport:string):Promise<DesktopMemoryExportResult>;
+  exportSettings?(serialized:string,filename:string):Promise<DesktopSettingsExportResult>;
   projectPath?(request:DesktopProjectPathRequest):Promise<DesktopProjectPathResult>;
   exportThreadMarkdown?(payload:DesktopThreadExportRequest):Promise<DesktopThreadExportResult>;
   onAttentionOpen?(listener:(threadId:string)=>void):()=>void;
@@ -66,6 +74,7 @@ export interface DesktopBridge {
   detach(surface:DesktopSurface):Promise<DesktopWindowInfo>;
   reattach():Promise<void>;
   minimize():Promise<void>;
+  openGitHubDevice?():Promise<void>;
   signIn(provider?:string,accountId?:string):Promise<void | import('../contracts/authentication.ts').AccountLoginFlow>;
   signInStatus?(flowId:string):Promise<import('../contracts/authentication.ts').AccountLoginFlow|null>;
   activeSignIn?():Promise<import('../contracts/authentication.ts').AccountLoginFlow|null>;
@@ -80,6 +89,8 @@ export interface DesktopBridge {
   setLoginItem?(change:DesktopLoginItemChange):Promise<DesktopLoginItemState>;
   openStartupApps?():Promise<void>;
   browser(command:DesktopBrowserCommand):Promise<void | DesktopBrowserBoundsResult>;
+  openExternal?(url:string):Promise<void>;
+  personalInstructions?(action:'open'|'reveal'):Promise<void>;
   zoom(command:'in'|'out'|'reset'):Promise<void>;
   setZoomKeyPassthrough(active:boolean):Promise<void>;
   onState(listener:(state:DesktopState)=>void):()=>void;
@@ -95,7 +106,7 @@ export interface DesktopBridge {
   onOpenProjectRequest?(listener:(path:string)=>void|Promise<void>):()=>void;
   explorerIntegration?:{get():Promise<ExplorerIntegrationStatus>;set(enabled:boolean):Promise<ExplorerIntegrationStatus>};
 }
-export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',detach:'harness-desktop:detach',reattach:'harness-desktop:reattach',minimize:'harness-desktop:minimize',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',list:'harness-desktop:list',browser:'harness-desktop:browser',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',captureLayout:'harness-desktop:capture-layout',applyLayout:'harness-desktop:apply-layout',quickAskConfig:'harness-desktop:quick-ask-config',quickAskContext:'harness-desktop:quick-ask-context',quickAskRegistration:'harness-desktop:quick-ask-registration',quickAskHide:'harness-desktop:quick-ask-hide',quickAskResize:'harness-desktop:quick-ask-resize',quickAskSent:'harness-desktop:quick-ask-sent',quickAskOpen:'harness-desktop:quick-ask-open',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set'} as const;
+export const DESKTOP_CHANNELS={memoryExport:'harness-desktop:memory-export',settingsExport:'harness-desktop:settings-export',threadExport:'harness-desktop:thread-export',attentionOpen:'harness-desktop:attention-open',attentionSelected:'harness-desktop:attention-selected',attentionPopupCards:'harness-attention:cards',attentionPopupAction:'harness-attention:action',theme:'harness-desktop:theme',update:'harness-desktop:update',context:'harness-desktop:context',ready:'harness-desktop:ready',detach:'harness-desktop:detach',reattach:'harness-desktop:reattach',minimize:'harness-desktop:minimize',openGitHubDevice:'harness-desktop:open-github-device',signIn:'harness-desktop:sign-in',signInStatus:'harness-desktop:sign-in-status',activeSignIn:'harness-desktop:active-sign-in',cancelSignIn:'harness-desktop:cancel-sign-in',reset:'harness-desktop:reset',focus:'harness-desktop:focus',list:'harness-desktop:list',browser:'harness-desktop:browser',openExternal:'harness-desktop:open-external',zoom:'harness-desktop:zoom',zoomKeys:'harness-desktop:zoom-keys',state:'harness-desktop:state',closeRequest:'harness-desktop:close-request',closeAnswer:'harness-desktop:close-answer',workspaceChanged:'harness-desktop:workspace-changed',control:'harness-desktop:control',captureLayout:'harness-desktop:capture-layout',applyLayout:'harness-desktop:apply-layout',quickAskConfig:'harness-desktop:quick-ask-config',quickAskContext:'harness-desktop:quick-ask-context',quickAskRegistration:'harness-desktop:quick-ask-registration',quickAskHide:'harness-desktop:quick-ask-hide',quickAskResize:'harness-desktop:quick-ask-resize',quickAskSent:'harness-desktop:quick-ask-sent',quickAskOpen:'harness-desktop:quick-ask-open',openProject:'harness-desktop:open-project',openProjectReady:'harness-desktop:open-project-ready',openProjectNotReady:'harness-desktop:open-project-not-ready',openProjectAck:'harness-desktop:open-project-ack',loginItem:'harness-desktop:login-item',setLoginItem:'harness-desktop:set-login-item',openStartupApps:'harness-desktop:open-startup-apps',projectPath:'harness-desktop:project-path',explorerIntegrationGet:'harness-desktop:explorer-integration-get',explorerIntegrationSet:'harness-desktop:explorer-integration-set'} as const;
 const kinds=new Set(['main','navigation','workspace','plan','usage','thread','artifact','agent','browser','plugin','quick-ask']);
 const tabs=new Set(['launcher','files','diff','output','usage','notes','artifact','context','terminal','pull-request','linked-pull-requests']);
 export function desktopId(value:unknown):value is string{return typeof value==='string'&&value.length<=200&&/^[a-zA-Z0-9_.:-]+$/.test(value)&&!['__proto__','prototype','constructor'].includes(value);}
@@ -132,6 +143,8 @@ export function parseDesktopLayout(value:unknown):DesktopLayout {
  const windows=record.windows.map(raw=>{const entry=strictRecord(raw,['surface','bounds','visible','alwaysOnTop','displayId','placement','dockedBrowserId']),surface=parseDesktopSurface(entry.surface),key=desktopSurfaceKey(surface);if(keys.has(key))throw Error('Duplicate native surface');keys.add(key);if(surface.kind==='main')mains++;if(entry.dockedBrowserId!==undefined&&(surface.kind!=='main'||!desktopId(entry.dockedBrowserId)))throw Error('Invalid docked browser custody');if(typeof entry.visible!=='boolean'||typeof entry.alwaysOnTop!=='boolean')throw Error('Invalid native window preferences');if(entry.displayId!==undefined&&(typeof entry.displayId!=='string'||entry.displayId.length<1||entry.displayId.length>80))throw Error('Invalid display identity');let placement:DesktopLayoutEntry['placement'];if(entry.placement!==undefined){const p=strictRecord(entry.placement,['displayId','workArea','bounds']);if(typeof p.displayId!=='string'||p.displayId.length<1||p.displayId.length>80)throw Error('Invalid display placement');placement={displayId:p.displayId,workArea:parseBounds(p.workArea),bounds:parseBounds(p.bounds)};}return {surface,bounds:parseBounds(entry.bounds),visible:entry.visible,alwaysOnTop:entry.alwaysOnTop,...(entry.dockedBrowserId!==undefined?{dockedBrowserId:entry.dockedBrowserId as string}:{}),...(entry.displayId!==undefined?{displayId:entry.displayId as string}:{}),...(placement?{placement}:{})};});
  if(mains!==1)throw Error('A workspace must retain its main window');const docked=windows.find(entry=>entry.surface.kind==='main')?.dockedBrowserId;if(docked&&windows.some(entry=>entry.surface.kind==='browser'&&entry.surface.browserId===docked))throw Error('Duplicate native browser custody');return {version:1,windows};
 }
+export interface DesktopSettingsExportRequest {serialized:string;filename:string}
+export function parseDesktopSettingsExportRequest(value:unknown):DesktopSettingsExportRequest {let record:Record<string,unknown>;try{record=strictRecord(value,['serialized','filename']);}catch{throw Error('Invalid settings export');}if(typeof record.serialized!=='string'||record.serialized.length>65536)throw Error('Invalid settings export');if(typeof record.filename!=='string'||!/^gen-settings-\d{4}-\d{2}-\d{2}\.json$/.test(record.filename))throw Error('Invalid settings export');return {serialized:record.serialized,filename:record.filename};}
 export function parseDesktopLoginItemChange(value:unknown):DesktopLoginItemChange {const record=strictRecord(value,['openAtLogin','startHidden']);if(typeof record.openAtLogin!=='boolean'||typeof record.startHidden!=='boolean')throw Error('Invalid sign-in setting');return {openAtLogin:record.openAtLogin,startHidden:record.startHidden};}
 export function parseDesktopWindowControl(value:unknown):DesktopWindowControl {const record=strictRecord(value,['windowId','type','visible','enabled']);if(!desktopId(record.windowId))throw Error('Invalid window identity');if(record.type==='visibility'&&Object.keys(record).length===3&&typeof record.visible==='boolean')return {windowId:record.windowId,type:'visibility',visible:record.visible};if(record.type==='always-on-top'&&Object.keys(record).length===3&&typeof record.enabled==='boolean')return {windowId:record.windowId,type:'always-on-top',enabled:record.enabled};throw Error('Invalid window control');}
 const DESKTOP_OPEN_BLOCKED=new Set(['exe','com','bat','cmd','ps1','psm1','psd1','vbs','vbe','js','jse','wsf','wsh','msi','msp','msix','appx','appxbundle','scr','pif','lnk','url','reg','hta','cpl','jar','application','appref-ms','msc','scf','inf','sys','dll','sh']);

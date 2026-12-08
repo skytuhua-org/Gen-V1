@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 
 export interface HostAdmittedInstruction {
   readonly path: string;
@@ -34,7 +34,7 @@ export function buildInstructionManifest(files: readonly HostAdmittedInstruction
     const text = readAdmitted(file), bytes = Buffer.byteLength(text);
     if (bytes > 64 * 1024) throw new RangeError('Instruction file exceeds the byte limit');
     seen.set(physicalId, path);
-    entries.push({ path, scope, precedence, bytes, digest: createHash('sha256').update(text).digest('hex') });
+    entries.push({ path, scope, precedence, bytes, digest: sha256Hex(text) });
   }
   const complete = { entries, duplicates, precedence: 'later overrides earlier within its recorded scope' as const };
   if (!heldScope || !heldScope.targetPaths.length || heldScope.targetPaths.length > 128

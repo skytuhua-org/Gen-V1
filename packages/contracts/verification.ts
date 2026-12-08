@@ -66,7 +66,7 @@ export const verificationRecipeV1Schema = z.strictObject({
     phases => phases.every((phase, index) => index === 0 || VERIFICATION_PHASE_NAMES.indexOf(phase.name) > VERIFICATION_PHASE_NAMES.indexOf(phases[index - 1].name)),
     'Recipe phases must appear once each, in the canonical verification order'),
   createdAt: isoTimestamp,
-  revision: z.number().int().positive(),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 export type VerificationRecipeV1 = z.infer<typeof verificationRecipeV1Schema>;
 
@@ -100,7 +100,7 @@ export const checkObservationV1Schema = z.strictObject({
   phase: verificationPhaseNameSchema,
   startedAt: isoTimestamp,
   endedAt: isoTimestamp,
-  exitCode: z.number().int().nullable(),
+  exitCode: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).nullable(),
   outcome: checkOutcomeSchema,
   artifactRefs: z.array(boundedText(1000)).max(64),
   observationKind: observationKindSchema,
@@ -121,7 +121,7 @@ export const visualObservationV1Schema = checkObservationV1Schema.extend({
   actionTraceId: boundedText(200),
   /** Exact top-level origin the assertion ran against. */
   origin: boundedText(2048),
-  viewport: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  viewport: z.strictObject({ width: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), height: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
   assertion: boundedText(2000),
   observed: boundedText(2000),
   screenshotDigest: sha256HexSchema.nullable(),
@@ -207,7 +207,7 @@ export const securityFindingV1Schema = z.strictObject({
   source: z.strictObject({
     path: rootRelativePathSchema,
     blobSha: sha1,
-    line: z.number().int().positive().nullable(),
+    line: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
   }),
   /** The scope this finding was authorized to test; never a third-party
    * target without authorization. */
@@ -254,7 +254,7 @@ export const browserChecklistSchema = z.strictObject({
   checklistId: boundedText(200),
   /** Approved top-level origins for navigation, popups and traffic. */
   approvedOrigins: z.array(boundedText(2048)).min(1).max(32),
-  viewport: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  viewport: z.strictObject({ width: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), height: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
   steps: z.array(browserStepSchema).min(1).max(BROWSER_STEP_LIMIT),
   items: z.array(boundedText(200).refine(id => !id.startsWith('__'), 'Checklist item IDs must not start with __ — reserved for run-level audit markers')).min(1).max(64).refine(items => new Set(items).size === items.length, 'Checklist item IDs must be unique'),
 });

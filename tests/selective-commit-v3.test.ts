@@ -127,6 +127,37 @@ it("commits one hunk of a file and leaves the sibling hunk behind", async () => 
   expect(git(f.workspace.path, "diff", "HEAD", "--", "many.txt")).toContain("+bottom-changed");
 });
 
+it("treats glob metacharacters, spaces, quotes, and Unicode in paths literally", async () => {
+  const f = await fixture();
+  const paths = ["[id].tsx", "space name.txt", "quote'file.ts", "café-.ts"].concat(process.platform === "win32" ? [] : ["star*.ts", "double\u0022quote.ts"]);
+  const similar = "i.tsx";
+  const newPaths = ["[new].tsx", "new space.txt", "café-new.ts"];
+  const literal = (path: string) => `:(literal)${path}`;
+  for (const path of [...paths, similar]) await writeFile(join(f.workspace.path, path), "base\n");
+  git(f.workspace.path, "add", "--", ...[...paths, similar].map(literal));
+  git(f.workspace.path, "commit", "-qm", "track literal path fixtures");
+  for (const path of paths) await writeFile(join(f.workspace.path, path), `changed ${path}\n`);
+  await writeFile(join(f.workspace.path, similar), "similar expansion changed\n");
+  for (const path of newPaths) await writeFile(join(f.workspace.path, path), `new ${path}\n`);
+
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  for (const path of [...paths, ...newPaths, similar]) expect(preview.candidates.some((candidate) => candidate.path === path)).toBe(true);
+  const literalCandidate = preview.candidates.find((candidate) => candidate.path === "[id].tsx");
+  expect(literalCandidate?.patch).toContain("+changed [id].tsx");
+  expect(literalCandidate?.patch).not.toContain("similar expansion changed");
+
+  await approveAndCommit(f, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, [...paths, ...newPaths]),
+    message: "commit literal paths",
+    scope: f.scope,
+  });
+  const touched = git(f.workspace.path, "diff-tree", "-r", "--name-only", "-z", "--no-commit-id", "HEAD").split("\0").filter(Boolean).sort();
+  expect(touched).toEqual([...paths, ...newPaths].sort());
+  expect(git(f.workspace.path, "diff", "HEAD", "--", literal(similar))).toContain("+similar expansion changed");
+  expect(git(f.workspace.path, "diff", "HEAD", "--", literal("[id].tsx"))).toBe("");
+});
+
 it("refuses a stale expected head and records nothing", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
@@ -387,4 +418,43 @@ it("retains a dirty managed worktree when its operation is cancelled", async () 
   ).rejects.toMatchObject({ code: "CANCELLED" });
   expect((await lstat(f.workspace.path)).isDirectory()).toBe(true);
   expect(await readFile(dirty, "utf8")).toBe("dirty-work\n");
+});
+
+it("reports binary and encoding omissions while committing only the visible selection", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "visible.txt"), "visible\n");
+  await writeFile(join(f.workspace.path, "binary.dat"), Buffer.from([0, 1, 2]));
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates.map((candidate) => candidate.path)).toEqual(["visible.txt"]);
+  expect(preview.omittedCount).toBe(2);
+  expect(preview.omissions).toEqual(expect.arrayContaining([
+    { path: "binary.dat", reason: "binary-or-oversized" },
+    { path: "latin.txt", reason: "encoding" },
+  ]));
+  expect(preview.omissionReasons).toMatchObject({ "binary-or-oversized": 1, encoding: 1, unreadable: 0, "preview-cap": 0 });
+  const result = await approveAndCommit(f, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, ["visible.txt"]),
+    message: "commit visible only",
+    scope: f.scope,
+  });
+  expect(result.applied).toBe(true);
+  expect(git(f.workspace.path, "show", "--name-only", "--format=", "HEAD").trim()).toBe("visible.txt");
+  const remaining = git(f.workspace.path, "status", "--porcelain");
+  expect(remaining).toContain("binary.dat");
+  expect(remaining).toContain("latin.txt");
+});
+
+it("reports files beyond the selective preview cap without admitting them", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  for (let index = 0; index < 205; index++) await writeFile(join(f.workspace.path, `bulk-${String(index).padStart(3, "0")}.txt`), `bulk ${index}\n`);
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates).toHaveLength(200);
+  expect(preview.omittedCount).toBe(6);
+  expect(preview.omissions).toHaveLength(6);
+  expect(preview.omissions.every((omission) => omission.reason === "preview-cap")).toBe(true);
+  expect(preview.omissionReasons["preview-cap"]).toBe(6);
+  expect(preview.candidates.some((candidate) => preview.omissions.some((omission) => omission.path === candidate.path))).toBe(false);
 });

@@ -59,6 +59,16 @@ describe('trusted separately installed plug-ins',()=>{
  it('rejects undeclared files and inventory traversal',async()=>{const f=await fixture();await writeFile(join(f.source,'unlisted.txt'),'extra');await expect(installPluginPackage(f.source,f.root,f.digest,'0.6.3')).rejects.toThrow(/undeclared/i);const g=await fixture();g.inventory.files[0].path='../outside';const raw=JSON.stringify(g.inventory);await writeFile(join(g.source,'plugin-files.json'),raw);await expect(installPluginPackage(g.source,g.root,hash(raw),'0.6.3')).rejects.toThrow();});
  it('rejects linked package files without following them',async()=>{const f=await fixture();await symlink(f.source,join(f.source,'linked'),'junction');await expect(installPluginPackage(f.source,f.root,f.digest,'0.6.3')).rejects.toThrow(/link/i);});
  it('rechecks installed integrity before loading or serving and never serves host source',async()=>{const f=await fixture(),installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');await writeFile(join(installed.directory,'frontend/index.html'),'changed');await expect(registry.readAsset(manifest.id,'frontend/index.html')).rejects.toThrow(/integrity/i);const fresh=await loadInstalledPlugins(f.root,'0.6.3');expect(fresh.list()).toEqual([]);expect(fresh.failures().map(failure=>failure.id)).toEqual([manifest.id]);await fresh.close();await registry.close();});
+ it('accepts underscore operation names and rejects colon or reserved operation names at activation',async()=>{
+  const valid=await fixture({host:`export default {async activate(){return {operations:{state_read:async()=>({ok:true})},close:async()=>{}}}};`});
+  await installPluginPackage(valid.source,valid.root,valid.digest,'0.6.3');const registry=await loadInstalledPlugins(valid.root,'0.6.3');
+  expect(await registry.dispatch(manifest.id,'state_read',null,new AbortController().signal)).toEqual({ok:true});await registry.close();
+  for(const name of ['state:read','constructor']){
+   const invalid=await fixture({host:`export default {async activate(){return {operations:{${JSON.stringify(name)}:async()=>null},close:async()=>{}}}};`});
+   await installPluginPackage(invalid.source,invalid.root,invalid.digest,'0.6.3');const rejected=await loadInstalledPlugins(invalid.root,'0.6.3');
+   expect(rejected.list()).toEqual([]);expect(rejected.failures().map(failure=>failure.id)).toEqual([manifest.id]);await rejected.close();
+  }
+ });
  it('rejects absent operations, oversized JSON and preaborted requests without dispatch',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');await expect(registry.dispatch(manifest.id,'message.send',{},new AbortController().signal)).rejects.toThrow(/operation/i);await expect(registry.dispatch(manifest.id,'echo',{text:'x'.repeat(300_000)},new AbortController().signal)).rejects.toThrow(/large/i);const abort=new AbortController();abort.abort();await expect(registry.dispatch(manifest.id,'echo',{},abort.signal)).rejects.toThrow(/abort/i);await registry.close();});
  it('validates native surfaces only through the installed host and refuses URL or personal identity fields',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3'),surface={kind:'plugin' as const,pluginId:manifest.id,scopeId:'approved',surfaceId:'plan',resourceId:'task'};expect(await registry.validateSurface(surface)).toBe(true);expect(await registry.validateSurface({...surface,scopeId:'other'})).toBe(false);expect(pluginSurfaceSchema.safeParse({...surface,url:'https://example.com'}).success).toBe(false);expect(pluginSurfaceSchema.safeParse({...surface,threadId:'personal'}).success).toBe(false);await registry.close();expect(await registry.validateSurface(surface)).toBe(false);});
  it('checks installed plug-in compatibility before public updates',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');expect(await registry.compatibleWith('0.6.4')).toEqual({compatible:true,blockers:[]});expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false,blockers:[{pluginId:manifest.id}]});expect((await registry.compatibleWith('not-a-version')).compatible).toBe(false);await registry.close();});
@@ -90,6 +100,28 @@ describe('trusted separately installed plug-ins',()=>{
 
 it('checks a newly installed plugin against an already loaded registry without activating it twice',async()=>{const f=await fixture();const registry=await loadInstalledPlugins(f.root,'0.6.3');await installPluginPackage(f.source,f.root,f.digest,'0.6.3');expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false});await registry.close();});
 it('counts a dispatch as busy while its package verification is still pending',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');const result=registry.dispatch(manifest.id,'echo',{},new AbortController().signal);expect(await registry.isBusy()).toBe(true);await result;await registry.close();});
+
+it('fails closed when trusted plug-in input or output is not exact serialized JSON evidence',async()=>{
+ const f=await fixture({host:`export default {async activate(){
+  const hidden={visible:1};Object.defineProperty(hidden,'secret',{value:2});
+  const custom=[1];custom.secret=2;
+  const sparse=[];sparse.length=2;
+  const symbol={visible:1};symbol[Symbol('secret')]=2;
+  const accessor={};Object.defineProperty(accessor,'value',{get(){return 1},enumerable:true});
+  const prototypeArray=Object.setPrototypeOf([1],{toJSON(){return {replaced:true}}});
+  return {operations:{echo:async input=>input,hiddenObject:async()=>hidden,customArray:async()=>custom,sparseArray:async()=>sparse,symbolObject:async()=>symbol,accessorObject:async()=>accessor,prototypeArray:async()=>prototypeArray},close:async()=>{}};
+ }};`});
+ let registry:PluginRegistry|undefined;
+ try{
+  await installPluginPackage(f.source,f.root,f.digest,'0.6.3');registry=await loadInstalledPlugins(f.root,'0.6.3');
+  const shared={value:1},validNullPrototype=Object.assign(Object.create(null),{shared,copy:shared});
+  await expect(registry.dispatch(manifest.id,'echo',validNullPrototype,new AbortController().signal)).resolves.toEqual({shared:{value:1},copy:{value:1}});
+  const hiddenInput={visible:1};Object.defineProperty(hiddenInput,'secret',{value:2});
+  await expect(registry.dispatch(manifest.id,'echo',hiddenInput,new AbortController().signal)).rejects.toThrow(/plain JSON values/i);
+  for(const operation of ['hiddenObject','customArray','sparseArray','symbolObject','accessorObject','prototypeArray'])
+   await expect(registry.dispatch(manifest.id,operation,null,new AbortController().signal)).rejects.toThrow('The plug-in operation could not complete.');
+ }finally{await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
 
 it('rejects inventory opened-file size and EOF instability while preserving a valid package',async()=>{
  const f=await fixture();

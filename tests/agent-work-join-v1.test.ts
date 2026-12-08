@@ -8,6 +8,7 @@ import { Service } from "../packages/core/service.ts";
 import { AgentWorkCoordinator, type AgentWorkHooks } from "../packages/core/agent-work.ts";
 import { __setCapabilityFlagForTests } from "../packages/core/capability-flags.ts";
 import type { RunContext, RuntimeAdapter, Thread } from "../packages/contracts/index.ts";
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 // Issue #2038 requires distinct child allocation and exact M02/M03 proof.
 // Enabling a flag or having a parent's managed binding supplies neither.
@@ -61,7 +62,7 @@ it('the actual Service keeps write children unavailable while preserving read ro
   __setCapabilityFlagForTests('agents.workV1', true as never);
   __setCapabilityFlagForTests('workspace.writeDelegateV1', true as never);
   const store = await storeFixture();
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
   const service = new Service(store, runtime);
   cleanups.push(() => service.dispose());
   expect(service.agentWork.roleAvailability(ctx, 'CODE_WORKTREE')).toEqual({available: false, reason: 'no managed-worktree profile proof'});
@@ -73,7 +74,7 @@ it('the actual Service keeps write children unavailable while preserving read ro
 it('admits a read-only delegate inference that inherits its parent managed workspace', async () => {
   __setCapabilityFlagForTests('context.compilerV1', true as never);
   const store = await storeFixture();
-  const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
   const service = new Service(store, runtime);
   cleanups.push(() => service.dispose());
   const projectRoot = join(store.dataDir, 'fixture-project'); await mkdir(projectRoot, {recursive: true});

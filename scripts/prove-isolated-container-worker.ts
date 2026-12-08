@@ -1,8 +1,8 @@
-import {createHash} from 'node:crypto';
 import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join,resolve} from 'node:path';
+import {sha256Hex as sha256} from './hashing.ts';
 import {createWindowsContainerBackend,windowsContainerConfigurationSha256,type WindowsContainerApprovedBackendConfiguration} from '../packages/core/windows-container-backend.ts';
 import type {ExecutionBackend} from '../packages/core/execution-policy.ts';
 import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher} from '../packages/plugins/isolated-host.ts';
@@ -15,7 +15,6 @@ import {admitIsolatedPackage} from '../packages/plugins/lifecycle.ts';
  * evidence is distinct from the M03 platform proof and never turns a working
  * IPC channel into a native-token security claim. */
 
-const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 const now=()=>new Date().toISOString();
 const IMAGE='mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd';
 const DOCKER=process.env.M03_DOCKER_PATH??'C:/Program Files/Docker/Docker/resources/bin/docker.exe';

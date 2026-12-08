@@ -6,9 +6,10 @@ import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { resolveGrant } from '../packages/core/security.ts';
 import { accountProfileRoot } from '../packages/runtime/account-profile.ts';
 import type { RuntimeAdapter, ResourceGrant, Thread } from '../packages/contracts/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 it('denies named account credentials at grant admission and use while retaining ordinary task files', async () => {
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
   const { root, service } = serviceTestFixture('harness-private-account-', { runtime, removeRoot: true, guardRoot: true });
   const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
   const profile = accountProfileRoot(root, { id: randomUUID(), providerId: 'openai', label: 'Synthetic', enabled: true, createdAt: '', updatedAt: '' });

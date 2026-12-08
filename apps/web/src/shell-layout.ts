@@ -47,9 +47,9 @@ export function useShellLayout() {
   return [layout, setLayout] as const;
 }
 export function editableShortcutTarget(target: EventTarget | null) {
-  return target instanceof Element && target.closest('input, textarea, select, [contenteditable="true"], .xterm-host') !== null;
+  return target instanceof Element && target.closest('input, textarea, select, [contenteditable]:not([contenteditable="false"]), .xterm-host') !== null;
 }
-export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'>, shortcut: string) {
+export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | 'metaKey' | 'shiftKey' | 'altKey'> & {code?: string}, shortcut: string) {
   const binding = shortcut.toLowerCase().trim();
   // Settings records the literal plus key as '+' or a chord ending in '++'.
   const plus = binding === '+' || binding.endsWith('++');
@@ -60,7 +60,8 @@ export function matchesShortcut(event: Pick<KeyboardEvent, 'key' | 'ctrlKey' | '
   const either = ctrl || modifiers.includes('mod');
   const matchesPlatform = either && meta ? event.ctrlKey && event.metaKey
     : either ? event.ctrlKey !== event.metaKey : meta ? event.metaKey && !event.ctrlKey : !event.ctrlKey && !event.metaKey;
-  return event.key.toLowerCase() === key && matchesPlatform
+  const digitKey = typeof key === 'string' && /^[1-9]$/.test(key) && (event.code === `Digit${key}` || event.code === `Numpad${key}`);
+  return (event.key.toLowerCase() === key || digitKey) && matchesPlatform
     && event.shiftKey === modifiers.includes('shift') && event.altKey === modifiers.includes('alt');
 }
 

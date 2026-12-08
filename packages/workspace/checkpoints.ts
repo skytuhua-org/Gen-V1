@@ -1,6 +1,7 @@
 import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
+import { z } from "zod";
 import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
@@ -37,6 +38,103 @@ const REPOSITORY_RECIPE_KIND = "workspaceRepositoryRecipe" as const;
 
 // Own temp files left behind by a killed writeRestored; see sweepRestoreTemps.
 const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
+
+/** Persist one directory's entries before reporting a file write complete. */
+async function syncDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
+/** Persist a newly created file entry and any newly created parent chain. */
+async function syncDirectoryAndAncestors(directory: string, boundary: string): Promise<void> {
+  // Node exposes no portable directory flush on Windows; POSIX directory fsync
+  // is supported and required here before a durable success receipt is recorded.
+  if (process.platform === "win32") return;
+  const root = resolve(boundary);
+  let current = resolve(directory);
+  if (current !== root && !(root === sep ? current.startsWith(sep) : current.startsWith(root + sep))) {
+    await syncDirectory(current);
+    return;
+  }
+  for (;;) {
+    await syncDirectory(current);
+    if (current === root) return;
+    current = dirname(current);
+  }
+}
+
+function invalidCheckpointState(): never {
+  throw new HarnessError('WORKSPACE_CHECKPOINT_STORE_INVALID', 'Durable workspace checkpoint state is invalid.');
+}
+function checkpointJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidCheckpointState(); }
+}
+function checkpointRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
+  return row === undefined ? null : { threadId: row.threadId, value: checkpointJson(row.body) };
+}
+function checkpointScanRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY id').all(kind) as { id: string; threadId: string | null; body: string }[])
+    .map(row => ({ id: row.id, threadId: row.threadId, value: checkpointJson(row.body) }));
+}
+function checkedCheckpointEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidCheckpointState();
+  return parsed.data;
+}
+const durableId = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
+const storedCheckpointEvidenceSchema = checkpointV1Schema.extend({
+  label: z.string(),
+  provenance: z.strictObject({ kind: z.enum(['guarded_write', 'restore_backup', 'manual_edit', 'user_savepoint', 'discard_backup']), operationId: z.string() }),
+  expiresAt: z.iso.datetime().nullable(),
+});
+const restoreResultEvidenceSchema = z.strictObject({
+  path: checkpointPathSchema,
+  status: z.enum(['applied', 'conflict', 'not_applied', 'rolled_back', 'left_written', 'skipped', 'uncertain']),
+});
+const storedRestorePlanEvidenceSchema = restorePlanV1Schema.extend({
+  id: durableId,
+  conflicts: z.array(checkpointPathSchema).max(CHECKPOINT_V1_LIMITS.files),
+  root: z.string().min(1).max(4096).optional(),
+  results: z.array(restoreResultEvidenceSchema).max(CHECKPOINT_V1_LIMITS.files).optional(),
+  createdAt: z.iso.datetime(),
+});
+const repositoryRecipeEvidenceSchema = z.strictObject({ id: durableId, repositories: z.array(durableId).min(1).max(32) });
+function validCustody(rowThreadId: string | null, ownerThreadId: string | null): boolean {
+  return rowThreadId === null || rowThreadId === ownerThreadId;
+}
+function checkpointEvidence(store: Store, checkpointId: string): StoredCheckpoint | null {
+  const row = checkpointRow(store, CHECKPOINT_KIND, checkpointId);
+  if (!row) return null;
+  const entry = checkedCheckpointEvidence(storedCheckpointEvidenceSchema, row.value) as StoredCheckpoint;
+  if (entry.id !== checkpointId || !validCustody(row.threadId, entry.scope.threadId)) invalidCheckpointState();
+  return entry;
+}
+function sameCheckpointScope(candidate: CheckpointScope, owner: CheckpointScope): boolean {
+  return candidate.projectId === owner.projectId && candidate.threadId === owner.threadId && candidate.workingCopyId === owner.workingCopyId && candidate.binding === owner.binding;
+}
+function checkpointEvidenceScan(store: Store, owner?: CheckpointScope): StoredCheckpoint[] {
+  return checkpointScanRows(store, CHECKPOINT_KIND).flatMap(row => {
+    if (owner) {
+      // SQL custody is authoritative when present. Null-custody legacy rows
+      // are classified only by their safely parsed owner fields; malformed or
+      // ownerless candidates still enter full validation and fail closed.
+      if (row.threadId !== null && row.threadId !== owner.threadId) return [];
+      const ownership = z.looseObject({ scope: checkpointScopeSchema }).safeParse(row.value);
+      if (ownership.success && !sameCheckpointScope(ownership.data.scope, owner)) return [];
+    }
+    const entry = checkedCheckpointEvidence(storedCheckpointEvidenceSchema, row.value) as StoredCheckpoint;
+    if (entry.id !== row.id || !validCustody(row.threadId, entry.scope.threadId)) invalidCheckpointState();
+    return [entry];
+  });
+}
+function restorePlanEvidence(store: Store, planId: string): StoredRestorePlan | null {
+  const row = checkpointRow(store, RESTORE_PLAN_KIND, planId);
+  if (!row) return null;
+  const plan = checkedCheckpointEvidence(storedRestorePlanEvidenceSchema, row.value) as StoredRestorePlan;
+  if (plan.id !== planId || !validCustody(row.threadId, plan.scope.threadId)) invalidCheckpointState();
+  return plan;
+}
 
 // Adapter-visible cap: the frozen web contract lists at most 100 files.
 const ADAPTER_FILE_CAP = 100;
@@ -171,6 +269,24 @@ export function unifiedDiff(path: string, before: Buffer | null, after: Buffer |
   return { diff: diff === header ? null : diff, truncated };
 }
 
+async function readOpenBlob(file: Awaited<ReturnType<typeof open>>): Promise<Buffer> {
+  const info = await file.stat();
+  if (!info.isFile() || info.nlink !== 1) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob custody verification failed.");
+  if (info.size > CHECKPOINT_V1_LIMITS.fileBytes) throw new HarnessError("RESOURCE_LIMIT", "Resource exceeds its byte limit");
+  const bytes = Buffer.alloc(info.size + 1);
+  let length = 0;
+  while (length < bytes.length) {
+    const part = await file.read(bytes, length, bytes.length - length, length);
+    if (!part.bytesRead) break;
+    length += part.bytesRead;
+  }
+  const after = await file.stat();
+  if (length !== info.size || after.size !== info.size || after.nlink !== 1) {
+    throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
+  }
+  return bytes.subarray(0, length);
+}
+
 export class CheckpointService {
   constructor(private readonly store: Store) {}
 
@@ -185,14 +301,58 @@ export class CheckpointService {
     let previousHash: string | undefined;
     try {
       await lstat(target);
-      previousHash = await withPathGuard(
-        [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }],
-        signal,
-        async () => sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1)),
-      );
-      // Reuse verified bytes without a write lease or replacement. Another
-      // checkpoint reader may still hold a deny-delete pin on this blob.
-      if (previousHash === ref) return ref;
+      const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
+      previousHash = await withPathGuard(guard, signal, async () => {
+        const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
+        if (digest === ref && process.platform !== "win32") {
+          // POSIX fsync does not need write capability, so custody never drops there.
+          const file = await open(target, "r");
+          try { await file.sync(); } finally { await file.close(); }
+        }
+        return digest;
+      });
+      if (previousHash === ref && process.platform !== "win32") {
+        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
+        return ref;
+      }
+      if (previousHash === ref) {
+        // Windows fsync needs write capability, which a read-only pin denies even
+        // to this same process. Release only our pin, verify and fsync the opened
+        // object without mutating it, then pin/revalidate the pathname before reuse.
+        // If another reader still pins the blob, the open fails closed instead of
+        // weakening that reader's custody or claiming durability prematurely.
+        let file: Awaited<ReturnType<typeof open>>;
+        try {
+          file = await open(target, "r+");
+        } catch (error) {
+          if (["EBUSY", "EPERM", "EROFS", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+            throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob is pinned by another reader; retry after the reader releases it.");
+          }
+          throw error;
+        }
+        let identity: { dev: bigint; ino: bigint };
+        try {
+          const before = await readOpenBlob(file);
+          if (sha256hex(before) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed before durability verification.");
+          const stat = await file.stat({ bigint: true });
+          identity = { dev: stat.dev, ino: stat.ino };
+          await file.sync();
+          const after = await readOpenBlob(file);
+          if (sha256hex(after) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
+        } finally {
+          await file.close();
+        }
+        previousHash = await withPathGuard(guard, signal, async () => {
+          const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
+          const stat = await lstat(target, { bigint: true });
+          if (digest !== ref || stat.dev !== identity.dev || stat.ino !== identity.ino) {
+            throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed after durability verification.");
+          }
+          return digest;
+        });
+        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
+        return ref;
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -235,6 +395,7 @@ export class CheckpointService {
         }
       },
     );
+    await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
     return ref;
   }
 
@@ -276,8 +437,7 @@ export class CheckpointService {
 
   private checkpoints(owner: CheckpointScope): StoredCheckpoint[] {
     const scope = checkpointScopeSchema.parse(owner);
-    return this.store
-      .all<StoredCheckpoint>(CHECKPOINT_KIND)
+    return checkpointEvidenceScan(this.store, scope)
       .filter(
         (entry) =>
           entry.scope.projectId === scope.projectId &&
@@ -288,7 +448,7 @@ export class CheckpointService {
   }
 
   private checkpoint(owner: CheckpointScope, checkpointId: string): StoredCheckpoint {
-    const entry = this.store.get<StoredCheckpoint>(CHECKPOINT_KIND, checkpointId);
+    const entry = checkpointEvidence(this.store, checkpointId);
     if (!entry || entry.scope.projectId !== owner.projectId || entry.scope.threadId !== owner.threadId || entry.scope.workingCopyId !== owner.workingCopyId || entry.scope.binding !== owner.binding)
       throw new HarnessError("NOT_FOUND", "Checkpoint is unavailable for this owner.");
     return entry;
@@ -475,7 +635,7 @@ export class CheckpointService {
   private demote(entry: StoredCheckpoint, retention: StoredCheckpoint["retention"]) {
     if (entry.retention === retention) return;
     this.store.internal("workspace.checkpoint.retention", entry.scope.threadId, () => {
-      const latest = this.store.get<StoredCheckpoint>(CHECKPOINT_KIND, entry.id);
+      const latest = checkpointEvidence(this.store, entry.id);
       if (latest && latest.retention !== retention) this.store.put(CHECKPOINT_KIND, entry.id, entry.scope.threadId, { ...latest, retention });
     });
   }
@@ -596,7 +756,7 @@ export class CheckpointService {
   async applyRestore(owner: CheckpointScope, input: { planId: string; approvalId: string; root: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
     const scope = checkpointScopeSchema.parse(owner);
     const signal = input.signal ?? new AbortController().signal;
-    const plan = this.store.get<StoredRestorePlan>(RESTORE_PLAN_KIND, input.planId);
+    const plan = restorePlanEvidence(this.store, input.planId);
     if (!plan || plan.scope.projectId !== scope.projectId || plan.scope.threadId !== scope.threadId || plan.scope.workingCopyId !== scope.workingCopyId || plan.scope.binding !== scope.binding)
       throw new HarnessError("NOT_FOUND", "Restore plan is unavailable for this owner.");
     if (plan.approvalId !== input.approvalId) throw new HarnessError("CAPABILITY_DENIED", "Restore needs the exact approval for this plan.");
@@ -619,7 +779,7 @@ export class CheckpointService {
     // check above must not double-apply.
     if (!this.transition(plan, "APPLYING")) throw new HarnessError("REVISION_CHANGED", "This restore plan was already applied or superseded.");
     this.store.internal("workspace.restore.pre-checkpoint", scope.threadId, () => {
-      const latest = this.store.get<StoredRestorePlan>(RESTORE_PLAN_KIND, plan.id);
+      const latest = restorePlanEvidence(this.store, plan.id);
       if (latest) this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, preRestoreCheckpointId: preRestore.id });
     });
 
@@ -656,7 +816,7 @@ export class CheckpointService {
           continue;
         }
         try {
-          await this.writeRestored(absolute, blob, current, signal);
+          await this.writeRestored(absolute, blob, current, signal, input.root);
         } catch (error) {
           // The destination appeared between preview and apply.
           if (error instanceof HarnessError && error.code === "REVISION_CHANGED") {
@@ -698,8 +858,9 @@ export class CheckpointService {
           }
           if (entry.before === null) {
             await rm(absolute, { force: true });
+            await syncDirectoryAndAncestors(dirname(absolute), input.root);
           } else {
-            await this.writeRestored(absolute, entry.before, nowBytes, signal);
+            await this.writeRestored(absolute, entry.before, nowBytes, signal, input.root);
           }
           results.set(entry.path, "rolled_back");
         } catch {
@@ -711,7 +872,7 @@ export class CheckpointService {
     const state = partialRecovery ? "PARTIAL_RECOVERY_REQUIRED" : conflicts.length || applyError ? "CONFLICT" : "APPLIED";
     const pathResults = plan.targetDigests.map((target) => ({ path: target.path, status: results.get(target.path)! }));
     this.store.internal("workspace.restore.finished", scope.threadId, () => {
-      const latest = this.store.get<StoredRestorePlan>(RESTORE_PLAN_KIND, plan.id);
+      const latest = restorePlanEvidence(this.store, plan.id);
       if (latest) this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, state, conflicts, results: pathResults });
     });
     // The plan is terminal before the failure surfaces — it never stays APPLYING.
@@ -729,7 +890,7 @@ export class CheckpointService {
   async reconcileRestore(owner: CheckpointScope, input: { planId: string; root: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
     const scope = checkpointScopeSchema.parse(owner);
     const signal = input.signal ?? new AbortController().signal;
-    const plan = this.store.get<StoredRestorePlan>(RESTORE_PLAN_KIND, input.planId);
+    const plan = restorePlanEvidence(this.store, input.planId);
     if (!plan || plan.scope.projectId !== scope.projectId || plan.scope.threadId !== scope.threadId || plan.scope.workingCopyId !== scope.workingCopyId || plan.scope.binding !== scope.binding)
       throw new HarnessError("NOT_FOUND", "Restore plan is unavailable for this owner.");
     if (plan.state !== "APPLYING") throw new HarnessError("REVISION_CHANGED", "Only a plan interrupted during apply can be reconciled.");
@@ -770,7 +931,7 @@ export class CheckpointService {
         : "CONFLICT";
     const conflicts = pathResults.filter((entry) => entry.status !== "applied").map((entry) => entry.path);
     this.store.internal("workspace.restore.reconciled", scope.threadId, () => {
-      const latest = this.store.get<StoredRestorePlan>(RESTORE_PLAN_KIND, plan.id);
+      const latest = restorePlanEvidence(this.store, plan.id);
       if (latest && latest.state === "APPLYING") this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, state, conflicts, results: pathResults });
     });
     return { ...plan, state, conflicts, results: pathResults };
@@ -809,7 +970,7 @@ export class CheckpointService {
     }
   }
 
-  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal): Promise<void> {
+  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal, syncBoundary: string): Promise<void> {
     const directory = dirname(absolute);
     const temp = join(directory, `.gen-restore-${randomUUID()}.tmp`);
     await mkdir(directory, { recursive: true });
@@ -824,6 +985,7 @@ export class CheckpointService {
           let tempIdentity: { dev: bigint; ino: bigint };
           try {
             await file.writeFile(bytes);
+            await file.sync();
             const info = await file.stat({ bigint: true });
             tempIdentity = { dev: info.dev, ino: info.ino };
           } finally {
@@ -852,13 +1014,14 @@ export class CheckpointService {
         }
       },
     );
+    await syncDirectoryAndAncestors(directory, syncBoundary);
   }
 
   /** Atomically move the plan out of PREVIEW; returns whether this call won. */
   private transition(plan: StoredRestorePlan, state: StoredRestorePlan["state"]): boolean {
     let won = false;
     this.store.internal("workspace.restore.transition", plan.scope.threadId, () => {
-      const latest = this.store.get<StoredRestorePlan>(RESTORE_PLAN_KIND, plan.id);
+      const latest = restorePlanEvidence(this.store, plan.id);
       if (latest && latest.state === "PREVIEW") {
         this.store.put(RESTORE_PLAN_KIND, plan.id, plan.scope.threadId, { ...latest, state });
         won = true;
@@ -870,7 +1033,7 @@ export class CheckpointService {
   /** Remove blobs no checkpoint or receipt still references; demote broken ones. */
   async collectGarbage(): Promise<{ removed: number }> {
     const referenced = new Set<string>();
-    for (const entry of this.store.all<StoredCheckpoint>(CHECKPOINT_KIND)) for (const file of entry.files) referenced.add(file.blobRef);
+    for (const entry of checkpointEvidenceScan(this.store)) for (const file of entry.files) referenced.add(file.blobRef);
     let removed = 0;
     try {
       for (const name of await readdir(this.blobRoot)) {
@@ -932,7 +1095,7 @@ export class CheckpointService {
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await this.writeRestored(item.destination, item.data, before, signal);
+        await this.writeRestored(item.destination, item.data, before, signal, targetRoot);
         copied.push(item.path);
         entries.push({ path: item.path, copied: true });
       } catch (error) {
@@ -946,8 +1109,10 @@ export class CheckpointService {
   selectRepository(group: RepositoryGroupV1, request: { repositoryId?: string; recipeId?: string }): RepositoryGroupV1["repositories"] {
     const parsed = repositoryGroupV1Schema.parse(group);
     if (request.recipeId) {
-      const recipe = this.store.get<{ id: string; repositories: string[] }>(REPOSITORY_RECIPE_KIND, request.recipeId);
-      if (!recipe) throw new HarnessError("NOT_FOUND", "The multi-repository recipe is unavailable.");
+      const recipeRow = checkpointRow(this.store, REPOSITORY_RECIPE_KIND, request.recipeId);
+      if (!recipeRow) throw new HarnessError("NOT_FOUND", "The multi-repository recipe is unavailable.");
+      const recipe = checkedCheckpointEvidence(repositoryRecipeEvidenceSchema, recipeRow.value);
+      if (recipe.id !== request.recipeId || recipeRow.threadId !== null) invalidCheckpointState();
       const allowed = new Set(recipe.repositories);
       const selected = parsed.repositories.filter((entry) => allowed.has(entry.repositoryId));
       if (!selected.length || selected.length !== recipe.repositories.length) throw new HarnessError("CAPABILITY_DENIED", "The recipe does not cover this repository group.");

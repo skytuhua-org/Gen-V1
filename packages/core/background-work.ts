@@ -38,6 +38,10 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   parentThreadId: string | null;
   advisory: boolean;
   invalidated: boolean;
+  /** Accepted human-response inputs whose first foreground run is an explicit
+   * continuation of this parked work. The bound epoch/run pair is exact; it
+   * never authorizes later independent foreground authority. */
+  ownerContinuations?: { inputId: string; epoch: number | null; runId: string | null; acceptedEpoch?: number }[];
   startedAtMs: number | null;
   settledAtMs: number | null;
   lastRunAtMs: number | null;
@@ -53,9 +57,31 @@ export interface BackgroundWorkRecord extends BackgroundWorkV1 {
   history: { from: string | null; to: string; at: string; note?: string }[];
 }
 
-export interface OwnedCommandSpec { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> }
+export interface OwnedCommandSpec {
+  executable: string; argv: string[]; cwd: string; environment?: Record<string, string>;
+  /** Optional backend-owned bounded teardown plan run once after the primary
+   * process closes, before the worker writes its terminal receipt. The whole
+   * object is part of the immutable service spec digest. */
+  teardown?: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string>; timeoutMs?: number };
+}
 export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
+
+async function executeIdle(
+  executor: NonNullable<BackgroundWorkOptions["idleExecutor"]>, work: BackgroundWorkRecord, signal: AbortSignal,
+): Promise<IdleExecutionResult> {
+  let execution: Promise<IdleExecutionResult>;
+  try {
+    execution = executor(work, signal);
+  } catch {
+    return { outcome: "FAILED", teardownConfirmed: true, error: "Idle executor could not start." };
+  }
+  try {
+    return await execution;
+  } catch {
+    return { outcome: "FAILED", teardownConfirmed: false, error: "Idle executor rejected after dispatch. Confirm native teardown before retrying." };
+  }
+}
 type ObservedBackend = ExecutionBackend & {
   launchObserved?: (request: ApprovedLaunch & {
     environment: Readonly<Record<string, string>>; timeoutMs: number; rootIdentities: readonly RootIdentity[];
@@ -97,6 +123,7 @@ export interface BackgroundWorkOptions {
   gate?: ModelRequestGate;
   /** M03 approved-launch gate; absent means commands stay HOLD_EXECUTION_PROFILE. */
   executionGate?: (request: { profileId: string; spec: OwnedCommandSpec }) => Promise<ExecutionGateDecision>;
+  /** A synchronous throw means no native work started. After dispatch, return a teardown receipt. */
   idleExecutor?: (work: BackgroundWorkRecord, signal: AbortSignal) => Promise<IdleExecutionResult>;
   /** Callable fork API exposed by the pinned Hermes wrapper; absent means
    * review/idle forks stay UNSUPPORTED_FORK and REVIEW admits hold. */
@@ -152,6 +179,7 @@ const backgroundWorkRecordSchema = backgroundWorkV1Schema.extend({
   }).nullable(),
   profileId: durableId.nullable(), intakeId: durableId.nullable(), projectId: durableId.nullable(), idleProfileId: durableId.nullable(), parentThreadId: durableId.nullable(),
   advisory: z.boolean(), invalidated: z.boolean(),
+  ownerContinuations: z.array(z.strictObject({ inputId: z.string().min(1).max(500), epoch: z.number().int().nonnegative().nullable(), runId: z.string().nullable(), acceptedEpoch: z.number().int().nonnegative().optional() })).max(32).optional(),
   startedAtMs: safeMs.nullable(), settledAtMs: safeMs.nullable(), lastRunAtMs: safeMs.nullable(), error: z.string().nullable(),
   launchAdmission: z.strictObject({
     backendId: z.string().min(1), backendConfigurationDigest: z.string().nullable(), platformProofRef: z.string().nullable(),
@@ -181,6 +209,9 @@ const idleOptInSchema = z.strictObject({
 });
 const humanAnswerReceiptSchema = z.strictObject({
   responseDigest: Sha256Hex, inputId: z.string().min(1).max(500), requestRevision: z.number().int().positive(), acceptedAt: durableStamp, commandId: z.string().min(1),
+});
+const continuationOutboxSchema = z.looseObject({
+  threadId: z.string().min(1), runId: z.string().nullable().optional(),
 });
 const backgroundRequestSchema = z.looseObject({
   id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), status: z.string().min(1),
@@ -338,6 +369,8 @@ interface CommandSession {
   lastPersistAt: number;
   exited: boolean;
   exitReceipt: ExitReceipt | null;
+  stopOutcome: "CANCELLED" | "FAILED" | null;
+  teardown: Promise<void> | null;
   /** One decoder per captured stream so multi-byte scalars split across
    * chunks are never replaced with U+FFFD. */
   decoders: TextDecoder[];
@@ -363,7 +396,7 @@ export class BackgroundWorkCoordinator {
   private readonly serviceSupervisor?: ServiceSupervisorAdapter | null;
   private readonly outputPublished = new Set<string>();
   private readonly sessions = new Map<string, CommandSession>();
-  private readonly permits = new Map<string, { release: () => void; teardownConfirmed: boolean }>();
+  private readonly permits = new Map<string, { release: () => void; awaitingConfirmation: boolean }>();
   private readonly idleControls = new Map<string, AbortController>();
   private readonly executorWork = new Set<Promise<unknown>>();
   private readonly starting = new Map<string, Promise<BackgroundWorkRecord>>();
@@ -551,10 +584,17 @@ export class BackgroundWorkCoordinator {
         queueMicrotask(() => { void this.stopCommand(work.workId).catch(() => {}); });
         return this.transition(work, work.state, { error: note }, note);
       }
-      // Running idle work receives cancellation but retains its permit until
-      // actual teardown; the executor observes the abort signal and settles.
-      this.idleControls.get(work.workId)?.abort();
-      return this.transition(work, work.state, { error: note }, note);
+      // Running idle work with a live executor receives cancellation but
+      // retains its permit until actual teardown; the executor observes the
+      // abort signal and settles. Only recurrent idle work with no live
+      // executor and no retained permit is merely waiting for its next
+      // interval; other RUNNING records may be recovering service custody or
+      // unreconciled teardown, so cancellation must not infer native teardown.
+      if (this.idleControls.has(work.workId)) {
+        this.idleControls.get(work.workId)?.abort();
+        return this.transition(work, work.state, { error: note }, note);
+      }
+      if (!work.idleProfileId || this.permits.has(work.workId)) return this.transition(work, work.state, { error: note }, note);
     }
     for (const wakeup of this.scheduler.allSchedules().filter(item => item.taskId === work.workId && item.state !== "CANCELLED"))
       this.scheduler.cancelRecord(wakeup.wakeupId);
@@ -648,6 +688,10 @@ export class BackgroundWorkCoordinator {
         const current = storedWork(this.store, workId);
         if (!current || current.state === "SETTLED" || current.state === "UNKNOWN" || this.draining)
           throw new HarnessError("CANCELLED", "The background admission changed before service publication.");
+        // Backend approval is revalidated at the scheduler publication fences
+        // as well as during plan preparation; approval lapse must never race
+        // into a new durable service registration or explicit start.
+        (backend as { assertCurrent?: () => void }).assertCurrent?.();
       };
       try {
         const serviceSpec = await backend.prepareServiceLaunch({
@@ -743,7 +787,7 @@ export class BackgroundWorkCoordinator {
     let exited = false;
     const pause = (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms));
     const session: CommandSession = {
-      workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null,
+      workId, process: processHandle, launchControl, identity, output: "", start: 0, persistedBytes: 0, lastPersistAt: 0, exited: false, exitReceipt: null, stopOutcome: null, teardown: null,
       decoders: [new TextDecoder("utf-8", { ignoreBOM: true }), new TextDecoder("utf-8", { ignoreBOM: true })],
       outputCursor: 0,
       streamCursor: [0, 0],
@@ -752,7 +796,9 @@ export class BackgroundWorkCoordinator {
     const deadlineTimer = setTimeout(() => {
       // deadlineMs is part of the approved execution budget. Adoption must
       // enforce it even though the backend never launched this original child.
-      void session.process.terminate().catch(() => {
+      session.stopOutcome ??= "FAILED";
+      session.teardown ??= session.process.terminate();
+      void session.teardown.catch(() => {
         try { this.markUnknown(workId, "Deadline teardown was requested but not confirmed."); } catch { /* A closed host store leaves the durable pre-close state as evidence. */ }
       });
     }, Math.min(Math.max(1, this.requireWork(workId).deadlineMs - this.now()), 2_147_483_647));
@@ -808,9 +854,10 @@ export class BackgroundWorkCoordinator {
           changed = true;
         }
       }
-      if (changed || force) this.persistOutput(session, force);
+      if ((changed || force) && admissionPublished) this.persistOutput(session, force);
     };
     let releaseMonitoring!: () => void;
+    let admissionPublished = false;
     const monitoringGate = new Promise<void>(resolve => { releaseMonitoring = resolve; });
     const polling = (async () => {
       await monitoringGate;
@@ -821,69 +868,104 @@ export class BackgroundWorkCoordinator {
     })();
     void polling.catch(() => {});
     session.done = (async () => {
-      await monitoringGate;
-      let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
-      let failure: unknown = null;
-      try { terminal = await processHandle.wait(); }
-      catch (error) { failure = error; }
-      exited = true;
-      session.exited = true;
-      try { await collectOutput(true); } catch (error) { failure ??= error; }
-      await polling.catch(() => {});
-      const exitCode = terminal?.exitCode ?? null;
-      session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: null, observedAt: iso(this.now()) };
-      let serviceTeardownFailure: string | null = null;
-      if (!failure && terminal && launchAdmission.serviceJob && this.serviceSupervisor?.unregister) {
-        try {
-          if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) serviceTeardownFailure = "The service process exited, but its replay-capable task registration could not be removed.";
-        } catch (error) {
-          serviceTeardownFailure = error instanceof Error ? error.message : String(error);
+      try {
+        await monitoringGate;
+        let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
+        let failure: unknown = null;
+        try { terminal = await processHandle.wait(); }
+        catch (error) { failure = error; }
+        if (session.stopOutcome && session.teardown) {
+          try { await session.teardown; }
+          catch (error) { failure ??= error; }
         }
+        exited = true;
+        session.exited = true;
+        try { await collectOutput(true); } catch (error) { failure ??= error; }
+        await polling.catch(() => {});
+        const exitCode = terminal?.exitCode ?? null;
+        session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: null, observedAt: iso(this.now()) };
+        let serviceTeardownFailure: string | null = null;
+        if (admissionPublished && !failure && terminal && launchAdmission.serviceJob && this.serviceSupervisor?.unregister) {
+          try {
+            if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) serviceTeardownFailure = "The service process exited, but its replay-capable task registration could not be removed.";
+          } catch (error) {
+            serviceTeardownFailure = error instanceof Error ? error.message : String(error);
+          }
+        }
+        if (admissionPublished) {
+          this.store.internal("background.command.exited", null, () => {
+            this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
+            this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+            const current = storedWork(this.store, workId);
+            if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
+            if (failure || serviceTeardownFailure) {
+              this.transition(current, "UNKNOWN", { error: serviceTeardownFailure ?? (failure instanceof Error ? failure.message : String(failure)) });
+              return;
+            }
+            // The exact backend-owned wait receipt is direct process evidence even
+            // when a short-lived process exits before an OS creation-token query.
+            if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
+              const outcome: BackgroundOutcome = terminal?.termination === "TIMEOUT" || terminal?.termination === "SPAWN_ERROR" ? "FAILED" : terminal?.termination === "NONE" ? (exitCode === 0 ? "SUCCEEDED" : "FAILED") : terminal?.termination === "CANCELLED" ? (session.stopOutcome ?? "CANCELLED") : session.stopOutcome ?? (exitCode === 0 ? "SUCCEEDED" : "FAILED");
+              this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: outcome === "SUCCEEDED" ? null : outcome === "CANCELLED" ? "Cancelled before exit." : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
+            } else {
+              this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
+            }
+          });
+          // Process exit and output close are distinct custody events. A child may
+          // inherit stdout and produce a tail after the root exit; the canonical
+          // digest is published only after that stream-close boundary.
+          if (!failure && processHandle.stdioClosed) await processHandle.stdioClosed;
+          if (!failure) {
+            try { await collectOutput(true, true); } catch (error) { failure = error; }
+            this.store.internal("background.command.output.closed", null, () => {
+              this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+            });
+          }
+          await this.publishFinalOutput(workId);
+        }
+      } finally {
+        this.sessions.delete(workId);
+        clearTimeout(deadlineTimer);
       }
-      this.store.internal("background.command.exited", null, () => {
-        this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
-        this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-        const current = storedWork(this.store, workId);
-        if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
-        if (failure || serviceTeardownFailure) {
-          this.transition(current, "UNKNOWN", { error: serviceTeardownFailure ?? (failure instanceof Error ? failure.message : String(failure)) });
-          return;
-        }
-        // The exact backend-owned wait receipt is direct process evidence even
-        // when a short-lived process exits before an OS creation-token query.
-        if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
-          const outcome: BackgroundOutcome = terminal?.termination === "CANCELLED" ? "CANCELLED" : exitCode === 0 ? "SUCCEEDED" : "FAILED";
-          this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: outcome === "SUCCEEDED" ? null : outcome === "CANCELLED" ? "Cancelled before exit." : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
-        } else {
-          this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
-        }
-      });
-      this.sessions.delete(workId);
-      // Process exit and output close are distinct custody events. A child may
-      // inherit stdout and produce a tail after the root exit; the canonical
-      // digest is published only after that stream-close boundary.
-      if (!failure && processHandle.stdioClosed) await processHandle.stdioClosed;
-      if (!failure) {
-        try { await collectOutput(true, true); } catch (error) { failure = error; }
-        this.store.internal("background.command.output.closed", null, () => {
-          this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-        });
-      }
-      clearTimeout(deadlineTimer);
-      await this.publishFinalOutput(workId);
     })();
-    void session.done.catch(() => {});
+    void session.done.catch(() => {
+      if (admissionPublished) {
+        try { this.markUnknown(workId, "Background command exit bookkeeping failed."); } catch { /* A closed host store leaves the durable pre-close state as evidence. */ }
+      }
+      process.emitWarning("Background command exit bookkeeping failed.", { code: "BACKGROUND_EXIT_BOOKKEEPING_FAILED" });
+    });
     this.sessions.set(workId, session);
-    const started = this.store.internal("background.command.started", null, () => {
-      const current = this.requireWork(workId);
-      this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
-      return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
-    }) as BackgroundWorkRecord;
-    // The durable admission and exact identity are published before any exit
-    // receipt can transition the row. A fast service exit is then a normal
-    // RUNNING -> SETTLED transition, never a race that loses launch custody.
-    releaseMonitoring();
-    return started;
+    try {
+      const started = this.store.internal("background.command.started", null, () => {
+        const current = this.requireWork(workId);
+        this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
+        return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
+      }) as BackgroundWorkRecord;
+      admissionPublished = true;
+      // The durable admission and exact identity are published before any exit
+      // receipt can transition the row. A fast service exit is then a normal
+      // RUNNING -> SETTLED transition, never a race that loses launch custody.
+      releaseMonitoring();
+      return started;
+    } catch (startupError) {
+      this.sessions.delete(workId);
+      clearTimeout(deadlineTimer);
+      releaseMonitoring();
+      let teardownFailed = false;
+      try { await processHandle.terminate(); }
+      catch { teardownFailed = true; }
+      if (launchAdmission.serviceJob && !serviceReconnect && this.serviceSupervisor?.unregister) {
+        try {
+          if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) teardownFailed = true;
+        } catch { teardownFailed = true; }
+      }
+      try { await waitForBackgroundDrain(session.done, BACKGROUND_SCHEDULER_LIMITS.shutdownDrainMs); } catch { /* The exit-bookkeeping rejection is recorded by the monitor observer. */ }
+      if (!session.exited) teardownFailed = true;
+      if (teardownFailed) {
+        try { this.markUnknown(workId, "Process teardown could not be confirmed after startup registration failed."); } catch { /* Preserve the original startup failure when the store is unavailable. */ }
+      }
+      throw startupError;
+    }
   }
 
   /** Adopt a still-running foreground process into an already admitted work
@@ -958,7 +1040,7 @@ export class BackgroundWorkCoordinator {
 
   /** D03: PID plus creation identity must match before stop. Without identity
    * proof the work becomes UNKNOWN and no signal is sent to a reused PID. */
-  async stopCommand(workId: string): Promise<{ stopped: boolean; state: BackgroundWorkRecord["state"] }> {
+  async stopCommand(workId: string, stopOutcome: "CANCELLED" | "FAILED" = "CANCELLED"): Promise<{ stopped: boolean; state: BackgroundWorkRecord["state"] }> {
     const work = this.requireWork(workId), session = this.sessions.get(workId);
     if (work.state === "SETTLED") return { stopped: true, state: work.state };
     if (!session) {
@@ -967,10 +1049,10 @@ export class BackgroundWorkCoordinator {
     }
     if (session.exited) { const current = this.requireWork(workId); return { stopped: current.state === "SETTLED", state: current.state }; }
     const identity = work.processIdentity ?? session.identity;
-    // A backend-owned immutable instance token (currently a container identity)
-    // binds terminate() more strongly than a host PID. Ordinary host processes
-    // still require a live PID+creation-token match before any stop attempt.
-    const backendOwned = identity.creationToken?.startsWith("windows-container:") === true || identity.creationToken?.startsWith("windows-task-scheduler:") === true;
+    // A backend-owned immutable instance token binds terminate() more strongly
+    // than a host PID. Ordinary host processes still require a live
+    // PID+creation-token match before any stop attempt.
+    const backendOwned = identity.creationToken?.startsWith("windows-container:") === true || identity.creationToken?.startsWith("windows-appcontainer:") === true || identity.creationToken?.startsWith("windows-task-scheduler:") === true;
     if (!backendOwned) {
       const verdict = verifyProcessIdentity(identity);
       if (verdict !== "MATCH") {
@@ -982,7 +1064,9 @@ export class BackgroundWorkCoordinator {
       }
     }
     try {
-      await session.process.terminate();
+      session.stopOutcome = stopOutcome;
+      session.teardown = session.process.terminate();
+      await session.teardown;
     } catch {
       this.markUnknown(workId, "Backend teardown was requested but not confirmed.");
       return { stopped: false, state: "UNKNOWN" };
@@ -1038,12 +1122,28 @@ export class BackgroundWorkCoordinator {
 
   // ---- wakeup delivery (S04) ----
 
+  /** A human answer is an admitted continuation only for the exact foreground
+   * run/epoch that dispatches its durable input. Before dispatch the strict
+   * owner still matches; after a later independent epoch this link is stale. */
+  private hasAdmittedContinuation(work: BackgroundWorkRecord, thread: Thread): boolean {
+    for (const continuation of work.ownerContinuations ?? []) {
+      const row = backgroundRow(this.store, "outbox", continuation.inputId);
+      if (!row || row.threadId !== work.owner.threadId) continue;
+      const input = continuationOutboxSchema.safeParse(row.value);
+      if (!input.success || input.data.threadId !== work.owner.threadId || typeof input.data.runId !== "string") continue;
+      if (continuation.epoch === null || continuation.runId === null || input.data.runId !== continuation.runId) continue;
+      if (thread.epoch === continuation.epoch && (thread.runId == null || thread.runId === continuation.runId)) return true;
+    }
+    return false;
+  }
+
   /** Owner custody checks shared by scheduled delivery and direct starts: a
    * revoked or drifted owner admits no new execution, whichever path asks. */
   private revalidateOwner(work: BackgroundWorkRecord): { ok: true } | { ok: false; blockedReason: string } {
     const thread = this.currentThread(work.owner.threadId);
     if (!thread || this.store.get("archivedThread", work.owner.threadId)) return { ok: false, blockedReason: "OWNER_REVOKED" };
-    if (work.owner.runId !== null && (thread.runId !== work.owner.runId || thread.epoch !== work.owner.epoch)) return { ok: false, blockedReason: "OWNER_REVOKED" };
+    const runMatches = work.owner.runId === null ? thread.runId === null : thread.runId === work.owner.runId;
+    if ((!runMatches || thread.epoch !== work.owner.epoch) && !this.hasAdmittedContinuation(work, thread)) return { ok: false, blockedReason: "OWNER_REVOKED" };
     if (work.owner.projectId !== (thread.projectId ?? null) || work.owner.workspaceId !== (thread.workspaceId ?? null)) return { ok: false, blockedReason: "SCOPE_CHANGED" };
     if (work.owner.accountBinding !== (thread.accountId ?? null)) return { ok: false, blockedReason: "ACCOUNT_MISMATCH" };
     const authority = this.revalidateAuthority?.(work);
@@ -1054,7 +1154,8 @@ export class BackgroundWorkCoordinator {
   private revalidateDelivery(delivery: WakeupDelivery): { ok: true } | { ok: false; blockedReason: string } {
     const work = storedWork(this.store, delivery.wakeup.taskId);
     if (!work) return { ok: false, blockedReason: "WORK_UNAVAILABLE" };
-    if (work.state === "UNKNOWN" || work.state === "BLOCKED" || (work.state === "SETTLED" && work.outcome !== "FAILED")) return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
+    if (work.state === "UNKNOWN" || (work.state === "SETTLED" && work.outcome !== "FAILED")) return { ok: false, blockedReason: "WORK_NOT_ADMITTED" };
+    if (work.state === "BLOCKED") return { ok: false, blockedReason: work.blockedReason ?? "WORK_NOT_ADMITTED" };
     // A human hold must not be bypassed by a scheduled firing; the parked
     // schedule is released only when respondHumanStep resumes it.
     if (work.state === "WAITING_HUMAN") return { ok: false, blockedReason: "WAITING_HUMAN" };
@@ -1095,40 +1196,51 @@ export class BackgroundWorkCoordinator {
     // organization proposals only, behind the idle flag and permit custody.
     if (!this.idleExecutor) return { status: "BLOCKED", blockedReason: BACKGROUND_HOLD_REASONS.forkApi };
     const control = new AbortController();
+    if (this.idleControls.has(work.workId) || this.permits.has(work.workId)) return { status: "BLOCKED", blockedReason: "IDLE_LIMIT" };
     this.idleControls.set(work.workId, control);
     const timer = setTimeout(() => control.abort(), Math.max(1, work.deadlineMs - this.now()));
     timer.unref?.();
-    let permit: { release: () => void } | null = null;
+    let permit: { release: () => void; awaitingConfirmation: boolean } | undefined;
+    let dispatched = false;
     try {
       if (this.gate) {
         const release = await this.gate.acquire("background", work.owner.accountBinding, control.signal);
-        permit = { release };
-        this.permits.set(work.workId, { release, teardownConfirmed: false });
+        permit = { release, awaitingConfirmation: false };
+        this.permits.set(work.workId, permit);
       }
-      this.store.internal("background.work.running", null, () => {
+      const admission = this.revalidateDelivery(delivery);
+      if (!admission.ok || control.signal.aborted) {
+        this.releasePermitIfConfirmed(work.workId, true);
+        return { status: "BLOCKED", blockedReason: admission.ok ? "CANCELLED" : admission.blockedReason };
+      }
+      const running = this.store.internal("background.work.running", null, () => {
         const current = this.requireWork(work.workId);
-        if (current.state !== "SETTLED" || current.outcome === "FAILED") this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null });
-      });
-      const execution = this.idleExecutor(this.requireWork(work.workId), control.signal);
+        return this.transition(current, "RUNNING", { startedAtMs: current.startedAtMs ?? this.now(), lastRunAtMs: this.now(), outcome: null, settledAtMs: null, invalidated: false });
+      }) as BackgroundWorkRecord;
+      const execution = executeIdle(this.idleExecutor, running, control.signal);
+      dispatched = true;
       this.executorWork.add(execution);
-      void execution.catch(() => {}).finally(() => this.executorWork.delete(execution));
-      const result = await execution;
-      if (permit) this.permits.set(work.workId, { release: permit.release, teardownConfirmed: result.teardownConfirmed });
-      this.store.internal("background.idle.settled", null, () => {
-        const current = this.requireWork(work.workId);
-        if (current.state === "SETTLED") return;
-        // Advisory output stays separate from foreground messages; the idle
-        // job itself remains admitted for its next interval occurrence.
-        this.store.put("backgroundAdvisory", `${work.workId}:${delivery.occurrence.occurrenceKey}`, work.owner.threadId, { workId: work.workId, occurrenceKey: delivery.occurrence.occurrenceKey, advisory: result.advisory ?? null, invalidated: current.invalidated, createdAt: iso(this.now()) });
-        const failed = result.outcome === "FAILED";
-        if (!result.teardownConfirmed) this.transition(current, "UNKNOWN", { error: result.error ?? "Idle teardown was not confirmed." });
-        else this.transition(current, control.signal.aborted || failed ? "SETTLED" : "RUNNING", control.signal.aborted ? { outcome: "CANCELLED", settledAtMs: this.now() } : failed ? { outcome: "FAILED", settledAtMs: this.now(), error: result.error ?? "Idle execution failed." } : { lastRunAtMs: this.now(), error: null });
-        this.releasePermitIfConfirmed(work.workId, result.teardownConfirmed);
-      });
+      const result = await execution.finally(() => this.executorWork.delete(execution));
+      try {
+        this.store.internal("background.idle.settled", null, () => {
+          const current = this.requireWork(work.workId);
+          if (current.state === "SETTLED" || current.state === "UNKNOWN") return;
+          // Advisory output stays separate from foreground messages; the idle
+          // job itself remains admitted for its next interval occurrence.
+          const advisory = result.advisory && typeof result.advisory === "object" ? { ...result.advisory, historical: current.invalidated } : result.advisory ?? null;
+          this.store.put("backgroundAdvisory", `${work.workId}:${delivery.occurrence.occurrenceKey}`, work.owner.threadId, { workId: work.workId, occurrenceKey: delivery.occurrence.occurrenceKey, advisory, invalidated: current.invalidated, createdAt: iso(this.now()) });
+          const failed = result.outcome === "FAILED";
+          if (!result.teardownConfirmed) this.transition(current, "UNKNOWN", { error: result.error ?? "Idle teardown was not confirmed." });
+          else this.transition(current, control.signal.aborted || failed ? "SETTLED" : "RUNNING", control.signal.aborted ? { outcome: "CANCELLED", settledAtMs: this.now() } : failed ? { outcome: "FAILED", settledAtMs: this.now(), error: result.error ?? "Idle execution failed." } : { lastRunAtMs: this.now(), error: null });
+        });
+      } finally {
+        if (permit && this.permits.get(work.workId) === permit) this.releasePermitIfConfirmed(work.workId, result.teardownConfirmed);
+      }
       if (!result.teardownConfirmed) return { status: "UNCERTAIN", reason: result.error ?? "Idle teardown was not confirmed." };
       if (result.outcome === "FAILED") return { status: "FAILED", error: result.error ?? "Idle execution failed." };
       return { status: "DELIVERED", receiptRef: work.workId };
     } catch (error) {
+      if (!dispatched && permit && this.permits.get(work.workId) === permit) this.releasePermitIfConfirmed(work.workId, true);
       const code = (error as HarnessError)?.code;
       if (code === "MODEL_REQUEST_CANCELLED") return { status: "BLOCKED", blockedReason: "CANCELLED" };
       return { status: "FAILED", error: error instanceof Error ? error.message : String(error) };
@@ -1143,13 +1255,13 @@ export class BackgroundWorkCoordinator {
   private releasePermitIfConfirmed(workId: string, teardownConfirmed: boolean): void {
     const permit = this.permits.get(workId);
     if (!permit) return;
-    if (!teardownConfirmed) { permit.teardownConfirmed = false; return; }
+    if (!teardownConfirmed) { permit.awaitingConfirmation = true; return; }
     this.permits.delete(workId);
     permit.release();
   }
   confirmTeardown(workId: string): void {
     this.store.internal("background.teardown.confirmed", null, () => {
-      this.releasePermitIfConfirmed(workId, true);
+      if (this.permits.get(workId)?.awaitingConfirmation) this.releasePermitIfConfirmed(workId, true);
     });
   }
   permitHeld(workId: string): boolean { return this.permits.has(workId); }
@@ -1166,10 +1278,19 @@ export class BackgroundWorkCoordinator {
           continue;
         }
         if (work.idleProfileId && work.state === "RUNNING") {
-          // Running work receives cancellation but retains its permit until
-          // actual teardown; the executor observes the abort signal.
-          this.idleControls.get(work.workId)?.abort();
-          this.transition(work, "RUNNING", { error: "Cancellation requested by new foreground work." });
+          // A running idle review can still finish during native teardown.
+          // Invalidate it before cancellation so any late advisory is stored
+          // as historical evidence rather than actionable output.
+          let current = work;
+          if (work.kind === "REVIEW" && work.parentThreadId === threadId && !work.invalidated) {
+            current = { ...work, invalidated: true, updatedAt: iso(this.now()) };
+            this.store.put("backgroundWork", work.workId, work.owner.threadId, current);
+          }
+          // Running work receives cancellation but retains any active permit
+          // until actual teardown. Waiting recurrent work has no such native
+          // custody when no executor/permit exists, so the shared cancellation
+          // path may settle it instead of leaving the profile locked.
+          this.cancelWorkInternal(current, "Cancellation requested by new foreground work.");
           continue;
         }
         if (work.kind === "REVIEW" && work.parentThreadId === threadId && !work.invalidated) {
@@ -1179,6 +1300,27 @@ export class BackgroundWorkCoordinator {
         }
       }
     });
+  }
+
+  /** Bind an accepted human continuation to the exact foreground run/epoch
+   * that admits its durable input. This is called inside the host's input-processing
+   * transaction, so a later independent epoch cannot be mistaken for that continuation. */
+  noteFollowUpDispatch(inputs: readonly { id: string; threadId: string }[], runId: string, epoch: number): void {
+    const dispatched = new Map(inputs.map(input => [input.id, input.threadId] as const));
+    for (const work of storedWorks(this.store)) {
+      if (!work.ownerContinuations?.length) continue;
+      let changed = false;
+      const ownerContinuations = work.ownerContinuations.map(continuation => {
+        if (continuation.runId !== null || continuation.acceptedEpoch === undefined || epoch > continuation.acceptedEpoch || dispatched.get(continuation.inputId) !== work.owner.threadId) return continuation;
+        changed = true;
+        return { ...continuation, runId, epoch };
+      });
+      if (!changed) continue;
+      this.store.put("backgroundWork", work.workId, work.owner.threadId, {
+        ...work, ownerContinuations, updatedAt: iso(this.now()),
+        history: [...work.history, { from: work.state, to: work.state, at: iso(this.now()), note: "Human continuation bound to its admitted foreground run." }].slice(-50),
+      });
+    }
   }
 
   // ---- human handoffs (S05, D04, T04) ----
@@ -1230,17 +1372,23 @@ export class BackgroundWorkCoordinator {
       const owner = this.revalidateOwner(work);
       if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
       const inputId = `human:${input.requestId}:${input.revision}`;
+      const ownerThread = this.currentThread(work.owner.threadId);
+      if (!ownerThread) throw new HarnessError("CAPABILITY_DENIED", "The owning task can no longer receive this response (OWNER_REVOKED).");
       const envelope = { type: "human-step-response", requestId: input.requestId, requestRevision: input.revision, workId: work.workId, response: input.response };
       if (!this.store.get("outbox", inputId)) {
         if (!this.enqueueFollowUp) throw new HarnessError("FOLLOW_UP_UNAVAILABLE", "This host cannot enqueue the durable follow-up.");
         this.enqueueFollowUp({ id: inputId, threadId: step.resumeBinding.threadId, content: `Human response for ${input.requestId}\n${JSON.stringify(envelope)}` });
       }
+      // Stop/revocation consumes one epoch before any post-stop run, so only
+      // the current or immediately following foreground epoch can be this continuation.
+      const ownerContinuations = [...(work.ownerContinuations ?? []).filter(item => item.inputId !== inputId), { inputId, epoch: null, runId: null, acceptedEpoch: ownerThread.epoch + 1 }].slice(-32);
+      const continuedWork = this.transition(work, work.state, { ownerContinuations }, "Human response admitted as a bounded owner continuation.");
       this.store.put("humanAnswerReceipt", receiptKey, step.owner.threadId, { responseDigest, inputId, requestRevision: input.revision, acceptedAt: iso(this.now()), commandId: command.id });
       this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "ANSWERED" });
       const request = storedRequest(this.store, input.requestId);
       if (request && request.threadId === step.owner.threadId && request.status === "pending" && request.revision === input.revision)
         this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "accepted", response: input.response });
-      if (work.state === "WAITING_HUMAN") this.transition(work, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
+      if (continuedWork.state === "WAITING_HUMAN") this.transition(continuedWork, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
       return { inputId, replayed: false, requestRevision: input.revision, workId: work.workId };
     }).result as { inputId: string; replayed: boolean; requestRevision: number; workId?: string };
     if (!accepted.replayed && accepted.workId) {
@@ -1412,7 +1560,10 @@ export class BackgroundWorkCoordinator {
     let cancelled = 0, uncertain = wakeups.uncertain;
     this.store.internal("background.work.draining", null, () => {
       for (const work of storedWorks(this.store)) {
-        if (work.state === "QUEUED" || work.state === "WAITING_EVENT") {
+        const pending = work.state === "QUEUED" || work.state === "WAITING_EVENT";
+        // Pending idle work has not started external execution for this
+        // occurrence; its durable wakeup is the restart recovery authority.
+        if (pending && work.idleProfileId === null) {
           this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "Cancelled during shutdown." });
           cancelled++;
         }
@@ -1447,7 +1598,7 @@ export class BackgroundWorkCoordinator {
       for (const work of storedWorks(this.store)) {
         if (work.state === "UNKNOWN") { quarantined++; continue; }
         if (work.state === "RUNNING") {
-          if (this.sessions.has(work.workId)) queueMicrotask(() => { void this.stopCommand(work.workId).catch(() => {}); });
+          if (this.sessions.has(work.workId)) queueMicrotask(() => { void this.stopCommand(work.workId, "FAILED").catch(() => {}); });
           else this.idleControls.get(work.workId)?.abort();
           stopped++;
           continue;
@@ -1463,7 +1614,7 @@ export class BackgroundWorkCoordinator {
   }
 
   get busy(): boolean {
-    return this.scheduler.busy || this.sessions.size > 0 || this.executorWork.size > 0 || [...this.permits.values()].some(permit => !permit.teardownConfirmed);
+    return this.scheduler.busy || this.sessions.size > 0 || this.executorWork.size > 0 || this.permits.size > 0;
   }
 
   closeSummary(): { serviceSupervisorProven: boolean; runWorkStopsWithApp: boolean; uncertainWork: number; activeWork: number } {

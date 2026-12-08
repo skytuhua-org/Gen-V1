@@ -5,11 +5,11 @@
 // invokes a .cmd shim with shell:false — package-manager calls go through the
 // real corepack executable (or a resolved JS entry under process.execPath).
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { accessSync, constants, existsSync, lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import { delimiter, dirname, isAbsolute, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {sha256Hex as sha256} from './hashing.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
 import { runProcess } from '../packages/capabilities/process.ts';
 import { createSecretRedactor, MIN_TRACKED_SECRET_LENGTH } from '../packages/core/secret-references.ts';
@@ -35,7 +35,6 @@ const COMMAND_EVIDENCE_SECRET_FIELDS = Object.freeze([
   'apiKey', 'accessToken', 'authToken', 'privateKey', 'clientSecret', 'refreshToken', 'bearerToken',
 ]);
 const SECRET_ENVIRONMENT_NAME = /(?:^|_)(?:api[-_]?key|token|secret|password|passwd|access[-_]?key|private[-_]?key|auth[-_]?token|client[-_]?secret|refresh[-_]?token|credential|authorization)(?:_|$)/i;
-const sha256 = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
 const root = fileURLToPath(new URL('../', import.meta.url));
 
 export interface ResolvedExecutable { file: string; identity: string }

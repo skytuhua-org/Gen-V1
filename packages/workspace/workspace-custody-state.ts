@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HarnessError, type Thread } from '../contracts/index.ts';
 import type { ProjectSummary } from '../contracts/workspace.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import type { WorkspaceBinding } from './tools.ts';
 import type { PrivateGitFamily } from './git-storage.ts';
 
@@ -11,29 +12,22 @@ import type { PrivateGitFamily } from './git-storage.ts';
 function invalidWorkspaceCustodyState(): never {
   throw new HarnessError('WORKSPACE_CUSTODY_STORE_INVALID', 'Durable workspace custody state is invalid.');
 }
-function custodyJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidWorkspaceCustodyState(); }
-}
 function row(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
   if (store.db === undefined) {
     const value = (store as unknown as { get?: (kind: string, id: string) => unknown }).get?.(kind, id);
     return value == null ? null : { threadId: (value as { threadId?: string }).threadId ?? null, value };
   }
-  const found = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return found === undefined ? null : { threadId: found.threadId, value: custodyJson(found.body) };
+  return durableStateRow(store, kind, id, invalidWorkspaceCustodyState);
 }
 function storedWorkspaceCustodyRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
   if (store.db === undefined) {
     return (((store as unknown as { all?: (kind: string) => unknown[] }).all?.(kind) ?? []) as { id?: string; threadId?: string }[])
       .map(value => ({ id: value.id ?? '', threadId: value.threadId ?? null, value }));
   }
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY id').all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(found => ({ id: found.id, threadId: found.threadId, value: custodyJson(found.body) }));
+  return durableStateRows(store, kind, invalidWorkspaceCustodyState, { orderBy: 'id' });
 }
 export function checkedWorkspaceCustodyState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidWorkspaceCustodyState();
-  return parsed.data;
+  return checkedDurableState(schema, value, invalidWorkspaceCustodyState);
 }
 export function storedWorkspaceCustodyValue(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
   return row(store, kind, id);
@@ -56,7 +50,7 @@ export function storedWorkspaceProject(store: Store, projectId: string): Project
 }
 
 const custodyThreadSchema = z.looseObject({
-  id: z.string().min(1), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
+  id: z.string().min(1), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
   kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
   runId: z.string().nullable().optional(), sessionPath: z.string().nullable().optional(), epoch: z.number().int().nonnegative().optional(),
   status: z.string().optional(), title: z.string().optional(), parentThreadId: z.string().optional(),

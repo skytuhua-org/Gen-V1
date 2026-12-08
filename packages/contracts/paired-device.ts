@@ -13,7 +13,10 @@ import { Sha256Hex } from './hashing.ts';
  * listener exists and there is no insecure fallback. */
 
 const nonEmpty = z.string().min(1);
+const boundedId = nonEmpty.max(200);
 const isoDate = z.string().datetime();
+const safePositiveInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const safeNonnegativeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 
 export const PAIRING_CHALLENGE_BYTES = 32;
 export const PAIRING_CHALLENGE_TTL_MS = 600_000;
@@ -25,6 +28,8 @@ export const DEVICE_GRANT_TTL_MS = 180 * 24 * 60 * 60 * 1000;
 export const SYNC_PAGE_MAX_EVENTS = 1_000;
 export const SYNC_PAGE_MAX_BYTES = 1024 * 1024;
 export const SYNC_CURSOR_SCHEMA_VERSION = 1;
+/** Conservative wire bound; the largest canonical v1 signed cursor is below 700 characters. */
+export const SYNC_CURSOR_MAX_CHARS = 1024;
 
 /** The pseudo project scope for tasks that belong to no workspace project.
  * An approvedProjects entry may name it explicitly; it is never implied. */
@@ -50,13 +55,14 @@ export type DeviceIdentityV1 = z.infer<typeof deviceIdentityV1Schema>;
  * the issuer and never persisted. A presented code is not sufficient without
  * authenticated approval on the controlling host. */
 const pairingRequestStateSchema = z.enum(['ISSUED', 'PENDING_APPROVAL', 'CONSUMED', 'DENIED', 'EXPIRED']);
+const syncProjectListSchema = z.array(boundedId).max(1000);
 
 export const pairingRequestV1Schema = z.strictObject({
-  pairingId: nonEmpty,
+  pairingId: boundedId,
   verifier: Sha256Hex,
   deviceIdentity: deviceIdentityV1Schema.nullable(),
-  requestedScopes: z.array(deviceScopeSchema),
-  requestedProjects: z.array(nonEmpty),
+  requestedScopes: z.array(deviceScopeSchema).max(3),
+  requestedProjects: syncProjectListSchema,
   state: pairingRequestStateSchema,
   createdAt: isoDate,
   expiresAt: isoDate,
@@ -73,23 +79,21 @@ export type PairingRequestV1 = z.infer<typeof pairingRequestV1Schema>;
  * the bearer credential; the token bytes leave the host only in the single
  * confirmation response. */
 export const deviceGrantV1Schema = z.strictObject({
-  grantId: nonEmpty,
-  deviceId: nonEmpty,
+  grantId: boundedId,
+  deviceId: boundedId,
   deviceIdentity: deviceIdentityV1Schema,
-  userBinding: nonEmpty,
+  userBinding: nonEmpty.max(200),
   approverSessionDigest: Sha256Hex,
-  scopes: z.array(deviceScopeSchema).min(1),
-  approvedProjects: z.array(nonEmpty),
+  scopes: z.array(deviceScopeSchema).min(1).max(3),
+  approvedProjects: syncProjectListSchema,
   issuedAt: isoDate,
   expiresAt: isoDate.nullable(),
   revokedAt: isoDate.nullable(),
-  grantGeneration: z.number().int().positive(),
+  grantGeneration: safePositiveInteger,
   deviceTokenDigest: Sha256Hex,
   lastSeenAt: isoDate.nullable(),
 });
 export type DeviceGrantV1 = z.infer<typeof deviceGrantV1Schema>;
-
-const syncProjectListSchema = z.array(nonEmpty.max(200)).max(1000);
 
 /** Host management-surface read model. It intentionally omits verifier,
  * device-token digest, user binding and approver session digest while retaining
@@ -136,41 +140,41 @@ export type DevicePairingChallengeResponse = z.infer<typeof devicePairingChallen
  * cursor was issued under; `filterDigest` commits the exact scope/project
  * filter; `snapshotUpperSeq` is the immutable upper source sequence of this
  * snapshot cut and `afterSeq` the last scanned source sequence inside it. */
-const syncCursorV1Schema = z.strictObject({
-  owner: nonEmpty,
-  deviceGrantGeneration: z.number().int().positive(),
+export const syncCursorV1Schema = z.strictObject({
+  owner: boundedId,
+  deviceGrantGeneration: safePositiveInteger,
   filterDigest: Sha256Hex,
-  schemaVersion: z.number().int().positive(),
-  snapshotUpperSeq: z.number().int().nonnegative(),
-  afterSeq: z.number().int().nonnegative(),
-  keyId: nonEmpty,
+  schemaVersion: safePositiveInteger,
+  snapshotUpperSeq: safeNonnegativeInteger,
+  afterSeq: safeNonnegativeInteger,
+  keyId: z.string().regex(/^[a-f0-9]{16}$/),
 });
 export type SyncCursorV1 = z.infer<typeof syncCursorV1Schema>;
 
 /** Public task projection delta. Public fields of the canonical thread only —
  * never transcript bodies, credentials or native session data (S04/S09). */
 const syncTaskDeltaV1Schema = z.strictObject({
-  threadId: nonEmpty,
+  threadId: boundedId,
   title: z.string(),
-  status: z.string(),
-  epoch: z.number().int(),
-  projectId: z.string().nullable(),
+  status: nonEmpty,
+  epoch: safeNonnegativeInteger,
+  projectId: boundedId.nullable(),
   projectName: z.string().nullable(),
-  kind: z.string().nullable(),
-  updatedAt: z.string(),
+  kind: nonEmpty.nullable(),
+  updatedAt: isoDate,
 });
 export type SyncTaskDeltaV1 = z.infer<typeof syncTaskDeltaV1Schema>;
 
 /** Public evidence projection delta: artifact summaries for a thread, never
  * artifact bytes or private logs. */
 const syncEvidenceDeltaV1Schema = z.strictObject({
-  artifactId: nonEmpty,
-  threadId: nonEmpty,
+  artifactId: boundedId,
+  threadId: boundedId,
   title: z.string(),
-  kind: z.string(),
-  revision: z.number().int(),
-  lifecycle: z.string(),
-  updatedAt: z.string(),
+  kind: nonEmpty,
+  revision: safePositiveInteger,
+  lifecycle: nonEmpty,
+  updatedAt: isoDate,
 });
 export type SyncEvidenceDeltaV1 = z.infer<typeof syncEvidenceDeltaV1Schema>;
 
@@ -178,8 +182,8 @@ export type SyncEvidenceDeltaV1 = z.infer<typeof syncEvidenceDeltaV1Schema>;
  * source sequence that caused the emission; gaps mean excluded records, not
  * missing ones. */
 const syncDeltaV1Schema = z.strictObject({
-  seq: z.number().int().nonnegative(),
-  threadId: nonEmpty,
+  seq: safeNonnegativeInteger,
+  threadId: boundedId,
   kind: z.enum(['task', 'evidence']),
   task: syncTaskDeltaV1Schema.nullable(),
   evidence: z.array(syncEvidenceDeltaV1Schema).nullable(),
@@ -191,11 +195,11 @@ export type SyncDeltaV1 = z.infer<typeof syncDeltaV1Schema>;
  * view's source display (U02). */
 export const syncPageV1Schema = z.strictObject({
   authority: z.literal('personal'),
-  deltas: z.array(syncDeltaV1Schema),
-  nextCursor: z.string().nullable(),
+  deltas: z.array(syncDeltaV1Schema).max(SYNC_PAGE_MAX_EVENTS),
+  nextCursor: z.string().max(SYNC_CURSOR_MAX_CHARS).nullable(),
   complete: z.boolean(),
-  snapshotUpperSeq: z.number().int().nonnegative(),
-  afterSeq: z.number().int().nonnegative(),
+  snapshotUpperSeq: safeNonnegativeInteger,
+  afterSeq: safeNonnegativeInteger,
   sourceTimestamp: isoDate,
 });
 export type SyncPageV1 = z.infer<typeof syncPageV1Schema>;
@@ -223,7 +227,7 @@ export const remoteOperationApprovalV1Schema = z.strictObject({
   inputId: remoteInputIdSchema,
   threadId: nonEmpty.max(200),
   operationId: nonEmpty.max(200),
-  revision: z.number().int().nonnegative(),
+  revision: safePositiveInteger,
 });
 export type RemoteOperationApprovalV1 = z.infer<typeof remoteOperationApprovalV1Schema>;
 

@@ -1,7 +1,7 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
+import {beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
-import {type Browser, type Locator} from '@playwright/test';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
+import {type Locator} from '@playwright/test';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useState} from 'react';
@@ -36,17 +36,16 @@ async function expectStableBox(locator: Locator, before: Awaited<ReturnType<Loca
 }
 
 describe('structure-matched first-load feedback', () => {
-  let browser: Browser, script: string, css: string;
+  const browserFixture = bundledBrowserFixture(fixture);
+  let css: string;
   beforeAll(async () => {
-    ({browser, script} = await createBundledBrowser(fixture));
     css = (await readFile('apps/web/src/styles.css', 'utf8')).replace(/^@import[^;]+;/, await readFile('packages/ui-shell/tokens.css', 'utf8'));
     for (const path of ['shell.css', 'settings.css', 'workspace-host.css', 'agents-workspace/agents-workspace.css', 'loading-state.css']) css += (await readFile('apps/web/src/' + path, 'utf8')).replace(/^@import[^;]+;/, '');
   });
-  afterAll(async () => {await browser?.close();});
 
   async function open(view: string, width: number, reducedMotion: boolean) {
     const time = new Date('2026-11-09T12:00:00Z');
-    const page = await openBundledPage(browser,script,{newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`,beforeScript:async page=>{
+    const page = await browserFixture.open({newPage:{viewport:{width,height:1000},reducedMotion:reducedMotion?'reduce':'no-preference'},html:`<html data-theme="dark"><body><main id="root" class="${view === 'settings' ? 'ui-modal settings-dialog' : view === 'agents' ? 'workspace-host-bootstrap agents-workspace' : 'workspace-host-bootstrap'}"></main></body></html>`,beforeScript:async page=>{
       await page.clock.install({time}); await page.clock.pauseAt(new Date(time.getTime() + 1000)); await page.addStyleTag({content: css});
       // Wait for injected app CSS before measuring the reserved layout.
       await expect.poll(()=>page.evaluate(()=>getComputedStyle(document.body).margin)).toBe('0px');
@@ -60,7 +59,6 @@ describe('structure-matched first-load feedback', () => {
 
   for (const [view, structure] of Object.entries(views)) for (const width of [1440, 1024, 768]) it(`${view} reserves its layout at ${width}, delays feedback 150ms, and retains edits on refresh`, async () => {
     const page = await open(view, width, true);
-    try {
       const skeleton = page.locator('.loading-state-skeleton');
       const before = await skeleton.boundingBox();
       const beforeStructure = await Promise.all(structure.map(selector => skeleton.locator(selector).first().boundingBox()));
@@ -102,16 +100,14 @@ describe('structure-matched first-load feedback', () => {
       expect(await skeleton.count()).toBe(0);
       expect(await input.inputValue()).toBe('Unsent edits');
       expect(await input.evaluate((node: HTMLInputElement) => node === (window as unknown as FixtureWindow).retained && document.activeElement === node && node.selectionStart === 2 && node.selectionEnd === 7)).toBe(true);
-      await expect.poll(() => input.evaluate(node => ({focused: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle}))).toEqual({focused: true, outline: 'none'});
+      await expect.poll(() => input.evaluate(node => ({focused: node.matches(':focus-visible'), outline: getComputedStyle(node).outlineStyle}))).toEqual({focused: true, outline: 'solid'});
       await page.evaluate(() => (window as unknown as FixtureWindow).finish());
       await page.getByRole('status').waitFor({state: 'detached'});
       await expectStableBox(region, loadedRegion); await expectStableBox(input, loadedInput);
-    } finally {await page.close();}
   });
 
   for (const view of Object.keys(views)) it(`${view} cancels fast-load feedback and stays static with default motion`, async () => {
     const page = await open(view, 1024, false);
-    try {
       expect(await page.locator('.loading-skeleton').evaluateAll(nodes => nodes.every(node => getComputedStyle(node).animationName === 'none'))).toBe(true);
       await page.clock.runFor(100);
       await page.evaluate(() => (window as unknown as FixtureWindow).resolveLoad());
@@ -119,6 +115,5 @@ describe('structure-matched first-load feedback', () => {
       await page.clock.runFor(150);
       expect(await page.locator('.loading-state-skeleton').count()).toBe(0);
       expect(await page.getByRole('status').count()).toBe(0);
-    } finally {await page.close();}
   });
 });

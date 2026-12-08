@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
-import { Store } from "../storage/store.ts";
+import { Store, sqliteJson as sqlJson, type SchedulerRow } from "../storage/store.ts";
 import {
   BACKGROUND_HOST_EVENTS, BACKGROUND_SCHEDULER_LIMITS, occurrenceKeyForEvent, occurrenceKeyForTime,
   wakeupTriggerSchema, wakeupV1Schema, backgroundOccurrenceV1Schema,
@@ -79,7 +79,6 @@ function parseSchedulerJson(body: string): unknown {
   try { return JSON.parse(body); }
   catch { invalidSchedulerState(); }
 }
-const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
 function checkedOccurrence(value: unknown): BackgroundOccurrenceV1 {
   const occurrence = parseSchedulerState(backgroundOccurrenceV1Schema, value);
   const canonicalKey = occurrence.hostEventId !== null && occurrence.scheduledDueAtMs === null
@@ -137,11 +136,11 @@ export class DurableWakeupScheduler {
   private tickTimer: ReturnType<typeof setInterval> | null = null;
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null;
   private draining = false;
-  private readonly inFlight = new Map<string, { wakeupId: string; promise: Promise<void> }>();
-  private assertValidSchedulerJson(kind: string): void {
-    const row = this.store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind);
-    if (row) invalidSchedulerState();
-  }
+  private readonly inFlight = new Map<string, { wakeupId: string; promise: Promise<void>; claimGeneration: number; scheduleRevision: number }>();
+  // Resume a full page on the next tick. A malformed or in-flight candidate
+  // may remain due across ticks; it must not permanently consume the budget.
+  private dueCursor: { dueAt: number; rowId: number } | null = null;
+  private expiredCursor: number | null = null;
   private entityRow(kind: string, id: string): { value: unknown } | null {
     const row = this.store.db.prepare("SELECT body FROM entities WHERE kind=? AND id=?").get(kind, id) as { body: string } | undefined;
     return row ? { value: parseSchedulerJson(row.body) } : null;
@@ -328,92 +327,85 @@ export class DurableWakeupScheduler {
     if (this.draining || !this.enabled()) return [];
     const stamp = this.now(), claimed: WakeupDelivery[] = [];
     let claimFailure: unknown;
-    const due = this.allWakeups()
-      .filter(wakeup => !wakeup.paused && wakeup.state !== "CANCELLED" && wakeup.state !== "DELIVERED" && wakeup.state !== "BLOCKED"
-        && wakeup.trigger.kind !== "HOST_EVENT" && wakeup.nextDueAtMs !== null && wakeup.nextDueAtMs <= stamp)
-      .sort((a, b) => (a.nextDueAtMs ?? 0) - (b.nextDueAtMs ?? 0))
-      .slice(0, this.limits.dueBatchLimit);
-    for (const wakeup of due) {
-      const trigger = wakeup.trigger;
-      if (trigger.kind === "AT_UTC") {
-        let delivery: WakeupDelivery | null = null;
-        try { delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, trigger.dueAtMs), { scheduledDueAtMs: trigger.dueAtMs, hostEventId: null }); }
-        catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
+    const due = this.store.dueWakeupRows(stamp, this.limits.dueBatchLimit, this.dueCursor);
+    for (const row of due) {
+      try {
+        const delivery = this.claimDueWakeup(row, stamp);
         if (delivery) claimed.push(delivery);
-        continue;
+      } catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        claimFailure ??= error;
       }
-      if (trigger.kind !== "INTERVAL_UTC" || stamp < trigger.anchorMs) continue;
-      // D02/D03: due instants are anchor + k*interval. A forward jump admits
-      // only the latest missed occurrence; earlier missed occurrences are
-      // persisted as skipped, never burst-replayed. A backward jump cannot
-      // redeliver a consumed key.
-      const latestDue = anchoredDue(trigger.anchorMs, trigger.intervalMs, stamp, false);
-      if (latestDue === null) continue;
-      let delivery: WakeupDelivery | null = null;
-      try { delivery = this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, latestDue), { scheduledDueAtMs: latestDue, hostEventId: null, intervalAnchor: trigger }); }
-      catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
-      if (delivery) claimed.push(delivery);
     }
+    const last = due.at(-1);
+    this.dueCursor = last && due.length === this.limits.dueBatchLimit && claimed.length < due.length
+      ? { dueAt: last.dueAt, rowId: last.rowId } : null;
     for (const delivery of claimed) this.dispatch(delivery);
     // Reconcile expired claims within the same bounded inspection: a lease
     // expiry after an uncertain dispatch never authorizes a second submit.
     // S01: at most 50 due records inspected per tick, shared across new due
     // wakeups and expired claims needing reconciliation.
-    const expired = this.expiredOccurrences(stamp, this.limits.dueBatchLimit - due.length);
-    for (const occurrence of expired) {
-      const wakeup = this.getWakeup(occurrence.wakeupId);
-      if (!wakeup || wakeup.paused || wakeup.state === "CANCELLED" || wakeup.state === "DELIVERED" || wakeup.state === "BLOCKED") continue;
-      if (occurrence.dispatch !== "NOT_DISPATCHED") {
-        this.store.internal("background.occurrence.expired", null, () => {
-          const current = this.getOccurrence(occurrence.occurrenceKey);
-          if (!current || current.state !== "CLAIMED") return;
-          this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...current, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(this.now()) });
-          const owner = this.getWakeup(occurrence.wakeupId);
-          if (owner?.state === "CLAIMED" && owner.occurrenceKey === occurrence.occurrenceKey) this.store.put("backgroundWakeup", owner.wakeupId, null, { ...owner, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
-        });
-        continue;
-      }
-      const trigger = wakeup.trigger;
-      let delivery: WakeupDelivery | null = null;
+    const remaining = this.limits.dueBatchLimit - due.length;
+    for (const row of this.expiredOccurrences(stamp, remaining)) {
       try {
-        delivery = this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
-          scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
-          ...(trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: trigger } : {}),
-        });
-      } catch (error) { if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error; claimFailure ??= error; }
-      if (delivery) { claimed.push(delivery); this.dispatch(delivery); }
+        const delivery = this.recoverExpiredOccurrence(row);
+        if (delivery) { claimed.push(delivery); this.dispatch(delivery); }
+      } catch (error) {
+        if ((error as HarnessError)?.code !== "BACKGROUND_STORE_INVALID") throw error;
+        claimFailure ??= error;
+      }
     }
     this.materializeSkippedRange();
+    if (this.store.hasInvalidSchedulerJson()) invalidSchedulerState();
     if (claimFailure) throw claimFailure;
     return claimed;
   }
 
-  /** The skipped ledger can be large. Limit lease reads before decoding rows. */
-  private expiredOccurrences(stamp: number, limit: number): BackgroundOccurrenceV1[] {
-    if (limit <= 0) return [];
-    this.assertValidSchedulerJson('backgroundOccurrence');
-    this.assertValidSchedulerJson('backgroundWakeup');
-    const rows = this.store.db.prepare(`
-      SELECT occurrence.id, occurrence.body FROM entities AS occurrence INDEXED BY wakeup_expired_claims
-      JOIN entities AS wakeup ON wakeup.kind = 'backgroundWakeup'
-        AND wakeup.id = ${sqlJson('occurrence.body', '$.wakeupId')}
-      WHERE occurrence.kind = 'backgroundOccurrence'
-        AND ${sqlJson('occurrence.body', '$.state')} = 'CLAIMED'
-        AND ${sqlJson('occurrence.body', '$.leaseExpiresAtMs')} <= ?
-        AND COALESCE(${sqlJson('wakeup.body', '$.paused')}, 0) = 0
-        AND ${sqlJson('wakeup.body', '$.state')} NOT IN ('CANCELLED', 'DELIVERED', 'BLOCKED')
-      ORDER BY occurrence.rowid LIMIT ?
-    `).all(stamp, limit) as { id: string; body: string }[];
-    return rows.map(row => {
-      const occurrence = checkedOccurrence(parseSchedulerJson(row.body));
-      if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
-      return occurrence;
+  private claimDueWakeup(row: SchedulerRow, stamp: number): WakeupDelivery | null {
+    const wakeup = parseSchedulerState(wakeupRecordSchema, parseSchedulerJson(row.body));
+    if (wakeup.wakeupId !== row.id) invalidSchedulerState();
+    const trigger = wakeup.trigger;
+    if (trigger.kind === "AT_UTC")
+      return this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, trigger.dueAtMs), { scheduledDueAtMs: trigger.dueAtMs, hostEventId: null });
+    if (trigger.kind !== "INTERVAL_UTC" || stamp < trigger.anchorMs) return null;
+    // Admit only the latest anchored instant on a forward jump. Earlier
+    // missed slots are recorded as skipped; consumed keys cannot redeliver.
+    const latestDue = anchoredDue(trigger.anchorMs, trigger.intervalMs, stamp, false);
+    if (latestDue === null) return null;
+    return this.claimOccurrence(wakeup.wakeupId, occurrenceKeyForTime(wakeup.wakeupId, wakeup.scheduleRevision, latestDue), { scheduledDueAtMs: latestDue, hostEventId: null, intervalAnchor: trigger });
+  }
+
+  private recoverExpiredOccurrence(row: SchedulerRow): WakeupDelivery | null {
+    const occurrence = checkedOccurrence(parseSchedulerJson(row.body));
+    if (occurrence.occurrenceKey !== row.id) invalidSchedulerState();
+    const wakeup = this.getWakeup(occurrence.wakeupId);
+    if (!wakeup || wakeup.paused || wakeup.state === "CANCELLED" || wakeup.state === "DELIVERED" || wakeup.state === "BLOCKED") return null;
+    if (occurrence.dispatch !== "NOT_DISPATCHED") {
+      this.store.internal("background.occurrence.expired", null, () => {
+        const current = this.getOccurrence(occurrence.occurrenceKey);
+        if (!current || current.state !== "CLAIMED") return;
+        this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...current, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(this.now()) });
+        const owner = this.getWakeup(occurrence.wakeupId);
+        if (owner?.state === "CLAIMED" && owner.occurrenceKey === occurrence.occurrenceKey) this.store.put("backgroundWakeup", owner.wakeupId, null, { ...owner, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
+      });
+      return null;
+    }
+    return this.claimOccurrence(wakeup.wakeupId, occurrence.occurrenceKey, {
+      scheduledDueAtMs: occurrence.scheduledDueAtMs, hostEventId: occurrence.hostEventId,
+      ...(wakeup.trigger.kind === "INTERVAL_UTC" ? { intervalAnchor: wakeup.trigger } : {}),
     });
+  }
+
+  /** The skipped ledger can be large. Limit lease reads before decoding rows. */
+  private expiredOccurrences(stamp: number, limit: number): SchedulerRow[] {
+    if (limit <= 0) return [];
+    const rows = this.store.expiredWakeupOccurrenceRows(stamp, limit, this.expiredCursor);
+    this.expiredCursor = rows.length === limit ? rows[rows.length - 1]!.rowId : null;
+    return rows;
   }
 
   /** Materialize one bounded slice. The cursor and its rows share the transaction. */
   private materializeSkippedRange(): void {
-    this.assertValidSchedulerJson(SKIPPED_RANGE_KIND);
     const next = this.store.db.prepare(`
       SELECT id FROM entities INDEXED BY wakeup_backfill_turn WHERE kind = 'backgroundOccurrenceBackfill'
       ORDER BY ${sqlJson('body', '$.turn')}, rowid LIMIT 1
@@ -532,15 +524,23 @@ export class DurableWakeupScheduler {
 
   private dispatch(delivery: WakeupDelivery): void {
     const key = delivery.occurrence.occurrenceKey;
-    const promise = this.dispatchOnce(delivery).catch(() => {}).finally(() => { this.inFlight.delete(key); });
-    this.inFlight.set(key, { wakeupId: delivery.wakeup.wakeupId, promise });
+    const entry = { wakeupId: delivery.wakeup.wakeupId, promise: Promise.resolve(), claimGeneration: delivery.occurrence.claimGeneration, scheduleRevision: delivery.occurrence.scheduleRevision };
+    entry.promise = this.dispatchOnce(delivery).catch(() => {}).finally(() => {
+      if (this.inFlight.get(key) === entry) this.inFlight.delete(key);
+    });
+    this.inFlight.set(key, entry);
   }
 
   private async dispatchOnce(delivery: WakeupDelivery): Promise<void> {
     const key = delivery.occurrence.occurrenceKey;
     const current = this.getWakeup(delivery.wakeup.wakeupId);
     if (!current || current.paused || current.state === "CANCELLED") {
-      this.setOccurrence(key, { state: "CANCELLED", leaseExpiresAtMs: null });
+      this.store.internal("background.occurrence.cancelled", null, () => {
+        if (!this.setOccurrenceIfCurrentClaim(key, delivery.occurrence.claimGeneration, { state: "CANCELLED", leaseExpiresAtMs: null })) return;
+        const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
+        if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key)
+          this.store.put("backgroundWakeup", wakeup.wakeupId, null, this.pendingAfterCancelledClaim(wakeup, this.now()));
+      });
       return;
     }
     const revalidation = this.revalidate?.(delivery) ?? { ok: true as const };
@@ -550,7 +550,7 @@ export class DurableWakeupScheduler {
       // can deliver it (host events never re-arrive with the same identity).
       const held = revalidation.blockedReason === "WAITING_HUMAN";
       this.store.internal("background.occurrence.blocked", null, () => {
-        this.setOccurrence(key, held ? { state: "PENDING", leaseExpiresAtMs: null } : { state: "CANCELLED", leaseExpiresAtMs: null });
+        if (!this.setOccurrenceIfCurrentClaim(key, delivery.occurrence.claimGeneration, held ? { state: "PENDING", leaseExpiresAtMs: null } : { state: "CANCELLED", leaseExpiresAtMs: null })) return;
         const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
         if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key) this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "BLOCKED", blockedReason: revalidation.blockedReason, leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
       });
@@ -582,7 +582,7 @@ export class DurableWakeupScheduler {
       }
       if (outcome.status === "DELIVERED") {
         this.store.internal("background.occurrence.delivered", null, () => {
-          this.setOccurrence(key, { state: "DELIVERED", dispatch: "RECEIPT_CONFIRMED", leaseExpiresAtMs: null });
+          if (!this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, { state: "DELIVERED", dispatch: "RECEIPT_CONFIRMED", leaseExpiresAtMs: null })) return;
           const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
           if (!wakeup || wakeup.scheduleRevision !== admitted.scheduleRevision || wakeup.state === "CANCELLED") return;
           const stamp = this.now();
@@ -598,7 +598,7 @@ export class DurableWakeupScheduler {
       }
       if (outcome.status === "UNCERTAIN") {
         this.store.internal("background.occurrence.unknown", null, () => {
-          this.setOccurrence(key, { state: "UNKNOWN", leaseExpiresAtMs: null });
+          if (!this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, { state: "UNKNOWN", leaseExpiresAtMs: null })) return;
           const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
           if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key) this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
         });
@@ -609,7 +609,7 @@ export class DurableWakeupScheduler {
         // firing for redelivery; any other block consumes it.
         const held = outcome.blockedReason === "WAITING_HUMAN";
         this.store.internal("background.occurrence.blocked", null, () => {
-          this.setOccurrence(key, held ? { state: "PENDING", dispatch: "NOT_DISPATCHED", leaseExpiresAtMs: null } : { state: "CANCELLED", leaseExpiresAtMs: null });
+          if (!this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, held ? { state: "PENDING", dispatch: "NOT_DISPATCHED", leaseExpiresAtMs: null } : { state: "CANCELLED", leaseExpiresAtMs: null })) return;
           const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
           if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key) this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "BLOCKED", blockedReason: outcome.blockedReason, leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
         });
@@ -620,7 +620,7 @@ export class DurableWakeupScheduler {
       // and uncertain nonreplayable dispatches never retry.
       if (!outcome.transient || attempt >= attempts) {
         this.store.internal("background.occurrence.blocked", null, () => {
-          this.setOccurrence(key, { state: "CANCELLED", leaseExpiresAtMs: null });
+          if (!this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, { state: "CANCELLED", leaseExpiresAtMs: null })) return;
           const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
           if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key) this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "BLOCKED", blockedReason: "DELIVERY_FAILED", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
         });
@@ -628,22 +628,31 @@ export class DurableWakeupScheduler {
       }
       const delay = this.limits.retryDelaysMs[attempt - 1] ?? 2_000;
       await new Promise(resolve => setTimeout(resolve, delay));
-      if (this.draining) return;
+      if (this.draining) {
+        this.store.internal("background.occurrence.unknown", null, () => {
+          if (!this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, { state: "UNKNOWN", leaseExpiresAtMs: null })) return;
+          const wakeup = this.getWakeup(admitted.wakeupId);
+          if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key)
+            this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
+        });
+        return;
+      }
       const still = this.getOccurrence(key);
       if (!still || still.state !== "CLAIMED" || still.claimGeneration !== admitted.claimGeneration) return;
       const wakeup = this.getWakeup(admitted.wakeupId);
       if (!wakeup || wakeup.state === "CANCELLED") {
         // The preceding failure was a known transient read failure, so no
         // unsettled write is being discarded by cancelling this retry.
-        this.store.internal("background.occurrence.cancelled", null, () =>
-          this.setOccurrence(key, { state: "CANCELLED", leaseExpiresAtMs: null }));
+        this.store.internal("background.occurrence.cancelled", null, () => {
+          this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, { state: "CANCELLED", leaseExpiresAtMs: null });
+        });
         return;
       }
       if (wakeup.paused) {
         // A known transient read failure has no unresolved effect. Hold the
         // firing for explicit resume, preserving its occurrence/admission IDs.
         this.store.internal("background.occurrence.held", null, () => {
-          this.setOccurrence(key, { state: "PENDING", dispatch: "NOT_DISPATCHED", leaseExpiresAtMs: null });
+          if (!this.setOccurrenceIfCurrentClaim(key, admitted.claimGeneration, { state: "PENDING", dispatch: "NOT_DISPATCHED", leaseExpiresAtMs: null })) return;
           if (wakeup.state === "CLAIMED" && wakeup.occurrenceKey === key)
             this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
         });
@@ -652,9 +661,26 @@ export class DurableWakeupScheduler {
     }
   }
 
-  private setOccurrence(key: string, patch: Partial<BackgroundOccurrenceV1>): void {
+  /** A cancelled occurrence remains historical, so re-arming one-shot work
+   * needs a fresh revision/key rather than reusing the cancelled receipt key. */
+  private pendingAfterCancelledClaim(wakeup: WakeupRecord, stamp: number): WakeupRecord {
+    const rearmAtUtc = wakeup.trigger.kind === "AT_UTC" ? wakeup.trigger.dueAtMs : null;
+    return {
+      ...wakeup,
+      state: "PENDING",
+      scheduleRevision: rearmAtUtc !== null ? wakeup.scheduleRevision + 1 : wakeup.scheduleRevision,
+      nextDueAtMs: rearmAtUtc ?? wakeup.nextDueAtMs,
+      leaseExpiresAtMs: null,
+      occurrenceKey: null,
+      updatedAt: iso(stamp),
+    };
+  }
+
+  private setOccurrenceIfCurrentClaim(key: string, claimGeneration: number, patch: Partial<BackgroundOccurrenceV1>): boolean {
     const occurrence = this.getOccurrence(key);
-    if (occurrence) this.store.put("backgroundOccurrence", key, null, { ...occurrence, ...patch, updatedAt: iso(this.now()) });
+    if (!occurrence || occurrence.state !== "CLAIMED" || occurrence.claimGeneration !== claimGeneration) return false;
+    this.store.put("backgroundOccurrence", key, null, { ...occurrence, ...patch, updatedAt: iso(this.now()) });
+    return true;
   }
 
   private heartbeat(): void {
@@ -664,9 +690,11 @@ export class DurableWakeupScheduler {
       try {
         this.store.internal("background.occurrence.heartbeat", null, () => {
           const occurrence = this.getOccurrence(key);
-          if (occurrence && occurrence.state === "CLAIMED") this.store.put("backgroundOccurrence", key, null, { ...occurrence, leaseExpiresAtMs: stamp + this.limits.leaseMs, updatedAt: iso(stamp) });
           const wakeup = this.getWakeup(owner.wakeupId);
-          if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key) this.store.put("backgroundWakeup", owner.wakeupId, null, { ...wakeup, leaseExpiresAtMs: stamp + this.limits.leaseMs, updatedAt: iso(stamp) });
+          if (!occurrence || occurrence.state !== "CLAIMED" || occurrence.claimGeneration !== owner.claimGeneration || occurrence.scheduleRevision !== owner.scheduleRevision) return;
+          if (!wakeup || wakeup.state !== "CLAIMED" || wakeup.occurrenceKey !== key || wakeup.scheduleRevision !== owner.scheduleRevision) return;
+          this.store.put("backgroundOccurrence", key, null, { ...occurrence, leaseExpiresAtMs: stamp + this.limits.leaseMs, updatedAt: iso(stamp) });
+          this.store.put("backgroundWakeup", owner.wakeupId, null, { ...wakeup, leaseExpiresAtMs: stamp + this.limits.leaseMs, updatedAt: iso(stamp) });
         });
       } catch {
         // A failed renewal leaves the durable lease unchanged. Expiry and
@@ -852,6 +880,9 @@ export class DurableWakeupScheduler {
       for (const occurrence of this.allOccurrences()) {
         if (occurrence.state === "CLAIMED" && occurrence.dispatch === "NOT_DISPATCHED") {
           this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...occurrence, state: "CANCELLED", leaseExpiresAtMs: null, updatedAt: iso(stamp) });
+          const wakeup = this.getWakeup(occurrence.wakeupId);
+          if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === occurrence.occurrenceKey && wakeup.scheduleRevision === occurrence.scheduleRevision)
+            this.store.put("backgroundWakeup", wakeup.wakeupId, null, this.pendingAfterCancelledClaim(wakeup, stamp));
           cancelled++;
         }
       }
@@ -861,17 +892,14 @@ export class DurableWakeupScheduler {
     await waitForBackgroundDrain(Promise.allSettled(waiters), boundedMs);
     this.store.internal("background.wakeups.drained", null, () => {
       const stamp = this.now();
-      for (const [key] of this.inFlight) {
-        const occurrence = this.getOccurrence(key);
-        if (occurrence && occurrence.state === "CLAIMED") {
-          this.store.put("backgroundOccurrence", key, null, { ...occurrence, state: "UNKNOWN", leaseExpiresAtMs: null, updatedAt: iso(stamp) });
-          const wakeup = this.getWakeup(occurrence.wakeupId);
-          // Clear only the lease for this exact firing. A newer interval may
-          // already own the schedule; the retained UNKNOWN receipt never retries.
-          if (wakeup?.state === "CLAIMED" && wakeup.scheduleRevision === occurrence.scheduleRevision && wakeup.occurrenceKey === key)
-            this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, updatedAt: iso(stamp) });
-          uncertain++;
-        }
+      for (const [key, owner] of this.inFlight) {
+        if (!this.setOccurrenceIfCurrentClaim(key, owner.claimGeneration, { state: "UNKNOWN", leaseExpiresAtMs: null })) continue;
+        const wakeup = this.getWakeup(owner.wakeupId);
+        // Clear only the lease for this exact firing. A newer interval may
+        // already own the schedule; the retained UNKNOWN receipt never retries.
+        if (wakeup?.state === "CLAIMED" && wakeup.scheduleRevision === owner.scheduleRevision && wakeup.occurrenceKey === key)
+          this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, updatedAt: iso(stamp) });
+        uncertain++;
       }
     });
     return { cancelled, uncertain };

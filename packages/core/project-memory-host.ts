@@ -2,6 +2,7 @@ import { HarnessError, type RuntimeAdapter, type RuntimeEvent, type RunContext, 
 import type { MemoryCheckpointRequestV1, MemoryCheckpointAckV1, MemoryCheckpointRequirementV1 } from '../contracts/memory-checkpoint.ts';
 import type { RequestPreparationV1 } from '../contracts/request-context.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryPreparedRequest, type MemoryRecallResult, type MemoryRecallV1, type MemoryScope } from '../contracts/project-memory.ts';
+import type { ProjectSummary } from '../contracts/workspace.ts';
 import { Store, digest } from '../storage/store.ts';
 import { ProjectMemory, type ProjectMemoryOptions } from './project-memory.ts';
 import { MemoryRequestSnapshots } from './memory-retrieval.ts';
@@ -9,6 +10,7 @@ import { MemoryExtractionCoordinator, type MemoryExtractionAdmission, type Memor
 import { MemoryConsolidator, checkpointBeforeCompaction } from './memory-consolidation.ts';
 import { assertMemoryAuxiliaryJsonRows, parseMemoryPreparedReceipt, storedMemoryAuxiliaryUsage, storedMemoryOutboxes, storedMemoryRevision, storedMemoryThread } from './memory-state.ts';
 import { SUPPLEMENTAL_EVIDENCE_HEADER, frameRequestSupplementalSources, requestPromptDigest, type RequestPreparationRelease, type RequestSupplementalSource } from './request-custody.ts';
+import { storedExecutionArchiveMarker } from './execution-context-state.ts';
 
 interface Prepared {
   preparation: RequestPreparationV1;
@@ -42,6 +44,11 @@ const boundedQuery = (prompt: string) => {
   while (Buffer.byteLength(result) > 4096) result = result.slice(0, -1);
   return result;
 };
+const projectTerms = (store: Store, projectId: string): string[] => {
+  const project = store.get<ProjectSummary>('workspaceProject', projectId);
+  const repository = typeof project?.repository === 'string' ? project.repository.split('/').filter(Boolean).pop() : undefined;
+  return [...new Set([project?.name, repository].filter((value): value is string => typeof value === 'string' && value.length > 0))].slice(0, 32);
+};
 
 /** Production host custody. Requests retain references; only the memory store retains source text. */
 export class ProjectMemoryHost {
@@ -62,12 +69,13 @@ export class ProjectMemoryHost {
   }
   get busy(): boolean { return this.schedules.size > 0 || this.extractor.busy; }
   private thread(id: string): Thread { const thread = storedMemoryThread(this.store, id); if (!thread) return denied('The memory request owner is unavailable.', 'CAPABILITY_DENIED'); return thread; }
-  private eligible(thread: Thread): boolean { return !!thread.projectId && !thread.sideParentId && !['side', 'delegate'].includes(thread.kind ?? '') && !this.store.get('archivedThread', thread.id); }
+  private eligible(thread: Thread): boolean { return !!thread.projectId && !thread.sideParentId && !['side', 'delegate'].includes(thread.kind ?? '') && !storedExecutionArchiveMarker(this.store, thread.id); }
   private capture(entry: Prepared, access: MemoryAccess, started: number): void {
     if (this.closed || this.prepared.get(entry.preparation.requestId) !== entry || entry.state === 'REVOKED') denied('The memory preparation owner was released.', 'CANCELLED_RUN');
     const candidates = this.memory.accepted(access), tombstones = this.memory.tombstones(access);
     entry.access = structuredClone(access);
     entry.result = this.snapshots.prepare({access, requestId: entry.preparation.requestId, contextGeneration: entry.preparation.contextGeneration, query: entry.query,
+      projectTerms: projectTerms(this.store, access.projectId),
       candidates, tombstones, sourceAvailable: ref => this.memory.sourceAvailable(access, ref),
       budgetBytes: PROJECT_MEMORY_LIMITS.recallBytes - Buffer.byteLength(SUPPLEMENTAL_EVIDENCE_HEADER),
       deadlineMs: Math.max(0, Math.floor(PROJECT_MEMORY_LIMITS.foregroundMs - (performance.now() - started)))});

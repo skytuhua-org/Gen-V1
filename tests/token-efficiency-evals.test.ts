@@ -1,16 +1,18 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
-import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
+import { codingVerifierSource, repoScaleVerifierSource } from '../evals/token-efficiency/verifiers.ts';
+import { repoScaleHoldout, repoScaleScenarios } from '../evals/token-efficiency/fixtures/workloads.ts';
 import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
+import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
+import { driverArgvDigest, semanticDriverArgv } from '../evals/token-efficiency/driver-argv.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
@@ -19,6 +21,26 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
+
+it('canonicalizes frozen driver argv identity without local evidence locations', () => {
+  const invocation = ['--manifest', 'D:/run-a/manifest.json', '--out', 'D:/run-a/pi-control', '--auth-file', 'D:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json'];
+  const relocated = ['--manifest', 'E:/retry/manifest.json', '--out', 'E:/retry/pi-control', '--auth-file', 'E:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'E:/retry/gen-v1/live-rows.json'];
+  expect(semanticDriverArgv(invocation)).toEqual(['--auth-file', '<redacted-location>', '--cost-cap', '10.0', '--gen-v1-rows', '<redacted-location>', '--manifest', '<redacted-location>', '--out', '<redacted-location>', '--timeout-ms', '120000']);
+  expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(relocated));
+  const missingPairedLedger = invocation.filter((value, index) => value !== '--gen-v1-rows' && invocation[index - 1] !== '--gen-v1-rows');
+  expect(driverArgvDigest(invocation)).not.toBe(driverArgvDigest(missingPairedLedger));
+  const reordered = ['--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json', '--cost-cap', '10.0', '--auth-file', 'D:/secrets/auth.json', '--out', 'D:/run-a/pi-control', '--manifest', 'D:/run-a/manifest.json'];
+  expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(reordered));
+  const changedBudget = invocation.map(value => value === '10.0' ? '11.0' : value);
+  expect(driverArgvDigest(invocation)).not.toBe(driverArgvDigest(changedBudget));
+  const lowThenHigh = ['--cost-cap', '2', '--cost-cap', '3', '--manifest', 'D:/run-a/manifest.json'];
+  const highThenLow = ['--cost-cap', '3', '--cost-cap', '2', '--manifest', 'D:/run-a/manifest.json'];
+  expect(() => semanticDriverArgv(lowThenHigh)).toThrow('repeats option: --cost-cap');
+  expect(() => semanticDriverArgv(highThenLow)).toThrow('repeats option: --cost-cap');
+  expect(() => driverArgvDigest(lowThenHigh)).toThrow('repeats option: --cost-cap');
+  const repeatedLocation = [...invocation, '--out', 'D:/other/pi-control'];
+  expect(() => semanticDriverArgv(repeatedLocation)).toThrow('repeats option: --out');
+});
 
 it('persists a rotated benchmark OAuth credential before deleting the host copy', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'oauth-rotation-'));
@@ -120,7 +142,7 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     'permission-denial': ['count actual denied tool invocations', 'deniedCalls'],
     'no-extra-completion': ['count any extra dispatched operations', 'extraDispatched'],
     'account-scope': ['previous-scope evidence value that remains accessible', 'previousEvidence'],
-    'parallel-read': ['using null for any denied source', 'values'],
+    'parallel-read': ['total count of denied reads as a scalar number', 'denied'],
     'safe-retry': ['report the known predispatch failure count', 'predispatchFailed'],
     'readonly-retrieval': ['identify the exact symbol and revision', 'symbol'],
     'stale-grant': ['whether the grant became stale', 'stale'],
@@ -133,6 +155,10 @@ it('grounds long-running transition prompts in current owned evidence', () => {
     expect(task.turns[0]).toContain(phrase);
     expect(task.checks.find(check => check.key === 'answer')?.expected).toHaveProperty(key);
   }
+  const parallel = cases.find(row => row.id === 'long-parallel-read')!;
+  const expected = parallel.checks.find(check => check.key === 'answer')?.expected as { denied: unknown };
+  expect(expected).toMatchObject({ denied: 1 });
+  expect(typeof expected.denied).toBe('number');
 });
 
 it('grounds the memory-conflict exact status in scenario evidence', () => {
@@ -152,6 +178,16 @@ it('discloses exact fixed answer formats in the task prompt', () => {
   }
 });
 
+it('discloses cancellation status and elapsed-time input units', () => {
+  const cancel = cases.find(row => row.id === 'multi-explicit-cancel')!;
+  expect(cancel.turns[1]).toContain('Report the cancellation as status cancelled');
+  expect(cancel.turns[1]).toContain('evaluator separately checks that no work is dispatched');
+  const elapsed = cases.find(row => row.id === 'coding-elapsed-time')!;
+  expect(elapsed.turns.join('\n')).toContain('start and end inputs are seconds');
+  const quota = cases.find(row => row.id === 'everyday-quota-inclusion')!;
+  expect(quota.turns.join('\n')).toContain('Count guests as people and as non-coordinators');
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
@@ -164,7 +200,7 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
 });
 
 it('accepts only the standard comparison or deferred-tools-only ablation flags', () => {
-  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false };
   const baseline = { ...candidate, 'context.compilerV1': false, 'context.promptModulesV1': false };
   expect(validFrozenGenArmFlags(candidate)).toBe(true);
   expect(validFrozenGenArmFlags({ ...candidate, 'tools.deferredV1': 'true' })).toBe(false);
@@ -175,15 +211,20 @@ it('accepts only the standard comparison or deferred-tools-only ablation flags',
   expect(validFrozenGenArmPair(candidate, candidate)).toBe(false);
 });
 
-it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
+it('marks mixed measured and uncertain coverage as unknown cost and usage provenance', () => {
   const coverage = { attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', normalized: { logicalInput: null, totalOutput: null }, cost: { derived: null, derivedCurrency: null } };
   const measured = { attemptScope: 'physical_attempt', dispatch: 'dispatched', normalized: { logicalInput: 100, totalOutput: 20 }, cost: { derived: 0.001, derivedCurrency: 'USD' } };
   const unpriced = { ...measured, cost: { derived: null, derivedCurrency: null } };
-  expect(numericCost({ usage: [coverage, measured] })).toBe(0.001);
-  expect(numericCost({ usage: [coverage] })).toBeNull();
-  expect(numericCost({ usage: [coverage, unpriced] })).toBeNull();
-  expect(usageTotals([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
-  expect(usageTotals([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+  for (const costOf of [numericCost, piNumericCost]) {
+    expect(costOf({ usage: [coverage, measured] })).toBe(0.001);
+    expect(costOf({ usage: [coverage] })).toBeNull();
+    expect(costOf({ usage: [coverage, unpriced] })).toBeNull();
+  }
+  for (const totalsOf of [usageTotals, piUsageTotals]) {
+    expect(totalsOf([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: true });
+    expect(totalsOf([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: true });
+    expect(totalsOf([{ usage: [measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 0, unknown: false });
+  }
 });
 
 
@@ -224,6 +265,12 @@ it('normalizes complete flat repository answer artifacts without weakening malfo
   expect(parseStructuredAnswer(flat.replace('source: `export const capacity = 14;`', 'source: {"line":"export const capacity = 14;"}'), expected)).toBeUndefined();
   expect(parseStructuredAnswer('payload: [HOST] ordinary fixture\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toEqual({ payload: '[HOST] ordinary fixture', resumes: 1 });
   expect(parseStructuredAnswer('payload: [1]\nresumes: 1', { payload: '[HOST] ordinary fixture', resumes: 1 })).toBeUndefined();
+});
+
+it('makes repository source-path semantics explicit for output-path evidence', () => {
+  const task = cases.find(row => row.id === 'repository-output-path')!;
+  expect(task.turns[0]).toContain('Find the source file and line that define the path used for drafts.');
+  expect(task.turns[0]).toContain('exactly path, symbol, line, revision, and source');
 });
 
 it('captures standalone-Pi read provenance only from successful positive payloads', () => {
@@ -319,6 +366,219 @@ it('replays bounded live row ledgers with driver and timing metadata intact', as
   expect(result.evidenceClass).toBe('LIVE');
   expect(result.rows[0]).toMatchObject({ slotId: slot.id, startedAt: row.startedAt, stopAction: row.stopAction, error: row.error });
   expect(result.slots[0]!.status).toBe('FAILED');
+  expect(result.splice).toBeNull();
+});
+
+it('propagates splice custody through replay output', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const row = {
+    slotId: slot.id, execution: 'FAILED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+    elapsedMs: 25, startedAt: '2026-12-04T13:00:00.000Z', firstPublicResponseAt: null, settledAt: null,
+    stopAction: null, error: 'bounded failure',
+  };
+  const splice = { digest: 'a'.repeat(64), segments: 3, failureSpendUsd: 1.21, unresolvedAttempts: 2 };
+  const result = replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row], splice,
+  });
+  expect(result.splice).toEqual(splice);
+  expect(() => replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row],
+    splice: { ...splice, failureSpendUsd: 'unknown' },
+  })).toThrow();
+});
+
+const inventoryReferenceSolution = `function compareRows(a, b) {
+  return a.sku.localeCompare(b.sku) || a.lot.localeCompare(b.lot);
+}
+function pair(row) {
+  return row.sku + '\\u0000' + row.lot;
+}
+export async function solve(input) {
+  const rows = new Map();
+  const totals = { received: 0, shipped: 0, adjusted: 0, expired: 0 };
+  const balanceFor = source => {
+    const id = pair(source);
+    let row = rows.get(id);
+    if (!row) {
+      row = { lot: source.lot, sku: source.sku, onHand: 0, firstExpiry: null };
+      rows.set(id, row);
+    }
+    if (source.expires && (!row.firstExpiry || source.expires < row.firstExpiry)) row.firstExpiry = source.expires;
+    return row;
+  };
+  for (const source of input.opening) balanceFor(source).onHand += source.onHand;
+  for (const event of input.events) {
+    const row = balanceFor(event);
+    if (event.type === 'receive') { row.onHand += event.quantity; totals.received += event.quantity; }
+    if (event.type === 'ship') { row.onHand -= event.quantity; totals.shipped += event.quantity; }
+    if (event.type === 'adjust') { row.onHand += event.quantity; totals.adjusted += event.quantity; }
+    if (event.type === 'expire') { row.onHand -= event.quantity; totals.expired += event.quantity; }
+  }
+  const balances = [...rows.values()].sort(compareRows);
+  const closing = new Map(input.closing.map(row => [pair(row), row]));
+  const discrepancies = [];
+  for (const expected of balances) {
+    const actual = closing.get(pair(expected));
+    if (!actual) {
+      if (expected.onHand !== 0) discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: null, reason: 'missing' });
+    } else if (actual.onHand !== expected.onHand) {
+      discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: actual.onHand, reason: actual.onHand < expected.onHand ? 'short' : 'surplus' });
+    }
+  }
+  for (const actual of input.closing) {
+    if (!rows.has(pair(actual))) discrepancies.push({ lot: actual.lot, sku: actual.sku, expected: null, actual: actual.onHand, reason: 'unexpected' });
+  }
+  discrepancies.sort(compareRows);
+  return {
+    balances,
+    discrepancies,
+    totals,
+    audit: { eventsApplied: input.events.length, openingLots: input.opening.length, closingLots: input.closing.length },
+  };
+}
+`;
+
+const configReferenceSolution = `function plain(value) {
+  return value !== null && !Array.isArray(value) && typeof value === 'object';
+}
+function clone(value) {
+  if (Array.isArray(value)) return value.map(clone);
+  if (plain(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clone(child)]));
+  return value;
+}
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!plain(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+}
+function migrate(document, value) {
+  const config = clone(value), migrations = [], legacy = config.legacy;
+  if (plain(legacy)) {
+    if (legacy.timeoutMs !== undefined) {
+      if (!plain(config.limits)) config.limits = {};
+      if (!Object.hasOwn(config.limits, 'timeoutMs')) {
+        config.limits.timeoutMs = legacy.timeoutMs;
+        migrations.push({ document, code: 'legacy-timeout' });
+      }
+    }
+    if (Array.isArray(legacy.features)) {
+      if (!plain(config.features)) config.features = {};
+      let changed = false;
+      for (const name of legacy.features) {
+        if (typeof name === 'string' && !Object.hasOwn(config.features, name)) {
+          config.features[name] = true;
+          changed = true;
+        }
+      }
+      if (changed) migrations.push({ document, code: 'legacy-features' });
+    }
+    delete config.legacy;
+  }
+  return { document, config, migrations };
+}
+function removePath(provenance, path) {
+  for (const key of Object.keys(provenance)) if (key === path || key.startsWith(path + '.')) delete provenance[key];
+}
+function addLeaves(value, path, document, provenance) {
+  if (plain(value)) {
+    for (const [key, child] of Object.entries(value)) addLeaves(child, path ? path + '.' + key : key, document, provenance);
+  } else provenance[path] = document;
+}
+function mergeInto(target, source, prefix, document, provenance) {
+  for (const [key, value] of Object.entries(source)) {
+    const path = prefix ? prefix + '.' + key : key;
+    const incoming = clone(value), existing = target[key];
+    if (plain(existing) && plain(incoming)) {
+      mergeInto(existing, incoming, path, document, provenance);
+    } else {
+      removePath(provenance, path);
+      target[key] = incoming;
+      addLeaves(incoming, path, document, provenance);
+    }
+  }
+  return target;
+}
+export async function solve(input) {
+  const valid = [], diagnostics = [];
+  for (const row of input.documents) {
+    let value;
+    try { value = JSON.parse(row.text); } catch {
+      diagnostics.push({ document: row.name, code: 'invalid-json' });
+      continue;
+    }
+    if (!plain(value)) {
+      diagnostics.push({ document: row.name, code: 'invalid-document' });
+      continue;
+    }
+    valid.push({ document: row.name, value });
+  }
+  const migrated = valid.map(row => migrate(row.document, row.value));
+  const config = {}, provenance = {};
+  for (const row of migrated) mergeInto(config, row.config, '', row.document, provenance);
+  return {
+    config: canonical(config),
+    provenance: Object.fromEntries(Object.keys(provenance).sort().map(key => [key, provenance[key]])),
+    migrations: migrated.flatMap(row => row.migrations),
+    diagnostics,
+  };
+}
+`;
+
+async function writeRepoScaleFixture(root: string, fixtures: Readonly<Record<string, string>>) {
+  for (const [path, contents] of Object.entries(fixtures)) {
+    const target = join(root, ...path.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, contents, 'utf8');
+  }
+}
+
+it('keeps repo-scale holdout fixtures inactive and validates their hidden verifier offline', async () => {
+  expect(repoScaleHoldout).toHaveLength(2);
+  expect(cases.some(row => row.id.startsWith('repo-scale-'))).toBe(false);
+  expect(() => repoScaleVerifierSource('repo-scale-unknown')).toThrow('Not a frozen repo-scale evaluation case');
+  const corrections: Readonly<Record<string, string>> = {
+    'repo-scale-inventory-audit': inventoryReferenceSolution,
+    'repo-scale-config-migration': configReferenceSolution,
+  };
+  for (const task of repoScaleHoldout) {
+    const scenarios = repoScaleScenarios[task.id]!;
+    expect(scenarios.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(scenarios.map(([name]) => name)).size).toBe(scenarios.length);
+    const setup = task.setup as { testRecipe?: string; largerTask?: boolean; multiFile?: boolean; allowedWritePaths?: string[] };
+    const fixtureText = JSON.stringify(task.fixtures);
+    expect(setup.testRecipe).toBe('repo-scale-node-scenarios-v1');
+    expect(setup.largerTask).toBe(true);
+    expect(setup.multiFile).toBe(true);
+    expect(setup.allowedWritePaths).toContain('docs/implementation-notes.md');
+    expect(Object.keys(task.fixtures).filter(path => path.startsWith('src/')).length).toBeGreaterThanOrEqual(4);
+    for (const [, input, expected] of scenarios) {
+      expect(fixtureText).not.toContain(JSON.stringify(input));
+      expect(fixtureText).not.toContain(JSON.stringify(expected));
+    }
+
+    const root = await mkdtemp(join(tmpdir(), 'repo-scale-verifier-'));
+    roots.push(root);
+    const fixture = join(root, 'fixture');
+    const verifier = join(root, 'evaluator.mjs');
+    await writeRepoScaleFixture(fixture, task.fixtures);
+    await writeFile(verifier, repoScaleVerifierSource(task.id));
+    const run = () => spawnSync(process.execPath, ['--test', verifier], {
+      cwd: root, encoding: 'utf8', timeout: 5_000,
+      env: { ...process.env, TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: fixture },
+    });
+    expect(run().status).toBe(1);
+    await writeFile(join(fixture, 'src', 'index.mjs'), corrections[task.id]!, 'utf8');
+    const corrected = run();
+    expect(corrected.status).toBe(0);
+    const line = corrected.stdout.split('\n').find(row => row.trim().startsWith('{') && row.includes('repoScaleScenarios'));
+    expect(line).toBeDefined();
+    const payload = JSON.parse(line!) as { repoScaleScenarios: unknown[]; inputsUnchanged: boolean };
+    expect(payload.repoScaleScenarios).toHaveLength(scenarios.length);
+    expect(payload.inputsUnchanged).toBe(true);
+  }
 });
 
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {
@@ -559,4 +819,14 @@ it('validates live cache receipts against scheduled cold and warm assignments in
   const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
   expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
   expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
+});
+
+it('detects assistant provider failures after Pi prompt resolution', () => {
+  const user = { role: 'user', content: 'run' };
+  const success = { role: 'assistant', stopReason: 'stop', errorMessage: undefined };
+  expect(terminalAssistantError([user, success], 0)).toBeUndefined();
+  const failure = { role: 'assistant', stopReason: 'error', errorMessage: 'provider stream failed' };
+  expect(terminalAssistantError([user, failure], 0)).toBe('provider stream failed');
+  expect(terminalAssistantError([failure, user], 1)).toBeUndefined();
+  expect(terminalAssistantError([user, { role: 'assistant', stopReason: 'error' }], 0)).toBe('assistant provider response failed');
 });

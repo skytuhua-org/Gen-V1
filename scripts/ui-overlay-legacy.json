@@ -20,9 +20,9 @@
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "3cc1ccf530aaa143d9182d9a5bc64b46e0876f247cbe7a4bfba3be7027455555",
+      "fingerprint": "6491959bee469ce407a513ff408c69fd1586a5d128b86a54c1a84730f0ae21c9",
       "reason": "Retained geometry: bounded conversation scrollbar, not a popup.",
-      "evidence": ".chat-scroll-indicator{position:absolute;inset:8px auto 8px 0;width:20px;z-index:2;touch-action:none;cursor:pointer;outline-offset:-2px}",
+      "evidence": ".chat-scroll-indicator{position:absolute;inset:8px auto 8px 0;width:20px;z-index:2;touch-action:none;cursor:pointer;outline-offset:-2px;opacity:1;transform:translateY(0);transition:opacity var(--ui-motion-status) var(--ui-ease-enter),transform var(--ui-motion-status) var(--ui-ease-enter),visibility 0s}",
       "disposition": "retained-geometry"
     },
     {
@@ -269,13 +269,13 @@
     },
     {
       "file": "apps/web/src/work-objects.css",
-      "line": 8,
-      "column": 3735,
+      "line": 9,
+      "column": 1088,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "c8569ffbdb7b7bd9bc8af7b96af600bf3c39a207387b1e066bbd121612baba40",
+      "fingerprint": "58bb354d0094af537f98c7a4ccdf6a57d9cb656ecb7f8ca57c467ca9c79189b8",
       "reason": "Retained geometry: trace-local collapse control, not a popup.",
-      "evidence": ".trace-collapse{position:absolute;top:12px;width:18px;height:23px;z-index:3;padding:0;color:var(--muted);display:grid;place-items:center}.trace-collapse:disabled{pointer-events:none;visibility:hidden}.trace-span:focus-vi",
+      "evidence": ".trace-collapse{position:absolute;top:5px;width:18px;height:19px;z-index:3;padding:0;color:var(--muted);display:grid;place-items:center}.trace-collapse:disabled{pointer-events:none;visibility:hidden}.trace-span:focus-vi",
       "disposition": "retained-geometry"
     },
     {
@@ -346,11 +346,11 @@
     },
     {
       "file": "plugins/personal-visuals/src/frontend.tsx",
-      "line": 893,
+      "line": 995,
       "column": 6,
       "rule": "ad-hoc-overlay",
       "message": "overlay role dialog: use packages/ui-shell primitives; legacy occurrences require an individually reviewed migration entry.",
-      "fingerprint": "13891236480947e300352ab84f9dfc0327f765334f7de15f86dd6cc89fff3bc0",
+      "fingerprint": "6a24bfca7e08540c2435ffa584733d619b1aac3c664370188695d3ef10c10356",
       "reason": "Public optional visuals: migrate existing document/diagram dialogs and backdrops to shared Modal.",
       "evidence": "<section",
       "disposition": "staged-migration"

@@ -7,7 +7,7 @@ import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
 import { buildServer } from '../apps/server/server.ts';
 import { workspaceHost } from '../apps/server/workspace-host.ts';
-import { readAgentFilePolicy, resolvedAgentFilePolicy, saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
+import { agentFilePolicyMatchers, readAgentFilePolicy, resolvedAgentFilePolicy, saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
 import { AGENT_FILE_POLICY_DEFAULTS } from '../packages/contracts/agent-file-policy.ts';
 
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('Policy tests must not spawn a terminal.'); } }));
@@ -83,6 +83,17 @@ describe('agent file policy store', () => {
 		expect(saveAgentFilePolicy(f.store, 'global', 1, 'y')).toMatchObject({ revision: 2 });
 	});
 
+	it('fails closed on invalid persisted rules while preserving save as the recovery path', async () => {
+		const f = await fixture(false);
+		f.store.internal('fixture.corrupt-policy', 'fixture', () => {
+			f.store.put('agentFilePolicy', 'global', null, { revision: 1, rules: ['!hax'] });
+		});
+		expect(() => readAgentFilePolicy(f.store, 'global')).toThrowError(expect.objectContaining({ code: 'WORKSPACE_AUTHORITY_STORE_INVALID' }));
+		expect(() => agentFilePolicyMatchers(f.store, f.projectId)).toThrowError(expect.objectContaining({ code: 'WORKSPACE_AUTHORITY_STORE_INVALID' }));
+		expect(saveAgentFilePolicy(f.store, 'global', 0, '*.pem')).toMatchObject({ scope: 'global', revision: 1 });
+		expect(readAgentFilePolicy(f.store, 'global')).toMatchObject({ revision: 1, rules: ['*.pem'], explicit: true });
+	});
+
 	it('emits a scope+revision invalidation event without rules', async () => {
 		const f = await fixture(false);
 		saveAgentFilePolicy(f.store, 'global', 0, '*.pem');
@@ -110,5 +121,16 @@ describe('agent file policy routes', () => {
 		expect(spoof.statusCode).toBeGreaterThanOrEqual(400);
 		const bad = await f.app!.inject({ method: 'PUT', url: '/api/agent-file-policy', headers: { ...f.headers, 'content-type': 'application/json' }, payload: { scope: 'global', baseRevision: 'no' } });
 		expect(bad.statusCode).toBeGreaterThanOrEqual(400);
+	});
+});
+
+describe('agent file policy project custody', () => {
+	it('rejects contradictory workspace project SQL custody before policy mutation', async () => {
+		const f = await fixture();
+		const project = f.store.get<{ id: string }>('workspaceProject', f.projectId)!;
+		f.store.internal('fixture.foreign-project-custody', 'foreign', () => f.store.put('workspaceProject', f.projectId, 'foreign', project));
+		const response = await f.app!.inject({ method: 'PUT', url: '/api/agent-file-policy', headers: { ...f.headers, 'content-type': 'application/json' }, payload: { scope: `project:${f.projectId}`, baseRevision: 0, rulesText: 'confidential/**' } });
+		expect(response.statusCode).toBeGreaterThanOrEqual(400);
+		expect(response.json().error.code).toBe('WORKSPACE_CUSTODY_STORE_INVALID');
 	});
 });

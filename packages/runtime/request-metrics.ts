@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { attemptUsageEvidenceV1Schema, attemptUsageInputV1Schema, type AttemptUsageEvidenceV1, type AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import type { Store } from '../storage/store.ts';
 import { aggregateAttemptUsage, upsertAttemptUsage } from './token-usage-normalization.ts';
@@ -135,7 +135,7 @@ const COVERAGE_KIND = 'privateTaskModelAttemptCoverage';
 const DEFAULT_TASK_LIMIT = 256;
 
 export function modelAttemptDigest(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 export type TaskAttemptRecordResult = 'inserted' | 'updated' | 'unchanged' | 'rejected' | 'overflow';
@@ -190,7 +190,7 @@ export class TaskAttemptEvidenceLog {
     const totals = aggregateAttemptUsage(entries, currency, pricingVersion);
     let missingLineage = 0;
     for (const receipt of entries.values()) {
-      if (receipt.attemptScope === 'physical_attempt' && ['child', 'prediction', 'memory', 'learning'].includes(receipt.phase) &&
+      if (receipt.attemptScope === 'physical_attempt' && ['child', 'prediction'].includes(receipt.phase) &&
         (!receipt.parentAttemptId || !entries.has(receipt.parentAttemptId))) missingLineage++;
     }
     const missingCoverage = Number(retainedLimitReached) + invalidRows + missingLineage + Number(entries.size === 0);
@@ -226,14 +226,15 @@ export class TaskAttemptEvidenceLog {
     const attemptRequests = new Set([...entries.values()].map(receipt => receipt.requestId));
     const uncoveredDispatches = [...census.keys()].filter(requestId => !attemptRequests.has(requestId)).length;
     const unobservedAttempts = [...attemptRequests].filter(requestId => !census.has(requestId)).length;
+    const unresolvedAttempts = [...entries.values()].filter(receipt => receipt.attemptScope === 'unresolved').length;
     const wholeTaskCoverage = census.size === 0
       ? 'unverified' as const
-      : invalidRows === 0 && invalidDispatchRows === 0 && missingLineage === 0 && !retainedLimitReached && uncoveredDispatches === 0 && unobservedAttempts === 0
+      : invalidRows === 0 && invalidDispatchRows === 0 && missingLineage === 0 && !retainedLimitReached && uncoveredDispatches === 0 && unobservedAttempts === 0 && unresolvedAttempts === 0
         ? 'complete' as const
         : 'incomplete' as const;
     return {
       retainedLimitReached, invalidRows, missingLineage, wholeTaskCoverage, dispatchObservations: census.size,
-      invalidDispatchRows, uncoveredDispatches, unobservedAttempts, totals,
+      invalidDispatchRows, uncoveredDispatches, unobservedAttempts, unresolvedAttempts, totals,
       attempts: [...entries.values()].map(receipt => ({
         version: receipt.version, attemptDigest: modelAttemptDigest(receipt.attemptId),
         phase: receipt.phase, attemptScope: receipt.attemptScope, dispatch: receipt.dispatch, outcome: receipt.outcome,

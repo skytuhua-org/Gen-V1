@@ -178,6 +178,7 @@ it('admits only a first-turn self-contained structured answer into the eval ever
   expect(plain.plainAnswerLane).toBe(true);
   expect(plain.plainAnswerPrompt).toBe('Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object as the answer artifact.');
   expect(plain.systemPrompt).toBe(PLAIN_ANSWER_SYSTEM_PROMPT);
+  expect(plain.systemPrompt).not.toContain('explanatory narration');
   expect(plain.systemPrompt).toContain('use exact requested top-level keys without metadata wrappers or extras; preserve requested nested values');
   expect(plain.systemPrompt).toContain("Status/result is the requested action's resulting state, not a constraint or non-effect");
   const setup = await hermesSettings(store, { ...plainInput, prompt: 'Input input:\nKeep source read-only. All drafts must use EUR and exactly three lines.' }, optedIn);
@@ -202,6 +203,29 @@ it('admits only a first-turn self-contained structured answer into the eval ever
     id: 'prior', threadId: input.threadId, role: 'assistant', content: 'earlier answer', createdAt: '2026-01-01T00:00:00Z', runId: 'earlier-run',
   }));
   expect((await hermesSettings(store, plainInput, optedIn)).plainAnswerLane).toBeUndefined();
+});
+
+it('preserves read-only automatic skill admission in a direct lane when active skills exist', async () => {
+  const { store } = host();
+  const skill = (name: string, enabled = true) => ({
+    name, description: 'Use for the release readiness marker format.', category: 'general', revision: 1,
+    state: 'active', enabled, protected: false, origin: 'user', managed: false, author: 'user',
+    createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', lastUsedAt: null, useCount: 0, patchCount: 0,
+  });
+  store.internal('fixture.skills', null, () => {
+    store.put('settings', 'global', null, { preferences: { learningEnabled: true, learningInterval: 7 } });
+    store.put('skill', 'release-marker', null, skill('release-marker'));
+    store.put('skill', 'disabled-sibling', null, skill('disabled-sibling', false));
+  });
+  const plainInput: StartRun = {
+    ...input,
+    prompt: 'Input input:\nProvide the release readiness marker in the required synthetic format. Return only the marker.',
+  };
+  const lane = await hermesSettings(store, plainInput, optedIn);
+  expect(lane.plainAnswerLane).toBe(true);
+  expect(lane.hostTools).toEqual([]);
+  expect(lane.config?.skills).toMatchObject({ creation_nudge_interval: 0 });
+  expect(lane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false, disabledNames: ['disabled-sibling'] });
 });
 
 it('admits an exact self-contained lane continuation without reopening host capabilities', async () => {
@@ -235,6 +259,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerFreshSession).toBeUndefined();
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect(lane.systemPrompt).toContain('skill_view');
+  expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, codingInput)).plainAnswerLane).toBeUndefined();
@@ -273,6 +299,10 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(receiptLane.answerLane).toBe('scoped-coding');
   expect(receiptLane.plainAnswerFreshSession).toBe(true);
   expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect(receiptLane.systemPrompt).toContain('report the outcome directly in user terms');
+  expect(receiptLane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
+  expect(receiptLane.systemPrompt).toContain('Never claim independent inspection or tests');
+  expect(receiptLane.systemPrompt).toContain('Do not request unavailable evidence');
 
   store.internal('fixture.fullToolReceipt', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
     ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The file was replaced.',
@@ -302,6 +332,8 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
+  expect(lane.systemPrompt).toContain('skill_view');
+  expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, repositoryInput)).plainAnswerLane).toBeUndefined();

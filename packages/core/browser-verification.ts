@@ -11,6 +11,7 @@ import type { Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
 import { storedVerificationThread } from './verification-state.ts';
+import { storedExecutionArchiveMarker } from './execution-context-state.ts';
 
 /** M06 browser QA: a fresh browser profile under the verification owner runs a
  * strict step union — NAVIGATE, CLICK, TYPE, ASSERT_TEXT, ASSERT_VISIBLE,
@@ -113,7 +114,7 @@ export async function runBrowserChecklist(store: Store, input: BrowserRunInput, 
   const isCancelled = () => outcome === 'CANCELLED';
   const assertActive = () => {
     const thread = storedVerificationThread(store, input.owner.threadId);
-    if (input.signal?.aborted || !observationMatchesThreadOwner({owner: input.owner}, thread) || thread?.runId !== input.owner.runId || thread?.epoch !== input.owner.epoch || store.get('archivedThread', input.owner.threadId))
+    if (input.signal?.aborted || !observationMatchesThreadOwner({owner: input.owner}, thread) || thread?.runId !== input.owner.runId || thread?.epoch !== input.owner.epoch || storedExecutionArchiveMarker(store, input.owner.threadId))
       throw new HarnessError('CANCELLED_RUN', 'The browser verification owner was cancelled or changed');
     input.assertCurrent?.();
     if (clock() >= deadlineAt) throw new HarnessError('BROWSER_RUN_TIMEOUT', 'The browser run exceeded its overall deadline');

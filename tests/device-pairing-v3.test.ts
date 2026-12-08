@@ -82,6 +82,52 @@ it('M17-S02 challenge lifecycle: consume once, rate-limit failed attempts, cap p
   void store;
 });
 
+it('reclaims inactive failure bindings while preserving the sliding cooldown', () => {
+  const { pairing, now } = fixture();
+  const failures = pairing['failures'];
+  for (let i = 0; i < 64; i++) failures.set(`inactive-${i}`, [now.value - 61_000]);
+  failures.set('live', Array(5).fill(now.value - 500));
+  for (let i = 0; i < 8; i++) pairing.issueChallenge(`healthy-${i}`);
+  expect([...failures.keys()]).toEqual(['live']);
+  expect(codeOf(() => pairing.issueChallenge('live'))).toBe('PAIRING_RATE_LIMITED');
+  now.value += 59_500;
+  expect(pairing.issueChallenge('live').challenge).toHaveLength(64);
+  expect(failures.size).toBe(0);
+});
+
+it('bounds collection per issue after restart and preserves live approvals, grants and audit events', () => {
+  const { pairing, store, dir, now } = fixture();
+  const { grant, deviceToken } = pairDevice(pairing);
+  const expired = pairing.issueChallenge('host');
+  const old = pairing.claimChallenge(expired.challenge, IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['personal'] }, 'device');
+  store.internal('fixture.stale', null, () => {
+    for (let i = 0; i < 64; i++) store.put('pairingRequest', `inactive-${i}`, null, { ...old, pairingId: `inactive-${i}` });
+  });
+  now.value += 600_001;
+  expect(pairing.surfaceModel().pending).toEqual([]);
+  expect(codeOf(() => pairing.claimChallenge(expired.challenge, IDENTITY, { scopes: [], projects: [] }, 'device'))).toBe('PAIRING_EXPIRED');
+  now.value += 599_999;
+  const live = pairing.issueChallenge('fresh');
+  pairing.claimChallenge(live.challenge, OTHER_IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['personal'] }, 'other');
+  const seq = store.sequence;
+  store.close();
+  const reopened = new Store(dir);
+  cleanup.push(() => { try { reopened.close(); } catch { /* already closed */ } });
+  const host = new DevicePairingHost(reopened, { now: () => now.value });
+  const oldCount = () => reopened.all<PairingRequestV1>('pairingRequest').filter(row => Date.parse(row.expiresAt) <= now.value - 600_000).length;
+  const before = oldCount();
+  host.issueChallenge('collect');
+  expect(before - oldCount()).toBeGreaterThan(0);
+  expect(before - oldCount()).toBeLessThan(before);
+  for (let i = 0; i < 8; i++) host.issueChallenge('collect');
+  expect(oldCount()).toBe(0);
+  expect(codeOf(() => host.claimChallenge(expired.challenge, IDENTITY, { scopes: [], projects: [] }, 'old-device'))).toBe('PAIRING_DENIED');
+  expect(host.surfaceModel().pending.map(item => item.pairingId)).toEqual([live.pairingId]);
+  expect(host.confirmChallenge(live.pairingId, { scopes: ['VIEW_TASKS'], projects: ['personal'] }, 'host').grant.deviceId).toBe(OTHER_IDENTITY.deviceId);
+  expect(host.authenticateDevice(deviceToken).grantId).toBe(grant.grantId);
+  expect(reopened.eventsAfter(0).filter(event => event.seq <= seq)).toHaveLength(seq);
+});
+
 it('M17-T01 expired/reused challenges, unapproved devices and brute-force denial expose no private data', () => {
   const { store, pairing, now } = fixture();
   const issued = pairing.issueChallenge('session:host');
@@ -139,6 +185,27 @@ it('M17-D03 VIEW_EVIDENCE requires separate explicit consent', () => {
   expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'], projects: ['personal'] }, 'host-session-1'))).toBe('CAPABILITY_DENIED');
   const confirmed = pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'], projects: ['personal'], evidenceConsent: true }, 'host-session-1');
   expect(confirmed.grant.scopes).toEqual(['VIEW_TASKS', 'VIEW_EVIDENCE']);
+});
+
+
+
+it('accepts canonical local project authority evidence during device approval', () => {
+  const { store, pairing } = fixture();
+  store.internal('fixture.local-project', null, () => {
+    store.put('workspaceProject', 'project-local', null, { id: 'project-local', name: 'Local', authority: { kind: 'local' }, createdAt: new Date().toISOString() });
+  });
+  const { grant } = pairDevice(pairing, IDENTITY, ['VIEW_TASKS'], ['project-local']);
+  expect(grant.approvedProjects).toEqual(['project-local']);
+});
+
+it('rejects malformed durable project authority evidence before device approval', () => {
+  const { store, pairing } = fixture();
+  store.internal('fixture.malformed-project', null, () => {
+    store.put('workspaceProject', 'project-malformed', null, { id: 'project-malformed', authority: { kind: 7 } });
+  });
+  const issued = pairing.issueChallenge('session:host');
+  const claimed = pairing.claimChallenge(issued.challenge, IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['project-malformed'] }, 'remote:device');
+  expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS'], projects: ['project-malformed'] }, 'host-session-1'))).toBe('DEVICE_PAIRING_STORE_INVALID');
 });
 
 it('M17-U01 host surface lists devices with fingerprint, scopes and last-seen; approvals name the read/control split', () => {

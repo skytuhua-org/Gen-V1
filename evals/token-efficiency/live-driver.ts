@@ -1,8 +1,7 @@
 import { createServer } from 'node:net';
-import { createHash, scryptSync } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { cpus, totalmem } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -13,29 +12,15 @@ import type { CommandReceipt, HostCommand, Snapshot } from '../../packages/contr
 import { Store } from '../../packages/storage/store.ts';
 import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.ts';
 import { cases, type TaskCase } from './cases.ts';
-import { codingVerifierSource } from './verifiers.ts';
+import { runCodingVerifier, trustedEvalChildEnv } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
+import { driverArgvDigest } from './driver-argv.ts';
+import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
-type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
-type Row = {
-  slotId: string;
-  execution: Execution;
-  fixtureDigest: string;
-  harnessCommit: string;
-  evidence?: { captures: { channel: 'artifact' | 'host' | 'filesystem' | 'test'; key: string; value: unknown }[]; assistantText?: string };
-  usage?: unknown[];
-  usageCoverage?: 'complete' | 'partial' | 'unknown';
-  elapsedMs?: number;
-  startedAt?: string;
-  firstPublicResponseAt?: string | null;
-  settledAt?: string | null;
-  stopAction?: { requestedAt: string; accepted: boolean; settledWithinMs: number | null } | null;
-  error?: string;
-};
 type HostSide = {
   arm: Arm;
   dataDir: string;
@@ -196,7 +181,6 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
       promptModules: config.promptModulesV1,
       progressiveSchemaCandidate: false,
-      retryDisabled: true,
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.compilerV1,
@@ -254,7 +238,7 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
   const authPath = join(dataDir, 'pi', 'auth.json');
   const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
-    cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
   let stderr = '';
   child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4000); });
@@ -357,40 +341,6 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
   return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
 }
 
-async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const root = resolve(fixtureRoot);
-  const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
-  try {
-    const output = execFileSync(process.execPath, ['--test', harness], {
-      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      // The verifier imports model-written source: it must not inherit evaluator
-      // credentials. Only the minimal process variables needed to start node and
-      // locate temp/system paths are passed through.
-      env: {
-        TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root,
-        PATH: process.env.PATH ?? '',
-        SystemRoot: process.env.SystemRoot ?? '',
-        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
-        TEMP: process.env.TEMP ?? '',
-        TMP: process.env.TMP ?? '',
-      },
-    });
-    // The verifier prints one JSON summary line regardless of per-vector test failures.
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (!line) return {};
-    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
-  } catch (error) {
-    // node --test exits nonzero when a vector fails; its stdout still carries the JSON summary.
-    const output = (error as { stdout?: string }).stdout ?? '';
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
-    return {};
-  } finally {
-    await rm(harness, { force: true }).catch(() => undefined);
-  }
-}
-
 export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
@@ -476,9 +426,7 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   try {
     const report = new TaskAttemptEvidenceLog(store).report(threadId);
     return {
-      usage: report.wholeTaskCoverage === 'complete'
-        ? report.attempts.filter(receipt => receipt.attemptScope === 'physical_attempt')
-        : report.attempts,
+      usage: report.attempts,
       usageCoverage: report.wholeTaskCoverage === 'complete' ? 'complete' : report.wholeTaskCoverage === 'incomplete' ? 'partial' : 'unknown',
     };
   } finally { store.close(); }
@@ -555,7 +503,7 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 // masquerade as observed source.
 type ReadObservation = { path: string; content: string };
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
-  const sessionPath = join(dataDir, 'hermes', 'sessions', createHash('sha256').update(threadId).digest('hex') + '.json');
+  const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
   let session: { messages?: unknown[] };
   try { session = JSON.parse(await readFile(sessionPath, 'utf8')) as { messages?: unknown[] }; }
   catch { return []; }
@@ -817,7 +765,10 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as RedactedAttempt[]) {
     if (!physical(attempt)) {
-      if (attempt.dispatch === 'dispatch_uncertain') total.unresolvedCoverage++;
+      if (attempt.dispatch === 'dispatch_uncertain') {
+        total.unresolvedCoverage++;
+        total.unknown = true;
+      }
       continue;
     }
     total.attempts++;
@@ -832,29 +783,9 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   return total;
 }
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-// Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
-function accountScopeDigest(key: string): string {
-  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
-  if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
-  const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
-  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');
-  const scope = { iss: payload.iss, sub: payload.sub, aud: payload.aud, clientId: payload.client_id, scope: payload.scope };
-  return scryptSync(JSON.stringify(scope), 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
-}
-
-function hardwareDigest(): string {
-  return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
-}
-
-function terraPricingVersion(): string {
-  const inputRate = 1, outputRate = 5, cacheReadRate = 0.05, cacheWriteRate = 1.25;
-  return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
-}
-
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
   return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
-    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true });
+    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
 }
 
 export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
@@ -874,13 +805,13 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
   if (config.accountScopeDigest !== accountScopeDigest(credential)) throw new Error('Manifest account scope does not match the supplied OAuth credential');
   if (Date.parse(config.authorizationExpiresAt) <= Date.now()) throw new Error('Frozen live authorization has expired');
   if (config.budget.costOrAllowance !== costCap || config.budget.taskTimeoutMs !== timeoutMs || config.budget.taskRetries !== 0) throw new Error('Driver budget, timeout, or retry settings do not match the frozen manifest');
-  const argvDigest = sha256(JSON.stringify(process.argv.slice(2)));
+  const argvDigest = driverArgvDigest(process.argv.slice(2));
   let hostArms = 0;
   for (const armName of ['baseline', 'candidate'] as const) {
     const arm = config.arms[armName];
     if (arm.harness === 'pi-standalone-sdk') {
       if (arm.version !== '1.8.0' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'pi-standalone-openai-live-smoke-v1' ||
-        !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: true })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
+        !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: false })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
       continue;
     }
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);

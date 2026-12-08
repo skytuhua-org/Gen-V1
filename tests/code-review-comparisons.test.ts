@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { ProjectTools } from "../packages/workspace/tools.ts";
 import { GitHubTools } from "../packages/workspace/github.ts";
 import type { TerminalHost } from "../packages/workspace/terminal.ts";
-import { gitProjectFixture } from "./fixtures/git-project.ts";
+import { gitProjectFixture, prepareGitProjectMainThread } from "./fixtures/git-project.ts";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -17,22 +17,7 @@ async function fixture() {
     configureAutoCrlf: true,
     connectId: "connect",
   });
-  const thread = {
-    id: "main",
-    title: "Main",
-    projectId,
-    projectName: "Fixture",
-    createdAt: new Date().toISOString(),
-    updatedAt: new Date().toISOString(),
-    status: "ready" as const,
-    epoch: 0,
-    runId: null,
-    modelId: null,
-    sessionPath: null,
-    kind: "main" as const,
-  };
-  store.internal("fixture", null, () => store.put("thread", thread.id, thread.id, thread));
-  await tools.prepareWorkspace(thread);
+  await prepareGitProjectMainThread(store, tools, projectId);
   return { tools, store, projectId, source, path: (await tools.binding(projectId, "main")).path };
 }
 

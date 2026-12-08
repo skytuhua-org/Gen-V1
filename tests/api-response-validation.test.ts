@@ -45,10 +45,43 @@ it('accepts well-formed responses for the guarded endpoints', async () => {
 });
 
 const snapshotBody = {seq: 1, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: {}, activeThreadId: null};
+const validUsage = {contextTokens: 1, contextWindow: 10, inputTokens: 1, outputTokens: 1, cost: null, activity: 'idle', sessionPercent: null, weeklyPercent: null};
+const validModelObservation = {
+  version: 1, requestId: 'request-1',
+  owner: {threadId: 't', runId: 'r', epoch: 1, sequence: 1, inputIds: [], phase: 'foreground'},
+  binding: {providerId: 'p', modelId: 'p/m', accountId: null},
+  timings: {queued: 0, acquired: 0, runtimeReady: 0, requestSent: 0, firstProviderDelta: null, firstPublicDelta: null, settled: 1, teardownConfirmed: 1},
+  usage: {inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null},
+  usageConvention: 'unreported', measurementSource: 'test', outcome: 'completed',
+};
+
+it('accepts valid snapshot-critical nested state and preserves message extension fields', async () => {
+  route('/api/snapshot', {
+    ...snapshotBody,
+    messages: [{id: 'm', threadId: 't', role: 'assistant', content: 'hello', createdAt: 'now', runId: null, sourceRefs: [{kind: 'synthetic'}]}],
+    usage: {t: validUsage}, modelRequests: {t: [validModelObservation]},
+  });
+  const api = await import('../apps/web/src/api.ts');
+  await expect(api.getSnapshot()).resolves.toMatchObject({
+    messages: [{id: 'm', sourceRefs: [{kind: 'synthetic'}]}],
+    usage: {t: {activity: 'idle'}}, modelRequests: {t: [{requestId: 'request-1'}]},
+  });
+});
+
+it('accepts supported partial pre-ledger usage rows while preserving their shape', async () => {
+  route('/api/snapshot', {...snapshotBody, usage: {t: {inputTokens: 3}}});
+  const api = await import('../apps/web/src/api.ts');
+  await expect(api.getSnapshot()).resolves.toMatchObject({usage: {t: {inputTokens: 3}}});
+});
 
 it.each([
   ['snapshot missing collections', '/api/snapshot', {seq: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
   ['snapshot non-numeric seq', '/api/snapshot', {...snapshotBody, seq: 'x'}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
+  ['snapshot fractional seq', '/api/snapshot', {...snapshotBody, seq: 1.5}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
+  ['snapshot message object content', '/api/snapshot', {...snapshotBody, messages: [{id: 'm', threadId: 't', role: 'assistant', content: {bad: true}, createdAt: 'now', runId: null}]}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
+  ['snapshot usage malformed scalar', '/api/snapshot', {...snapshotBody, usage: {t: {...validUsage, contextTokens: '1'}}}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
+  ['snapshot usage unsupported activity', '/api/snapshot', {...snapshotBody, usage: {t: {...validUsage, activity: 'waiting'}}}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
+  ['snapshot model observation incompatible revision', '/api/snapshot', {...snapshotBody, modelRequests: {t: [{...validModelObservation, version: 2}]}}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
   ['shell settings bad theme', '/api/shell-settings', {theme: 'sepia'}, (api: typeof import('../apps/web/src/api.ts')) => api.getShellSettings()],
   ['command receipt missing id', '/api/commands', {eventSeq: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.command('noop')],
   ['command receipt fractional seq', '/api/commands', {commandId: 'c', eventSeq: 1.5, result: null}, (api: typeof import('../apps/web/src/api.ts')) => api.command('noop')],

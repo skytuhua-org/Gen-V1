@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
 import { buildWidgetServer } from "../apps/server/server.ts";
-import { readArtifactAuthority, readArtifactVersionAuthority } from "../apps/server/server-durable-state.ts";
+import { readArtifactAuthority, readArtifactVersionAuthority, readResourceGrantAuthority } from "../apps/server/server-durable-state.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import { WIDGET_WORKER_CSP } from "../packages/widgets/protocol.ts";
 import { serverTestApp } from './fixtures/server-test-app.ts';
@@ -123,7 +123,8 @@ it("never embeds generated source in the trusted frame document",async()=>{
 it('rejects repeated message-paging and search query parameters instead of failing the host',async()=>{
  const {app}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]};
  for(const url of ['/api/threads/any/messages?beforeId=a&beforeId=b','/api/threads/any/messages?limit=5&limit=6','/api/threads/search?q=x&q=y','/api/threads/search?threads=a&threads=b'])expect((await app.inject({url,headers})).statusCode).toBe(400);
- expect((await app.inject({url:'/api/threads/search?q=needle',headers})).statusCode).toBe(200);
+ const omitted=await app.inject({url:'/api/threads/search?q=needle',headers});
+ expect(omitted.statusCode).toBe(400);expect(omitted.json().error.code).toBe('INVALID_INPUT');
 });
 it('keeps archived threads out of deep message search like every other thread read',async()=>{
  const {app,store}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]};
@@ -136,6 +137,17 @@ it('keeps archived threads out of deep message search like every other thread re
  });
  const found=await app.inject({url:'/api/threads/search?q=needle&threads=live,archived',headers});
  expect(found.statusCode).toBe(200);expect(found.json().threadIds).toEqual(['live']);
+});
+it('deduplicates explicit deep-search scope and ignores malformed ids before scanning',async()=>{
+ const {app,store}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),headers={host:'127.0.0.1:4317',cookie:String(boot.headers['set-cookie']).split(';')[0]};
+ store.internal('fixture.deep-search-scope',null,()=>{
+  store.put('thread','live','live',{id:'live',title:'live',status:'completed',kind:'chat',createdAt:'',updatedAt:''});
+  store.put('message','live-message','live',{id:'live-message',threadId:'live',role:'user',content:'the needle is here',createdAt:'',runId:null});
+ });
+ const found=await app.inject({url:'/api/threads/search?q=needle&threads=live,live,bad%20id,..%2Foutside',headers});
+ expect(found.statusCode).toBe(200);expect(found.json().threadIds).toEqual(['live']);
+ const malformedOnly=await app.inject({url:'/api/threads/search?q=needle&threads=bad%20id,..%2Foutside',headers});
+ expect(malformedOnly.statusCode).toBe(200);expect(malformedOnly.json().threadIds).toEqual([]);
 });
 it('rejects a malformed message limit instead of returning a smaller page', async () => {
  const {app,store}=await setup(),host='127.0.0.1:4317',boot=await app.inject({url:'/api/bootstrap',headers:{host}}),headers={host,cookie:String(boot.headers['set-cookie']).split(';')[0]};
@@ -164,6 +176,16 @@ it('fails closed when artifact authority custody contradicts the durable body',a
  });
  expect(readArtifactAuthority(store,'exact')).toMatchObject({id:'exact',threadId:'thread'});
  expect(readArtifactVersionAuthority(store,'exact',1)).toMatchObject({id:'exact',threadId:'thread'});
+});
+
+it('admits canonical generated-image provenance on resource grant authority',async()=>{
+ const {store}=await setup(),invalid=expect.objectContaining({code:'SERVER_STORE_INVALID'});
+ const provenance={kind:'generated-image',model:'gpt-image-2',promptSha256:'a'.repeat(64),generationId:'gen-1',index:0,size:'1024x1024',quality:'high',background:'auto',referenceIds:[]};
+ const resource={id:'generated',threadId:'thread',kind:'attachment',path:'/tmp/generated.png',label:'generated.png',writable:false,createdAt:'2026-01-01T00:00:00.000Z',provenance};
+ store.internal('fixture.generated-resource','thread',()=>store.put('resource','generated','thread',resource));
+ expect(readResourceGrantAuthority(store,'generated')).toMatchObject({id:'generated',provenance});
+ store.internal('fixture.bad-generated-resource','thread',()=>store.put('resource','bad-generated','thread',{...resource,id:'bad-generated',provenance:{...provenance,kind:'user-upload'}}));
+ expect(()=>readResourceGrantAuthority(store,'bad-generated')).toThrow(invalid);
 });
 
 it('fails closed on malformed durable route authority before thread or resource reads',async()=>{

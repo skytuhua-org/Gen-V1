@@ -12,6 +12,26 @@ const message=(error:unknown)=>error instanceof Error?error.message:'The failure
 const actionsJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/\d+\/job\/\d+$/;
 const isActionsCheckUrl=(repo:string,url:string|undefined)=>{const match=url?actionsJobUrl.exec(url):null;return !!match&&match[1].toLowerCase()===repo.toLowerCase();};
 
+/** Returns the exact validated external URL string, or undefined when it is not safe to render as a link. */
+export function safeExternalHttpsUrl(value:string|undefined|null):string|undefined{
+ if(!value||value.length>4096||value!==value.trim()||/[\u0000-\u0020\u007f]/.test(value))return undefined;
+ let parsed:URL;
+ try{parsed=new URL(value);}catch{return undefined;}
+ if(parsed.protocol.toLowerCase()!=='https:'||!parsed.hostname||parsed.username||parsed.password)return undefined;
+ return value;
+}
+
+/** Human-facing label for an already validated HTTPS URL. */
+export function safeExternalHttpsLinkLabel(value:string):'Open on GitHub'|'Open external details'{
+ const hostname=new URL(value).hostname.toLowerCase();
+ return hostname==='github.com'||hostname.endsWith('.github.com')?'Open on GitHub':'Open external details';
+}
+
+function ExternalGitHubLink({url,className}:{url:string|undefined;className?:string}){
+ const safe=safeExternalHttpsUrl(url);
+ return safe?<a className={className} href={safe} target="_blank" rel="noreferrer">{safeExternalHttpsLinkLabel(safe)}</a>:null;
+}
+
 /** Reads the host flag snapshot once; the panel stays identical to baseline while off. */
 export function useCiFixEnabled(active:boolean){
  const[on,setOn]=useState(false);
@@ -58,15 +78,15 @@ function LogRegion({job,error,loading}:{job?:CiFailedJob;error:string;loading:bo
  useEffect(()=>{if(!loading||loaded)return;const timer=setTimeout(()=>setLoaded(true),150);return()=>clearTimeout(timer);},[loading,loaded]);
  if(error)return<div className="pr-check-log"><p className="pr-check-log-note" role="status">{error}</p></div>;
  if(loading||!job)return<div className="pr-check-log">{loaded&&<div className="pr-check-log-skeleton" aria-hidden="true"><span/><span/><span/></div>}</div>;
- if(job.logState==='unavailable')return<div className="pr-check-log"><p className="pr-check-log-note">GitHub no longer has this log.{job.url&&<> <a href={job.url} target="_blank" rel="noreferrer">Open on GitHub</a></>}</p></div>;
- if(job.logState==='too-large')return<div className="pr-check-log"><p className="pr-check-log-note">This log is too large to preview.{job.url&&<> <a href={job.url} target="_blank" rel="noreferrer">Open on GitHub</a></>}</p></div>;
- if(job.logState!=='ready')return<div className="pr-check-log"><p className="pr-check-log-note">This check does not publish a GitHub Actions log.{job.url&&<> <a href={job.url} target="_blank" rel="noreferrer">Open on GitHub</a></>}</p></div>;
+ if(job.logState==='unavailable')return<div className="pr-check-log"><p className="pr-check-log-note">GitHub no longer has this log.{job.url&&<> <ExternalGitHubLink url={job.url}/></>}</p></div>;
+ if(job.logState==='too-large')return<div className="pr-check-log"><p className="pr-check-log-note">This log is too large to preview.{job.url&&<> <ExternalGitHubLink url={job.url}/></>}</p></div>;
+ if(job.logState!=='ready')return<div className="pr-check-log"><p className="pr-check-log-note">This check does not publish a GitHub Actions log.{job.url&&<> <ExternalGitHubLink url={job.url}/></>}</p></div>;
  return<div className="pr-check-log">
   <div className="pr-check-log-head">
    {job.failedStep&&<strong>Step: {job.failedStep}</strong>}
    <span className="pr-check-log-actions">
     <button type="button" onClick={()=>void navigator.clipboard.writeText(job.excerpt).catch(()=>{})}>Copy</button>
-    {job.url&&<a href={job.url} target="_blank" rel="noreferrer">Open on GitHub</a>}
+    {job.url&&<ExternalGitHubLink url={job.url}/>}
    </span>
   </div>
   <ExcerptBody job={job}/>
@@ -78,7 +98,7 @@ function LogRegion({job,error,loading}:{job?:CiFailedJob;error:string;loading:bo
 export function CiCheckLogDisclosure({checkName,checkState,detailsUrl,repo,failures}:{checkName:string;checkState:string;detailsUrl:string|undefined;repo:string;failures:ReturnType<typeof useCiFailureReport>}){
  const[open,setOpen]=useState(false);
  if(checkState!=='fail')return null;
- if(!isActionsCheckUrl(repo,detailsUrl))return detailsUrl?<a className="pr-check-github" href={detailsUrl} target="_blank" rel="noreferrer">Open on GitHub</a>:null;
+ if(!isActionsCheckUrl(repo,detailsUrl))return <ExternalGitHubLink className="pr-check-github" url={detailsUrl}/>;
  const job=failures.report?.jobs.find(entry=>entry.checkName===checkName);
  return<>
   <button type="button" className="pr-check-log-toggle" aria-expanded={open} aria-label={(open?'Hide log for ':'Show log for ')+checkName}
@@ -160,7 +180,7 @@ export function CiMessageChip({failure}:{failure:CiStoredFailure}){
      <strong>{job.workflowName??'Actions'} · {job.checkName}{job.failedStep?` · ${job.failedStep}`:''}</strong>
      <span className="pr-check-log-actions">
       <button type="button" onClick={()=>void navigator.clipboard.writeText(job.excerpt).catch(()=>{})}>Copy</button>
-      {job.url&&<a href={job.url} target="_blank" rel="noreferrer">Open on GitHub</a>}
+      {job.url&&<ExternalGitHubLink url={job.url}/>}
      </span>
     </div>
     <StoredExcerpt job={job}/>

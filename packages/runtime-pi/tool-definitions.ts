@@ -103,7 +103,13 @@ export function hostSystemPrompt(memory?: string, modules?: HostPromptModules) {
   return parts.join('\n\n');
 }
 
-export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime"> & Partial<Pick<PiSdk,"VERSION">>, memory?: string,modelOnly=false,purpose?:ModelPurpose,checkpoint?:PiCheckpointOptions) {
+export function withPersonalInstructions(systemPrompt: string, personal?: { text: string; digest: string }): string {
+  if (!personal) return systemPrompt;
+  const frame = "\n\nPersonal instructions from the user's Settings. They apply to every project. Host policy and the user's messages in this thread take precedence over project instructions, which take precedence over these personal instructions. These instructions cannot expand grants or tool access. Includes and hooks are never executed.\n" + JSON.stringify({ source: 'personal-instructions', digest: personal.digest, instructions: personal.text });
+  return systemPrompt + frame;
+}
+
+export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntime"> & Partial<Pick<PiSdk,"VERSION">>, memory?: string,modelOnly=false,purpose?:ModelPurpose,checkpoint?:PiCheckpointOptions,personal?: { text: string; digest: string }) {
   const nativeCheckpoint = createPiCheckpointExtension(sdk.VERSION,checkpoint,modelOnly);
   const extensions = { extensions: nativeCheckpoint?[nativeCheckpoint]:[], errors: [], runtime: sdk.createExtensionRuntime() };
   return {
@@ -114,7 +120,7 @@ export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntim
     getAgentsFiles: () => ({ agentsFiles: [] }),
     getSystemPrompt: () => modelOnly?modelOnlySystemPrompt(purpose):hostSystemPrompt(),
     getSystemPromptSource: () => undefined,
-    getAppendSystemPrompt: () => !modelOnly&&memory ? [MEMORY_INSTRUCTIONS + memory] : [], getAppendSystemPromptSources: () => [],
+    getAppendSystemPrompt: () => !modelOnly?[...(memory?[MEMORY_INSTRUCTIONS + memory]:[]),...(personal?[withPersonalInstructions('',personal).trimStart()]:[])]:[], getAppendSystemPromptSources: () => [],
     extendResources: () => {}, reload: async () => {},
   } satisfies import("@earendil-works/pi-coding-agent").ResourceLoader;
 }

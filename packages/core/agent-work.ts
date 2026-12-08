@@ -1,4 +1,5 @@
 import {randomUUID} from 'node:crypto';
+import {resolve} from 'node:path';
 import Ajv from 'ajv';
 import {z} from 'zod';
 import {Store, digest} from '../storage/store.ts';
@@ -120,7 +121,7 @@ interface WorkArtifact { id: string; workId: string; kind: 'raw-output' | 'late-
 /** Path containment for grant paths, normalized for Windows separators and
  * case; a grant outside the proven worktree loses its writable bit. */
 function pathWithin(candidate: string, root: string): boolean {
-  const norm = (value: string) => value.replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
+  const norm = (value: string) => resolve(value).replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase();
   const parent = norm(root), child = norm(candidate);
   return child === parent || child.startsWith(parent + '/');
 }
@@ -213,7 +214,7 @@ const workArtifactSchema = z.strictObject({
   id: agentRowId, workId: agentRowId, kind: z.enum(['raw-output', 'late-output']),
   value: z.string().refine(value => Buffer.byteLength(value, 'utf8') <= AGENT_WORK_LIMITS.rawOutputBytes), createdAt: z.string().min(1),
 });
-function storedAgentThread(store: Store, threadId: string): Thread | null {
+export function storedAgentThread(store: Store, threadId: string): Thread | null {
   const row = agentWorkRow(store, 'thread', threadId);
   if (!row) return null;
   const thread = checkedAgentWorkState(agentThreadSchema, row.value) as unknown as Thread;
@@ -225,7 +226,7 @@ function checkedAgentWork(value: unknown, rowId: string, rowThreadId: string | n
   if (work.workId !== rowId || rowThreadId !== work.parentOwner.threadId) invalidAgentWorkState();
   return work;
 }
-function storedAgentWorkRecord(store: Store, workId: string): AgentWorkV1 | null {
+export function storedAgentWorkRecord(store: Store, workId: string): AgentWorkV1 | null {
   const row = agentWorkRow(store, WORK_KIND, workId);
   return row ? checkedAgentWork(row.value, workId, row.threadId) : null;
 }
@@ -279,6 +280,21 @@ function storedWorkArtifacts(store: Store): WorkArtifact[] {
     if (artifact.id !== row.id || row.threadId !== null) invalidAgentWorkState();
     return artifact;
   });
+}
+
+function serializeArtifactValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value) ?? 'undefined';
+}
+function truncateUtf8ScalarSafe(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  let bytes = 0, end = 0;
+  for (const char of value) {
+    const size = Buffer.byteLength(char, 'utf8');
+    if (bytes + size > maxBytes) break;
+    bytes += size; end += char.length;
+  }
+  return value.slice(0, end);
 }
 
 /** M09 typed multi-agent work coordinator. The host stays the sole SQLite
@@ -693,7 +709,7 @@ export class AgentWorkCoordinator {
 
   private artifact(workId: string, kind: WorkArtifact['kind'], value: unknown): WorkArtifact {
     const record: WorkArtifact = {id: `${kind}:${workId}:${randomUUID()}`, workId, kind,
-      value: (typeof value === 'string' ? value : JSON.stringify(value)).slice(0, AGENT_WORK_LIMITS.rawOutputBytes),
+      value: truncateUtf8ScalarSafe(serializeArtifactValue(value), AGENT_WORK_LIMITS.rawOutputBytes),
       createdAt: new Date().toISOString()};
     this.hooks.store.internal('agentWork.artifact', this.stored(workId)?.parentOwner.threadId ?? null,
       () => this.hooks.store.put(ARTIFACT_KIND, record.id, null, record));

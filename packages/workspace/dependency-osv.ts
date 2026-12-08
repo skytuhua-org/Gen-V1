@@ -160,10 +160,12 @@ const optionalStringArray = (value: unknown) => value === undefined || (Array.is
 /** Validate the provider detail fields this normalizer consumes. Unknown OSV
  * fields are allowed, but identity and nested range containers must be shaped
  * exactly enough that malformed advisory JSON cannot masquerade as clean. */
-function validOsvDetail(raw: unknown, expectedId: string): boolean {
+export function validOsvDetail(raw: unknown, expectedId: string): boolean {
   if (!isRecord(raw) || raw.id !== expectedId || typeof raw.modified !== 'string') return false;
   if (!optionalStringArray(raw.aliases) || !optionalString(raw.withdrawn)) return false;
-  if (raw.database_specific !== undefined && !isRecord(raw.database_specific)) return false;
+  if (raw.database_specific !== undefined) {
+    if (!isRecord(raw.database_specific) || !optionalString(raw.database_specific.severity)) return false;
+  }
   if (raw.severity !== undefined) {
     if (!Array.isArray(raw.severity)) return false;
     for (const entry of raw.severity) if (!isRecord(entry) || !optionalString(entry.type) || !optionalString(entry.score)) return false;

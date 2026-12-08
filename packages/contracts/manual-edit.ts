@@ -21,7 +21,7 @@ export const manualEditSaveRequestV1 = z.strictObject({
 });
 export const manualEditSaveResponseV1 = z.strictObject({
   sha256,
-  bytes: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   checkpoint: z.enum(["captured", "excluded", "unavailable", "disabled"]),
   checkpointId: z.string().optional(),
 });

@@ -63,3 +63,44 @@ it("appends after same-createdAt rows in stream order instead of tiebreaking by 
   const result = applyRuntimeEvent(snapshot, event(11, "a", message("latest", "a", "")));
   expect(result!.messages.map((item) => item.id)).toEqual(["retained", "latest"]);
 });
+
+it.each([
+  ["non-string content", { content: { bad: true } }],
+  ["an incompatible role", { role: "system" }],
+  ["missing identity", { id: undefined }],
+  ["a thread mismatch", { threadId: "other" }],
+] as const)("rejects a message event with %s without touching last-good state", (_name, patch) => {
+  const snapshot = base(5, []);
+  const malformed = { ...message("m1", "t1", "2026-01-01T00:00:00Z"), ...patch };
+  expect(applyRuntimeEvent(snapshot, event(6, "t1", malformed as Message))).toBeNull();
+  expect(snapshot.seq).toBe(5);
+  expect(snapshot.messages).toEqual([]);
+});
+
+it("accepts a valid usage event and rejects malformed scalar invariants", () => {
+  const usage = {
+    contextTokens: 10, contextWindow: 100, inputTokens: 3, outputTokens: 4, cost: 0,
+    activity: "running", sessionPercent: null, weeklyPercent: null,
+  };
+  const snapshot = base(5, []);
+  const usageEvent = (seq: number, value: unknown): WorkspaceEvent => ({ seq, type: "runtime.usage", threadId: "t1", payload: { result: { usage: value } } } as unknown as WorkspaceEvent);
+  const valid = applyRuntimeEvent(snapshot, usageEvent(6, usage));
+  expect(valid?.usage.t1).toMatchObject({ activity: "running", contextTokens: 10 });
+  expect(applyRuntimeEvent(snapshot, usageEvent(6, { ...usage, contextTokens: "10" }))).toBeNull();
+  expect(applyRuntimeEvent(snapshot, usageEvent(6, { ...usage, activity: "exploding" }))).toBeNull();
+});
+
+it("accepts schema-versioned model observations and rejects incompatible revisions", () => {
+  const observation = (version: number) => ({
+    version, requestId: "request-1",
+    owner: { threadId: "t1", runId: "r", epoch: 1, sequence: 1, inputIds: [], phase: "foreground" },
+    binding: { providerId: "p", modelId: "p/m", accountId: null },
+    timings: { queued: 0, acquired: 0, runtimeReady: 0, requestSent: 0, firstProviderDelta: null, firstPublicDelta: null, settled: 1, teardownConfirmed: 1 },
+    usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+    usageConvention: "unreported", measurementSource: "test", outcome: "completed",
+  });
+  const snapshot = base(5, []);
+  const observationEvent = (seq: number, value: unknown): WorkspaceEvent => ({ seq, type: "runtime.model.observation", threadId: "t1", payload: { result: { modelRequest: value } } } as unknown as WorkspaceEvent);
+  expect(applyRuntimeEvent(snapshot, observationEvent(6, observation(1)))?.modelRequests?.t1?.[0]?.requestId).toBe("request-1");
+  expect(applyRuntimeEvent(snapshot, observationEvent(6, observation(2)))).toBeNull();
+});

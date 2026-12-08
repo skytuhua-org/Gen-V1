@@ -54,7 +54,7 @@ const editAttributionSchema = z.enum(EDIT_RECEIPT_ATTRIBUTION);
 
 const boundedBlobRefSchema = z.strictObject({
   ref: sha256,
-  bytes: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   retention: z.enum(["AVAILABLE", "EXPIRED", "MISSING"]),
 });
 
@@ -128,7 +128,7 @@ export type RestorePlanV1 = z.infer<typeof restorePlanV1Schema>;
 const selectiveCommitHunkSchema = z.strictObject({
   path: checkpointPathSchema,
   // Index into the candidate hunk list of the proven pre/post image pair.
-  index: z.number().int().nonnegative(),
+  index: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   digest: sha256,
 });
 export type SelectiveCommitHunk = z.infer<typeof selectiveCommitHunkSchema>;

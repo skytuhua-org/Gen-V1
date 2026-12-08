@@ -1,4 +1,5 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
+import {AxeBuilder} from '@axe-core/playwright';
 import {createWorkspaceCanvas} from '../../packages/core/workspace-layout';
 import type {HostCommand,Thread} from '../../packages/contracts';
 import type {WorkspaceEnvelope} from '../../packages/contracts/workspace';
@@ -31,12 +32,13 @@ async function fixture(page:Page,started=false,empty=false,modelsState:'ready'|'
   }
   if(command.type==='workspace.canvas.select')envelope.state.activeCanvasId=String(p.canvasId);
   if(command.type==='workspace.canvas.viewport'){const canvas=envelope.state.canvases.find(value=>value.id===p.canvasId)!;canvas.viewport={x:Number(p.x),y:Number(p.y),zoom:Number(p.zoom)};}
-  envelope.state.revision++;return route.fulfill({json:{commandId:command.id,seq:snapshot.seq,result:envelope}});
+  envelope.state.revision++;return route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:envelope}});
  });
  await page.route('**/api/commands',async route=>{
   const command=route.request().postDataJSON() as HostCommand;commands.push(command);let result:unknown={};
   if(command.type==='thread.mode')snapshot.threads.find(value=>value.id===command.threadId)!.mode=command.payload.mode as Thread['mode'];
   else if(command.type==='thread.create'){const sideParentId=typeof command.payload.sideParentId==='string'?command.payload.sideParentId:undefined,projectId=typeof command.payload.projectId==='string'?command.payload.projectId:undefined,created={...snapshot.threads[0],id:sideParentId?'side-thread':'new-thread',title:'New chat',sideParentId,projectId,projectName:projectId?envelope.projects.find(value=>value.id===projectId)?.name??'Conversations':'Conversations',sessionPath:null,workspaceId:undefined,runId:null};snapshot.threads.push(created);result=created;}
+  else if(command.type==='resource.revoke'){snapshot.resources=snapshot.resources.filter(resource=>resource.id!==command.payload.resourceId);}
   else return route.fallback();
   snapshot.seq++;return route.fulfill({json:{commandId:command.id,seq:snapshot.seq,result}});
  });
@@ -52,6 +54,94 @@ async function composerAction(page:Page,name:string){
  await page.getByRole('button',{name:'More composer actions',exact:true}).click();
  await page.getByRole('menuitem',{name,exact:true}).click();
 }
+
+async function settleAnimations(locator:Locator){
+ await locator.evaluate(async root=>{
+  const elements=[root,...root.querySelectorAll('*')];
+  await Promise.allSettled(elements.flatMap(element=>element.getAnimations().map(animation=>animation.finished)));
+ });
+}
+
+async function composerGeometry(page:Page){
+ return page.locator('.composer').first().evaluate(node=>{
+  const measure=(selector:string)=>{const element=node.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect(),style=getComputedStyle(element);return{width:rect.width,height:rect.height,visibility:style.visibility,display:style.display};};
+  const rect=node.getBoundingClientRect(),style=getComputedStyle(node),contentWidth=rect.width-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-parseFloat(style.borderLeftWidth)-parseFloat(style.borderRightWidth);
+  return {width:contentWidth,clientWidth:node.clientWidth,scrollWidth:node.scrollWidth,controls:{
+   attach:measure('.attach-button'),project:measure('.composer-project'),runtime:measure('.runtime-pill'),mode:measure('.mode-toggle'),usage:measure('.composer-usage-launcher'),context:measure('.context-button'),voice:measure('.composer-voice'),enhance:measure('.composer-enhance'),send:measure('.send-button'),model:measure('.model-picker-trigger'),overflow:measure('.composer-overflow')
+  }};
+ });
+}
+
+test('composer controls move into overflow before compression and keep inline minimum geometry',async({page})=>{
+ await fixture(page);
+ for(const width of [320,360,500,700,1000]){
+  await page.setViewportSize({width,height:900});
+  await expect.poll(async()=>(await composerGeometry(page)).controls.overflow?.visibility).toBe('visible');
+  const geometry=await composerGeometry(page);
+  expect(geometry.width).toBeLessThanOrEqual(720);
+  expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth+1);
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  for(const key of ['usage','context','voice'] as const)expect(geometry.controls[key]?.visibility).toBe('hidden');
+ }
+ await page.setViewportSize({width:700,height:900});
+ const trigger=page.getByRole('button',{name:'More composer actions',exact:true});await expect(trigger).toBeVisible();
+ await page.getByRole('textbox',{name:'Message',exact:true}).focus();
+ for(let index=0;index<12;index++){
+  await page.keyboard.press('Tab');
+  const hiddenFocused=await page.locator('.composer').first().evaluate(node=>{const active=document.activeElement;return active instanceof HTMLElement&&node.contains(active)&&getComputedStyle(active).visibility==='hidden';});
+  expect(hiddenFocused).toBe(false);
+ }
+ await trigger.click();
+ const menu=page.getByRole('menu',{name:'More composer actions',exact:true}),usageRow=page.getByRole('menuitem',{name:'Show live usage',exact:true});
+ await expect(usageRow).toBeVisible();
+ await settleAnimations(menu);
+ const menuBox=await menu.boundingBox(),rowBox=await usageRow.boundingBox(),menuStyle=await menu.evaluate(element=>{const style=getComputedStyle(element);return{paddingLeft:style.paddingLeft,paddingRight:style.paddingRight,paddingTop:style.paddingTop,paddingBottom:style.paddingBottom,background:style.backgroundColor,borderColor:style.borderColor,boxShadow:style.boxShadow};}),rowStyle=await usageRow.evaluate(element=>{const style=getComputedStyle(element);return{fontSize:style.fontSize,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight};});
+ expect(Math.abs(menuBox!.width-184)).toBeLessThan(0.5);expect(rowBox!.height).toBeCloseTo(32,1);
+ expect(menuStyle.paddingLeft).toBe('8px');expect(menuStyle.paddingRight).toBe('8px');expect(menuStyle.paddingTop).toBe('6px');expect(menuStyle.paddingBottom).toBe('6px');
+ expect(rowStyle.fontSize).toBe('12px');expect(rowStyle.paddingLeft).toBe('8px');expect(rowStyle.paddingRight).toBe('8px');
+ await usageRow.focus();
+ const focusStyle=await usageRow.evaluate(element=>{const style=getComputedStyle(element);return{outlineWidth:style.outlineWidth,outlineStyle:style.outlineStyle,outlineOffset:style.outlineOffset};});
+ expect(focusStyle.outlineWidth).toBe('2px');expect(focusStyle.outlineStyle).toBe('solid');expect(focusStyle.outlineOffset).toBe('-2px');
+ await expect(page.getByRole('menuitem',{name:'Show live usage',exact:true})).toBeVisible();
+ expect(await page.getByRole('menuitem',{name:'Show live usage',exact:true}).count()).toBe(1);
+ await page.getByRole('menuitem',{name:'Show live usage',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
+
+ await page.setViewportSize({width:1440,height:900});
+ await expect.poll(async()=>(await composerGeometry(page)).controls.overflow?.display).toBe('none');
+ const wide=await composerGeometry(page);
+ expect(wide.width).toBeGreaterThan(720);
+ expect(wide.scrollWidth).toBeLessThanOrEqual(wide.clientWidth+1);
+ const minimums={attach:[29,29],project:[112,29],runtime:[0,29],mode:[0,30],usage:[28,29],context:[28,28],voice:[24,29],enhance:[32,29],send:[30,30],model:[120,0]} as const;
+ for(const key of Object.keys(minimums) as (keyof typeof minimums)[]){
+  const control=wide.controls[key],[width,height]=minimums[key];
+  expect(control?.visibility,key).toBe('visible');
+  expect(control?.width??0,key).toBeGreaterThanOrEqual(width);
+  expect(control?.height??0,key).toBeGreaterThanOrEqual(height);
+ }
+ await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:'More composer actions',exact:true})).toBeHidden();
+});
+
+test('composer attachment chips use 24px removal targets without changing global resource chips',async({page})=>{
+ const host=await fixture(page);
+ host.snapshot.resources=[{id:'attached-notes',threadId:'task-thread',kind:'attachment',path:'C:/fixture/notes.txt',label:'notes.txt',writable:true,createdAt:'2026-11-05T00:00:00Z'}];await host.publish();
+ const chip=page.locator('.composer-attachment-band .resource-chip',{hasText:'notes.txt'}),remove=chip.getByRole('button',{name:'Remove resource notes.txt',exact:true});
+ await expect(chip).toBeVisible();await expect(remove).toBeVisible();
+ await settleAnimations(page.locator('.composer-attachment-band'));
+ const chipBox=await chip.boundingBox(),removeBox=await remove.boundingBox();
+ expect(chipBox!.height).toBeCloseTo(32,1);expect(removeBox!.width).toBeCloseTo(24,1);expect(removeBox!.height).toBeCloseTo(24,1);
+ const outside=await page.evaluate(()=>{
+  const chip=document.createElement('span');chip.className='resource-chip';chip.textContent='outside.txt';
+  const button=document.createElement('button');button.className='resource-chip-remove';chip.appendChild(button);document.body.appendChild(chip);
+  const chipRect=chip.getBoundingClientRect(),buttonRect=button.getBoundingClientRect();chip.remove();
+  return{chipHeight:chipRect.height,removeWidth:buttonRect.width,removeHeight:buttonRect.height};
+ });
+ expect(outside.removeWidth).toBeCloseTo(16,1);expect(outside.removeHeight).toBeCloseTo(16,1);
+ await remove.click();
+ expect(host.commands.filter(command=>command.type==='resource.revoke').map(command=>command.payload.resourceId)).toEqual(['attached-notes']);
+ await expect(chip).toHaveCount(0);
+});
 test('empty workspace prompts update the owned draft and focus its final caret',async({page})=>{
  await fixture(page,false,true);
  const hero=page.getByRole('region',{name:'Start a conversation',exact:true}),draft=page.getByRole('textbox',{name:'Message',exact:true});
@@ -112,7 +202,7 @@ test('text entry shares its first row with Changes and Create PR at wide and nar
  await expect(draft).toHaveValue('Create a pull request for the current changes.\n\nKeep this thought');await expect(draft).toBeFocused();
 });
 
-test('tier-2 composer controls collapse into the overflow menu below 560px and keep working',async({page})=>{
+test('tier-2 composer controls collapse into the overflow menu below 720px and keep working',async({page})=>{
  await fixture(page);await page.setViewportSize({width:390,height:844});
  const trigger=page.getByRole('button',{name:'More composer actions',exact:true});
  await expect(trigger).toBeVisible();
@@ -187,13 +277,22 @@ test('attachment band reverses an interrupted exit without removing the live row
 test('composer removes repeated captions and toggles Build Plan without changing its draft',async({page})=>{
  const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep this thought');
  for(const text of ['Local workspace','Enter to send · Shift + Enter for a new line','Legacy connection'])await expect(page.getByText(text,{exact:true})).toHaveCount(0);
- const toggle=page.getByRole('button',{name:'Task mode',exact:true});await expect(toggle).toHaveText('Build');await toggle.click();await expect(toggle).toHaveText('Plan');await toggle.click();await expect(toggle).toHaveText('Build');await expect(draft).toHaveValue('Keep this thought');
+ const toggle=page.getByRole('button',{name:'Task mode: Build. Switch to Plan.',exact:true});await expect(toggle).toHaveText('Build');await expect(toggle).toHaveAttribute('aria-pressed','false');await expect(toggle).toHaveAttribute('title','Task mode: Build. Switch to Plan.');
+ expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.mode-toggle'))).toEqual([]);
+ await toggle.focus();await page.keyboard.press('Enter');const planToggle=page.getByRole('button',{name:'Task mode: Plan. Switch to Build.',exact:true});await expect(planToggle).toHaveText('Plan');await expect(planToggle).toHaveAttribute('aria-pressed','true');await expect(planToggle).toHaveAttribute('title','Task mode: Plan. Switch to Build.');await expect(planToggle).toBeFocused();
+ expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.mode-toggle'))).toEqual([]);
+ await planToggle.click();await expect(toggle).toHaveText('Build');await expect(draft).toHaveValue('Keep this thought');
  expect(host.commands.filter(value=>value.type==='thread.mode').map(value=>value.payload.mode)).toEqual(['plan','build']);
+ let releaseUpload!:()=>void;const uploadGate=new Promise<void>(resolve=>{releaseUpload=resolve;});await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON();if(command.type!=='resource.upload')return route.fallback();await uploadGate;return route.fallback();});
+ await page.locator('.composer-dock input[type=file]').setInputFiles({name:'busy.txt',mimeType:'text/plain',buffer:Buffer.from('busy')});await expect(toggle).toBeDisabled();await expect(toggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');releaseUpload();await expect.poll(()=>host.commands.some(value=>value.type==='resource.upload')).toBe(true);await expect(toggle).toBeEnabled();await expect(toggle).toHaveAttribute('title','Task mode: Build. Switch to Plan.');
+ host.snapshot.threads[0].runId='active-run';host.snapshot.threads[0].status='working';host.snapshot.threads[0].mode='build';await host.publish();await expect(toggle).toBeDisabled();await expect(toggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
+ host.snapshot.threads[0].mode='plan';await host.publish();await expect(planToggle).toBeDisabled();await expect(planToggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(planToggle).toHaveAttribute('aria-label','Task mode: Plan. Switch to Build.');
+ host.snapshot.threads[0].runId=null;host.snapshot.threads[0].status='ready';host.snapshot.threads[0].mode='build';await host.publish();await expect(toggle).toBeEnabled();
  await draft.focus();const composerFocus=await page.locator('.composer').evaluate(node=>{const style=getComputedStyle(node);return{boxShadow:style.boxShadow,outlineStyle:style.outlineStyle};});
  expect(composerFocus.boxShadow).not.toBe('none');expect(composerFocus.outlineStyle).toBe('none');
  await page.emulateMedia({reducedMotion:'reduce'});expect(await page.locator('.composer').evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
  await page.screenshot({path:'.harness-frontend-refinement/shell-desktop.png'});
- await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');
+ await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
  const send=await page.getByRole('button',{name:'Send message',exact:true}).boundingBox();expect(send!.x+send!.width).toBeLessThanOrEqual(390);await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'.harness-frontend-refinement/shell-narrow.png'});
 });
@@ -299,4 +398,46 @@ test('enhance control stays reachable at narrow widths',async({page})=>{
  const enhance=page.getByRole('button',{name:'Enhance prompt',exact:true});await expect(enhance).toBeVisible();await expect(enhance).toBeEnabled();
  const bounds=await enhance.boundingBox();expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for (const step of ['immediate', 'blur', 'enhance-and-restore', 'journal-round-trip']) test('paste collapse undo respects ' + step, async ({page}) => {
+  await fixture(page,false,false,'ready','openai/model');
+  const draft = page.getByRole('textbox',{name:'Message',exact:true});
+  const enhancement = page.getByRole('button',{name:'Enhance prompt',exact:true});
+  const chip = page.locator('.pasted-text-chip').first();
+  const inputText = Array.from({length:45},(_,i)=>'paste row '+i).join('\n');
+  await draft.fill('rough thought');
+  await expect(enhancement).toBeEnabled();
+  await draft.focus();
+  await draft.evaluate((node,value)=>{
+    const dt = new DataTransfer(); dt.setData('text/plain',value);
+    node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+  },inputText);
+  await expect(chip).toBeVisible();
+  if (step==='blur') { await enhancement.focus(); await draft.focus(); }
+  if (step==='enhance-and-restore') {
+    await page.route('**/api/composer-enhance', route=>route.fulfill({json:{draft:'rewritten draft',usedProjectContext:false}}));
+    await enhancement.click();
+    await expect(draft).toHaveValue('rewritten draft');
+    await page.getByRole('status').filter({hasText:'Draft enhanced.'}).getByRole('button',{name:'Undo',exact:true}).click();
+    await expect(draft).toHaveValue('rough thought');
+    await expect(draft).toBeFocused();
+  }
+  if (step === 'journal-round-trip') {
+    await draft.evaluate(async () => {
+      const path = '/src/journal.ts', journal = await import(path);
+      await journal.journalWrite('draft:task-thread', 'temporary draft');
+      await journal.journalWrite('draft:task-thread', 'rough thought');
+    });
+    await expect(draft).toHaveValue('rough thought');
+    await expect(draft).toBeFocused();
+  }
+  await draft.press('Control+z');
+  if(step==='immediate') {
+    await expect(chip).toBeHidden();
+    await expect(draft).toHaveValue('rough thought'+inputText);
+  } else {
+    await expect(chip).toBeVisible();
+    expect(await draft.inputValue()).not.toContain(inputText);
+  }
 });
