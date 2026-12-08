@@ -27,11 +27,14 @@ configuration, so the evidence chain binds platform and worker proofs to the
 same observed backend within one run. The M03 artifact is uploaded alongside
 the worker proof artifact; neither is committed by the lane.
 
-Operator overrides (`M03_DOCKER_PATH`, `M03_DOCKER_HOST`, `M13_M03_PROOF`)
-still win when set, so a hardened prepared runner can reproduce the lane with
-its own daemon; when `M13_M03_PROOF` points at an existing PASS artifact the
-in-lane platform proof can be skipped by editing the step condition, keeping
-the original prepared-runner flow available.
+The lane reads `M03_DOCKER_PATH` and `M03_DOCKER_HOST` from the process
+environment when present, so a self-hosted prepared runner whose machine
+environment provides them can bind its own daemon instead of the discovered
+default. A hosted `workflow_dispatch` run cannot set process environment
+variables and always uses the self-preparing discovery path; operators who
+need a custom backend must run the lane on a prepared self-hosted runner.
+`M13_M03_PROOF` is not a lane input: the in-lane platform proof always runs
+so the worker evidence binds to the same observed backend within one run.
 
 ## Running
 
