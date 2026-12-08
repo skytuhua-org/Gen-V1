@@ -15,6 +15,7 @@ import {UsageSummary,WorkspaceLauncher,GrantedFiles,RecordedDiffPanel,OutputPane
 import {getPreferences,type UiPreferences} from '../../../packages/contracts/preferences.ts';
 import type {TimeFormat} from './time-format';
 import {Artifact} from './Artifact.tsx';
+import {SurfaceBoundary} from './SurfaceBoundary';
 import {PlanStatus} from './PlanStatus.tsx';
 import {TaskMemory} from './TaskMemory.tsx';
 import {z} from 'zod';
@@ -228,7 +229,7 @@ function ArtifactSurface({binding,snapshot,refresh,active}:{binding:PanelBinding
  const artifact=snapshot.artifacts.find(item=>item.id===binding.artifactId&&item.threadId===binding.threadId&&item.lifecycle==='active');
  if(!artifact)return <p className="panel-note">This artifact is no longer available in its owning conversation.</p>;
  const theme=snapshot.settings.theme==='system'?(systemDark?'dark':'light'):snapshot.settings.theme;
- return <Artifact embedded artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} active={active}/>;
+ return <SurfaceBoundary resetKey={`${artifact.id}:${artifact.revision}`} label="artifact"><Artifact embedded artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} active={active}/></SurfaceBoundary>;
 }
 function NavigationSurface({snapshot,selectedId,select}:{snapshot:Snapshot;selectedId?:string;select?: (id:string)=>void|Promise<void>}){
  const[error,setError]=useState('');return <nav className="live-navigation" aria-label="Conversation navigation">{error&&<p role="status" className="error-text">{error}</p>}{snapshot.threads.filter(thread=>thread.kind!=='delegate').toSorted((a,b)=>b.updatedAt.localeCompare(a.updatedAt)).map(thread=><button key={thread.id} disabled={!select} aria-current={thread.id===selectedId?'page':undefined} onClick={()=>{if(select)void Promise.resolve(select(thread.id)).catch(reason=>setError(message(reason)));}}><small>{thread.projectName||'Personal'} · {thread.status}</small><strong>{displayThreadTitle(thread)}</strong></button>)}</nav>;
