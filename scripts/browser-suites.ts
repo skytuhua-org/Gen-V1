@@ -29,6 +29,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('artifact-settle', ['artifact-settle.spec.ts']),
   suite('browser-action'),
   suite('browser-find'),
+  suite('browser-action', ['browser-action.spec.ts', 'browser-bookmarks.spec.ts']),
   suite('background-work'),
   suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('ui-shell-overlays'),
