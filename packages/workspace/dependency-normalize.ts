@@ -5,7 +5,7 @@ const semver = createRequire(import.meta.url)('semver') as {
   satisfies:(v:string,range:string)=>boolean;
 };
 import type {DependencyFinding, DependencyOccurrence, DependencyRemoteAlert, DependencySeverity} from '../contracts/dependency-check.ts';
-import type {OsvScanResult} from './dependency-osv.ts';
+import {validOsvDetail, type OsvScanResult} from './dependency-osv.ts';
 
 /**
  * Pure normalizer for advisory evidence (plan r1 §Normalize): groups advisories by
@@ -36,7 +36,17 @@ const RANK: Record<DependencySeverity, number> = {unknown: 0, low: 1, medium: 2,
 export function cvss31BaseScore(vector: string): number | null {
   const m = /^CVSS:3\.[01]\/(.+)$/.exec(vector.trim());
   if (!m) return null;
-  const parts = Object.fromEntries(m[1].split('/').map(p => p.split(':')));
+  const metrics = m[1].split('/');
+  if (metrics.length !== 8) return null;
+  const parts: Record<string, string> = {};
+  for (const metric of metrics) {
+    const separator = metric.indexOf(':');
+    if (separator <= 0) return null;
+    const key = metric.slice(0, separator), value = metric.slice(separator + 1);
+    if (parts[key] !== undefined) return null;
+    parts[key] = value;
+  }
+  if (['AV', 'AC', 'PR', 'UI', 'S', 'C', 'I', 'A'].some(key => parts[key] === undefined)) return null;
   const V = {AV: {N: .85, A: .62, L: .55, P: .2}, AC: {L: .77, H: .44}, UI: {N: .85, R: .62}, S: {U: 'U', C: 'C'}, C: {H: .56, L: .22, N: 0}, I: {H: .56, L: .22, N: 0}, A: {H: .56, L: .22, N: 0}};
   const PRu = {N: .85, L: .62, H: .27}, PRc = {N: .85, L: .68, H: .5};
   const get = <T extends object>(map: T, key: string | undefined) => key !== undefined && key in map ? map[key as keyof T] as number : undefined;
@@ -49,13 +59,17 @@ export function cvss31BaseScore(vector: string): number | null {
   const exploit = 8.22 * av! * ac! * pr! * ui!;
   if (impact <= 0) return 0;
   const base = scope === 'U' ? impact + exploit : 1.08 * (impact + exploit);
-  return Math.min(Math.ceil(base * 10) / 10, 10);
+  // CVSS v3.1 roundup works on decimal hundred-thousandths, not binary ceil boundaries.
+  const scaled = Math.round(base * 100_000);
+  const rounded = scaled % 10_000 === 0 ? scaled / 100_000 : (Math.floor(scaled / 10_000) + 1) / 10;
+  return Math.min(rounded, 10);
 }
 
 const scoreSeverity = (score: number): DependencySeverity => score >= 9 ? 'critical' : score >= 7 ? 'high' : score >= 4 ? 'medium' : 'low';
 
 function recordSeverity(rec: OsvRecord): {severity: DependencySeverity; source?: string} {
-  const named = rec.database_specific?.severity?.toLowerCase();
+  const databaseSeverity = rec.database_specific?.severity;
+  const named = typeof databaseSeverity === 'string' ? databaseSeverity.toLowerCase() : undefined;
   if (named && GH_SEVERITY[named]) return {severity: GH_SEVERITY[named], source: `database_specific ${named.toUpperCase()}`};
   for (const entry of rec.severity ?? []) {
     if (entry.type === 'CVSS_V3' && typeof entry.score === 'string') {
@@ -85,7 +99,7 @@ function affectedState(rec: OsvRecord, ecosystem: string, name: string, version:
   for (const entry of rec.affected ?? []) {
     if (entry.package?.name !== name) continue;
     const eco = entry.package?.ecosystem;
-    if (eco !== undefined && eco !== OSV_ECOSYSTEM[ecosystem]) continue;
+    if (eco !== OSV_ECOSYSTEM[ecosystem]) continue;
     matched = true;
     if (Array.isArray(entry.versions) && entry.versions.includes(version)) affected = true;
     for (const range of entry.ranges ?? []) {
@@ -179,7 +193,7 @@ export function normalizeFindings(occurrences: readonly DependencyOccurrence[], 
     for (const ref of outcome.vulns) {
       const detail = scan.details[ref.id] as OsvRecord | undefined;
       if (!detail) {incompleteEvidence = true; coverage.push(`occurrence-${occ.occurrenceId}: detail-missing-${ref.id}`); continue;}
-      if (typeof detail !== 'object' || detail === null || Array.isArray(detail) || detail.id !== ref.id) {
+      if (!validOsvDetail(detail, ref.id)) {
         incompleteEvidence = true;
         coverage.push(`occurrence-${occ.occurrenceId}: detail-invalid-${ref.id}`);
         continue;
