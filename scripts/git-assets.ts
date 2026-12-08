@@ -1,9 +1,8 @@
-import {createHash} from 'node:crypto';
 import {copyFile,lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {sha256Hex as sha} from './hashing.ts';
 import {z} from 'zod';
-const sha=(data:Buffer)=>createHash('sha256').update(data).digest('hex');
 interface File{path:string;bytes:number;sha256:string}
 const sha256Hex=z.string().regex(/^[a-f0-9]{64}$/);
 const archiveSchema=z.strictObject({version:z.string().min(1).max(100),url:z.string().url().max(2048),archiveSha256:sha256Hex});

@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { extname, join, relative, resolve } from 'node:path';
+import {sha256Hex} from './hashing.ts';
 import ts from 'typescript';
 
 export interface UiViolation {
@@ -179,7 +179,7 @@ function lintMarkup(text: string, file: string): UiViolation[] {
       const before = text.slice(0, start), lines = before.split('\n');
       violations.push({ file, line: lines.length, column: lines.at(-1)!.length + 1, rule: 'ad-hoc-overlay',
         message: 'HTML overlay surface: use packages/ui-shell primitives; legacy markup requires an individually reviewed migration entry.',
-        fingerprint: createHash('sha256').update(tag).digest('hex') });
+        fingerprint: sha256Hex(tag) });
     }
   }
   return violations;
@@ -223,7 +223,7 @@ function lintStyles(text: string, file: string): UiViolation[] {
           || ['fixed', 'absolute'].includes(new Map(block.declarations).get('position') ?? '') && overlayClass(block.header.replace(/[.#:[\]>+~(),]/g, ' '))) {
           violations.push({ file, line: lines.length, column: lines.at(-1)!.length + 1, rule: 'ad-hoc-overlay',
             message: 'Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.',
-            fingerprint: createHash('sha256').update(block.header + JSON.stringify(block.declarations)).digest('hex') });
+            fingerprint: sha256Hex(block.header + JSON.stringify(block.declarations)) });
         }
         for (const [name, value] of block.rawDeclarations) {
           if (!['transition', 'transition-duration', 'animation', 'animation-duration'].includes(name.trim())) continue;
@@ -234,7 +234,7 @@ function lintStyles(text: string, file: string): UiViolation[] {
           if (durations.some(duration => tokenDurations.has(duration)) || curves.some(curve => tokenCurves.has(curve))) {
             violations.push({ file, line: lines.length, column: lines.at(-1)!.length + 1, rule: 'off-token-motion',
               message: 'Motion literal duplicates a design token: use var(--ui-motion-*) / var(--ui-ease-*) instead.',
-              fingerprint: createHash('sha256').update(block.header + name + value).digest('hex') });
+              fingerprint: sha256Hex(block.header + name + value) });
           }
         }
       }
@@ -297,7 +297,7 @@ export function lintUiProgram(program: ts.Program, files: string[], root: string
       const { line, character } = source!.getLineAndCharacterOfPosition(start);
       const syntax = printer.printNode(ts.EmitHint.Unspecified, node, source!);
       violations.push({ file: path, line: line + 1, column: character + 1, rule, message,
-        fingerprint: createHash('sha256').update(syntax).digest('hex') });
+        fingerprint: sha256Hex(syntax) });
     }
     function rendered(expression: ts.Expression, falsyVisible = true, seen = new Set<ts.Node>()) {
       expression = unwrap(expression);

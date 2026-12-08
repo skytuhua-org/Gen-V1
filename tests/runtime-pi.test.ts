@@ -305,6 +305,31 @@ describe("SDK lifecycle normalization", () => {
     expect(events.every(e => e.threadId === "task-a" && e.runId === "run-a" && e.epoch === 3)).toBe(true);
   });
 
+  it("suppresses a transient provider error only while Pi will retry it", () => {
+    const events: Record<string, unknown>[] = [];
+    const normalizer = new EventNormalizer(ctx, e => events.push(e));
+    const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "temporary provider failure" };
+    normalizer.accept({ type: "message_end", message: failed }, { isIdle: false });
+    normalizer.accept({ type: "agent_end", willRetry: true }, { isIdle: false });
+    expect(events.some(event => event.type === "error")).toBe(false);
+    normalizer.accept({ type: "auto_retry_start", attempt: 1, maxAttempts: 2 }, { isIdle: false, isRetrying: true });
+
+    normalizer.accept({ type: "message_end", message: failed }, { isIdle: false, isRetrying: false });
+    normalizer.accept({ type: "agent_end", willRetry: false }, { isIdle: false });
+    expect(events.some(event => event.type === "error")).toBe(false);
+    normalizer.accept({ type: "auto_retry_end", success: false, finalError: "final provider failure" }, { isIdle: false });
+    expect(events.filter(event => event.type === "error").map(event => event.message)).toEqual(["final provider failure"]);
+  });
+
+  it("emits a provider error at agent end when Pi will not retry it", () => {
+    const events: Record<string, unknown>[] = [];
+    const normalizer = new EventNormalizer(ctx, e => events.push(e));
+    normalizer.accept({ type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "provider failure" } }, { isIdle: false });
+    expect(events.some(event => event.type === "error")).toBe(false);
+    normalizer.accept({ type: "agent_end", willRetry: false }, { isIdle: false });
+    expect(events.filter(event => event.type === "error").map(event => event.message)).toEqual(["provider failure"]);
+  });
+
   it("never settles on agent_end, during retries, or before the SDK is idle", () => {
     const events: Record<string, unknown>[] = [];
     const normalizer = new EventNormalizer(ctx, e => events.push(e));

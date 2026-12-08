@@ -1,5 +1,4 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { sha256File } from './hash.ts';
 import { canonical, inside } from './security.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { hostFlagEnabled } from './host-flags.ts';
@@ -98,16 +97,7 @@ export function classifyShellCommand(_command: string): { effectful: true; effec
 }
 
 export const MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024;
-export async function digestFileSha256(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  let bytes = 0;
-  for await (const chunk of createReadStream(path)) {
-    bytes += (chunk as Buffer).length;
-    if (bytes > MAX_EXECUTABLE_BYTES) throw new HarnessError('RESOURCE_LIMIT', 'Executable exceeds the digest size limit');
-    hash.update(chunk as Buffer);
-  }
-  return hash.digest('hex');
-}
+export const digestFileSha256 = (path: string) => sha256File(path, MAX_EXECUTABLE_BYTES, 'Executable exceeds the digest size limit');
 
 export interface AdvisoryRisk {
   label: 'Advisory';

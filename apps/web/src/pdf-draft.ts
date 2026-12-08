@@ -18,6 +18,7 @@ const finishRequest = (id: string, error?: unknown, draft?: PdfDraft) => {
   if (!pending.size) { clearTimeout(idleTimer); idleTimer = setTimeout(teardown, IDLE_TEARDOWN_MS); }
 };
 const rejectAll = (error: unknown) => { for (const id of [...pending.keys()]) finishRequest(id, error); };
+const destroyWorker = (error: unknown) => { rejectAll(error); teardown(); };
 function teardown() {
   if (!worker) return;
   const doomed = worker; worker = undefined;
@@ -35,7 +36,7 @@ function shared(): Worker {
     rejectAll(new Error(`The PDF draft worker could not process this document.${detail ? ` ${detail}` : ''}`));
     teardown();
   };
-  created.onmessageerror = () => rejectAll(new Error('Invalid PDF draft worker response.'));
+  created.onmessageerror = () => destroyWorker(new Error('Invalid PDF draft worker response.'));
   created.onmessage = ({ data }: MessageEvent<unknown>) => {
     if (!data || typeof data !== 'object' || !('id' in data) || typeof data.id !== 'string') { rejectAll(new Error('Invalid PDF draft worker response.')); teardown(); return; }
     // A reply for an aborted or timed-out request arrives after its entry is
@@ -60,7 +61,7 @@ export async function createPdfDraft(source: Uint8Array, values: Record<string, 
       if (error !== undefined) reject(error); else resolve(draft!);
     };
     const abort = () => finishRequest(id, signal?.reason ?? new DOMException('PDF draft aborted.', 'AbortError'));
-    const timer = setTimeout(() => finishRequest(id, new Error('PDF draft processing exceeded the preview time limit. Try again or open the source.')), 15_000);
+    const timer = setTimeout(() => destroyWorker(new Error('PDF draft processing exceeded the preview time limit. Try again or open the source.')), 15_000);
     signal?.addEventListener('abort', abort, { once: true });
     pending.set(id, { finish });
     try {

@@ -127,20 +127,29 @@ describe("preview and fingerprint", () => {
 });
 
 describe("performance", () => {
+  // Shared CI runners inject scheduler/CPU-steal noise into single-shot wall-clock
+  // measurements. Min-of-N keeps the regression bar exact — a real slowdown raises
+  // every iteration — while isolated noise spikes no longer fail the suite (#3972).
+  const minOf5 = (run: () => void) => {
+    let best = Number.POSITIVE_INFINITY;
+    for (let i = 0; i < 5; i += 1) {
+      const start = performance.now();
+      run();
+      best = Math.min(best, performance.now() - start);
+    }
+    return best;
+  };
+
   it("each rule completes a 100KB adversarial line in <50ms", () => {
     const adversarial = "+" + "a".repeat(100 * 1024) + "ghp_" + "!".repeat(200) + "\n";
     const diff = diffFor("a.ts", [adversarial.slice(1)]);
-    const start = performance.now();
-    scanDiff(diff, OPTS);
-    expect(performance.now() - start).toBeLessThan(50);
+    expect(minOf5(() => scanDiff(diff, OPTS))).toBeLessThan(50);
   });
 
   it("scans a 256KiB diff in <150ms", () => {
     const lines = Array.from({ length: 8192 }, (_, i) => `const v${i} = "${gen(8, i)}";`);
     const diff = diffFor("big.ts", lines);
     expect(diff.length).toBeGreaterThan(200 * 1024);
-    const start = performance.now();
-    scanDiff(diff, OPTS);
-    expect(performance.now() - start).toBeLessThan(150);
+    expect(minOf5(() => scanDiff(diff, OPTS))).toBeLessThan(150);
   });
 });

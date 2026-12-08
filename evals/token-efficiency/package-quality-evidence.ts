@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { sha256Json as hashJson } from '../../packages/core/hash.ts';
 import { execFileSync } from 'node:child_process';
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -7,8 +8,6 @@ import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceR
 
 const utf8 = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
 const artifactByteLimit = 262_144;
-
-const hashJson = (content: unknown) => createHash('sha256').update(JSON.stringify(content)).digest('hex');
 
 function readJson(path: string): unknown {
   return JSON.parse(readFileSync(path, 'utf8'));

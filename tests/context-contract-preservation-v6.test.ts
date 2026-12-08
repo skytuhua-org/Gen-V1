@@ -8,7 +8,7 @@ import { previewCompaction } from '../packages/core/context-compaction.ts';
 import { M04_FLAG_KEYS, capabilityEnabled, __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import { createHermesRuntime, type HermesRuntimeOptions, type HermesSourceClient } from '../packages/runtime-hermes/index.ts';
 import type { RuntimeAdapter, RuntimeCallbacks, RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
-import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
+import { recordingRuntime, testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 
 const owner = { threadId: 'thread-v6', workspaceId: 'workspace-v6', accountId: 'account-v6' };
 
@@ -107,7 +107,7 @@ async function hermesFixture(extra: Partial<HermesRuntimeOptions> = {}) {
   const events: RuntimeEvent[] = [];
   const sources: Array<{ options: ConstructorParameters<typeof import('../packages/runtime-hermes/client.ts').HermesClient>[0]; calls: Array<{ method: string; params: Record<string, unknown> }>; client: HermesSourceClient }> = [];
   const accounts = { get: () => null, claimUse: vi.fn(() => ({ id: 'lease', nonce: 'nonce' })), releaseUse: vi.fn() };
-  const catalog: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const catalog: RuntimeAdapter = testRuntimeAdapter();
   let externalCalls = 0;
   const runtime = createHermesRuntime({
     dataDir, nativeCatalog: catalog, accounts,
@@ -133,7 +133,7 @@ async function hermesFixture(extra: Partial<HermesRuntimeOptions> = {}) {
     },
     createNativeRuntime() {
       const entry: { callbacks?: RuntimeCallbacks; input?: StartRun; runtime: RuntimeAdapter } = { runtime: {} as RuntimeAdapter };
-      entry.runtime = { configure: next => { entry.callbacks = next; }, models: async () => [], start: async input => { entry.input = input; }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+      entry.runtime = testRuntimeAdapter({configure: next => { entry.callbacks = next; }, start: async input => { entry.input = input; }});
       return entry.runtime;
     },
   });

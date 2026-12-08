@@ -1,6 +1,7 @@
 ﻿import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import {sha256Hex} from './hashing.ts';
 import { expect, request, type APIRequestContext } from '@playwright/test';
 import type { ArtifactRecord, CommandReceipt, Snapshot, Thread, WorkspaceEvent } from '../packages/contracts/index.ts';
 import { openCaptureBrowser, recordWindow, closeCapture } from './review-capture.ts';
@@ -17,7 +18,7 @@ if (process.argv.includes('--prepare')) {
 }
 const sourcePath = join(output, 'resources', 'harbor-room-visit-notes.md');
 const sourceBytes = await readFile(sourcePath); if (sourceBytes.toString() !== packet) throw new Error('Evidence packet differs from the prepared source.');
-const sourceSha256 = createHash('sha256').update(sourceBytes).digest('hex');
+const sourceSha256 = sha256Hex(sourceBytes);
 const inspectApi = await request.newContext({ baseURL });
 await inspectApi.get('/api/bootstrap');
 async function snapshot(api: APIRequestContext) { const response = await api.get(`${baseURL}/api/snapshot`); if (!response.ok()) throw new Error(`Snapshot unavailable (${response.status()})`); return await response.json() as Snapshot; }

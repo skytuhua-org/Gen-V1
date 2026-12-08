@@ -5,6 +5,7 @@ import {usableFocusable} from '../../../packages/ui-shell/focus-retention';
 import {coalescedTranscriptScan,conversationRanges,highlightConversation,nextFindIndex,retainFindIndex,type ConversationMatch} from './conversation-find';
 import {promptClipBoundary,promptClipEntry,rangeClippedBy} from './prompt-clips';
 import {scrollConversation} from './conversation-scroll';
+import {readMotionPolicy} from './motion-policy';
 import {Select} from '../../../packages/ui-shell/Select';
 import {ariaKeyShortcuts,chordFor,shortcutKeys} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
@@ -108,11 +109,11 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
    }
   }
   const start=match.range.startContainer,startElement=start.nodeType===Node.ELEMENT_NODE?start as Element:start.parentElement;
-  const details=startElement?.closest<HTMLDetailsElement>('details:not([open])');if(details)details.open=true;
+  for(let element=startElement;element;element=element.parentElement)if(element instanceof HTMLDetailsElement&&!element.open)element.open=true;
   const node=match.range.startContainer.parentElement;
   if(node?.closest('[data-conversation-text^="artifact:"]')){
-   const reduced=root.ownerDocument.defaultView?.matchMedia('(prefers-reduced-motion: reduce)').matches;
-   node.scrollIntoView({block:'nearest',inline:'nearest',behavior:reduced?'auto':'smooth'});
+   beforeNavigateRef.current?.();
+   node.scrollIntoView({block:'nearest',inline:'nearest',behavior:readMotionPolicy()==='full'?'smooth':'auto'});
   }else{
    const rect=match.range.getBoundingClientRect(),bounds=root.getBoundingClientRect();
    beforeNavigateRef.current?.();scrollConversation(root,root.scrollTop+rect.top-bounds.top-root.clientHeight/2+rect.height/2);

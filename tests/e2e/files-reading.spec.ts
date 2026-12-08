@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
 declare global { interface Window { __filesUrls: { created: string[]; revoked: string[] } } }
 
 const fixtureRoot = encodeURI("/@fs/" + process.cwd().replaceAll("\\", "/"));
@@ -8,6 +9,8 @@ const entry = (name: string, kind = "file") => ({
 	kind,
 	bytes: 10,
 });
+const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+const entryName = (name: string) => new RegExp(`^${escapeRegExp(name)}(?:\\s|$)`);
 const text = (value = "Current file") => ({
 	text: value,
 	binary: false,
@@ -89,15 +92,115 @@ test("folder entries use readable sizes and keep exact bytes in the tooltip", as
 		{ ...entry("small.txt"), bytes: 999 },
 	]);
 	await go();
-	const large = page.getByRole("button", { name: "large.bin", exact: true });
+	const large = page.getByRole("button", { name: /^large\.bin(?:\s|$)/ });
 	await expect(large).toContainText("1.5 KB");
 	await expect(large.locator("small")).toHaveAttribute(
 		"title",
 		"1,536 bytes",
 	);
 	await expect(
-		page.getByRole("button", { name: "small.txt", exact: true }),
+		page.getByRole("button", { name: /^small\.txt(?:\s|$)/ }),
 	).toContainText("999 B");
+});
+
+test("Files row and tree-toggle accessible names include visible metadata exactly once", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?width=460");
+	const longName = "a-complete-visible-file-name-that-must-not-overflow-the-document.txt";
+	await project(page, [
+		{ ...entry("notes.txt"), bytes: 2048 },
+		{ ...entry("guide.md"), bytes: 999 },
+		{ ...entry("next", "directory"), bytes: 0 },
+		{ ...entry(longName), bytes: 10 },
+	]);
+	await go();
+	const toggle = page.getByRole("button", { name: "Files", exact: true });
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(toggle).toHaveAccessibleName("Files");
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	const notes = page.getByRole("button", {
+		name: "notes.txt 2 KB file",
+		exact: true,
+	});
+	await expect(notes).toBeVisible();
+	await expect(
+		page.getByRole("button", { name: "guide.md MD 999 B file", exact: true }),
+	).toBeVisible();
+	const directory = page.getByRole("button", { name: "next folder", exact: true });
+	await expect(directory).toBeVisible();
+	await directory.click();
+	await expect(
+		page.getByRole("navigation", { name: "Folder breadcrumb" }).getByRole("button", { name: "next", exact: true }),
+	).toHaveAttribute("aria-current", "location");
+	await page
+		.getByRole("navigation", { name: "Folder breadcrumb" })
+		.getByRole("button", { name: "Project files", exact: true })
+		.click();
+	await expect(
+		page.getByRole("button", { name: new RegExp(`^${escapeRegExp(longName)} 10 B file$`) }),
+	).toBeVisible();
+	await notes.click();
+	await toggle.click();
+	await expect(notes).toHaveAttribute("aria-current", "true");
+	await expect(notes).toHaveAccessibleName("notes.txt 2 KB file");
+	const geometry = await page.evaluate(() => ({
+		documentWidth: document.documentElement.scrollWidth,
+		viewportWidth: innerWidth,
+	}));
+	expect(geometry.documentWidth).toBe(geometry.viewportWidth);
+	const mismatches = (await new AxeBuilder({ page }).include(".files-surface").analyze()).violations.filter(
+		(violation) => violation.id === "label-content-name-mismatch",
+	);
+	expect(mismatches).toEqual([]);
+});
+
+test("the granted-resource combobox name starts with the selected visible grant label", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?granted=1");
+	await granted(page);
+	await go();
+	const select = page.getByRole("combobox", {
+		name: "Alpha grant, granted resource",
+		exact: true,
+	});
+	await expect(select).toBeVisible();
+	let mismatches = (await new AxeBuilder({ page }).include(".granted-files").analyze()).violations.filter(
+		(violation) => violation.id === "label-content-name-mismatch",
+	);
+	expect(mismatches).toEqual([]);
+	await select.click();
+	await page.getByRole("option", { name: "Beta grant", exact: true }).click();
+	await expect(
+		page.getByRole("combobox", {
+			name: "Beta grant, granted resource",
+			exact: true,
+		}),
+	).toBeVisible();
+	mismatches = (await new AxeBuilder({ page }).include(".granted-files").analyze()).violations.filter(
+		(violation) => violation.id === "label-content-name-mismatch",
+	);
+	expect(mismatches).toEqual([]);
+});
+
+test("an empty granted-resource combobox keeps its visible empty label first", async ({
+	page,
+}) => {
+	const go = await fixture(page, "?granted=1&no-grants=1");
+	await granted(page);
+	await go();
+	const select = page.getByRole("combobox", {
+		name: "No granted resources, granted resource",
+		exact: true,
+	});
+	await expect(select).toBeDisabled();
+	const mismatches = (await new AxeBuilder({ page }).include(".granted-files").analyze()).violations.filter(
+		(violation) => violation.id === "label-content-name-mismatch",
+	);
+	expect(mismatches).toEqual([]);
 });
 
 test("RED source: denied A then successful B clears the project preview error", async ({
@@ -106,9 +209,9 @@ test("RED source: denied A then successful B clears the project preview error", 
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "denied.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^denied\.txt(?:\s|$)/ }).click();
 	await expect(page.locator(".files-error[role=status]")).toContainText("Denied");
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect(
 		page.getByRole("region", { name: "File content" }),
 	).toContainText("Current file");
@@ -134,12 +237,12 @@ test("RED source: held project directory and file requests expose separate pendi
 	await expect.poll(() => trees.length).toBe(2);
 	await trees[1].fulfill({ json: folder });
 	await expect(
-		page.getByRole("button", { name: "held.txt", exact: true }),
+		page.getByRole("button", { name: /^held\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	await page.route("**/api/projects/*/file?*", (route) => {
 		file = route;
 	});
-	await page.getByRole("button", { name: "held.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^held\.txt(?:\s|$)/ }).click();
 	await expect.poll(() => !!file).toBe(true);
 	await expect(
 		page
@@ -185,7 +288,7 @@ test("a non-UTF-8 grant explains its encoding limitation and keeps recovery avai
   contentType: "application/octet-stream", body: Buffer.from([0x63, 0x61, 0x66, 0xe9]),
  }));
  await go();
- await page.getByRole("button", {name:"legacy.txt", exact:true}).click();
+ await page.getByRole("button", {name: /^legacy\.txt(?:\s|$)/}).click();
  const preview = page.getByRole("region", {name:"File content"});
  await expect(preview.getByRole("status")).toContainText("Text preview requires UTF-8.");
  await expect(preview.getByRole("link", {name:"Download"})).toHaveAttribute("download", "legacy.txt");
@@ -202,7 +305,7 @@ test("RED source: a held project file identifies the pending selection", async (
 		held = route;
 	});
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect.poll(() => !!held).toBe(true);
 	await expect(
 		page.getByRole("region", { name: "File content" }),
@@ -226,15 +329,15 @@ test("folder filter is local, breadcrumb navigates, and empty folders are explic
 	});
 	await go();
 	await expect(
-		page.getByRole("button", { name: "ok.txt", exact: true }),
+		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	const initialRequests = requests.length;
 	await page.getByRole("searchbox", { name: "Filter this folder" }).fill("OK");
 	await expect(
-		page.getByRole("button", { name: "ok.txt", exact: true }),
+		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "denied.txt", exact: true }),
+		page.getByRole("button", { name: /^denied\.txt(?:\s|$)/ }),
 	).toHaveCount(0);
 	expect(requests).toHaveLength(initialRequests);
 	await page
@@ -244,14 +347,14 @@ test("folder filter is local, breadcrumb navigates, and empty folders are explic
 		page.getByText("No matches."),
 	).toBeVisible();
 	await page.getByRole("searchbox", { name: "Filter this folder" }).fill("");
-	await page.getByRole("button", { name: "next", exact: true }).click();
+	await page.getByRole("button", { name: /^next(?:\s|$)/ }).click();
 	await expect(page.getByText("Folder is empty.")).toBeVisible();
 	await page
 		.getByRole("navigation", { name: "Folder breadcrumb" })
 		.getByRole("button", { name: "Project files", exact: true })
 		.click();
 	await expect(
-		page.getByRole("button", { name: "ok.txt", exact: true }),
+		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 });
 
@@ -261,7 +364,7 @@ test("refresh retains the selected project content and retry recovers directory 
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect(
 		page.getByRole("region", { name: "File content" }),
 	).toContainText("Current file");
@@ -272,7 +375,7 @@ test("refresh retains the selected project content and retry recovers directory 
 	await page.getByRole("button", { name: "Refresh", exact: true }).click();
 	await expect.poll(() => !!held).toBe(true);
 	await expect(
-		page.getByRole("button", { name: "ok.txt", exact: true }),
+		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("region", { name: "File content" }),
@@ -303,14 +406,14 @@ for (const code of ["CAPABILITY_DENIED", "PROJECT_NOT_CONNECTED"])
 			await go();
 			if (code === "PROJECT_NOT_CONNECTED")
 				await expect(
-					page.getByRole("combobox", { name: "Granted resource" }),
+					page.getByRole("combobox", { name: /granted resource$/ }),
 				).toBeVisible();
 			else {
 				await expect(page.locator(".files-error[role=status]")).toContainText(
 					"Denied by owning project",
 				);
 				await expect(
-					page.getByRole("combobox", { name: "Granted resource" }),
+					page.getByRole("combobox", { name: /granted resource$/ }),
 				).toHaveCount(0);
 			}
 		},
@@ -325,7 +428,7 @@ test("no project or grants gives a useful scoped empty state", async ({
 		page.getByText("No granted resources", { exact: true }).last(),
 	).toBeVisible();
 	await expect(
-		page.getByRole("combobox", { name: "Granted resource" }),
+		page.getByRole("combobox", { name: /granted resource$/ }),
 	).toBeDisabled();
 	await expect(
 		page.getByText(/Only files explicitly granted to this thread/),
@@ -342,7 +445,7 @@ test("granted preferred selection and keyboard Select retain the exact thread ow
 		if (request.url().includes("/api/resources/")) urls.push(request.url());
 	});
 	await go();
-	const select = page.getByRole("combobox", { name: "Granted resource" });
+	const select = page.getByRole("combobox", { name: /granted resource$/ });
 	await expect(select).toContainText("Beta grant");
 	expect(urls.every((url) => url.includes("/grant-b/"))).toBe(true);
 	await select.click();
@@ -359,13 +462,13 @@ test("mobile breadcrumb reopens the folder list after reading a file", async ({p
  const go = await fixture(page);
  await project(page);
  await go();
- await page.getByRole("button", {name:"ok.txt", exact:true}).click();
- const toggle = page.getByRole("button", {name:"Toggle file list"});
+ await page.getByRole("button", {name: /^ok\.txt(?:\s|$)/}).click();
+ const toggle = page.getByRole("button", {name:"Files",exact:true});
  await expect(toggle).toHaveAttribute("aria-expanded","false");
  await expect(page.getByRole("region", {name:"File content"})).toContainText("Current file");
  await page.getByRole("navigation", {name:"Folder breadcrumb"}).getByRole("button", {name:"Project files", exact:true}).click();
  await expect(toggle).toHaveAttribute("aria-expanded","true");
- await expect(page.getByRole("button", {name:"ok.txt", exact:true})).toBeVisible();
+ await expect(page.getByRole("button", {name: /^ok\.txt(?:\s|$)/})).toBeVisible();
 });
 
 for (const source of ["project", "granted"])
@@ -403,9 +506,9 @@ for (const source of ["project", "granted"])
 					: route.fulfill({ contentType: "text/plain", body: "Accepted B" });
 			});
 			await go();
-			await page.getByRole("button", { name: "late.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^late\.txt(?:\s|$)/ }).click();
 			await expect.poll(() => !!held).toBe(true);
-			await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 			await expect(
 				page.getByRole("region", { name: "File content" }),
 			).toContainText("Accepted B");
@@ -422,9 +525,9 @@ for (const source of ["project", "granted"])
 			).toContainText("Accepted B");
 			await expect(page.locator(".files-error[role=status]")).toHaveCount(0);
 			held = undefined;
-			await page.getByRole("button", { name: "late.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^late\.txt(?:\s|$)/ }).click();
 			await expect.poll(() => !!held).toBe(true);
-			await page.getByRole("button", { name: "next", exact: true }).click();
+			await page.getByRole("button", { name: /^next(?:\s|$)/ }).click();
 			await held!.fulfill({
 				status: 500,
 				json: { error: { message: "Stale directory selection failure" } },
@@ -465,11 +568,11 @@ for (const source of ["project", "granted"])
 				});
 			});
 			await go();
-			await page.getByRole("button", { name: "next", exact: true }).click();
+			await page.getByRole("button", { name: /^next(?:\s|$)/ }).click();
 			await expect.poll(() => !!held).toBe(true);
 			await page.getByRole("button", { name: "Parent directory" }).click();
 			await expect(
-				page.getByRole("button", { name: "ok.txt", exact: true }),
+				page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 			).toBeVisible();
 			if (late === "error") await deny(held!);
 			else
@@ -483,10 +586,10 @@ for (const source of ["project", "granted"])
 				});
 			await settled(page, held!);
 			await expect(
-				page.getByRole("button", { name: "ok.txt", exact: true }),
+				page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 			).toBeVisible();
 			await expect(
-				page.getByRole("button", { name: "stale.txt", exact: true }),
+				page.getByRole("button", { name: /^stale\.txt(?:\s|$)/ }),
 			).toHaveCount(0);
 			await expect(page.locator(".files-error[role=status]")).toHaveCount(0);
 		});
@@ -509,13 +612,13 @@ for (const change of ["project", "thread"])
 				return route.fulfill({ json: text("New owner file") });
 			});
 			await go();
-			await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 			await expect.poll(() => !!held).toBe(true);
 			await page.getByRole("button", { name: "Switch " + change }).click();
 			await expect(
 				page.getByRole("region", { name: "File content" }),
 			).not.toContainText("ok.txt");
-			await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 			await expect(
 				page.getByRole("region", { name: "File content" }),
 			).toContainText("New owner file");
@@ -550,18 +653,18 @@ for (const change of ["grant", "thread"])
 				});
 			});
 			await go();
-			await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 			await expect.poll(() => !!held).toBe(true);
 			if (change === "thread")
 				await page.getByRole("button", { name: "Switch thread" }).click();
 			else {
-				await page.getByRole("combobox", { name: "Granted resource" }).click();
+				await page.getByRole("combobox", { name: /granted resource$/ }).click();
 				await page.getByRole("option", { name: "Beta grant" }).click();
 			}
 			await expect(
 				page.getByRole("region", { name: "File content" }),
 			).not.toContainText("ok.txt");
-			await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+			await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 			await expect(
 				page.getByRole("region", { name: "File content" }),
 			).toContainText("Accepted new grant");
@@ -605,7 +708,7 @@ for (const mode of [
 			});
 			await go();
 			await page
-				.getByRole("button", { name: "sample.txt", exact: true })
+				.getByRole("button", { name: /^sample\.txt(?:\s|$)/ })
 				.click();
 			const preview = page.getByRole("region", { name: "File content" });
 			await expect(
@@ -643,12 +746,12 @@ test("direct image grant returns to root without retaining a preview or crashing
 		route.fulfill({ contentType: "image/png", body: png }),
 	);
 	await go();
-	await page.getByRole("button", { name: "photo.png", exact: true }).click();
+	await page.getByRole("button", { name: /^photo\.png(?:\s|$)/ }).click();
 	await expect(page.getByRole("img", { name: "photo.png" })).toBeVisible();
 	await page.getByRole("button", { name: "Granted root", exact: true }).click();
 	await expect(page.getByRole("region", { name: "File content" })).toContainText("Choose a file");
 	await expect(page.getByRole("img", { name: "photo.png" })).toHaveCount(0);
-	await page.getByRole("button", { name: "photo.png", exact: true }).click();
+	await page.getByRole("button", { name: /^photo\.png(?:\s|$)/ }).click();
 	await expect(page.getByRole("img", { name: "photo.png" })).toBeVisible();
 	expect(errors).toEqual([]);
 });
@@ -682,13 +785,13 @@ test("granted images revoke object URLs on refresh, selection and owner change",
 		route.fulfill({ contentType: "image/png", body: png }),
 	);
 	await go();
-	await page.getByRole("button", { name: "photo.png", exact: true }).click();
+	await page.getByRole("button", { name: /^photo\.png(?:\s|$)/ }).click();
 	await expect(page.getByRole("img", { name: "photo.png" })).toBeVisible();
 	await page.getByRole("button", { name: "Refresh granted files" }).click();
 	await expect
 		.poll(() => page.evaluate(() => window.__filesUrls.revoked.length))
 		.toBe(1);
-	await page.getByRole("button", { name: "empty.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^empty\.txt(?:\s|$)/ }).click();
 	await expect
 		.poll(() => page.evaluate(() => window.__filesUrls.revoked.length))
 		.toBe(2);
@@ -726,10 +829,9 @@ for (const theme of ["dark", "light"])
 					exact: true,
 				}),
 				preview = page.getByRole("region", { name: "File content" }),
-				toggle = page.getByRole("button", { name: "Toggle file list" });
+				toggle = page.getByRole("button", { name: "Files", exact: true });
 			const file = page.getByRole("button", {
-				name: "source-0.txt",
-				exact: true,
+				name: /^source-0\.txt(?:\s|$)/,
 			});
 			await file.focus();
 			await page.keyboard.press("Enter");
@@ -814,7 +916,7 @@ test("narrow keyboard selection keeps focus in the visible preview", async ({
 	const go = await fixture(page, "?width=320");
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).focus();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).focus();
 	await page.keyboard.press("Enter");
 	await expect(page.locator(".files-preview-content")).toBeFocused();
 	await expect(
@@ -841,7 +943,7 @@ test("project file activation focuses the scrollable preview and End reaches its
 		route.fulfill({ json: text(longText) }),
 	);
 	await go();
-	await page.getByRole("button", { name: "long.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^long\.txt(?:\s|$)/ }).click();
 	const content = page.locator(".files-preview-content");
 	await expect(content).toBeFocused();
 	await expect(content).toHaveAttribute("aria-label", "File preview");
@@ -879,7 +981,7 @@ test("granted UTF-8 file activation focuses the scrollable preview and uses nati
 	);
 	await go();
 	await page
-		.getByRole("button", { name: "granted-long.txt", exact: true })
+		.getByRole("button", { name: /^granted-long\.txt(?:\s|$)/ })
 		.click();
 	const content = page.locator(".files-preview-content");
 	await expect(content).toBeFocused();
@@ -958,17 +1060,17 @@ test("project empty text, binary and too-large errors remain distinct", async ({
 	});
 	await go();
 	const preview = page.getByRole("region", { name: "File content" });
-	await page.getByRole("button", { name: "empty.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^empty\.txt(?:\s|$)/ }).click();
 	await expect(preview).toContainText("Empty text file");
-	await page.getByRole("button", { name: "binary.dat", exact: true }).click();
+	await page.getByRole("button", { name: /^binary\.dat(?:\s|$)/ }).click();
 	await expect(preview).toContainText("Binary file");
-	await page.getByRole("button", { name: "large.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^large\.txt(?:\s|$)/ }).click();
 	await expect(preview.locator(".files-error[role=status]")).toContainText("1 MiB");
 	await expect(
 		preview.getByRole("button", { name: "Retry" }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("combobox", { name: "Granted resource" }),
+		page.getByRole("combobox", { name: /granted resource$/ }),
 	).toHaveCount(0);
 });
 
@@ -981,7 +1083,7 @@ test("granted refresh retains folder and preview with independent pending feedba
 		route.fulfill({ contentType: "text/plain", body: "Retained granted text" }),
 	);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect(
 		page.getByRole("region", { name: "File content" }),
 	).toContainText("Retained granted text");
@@ -995,7 +1097,7 @@ test("granted refresh retains folder and preview with independent pending feedba
 	await page.getByRole("button", { name: "Refresh granted files" }).click();
 	await expect.poll(() => !!tree && !!file).toBe(true);
 	await expect(
-		page.getByRole("button", { name: "ok.txt", exact: true }),
+		page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	await expect(
 		page.getByRole("region", { name: "File content" }),
@@ -1025,14 +1127,14 @@ test("preferred grant change resets a held directory and invalid preference fall
 	await go();
 	await expect.poll(() => !!held).toBe(true);
 	await expect(
-		page.getByRole("combobox", { name: "Granted resource" }),
+		page.getByRole("combobox", { name: /granted resource$/ }),
 	).toContainText("Alpha grant");
 	await page.getByRole("button", { name: "Prefer Beta grant" }).click();
 	await expect(
-		page.getByRole("combobox", { name: "Granted resource" }),
+		page.getByRole("combobox", { name: /granted resource$/ }),
 	).toContainText("Beta grant");
 	await expect(
-		page.getByRole("button", { name: "empty.txt", exact: true }),
+		page.getByRole("button", { name: /^empty\.txt(?:\s|$)/ }),
 	).toBeVisible();
 	await deny(held!);
 	await settled(page, held!);
@@ -1049,7 +1151,7 @@ test("project inactive state aborts its read and resumes without stale content",
 		held = route;
 	});
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect.poll(() => !!held).toBe(true);
 	await page.getByRole("button", { name: "Toggle active" }).click();
 	await held!.fulfill({ json: text("Inactive stale result") });
@@ -1106,7 +1208,7 @@ async function openNumberedAudit(page: Page, content: string) {
  await project(page,[entry('audit.txt')]);
  await page.route('**/api/projects/*/file?*',route=>route.fulfill({json:text(content)}));
  await go();
- await page.getByRole('button',{name:'audit.txt',exact:true}).click();
+ await page.getByRole('button',{name: /^audit\.txt(?:\s|$)/}).click();
  return page.getByRole('region',{name:'Numbered file text'});
 }
 
@@ -1226,7 +1328,7 @@ test("an accepted project read copies the exact relative path; failure is retrya
 	const copy = page.getByRole("button", { name: "Copy relative path" });
 	await expect(copy).toHaveCount(0);
 	await page
-		.getByRole("button", { name: "Guide notes caf\u00e9.md", exact: true })
+		.getByRole("button", { name: /^Guide notes caf\u00e9\.md(?:\s|$)/ })
 		.click();
 	await expect(copy).toBeVisible();
 	expect(await clipboard(page)).toEqual([]);
@@ -1258,7 +1360,7 @@ test("an accepted text read copies the exact file contents and retries clipboard
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	const copy = page.getByRole("button", { name: "Copy file contents" });
 	await expect(copy).toBeVisible();
 	await expect(
@@ -1299,9 +1401,9 @@ test("binary and empty accepted reads still copy the path only", async ({
 	);
 	await go();
 	const copy = page.getByRole("button", { name: "Copy relative path" });
-	await page.getByRole("button", { name: "empty.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^empty\.txt(?:\s|$)/ }).click();
 	await copy.click();
-	await page.getByRole("button", { name: "blob.bin", exact: true }).click();
+	await page.getByRole("button", { name: /^blob\.bin(?:\s|$)/ }).click();
 	await expect(page.getByRole("region", { name: "File content" })).toContainText(
 		"Binary file",
 	);
@@ -1337,8 +1439,7 @@ for (const blocker of ["held", "failed", "inactive", "granted"] as const)
 		await go();
 		await page
 			.getByRole("button", {
-				name: grantedMode ? "empty.txt" : "ok.txt",
-				exact: true,
+				name: entryName(grantedMode ? "empty.txt" : "ok.txt"),
 			})
 			.click();
 		if (blocker === "held") {
@@ -1374,7 +1475,7 @@ test("same-path refresh hides the copy action until the replacement read settles
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	const copy = page.getByRole("button", { name: "Copy relative path" });
 	await expect(copy).toBeVisible();
 	let held: Route | undefined;
@@ -1409,7 +1510,7 @@ for (const path of [
 		const name = "entry-" + path.length + ".txt";
 		await project(page, [{ name, path, kind: "file", bytes: 10 }]);
 		await go();
-		await page.getByRole("button", { name, exact: true }).click();
+		await page.getByRole("button", { name: entryName(name) }).click();
 		await expect(
 			page.getByRole("region", { name: "File content" }),
 		).toContainText("Current file");
@@ -1438,8 +1539,7 @@ test("keyboard reaches the copy controls before the preview body and each key wr
 	await go();
 	await page
 		.getByRole("button", {
-			name: "an-extraordinarily-long-file-name-for-header-layout.txt",
-			exact: true,
+			name: /^an-extraordinarily-long-file-name-for-header-layout\.txt(?:\s|$)/,
 		})
 		.click();
 	const copy = page.getByRole("button", { name: "Copy relative path" });
@@ -1475,7 +1575,7 @@ test("row context menu records a reveal call for the exact relative path and own
 	const go = await fixture(page, "?bridge=1");
 	await project(page);
 	await go();
-	const row = page.getByRole("button", { name: "ok.txt", exact: true });
+	const row = page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ });
 	await row.click({ button: "right" });
 	const menu = page.getByRole("menu", { name: "Actions for ok.txt" });
 	await expect(menu).toBeVisible();
@@ -1495,7 +1595,7 @@ for (const key of ["Shift+F10", "ContextMenu"])
 		const go = await fixture(page, "?bridge=1");
 		await project(page);
 		await go();
-		const row = page.getByRole("button", { name: "ok.txt", exact: true });
+		const row = page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ });
 		await row.focus();
 		await page.keyboard.press(key);
 		const menu = page.getByRole("menu", { name: "Actions for ok.txt" });
@@ -1512,7 +1612,7 @@ test("blocked program entries disable Open with the reason in the title", async 
 	await project(page, [entry("run.ps1"), entry("ok.txt")]);
 	await go();
 	await page
-		.getByRole("button", { name: "run.ps1", exact: true })
+		.getByRole("button", { name: /^run\.ps1(?:\s|$)/ })
 		.click({ button: "right" });
 	const menu = page.getByRole("menu", { name: "Actions for run.ps1" });
 	const open = menu.getByRole("menuitem", {
@@ -1541,7 +1641,7 @@ test("a folder row offers Open folder and records the open action", async ({
 	await project(page);
 	await go();
 	await page
-		.getByRole("button", { name: "next", exact: true })
+		.getByRole("button", { name: /^next(?:\s|$)/ })
 		.click({ button: "right" });
 	const menu = page.getByRole("menu", { name: "Actions for next" });
 	await expect(
@@ -1565,7 +1665,7 @@ test("a rejected host call reports one error toast and no retry loop", async ({
 	await project(page);
 	await go();
 	await page
-		.getByRole("button", { name: "ok.txt", exact: true })
+		.getByRole("button", { name: /^ok\.txt(?:\s|$)/ })
 		.click({ button: "right" });
 	const menu = page.getByRole("menu", { name: "Actions for ok.txt" });
 	await menu.getByRole("menuitem", { name: "Open with default app" }).click();
@@ -1581,7 +1681,7 @@ test("the header File actions menu acts on the selected file", async ({
 	const go = await fixture(page, "?bridge=1");
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await page.getByRole("button", { name: "File actions" }).click();
 	await page
 		.getByRole("menuitem", { name: "Show in File Explorer" })
@@ -1603,7 +1703,7 @@ test("without a desktop bridge the row keeps the native context menu", async ({
 	await project(page);
 	await go();
 	await page
-		.getByRole("button", { name: "ok.txt", exact: true })
+		.getByRole("button", { name: /^ok\.txt(?:\s|$)/ })
 		.click({ button: "right" });
 	await expect(page.getByRole("menu")).toHaveCount(0);
 	await expect(
@@ -1618,7 +1718,7 @@ test("granted resources never show the local-host file menu", async ({
 	await granted(page, [entry("empty.txt")]);
 	await go();
 	await page
-		.getByRole("button", { name: "empty.txt", exact: true })
+		.getByRole("button", { name: /^empty\.txt(?:\s|$)/ })
 		.click({ button: "right" });
 	await expect(page.getByRole("menu")).toHaveCount(0);
 	expect(await projectCalls(page)).toEqual([]);

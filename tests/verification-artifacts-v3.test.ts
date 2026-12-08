@@ -68,6 +68,20 @@ describe('host verification artifact custody', () => {
     expect(f.artifacts.attest({...observation(f, saved.ref), owner})).toEqual([]);
   });
 
+  it('fails closed on malformed or custody-inconsistent producing thread evidence', () => {
+    const f = fixture(), saved = f.log();
+    const usesOwnerEvidence = () => [
+      () => f.log(),
+      () => f.artifacts.read(saved.ref, f.owner, f.executionId),
+    ].forEach(use => expect(use).toThrowError(expect.objectContaining({code: 'EXECUTION_CONTEXT_STORE_INVALID'})));
+    f.store.internal('fixture.corrupt.owner.thread', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, {...f.thread, epoch: '2'}));
+    usesOwnerEvidence();
+
+    f.store.internal('fixture.miscustodied.owner.thread', f.thread.id, () => f.store.put('thread', f.thread.id, 'foreign-thread', f.thread));
+    usesOwnerEvidence();
+    expect(f.store.all('verificationArtifact', f.thread.id)).toHaveLength(1);
+  });
+
   it('rejects raw paths, unknown references and a different producing execution', () => {
     const f = fixture(), saved = f.log(), outside = join(f.root, 'outside.txt'); writeFileSync(outside, 'private outside value');
     for (const ref of [outside, '../outside.txt', 'verification-artifact:../../outside.txt', 'verification-artifact:00000000-0000-4000-8000-000000000000']) expect(() => f.artifacts.read(ref, f.owner, f.executionId)).toThrow();

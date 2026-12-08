@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { HarnessError, type Thread, type WorkspaceEvent } from '../contracts/index.ts';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { z } from 'zod';
@@ -133,7 +134,7 @@ export class AgentProjection implements PersonalAgentInventory {
   constructor(private readonly store: Store) {
     store.db.function('gen_agent_message_identity', { deterministic: true }, body => {
       if (typeof body !== 'string') throw Error('Invalid message body');
-      return createHash('sha256').update(body).digest('hex');
+      return sha256Hex(body);
     });
     this.sequence = this.floor = store.sequence;
     this.rebuild();

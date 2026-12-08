@@ -28,7 +28,7 @@ for(const theme of ['light','dark']as const)test(`${theme} architecture is legib
  const snapshot=taskFixture(one('ArchitectureCanvas'),{source:WORK_OBJECT_REVIEW_DATA.architecture});snapshot.settings.theme=theme;await serveTaskFixture(page,snapshot);await page.goto('/');
  const node=page.locator('.architecture-node strong').first();await expect(node).toBeVisible();expect(await node.evaluate(node=>parseFloat(getComputedStyle(node).fontSize))).toBeGreaterThanOrEqual(12);
  const edge=page.locator('.architecture-edge').first();expect(await edge.evaluate(node=>Number(getComputedStyle(node).opacity))).toBe(1);
- await page.getByRole('button',{name:'Document preview',exact:true}).click();await expect(page.getByRole('button',{name:'Document preview',exact:true})).toHaveAttribute('aria-pressed','true');await page.reload();await expect(page.getByRole('button',{name:'Document preview',exact:true})).toHaveAttribute('aria-pressed','true');
+ await page.getByRole('button',{name:'client, Document preview',exact:true}).click();await expect(page.getByRole('button',{name:'client, Document preview',exact:true})).toHaveAttribute('aria-pressed','true');await page.reload();await expect(page.getByRole('button',{name:'client, Document preview',exact:true})).toHaveAttribute('aria-pressed','true');
 });
 
 test('save feedback reserves its checkmark for acknowledged saves',async({page})=>{

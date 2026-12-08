@@ -1,7 +1,7 @@
 import {mkdir,readFile,writeFile,copyFile,readdir,lstat} from 'node:fs/promises';
 import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
-import {createHash} from 'node:crypto';
+import {sha256Hex} from './hashing.ts';
 import {build,type Configuration} from 'electron-builder';
 import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,REQUIRED_RUNTIME_FILES,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
 import {collectHermesPayload,discoverHermesPython,stageHermesPayload,verifyHermesPayload,verifyRelocatedHermesPython} from './hermes-assets.ts';
@@ -27,7 +27,7 @@ async function copySources(directory:string){for(const entry of await readdir(di
 await copySources(resolve('packages'));await copySources(resolve('apps/server'));
 await buildWindowsCredentialLease(resolve(host,'packages/core'));
 const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core'));
-const controlAddonSha256=createHash('sha256').update(await readFile(controlAddon)).digest('hex');
+const controlAddonSha256=sha256Hex(await readFile(controlAddon));
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
 await copyTree(resolve('dist/plugin-runtime'),resolve(host,'dist/plugin-runtime'));
 await copyTree(resolve('dist/plugin-worker'),resolve(host,'dist/plugin-worker'));
@@ -65,5 +65,5 @@ const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),
 }} as Configuration};
 const result=await build(options);
 const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};
-await writeFile(resolve(release,'build-manifest.json'),JSON.stringify({createdAt:new Date().toISOString(),nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion:'45.2.0',integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:createHash('sha256').update(await readFile(file)).digest('hex')})))},null,2),{flag:'wx'});
+await writeFile(resolve(release,'build-manifest.json'),JSON.stringify({createdAt:new Date().toISOString(),nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion:'45.2.0',integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))},null,2),{flag:'wx'});
 console.log(JSON.stringify({artifacts:result}));

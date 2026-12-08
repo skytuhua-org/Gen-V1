@@ -151,12 +151,17 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      throw error;
     }finally{
      if(owned.runtime){const actual=usage??{...EMPTY_USAGE};usages.set(metadata.sequence,actual);if(usages.size>256)usages.delete(usages.keys().next().value!);try{options.onUsage?.(actual,metadata);}catch{/* Usage projection cannot prevent native teardown. */}}
-     try{await owned.runtime?.dispose();release?.();if(owned.runtime)stage('teardownConfirmed');}catch(error){
-      cleanupError=error;failed=true;
-      if(owned.runtime&&releaseUnconfirmedTeardown)unconfirmedTeardown={runtime:owned.runtime,error,hold:releaseUnconfirmedTeardown()};
-      else release?.();
-      throw error;
-     }finally{
+     let disposeFailure:unknown,releaseFailure:unknown,disposeFailed=false,releaseFailed=false;
+     try{await owned.runtime?.dispose();if(owned.runtime)stage('teardownConfirmed');}catch(error){disposeFailed=true;disposeFailure=error;}
+     if(disposeFailed&&owned.runtime&&releaseUnconfirmedTeardown){
+      try{unconfirmedTeardown={runtime:owned.runtime,error:disposeFailure,hold:releaseUnconfirmedTeardown()};}catch(error){releaseFailed=true;releaseFailure=error;}
+     }else{
+      try{release?.();}catch(error){releaseFailed=true;releaseFailure=error;}
+     }
+     const cleanupFailure=disposeFailed&&releaseFailed?new AggregateError([disposeFailure,releaseFailure],'The owned model request could not confirm native cleanup and capacity release.'):disposeFailed?disposeFailure:releaseFailure;
+     if(disposeFailed||releaseFailed){cleanupError=cleanupFailure;failed=true;}
+     await Promise.allSettled([writes]);
+     {
       const outcome=owned.cancelled?'cancelled':failed?'failed':'completed';
       if(contextBudget){contextBudget.record(metadata,id,usage,outcome);try{options.onBudgetAnchor?.(contextBudget.anchor());}catch{/* Future measurement reuse cannot prevent teardown. */}}
       // Adapter errors can contain source text or credentials. This telemetry
@@ -184,6 +189,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
        else if(dispatched)options.budget?.reconcile(usage);
       }catch{/* Budget conflicts surface through the next admission. */}
       if(active===owned)active=undefined;
+      if(disposeFailed||releaseFailed)throw cleanupFailure;
      }
     }
    })();

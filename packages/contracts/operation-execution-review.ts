@@ -3,7 +3,7 @@ import { toolOwnerSchema } from './tool-effects.ts';
 
 const id = z.string().min(1).max(200);
 export const operationExecutionTargetSchema = z.strictObject({
-  threadId: id, operationId: id, operationRevision: z.number().int().positive(),
+  threadId: id, operationId: id, operationRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 export type OperationExecutionTarget = z.infer<typeof operationExecutionTargetSchema>;
 const operationAdvisorySchema = z.strictObject({

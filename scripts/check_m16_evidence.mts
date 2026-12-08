@@ -1,9 +1,8 @@
-import {createHash} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
+import {sha256FileSync as hash} from './hashing.ts';
 import {implementationEvidenceV3Schema,sourceLockV3Schema,validateImplementationEvidence} from '../packages/contracts/implementation-evidence.ts';
 
 const read=(p:string)=>readFileSync(p,'utf8');
-const hash=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex');
 // Command identities are stored redacted (%USERPROFILE%/%LOCALAPPDATA%/%TEMP%/
 // $HOME). Historical logs on main still carry the raw profile paths, so headers
 // compare equal modulo this normalization only — structure stays verbatim.

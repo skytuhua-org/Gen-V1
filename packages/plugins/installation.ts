@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {sha256Hex as hash} from '../core/hash.ts';
 import {lstat,mkdir,open,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
@@ -27,7 +28,6 @@ export type ActivePlugin=z.infer<typeof indexSchema>['plugins'][number];
  * verified: the parsed manifest, its digest, directory and every declared
  * file's bytes, plus `plugin-files.json` itself. */
 export interface VerifiedPackage {manifest:PluginManifest;digest:string;directory:string;files:Map<string,Buffer>}
-const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 const missing=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
 const inside=(root:string,path:string)=>{const part=relative(root,path);return part!==''&&!isAbsolute(part)&&part!=='..'&&!part.startsWith('..'+sep);};
 const denied=()=>Error('Plug-in integrity verification failed.');

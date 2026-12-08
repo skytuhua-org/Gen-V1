@@ -1,4 +1,5 @@
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { Store, digest } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { type Thread } from "../contracts/index.ts";
@@ -115,7 +116,7 @@ export class ServiceContextResults {
 		if (this.authorities.size >= MAX_TRACKED_RESULTS) return null;
 		const invocationId = this.invocation(thread) + ":" + randomUUID();
 		const record: ToolResultHandleV1 = { handle: randomUUID(), owner, sourceInvocationId: invocationId,
-			digest: createHash("sha256").update(input.bytes).digest("hex"), bytes: input.bytes.length,
+			digest: sha256Hex(input.bytes), bytes: input.bytes.length,
 			mediaType: "text/plain", expiresAtMs, operation: "read-result-range" };
 		this.authorities.set(invocationId, { expiresAtMs, authorized: async () => {
 			const current = storedExecutionThread(this.host.store, input.owner.threadId);
@@ -162,7 +163,7 @@ export class ServiceContextResults {
 					encoded, revision: null, selection, maxBytes: MODEL_RESULT_MAX_BYTES,
 					reference: {
 						handle: result.handle, sourceInvocationId: invocationId,
-						digest: createHash('sha256').update(encoded.bytes).digest('hex'),
+						digest: sha256Hex(encoded.bytes),
 						bytes: encoded.bytes.length, mediaType: encoded.mediaType,
 					},
 				});

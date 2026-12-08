@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 
 /** Serialize JSON-native data the same way as Python
  * `json.dumps(value, sort_keys=True, default=str)`: sorted object keys,
@@ -26,7 +26,7 @@ export function pythonJsonDumps(value: unknown): string {
 }
 
 export function hermesSourceCutDigest(messages: readonly unknown[]): string {
-  return createHash('sha256').update(pythonJsonDumps(messages), 'utf8').digest('hex');
+  return sha256Hex(pythonJsonDumps(messages));
 }
 
 function freezeDeep<T>(value: T): T {
