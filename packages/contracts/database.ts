@@ -3,6 +3,11 @@ import { z } from 'zod';
 export const DATABASE_LIMITS = { maxRows: 1000, defaultRows: 100, maxColumns: 200, maxSerializedBytes: 8 * 1024 * 1024,
   maxCellDisplayBytes: 4096, maxCellFullBytes: 1024 * 1024, maxSchemaObjects: 2000, defaultTimeoutMs: 15_000, maxTimeoutMs: 30_000,
   connectTimeoutMs: 10_000, maxConcurrentPerConnection: 2, maxSqlChars: 32_000, maxHistory: 50 } as const;
+const safeNonnegativeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/);
+const hexPreview = z.string().max(128).regex(/^(?:[0-9a-f]{2})*$/);
+const approximateRowCount = z.number().finite().nonnegative().max(Number.MAX_SAFE_INTEGER);
+
 export const databaseEngineSchema = z.enum(['sqlite', 'postgres', 'mysql']);
 export const databaseTlsSchema = z.enum(['disable', 'prefer', 'require', 'verify-full']);
 export const databaseConnectionV1Schema = z.strictObject({
@@ -18,19 +23,19 @@ export const databaseTargetSchema = z.union([
   z.strictObject({ attachmentId: z.string().uuid() }) ]);
 export const databaseColumnSchema = z.strictObject({ name: z.string(), type: z.string(), nullable: z.boolean().optional(), primaryKey: z.boolean().optional() });
 export const databaseCellSchema = z.union([z.string(), z.number(), z.boolean(), z.null(),
-  z.strictObject({ kind: z.literal('bytes'), length: z.number().int(), sha256: z.string(), previewHex: z.string().max(128) }),
-  z.strictObject({ kind: z.literal('truncated'), preview: z.string(), length: z.number().int() })]);
+  z.strictObject({ kind: z.literal('bytes'), length: safeNonnegativeInteger, sha256: sha256Hex, previewHex: hexPreview }),
+  z.strictObject({ kind: z.literal('truncated'), preview: z.string(), length: safeNonnegativeInteger })]);
 export const databaseQueryResultV1Schema = z.strictObject({ version: z.literal(1), engine: databaseEngineSchema, connectionLabel: z.string(),
-  sqlSha256: z.string(), columns: z.array(databaseColumnSchema).max(200), rows: z.array(z.array(databaseCellSchema)).max(1000),
-  rowCount: z.number().int(), truncated: z.boolean(), truncatedReason: z.enum(['limit', 'bytes', 'columns']).optional(),
-  elapsedMs: z.number().int(), executedAt: z.string(), source: z.strictObject({ table: z.strictObject({ schema: z.string().optional(), name: z.string(),
+  sqlSha256: sha256Hex, columns: z.array(databaseColumnSchema).max(200), rows: z.array(z.array(databaseCellSchema)).max(1000),
+  rowCount: safeNonnegativeInteger, truncated: z.boolean(), truncatedReason: z.enum(['limit', 'bytes', 'columns']).optional(),
+  elapsedMs: safeNonnegativeInteger, executedAt: z.string(), source: z.strictObject({ table: z.strictObject({ schema: z.string().optional(), name: z.string(),
     primaryKey: z.array(z.string()) }).optional() }).optional() });
 export const databaseSchemaV1Schema = z.strictObject({ version: z.literal(1), engine: databaseEngineSchema, serverVersion: z.string().optional(),
   schemas: z.array(z.strictObject({ name: z.string(), objects: z.array(z.strictObject({ kind: z.enum(['table', 'view']), name: z.string(),
-    approxRows: z.number().nullable(), columns: z.array(databaseColumnSchema), foreignKeys: z.array(z.strictObject({ columns: z.array(z.string()),
+    approxRows: approximateRowCount.nullable(), columns: z.array(databaseColumnSchema), foreignKeys: z.array(z.strictObject({ columns: z.array(z.string()),
     references: z.strictObject({ schema: z.string().optional(), table: z.string(), columns: z.array(z.string()) }) })),
     indexes: z.array(z.strictObject({ name: z.string(), columns: z.array(z.string()), unique: z.boolean() })) })) })),
-  truncated: z.boolean(), digest: z.string() });
+  truncated: z.boolean(), digest: sha256Hex });
 
 export type DatabaseTls = z.infer<typeof databaseTlsSchema>;
 export type DatabaseConnectionV1 = z.infer<typeof databaseConnectionV1Schema>;

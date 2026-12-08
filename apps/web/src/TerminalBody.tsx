@@ -13,11 +13,12 @@ import {checkedResponse} from './response-validation';
 import {throttleLatest} from './coalesced-updates';
 import './terminal-excerpts.css';
 import {ConnectFolderNotice} from './ConnectFolderNotice';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export interface TerminalExcerptComposer {projectId:string;threadId:string;readOnly?:boolean;addExcerpt:(excerpt:TerminalExcerpt)=>Promise<void>}
 
 type TerminalRead=TerminalReadResponse;
 type Phase='starting'|'running'|'read-interrupted'|'ended'|'unconfirmed';
-const message=(error:unknown)=>error instanceof Error?error.message:'The project tool could not complete this request.';
+const message=(error:unknown)=>errorMessage(error, 'The project tool could not complete this request.');
 const FIND_HIGHLIGHT_LIMIT=1000;
 const FIND_DECORATIONS={
  matchBackground:'#4a3b12',
@@ -172,7 +173,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    const [{Terminal},{FitAddon}]=await Promise.all([import('@xterm/xterm'),import('@xterm/addon-fit'),import('@xterm/xterm/css/xterm.css')]);
    if(!ownerCurrent())return;
    const colors=getComputedStyle(element.current!);
-   instance=new Terminal({allowProposedApi:true,convertEol:false,fontSize:13,scrollback:2000,theme:{background:'#101010',foreground:'#dedede',selectionBackground:colors.getPropertyValue('--selection-bg').trim()||'#1f1f1f',selectionInactiveBackground:colors.getPropertyValue('--selection-bg').trim()||'#1f1f1f',selectionForeground:colors.getPropertyValue('--text').trim()||'#e6e6e6'}});
+   instance=new Terminal({allowProposedApi:true,convertEol:false,fontSize:13,scrollback:2000,theme:{background:'#101010',foreground:'#dedede',selectionBackground:colors.getPropertyValue('--terminal-selection-bg').trim()||'#446482',selectionInactiveBackground:colors.getPropertyValue('--terminal-selection-inactive-bg').trim()||'#33475c',selectionForeground:colors.getPropertyValue('--terminal-selection-fg').trim()||'#e6e6e6'}});
    const fit=new FitAddon();instance.loadAddon(fit);
    try{
     const {WebLinksAddon}=await import('@xterm/addon-web-links');

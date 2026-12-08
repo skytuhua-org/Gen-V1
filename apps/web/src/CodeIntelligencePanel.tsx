@@ -1,4 +1,4 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
 import {authenticated,csrfToken,read} from './api';
 import {
@@ -41,6 +41,7 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
  const[problems,setProblems]=useState<ProblemRecord[]>([]);
  const[previews,setPreviews]=useState<EditPreviewV1[]>([]);
  const[error,setError]=useState('');
+ const[actionError,setActionError]=useState('');
  const[recoveryId,setRecoveryId]=useState('');
  const[recovery,setRecovery]=useState<RenameRecoveryResult|null>(null);
  const[busy,setBusy]=useState(false);
@@ -53,61 +54,75 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
  const[preparedRename,setPreparedRename]=useState<Operation|null>(null);
  const[navigateKind,setNavigateKind]=useState<'definition'|'references'|'implementation'|'hover'>('definition');
  const[navigation,setNavigation]=useState<NavigationResult|null>(null);
- const suffix='?'+query.toString();
+ const suffix='?'+query.toString(),loadKey=base+suffix;
+ const loadFence=useRef({key:'',generation:0,inFlight:false});
+ const pollController=useRef<AbortController|null>(null);
  const load=useCallback(async(signal?:AbortSignal)=>{
+  const fence=loadFence.current;
+  if(fence.key!==loadKey){fence.key=loadKey;fence.generation++;fence.inFlight=false;}
+  if(fence.inFlight)return;
+  const generation=++fence.generation;fence.inFlight=true;
+  const current=()=>loadFence.current.key===loadKey&&loadFence.current.generation===generation&&!signal?.aborted;
   try{
    const cap=await get(codeIntelligenceCapabilitySchema,base+'/intelligence/capability'+suffix,signal);
+   if(!current())return;
    setCapability(cap);setError('');
    if(cap.intelligence){
     const [problemResult,previewResult]=await Promise.all([
      get(codeIntelligenceProblemsResponseSchema,base+'/intelligence/problems'+suffix,signal),
      get(editPreviewsResponseSchema,base+'/previews'+suffix,signal),
     ]);
+    if(!current())return;
     setProblems(problemResult.problems);setPreviews(previewResult.previews);
    }else{setProblems([]);setPreviews([]);}
-  }catch(cause){if(!signal?.aborted)setError(errorText(cause));}
- },[base,suffix]);
- useEffect(()=>{if(!active)return;const controller=new AbortController();void load(controller.signal);const timer=setInterval(()=>void load(),5000);return()=>{controller.abort();clearInterval(timer);};},[active,load]);
- if(!capability&&!error)return null;
- if(error)return <section className="code-intelligence-panel" aria-label="Code intelligence"><h3>Code intelligence</h3><p role="status" className="error-text">{error}</p></section>;
- if(!capability)return null;
+  }catch(cause){if(current())setError(errorText(cause));}
+  finally{if(loadFence.current.key===loadKey&&loadFence.current.generation===generation)loadFence.current.inFlight=false;}
+ },[base,suffix,loadKey]);
+ useEffect(()=>{if(!active)return;const controller=new AbortController(),fence=loadFence.current;pollController.current=controller;void load(controller.signal);const timer=setInterval(()=>void load(controller.signal),5000);return()=>{if(pollController.current===controller)pollController.current=null;fence.inFlight=false;fence.generation++;controller.abort();clearInterval(timer);};},[active,load]);
+ const refresh=()=>void load(pollController.current?.signal);
+ if(!capability){
+  if(!error)return null;
+  return <section className="code-intelligence-panel" aria-label="Code intelligence"><header><h3>Code intelligence</h3><button type="button" onClick={refresh}>Refresh</button></header><p role="status" className="error-text">{error}</p></section>;
+ }
  const introduced=problems.flatMap(record=>record.introduced.map(diagnostic=>({record,diagnostic})));
  const existing=problems.flatMap(record=>record.existing.map(diagnostic=>({record,diagnostic})));
  const stale=problems.filter(record=>record.observation.state==='STALE');
  const unavailable=problems.filter(record=>record.observation.state==='UNAVAILABLE');
  const serverMissing=Object.entries(capability.languageServers).filter(([,installed])=>!installed).map(([language])=>language);
  const recover=async()=>{
-  if(!recoveryId.trim())return;setBusy(true);setError('');
+  if(!recoveryId.trim())return;setBusy(true);setActionError('');
   try{setRecovery(await post(renameRecoveryResultSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'recover'}));}
-  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const inspectJournal=async()=>{
-  if(!recoveryId.trim())return;setBusy(true);setError('');
+  if(!recoveryId.trim())return;setBusy(true);setActionError('');
   try{setRecovery(await post(renameRecoveryResultSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'inspect'}));}
-  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const planRename=async()=>{
-  setBusy(true);setError('');setRenamePlan(null);setRenameReview([]);setPreparedRename(null);
+  setBusy(true);setActionError('');setRenamePlan(null);setRenameReview([]);setPreparedRename(null);
   try{
    const language=/\.py$/i.test(renamePath)?'python':/\.(js|jsx|mjs|cjs)$/i.test(renamePath)?'javascript':'typescript';
    const result=await post(renamePlanResponseSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,language,path:renamePath.trim(),position:{line:Number(renameLine),character:Number(renameCharacter)},newName:renameNewName.trim(),command:'plan'});
    setRenamePlan(result.plan);setRenameReview(result.review);setRecoveryId(result.plan.planId);
-  }catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  }catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const navigate=async()=>{
-  setBusy(true);setError('');setNavigation(null);
+  setBusy(true);setActionError('');setNavigation(null);
   try{
    const language=/\.py$/i.test(renamePath)?'python':/\.(js|jsx|mjs|cjs)$/i.test(renamePath)?'javascript':'typescript';
    setNavigation(await post(navigationResultSchema,base+'/intelligence/navigate',{threadId:query.get('threadId')??undefined,language,path:renamePath.trim(),position:{line:Number(renameLine),character:Number(renameCharacter)},kind:navigateKind}));
-  }catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  }catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const prepareRename=async()=>{
-  if(!renamePlan)return;setBusy(true);setError('');
+  if(!renamePlan)return;setBusy(true);setActionError('');
   try{setPreparedRename(await post(operationEvidenceSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,plan:renamePlan,command:'prepare'}));}
-  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  return <section className="code-intelligence-panel" aria-label="Code intelligence">
-  <header><h3>Code intelligence</h3><button type="button" onClick={()=>void load()}>Refresh</button></header>
+  <header><h3>Code intelligence</h3><button type="button" onClick={refresh}>Refresh</button></header>
+  {error&&<p role="status" className="error-text">{error}</p>}
+  {actionError&&<p role="alert" className="error-text">{actionError}</p>}
   {serverMissing.length>0&&<p className="panel-note">Language server unavailable for {serverMissing.join(', ')}; diagnostics remain unsupported rather than using a fallback.</p>}
   {capability.executionBackend!=='available'&&<p className="panel-note">Approved execution backend unavailable ({capability.executionBackend}); live language-server and debugger execution are disabled.</p>}
   <section aria-label="Problems"><h4>Problems</h4>

@@ -1,0 +1,9 @@
+/* Structure-only layout for the thread pull request card (1235 T07).
+   Visual design and motion belong to the front-end team (T09). */
+.thread-pr-card{border:1px solid var(--border,rgba(128,128,128,.35));border-radius:8px;padding:8px 10px;margin:0 0 8px;display:flex;flex-direction:column;gap:4px;font-size:13px}
+.thread-pr-card-heading{display:flex;align-items:center;gap:6px}
+.thread-pr-card-draft{font-size:11px;border:1px solid var(--border,rgba(128,128,128,.35));border-radius:999px;padding:0 6px}
+.thread-pr-card-checks{margin:0;font-size:12px;opacity:.8}
+.thread-pr-card-error{margin:0;font-size:12px;color:var(--error,#c00)}
+.thread-pr-card-actions{display:flex;gap:12px;align-items:center}
+.thread-pr-card-actions a,.thread-pr-card-actions button{display:inline-flex;align-items:center;gap:4px;font-size:12px}

@@ -8,6 +8,7 @@ import {builtinOptions, commandPaletteHeight, commandToken, replaceCommandToken,
 import {getSkillCatalog, mergeSkillCatalogPages} from './skill-catalog-api';
 import './composer-commands.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 export interface ComposerCommandsHandle {keyDown(event: KeyboardEvent<HTMLTextAreaElement>): boolean}
 interface Props {
@@ -108,7 +109,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
     setLoading(true);
     const timer = window.setTimeout(() => {void getSkillCatalog({query, limit: 50, ...(threadId ? {threadId} : {}), ...(projectId ? {projectId} : {})}, controller.signal).then(value => {
       if (generation === request.current && !controller.signal.aborted) {setCaptured({owner: catalogOwner, query, page: value}); setLoading(false);}
-    }).catch(cause => {if (generation === request.current && !controller.signal.aborted) {setError(cause instanceof Error ? cause.message : 'Skills unavailable.'); setLoading(false);}});}, 150);
+    }).catch(cause => {if (generation === request.current && !controller.signal.aborted) {setError(errorMessage(cause, 'Skills unavailable.')); setLoading(false);}});}, 150);
     return () => {controller.abort(); window.clearTimeout(timer); request.current++;};
   }, [open, query, threadId, projectId, reload]);
   const loadMore = async () => {
@@ -117,7 +118,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
     try {
       const next = await getSkillCatalog({query, limit: 50, cursor: page.nextCursor, ...(threadId ? {threadId} : {}), ...(projectId ? {projectId} : {})});
       if (generation === request.current) setCaptured({owner: catalogOwner, query, page: mergeSkillCatalogPages(page, next)});
-    } catch (cause) {if (generation === request.current) setError(cause instanceof Error ? cause.message : 'More skills unavailable.');}
+    } catch (cause) {if (generation === request.current) setError(errorMessage(cause, 'More skills unavailable.'));}
     finally {if (generation === request.current) {loadingMore.current = false; setLoading(false);}}
   };
   const choose = async (option: Option) => {
@@ -130,7 +131,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       const replacement = replaceCommandToken(element.value, current); onDraft(replacement.text);
       await new Promise<void>(resolve => requestAnimationFrame(() => {if (element.isConnected) {element.focus(); element.setSelectionRange(replacement.caret, replacement.caret);} resolve();}));
       if ('skill' in option) await onSkill(option.skill, {id: crypto.randomUUID(), name: option.skill.name, source: page?.sources.find(source => source.id === option.skill.sourceId)?.label ?? option.skill.sourceId, ref: option.skill.ref!}); else if (option.builtin.id === 'model') await onModel(); else await onMode(option.builtin.id === 'plan' ? 'plan' : 'build');
-    } catch (cause) {setError(cause instanceof Error ? cause.message : 'The command could not finish.');}
+    } catch (cause) {setError(errorMessage(cause, 'The command could not finish.'));}
   };
   useImperativeHandle(ref, () => ({keyDown(event) {
     if (!open || isComposing(event)) return false;
@@ -158,8 +159,8 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       return true;
     }
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      if (event.key === 'Enter' && error) {event.preventDefault(); setReload(value => value + 1); return true;}
       if (selected) {event.preventDefault(); void choose(selected); return true;}
+      if (event.key === 'Enter' && error && !selected) {event.preventDefault(); setReload(value => value + 1); return true;}
       if (event.key === 'Enter') {event.preventDefault(); if (!options.length) close(); return true;}
     }
     return false;
@@ -183,10 +184,10 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       </div>
       {loading && <div role="status" className="composer-command-status"><LoaderCircle size={13} className="spinning"/>Loading skills…</div>}
       {error ? <ErrorState className="composer-command-status" message={error} retryLabel="Reload" onRetry={() => {setReload(value => value + 1);}}/> : !loading && !options.length && <div role="status" className="composer-command-status"><Search size={14}/>No commands or skills found</div>}
-      {Boolean(unavailableSources.length) && <div role="status" aria-label="Unavailable skill sources" className="composer-command-unavailable">{unavailableSources.map(source => <div key={source.id}><span>{source.label}</span><span>{source.availability.status === 'unavailable' ? availabilityLabel[source.availability.reason] : ''}</span></div>)}</div>}
+      {Boolean(unavailableSources.length) && <div role="status" aria-label="Unavailable skill sources" className="composer-command-unavailable"><div className="composer-command-unavailable-heading">Skill sources unavailable</div>{unavailableSources.map(source => <div key={source.id}><span>{source.label}</span><span>{source.availability.status === 'unavailable' ? availabilityLabel[source.availability.reason] : ''}</span></div>)}</div>}
       {page?.nextCursor && <button type="button" className="composer-command-more" disabled={!canLoadMore} onPointerDown={event => event.preventDefault()} onClick={() => void loadMore()}>Load more skills</button>}
       <div className="composer-command-hint" aria-hidden="true">
-        {error ? <span>Enter Retry · Esc Close</span> : options.length ? <span>↑↓ PgUp PgDn Navigate · Enter Tab Select · {canLoadMore && 'End Load more · '}Esc Close</span> : <span>Esc Close</span>}
+        {error ? <span>{selected ? '↑↓ Navigate · Enter Tab Select · Esc Close' : 'Enter Retry · Esc Close'}</span> : options.length ? <span>↑↓ PgUp PgDn Navigate · Enter Tab Select · {canLoadMore && 'End Load more · '}Esc Close</span> : <span>Esc Close</span>}
       </div>
     </Popover>
     {!open && error && <div role="status" className="composer-command-error">{error}<button type="button" aria-label="Dismiss command error" onClick={() => setError('')}><X size={13}/></button></div>}
