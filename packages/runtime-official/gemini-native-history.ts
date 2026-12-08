@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
@@ -51,7 +51,7 @@ export async function findGeminiNativeSession(dataDir: string, manifest: Manifes
     try { header = JSON.parse(text.slice(0, text.indexOf('\n') < 0 ? undefined : text.indexOf('\n'))); } catch { throw mismatch(); }
     if (header === null || typeof header !== 'object' || !('sessionId' in header) || typeof header.sessionId !== 'string') throw mismatch();
     if (header.sessionId !== manifest.value.sessionId) continue;
-    if (!('projectHash' in header) || header.projectHash !== createHash('sha256').update(taskDir).digest('hex')) throw mismatch();
+    if (!('projectHash' in header) || header.projectHash !== sha256Hex(taskDir)) throw mismatch();
     if (selected) throw mismatch(); // A copied transcript can contain a different set of receipts.
     selected = { path, text };
   }

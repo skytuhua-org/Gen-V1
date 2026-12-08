@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 
 export type ContextToolExposure = 'DIRECT' | 'DEFERRED' | 'SCRIPT_ONLY' | 'HIDDEN';
 type Registration = { readonly name: string; readonly description: string; readonly schema: object; readonly exposure: ContextToolExposure };
@@ -52,7 +52,7 @@ export function createContextToolDiscovery(registrations: readonly Registration[
         (entry.exposure === 'DIRECT' || requested.has(entry.name)) && accessible(entry)).map(describePublic);
       const serialized = JSON.stringify(tools), schemaBytes = Buffer.byteLength(serialized);
       if (schemaBytes > MAX_SCHEMA_BYTES) throw new RangeError('Admitted tool schemas exceed the request byte limit');
-      return frozen({ tools, schemaBytes, digest: createHash('sha256').update(serialized).digest('hex') });
+      return frozen({ tools, schemaBytes, digest: sha256Hex(serialized) });
     },
   };
 }

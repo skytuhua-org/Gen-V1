@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Json as hash } from '../core/hash.ts';
 import { z } from 'zod';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError, type StartRun } from '../contracts/index.ts';
@@ -21,7 +21,6 @@ export interface NativeContextBinding {
   bindingDigest: string; instructionDigest: string; toolRegistryDigest: string; grantDigest: string;
 }
 export interface NativeContextCompilation { receipt: RequestContextV1 | null; projection: NativeContextProjectionV1 | null; unavailableReason: 'SOURCE_LIMIT' | 'UNSUPPORTED_SOURCE' | null; previousDigest?: string | null }
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const invalid = (): never => { throw new HarnessError('HERMES_CONTEXT_INVALID', 'The native context cut does not match its admitted source prefix.'); };
 
 export function nativeContextBinding(input: StartRun, systemPrompt: string, tools: unknown): NativeContextBinding {
