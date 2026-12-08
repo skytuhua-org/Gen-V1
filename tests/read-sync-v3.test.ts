@@ -9,7 +9,10 @@ import { remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/serv
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   syncPageV1Schema,
+  SYNC_CURSOR_MAX_CHARS,
   deviceGrantV1Schema,
+  pairingRequestV1Schema,
+  remoteOperationApprovalV1Schema,
   type DeviceGrantV1,
   type SyncCursorV1,
 } from '../packages/contracts/paired-device.ts';
@@ -518,4 +521,79 @@ it('fails closed on malformed device grants and evidence projections', () => {
   seedThread(second.store, 't1', 'p1');
   second.store.internal('artifact.published', 't1', () => second.store.put('artifact', 'a1', 't1', { id: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 'bad', lifecycle: 'active', updatedAt: ISO }));
   expect(codeOf(() => second.sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('validates bounded pairing and synchronization wire evidence exactly', () => {
+  const task = { threadId: 't1', title: 'Task', status: 'open', epoch: 1, projectId: 'p1', projectName: 'Project One', kind: 'main', updatedAt: ISO };
+  const evidence = { artifactId: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 1, lifecycle: 'active', updatedAt: ISO };
+  const page = {
+    authority: 'personal',
+    deltas: [
+      { seq: 1, threadId: 't1', kind: 'task', task, evidence: null },
+      { seq: 2, threadId: 't1', kind: 'evidence', task: null, evidence: [evidence] },
+    ],
+    nextCursor: null,
+    complete: true,
+    snapshotUpperSeq: 2,
+    afterSeq: 2,
+    sourceTimestamp: ISO,
+  };
+  expect(syncPageV1Schema.safeParse(page).success).toBe(true);
+
+  const taskDelta = page.deltas[0]!;
+  const evidenceDelta = page.deltas[1]!;
+  for (const value of [
+    { ...page, deltas: Array(1001).fill(taskDelta) },
+    { ...page, nextCursor: 'x'.repeat(SYNC_CURSOR_MAX_CHARS + 1) },
+    { ...page, snapshotUpperSeq: Number.MAX_SAFE_INTEGER + 1 },
+    { ...page, afterSeq: Number.MAX_SAFE_INTEGER + 1 },
+    { ...page, deltas: [{ ...taskDelta, seq: Number.MAX_SAFE_INTEGER + 1 }] },
+    { ...page, deltas: [{ ...taskDelta, threadId: 'x'.repeat(201) }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, epoch: -1 } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, epoch: Number.MAX_SAFE_INTEGER + 1 } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, projectId: '' } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, kind: '' } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, updatedAt: 'not-a-date' } }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, artifactId: 'x'.repeat(201) }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, revision: 0 }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, revision: Number.MAX_SAFE_INTEGER + 1 }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, lifecycle: '' }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, updatedAt: 'not-a-date' }] }] },
+  ]) expect(syncPageV1Schema.safeParse(value).success).toBe(false);
+
+  const grant = {
+    grantId: 'devgrant-1', deviceId: 'device-1',
+    deviceIdentity: { deviceId: 'device-1', label: 'Device', fingerprint: 'fp' },
+    userBinding: 'local-host', approverSessionDigest: sha256('session'),
+    scopes: ['VIEW_TASKS'], approvedProjects: ['p1'], issuedAt: ISO, expiresAt: null,
+    revokedAt: null, grantGeneration: 1, deviceTokenDigest: sha256('token'), lastSeenAt: null,
+  };
+  expect(deviceGrantV1Schema.safeParse(grant).success).toBe(true);
+  for (const value of [
+    { ...grant, grantId: 'x'.repeat(201) },
+    { ...grant, deviceId: 'x'.repeat(201) },
+    { ...grant, userBinding: 'x'.repeat(201) },
+    { ...grant, scopes: ['VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS'] },
+    { ...grant, approvedProjects: Array(1001).fill('p') },
+    { ...grant, approvedProjects: ['x'.repeat(201)] },
+    { ...grant, grantGeneration: Number.MAX_SAFE_INTEGER + 1 },
+  ]) expect(deviceGrantV1Schema.safeParse(value).success).toBe(false);
+
+  const request = {
+    pairingId: 'pair-1', verifier: sha256('challenge'), deviceIdentity: null,
+    requestedScopes: [], requestedProjects: [], state: 'ISSUED', createdAt: ISO,
+    expiresAt: ISO, claimedAt: null, consumedAt: null,
+  };
+  expect(pairingRequestV1Schema.safeParse(request).success).toBe(true);
+  for (const value of [
+    { ...request, pairingId: 'x'.repeat(201) },
+    { ...request, requestedScopes: ['VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS'] },
+    { ...request, requestedProjects: Array(1001).fill('p') },
+    { ...request, requestedProjects: ['x'.repeat(201)] },
+  ]) expect(pairingRequestV1Schema.safeParse(value).success).toBe(false);
+
+  const approval = { inputId: '550e8400-e29b-41d4-a716-446655440000', threadId: 't1', operationId: 'op-1', revision: 1 };
+  expect(remoteOperationApprovalV1Schema.safeParse(approval).success).toBe(true);
+  expect(remoteOperationApprovalV1Schema.safeParse({ ...approval, revision: 0 }).success).toBe(false);
+  expect(remoteOperationApprovalV1Schema.safeParse({ ...approval, revision: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false);
 });
