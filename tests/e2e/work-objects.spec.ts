@@ -296,6 +296,8 @@ test('trace zero-duration spans are exact start markers and the caption counts s
 test('workflow cards expose exact speech-compatible accessible names (issue #4145 R1-R4)',async({page})=>{
  await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  for(const name of ['Runtime Keep retries ordered Mira','Security Bound document grants Jules','Docs Prepare migration notes Sam'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+ const initialAxe=await new AxeBuilder({page}).include('.workflow-board').analyze();
+ expect(initialAxe.violations.filter(violation=>violation.id==='label-content-name-mismatch')).toEqual([]);
  // Move without sending: exact moved name with visible punctuation form.
  const card=page.getByRole('button',{name:'Runtime Keep retries ordered Mira',exact:true});await card.click();await card.press('Alt+ArrowRight');
  await expect(page.getByRole('button',{name:'Runtime Keep retries ordered Mira Moved (not sent)',exact:true})).toBeFocused();
