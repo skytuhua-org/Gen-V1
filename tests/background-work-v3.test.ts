@@ -9,7 +9,7 @@ import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { BackgroundWorkCoordinator, captureCreationToken, verifyProcessIdentity, type BackgroundWorkRecord } from "../packages/core/background-work.ts";
 import { WindowsTaskSchedulerSupervisor, type ServiceJobMetadataV1 as SchedulerServiceJobMetadataV1 } from "../packages/core/windows-task-scheduler-supervisor.ts";
-import { DurableWakeupScheduler } from "../packages/core/durable-wakeups.ts";
+import { DurableWakeupScheduler, type WakeupDelivery } from "../packages/core/durable-wakeups.ts";
 import { ModelCapacity } from "../packages/runtime/model-capacity.ts";
 import { __setCapabilityFlagForTests, registeredCapabilityFlags } from "../packages/core/capability-flags.ts";
 import type { RuntimeAdapter, StartRun, Thread } from "../packages/contracts/index.ts";
@@ -2796,6 +2796,152 @@ describe("M10 v6 completeness regressions", () => {
       expect(deliver).toHaveBeenCalledTimes(1);
       expect(scheduler.occurrences(wakeup.wakeupId)[0]).toEqual(newer);
     } finally { vi.useRealTimers(); }
+  });
+
+  it("commits cancellation when a wakeup is paused before dispatch", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "t", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    const schedulerInternals = scheduler as unknown as { dispatch: (delivery: unknown) => void };
+    const originalDispatch = schedulerInternals.dispatch.bind(scheduler);
+    let pauseBeforeDispatch = true;
+    schedulerInternals.dispatch = delivery => {
+      if (pauseBeforeDispatch) {
+        pauseBeforeDispatch = false;
+        scheduler.pause(command("background.wakeup.pause"), wakeup.wakeupId);
+      }
+      originalDispatch(delivery);
+    };
+    await scheduler.tick();
+    expect(deliver).not.toHaveBeenCalled();
+    expect(scheduler.occurrences(wakeup.wakeupId)[0]).toMatchObject({ state: "CANCELLED", leaseExpiresAtMs: null });
+    expect(scheduler.schedules()[0]).toMatchObject({ state: "PENDING", paused: true, occurrenceKey: null, leaseExpiresAtMs: null, scheduleRevision: wakeup.scheduleRevision + 1, nextDueAtMs: wakeup.trigger.kind === "AT_UTC" ? wakeup.trigger.dueAtMs : null });
+    scheduler.resume(command("background.wakeup.resume"), wakeup.wakeupId);
+    await scheduler.tick();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    await waitFor(() => !scheduler.busy);
+    expect(scheduler.occurrences(wakeup.wakeupId).some(occurrence => occurrence.state === "DELIVERED" && occurrence.scheduleRevision === wakeup.scheduleRevision + 1)).toBe(true);
+  });
+
+  it.each([
+    { status: "DELIVERED" as const },
+    { status: "UNCERTAIN" as const, reason: "late executor outcome" },
+  ])("a stale $status settlement cannot overwrite a newer claim or remove its in-flight entry", async outcome => {
+    const f = fixture();
+    type LateOutcome = { status: "DELIVERED" } | { status: "UNCERTAIN"; reason: string };
+    let firstResolve!: (outcome: LateOutcome) => void;
+    let secondResolve!: (outcome: { status: "DELIVERED" }) => void;
+    const deliver = vi.fn()
+      .mockImplementationOnce(() => new Promise<LateOutcome>(resolve => { firstResolve = resolve; }))
+      .mockImplementationOnce(() => new Promise<{ status: "DELIVERED" }>(resolve => { secondResolve = resolve; }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "t", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    await scheduler.tick();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    const [admitted] = scheduler.occurrences(wakeup.wakeupId);
+    scheduler.reconcile(command("background.occurrence.reconcile"), admitted!.occurrenceKey, { observed: "NOT_DISPATCHED" });
+    await scheduler.tick();
+    expect(deliver).toHaveBeenCalledTimes(2);
+    const [reclaimed] = scheduler.occurrences(wakeup.wakeupId);
+    expect(reclaimed).toMatchObject({ state: "CLAIMED", dispatch: "DISPATCHED_UNCONFIRMED", claimGeneration: admitted!.claimGeneration + 1 });
+    firstResolve(outcome);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(scheduler.busy).toBe(true);
+    expect(scheduler.occurrences(wakeup.wakeupId)[0]).toMatchObject({ state: "CLAIMED", claimGeneration: reclaimed!.claimGeneration });
+    expect(scheduler.schedules()[0]).toMatchObject({ state: "CLAIMED", occurrenceKey: reclaimed!.occurrenceKey });
+    secondResolve({ status: "DELIVERED" });
+    await waitFor(() => !scheduler.busy);
+    expect(scheduler.occurrences(wakeup.wakeupId)[0]).toMatchObject({ state: "DELIVERED", dispatch: "RECEIPT_CONFIRMED", claimGeneration: reclaimed!.claimGeneration });
+  });
+
+  it("heartbeat refuses a stale generation or mismatched parent occurrence key", async () => {
+    const f = fixture();
+    vi.useFakeTimers({ toFake: ["setInterval", "clearInterval"] });
+    let finish!: (outcome: { status: "DELIVERED" }) => void;
+    const deliver = vi.fn(() => new Promise<{ status: "DELIVERED" }>(resolve => { finish = resolve; }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    try {
+      const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "t", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+      await scheduler.tick();
+      const [admitted] = scheduler.occurrences(wakeup.wakeupId);
+      const originalOccurrenceLease = admitted!.leaseExpiresAtMs;
+      const originalWakeupLease = scheduler.schedules()[0]!.leaseExpiresAtMs;
+      const newer = { ...admitted!, claimGeneration: admitted!.claimGeneration + 1 };
+      f.store.internal("fixture.newer-generation", null, () => f.store.put("backgroundOccurrence", newer.occurrenceKey, null, newer));
+      scheduler.start();
+      f.advance(BACKGROUND_SCHEDULER_LIMITS.heartbeatMs);
+      vi.advanceTimersByTime(BACKGROUND_SCHEDULER_LIMITS.heartbeatMs);
+      expect(scheduler.occurrences(wakeup.wakeupId)[0]!.leaseExpiresAtMs).toBe(originalOccurrenceLease);
+      expect(scheduler.schedules()[0]!.leaseExpiresAtMs).toBe(originalWakeupLease);
+      f.store.internal("fixture.mismatched-parent", null, () => {
+        f.store.put("backgroundOccurrence", admitted!.occurrenceKey, null, admitted!);
+        const parent = scheduler.schedules()[0]!;
+        f.store.put("backgroundWakeup", parent.wakeupId, null, { ...parent, occurrenceKey: "different-occurrence" });
+      });
+      f.advance(BACKGROUND_SCHEDULER_LIMITS.heartbeatMs);
+      vi.advanceTimersByTime(BACKGROUND_SCHEDULER_LIMITS.heartbeatMs);
+      expect(scheduler.occurrences(wakeup.wakeupId)[0]!.leaseExpiresAtMs).toBe(originalOccurrenceLease);
+      expect(scheduler.schedules()[0]!.leaseExpiresAtMs).toBe(originalWakeupLease);
+    } finally {
+      scheduler.stop();
+      vi.useRealTimers();
+      finish?.({ status: "DELIVERED" });
+    }
+  });
+
+  it("marks a retrying claim unknown when drain interrupts backoff", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async () => ({ status: "FAILED" as const, error: "temporary read failure", transient: true }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver, limits: { retryDelaysMs: [50] } });
+    cleanups.push(() => scheduler.stop());
+    const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "t", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
+    await scheduler.tick();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    await scheduler.drain(1_000);
+    expect(scheduler.occurrences(wakeup.wakeupId)[0]).toMatchObject({ state: "UNKNOWN", leaseExpiresAtMs: null });
+    expect(scheduler.schedules()[0]).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null });
+  });
+
+  it("drain cancellation restores exact AT_UTC custody and retains interval cadence", async () => {
+    const f = fixture();
+    const deliver = vi.fn(async (_delivery: WakeupDelivery) => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now();
+    const at = scheduler.register(command("background.wakeup.register"), { wakeupId: "drain-at", taskId: "t", trigger: { kind: "AT_UTC", dueAtMs } });
+    const interval = scheduler.register(command("background.wakeup.register"), { wakeupId: "drain-interval", taskId: "t", trigger: { kind: "INTERVAL_UTC", anchorMs: dueAtMs, intervalMs: 60_000 } });
+    const atKey = occurrenceKeyForTime(at.wakeupId, at.scheduleRevision, dueAtMs);
+    const intervalKey = occurrenceKeyForTime(interval.wakeupId, interval.scheduleRevision, dueAtMs);
+    const stamp = new Date(f.now()).toISOString();
+    f.store.internal("fixture.claimed-not-dispatched", null, () => {
+      for (const [wakeup, key] of [[at, atKey], [interval, intervalKey]] as const) {
+        f.store.put("backgroundWakeup", wakeup.wakeupId, null, {
+          ...wakeup, state: "CLAIMED", claimGeneration: 1, leaseExpiresAtMs: f.now() + 30_000,
+          occurrenceKey: key, nextDueAtMs: wakeup.trigger.kind === "AT_UTC" ? null : wakeup.nextDueAtMs,
+        });
+        f.store.put("backgroundOccurrence", key, null, {
+          occurrenceKey: key, wakeupId: wakeup.wakeupId, scheduleRevision: wakeup.scheduleRevision,
+          scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+          admissionId: null, leaseExpiresAtMs: f.now() + 30_000, createdAt: stamp, updatedAt: stamp,
+        } satisfies BackgroundOccurrenceV1);
+      }
+    });
+    const result = await scheduler.drain(100);
+    expect(result.cancelled).toBe(2);
+    expect(f.store.get<BackgroundOccurrenceV1>("backgroundOccurrence", atKey)).toMatchObject({ state: "CANCELLED", leaseExpiresAtMs: null });
+    expect(f.store.get<BackgroundOccurrenceV1>("backgroundOccurrence", intervalKey)).toMatchObject({ state: "CANCELLED", leaseExpiresAtMs: null });
+    expect(f.store.get("backgroundWakeup", at.wakeupId)).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, nextDueAtMs: dueAtMs, scheduleRevision: at.scheduleRevision + 1 });
+    expect(f.store.get("backgroundWakeup", interval.wakeupId)).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, nextDueAtMs: interval.nextDueAtMs, scheduleRevision: interval.scheduleRevision });
+    const restarted = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => restarted.stop());
+    await restarted.tick();
+    expect(deliver.mock.calls.some(([delivery]) => delivery.wakeup.wakeupId === at.wakeupId)).toBe(true);
+    await waitFor(() => !restarted.busy);
+    expect(scheduler.occurrences(at.wakeupId).some(occurrence => occurrence.state === "DELIVERED" && occurrence.scheduleRevision === at.scheduleRevision + 1)).toBe(true);
   });
 });
 

@@ -94,6 +94,33 @@ describe("thread and UI integrity",()=>{
   for(const type of ['message.send','run.resume','run.stop','run.compact','resource.grant','thread.mode'])await expect(x.send(type,{content:'forged',modelId:'test/model'},'delegate')).rejects.toMatchObject({code:'DELEGATE_READ_ONLY'});
   expect(x.store.all('outbox','delegate')).toEqual([]);
  });
+ it.each([
+  [{aborted:false},'completed'],
+  [{aborted:false,willRetry:true},'completed'],
+  [{aborted:true},'cancelled'],
+  [{aborted:false,errorMessage:'compaction failed'},'failed'],
+  [{aborted:false,willRetry:true,errorMessage:'compaction failed'},'failed'],
+ ] as const)('projects a typed %s compaction outcome without persisting it in usage',async(endFields,status)=>{
+  const x=await setup();
+  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
+  const initial=x.run();
+  x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
+  x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
+  const inputIds=initial.inputIds??[initial.inputId];
+  x.events().onEvent({...initial,type:'input.processing',inputIds});
+  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
+  x.events().onEvent({...initial,type:'settled',aborted:false});
+  expect(x.service.thread(x.threadId)).toMatchObject({status:'ready',runId:null,sessionPath:'/session.json'});
+  const receipt=await x.send('run.compact',{},x.threadId),ctx=receipt.result as RunContext;
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'compaction.end',...endFields,usage:{contextTokens:76700}});
+  const end=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end').at(-1)!;
+  const result=(end.payload as {result:{usage:{contextTokens?:number;compaction?:unknown};compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status,reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:76700});
+  expect(typeof result.compaction?.completedAt).toBe('string');
+  expect(result.usage.contextTokens).toBe(76700);
+  expect(result.usage.compaction).toBeUndefined();
+ });
  it("rejects late presentation after Stop while leaving committed UI intact",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);
   await x.service.tool({name:"ui_present",args:{commandId:"present",title:"Evidence",spec}},x.ctx());

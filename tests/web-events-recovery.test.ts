@@ -60,6 +60,21 @@ it('ignores queued callbacks from a disconnected stream', async () => {
 });
 
 
+it('acknowledges a malformed event envelope as a resync signal without replaying it forever', async () => {
+  const subscribe = await setup(async () => Response.json({ csrfToken: 'test' }));
+  const accept = vi.fn(), connectivity = vi.fn(), refresh = vi.fn(async () => {});
+  const unsubscribe = subscribe(0, accept, connectivity, refresh);
+  try {
+    const stream = Stream.instances[0];
+    stream.onmessage!({ data: '{"seq":7}' });
+    stream.onmessage!({ data: '{"seq":7}' });
+    expect(accept.mock.calls).toEqual([[null]]);
+    const valid = { seq: 8, id: 'event-8', type: 'workspace.test', threadId: null, payload: {}, occurredAt: 'now' };
+    stream.onmessage!({ data: JSON.stringify(valid) });
+    expect(accept.mock.calls[1]).toEqual([valid]);
+  } finally { unsubscribe(); }
+});
+
 it('does not count a streaming append as older history when the cached window retains it', () => {
   const older = { id: 'retained', threadId: 'a', content: 'visible', role: 'assistant', runId: null, createdAt: '' } satisfies Message;
   const latest = { ...older, id: 'latest' };

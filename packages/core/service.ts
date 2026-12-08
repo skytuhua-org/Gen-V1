@@ -15,6 +15,7 @@ import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext, withIdleApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { stat, open, type FileHandle } from "node:fs/promises";
@@ -54,7 +55,7 @@ import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -138,6 +139,7 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const now = () => new Date().toISOString();
+const finiteTokenCount = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const boundedReadError = () => new Error('File changed or exceeded its byte limit.');
 async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<{bytes: Buffer; info: BigIntStats}> {
   const info = await file.stat({ bigint: true });
@@ -201,6 +203,10 @@ export interface ServiceOptions {
    release(input:{workId:string;confirm:string;expectedRevision:number}):Promise<unknown>;
   };
   predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;enhanceRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
+  /** Periodic durable retention wiring. Host constructor only; never a user
+   * preference. intervalMs defaults to one hour; keepEvents/maxBatches bound
+   * each cadence so a tick never performs unbounded work. */
+  retentionSweep?:{intervalMs?:number;keepEvents?:number;maxBatches?:number};
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
   /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
   ciFailureReport?:(projectId:string,threadId:string,reportId:string)=>Promise<CiFailureReport>;
@@ -273,11 +279,13 @@ export class Service {
   private lastActivity=Date.now();
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
+  private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
   private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
   private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
+  private retentionTimer?:ReturnType<typeof setInterval>;
 
   private readonly source?:SourceIntegration;
   private readonly predictions:ComposerPredictions;
@@ -544,6 +552,18 @@ export class Service {
       releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
     },{extractionFactory:options.memoryExtractionRuntimeFactory,extractionAdmission:options.memoryExtractionAdmission,extractionTimeoutMs:options.memoryExtractionTimeoutMs});
     this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.curateIdle();},60_000);this.curatorTimer.unref();
+  }
+  /** One bounded retention cadence. Errors stay visible as a diagnostic audit
+   * event carrying only a bounded category — never raw exception text, which
+   * can embed paths — and the next cadence retries rather than looping. */
+  private runRetentionSweep():void {
+    try{
+      const tuning=this.options.retentionSweep??{};
+      this.store.retentionSweep({maxBatches:tuning.maxBatches??8,...(tuning.keepEvents?{keepEvents:tuning.keepEvents}:{})});
+    }catch(error){
+      const code=error instanceof HarnessError&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'unexpected';
+      try{this.store.internal('store.retention.error',null,()=>({code}));}catch{/* Never let diagnostics break the cadence. */}
+    }
   }
   /** Retire eligible local copies even if memory injection was disabled after Forget. */
   private purgeMemoryRetention():void { this.memory.purgeRetention(); }
@@ -2651,9 +2671,25 @@ export class Service {
           this.contextResultsHost.observer.forget(thread.id);
           if (lastRequest) { const { relevance: _retired, ...retained } = lastRequest; lastRequest = retained; }
         }
+        const eventUsage = typeof event.usage === "object" && event.usage !== null ? event.usage as Record<string, unknown> : undefined;
+        if (event.type === 'compaction.start') {
+          this.compactionOutcomeStarts.set(thread.id, { runId: event.runId, epoch: event.epoch,
+            beforeContextTokens: finiteTokenCount(eventUsage?.contextTokens) ?? finiteTokenCount(old.contextTokens) });
+        }
         const next = { ...old, ...(typeof event.usage === "object" ? event.usage : {}), lastRequest, inferenceBudget: old.inferenceBudget, hostProjection: old.hostProjection, compaction: old.compaction, ...(event.type === "compaction.start" ? { activity: "compacting" } : event.type === "compaction.end" ? { activity: "idle" } : {}) };
         this.store.put("usage", thread.id, thread.id, { id: thread.id, value: next });
-        return { runId: event.runId, usage: next };
+        if (event.type !== 'compaction.end') return { runId: event.runId, usage: next };
+        const start = this.compactionOutcomeStarts.get(thread.id);
+        const matchingStart = start?.runId === event.runId && start.epoch === event.epoch ? start : undefined;
+        this.compactionOutcomeStarts.delete(thread.id);
+        const failed = event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
+        const outcome: CompactionOutcomeV1 = { version: 1,
+          status: event.aborted === true ? 'cancelled' : failed ? 'failed' : 'completed',
+          reason: typeof event.reason === 'string' ? event.reason : 'manual',
+          runId: event.runId, threadId: thread.id, completedAt: now(),
+          beforeContextTokens: matchingStart?.beforeContextTokens ?? null,
+          afterContextTokens: finiteTokenCount(eventUsage?.contextTokens) };
+        return { runId: event.runId, usage: next, compaction: outcome };
       }
       if (event.type === "model.observation" && capabilityEnabled("models.requestMetricsV1")) {
         const candidate = event.observation;
@@ -3339,6 +3375,11 @@ export class Service {
     this.planning.recover();
     this.programHost.recover();
     sweepStaleAccountLeases(this.store);
+    // Host-owned maintenance lifecycle (#3701): collect finished managed
+    // working copies on every recovery. The collector is terminal-state and
+    // maturity gated, never deletes refs, and preserves dirty, replaced,
+    // missing or unverifiable worktrees with per-worktree receipts.
+    await collectWorktreeGarbage(this.store);
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.
@@ -3397,10 +3438,14 @@ export class Service {
     // post-listen in launchHost) so a failed launch never mutates saved work.
     this.agentWork.recover();
     this.purgeMemoryRetention();
+    // #3762 (audit H13) — the durable retention sweep cadence starts only after
+    // recovery completes and the Store is ready, never from the constructor: one
+    // periodic bounded pass, unref'd like the curator cadence.
+    if(!this.retentionTimer){this.retentionTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.runRetentionSweep();},this.options.retentionSweep?.intervalMs??3_600_000);this.retentionTimer.unref();}
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
-    this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
+    this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);clearInterval(this.retentionTimer);for(const controller of this.aborts.values())controller.abort();
     const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.enhance.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);
