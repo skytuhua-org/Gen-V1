@@ -68,11 +68,19 @@ describe('createHostTools',()=>{
  it('omits nonsemantic schema declarations without mutating tool metadata',()=>{
   const parameters={$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false};
   const tools=createHostTools([{name:'schema_tool',description:'schema fixture',parameters}],async()=>null);
-  expect(tools.length).toBeGreaterThan(20);
+  expect(tools.map(tool=>tool.name)).toEqual(expect.arrayContaining(['schema_tool','task_finish']));
   for(const tool of tools) expect(tool.parameters).not.toHaveProperty('$schema');
   const wrapped=tools.find(tool=>tool.name==='schema_tool')!;
   expect(wrapped.parameters).toMatchObject({type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false});
   expect(parameters).toHaveProperty('$schema');
+ });
+ it('omits verification workflow schemas while the capability is disabled',()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const disabled=createHostTools([],async()=>null),enabled=createHostTools([],async()=>null,[],{verificationWorkflow:true});
+  expect(disabled.map(tool=>tool.name)).not.toContain('verification_declare');
+  expect(disabled.map(tool=>tool.name)).not.toContain('security_finding_record');
+  expect(enabled.map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
+  expect(bytes(enabled)-bytes(disabled)).toBe(2666);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
