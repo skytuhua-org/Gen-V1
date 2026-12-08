@@ -3645,6 +3645,7 @@
     "packages/workspace/terminal.ts",
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
+    "packages/workspace/worktree-gc.ts",
     "patches/node-pty-1.1.0.patch",
     "playwright.config.ts",
     "plugins/personal-visuals/README.md",
@@ -4366,6 +4367,7 @@
     "tests/e2e/ui-shell-controls-fixture.tsx",
     "tests/e2e/ui-shell-controls.playwright.config.ts",
     "tests/e2e/ui-shell-controls.spec.ts",
+    "tests/e2e/ui-shell-overlays-entry.tsx",
     "tests/e2e/ui-shell-overlays-fixture.tsx",
     "tests/e2e/ui-shell-overlays.playwright.config.ts",
     "tests/e2e/ui-shell-overlays.spec.ts",
@@ -4648,6 +4650,7 @@
     "tests/planning.test.ts",
     "tests/plugin-floating-owner-browser.test.ts",
     "tests/plugin-floating-owner.test.ts",
+    "tests/plugin-frame-bootstrap-bounds.test.ts",
     "tests/plugin-frame-custody.test.ts",
     "tests/plugin-frame.test.ts",
     "tests/plugin-host.test.ts",
@@ -4968,6 +4971,7 @@
     "tests/workspace-sync-contract.test.ts",
     "tests/workspace-tabstrip-surface-stub.tsx",
     "tests/workspace-tabstrip.test.ts",
+    "tests/worktree-gc-v3.test.ts",
     "tests/zoom-indicator.test.tsx",
     "third-party/git-tools/manifest.json",
     "third-party/hermes-agent/LICENSE",
@@ -6411,6 +6415,7 @@
     "packages/workspace/terminal.ts",
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
+    "packages/workspace/worktree-gc.ts",
     "tests/skill-materialize.test.ts"
   ]
 }
