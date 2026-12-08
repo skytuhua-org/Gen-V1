@@ -18,7 +18,7 @@ interface EffectServiceFactories {
 const markerKind = 'effectAuthorityProfile', markerId = 'global';
 const markerSchema = z.strictObject({ version: z.literal(1), keyId: z.string().uuid(), state: z.enum(['initializing', 'ready']) });
 type EffectStartupCategory = 'FRESH' | 'INITIALIZING_WITHOUT_KEY' | 'READY';
-type EffectSetupCategory = EffectStartupCategory | 'CORRUPT_MARKER' | 'FOREIGN_MARKER' | 'KEY_MISMATCH' | 'CUSTODY_UNSUPPORTED' | 'STORE_ERROR' | 'RESERVATION_CHANGED';
+type EffectSetupCategory = EffectStartupCategory | 'CORRUPT_MARKER' | 'FOREIGN_MARKER' | 'MISSING_KEY' | 'KEY_MISMATCH' | 'CUSTODY_UNSUPPORTED' | 'STORE_ERROR' | 'RESERVATION_CHANGED';
 class EffectSetupError extends Error {
   readonly category: EffectSetupCategory;
   constructor(category: EffectSetupCategory) {
@@ -112,7 +112,7 @@ export async function createProtectedHermesService(store: Store, native: Runtime
         throw setupError(effectKeyFailureCategory(error) ?? startupCategory);
       }
     } else {
-      if (keyPresence === 'missing') throw setupError(startupCategory);
+      if (keyPresence === 'missing') throw setupError('MISSING_KEY');
       try { custody = await make.openKey(store.dataDir, { expectedKeyId: marker.keyId }); }
       catch (error) { throw setupError(effectKeyFailureCategory(error) ?? startupCategory); }
     }

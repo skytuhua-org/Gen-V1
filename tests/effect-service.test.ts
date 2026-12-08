@@ -123,6 +123,29 @@ describe('protected effect service construction', () => {
     expect(createService.mock.calls[0]![2]).toMatchObject({ toolEffectAuthenticator: expect.objectContaining({ keyId }) });
   });
 
+  it('reports missing custody distinctly for a ready marker without opening or replacing it', async () => {
+    const f = await fixture();
+    const keyId = randomUUID();
+    f.store.internal('test.seed-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'ready' });
+    });
+    const initializeKey = vi.fn((async () => { throw new Error('missing ready custody must not initialize'); }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('missing ready custody must not open'); }) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
+
+    expect(service).toBe(f.service);
+    expect(initializeKey).not.toHaveBeenCalled();
+    expect(openKey).not.toHaveBeenCalled();
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(marker(f.store)).toMatchObject({ keyId, state: 'ready' });
+    expect(diagnostic).toContain('category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE');
+  });
+
   it('degrades without an authenticator when reopened custody belongs to another key', async () => {
     const f = await fixture();
     const markerKeyId = randomUUID();
