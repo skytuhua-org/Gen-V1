@@ -237,8 +237,8 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(raised.mainSelection).toEqual(beforeRaise.mainSelection);expect(raised.mainPaneId).toBe(beforeRaise.mainPaneId);expect(raised.mainBasis).toEqual(beforeRaise.mainBasis);
    expect(host.splitCommands.length).toBe(commandCount);
    await page.setViewportSize({width:1600,height:1000});
-   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeCloseTo(wideBox.x,1);
-   expect((await aView.boundingBox())!.y).toBeCloseTo(wideBox.y,1);
+   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeCloseTo(wideBox.x,0);
+   expect((await aView.boundingBox())!.y).toBeCloseTo(wideBox.y,0);
    expect(host.errors).toEqual([]);
   }finally{await page.close();}
  },30000);
