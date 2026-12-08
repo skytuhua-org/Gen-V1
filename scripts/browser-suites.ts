@@ -48,7 +48,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('ui-shell-overlays'),
   suite('dependency-check'),
   suite('file-checkpoints'),
-  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts']),
+  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts','secret-check.spec.ts']),
   suite('files-reading', undefined, {project:'files-reading'}),
   suite('project-files-image'),
   suite('file-policy-mentions'),
