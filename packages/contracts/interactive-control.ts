@@ -31,6 +31,7 @@ const boundedText = (maxBytes: number) => z.string().min(1).max(maxBytes)
   .refine(value => utf8ByteLength(value) <= maxBytes, `Must be at most ${maxBytes} UTF-8 bytes`);
 const evidenceText = boundedText(CONTROL_EVIDENCE_TEXT_MAX_BYTES);
 const displayText = boundedString(CONTROL_EVIDENCE_TEXT_MAX_BYTES);
+const pathText = boundedText(4096);
 const originText = boundedText(CONTROL_ORIGIN_TEXT_MAX_BYTES);
 const timestampMs = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
 const sha256 = Sha256Hex;
@@ -79,7 +80,9 @@ export type ControlTargetIdentityV1 = z.infer<typeof controlTargetIdentityV1Sche
  * for authorization and never enumerates unrelated windows or profiles. */
 export const controlTargetCandidateV1Schema = z.strictObject({
   target: controlTargetIdentityV1Schema,
-  title: displayText.nullable(),
+  // Display metadata can reflect an arbitrarily long page/window title. It is
+  // never authority, so this schema does not invent a fidelity limit.
+  title: z.string().nullable(),
 });
 export type ControlTargetCandidateV1 = z.infer<typeof controlTargetCandidateV1Schema>;
 
@@ -177,9 +180,9 @@ export type ControlDriverRegistrationV1 = z.infer<typeof controlDriverRegistrati
  * stale or edited manifest cannot qualify a different binary. */
 export const controlDriverManifestV1Schema = z.strictObject({
   driverId: evidenceText,
-  artifact: evidenceText,
+  artifact: pathText,
   artifactSha256: sha256,
-  adapterModule: evidenceText.nullable(),
+  adapterModule: pathText.nullable(),
   adapterModuleSha256: sha256.nullable(),
   apiProtocols: z.array(controlApiProtocolSchema).min(1).max(controlApiProtocolSchema.options.length),
   backendProofRef: evidenceText,
