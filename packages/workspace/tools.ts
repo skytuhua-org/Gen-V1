@@ -1,4 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
+import {scanDiff} from './secret-scan.ts';
+import {SecretScanHost} from './secret-scan-host.ts';
 import {hostname} from 'node:os';
 import {lstat,mkdir,realpath,open,rm,stat} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
@@ -190,15 +192,17 @@ export class ProjectTools{
  private readonly attributionSecret=mintLineAttributionSecret();
  private readonly attributionBusy=new Set<string>();
  private readonly historySnapshots=new GitHistorySnapshots();
+ private scanHost:SecretScanHost|undefined;
+ secretScanHost():SecretScanHost{return this.scanHost??=new SecretScanHost(this.store);}
  constructor(readonly store:Store,readonly options:ProjectToolOptions={}){this.workspace=new WorkspaceRepository(store);}
  private exclusive<T>(key:string,action:()=>Promise<T>):Promise<T>{const next=(this.queues.get(key)??Promise.resolve()).catch(()=>{}).then(action);this.queues.set(key,next);void next.finally(()=>{if(this.queues.get(key)===next)this.queues.delete(key);}).catch(()=>{});return next;}
  private gitExecutable(){return this.options.git??gitExecutable();}
- async git(path:string,args:string[],signal?:AbortSignal,environment:NodeJS.ProcessEnv={}){
+ async git(path:string,args:string[],signal?:AbortSignal,environment:NodeJS.ProcessEnv={},outputLimit?:number){
   const workspace=scanWorkspaceBindings(this.store).map(item=>item.binding).find(item=>item.path===path);
   if(!workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   const bound=await this.binding(workspace.projectId,workspace.threadId),family=privateFamilyForBinding(this.store,workspace);
   if(bound.workspace?.id!==workspace.id||!family)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
-  return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment));
+  return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment,undefined,outputLimit));
  }
  /** Serialized, attested access to a managed working copy for M08 workspace services. */
  async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv,input?:string)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
@@ -680,13 +684,26 @@ export class ProjectTools{
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
   }));
  }
- async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string},beforeWrite?:()=>void){
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string;secretApprovalId?:string},beforeWrite?:()=>void){
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    const current=await this.status(metadata,path,signal,managed);if(input.revision!==current.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh the review before applying this action.');const paths=z.array(pathName).min(1).max(1000).optional().parse(input.paths),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
    if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');beforeWrite?.();await git(['add','--',...paths]);}
    else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
-   else if(input.type==='commit'){const message=z.string().trim().min(1).max(4000).parse(input.message);beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);}
+   else if(input.type==='commit'){
+    const message=z.string().trim().min(1).max(4000).parse(input.message),scanHost=this.secretScanHost();
+    // A secret approval is meaningless when the host capability is off.
+    if(input.secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+    // §3: scan the staged diff after the revision fence and before the write
+    // when enforcement is active; the approval retry re-scans the same bytes.
+    if(scanHost.active()){
+     let scanResult;
+     try{scanResult=scanDiff(current.stagedDiff,{scope:'commit',fingerprintKey:scanHost.key()});}
+     catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
+     scanHost.enforce({projectId,threadId:threadId??'',scope:'commit',binding:{revision:current.revision},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
+    }
+    beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);
+   }
    else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);beforeWrite?.();await git(['switch','-c',branch]);}
    else if(input.type==='discard')await this.discardFile(projectId,threadId,paths,current,input.operationId,signal,path,git);
    else if(input.type==='undo'){
