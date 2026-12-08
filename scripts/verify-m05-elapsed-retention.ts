@@ -1,10 +1,11 @@
 import {chromium, expect, type Browser, type Page} from '@playwright/test';
 import {spawn, type ChildProcess} from 'node:child_process';
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {copyFile, lstat, mkdir, readFile, rm, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {isAbsolute, join, resolve, win32} from 'node:path';
+import {sha256Hex as sha256} from './hashing.ts';
 import {Store} from '../packages/storage/store.ts';
 import type {Message} from '../packages/contracts/index.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
@@ -18,7 +19,6 @@ import {
   waitForInstalledMainPage,
 } from './verify-installed-desktop.ts';
 
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const FORGET_TEXT = 'Private disposable retention note: keep the amber launch schedule local.';
 
 interface ElapsedStart {

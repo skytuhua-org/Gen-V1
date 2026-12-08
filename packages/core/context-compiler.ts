@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Json as hash } from './hash.ts';
 import type {
   ContextCategory, RequestContextModelV1, RequestContextOwnerV1, RequestContextSegmentV1, RequestContextV1,
 } from '../contracts/request-context.ts';
@@ -22,7 +22,6 @@ export interface ImmutableContextCut {
   readonly sources: readonly ContextSource[];
   readonly opaqueNativeBytes?: number | null;
 }
-const hash = (value: unknown): string => createHash('sha256').update(JSON.stringify(value)).digest('hex');
 const measuredCount = (value: number): number => {
   if (!Number.isSafeInteger(value) || value < 0) throw new RangeError('Expected a nonnegative exact count');
   return value;

@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../core/hash.ts";
 import { mkdir, open, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { HarnessError, type StartRun } from "../contracts/index.ts";
@@ -8,7 +8,7 @@ import { z } from "zod";
 
 export function taskPaths(dataDir: string, threadId: string) {
   const agentDir = resolve(dataDir, "pi");
-  const taskDir = join(agentDir, "tasks", createHash("sha256").update(threadId).digest("hex"));
+  const taskDir = join(agentDir, "tasks", sha256Hex(threadId));
   return { agentDir, taskDir, sessionsDir: join(taskDir, "sessions"), authPath: join(agentDir, "auth.json") };
 }
 

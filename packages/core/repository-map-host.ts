@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from './hash.ts';
 import { stat } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { HarnessError, type RunContext, type Thread } from '../contracts/index.ts';
@@ -11,7 +11,6 @@ import { storedExecutionArchiveMarker } from './execution-context-state.ts';
 import type { RepoMappedFile } from '../workspace/repo-map.ts';
 
 const LIMITS = { fileBytes: 64 * 1024, readBytes: 256 * 1024, resultBytes: 15 * 1024, cacheEntries: 64, calls: 4 } as const;
-const hash = (bytes: string | Buffer) => createHash('sha256').update(bytes).digest('hex');
 type CapturedFile = RepoMappedFile & { sha256: string | null; sourceRevision: string | null; sourceBytes: number; reason?: string };
 interface MapAccess { store: Store; ctx: RunContext; signal: AbortSignal; owner: () => Thread }
 

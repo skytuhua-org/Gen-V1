@@ -1,4 +1,5 @@
 import {createHash} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {closeSync,existsSync,fstatSync,openSync,readSync} from 'node:fs';
 import {release} from 'node:os';
 import {win32} from 'node:path';
@@ -115,7 +116,7 @@ function fileSha256(path: string): string {
     return digest.digest('hex');
   } finally { closeSync(fd); }
 }
-const bytesSha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
+const bytesSha256 = sha256Hex;
 const OPERATOR_CONFIG_MAX_BYTES = 64 * 1024;
 const NATIVE_PROOF_ARTIFACT_MAX_BYTES = 256 * 1024;
 const RUNNING_SOURCE_MAX_BYTES = 1024 * 1024;
