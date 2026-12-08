@@ -77,6 +77,18 @@ it('treats malformed runtime-intent evidence as absent rather than fatal',()=>{
  expect(()=>attention.claimDelivery()).not.toThrow();
 });
 
+it('isolates malformed run-failure rows owned by threads outside the projection',()=>{
+ const{store}=setup();
+ seedFailures(store,2,1);
+ // Pre-batch semantics: a corrupt row whose owning thread is not in this
+ // projection was never parsed, so it cannot make ordinary inbox reads fatal.
+ store.db.prepare("INSERT INTO entities (kind,id,thread_id,body) VALUES ('runFailure','orphan-row','missing-thread','{not json')").run();
+ const attention=new AttentionRepository(store);
+ const items=attention.read().items;
+ expect(items.filter(item=>item.kind==='thread-failed').length).toBeGreaterThanOrEqual(2);
+ expect(()=>attention.claimDelivery()).not.toThrow();
+});
+
 it('keeps genuinely invalid run-failure evidence fail-closed',()=>{
  const{store}=setup();
  seedFailures(store,2,1);

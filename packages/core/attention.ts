@@ -74,15 +74,31 @@ export class AttentionRepository {
   * inbox operations previously issued one runFailure query per thread and one
   * runtimeIntent query per failure on every poll; both are batched into one
   * scan per kind here with identical per-row validation. */
- private loadRunFailureEvidence():{byThread:Map<string,RunFailure[]>;intents:Map<string,{threadId:string|null;kind?:string}>}{
-  const byThread=new Map<string,RunFailure[]>();
-  for(const {id,threadId,value} of durableStateRows(this.store,'runFailure',invalidAttentionState)){
-   const failure=checkedDurableState(runFailureSchema,value,invalidAttentionState);
-   if(failure.runId!==id||threadId!==failure.threadId)invalidAttentionState();
-   const list=byThread.get(failure.threadId)??[];
-   list.push(failure);
-   byThread.set(failure.threadId,list);
+ private loadRunFailureEvidence():{failuresFor:(threadId:string)=>RunFailure[];intents:Map<string,{threadId:string|null;kind?:string}>}{
+  // runFailure rows are bulk-selected as raw bodies but parsed lazily per
+  // consuming thread: exactly the pre-batch semantics, where corruption in an
+  // orphaned or unrelated row could never make this thread's projection
+  // unreadable, while evidence actually consumed stays fail-closed.
+  const rawFailures=new Map<string,{id:string;threadId:string|null;body:string}[]>();
+  for(const row of this.store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('runFailure') as {id:string;threadId:string|null;body:string}[]){
+   const key=row.threadId??'';
+   const list=rawFailures.get(key)??[];
+   list.push(row);
+   rawFailures.set(key,list);
   }
+  const parsedCache=new Map<string,RunFailure[]>();
+  const failuresFor=(threadId:string):RunFailure[]=>{
+   const cached=parsedCache.get(threadId);
+   if(cached)return cached;
+   const rows=(rawFailures.get(threadId)??[]).map(({id,threadId:sqlThreadId,body})=>{
+    const value=parseDurableStateJson(body,invalidAttentionState);
+    const failure=checkedDurableState(runFailureSchema,value,invalidAttentionState);
+    if(failure.runId!==id||sqlThreadId!==threadId||failure.threadId!==threadId)invalidAttentionState();
+    return failure;
+   });
+   parsedCache.set(threadId,rows);
+   return rows;
+  };
   // Runtime intent rows are loaded with raw bodies and parsed per row: the
   // pre-batch semantics treat malformed JSON or schema-invalid evidence as
   // absent (suppression can never be proven by untrusted evidence), so one
@@ -97,7 +113,7 @@ export class AttentionRepository {
     intents.set(row.id,{threadId:row.threadId,kind});
    }catch(error){if(!attentionEvidenceError(error))throw error;}
   }
-  return{byThread,intents};
+  return{failuresFor,intents};
  }
  private projectedSync(settled?:WorkspaceEvent):StoredAttention[]{
   const snapshot=this.store.attentionProjection(),threads=new Map(snapshot.threads.map(thread=>[thread.id,thread])),existing=new Map(this.storedAttentionRows().map(value=>[value.item.id,value])),seeded=storedAttentionInitialized(this.store),stamp=this.now().toISOString();
@@ -132,7 +148,7 @@ export class AttentionRepository {
   const observedRun=typeof settledRun==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(settledRun)&&intentFor(settledRun,(settled?.threadId??''))?.kind!=='compaction'?settledRun:undefined;
   for(const thread of snapshot.threads){
    let failedEpoch=false;
-   for(const failure of evidence.byThread.get(thread.id)??[]){
+   for(const failure of evidence.failuresFor(thread.id)){
     if(failure.projectId!==(thread.projectId??null))continue;
     if(typeof failure.runId!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(failure.runId)||!Number.isSafeInteger(failure.epoch)||failure.epoch<0||failure.epoch>thread.epoch)continue;
     if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||intentFor(failure.runId,thread.id)?.kind==='compaction')continue;
