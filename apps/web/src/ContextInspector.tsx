@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
 import type { CompactionProjectionV1, ContextRequestObservationV1, HostRequestProjectionV1, Thread } from '../../../packages/contracts';
 import type { ContextInferenceBudgetV1 } from '../../../packages/contracts/request-context';
-import { Popover } from '../../../packages/ui-shell/Popover';
+import { Popover, markPopoverFocusRestored } from '../../../packages/ui-shell/Popover';
 import { authenticated, command, read } from './api';
 import { ContextMeter, contextNumber, contextSegments, contextTokenCount, type ContextUsage } from './ContextMeter';
 import { unavailableCompaction } from './runtime-presentation';
@@ -83,9 +83,8 @@ export function ContextInspector(props: ContextInspectorProps) {
   if (compactionHistory?.candidates.some(entry => candidateOwners.current.has(entry.metadata.candidateId) && candidateOwners.current.get(entry.metadata.candidateId) !== owner)) compactionHistory = undefined;
   for (const entry of compactionHistory?.candidates ?? []) candidateOwners.current.set(entry.metadata.candidateId, owner);
   if (props.open === false) return null;
-  const identity = JSON.stringify([owner, props.thread?.epoch]);
   return <><span hidden ref={node => { fallback.current = node?.parentElement?.querySelector('button') ?? null; }} />
-    <ContextSession key={identity} {...props} compactionHistory={compactionHistory} anchor={props.anchor ?? fallback} />
+    <ContextSession key={owner} {...props} compactionHistory={compactionHistory} anchor={props.anchor ?? fallback} />
   </>;
 }
 function currentCompactionHistory(thread: Thread | undefined, usage: ContextUsage | undefined, usageThreadId: string | undefined): CompactionProjectionV1 | undefined {
@@ -100,8 +99,23 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
   const workbench=useSourceWorkbench();
   const [error, setError] = useState(''), [submitting, setSubmitting] = useState(false), [requested, setRequested] = useState(false);
   const [animateReceipt, setAnimateReceipt] = useState(false);
-  const panel = useRef<HTMLDivElement>(null), action = useRef<HTMLButtonElement>(null), restoreActionFocus = useRef(false);
-  const active = useRef(true), locked = useRef(false);
+  const panel = useRef<HTMLDivElement>(null), action = useRef<HTMLButtonElement>(null), restoreActionFocus = useRef(false), suppressCloseFocus = useRef(false), focusInside = useRef(false), intentionalClose = useRef(false);
+  const active = useRef(true), locked = useRef(false), panelId = useId();
+  useLayoutEffect(() => {
+    const trigger = anchor.current;
+    if (!trigger) return;
+    trigger.setAttribute('aria-controls', panelId);
+    return () => {
+      if (trigger.isConnected) trigger.removeAttribute('aria-controls');
+      const document = panel.current?.ownerDocument ?? trigger.ownerDocument;
+      const restoreFocus = !suppressCloseFocus.current && (focusInside.current || Boolean(panel.current && panel.current.contains(document.activeElement))) && trigger.isConnected;
+      if (restoreFocus) {
+        trigger.focus({ preventScroll: true });
+        if (!intentionalClose.current) markPopoverFocusRestored(trigger);
+      }
+      focusInside.current = false;
+    };
+  }, [anchor, panelId]);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const measured = contextSegments(usage), unavailable = unavailableCompaction(thread);
   const request = usage?.lastRequest;
@@ -133,8 +147,13 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     button.focus();
     restoreActionFocus.current = false;
   }, [compacting, thread?.runId]);
-  // Disabling the focused action (a run starting) drops focus to body; keep it inside so Escape still dismisses.
+  // Disabling the focused action (a run starting) drops focus outside the inspector; keep it inside so Escape still dismisses.
+  // The browser can move focus only after the layout-effect commit, so repeat the recovery in a passive effect.
   useLayoutEffect(() => {
+    const document = panel.current?.ownerDocument;
+    if (document && action.current?.disabled && document.activeElement === document.body) panel.current?.focus();
+  }, [compacting, thread?.runId]);
+  useEffect(() => {
     const document = panel.current?.ownerDocument;
     if (document && action.current?.disabled && document.activeElement === document.body) panel.current?.focus();
   }, [compacting, thread?.runId]);
@@ -157,9 +176,20 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     requested ? 'Result not reported' : usage?.activity === 'running' ? 'Agent working' : usage?.activity === 'retrying' ? 'Retrying' : unavailable?.status ?? 'Context';
   const failure = error || (reported?.status === 'failed' ? reported.error || 'Context could not be compacted. Try again.' : '');
   const recalled = ownedMemoryRecall(thread, memoryRecall);
-  return <Popover anchor={anchor} contentRef={panel} initialFocus={panel} open width={328} height={(measured?.categories.length ? 282 : 200) + (failure ? 48 : 0) + (lastRequest || compactionHistory ? 84 : 0) + (budget ? 120 : 0) + (recalled ? 180 : 0) + (workbench?.enabled?48:0)}
-    role="dialog" aria-label="Context inspector" tabIndex={-1} className="context-inspector" onDismiss={close}>
-    {workbench?.enabled&&<nav aria-label="Context views"><button type="button" onClick={()=>{close();workbench.show('request');}}>Last request</button><button type="button" onClick={()=>{close();workbench.show('sources');}}>Sources</button><button type="button" onClick={()=>{close();workbench.show('tools');}}>Tools</button><span aria-current="page">Compaction</span></nav>}
+  const closeInspector=()=>{intentionalClose.current=true;close();};
+  const showWorkbench=(view:'request'|'sources'|'tools')=>{suppressCloseFocus.current=true;close();workbench?.show(view);};
+  return <Popover anchor={anchor} contentRef={panel} initialFocus={panel} focusMode="nonmodal" open width={328} height={(measured?.categories.length ? 282 : 200) + (failure ? 48 : 0) + (lastRequest || compactionHistory ? 84 : 0) + (budget ? 120 : 0) + (recalled ? 180 : 0) + (workbench?.enabled?48:0)}
+    role="dialog" aria-label="Context inspector" id={panelId} tabIndex={-1} className="context-inspector" onDismiss={closeInspector}
+    onFocusCapture={() => { focusInside.current = true; }}
+    onBlurCapture={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) focusInside.current = false;
+      const document = event.currentTarget.ownerDocument;
+      document.defaultView?.requestAnimationFrame(() => {
+        const node = panel.current;
+        if (node?.isConnected && document.activeElement === document.body) node.focus({ preventScroll: true });
+      });
+    }}>
+    {workbench?.enabled&&<nav aria-label="Context views"><button type="button" onClick={()=>showWorkbench('request')}>Last request</button><button type="button" onClick={()=>showWorkbench('sources')}>Sources</button><button type="button" onClick={()=>showWorkbench('tools')}>Tools</button><span aria-current="page">Compaction</span></nav>}
     <header><strong>Context <span>{measured ? `${Math.round(measured.ratio)}%` : 'Not reported'}</span></strong>
       {measured && <span className="context-inspector-total">{contextNumber(measured.used)} of {contextNumber(measured.total)} tokens</span>}</header>
     <div className="context-inspector-body">{measured ? <ContextMeter usage={usage} busy={compacting} accepted={playingReceipt} /> : <p className="context-inspector-unreported">Context use isn't reported for this session yet.</p>}
