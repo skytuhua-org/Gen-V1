@@ -193,3 +193,35 @@ test('polling never fires while hidden and stops after thirty minutes',async({pa
  await page.clock.runFor(10*60*1000);
  expect(fetches).toBe(settled);
 });
+
+test('an uncertain step offers inspection, and continue appears only after resolution',async({page})=>{
+ const interrupted={...operation,steps:{commit:{state:'uncertain'},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}},result:undefined};
+ delete interrupted.result;
+ const resolved={...interrupted,steps:{...interrupted.steps,commit:{state:'not-applied'}}};
+ const completed={...operation};
+ await prepare(page);
+ await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:interrupted}));
+ let inspects=0,continues=0;
+ await page.route('**/api/projects/project/publish/inspect',route=>{inspects+=1;return route.fulfill({json:resolved});});
+ await page.route('**/api/projects/project/publish',route=>{
+  if(route.request().method()==='POST'){continues+=1;return route.fulfill({json:completed});}
+  return route.fulfill({json:interrupted});
+ });
+ const details=(checks:unknown[])=>detailsPayload(checks);
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>route.fulfill({json:details([pass,pass])}));
+ await open(page);
+ const card=page.getByRole('region',{name:'Interrupted publish',exact:true});
+ await expect(card).toBeVisible({timeout:15000});
+ await expect(card).toContainText('Publishing stopped at commit.');
+ // Continue is never offered while the step is uncertain.
+ await expect(card.getByRole('button',{name:/Continue from/})).toHaveCount(0);
+ await card.getByRole('button',{name:'Check what happened',exact:true}).click();
+ await expect.poll(()=>inspects).toBe(1);
+ // After inspection resolves the predecessor, continue appears — and only then.
+ const continueButton=card.getByRole('button',{name:'Continue from commit',exact:true});
+ await expect(continueButton).toBeVisible();
+ await continueButton.click();
+ await expect.poll(()=>continues).toBe(1);
+ // The completed operation replaces the recovery shell with the ordinary card.
+ await expect(page.getByRole('region',{name:'Published pull request',exact:true})).toBeVisible({timeout:15000});
+});
