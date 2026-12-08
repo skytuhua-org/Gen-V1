@@ -12,7 +12,7 @@ async function fixture(page: Page) {
     return route.continue();
   });
   await page.goto('/tests/e2e/fixtures/background-work.html');
-  await expect(page.locator('.background-card')).toHaveCount(9);
+  await expect(page.locator('.background-card')).toHaveCount(10);
   return { requests, errors };
 }
 const calls = (page: Page) => page.evaluate(() => window.backgroundWork.calls);
@@ -103,21 +103,147 @@ test('failed and stale responses surface errors without completing work', async 
   expect(await calls(page)).not.toContainEqual(expect.objectContaining({ type: 'decline' }));
 });
 
-test('output uses cursor-based retrieval and refresh keeps the returned cursor', async ({ page }) => {
+test('output refresh rereads the complete cursor-zero window and preserves the transcript on failure', async ({ page }) => {
   const { requests, errors } = await fixture(page);
   const running = card(page, 'w-running');
-  await running.getByRole('button', { name: 'Output' }).click();
-  await expect(running.locator('.background-output pre')).toContainText('cursor was 0');
-  await running.getByRole('button', { name: 'Refresh output' }).click();
-  await expect(running.locator('.background-output pre')).toContainText('cursor was 9');
-  expect(await calls(page)).toEqual([
+  await running.getByRole('button', { name: 'Output for Owned command', exact: true }).click();
+  await expect(running.locator('.background-output pre')).toContainText('transcript line 1');
+  await expect(running.locator('.background-output pre')).toContainText('complete window for w-running');
+  await expect(running.locator('.background-output .background-muted')).toHaveText('cursor 29 · running');
+
+  await running.getByRole('button', { name: 'Refresh output for Owned command', exact: true }).click();
+  await expect(running.locator('.background-output pre')).toContainText('transcript line 1');
+  await expect(running.locator('.background-output pre')).not.toContainText('(no output yet)');
+  expect((await calls(page)).filter(call => call.type === 'output')).toEqual([
     { type: 'output', id: 'w-running', cursor: 0 },
-    { type: 'output', id: 'w-running', cursor: 9 },
+    { type: 'output', id: 'w-running', cursor: 0 },
   ]);
+
+  const before = await running.locator('.background-output pre').textContent();
   await page.evaluate(() => { window.backgroundWork.outputMode = 'reject'; });
-  await running.getByRole('button', { name: 'Refresh output' }).click();
-  await expect(running.locator('.error-text')).toContainText('Output could not load');
+  await running.getByRole('button', { name: 'Refresh output for Owned command', exact: true }).click();
+  await expect(running.getByRole('alert')).toContainText('Output could not load');
+  await expect(running.getByRole('region', { name: 'Output for Owned command' })).toBeVisible();
+  await expect(running.locator('.background-output pre')).toHaveText(before!);
+  await expect(running.locator('.background-output .background-muted')).toHaveText('cursor 29 · running');
   expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('output refresh exposes scoped busy copy and replaces the transcript only after growth', async ({ page }) => {
+  await fixture(page);
+  const running = card(page, 'w-running');
+  await running.getByRole('button', { name: 'Output for Owned command', exact: true }).click();
+  const refresh = running.locator('.background-output button');
+  await expect(refresh).toHaveText('Refresh output');
+  await expect(running.getByRole('button', { name: 'Refresh output for Owned command', exact: true })).toBeEnabled();
+
+  await page.evaluate(() => {
+    window.backgroundWork.outputExtra = '\ngrown output line';
+    window.backgroundWork.holdOutput = new Promise(resolve => { window.backgroundWork.resolveOutput = resolve; });
+  });
+  await refresh.click();
+  await expect(refresh).toHaveText('Refreshing…');
+  await expect(refresh).toBeDisabled();
+  await expect(running.getByRole('button', { name: 'Refreshing… for Owned command', exact: true })).toBeVisible();
+  await expect(running.getByRole('button', { name: 'Output for Owned command', exact: true })).toBeEnabled();
+  await expect(running.getByRole('button', { name: 'Cancel Owned command', exact: true })).toBeEnabled();
+  await expect(running.locator('.background-output pre')).not.toContainText('grown output line');
+
+  await page.evaluate(() => {
+    window.backgroundWork.holdOutput = undefined;
+    window.backgroundWork.resolveOutput?.();
+  });
+  await expect(refresh).toHaveText('Refresh output');
+  await expect(refresh).toBeEnabled();
+  await expect(running.locator('.background-output pre')).toContainText('transcript line 1');
+  await expect(running.locator('.background-output pre')).toContainText('grown output line');
+});
+
+test('output transcript keeps its keyboard and visual contract across widths, themes, and reduced motion', async ({ page }) => {
+  await fixture(page);
+  const running = card(page, 'w-running');
+  const toggle = running.getByRole('button', { name: 'Output for Owned command', exact: true });
+  await toggle.click();
+  const pre = running.locator('.background-output pre');
+  const refresh = running.getByRole('button', { name: 'Refresh output for Owned command', exact: true });
+
+  const metrics = await pre.evaluate(element => {
+    const style = getComputedStyle(element);
+    return {
+      padding: style.padding, borderTopWidth: style.borderTopWidth, borderTopStyle: style.borderTopStyle,
+      borderRadius: style.borderRadius, fontSize: style.fontSize, lineHeight: style.lineHeight,
+      maxHeight: style.maxHeight, overflowY: style.overflowY, whiteSpace: style.whiteSpace,
+      overflowWrap: style.overflowWrap, scrollHeight: element.scrollHeight, clientHeight: element.clientHeight,
+    };
+  });
+  expect(metrics).toMatchObject({
+    padding: '8px', borderTopWidth: '1px', borderTopStyle: 'solid', borderRadius: '6px',
+    fontSize: '11px', lineHeight: '15px', maxHeight: '220px', overflowY: 'auto',
+    whiteSpace: 'pre-wrap', overflowWrap: 'anywhere',
+  });
+  expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+  const actionStyle = await running.locator('.background-output .background-actions').evaluate(element => {
+    const style = getComputedStyle(element);
+    return { display: style.display, alignItems: style.alignItems, gap: style.gap, flexWrap: style.flexWrap };
+  });
+  expect(actionStyle).toEqual({ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' });
+
+  await toggle.focus();
+  await page.keyboard.press('Tab');
+  await expect(pre).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(refresh).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(refresh).toHaveText('Refresh output');
+
+  for (const width of [1600, 1272, 1000, 800, 600, 420]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expect.poll(() => page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  }
+  for (const theme of ['dark', 'light']) {
+    await page.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expect(pre).toBeVisible();
+    await expect(running.locator('.background-output .background-muted')).toHaveText('cursor 29 · running');
+  }
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.evaluate(() => { document.documentElement.dataset.motion = 'off'; });
+  await expect(pre).toBeVisible();
+  const axe = await new AxeBuilder({ page }).include('.background-output').analyze();
+  expect(axe.violations).toEqual([]);
+  await toggle.click();
+  await expect(running.locator('.background-output')).toHaveCount(0);
+});
+
+test('empty output copy appears only for an empty complete response', async ({ page }) => {
+  await fixture(page);
+  const running = card(page, 'w-running');
+  await running.getByRole('button', { name: 'Output for Owned command', exact: true }).click();
+  await expect(running.locator('.background-output pre')).not.toHaveText('(no output yet)');
+  await page.evaluate(() => { window.backgroundWork.outputMode = 'empty'; });
+  await running.getByRole('button', { name: 'Refresh output for Owned command', exact: true }).click();
+  await expect(running.locator('.background-output pre')).toHaveText('(no output yet)');
+});
+
+test('output status copy follows work state and exact exit results', async ({ page }) => {
+  await fixture(page);
+  const expectations = [
+    ['w-queued', 'cursor 29 · waiting to run'],
+    ['w-event', 'cursor 29 · waiting to run'],
+    ['w-running', 'cursor 29 · running'],
+    ['w-human', 'cursor 29 · waiting for your response'],
+    ['w-blocked', 'cursor 29 · blocked'],
+    ['w-ok', 'cursor 29 · exited 0'],
+    ['w-failed', 'cursor 29 · exited 2'],
+    ['w-cancelled', 'cursor 29 · exited unknown'],
+    ['w-unknown', 'cursor 29 · outcome unknown'],
+  ] as const;
+  for (const [workId, expected] of expectations) {
+    const item = card(page, workId);
+    await item.getByRole('button', { name: /^Output for / }).click();
+    await expect(item.locator('.background-output .background-muted')).toHaveText(expected);
+    await expect(item.locator('.background-output .background-muted')).toHaveAttribute('aria-live', 'polite');
+    await expect(item.locator('.background-output .background-muted')).toHaveAttribute('aria-atomic', 'true');
+  }
 });
 
 test('schedules expose next occurrence, display timezone, last run and pause custody', async ({ page }) => {
@@ -195,7 +321,7 @@ test('external inbox separates proposed from approved and gates approval on a mo
   await expect(proposed).toContainText('Repair the export path');
   await expect(proposed.getByRole('button', { name: 'Approve' })).toBeDisabled();
   await proposed.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true }).click();
-  await page.getByRole('option', { name: 'Test model' }).click();
+  await page.getByRole('option', { name: 'Test model', exact: true }).click();
   await expect(proposed.getByRole('button', { name: 'Approve' })).toBeEnabled();
   await proposed.getByRole('button', { name: 'Approve' }).click();
   await expect.poll(() => calls(page)).toContainEqual({ type: 'approve', id: 'i-proposed', modelId: 'test/model' });
@@ -205,6 +331,70 @@ test('external inbox separates proposed from approved and gates approval on a mo
   expect(await calls(page)).toContainEqual({ type: 'open', id: 'thread-approved' });
   await expect(inbox).toContainText('Rejected or duplicate deliveries: 1 (WRONG_REPOSITORY)');
   expect(requests).toEqual([]); expect(errors).toEqual([]);
+});
+
+test('external intake model selection stays independent and is pruned with the row', async ({ page }) => {
+  const { requests, errors } = await fixture(page);
+  const inbox = page.locator('.background-intake');
+  const first = inbox.locator('.background-intake-row[data-intake-id="i-proposed"]');
+  const second = inbox.locator('.background-intake-row[data-intake-id="i-proposed-2"]');
+  const firstSelect = first.getByRole('combobox', { name: 'Model for approved task: Repair the export path', exact: true });
+  const secondSelect = second.getByRole('combobox', { name: 'Model for approved task: Triage the import regression', exact: true });
+  await expect(firstSelect).toContainText('Choose a model');
+  await expect(secondSelect).toContainText('Choose a model');
+  await expect(first.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  await expect(second.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  await firstSelect.click();
+  await page.getByRole('option', { name: 'Test model', exact: true }).click();
+  await expect(firstSelect).toContainText('Test model');
+  await expect(secondSelect).toContainText('Choose a model');
+  await expect(second.getByRole('button', { name: 'Approve' })).toBeDisabled();
+
+  await secondSelect.focus();
+  await page.keyboard.press('ArrowDown');
+  await expect(page.getByRole('listbox', { name: 'Model for approved task: Triage the import regression', exact: true })).toBeVisible();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('Enter');
+  await expect(secondSelect).toContainText('Second test model');
+  await expect(firstSelect).toContainText('Test model');
+  expect((await new AxeBuilder({ page }).include('.background-intake').analyze()).violations).toEqual([]);
+
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(firstSelect).toContainText('Test model');
+  await expect(secondSelect).toContainText('Second test model');
+
+  await page.evaluate(() => { window.backgroundWork.approveMode = 'reject'; });
+  await first.getByRole('button', { name: 'Approve' }).click();
+  await expect(page.getByRole('alert')).toContainText('The decision could not be recorded.');
+  await expect(firstSelect).toContainText('Test model');
+  await expect(secondSelect).toContainText('Second test model');
+  expect(await calls(page)).toContainEqual({ type: 'approve', id: 'i-proposed', modelId: 'test/model' });
+
+  await page.evaluate(() => { window.backgroundWork.approveMode = 'success'; });
+  await second.getByRole('button', { name: 'Approve' }).click();
+  expect(await calls(page)).toContainEqual({ type: 'approve', id: 'i-proposed-2', modelId: 'test/model-two' });
+  await expect(inbox.locator('[data-intake-list="proposed"] .background-intake-row[data-intake-id="i-proposed-2"]')).toHaveCount(0);
+  await expect(firstSelect).toContainText('Test model');
+
+  await page.evaluate(() => window.backgroundWork.setData?.(current => {
+    if (!current) return current;
+    window.backgroundWork.removedIntake = current.intake.records.find(record => record.intakeId === 'i-proposed-2');
+    return { ...current, intake: { ...current.intake, records: current.intake.records.filter(record => record.intakeId !== 'i-proposed-2') } };
+  }));
+  await expect(inbox.locator('.background-intake-row[data-intake-id="i-proposed-2"]')).toHaveCount(0);
+  await page.evaluate(() => window.backgroundWork.setData?.(current => {
+    if (!current || !window.backgroundWork.removedIntake) return current;
+    const restored = { ...window.backgroundWork.removedIntake, disposition: 'PROPOSED' as const, decision: null };
+    return { ...current, intake: { ...current.intake, records: [...current.intake.records, restored] } };
+  }));
+  const readded = inbox.locator('[data-intake-list="proposed"] .background-intake-row[data-intake-id="i-proposed-2"]');
+  await expect(readded).toHaveCount(1);
+  await expect(readded.getByRole('combobox', { name: 'Model for approved task: Triage the import regression', exact: true })).toContainText('Choose a model');
+  await expect(readded.getByRole('button', { name: 'Approve' })).toBeDisabled();
+  expect(requests).toEqual([]);
+  expect(errors).toEqual([]);
 });
 
 test('close warning never promises sleep execution and quarantine stays visible', async ({ page }) => {
@@ -234,7 +424,7 @@ test('loading, empty, offline and retry states stay distinct from success', asyn
   await page.evaluate(() => { window.backgroundWork.refreshMode = 'success'; });
   await retry.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.background-card')).toHaveCount(9);
+  await expect(page.locator('.background-card')).toHaveCount(10);
   await expect(refresh).toBeFocused();
   expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
@@ -253,7 +443,7 @@ test('announces an identical successful refresh again without removing the work 
   await page.keyboard.press('Enter');
   await expect(summary).toBeEmpty();
   await expect(card(page, 'w-running')).toBeVisible();
-  await expect(page.locator('.background-card')).toHaveCount(9);
+  await expect(page.locator('.background-card')).toHaveCount(10);
   await page.evaluate(() => {
     window.backgroundWork.holdRefresh = undefined;
     window.dispatchEvent(new Event('finish-fixture-refresh'));

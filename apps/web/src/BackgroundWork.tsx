@@ -128,16 +128,32 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
   </section>;
 }
 
+function outputStateLabel(output: OutputPage, work: Work): string {
+  if (output.exited) return `exited ${String(output.exitCode ?? 'unknown')}`;
+  switch (work.state) {
+    case 'RUNNING': return 'running';
+    case 'WAITING_HUMAN': return 'waiting for your response';
+    case 'BLOCKED': return 'blocked';
+    case 'QUEUED': case 'WAITING_EVENT': return 'waiting to run';
+    case 'SETTLED': return 'completed';
+    default: return 'outcome unknown';
+  }
+}
+
 function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; props: BackgroundWorkViewProps }) {
   const [output, setOutput] = useState<OutputPage | null>(null);
   const [outputError, setOutputError] = useState('');
+  const [outputRefreshing, setOutputRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const card = useRef<HTMLElement>(null), outputId = useId();
   const restore = () => restoreFocus(() => card.current);
-  const load = async (cursor: number) => {
+  const load = async (cursor: number, refresh = false) => {
+    if (refresh) setOutputRefreshing(true);
     setOutputError('');
-    try { setOutput(await props.loadOutput(work.workId, work.owner.threadId, cursor)); } catch (cause) { setOutputError(cause instanceof Error ? cause.message : 'Output could not load.'); }
+    try { setOutput(await props.loadOutput(work.workId, work.owner.threadId, cursor)); } catch (cause) { setOutputError(cause instanceof Error ? cause.message : 'Output could not load.'); } finally {
+      if (refresh) { setOutputRefreshing(false); restore(); }
+    }
   };
   const cancel = async () => {
     setBusy(true); setActionError('');
@@ -161,14 +177,14 @@ function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; p
     {actionError && <p role="alert" className="error-text">{actionError}</p>}
     <div className="background-actions">
       <button type="button" className="quiet" aria-label={`Open child task for ${work.title}`} onClick={() => props.onOpenThread(work.owner.threadId)}>Open child task</button>
-      <button type="button" className="quiet" aria-label={`Output for ${work.title}`} aria-expanded={output !== null} aria-controls={output !== null ? outputId : undefined} onClick={() => output === null ? void load(0) : setOutput(null)}>Output</button>
       {['QUEUED', 'RUNNING', 'WAITING_EVENT', 'WAITING_HUMAN'].includes(work.state) && <button type="button" className="quiet" aria-label={`Cancel ${work.title}`} disabled={busy} onClick={() => void cancel()}>Cancel</button>}
+      <button type="button" className="quiet" aria-label={`Output for ${work.title}`} aria-expanded={output !== null} aria-controls={output !== null ? outputId : undefined} onClick={() => output === null ? void load(0) : setOutput(null)}>Output</button>
     </div>
     {output && <div className="background-output" id={outputId} role="region" aria-label={`Output for ${work.title}`}>
-      <pre>{output.output || '(no output yet)'}</pre>
+      <pre tabIndex={0}>{output.output || '(no output yet)'}</pre>
       <div className="background-actions">
-        <span className="background-muted">cursor {String(output.cursor)} · {output.exited ? `exited ${String(output.exitCode ?? 'unknown')}` : 'running'}</span>
-        <button type="button" className="quiet" onClick={() => void load(output.cursor)}>Refresh output</button>
+        <span className="background-muted" aria-live="polite" aria-atomic="true">cursor {String(output.cursor)} · {outputStateLabel(output, work)}</span>
+        <button type="button" className="quiet" aria-label={`${outputRefreshing ? 'Refreshing…' : 'Refresh output'} for ${work.title}`} disabled={outputRefreshing} onClick={() => void load(0, true)}>{outputRefreshing ? 'Refreshing…' : 'Refresh output'}</button>
       </div>
     </div>}
     {outputError && <p role="alert" className="error-text">{outputError}</p>}
@@ -198,13 +214,20 @@ function ScheduleRow({ schedule, props }: { schedule: Schedule; props: Backgroun
 }
 
 function IntakeSection({ intake, models, defaultModelId, props }: { intake: BackgroundViewData['intake']; models: ModelInfo[]; defaultModelId: string | null; props: BackgroundWorkViewProps }) {
-  const [modelId, setModelId] = useState(defaultModelId ?? '');
+  const [modelByIntakeId, setModelByIntakeId] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
   const [intakeError, setIntakeError] = useState('');
   const proposed = intake.records.filter(record => record.disposition === 'PROPOSED');
   const approved = intake.records.filter(record => record.disposition === 'APPROVED');
   const rejected = intake.records.filter(record => record.disposition === 'REJECTED');
   const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setModelByIntakeId(current => {
+      const proposedIds = new Set(intake.records.filter(record => record.disposition === 'PROPOSED').map(record => record.intakeId));
+      const next = Object.fromEntries(Object.entries(current).filter(([intakeId]) => proposedIds.has(intakeId)));
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [intake.records]);
   const act = async (intakeId: string, action: () => Promise<void>) => {
     setBusyId(intakeId); setIntakeError('');
     try { await action(); } catch (cause) { setIntakeError(cause instanceof Error ? cause.message : 'The decision could not be recorded.'); } finally {
@@ -221,17 +244,20 @@ function IntakeSection({ intake, models, defaultModelId, props }: { intake: Back
     <h4>Proposed</h4>
     {proposed.length === 0 && <p className="background-muted">No proposed external work.</p>}
     <ul data-intake-list="proposed">
-      {proposed.map(record => <li key={record.intakeId} tabIndex={-1} className="background-intake-row" data-intake-id={record.intakeId}>
-        <div><strong>{record.proposedTask.title}</strong><span className="background-muted">issue {String(record.proposedTask.issueNumber)} · {record.sourceInstallation} · {record.receivedAt}</span></div>
-        <div className="background-actions">
-          <div className="background-model">
-            <Select aria-label={`Model for approved task: ${record.proposedTask.title}`} value={modelId} onValueChange={setModelId} disabled={models.length === 0}
-              options={[{ value: '', label: 'Choose a model' }, ...models.map(model => ({ value: model.id, label: model.name }))]} />
+      {proposed.map(record => {
+        const rowModelId = modelByIntakeId[record.intakeId] ?? defaultModelId ?? '';
+        return <li key={record.intakeId} tabIndex={-1} className="background-intake-row" data-intake-id={record.intakeId}>
+          <div><strong>{record.proposedTask.title}</strong><span className="background-muted">issue {String(record.proposedTask.issueNumber)} · {record.sourceInstallation} · {record.receivedAt}</span></div>
+          <div className="background-actions">
+            <div className="background-model">
+              <Select aria-label={`Model for approved task: ${record.proposedTask.title}`} value={rowModelId} onValueChange={nextModelId => setModelByIntakeId(current => ({ ...current, [record.intakeId]: nextModelId }))} disabled={models.length === 0}
+                options={[{ value: '', label: 'Choose a model' }, ...models.map(model => ({ value: model.id, label: model.name }))]} />
+            </div>
+            <button type="button" className="quiet" aria-label={`Reject external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
+            <button type="button" className="primary" aria-label={`Approve external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId || !rowModelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, rowModelId))}>Approve</button>
           </div>
-          <button type="button" className="quiet" aria-label={`Reject external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
-          <button type="button" className="primary" aria-label={`Approve external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId || !modelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, modelId))}>Approve</button>
-        </div>
-      </li>)}
+        </li>;
+      })}
     </ul>
     <h4>Approved</h4>
     {approved.length === 0 && <p className="background-muted">No approved external work.</p>}

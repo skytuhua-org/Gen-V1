@@ -76,4 +76,6 @@ function SecretHarness(){
  </>;
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const rootHost=document.getElementById('root')! as HTMLElement&{__genRoot?:ReturnType<typeof createRoot>};
+if(!rootHost.__genRoot)rootHost.__genRoot=createRoot(rootHost);
+rootHost.__genRoot.render(<Fixture/>);

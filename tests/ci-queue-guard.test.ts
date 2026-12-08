@@ -144,6 +144,19 @@ it('preserves a run when a changed PR head would require proof after the final a
 it('preserves a PR whose fetched identity does not match the run association',async()=>{
   const pull=makePull();pull.head.repo.id=99;expect((await execute({pull})).cancelled).toEqual([]);
 });
+
+it('cancels closed work when a deleted fork head no longer exposes exact repository metadata',async()=>{
+  const pull=makePull();
+  pull.state='closed';pull.draft=false;(pull.head as {repo:{id:number}|null}).repo=null;
+  const result=await execute({pull});
+  expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
+});
+it('still preserves open work when exact head repository metadata is unavailable',async()=>{
+  const pull=makePull();
+  (pull.head as {repo:{id:number}|null}).repo=null;
+  const result=await execute({pull});
+  expect(result.cancelled).toEqual([]);expect(result.result.preserved).toBe(1);
+});
 it('preserves an unknown draft state instead of treating it as reviewable superseded work',async()=>{
   const pull=makePull();pull.draft=undefined;pull.head.sha=newSha;expect((await execute({pull})).cancelled).toEqual([]);
 });

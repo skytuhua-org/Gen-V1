@@ -177,7 +177,7 @@ describeUi('TaskMemory structural announcements', () => {
     await expectUi(region(page)).toHaveText('');
     await page.getByRole('button', {name: 'Add memory note'}).click();
     await page.getByLabel('Note key').fill('qaadd');
-    await page.getByLabel('New thread note').fill('A fresh note.');
+    await page.getByLabel('Note content: new thread note').fill('A fresh note.');
     await page.getByRole('button', {name: 'Add note'}).click();
     await expectUi(region(page)).toHaveText('Note “qaadd” added.', {timeout: 5000});
   });
