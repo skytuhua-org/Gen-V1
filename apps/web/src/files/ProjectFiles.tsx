@@ -30,6 +30,8 @@ import {
 	type ProjectImage,
 } from "./project-image";
 import { ProjectSearch } from "./ProjectSearch";
+import { referenceFolder, referenceName } from "../file-references";
+import type { FileRevealRequest } from "./file-reveal";
 import {
 	DEFAULT_PREFERENCES,
 	type UiPreferences,
@@ -74,6 +76,9 @@ interface ProjectFilesProps {
 	fallback: ReactNode;
 	searchAdapter?: ProjectSearchAdapter;
 	preferences?: UiPreferences;
+	/** One-shot host reveal request; consumed exactly once via onRevealHandled. */
+	reveal?: FileRevealRequest | null;
+	onRevealHandled?: (id: number) => void;
 	onOpenTerminalIn?: (dir: { path: string; proof: string }) => Promise<void>;
 }
 // Copy uses the raw path; only ordinary single-line relative paths are eligible.
@@ -96,6 +101,8 @@ function ProjectFilesReader({
 	onOpenTerminalIn,
 	searchAdapter = unavailableProjectSearch,
 	preferences = DEFAULT_PREFERENCES,
+	reveal = null,
+	onRevealHandled,
 }: ProjectFilesProps) {
 	const [path, setPath] = useState(""),
 		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
@@ -111,6 +118,8 @@ function ProjectFilesReader({
 		),
 		[wrapOverride, setWrapOverride] = useState<boolean | null>(null),
 		[matchSeq, setMatchSeq] = useState(0),
+		[revealLine, setRevealLine] = useState<number>(),
+		[revealVersion, setRevealVersion] = useState(0),
 		[imageMode, setImageMode] = useState<FilesMode>("fit"),
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
@@ -332,7 +341,9 @@ function ProjectFilesReader({
 		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
 	);
 	const line =
-		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
+		selectedMatch?.kind === "text" && !stale
+			? selectedMatch.line
+			: file?.binary || file?.text === null ? undefined : revealLine;
 	const attribution = file?.lineAttribution,
 		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
 		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
@@ -391,7 +402,7 @@ function ProjectFilesReader({
 				? "source"
 				: (modeOverride ?? (markdown ? "preview" : "source"));
 	const changeMode = (next: "preview" | "source") => {
-		if (next === "preview") setSelectedMatch(null);
+		if (next === "preview") { setSelectedMatch(null); setRevealLine(undefined); }
 		setModeOverride(next);
 	};
 	// Markdown links navigate through the same Files selection path; the target
@@ -399,6 +410,7 @@ function ProjectFilesReader({
 	const navigateMarkdown = useCallback(
 		(target: string, fragment: string | null) => {
 			setSelectedMatch(null);
+			setRevealLine(undefined);
 			setPendingFragment(fragment ? { path: target, fragment } : null);
 			if (target !== selected?.path) {
 				const open = () => {
@@ -422,7 +434,37 @@ function ProjectFilesReader({
 		},
 		[selected?.path, apply, editing],
 	);
+	// Reveal requests arrive from assistant file references; one-shot per id.
+	useEffect(() => {
+		if (
+			!active ||
+			!reveal ||
+			reveal.projectId !== owner.projectId ||
+			(reveal.threadId !== null && reveal.threadId !== owner.threadId)
+		)
+			return;
+		setSelectedMatch(null);
+		setPendingFragment(null);
+		setPath(referenceFolder(reveal.path));
+		const entry = {
+			name: referenceName(reveal.path),
+			path: reveal.path,
+			kind: "file" as const,
+		};
+		if (selected?.path === reveal.path) preview.refresh();
+		else if (editing && editorApi.current?.isDirty())
+			setConfirm({ name: selected?.name ?? "file", action: () => apply({ kind: "open", entry }) });
+		else {
+			if (selected?.path !== entry.path) setEditing(false);
+			apply({ kind: "open", entry });
+		}
+		setRevealLine(reveal.line);
+		setRevealVersion((value) => value + 1);
+		setMatchSeq((value) => value + 1);
+		onRevealHandled?.(reveal.id);
+	}, [reveal, active]);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
+	const referenceTarget = revealLine !== undefined;
 	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
 	const missing = !!line && line > logical;
 	const contentCopy =
@@ -596,11 +638,15 @@ function ProjectFilesReader({
 				)}
 				{missing && (
 					<p className="files-message" role="status">
-						The matching line is no longer available. Refresh the search.
+						{referenceTarget
+							? `Line ${line} is past the end of this file.`
+							: "The matching line is no longer available. Refresh the search."}
 					</p>
 				)}
 				{line !== undefined && !missing && (
-					<p className="files-message files-limit">Matching line {line}</p>
+					<p className="files-message files-limit" role={referenceTarget ? "status" : undefined}>
+						{referenceTarget ? `Line ${line}` : `Matching line ${line}`}
+					</p>
 				)}
 				{file.binary || file.text === null ? (
 					<p className="files-message">Binary file; no text preview.</p>
@@ -623,6 +669,7 @@ function ProjectFilesReader({
 								targetLine={missing ? undefined : line ?? undefined}
 								targetSeq={matchSeq}
 								attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
+								targetPulse={revealLine !== undefined && selectedMatch === null}
 							/>
 						</>
 					) : (
@@ -662,6 +709,7 @@ function ProjectFilesReader({
 							targetLine={missing ? undefined : line ?? undefined}
 							targetSeq={matchSeq}
 							attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
+							targetPulse={revealLine !== undefined && selectedMatch === null}
 						/>
 					</>
 				)}
@@ -672,6 +720,7 @@ function ProjectFilesReader({
 	const openEntry = (entry: FilesEntry, match: ProjectSearchMatch | null = null) => {
 		const open = () => {
 			setSelectedMatch(match);
+			setRevealLine(undefined);
 			if (match) setPendingFragment(null);
 			if (match) setMatchSeq((value) => value + 1);
 			setImageMode(
@@ -770,6 +819,7 @@ function ProjectFilesReader({
 				copyTarget={copyTarget}
 				contentCopy={contentCopy}
 				fileActions={fileActions}
+				revealVersion={revealVersion}
 			limitNote={
 					(folder.value?.entries.length ?? 0) >= 500
 						? "Showing up to 500 entries; more files may exist."
@@ -778,6 +828,7 @@ function ProjectFilesReader({
 				onDirectory={(next) => {
 					guarded(() => {
 						setSelectedMatch(null);
+						setRevealLine(undefined);
 						setImageMode("fit");
 						setEditing(false);
 						setPath(next);
