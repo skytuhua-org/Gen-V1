@@ -78,6 +78,24 @@ it('releases a fully settled authority so a later same-epoch start is admitted',
   } finally { await runtime.dispose().catch(() => {}); }
 });
 
+it('keeps same-epoch ownership fenced after a non-settled startup failure', async () => {
+ const dataDir = await mkdtemp(join(tmpdir(), 'official-release-fence-')); directories.push(dataDir);
+ const fake = sessions();
+ const runtime = createOfficialRuntime({ dataDir }, { claudeSdk: { query: fake.query } as never, claudeHistory: async () => [] });
+ runtime.configure({ onEvent: () => {}, onTool: async () => null });
+ try {
+   // A startup failure is not settlement: the input outcome is uncertain, so
+   // the ownership fence must survive teardown rather than releasing the registry.
+   await runtime.start(run());
+   await vi.waitFor(() => expect(fake.instances).toHaveLength(1));
+   await runtime.cancel(run());
+   await expect(runtime.start(run({ runId: 'run-2', inputId: 'input-2' }))).rejects.toMatchObject({ code: 'OFFICIAL_STALE_RUN' });
+   // A newer epoch is still admitted normally — the fence is ownership, not a wedge.
+   await runtime.start(run({ runId: 'run-3', epoch: 2, inputId: 'input-3' }));
+   await vi.waitFor(() => expect(fake.instances.length).toBeGreaterThanOrEqual(2));
+ } finally { await runtime.dispose().catch(() => {}); }
+});
+
 it('a late-finishing close never evicts the newer owner of the same thread', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'official-release-race-')); directories.push(dataDir);
   const fake = sessions();

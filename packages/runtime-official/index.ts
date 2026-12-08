@@ -75,7 +75,11 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       // mcp and manifest references are obsolete. The conditional delete is the
       // follow-up safeguard — a late-finishing close can never evict a newer
       // authority that has since taken ownership of the same thread.
-      if (runs.get(authority.ctx.threadId) === authority) runs.delete(authority.ctx.threadId);
+      // Only a genuinely settled terminal authority releases the registry: a
+      // cancellation, disposal or startup/submission failure leaves the input
+      // outcome uncertain, so the equal/lower-epoch ownership fence must survive
+      // to keep a retried same-epoch start from duplicating the input.
+      if (authority.settled && runs.get(authority.ctx.threadId) === authority) runs.delete(authority.ctx.threadId);
     })().catch(()=>{throw new HarnessError('RUNTIME_TEARDOWN_FAILED','The official runtime did not close completely. Account sign-in remains blocked.');});
     return authority.closing;
   }
