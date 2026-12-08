@@ -106,6 +106,14 @@ describe("secret-scan parsing", () => {
     expect(r.findings[0].path).toBe(path);
   });
 
+  it("strips Git's trailing TAB from real unquoted space-containing patch paths", () => {
+    const path = "my dir/config.ts";
+    const diff = `diff --git a/${path} b/${path}\n--- a/${path}\t\n+++ b/${path}\t\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].path).toBe(path);
+  });
+
   it("decodes quoted non-ASCII octal path bytes as UTF-8", () => {
     const diff = `diff --git "a/caf\\303\\251.ts" "b/caf\\303\\251.ts"\n--- "a/caf\\303\\251.ts"\n+++ "b/caf\\303\\251.ts"\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
     const r = scanDiff(diff, OPTS);

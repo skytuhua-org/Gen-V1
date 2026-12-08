@@ -222,7 +222,11 @@ function parseNewFileLine(line: string): string {
   const remainder = line.slice("+++ ".length);
   const parsed = parseGitPathToken(remainder);
   if (!parsed) return stripDiffPrefix(remainder, "b/");
-  return stripDiffPrefix(remainder.startsWith('"') ? parsed.path : remainder, "b/");
+  // Git terminates unquoted ---/+++ paths containing spaces with a TAB. An
+  // ordinary unquoted path cannot itself contain that byte: a real TAB in the
+  // file name would force C-quoting instead.
+  const unquoted = remainder.replace(/\t+$/, "");
+  return stripDiffPrefix(remainder.startsWith('"') ? parsed.path : unquoted, "b/");
 }
 
 export function scanDiff(input: string, options: SecretScanOptions): SecretScanResultV1 {
