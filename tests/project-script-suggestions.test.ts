@@ -54,3 +54,11 @@ it('truncates long bodies and treats missing or array scripts as none',()=>{
  expect(suggestScripts({scripts:['dev']},'npm',[])).toEqual({suggestions:[],skipped:0});
  expect(suggestScripts('str','npm',[])).toEqual({suggestions:[],skipped:0});
 });
+
+it('does not split a surrogate pair at the body truncation boundary',()=>{
+ const body=`${'x'.repeat(499)}💥tail`;
+ const{suggestions}=suggestScripts({scripts:{long:body}},'npm',[]);
+ expect(suggestions[0]!.body).toBe('x'.repeat(499));
+ expect(suggestions[0]!.body).not.toContain('�');
+ expect([...suggestions[0]!.body]).toHaveLength(499);
+});
