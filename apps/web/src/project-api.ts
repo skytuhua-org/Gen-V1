@@ -1,6 +1,7 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import {ApiError,authenticated,csrfToken,read} from './api.ts';
 import {projectContextSchema,projectScriptSuggestionsSchema,type ProjectContext,type ProjectScriptSuggestions} from '../../../packages/contracts/workspace.ts';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const invalidResponse=(message:string)=>new Error(message);
 const readContextResponse=async(response:Response):Promise<ProjectContext>=>{
@@ -55,7 +56,7 @@ export function useProjectContext(projectId?:string,threadId?:string,workspaceId
    catch(reason){
     if(captured!==generation.current||controller.signal.aborted)return;
     if(attempt===0&&reason instanceof ApiError&&reason.code==='REVISION_CHANGED')continue;
-    setState({owner,context:null,loading:false,error:reason instanceof ApiError&&reason.code==='PROJECT_NOT_CONNECTED'?'':reason instanceof Error?reason.message:'Project context could not be loaded.'});return;
+    setState({owner,context:null,loading:false,error:reason instanceof ApiError&&reason.code==='PROJECT_NOT_CONNECTED'?'':errorMessage(reason, 'Project context could not be loaded.')});return;
    }
    finally{if(pending.current===controller)pending.current=null;}
   }

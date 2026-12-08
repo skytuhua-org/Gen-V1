@@ -15,7 +15,7 @@ const metadata = z.strictObject({
   digest: Sha256Hex,
   bytes: z.number().int().min(0).max(RESULT_CAP_BYTES),
   mediaType: boundedText,
-  expiresAtMs: z.number().int().nonnegative(),
+  expiresAtMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   operation: z.literal('read-result-range'),
 });
 const maxHeader = 8192;

@@ -1,41 +1,19 @@
-import {execFile} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {lookup as systemLookup} from 'node:dns';
 import {resolve4} from 'node:dns/promises';
 import type {LookupFunction} from 'node:net';
-import {readFile, writeFile, mkdir} from 'node:fs/promises';
+import {writeFile} from 'node:fs/promises';
 import {createServer, request as upstreamRequest, type Server} from 'node:https';
 import {join, resolve} from 'node:path';
-import {promisify} from 'node:util';
+import {listenOwnedProviderServer,ownedProviderFixtureClose,ownedProviderHostsContent,prepareOwnedProviderFixture,type OwnedProviderFixtureBase,type OwnedProviderRequest} from './owned-provider-fixture-shared.ts';
 
-const execFileAsync = promisify(execFile);
 const host = 'api.openai.com';
-const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-export interface HostedOpenAIProviderRequest {
-  index: number;
-  method: string;
-  url: string;
-  bodyBytes: number;
-  body: string;
-  authorization: 'present' | 'missing';
-  sessionHeader: string | null;
-  receivedAt: string;
+export interface HostedOpenAIProviderRequest extends OwnedProviderRequest {
   responseStatus?: number;
   responseBodyBytes?: number;
   responseTerminal?: true;
   upstreamError?: string;
 }
-export interface HostedOpenAIProviderFixture {
-  caPath: string;
-  hostsPath: string;
-  hostsMapped: true;
-  requests: HostedOpenAIProviderRequest[];
-  releaseFirst: () => void;
-  close: () => Promise<void>;
-  receipt: () => Record<string, unknown>;
-}
-
-const openssl = (args: string[], cwd: string) => execFileAsync('openssl', args, {cwd, windowsHide: true});
+export interface HostedOpenAIProviderFixture extends OwnedProviderFixtureBase<HostedOpenAIProviderRequest> {}
 
 /** Verification-owned TLS inspection forwarder for real hosted OpenAI inference.
  * The installed product still targets https://api.openai.com. For one disposable
@@ -49,16 +27,7 @@ const openssl = (args: string[], cwd: string) => execFileAsync('openssl', args, 
  * verification processes cannot be kept alive by idle keep-alive sockets. */
 export async function startHostedOpenAIProviderFixture(directory: string): Promise<HostedOpenAIProviderFixture> {
   const fixtureDir = join(resolve(directory), 'owned-openai-hosted-fixture');
-  await mkdir(fixtureDir, {recursive: true});
-  const caCnf = join(fixtureDir, 'ca.cnf'), serverCnf = join(fixtureDir, 'server.cnf');
-  const caKey = join(fixtureDir, 'ca.key'), caCrt = join(fixtureDir, 'ca.crt');
-  const serverKey = join(fixtureDir, 'server.key'), serverCsr = join(fixtureDir, 'server.csr'), serverCrt = join(fixtureDir, 'server.crt');
-  await writeFile(caCnf, '[req]\ndistinguished_name=dn\nx509_extensions=v3ca\nprompt=no\n[dn]\nCN=GenV1 OpenAI Hosted Verification CA\n[v3ca]\nsubjectKeyIdentifier=hash\nauthorityKeyIdentifier=keyid:always,issuer\nbasicConstraints=critical,CA:true\nkeyUsage=critical,keyCertSign,cRLSign\n');
-  await writeFile(serverCnf, `[req]\ndistinguished_name=dn\nx509_extensions=v3\nprompt=no\n[dn]\nCN=${host}\n[v3]\nsubjectAltName=DNS:${host}\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\nbasicConstraints=critical,CA:false\n`);
-  await openssl(['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', caKey, '-out', caCrt, '-days', '2', '-config', caCnf], fixtureDir);
-  await openssl(['req', '-newkey', 'rsa:2048', '-nodes', '-keyout', serverKey, '-out', serverCsr, '-config', serverCnf], fixtureDir);
-  await openssl(['x509', '-req', '-in', serverCsr, '-CA', caCrt, '-CAkey', caKey, '-CAcreateserial', '-out', serverCrt, '-days', '2', '-extensions', 'v3', '-extfile', serverCnf], fixtureDir);
-
+  const {hostsPath, originalHosts, caPath, caSha256, serverKey, serverCrt} = await prepareOwnedProviderFixture({fixtureDir, host, caCommonName: 'GenV1 OpenAI Hosted Verification CA'});
   const upstreamAddresses = [...new Set(await resolve4(host))];
   if (!upstreamAddresses.length) throw Error('Could not resolve the real api.openai.com upstream before measurement.');
   let upstreamIndex = 0;
@@ -69,15 +38,10 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
     else callback(null, address, 4);
   };
 
-  const hostsPath = process.env.SystemRoot ? join(process.env.SystemRoot, 'System32', 'drivers', 'etc', 'hosts') : 'C:\\Windows\\System32\\drivers\\etc\\hosts';
-  const originalHosts = await readFile(hostsPath, 'utf8');
-  if (new RegExp('^\\s*127\\.0\\.0\\.1\\s+' + escapeRegExp(host) + '(\\s|$)', 'm').test(originalHosts)) throw Error(host + ' is already loopback-mapped; refusing ambiguous provider measurement.');
-
-  const caSha256 = createHash('sha256').update(await readFile(caCrt)).digest('hex');
   const requests: HostedOpenAIProviderRequest[] = [];
   let releaseFirst!: () => void;
   const firstRelease = new Promise<void>(accept => { releaseFirst = accept; });
-  const server: Server = createServer({key: await readFile(serverKey), cert: await readFile(serverCrt)}, (clientRequest, clientResponse) => {
+  const server: Server = createServer({key: serverKey, cert: serverCrt}, (clientRequest, clientResponse) => {
     const chunks: Buffer[] = [];
     let bodyBytes = 0;
     clientRequest.on('data', chunk => {
@@ -156,29 +120,16 @@ export async function startHostedOpenAIProviderFixture(directory: string): Promi
       upstream.end();
     });
   });
-  await new Promise<void>((accept, reject) => {
-    server.once('error', reject);
-    server.listen(443, '127.0.0.1', () => { server.off('error', reject); accept(); });
-  });
-  await writeFile(hostsPath, originalHosts.replace(/\s*$/, '') + '\n# Gen-V1 M15 hosted OpenAI verification forwarder\n127.0.0.1 ' + host + '\n', 'utf8');
+  await listenOwnedProviderServer(server);
+  await writeFile(hostsPath, ownedProviderHostsContent(originalHosts, host, 'Gen-V1 M15 hosted OpenAI verification forwarder'), 'utf8');
 
-  let closed = false;
   return {
-    caPath: caCrt,
+    caPath,
     hostsPath,
     hostsMapped: true,
     requests,
     releaseFirst,
-    close: async () => {
-      if (closed) return;
-      closed = true;
-      releaseFirst();
-      try { await writeFile(hostsPath, originalHosts, 'utf8'); }
-      finally {
-        server.closeAllConnections();
-        await new Promise<void>(accept => server.close(() => accept()));
-      }
-    },
+    close: ownedProviderFixtureClose(server, hostsPath, originalHosts, releaseFirst),
     receipt: () => ({
       kind: 'owned-openai-hosted-tls-inspection-forwarder',
       endpoint: 'https://' + host,

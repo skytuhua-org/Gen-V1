@@ -6,6 +6,7 @@ import { Service } from '../packages/core/service';
 import { Store } from '../packages/storage/store';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags';
 import type { ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
+import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 import type { NativeCompactionEnvelopeV1, NativeCompactionReceiptV1 } from '../packages/contracts/native-compaction.ts';
 import type { SourceRefV1 } from '../packages/contracts/source-selection.ts';
 const custody = vi.hoisted(() => ({ active: 0, readOnly: 0, paths: [] as string[] }));
@@ -45,8 +46,8 @@ function fixture(files: Record<string, string>, finalize?: (store: Store, grant:
   const starts: StartRun[] = [];
   let callbacks!: RuntimeCallbacks;
   const compactionCustody: number[] = [], compactionReadOnlyCustody: number[] = [];
-  const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', name: 'Fixture', provider: 'test' }],
-    start: async input => { if (input.approvedProjectContext?.instructions.entries.length) expect(custody.active).toBeGreaterThan(0); starts.push(input); }, followUp: async input => { starts.push(input); }, cancel: async () => {},
+  const runtime: RuntimeAdapter = testRuntimeAdapter({ configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', name: 'Fixture', provider: 'test' }],
+    start: async input => { if (input.approvedProjectContext?.instructions.entries.length) expect(custody.active).toBeGreaterThan(0); starts.push(input); }, followUp: async input => { starts.push(input); },
     compact: async () => { throw new Error('Loss-aware compaction reached the legacy path.'); },
     compactProtected: async (ctx, _path, _model, _account, envelope) => {
       compactionCustody.push(custody.active); compactionReadOnlyCustody.push(custody.readOnly);
@@ -59,7 +60,7 @@ function fixture(files: Record<string, string>, finalize?: (store: Store, grant:
     },
     nativeHistoryDigest: async () => ({sha256: 'd'.repeat(64), messages: [{role: 'user', content: 'Owned native fixture history'},
       {role: 'assistant', content: 'Completed investigation. '.repeat(600)}, {role: 'user', content: 'Current request'}, {role: 'assistant', content: 'Recent response'}]}),
-    history: async () => [], dispose: async () => {} };
+  });
   const service = new Service(store, runtime, { requestContextEnabled, requestContextHooks: { finalize: () => { finalize?.(store, grant); return { sources: [] }; } } });
   // This file explicitly substitutes bounded portable leaf custody above.
   // Admit FILE_RANGE only for that fixture; retain every original source,

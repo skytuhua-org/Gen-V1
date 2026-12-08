@@ -72,6 +72,9 @@
 .discard-dialog p{max-width:52ch;margin:0 0 8px;line-height:1.5}
 .discard-dialog .live-discard{border-color:var(--danger-fg,#e05d5d)}
 .live-change-list li[data-leaving]{opacity:0;transition:opacity var(--ui-motion-status) var(--ui-ease-move)}
+@media(pointer:coarse){
+ .live-pull-requests .live-change-list li>button,.live-pull-requests .live-change-list li>a{min-height:var(--ui-row-touch,44px)}
+}
 @media(prefers-reduced-motion:reduce){.live-change-list li[data-leaving]{transition:none}}
 
 /* Viewed checklist (Changes surface) */
@@ -88,3 +91,44 @@
 @keyframes viewed-reopen-in{from{opacity:0;}to{opacity:1;}}
 @media (prefers-reduced-motion: reduce){.viewed-progress,.viewed-reopen,.live-change-list li>.viewed-check{transition:none;}.viewed-reopened{animation:none;}}
 @media (max-width:360px){.viewed-progress{display:block;width:100%;}}
+
+.live-pull-requests{container-type:inline-size}
+.live-pull-requests .live-change-list{min-width:0;overflow-x:hidden}
+.live-pull-requests .live-change-list li{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:start;column-gap:var(--ui-space-2,8px);row-gap:var(--ui-space-1,4px);padding:var(--ui-space-2,8px) var(--ui-space-1,4px);min-width:0;border-radius:var(--control-radius,8px);transition:background-color var(--ui-motion-hover) var(--ui-ease-move)}
+.live-pull-requests .live-change-list li:hover{background:var(--hover)}
+.live-pull-requests .live-change-list li[data-selected="true"]{background:var(--selection-bg)}
+.live-pull-requests .live-change-list li>button{display:block;min-width:0;width:100%;overflow-wrap:anywhere;white-space:normal;text-align:left;line-height:1.35;padding:0;margin:0;min-height:var(--ui-row-compact,28px)}
+.live-pull-requests .live-change-list li>button:focus-visible{outline:2px solid var(--ui-focus-ring);outline-offset:1px}
+.live-pull-requests .live-change-list li>.pr-state{grid-column:auto;align-self:start;max-width:18ch;overflow-wrap:anywhere;white-space:normal;text-align:center;line-height:16px}
+.live-pull-requests .live-change-list li>a{display:block;max-width:12ch;overflow-wrap:anywhere;white-space:normal;text-align:right;line-height:1.35;align-self:start;min-height:var(--ui-row-compact,28px)}
+.live-pull-requests .pr-review,.live-pull-requests .pr-draft-form,.live-pull-requests .pr-review-head>strong,.live-pull-requests .pr-review-head>small,.live-pull-requests .pr-compose,.live-pull-requests .pr-checks{min-width:0}
+.live-pull-requests .pr-review-head>strong,.live-pull-requests .pr-review-head>small,.live-pull-requests .pr-compose-note,.live-pull-requests .pr-checks-stale,.live-pull-requests .pr-check-list li>span,.live-pull-requests .pr-check-list small{overflow-wrap:anywhere}
+.live-pull-requests .pr-check-list li>span,.live-pull-requests .pr-check-list small{min-width:0}
+@container(max-width:419px){
+ .live-pull-requests .live-change-list li{grid-template-columns:minmax(0,1fr) auto}
+ .live-pull-requests .live-change-list li>.pr-state{grid-column:2;grid-row:1}
+ .live-pull-requests .live-change-list li>a{grid-column:1;grid-row:2;justify-self:start;max-width:none;text-align:left}
+}
+@media(pointer:coarse){
+ .live-pull-requests .live-change-list li>button,.live-pull-requests .live-change-list li>a{min-height:var(--ui-row-touch,44px)}
+}
+@media(prefers-reduced-motion:reduce){
+ .live-pull-requests .live-change-list li{transition:none!important}
+}
+:root:is([data-motion="reduced"],[data-motion="off"]) .live-pull-requests .live-change-list li,.app-shell[data-panel-animations="false"] .live-pull-requests .live-change-list li{transition:none!important}
+.live-pull-requests .panel-toolbar>button,.live-pull-requests .pr-link-form>button,.live-pull-requests .pr-draft-form button,.live-pull-requests .pr-review button{min-height:var(--ui-row-compact);padding:3px var(--ui-space-2);border-radius:8px;font-size:12px;font-weight:500;line-height:20px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;transition:background-color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move)}
+.live-pull-requests .panel-toolbar>button,.live-pull-requests .pr-link-form>button,.live-pull-requests .pr-draft-form button[type="button"],.live-pull-requests .pr-review button{border:1px solid var(--control-border);background:var(--surface);color:var(--text)}
+.live-pull-requests .panel-toolbar>button:hover:not(:disabled),.live-pull-requests .pr-link-form>button:hover:not(:disabled),.live-pull-requests .pr-draft-form button:hover:not(:disabled),.live-pull-requests .pr-review button:hover:not(:disabled){background:var(--hover)}
+.live-pull-requests .pr-draft-form button[type="submit"],.live-pull-requests .pr-draft-form div>button:first-child{background:var(--accent-solid);border:1px solid var(--accent-solid);color:var(--accent-ink,#fff)}
+.live-pull-requests .pr-draft-form button[type="submit"]:hover:not(:disabled),.live-pull-requests .pr-draft-form div>button:first-child:hover:not(:disabled){background:var(--accent-hover)}
+.live-pull-requests button:active:not(:disabled){transform:scale(.97);transition-duration:var(--ui-motion-press)}
+.live-pull-requests button:focus-visible{outline:2px solid var(--ui-focus-ring);outline-offset:1px}
+@media (pointer:coarse){.live-pull-requests .panel-toolbar>button,.live-pull-requests .pr-link-form>button,.live-pull-requests .pr-draft-form button,.live-pull-requests .pr-review button{min-height:var(--ui-row-touch);padding-left:var(--ui-space-3);padding-right:var(--ui-space-3)}}
+@media (prefers-reduced-motion:reduce){.live-pull-requests button{transition:none!important}.live-pull-requests button:active:not(:disabled){transform:none}}
+:root[data-motion="reduced"] .live-pull-requests button,:root[data-motion="off"] .live-pull-requests button{transition:none!important}
+:root[data-motion="reduced"] .live-pull-requests button:active:not(:disabled),:root[data-motion="off"] .live-pull-requests button:active:not(:disabled){transform:none}
+@keyframes pr-draft-form-insert{from{opacity:0;max-height:0}to{opacity:1;max-height:720px}}
+@keyframes pr-draft-form-fade{from{opacity:0}to{opacity:1}}
+.live-pull-requests .pr-draft-form{animation:pr-draft-form-insert var(--ui-motion-insert) var(--ui-ease-enter) both;overflow:hidden}
+@media(prefers-reduced-motion:reduce){.live-pull-requests .pr-draft-form{animation:pr-draft-form-fade var(--ui-motion-press) var(--ui-ease-enter) both}}
+:root[data-motion="reduced"] .live-pull-requests .pr-draft-form,:root[data-motion="off"] .live-pull-requests .pr-draft-form{animation:pr-draft-form-fade var(--ui-motion-press) var(--ui-ease-enter) both}

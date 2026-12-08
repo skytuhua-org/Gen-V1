@@ -1,6 +1,6 @@
 import type { FastifyInstance } from 'fastify';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../../packages/core/hash.ts';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { z } from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
@@ -31,7 +31,6 @@ import { readResourceGrantAuthority } from './server-durable-state.ts';
 import { randomUUID } from 'node:crypto';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const signal = () => new AbortController().signal;
 
 /** Approved language servers: installed executables only, never downloaded,

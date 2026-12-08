@@ -9,6 +9,8 @@ import { ProjectTools, type WorkspaceBinding } from '../packages/workspace/tools
 import { GitHubTools } from '../packages/workspace/github.ts';
 import type { TerminalHost } from '../packages/workspace/terminal.ts';
 import { WorkspaceActionOutcomes } from '../packages/workspace/action-outcomes.ts';
+import { SecretScanHost } from '../packages/workspace/secret-scan-host.ts';
+import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   workspaceActionPayloadSchemas,
   createdPullRequestResultSchema,
@@ -611,3 +613,41 @@ it('sends an untracked file to the configured bin and skips an absent working co
   expect(result.state).toBe('uncertain');
   expect(trashed.length).toBe(1);
 }, 60000);
+
+it('commit secret-scan refusal is not-applied with masked details, writes nothing, and an approval retry proceeds', async () => {
+  __setCapabilityFlagForTests('workspace.secretScanV1', true);
+  try {
+    const POOL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const token = 'gh' + 'p_' + Array.from({ length: 36 }, (_, i) => POOL[(i * 37) % POOL.length]).join('');
+    const f = await fixture();
+    const headBefore = (await f.projects.gitStatus(f.projectId, f.thread.id)).head;
+    await writeFile(join(f.binding.path, 'one.txt'), `token = "${token}"
+`);
+    const stage = await f.operation();
+    expect((await f.outcomes.execute(f.projectId, stage.input)).state).toBe('confirmed');
+    const commit = await f.operation('commit');
+    const refused = await f.outcomes.execute(f.projectId, commit.input);
+    // The scan provably fires before any git write: not-applied, never uncertain.
+    expect(refused.state).toBe('not-applied');
+    if (refused.state !== 'not-applied') throw Error('unreachable');
+    expect(refused.reason?.code).toBe('SECRET_DETECTED');
+    expect((refused.reason?.details as { scanId?: string })?.scanId).toBeTruthy();
+    // Masked evidence only: the raw token never reaches the outcome or the scan record.
+    expect(JSON.stringify(refused)).not.toContain(token);
+    // No commit was created and the operation can be retried through the intended flow.
+    expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).toBe(headBefore);
+    const scanId = (refused.reason?.details as { scanId: string }).scanId;
+    const scanRecord = f.store.get<{ result: { findings: { fingerprint: string }[] } }>('workspaceSecretScan', scanId);
+    expect(scanRecord).toBeTruthy();
+    expect(JSON.stringify(scanRecord)).not.toContain(token);
+    const host = new SecretScanHost(f.store);
+    const approval = host.approve({ projectId: f.projectId, threadId: f.thread.id, scanId, fingerprints: scanRecord!.result.findings.map((finding) => finding.fingerprint), acknowledgedHigh: true });
+    // The retry is a fresh reviewed intent carrying the approval; reusing the refused command id with different content is correctly refused as a duplicate.
+    const retry = { id: randomUUID(), type: 'commit' as const, payload: { ...commit.input.payload, secretApprovalId: approval.approvalId }, threadId: f.thread.id };
+    const approved = await f.outcomes.execute(f.projectId, retry);
+    expect(approved.state).toBe('confirmed');
+    expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).not.toBe(headBefore);
+  } finally {
+    __setCapabilityFlagForTests('workspace.secretScanV1', undefined);
+  }
+}, outcomeTestTimeoutMs);

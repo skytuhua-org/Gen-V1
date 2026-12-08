@@ -40,6 +40,8 @@ COMPACTION_SPEC = importlib.util.spec_from_file_location("harness_compaction_pro
 COMPACTION = importlib.util.module_from_spec(COMPACTION_SPEC)
 COMPACTION_SPEC.loader.exec_module(COMPACTION)
 MAX_FRAME_BYTES = 32 * 1024 * 1024
+CONTROL_METHODS = {"agent.cancel", "agent.dispose"}
+HOST_CALL_TIMEOUT_SECONDS = 120
 SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
 def scoped_prepared_replacement(message):
     if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "file_replace_prepare":
@@ -356,7 +358,7 @@ class Worker:
 
     def host_call(self, name, args):
         call_id = uuid.uuid4().hex
-        deadline = time.monotonic() + 15 if name in ("$memory.checkpoint", "$context.compaction.commit") else None
+        deadline = time.monotonic() + (15 if name in ("$memory.checkpoint", "$context.compaction.commit") else HOST_CALL_TIMEOUT_SECONDS)
         result = queue.Queue(maxsize=1)
         with self.pending_lock:
             self.pending[call_id] = result
@@ -371,8 +373,12 @@ class Worker:
                 except queue.Empty:
                     if self.cancelled.is_set():
                         raise RuntimeError("Host call cancelled")
-                    if deadline is not None and time.monotonic() >= deadline:
-                        raise RuntimeError("Required memory checkpoint timed out" if name == "$memory.checkpoint" else "Required native compaction admission timed out")
+                    if time.monotonic() >= deadline:
+                        if name == "$memory.checkpoint":
+                            raise RuntimeError("Required memory checkpoint timed out")
+                        if name == "$context.compaction.commit":
+                            raise RuntimeError("Required native compaction admission timed out")
+                        raise RuntimeError("Host call timed out")
         finally:
             with self.pending_lock:
                 self.pending.pop(call_id, None)
@@ -1797,7 +1803,8 @@ def main():
             worker.library_context.__dict__.pop("request_id", None)
     # Keep stdin available to return native tool/usage results while an RPC
     # (curation/compaction/cancellation included) is waiting for actual source work.
-    executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="HermesRPC")
+    rpc_executor = ThreadPoolExecutor(max_workers=4, thread_name_prefix="HermesRPC")
+    control_executor = ThreadPoolExecutor(max_workers=2, thread_name_prefix="HermesControl")
     try:
         for line in sys.stdin:
             request_id = None
@@ -1814,6 +1821,7 @@ def main():
                     # Do that before another thread blocks reading the same stream.
                     serve(request)
                 else:
+                    executor = control_executor if request.get("method") in CONTROL_METHODS else rpc_executor
                     executor.submit(serve, request)
             except Exception as exc:
                 emit({"id": request_id, "error": {"code": type(exc).__name__, "message": str(exc)}})
@@ -1825,7 +1833,8 @@ def main():
                 worker.agent.close()
             except Exception:
                 pass
-        executor.shutdown(wait=False, cancel_futures=True)
+        rpc_executor.shutdown(wait=False, cancel_futures=True)
+        control_executor.shutdown(wait=False, cancel_futures=True)
 
 
 if __name__ == "__main__":

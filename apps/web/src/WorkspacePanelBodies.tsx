@@ -9,6 +9,7 @@ import {usageCost,usagePercent} from './usage-presentation';
 import {ContextMeter} from './ContextMeter';
 import {annotateSnapshot,annotateUnified,type IntralineRange,type SnapshotAnnotation} from './intraline-diff';
 import {DiffText} from './DiffText';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const countFormat = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
 const count = (value: number | null | undefined) => value == null ? 'Unavailable' : countFormat.format(value);
@@ -23,7 +24,7 @@ export type WorkspaceWindowAction={id:string;label:string;description:string;ico
 export function WorkspaceLauncher({onOpenTool,windowActions=[]}:{onOpenTool?:(kind:WorkspacePanelKind)=>void|Promise<void>;windowActions?:WorkspaceWindowAction[]}={}) {
   const workspace = useWorkspace();
   const [error,setError]=useState('');
-  const openTool=(kind:WorkspacePanelKind)=>{setError('');try{const result=onOpenTool?onOpenTool(kind):workspace.setActiveTab(kind as WorkspaceTab);if(result)void result.catch(cause=>setError(cause instanceof Error?cause.message:'The surface could not open.'));}catch(cause){setError(cause instanceof Error?cause.message:'The surface could not open.');}};
+  const openTool=(kind:WorkspacePanelKind)=>{setError('');try{const result=onOpenTool?onOpenTool(kind):workspace.setActiveTab(kind as WorkspaceTab);if(result)void result.catch(cause=>setError(errorMessage(cause, 'The surface could not open.')));}catch(cause){setError(errorMessage(cause, 'The surface could not open.'));}};
   return <section className="workspace-launcher" aria-label="Workspace launcher"><h3>Open a surface</h3>{error&&<p role="status" className="error-text">{error}</p>}
     {windowActions.map(({id,label,description,icon,open})=><button key={id} type="button" aria-label={label} onClick={open}>{icon}<span>{label}</span><small>{description}</small></button>)}
     <button type="button" aria-label="Terminal" onClick={()=>openTool('terminal')} title="Open an interactive host terminal"><Terminal size={18} /><span>Terminal</span><small>Interactive host session</small></button>

@@ -1,4 +1,5 @@
-import {createHash, createPublicKey, verify} from 'node:crypto';
+import {createPublicKey, verify} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {Sha256Hex} from '../contracts/hashing.ts';
 
@@ -153,12 +154,12 @@ export const unavailableApprovalVerifierDeps: ApprovalVerifierDeps = {
 
 const approvalSigningPrefix = (role: ApprovalRole) => `${APPROVAL_STATEMENT_KIND}/${role}\n`;
 export const approvalSignedBytes = (role: ApprovalRole, statement: string) => Buffer.concat([Buffer.from(approvalSigningPrefix(role), 'utf8'), Buffer.from(statement, 'utf8')]);
-export const approvalKeyId = (publicKeyHex: string) => createHash('sha256').update(Buffer.from(publicKeyHex, 'hex')).digest('hex');
-export const hostBindingSha256 = (machineSid: string, userSid: string) => createHash('sha256').update(canonicalJson({machineSid, userSid}), 'utf8').digest('hex');
+export const approvalKeyId = (publicKeyHex: string) => sha256Hex(Buffer.from(publicKeyHex, 'hex'));
+export const hostBindingSha256 = (machineSid: string, userSid: string) => sha256Hex(canonicalJson({machineSid, userSid}));
 /** Digest of the operator config with approvalRecord removed. */
 export function approvalConfigurationSha256(config: Record<string, unknown>): string {
   const {approvalRecord: _omitted, ...rest} = config;
-  return createHash('sha256').update(canonicalJson(rest), 'utf8').digest('hex');
+  return sha256Hex(canonicalJson(rest));
 }
 
 const fail = (failure: ApprovalVerificationFailure, detail: string): ApprovalVerification => ({ok: false, failure, detail});

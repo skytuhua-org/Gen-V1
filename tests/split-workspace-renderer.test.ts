@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 describe.runIf(process.env.GEN_SPLIT_RENDERER_BROWSER==='1')('split renderer browser interaction',()=>{
 let browser:Browser,script:string,css:string;
 const fixture=`
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {WorkspaceSplitLayout} from './apps/web/src/WorkspaceSplitLayout.tsx';
 import {ChatView} from './packages/ui-shell/ChatView.tsx';
@@ -15,9 +15,9 @@ import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from './packages/
 let initial=createSplitWorkspaceLayout('test-layout');
 initial=applySplitWorkspaceCommand(initial,'view.open',{view:{id:'one',kind:'thread',binding:{authority:{kind:'local'},threadId:'one'}}});
 initial=applySplitWorkspaceCommand(initial,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis:'horizontal',view:{id:'two',kind:'thread',binding:{authority:{kind:'local'},threadId:'two'}}});
-window.mounts={};window.commands=[];window.editorChoices=[];window.flushRejected=false;window.deferEditorChoice=false;
+window.mounts={};window.commands=[];window.editorChoices=[];window.dockCalls=[];window.flushRejected=false;window.deferEditorChoice=false;window.failDock=false;
 function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);const body=<div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>;return window.useChatHeader?<ChatView enabled={false} header={<strong>Thread {id}</strong>} actions={<button aria-label={'Find '+id}>Find</button>}>{body}</ChatView>:body;}
-function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));const detach=async(view)=>{window.issue('view.park',{viewId:view.id});};const restore=async(view)=>{window.issue('view.move',{viewId:view.id,paneId:'pane-main'});};return <WorkspaceSplitLayout layout={layout} showHistory={false} floating={window.enableFloat?Object.fromEntries(layout.parkedViewIds.map(id=>[id,{x:80,y:80,width:480,height:680}])):undefined} onDetachView={window.enableFloat?detach:undefined} onReturnFloat={window.enableFloat?restore:undefined} onDockFloat={window.enableFloat?async(view,paneId)=>{window.issue('view.move',{viewId:view.id,paneId});}:undefined} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.commandFault)throw Error(window.commandFault);setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
+function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial),authoritative=useRef(initial);authoritative.current=layout;window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>{const next=applySplitWorkspaceCommand(current,type,payload);authoritative.current=next;return next;});window.replaceLayout=()=>{const next=createSplitWorkspaceLayout('replacement-layout');authoritative.current=next;setLayout(next);};const detach=async(view)=>{window.issue('view.park',{viewId:view.id});};const restore=async(view)=>{window.issue('view.move',{viewId:view.id,paneId:'pane-main'});};return <WorkspaceSplitLayout layout={layout} showHistory={false} floating={window.enableFloat?Object.fromEntries(layout.parkedViewIds.map(id=>[id,{x:80,y:80,width:480,height:680}])):undefined} onDetachView={window.enableFloat?detach:undefined} onReturnFloat={window.enableFloat?restore:undefined} onDockFloat={window.enableFloat?async(view,paneId,edge,outer)=>{window.dockCalls.push({viewId:view.id,paneId,edge,outer});if(window.failDock)throw Error('Dock failed');window.issue('view.move',{viewId:view.id,paneId});}:undefined} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.holdFirstLayoutCommand&&window.commands.length===1)await new Promise(resolve=>{window.finishFirstLayoutCommand=resolve;});if(window.commandFault)throw Error(window.commandFault);const next=applySplitWorkspaceCommand(authoritative.current,type,payload);authoritative.current=next;setLayout(next);return next;}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
 const host=createRoot(document.getElementById('root'));window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
 `;
 beforeAll(async()=>{
@@ -460,6 +460,122 @@ it('does not move focus for preserveFocus commands',async()=>{
  }finally{await tab.close();}
 });
 
+it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
+  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
+  await issue(tab,'pane.focus',{paneId:'right'});
+  await grip.click();
+  const menu=tab.getByRole('menu',{name:'Placement for one',exact:true});await menu.waitFor();
+  await expect.poll(()=>menu.evaluate(node=>getComputedStyle(node).width)).toBe('260px');
+  expect(await menu.getByRole('menuitem').allTextContents()).toEqual(['Return to main','Dock left of focused area','Dock right of focused area','Dock above focused area','Dock below focused area']);
+  expect(await menu.locator('.split-float-menu-separator').count()).toBe(1);
+  expect(await menu.getByRole('menuitem',{name:'Dock right of focused area',exact:true}).evaluate(node=>getComputedStyle(node).height)).toBe('36px');
+  await tab.keyboard.press('Escape');
+  await expect.poll(()=>grip.evaluate(node=>node===document.activeElement)).toBe(true);
+  await grip.click();await menu.waitFor();
+  await menu.getByRole('menuitem',{name:'Dock right of focused area',exact:true}).click();
+  await browserExpect(tab.locator('.split-drop-preview')).toContainText('Dock right');
+  await tab.waitForFunction(()=>(window as unknown as {dockCalls:unknown[]}).dockCalls.length===1);
+  expect(await tab.evaluate(()=>(window as unknown as {dockCalls:{viewId:string;paneId:string;edge:string;outer:boolean}[]}).dockCalls[0])).toEqual({viewId:'one',paneId:'right',edge:'right',outer:false});
+  await grip.waitFor({state:'hidden'});
+  await browserExpect(tab.locator('.split-workspace>[role="status"]')).toHaveText('Conversation docked.');
+  await expect.poll(()=>tab.evaluate(()=>(document.activeElement as HTMLElement|null)?.getAttribute('role'))).toBe('tab');
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-selected'))).toBe('true');
+  expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).textContent)).toBe('one');
+ }finally{await tab.close();}
+});
+
+it('cancels a pending keyboard dock with Escape before commit',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
+  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
+  await issue(tab,'pane.focus',{paneId:'right'});
+  await grip.click();
+  const menu=tab.getByRole('menu',{name:'Placement for one',exact:true});await menu.waitFor();
+  await tab.keyboard.press('ArrowDown');
+  await tab.keyboard.press('Enter');
+  await browserExpect(tab.locator('.split-drop-preview')).toContainText('Dock left');
+  await tab.keyboard.press('Escape');
+  await tab.waitForTimeout(300);
+  expect(await tab.evaluate(()=>(window as unknown as {dockCalls:unknown[]}).dockCalls.length)).toBe(0);
+  await browserExpect(tab.locator('.split-drop-preview')).toHaveCount(0);
+  await browserExpect(tab.locator('[data-split-view="one"]')).toBeVisible();
+ }finally{await tab.close();}
+});
+
+it('announces exact keyboard movement and resize geometry with a 24px resize target',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
+  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  const grip=tab.locator('[data-split-view="one"] .split-float-grip'),status=tab.locator('[data-split-view="one"]>[role="status"]'),resize=tab.locator('[data-split-view="one"] .split-float-resize');await grip.waitFor();
+  expect((await resize.boundingBox())!.width).toBe(24);expect((await resize.boundingBox())!.height).toBe(24);
+  expect(await grip.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Home');
+  expect(await resize.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight');
+  await grip.focus();await tab.keyboard.press('ArrowRight');
+  await browserExpect(status).toHaveText('Window position 88 across, 80 down.');
+  await tab.keyboard.press('Shift+ArrowRight');
+  await browserExpect(status).toHaveText('Window position 120 across, 80 down.');
+  await resize.focus();await tab.keyboard.press('ArrowRight');
+  await browserExpect(status).toHaveText('Window size 488 by 680 pixels.');
+  await tab.keyboard.press('Shift+ArrowDown');
+  await browserExpect(status).toHaveText('Window size 488 by 712 pixels.');
+  await grip.focus();await tab.keyboard.press('Home');
+  await browserExpect(status).toHaveText('Window position 932 across, 168 down.');
+  await tab.waitForTimeout(1100);await browserExpect(status).toHaveText('');
+ }finally{await tab.close();}
+});
+
+it('marks impossible directional docks disabled and restores grip focus after a failed dock',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean;failDock:boolean}).enableFloat=true;(window as unknown as {failDock:boolean}).failDock=true;});
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
+  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
+  await tab.setViewportSize({width:1440,height:360});
+  await issue(tab,'pane.resize',{splitId:'columns',ratio:.92,span:1434});
+  await issue(tab,'pane.focus',{paneId:'right'});
+  await grip.click();
+  const menu=tab.getByRole('menu',{name:'Placement for one',exact:true});await menu.waitFor();
+  for(const name of ['Dock left of focused area','Dock right of focused area','Dock above focused area','Dock below focused area']){
+   const item=menu.getByRole('menuitem',{name,exact:true});await browserExpect(item).toHaveAttribute('aria-disabled','true');await browserExpect(item).toHaveAttribute('title','Make the focused area larger before docking.');
+  }
+  await tab.keyboard.press('ArrowDown');
+  await browserExpect(menu.getByRole('menuitem',{name:'Dock left of focused area',exact:true})).toBeFocused();
+  await tab.keyboard.press('End');
+  await browserExpect(menu.getByRole('menuitem',{name:'Return to main',exact:true})).toBeFocused();
+  await tab.keyboard.press('Escape');
+  await tab.setViewportSize({width:1440,height:900});
+  await issue(tab,'pane.resize',{splitId:'columns',ratio:.5,span:1434});
+  await grip.click();
+  await menu.getByRole('menuitem',{name:'Dock left of focused area',exact:true}).click();
+  await browserExpect(tab.getByRole('alert').filter({hasText:'Dock failed'}).first()).toBeVisible();
+  await browserExpect(tab.locator('[data-split-view="one"]')).toBeVisible();
+  await expect.poll(()=>grip.evaluate(node=>node===document.activeElement)).toBe(true);
+ }finally{await tab.close();}
+});
+
+it('sends pane focus once when keyboard focus enters a pane control',async()=>{
+ const tab=await page();try{
+  await issue(tab,'pane.focus',{paneId:'pane-main'});
+  await tab.evaluate(()=>{(window as unknown as {commands:unknown[]}).commands.length=0;});
+  for(let step=0;step<20;step++){await tab.keyboard.press('Tab');if(await tab.evaluate(()=>Boolean((document.activeElement as HTMLElement|null)?.closest('[data-split-pane="right"],[data-split-view="two"]'))))break;}
+  await tab.waitForFunction(()=>(window as unknown as {commands:{type:string;payload:{paneId?:string}}[]}).commands.filter(command=>command.type==='pane.focus'&&command.payload.paneId==='right').length===1);
+  await tab.locator('[data-split-pane="right"]').getByLabel('Area actions',{exact:true}).focus();
+  await tab.waitForTimeout(300);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string;payload:{paneId?:string}}[]}).commands.filter(command=>command.type==='pane.focus'&&command.payload.paneId==='right').length)).toBe(1);
+ }finally{await tab.close();}
+});
+
 it('moves focus to the floating grip after detaching and to the restored tab after return to main',async()=>{
  const tab=await page();try{
   await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
@@ -486,6 +602,80 @@ it('falls back to the first visible pane when the recorded destination no longer
   await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
   await tab.waitForTimeout(300);
   expect(await tab.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.isConnected)).toBe(true);
+ }finally{await tab.close();}
+});
+
+
+it('preserves three rapid structural operations in FIFO order with fresh serialized revisions',async()=>{
+ const tab=await page();try{
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'three',kind:'thread',binding:{authority:{kind:'local'},threadId:'three'}}});
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'four',kind:'thread',binding:{authority:{kind:'local'},threadId:'four'}}});
+  const startRevision=await tab.evaluate(()=>(window as unknown as {currentLayout:{revision:number}}).currentLayout.revision);
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;
+   for(const name of ['one','two','three'])document.querySelector(`[role="tab"][title="${name}"]`)?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForFunction(()=>(window as unknown as {commands:unknown[]}).commands.length===3);
+  const commands=await tab.evaluate(()=>(window as unknown as {commands:{type:string;payload:{viewId:string;baseRevision:number}}[]}).commands);
+  expect(commands.map(command=>command.type)).toEqual(['view.activate','view.activate','view.activate']);
+  expect(commands.map(command=>command.payload.viewId)).toEqual(['one','two','three']);
+  expect(commands.map(command=>command.payload.baseRevision)).toEqual([startRevision,startRevision+1,startRevision+2]);
+ }finally{await tab.close();}
+});
+
+it('coalesces only adjacent queued resize commits behind a structural operation',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;
+   document.querySelector('[role="tab"][title="two"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+   const divider=document.querySelector('[role="separator"][aria-label="Resize columns"]');
+   divider?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+   divider?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForFunction(()=>(window as unknown as {commands:unknown[]}).commands.length===2);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string}[]}).commands.map(command=>command.type))).toEqual(['view.activate','pane.resize']);
+ }finally{await tab.close();}
+});
+
+
+it('does not retry a revision conflict after the layout owner switches',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean;commandFault:string};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;globals.commandFault='revision conflict';
+   document.querySelector('[role="tab"][title="two"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>(window as unknown as {replaceLayout:()=>void}).replaceLayout());
+  await tab.waitForFunction(()=>(window as unknown as {currentLayout:{id:string}}).currentLayout.id==='replacement-layout');
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForTimeout(400);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await browserExpect(tab.locator('[role="alert"]').filter({hasText:"Couldn't apply that change because the layout changed. Try again."})).toBeVisible();
+ }finally{await tab.close();}
+});
+
+it('clears queued operations when a resize preview is canceled',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;
+   document.querySelector('[role="tab"][title="one"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+   const divider=document.querySelector<HTMLElement>('[role="separator"][aria-label="Resize columns"]');
+   divider?.focus();divider?.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+   document.querySelector('[role="tab"][title="two"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.keyboard.press('Escape');
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForTimeout(400);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string}[]}).commands.map(command=>command.type))).toEqual(['view.activate']);
  }finally{await tab.close();}
 });
 

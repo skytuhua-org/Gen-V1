@@ -68,7 +68,7 @@ describe('slash-command palette list navigation keys', () => {
     const box = page.locator('textarea[aria-label="Message"]');
     await box.press('Home');
     const rows = await page.evaluate(() => Math.max(1, Math.floor((document.querySelector('.composer-command-list')?.clientHeight ?? 168) / 42)));
-    const ids = ['model', 'plan', 'default', ...Array.from({length: 12}, (_, index) => 'skill-' + index)];
+    const ids = ['model', 'plan', 'build', ...Array.from({length: 12}, (_, index) => 'skill-' + index)];
     await box.press('PageDown');
     await active(page, '-' + ids[Math.min(rows, ids.length - 1)]!);
     await box.press('PageUp');

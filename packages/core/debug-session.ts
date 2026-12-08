@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Json } from "./hash.ts";
 import { HarnessError } from "../contracts/index.ts";
 import {
   CODE_INTELLIGENCE_LIMITS,
@@ -87,10 +88,10 @@ export type DebugEffectAdmission = () => void | Promise<void>;
 /** Opaque debug-session owner key. Including runId/epoch fences handles to the
  * generation that created them; callers without a thread keep project scope. */
 export function debugOwnerKey(input: { projectId: string; threadId?: string | null; runId?: string | null; epoch?: number | null }): string {
-  return createHash("sha256").update(JSON.stringify({
+  return sha256Json({
     kind: "debug-owner", projectId: input.projectId, threadId: input.threadId ?? null,
     runId: input.runId ?? null, epoch: input.epoch ?? 0,
-  })).digest("hex");
+  });
 }
 
 export class DebugRegistry {

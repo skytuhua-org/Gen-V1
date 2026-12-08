@@ -1,10 +1,10 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {z} from 'zod';
 import {HarnessError, type ResourceGrant} from '../contracts/index.ts';
 import type {ResearchContext} from '../contracts/research.ts';
 import type {Store} from '../storage/store.ts';
 
-export const researchHash = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
+export const researchHash = (bytes: Uint8Array) => sha256Hex(bytes);
 export const researchDenied = (): never => {throw new HarnessError('CAPABILITY_DENIED', 'This research source is not authorized in the current workspace.');};
 function ordinaryDocumentPath(path: string) {
   const parts = path.replaceAll('\\', '/').toLowerCase().split('/');

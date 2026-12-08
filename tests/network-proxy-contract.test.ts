@@ -39,6 +39,18 @@ describe('networkProxyPublicStateSchema', () => {
       {...publicState, password: 'secret'},
     ]) expect(networkProxyPublicStateSchema.safeParse(bad).success).toBe(false);
   });
+  it('enforces the declared public response bounds', () => {
+    const validBoundary = {
+      ...publicState,
+      bypass: Array.from({length: 64}, (_, index) => index === 0 ? 'x'.repeat(200) : 'host'),
+    };
+    expect(networkProxyPublicStateSchema.safeParse(validBoundary).success).toBe(true);
+    for (const bad of [
+      {...publicState, bypass: Array.from({length: 65}, () => 'host')},
+      {...publicState, bypass: ['x'.repeat(201)]},
+      {...publicState, bypass: ['']},
+    ]) expect(networkProxyPublicStateSchema.safeParse(bad).success).toBe(false);
+  });
 });
 
 describe('networkProxySaveSchema', () => {

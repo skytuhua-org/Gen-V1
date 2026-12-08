@@ -39,3 +39,28 @@ it('rejects non-integer and negative numbers and out-of-enum log states', () => 
   expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, excerptLines: 2.5 }] }).success).toBe(false);
   expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, logState: 'cached' }] }).success).toBe(false);
 });
+
+
+it('enforces UTF-8 excerpt bytes, retained-line bounds and error-index custody', () => {
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, excerpt: '€'.repeat(8193) }] }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, excerpt: 'x'.repeat(CI_FAILURE_LIMITS.excerptBytes + 1) }] }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, excerptLines: 240, errorLines: [] }] }).success).toBe(true);
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, excerptLines: 241, errorLines: [] }] }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, errorLines: Array.from({ length: CI_FAILURE_LIMITS.maxErrorLines + 1 }, (_, index) => index) }] }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, errorLines: [job.excerptLines] }] }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, jobs: [{ ...job, logState: 'unavailable' }] }).success).toBe(false);
+});
+
+it('enforces the serialized report byte budget across individually bounded jobs', () => {
+  const excerpt = 'x'.repeat(20 * 1024);
+  const jobs = Array.from({ length: 5 }, (_, index) => ({ ...job, id: `job-${index}`, excerpt, errorLines: [] }));
+  const oversized = { ...report, jobs };
+  expect(Buffer.byteLength(JSON.stringify(oversized), 'utf8')).toBeGreaterThan(CI_FAILURE_LIMITS.reportBytes);
+  expect(CiFailureReportV1.safeParse(oversized).success).toBe(false);
+});
+
+it('bounds repository and observation metadata', () => {
+  expect(CiFailureReportV1.safeParse({ ...report, repo: '' }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, repo: 'x'.repeat(201) }).success).toBe(false);
+  expect(CiFailureReportV1.safeParse({ ...report, observedAt: 'not a timestamp' }).success).toBe(false);
+});

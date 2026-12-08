@@ -40,12 +40,12 @@ const programRequestResultSchema = z.strictObject({
   state: z.enum(['PREPARED', 'RUNNING', 'WAITING_TOOL', 'SUCCEEDED', 'FAILED', 'CANCELLED', 'UNKNOWN']),
   resultRef: programIdSchema.nullable(),
   sourceRefs: z.array(programIdSchema).max(128),
-  sourceRefsOmitted: z.number().int().nonnegative().optional(),
+  sourceRefsOmitted: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
   aggregate: z.unknown().optional(),
   error: programErrorSchema.nullable(),
-  usage: z.strictObject({ nestedCalls: z.number().int().min(0).max(64), elapsedMs: z.number().int().nonnegative(), visibleBytes: z.number().int().nonnegative() }),
+  usage: z.strictObject({ nestedCalls: z.number().int().min(0).max(64), elapsedMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), visibleBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER) }),
   kernelId: programIdSchema.optional(),
-  generation: z.number().int().positive().optional(),
+  generation: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 const programRequestSchema = z.strictObject({
   owner: toolOwnerSchema,
