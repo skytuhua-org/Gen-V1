@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { build } from "esbuild";
-import { chromium, type Frame } from "@playwright/test";
+import { chromium, type Frame, type Page } from "@playwright/test";
 import {
 	diagramDocumentSchema,
 	type DiagramDocument,
@@ -8,7 +8,7 @@ import {
 } from "../plugins/personal-visuals/src/contracts";
 import { resolve } from "node:path";
 
-async function visualFixture(record?: VisualDocumentRecord, presentation?: { introDismissed: boolean }) {
+async function visualFixture(record?: VisualDocumentRecord, presentation?: { introDismissed: boolean }, fixtureWidth = 1100) {
 	const root = process.cwd(),
 		plugin = resolve(root, "plugins/personal-visuals");
 	const shared = await build({
@@ -59,7 +59,7 @@ async function visualFixture(record?: VisualDocumentRecord, presentation?: { int
 		child = `<!doctype html><html><head><meta charset="utf-8"><meta name="gen-plugin-id" content="personal-visuals"><style>${css}</style></head><body><div id="root"></div><script>${script(shared.outputFiles[0].text)}</script><script>${script(bridge)}</script><script>${script(javascript)}</script></body></html>`;
 	const attribute = (value: string) =>
 		script(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-	let html = `<!doctype html><html><body style="margin:0"><iframe title="Personal Visuals fixture" sandbox="allow-scripts" style="width:1100px;height:760px;border:0" srcdoc="${child.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe></body></html>`;
+	let html = `<!doctype html><html><body style="margin:0"><iframe title="Personal Visuals fixture" sandbox="allow-scripts" style="width:${fixtureWidth}px;height:760px;border:0" srcdoc="${child.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe></body></html>`;
 	const channel =
 		process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undefined;
 	const browser = await chromium.launch({
@@ -118,6 +118,32 @@ async function visualFixture(record?: VisualDocumentRecord, presentation?: { int
 		},
 	};
 }
+
+it("announces recovery and preserves the local draft after a lost save response", async () => {
+	const { frame, errors, close } = await visualFixture();
+	try {
+		await frame.getByRole("button", { name: "Edit", exact: true }).click();
+		const input = frame.locator("#pv-json");
+		const draft = (await input.inputValue()) + "\n";
+		await input.fill(draft);
+		await frame.evaluate(() => {
+			window.__PV_FAIL_COMMIT = true;
+		});
+		await frame.getByRole("button", { name: "Save", exact: true }).click();
+		const recover = frame.getByRole("button", { name: "Recover saved revision" });
+		await recover.waitFor();
+		const status = frame.getByRole("status");
+		expect(await status.textContent()).toBe("Save unconfirmed");
+		await recover.press("Enter");
+		await recover.waitFor({ state: "hidden" });
+		expect(await status.textContent()).toBe("Saved revision recovered. Your local draft is kept.");
+		expect(await input.inputValue()).toBe(draft);
+		expect(await frame.getByRole("alert").count()).toBe(0);
+		expect(errors).toEqual([]);
+	} finally {
+		await close();
+	}
+});
 
 it("keeps JSON typing focused through autosave and renders source labels as text inside an opaque frame", async () => {
 	const { frame, errors, unexpected, close } = await visualFixture();
@@ -292,6 +318,247 @@ async function exportDraft(frame: Frame) {
 	return value;
 }
 
+async function worldView(frame: Frame) {
+	return frame.evaluate(() => {
+		const transform = (
+			document.querySelector(".pv-world") as HTMLElement
+		).style.transform;
+		const match = transform.match(
+			/translate\((-?\d+(?:\.\d+)?)px,\s*(-?\d+(?:\.\d+)?)px\) scale\(([^)]+)\)/,
+		);
+		if (!match) throw Error(`Unexpected world transform: ${transform}`);
+		return {
+			x: Number(match[1]),
+			y: Number(match[2]),
+			zoom: Number(match[3]),
+			transform,
+		};
+	});
+}
+
+function wideDocument(): DiagramDocument {
+	const nodes = Array.from({ length: 16 }, (_, index) => ({
+		id: `wide-${index}`,
+		label: `Wide ${index}`,
+		kind: "service" as const,
+		sourceIds: [],
+	}));
+	return diagramDocumentSchema.parse({
+		version: 1,
+		title: "Wide fit boundary diagram",
+		kind: "architecture",
+		provenance: "provided",
+		nodes,
+		edges: nodes.slice(1).map((node, index) => ({
+			id: `wide-edge-${index}`,
+			from: nodes[index].id,
+			to: node.id,
+			sourceIds: [],
+		})),
+		sources: [],
+	});
+}
+
+function wideRecord(): VisualDocumentRecord {
+	return {
+		documentId: "main",
+		revision: 1,
+		document: wideDocument(),
+		draft: null,
+	};
+}
+
+async function setViewportWidth(
+	page: Page,
+	frame: Frame,
+	width: number,
+) {
+	const viewport = frame.locator(".pv-canvas-viewport");
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const current = await viewport.evaluate(
+			(element) => element.getBoundingClientRect().width,
+		);
+		if (Math.abs(current - width) < 1) return;
+		await page.locator("iframe").evaluate(
+			(element, delta) => {
+				element.style.width = `${element.getBoundingClientRect().width + delta}px`;
+			},
+			width - current,
+		);
+		await frame.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+				),
+		);
+	}
+	throw Error(`Could not size viewport to ${width}px`);
+}
+
+it("uses the narrow automatic fit floor while preserving manual zoom and desktop fit", async () => {
+	const fixture = await visualFixture(wideRecord(), undefined, 360);
+	const { frame, page } = fixture;
+	try {
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		const initialZoom = (await worldView(frame)).zoom;
+		expect(initialZoom).toBeCloseTo(0.6, 5);
+		expect(
+			await frame.locator(".pv-canvas-tools > span").nth(1).textContent(),
+		).toBe("60%");
+		const labelSize = await frame
+			.locator(".pv-node strong")
+			.first()
+			.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+		expect(labelSize * initialZoom).toBeCloseTo(7.2, 5);
+		await setViewportWidth(page, frame, 500);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.6, 5);
+
+		const zoomOut = frame.getByRole("button", {
+			name: "Zoom out diagram",
+			exact: true,
+		});
+		for (let index = 0; index < 4; index++) await zoomOut.click();
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.2, 5);
+		expect(
+			await frame.locator(".pv-canvas-tools > span").nth(1).textContent(),
+		).toBe("20%");
+
+		await frame.getByRole("button", { name: "Fit", exact: true }).click();
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		await setViewportWidth(page, frame, 700);
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.2)",
+			),
+		);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.2, 5);
+		await setViewportWidth(page, frame, 699);
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.6, 5);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
+
+it("starts automatic fit at the narrow floor on a 500px first load", async () => {
+	const fixture = await visualFixture(wideRecord(), undefined, 500);
+	const { frame } = fixture;
+	try {
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.6, 5);
+		expect(
+			await frame.locator(".pv-canvas-tools > span").nth(1).textContent(),
+		).toBe("60%");
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
+
+it("pans zooms and refits the diagram canvas from the keyboard", async () => {
+	const fixture = await visualFixture();
+	const { frame, page } = fixture;
+	try {
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		const viewport = frame.locator(".pv-canvas-viewport");
+		await viewport.focus();
+		const initial = await worldView(frame);
+		await page.keyboard.press("ArrowRight");
+		let current = await worldView(frame);
+		expect(current.x).toBeCloseTo(initial.x - 40, 5);
+		expect(await viewport.getAttribute("role")).toBe("group");
+		expect(await viewport.getAttribute("aria-label")).toBe(
+			"Diagram canvas. Arrow keys pan. Press 0 to fit.",
+		);
+		expect(
+			await frame.evaluate(() => {
+				const canvas = document.querySelector(".pv-canvas-viewport")!,
+					node = document.querySelector(".pv-node")!;
+				return Boolean(
+					canvas.compareDocumentPosition(node) &
+						Node.DOCUMENT_POSITION_FOLLOWING,
+				);
+			}),
+		).toBe(true);
+		await page.keyboard.press("Shift+ArrowRight");
+		current = await worldView(frame);
+		expect(current.x).toBeCloseTo(initial.x - 160, 5);
+		await page.keyboard.press("ArrowDown");
+		current = await worldView(frame);
+		expect(current.y).toBeCloseTo(initial.y - 40, 5);
+		await page.keyboard.press("Shift+Equal");
+		current = await worldView(frame);
+		expect(current.zoom).toBeCloseTo(initial.zoom + 0.1, 5);
+		await page.keyboard.press("-");
+		current = await worldView(frame);
+		expect(current.zoom).toBeCloseTo(initial.zoom, 5);
+		await page.keyboard.press("Home");
+		current = await worldView(frame);
+		expect(current.transform).toBe(initial.transform);
+		await page.keyboard.press("ArrowLeft");
+		await page.keyboard.press("0");
+		current = await worldView(frame);
+		expect(current.transform).toBe(initial.transform);
+
+		const secondNode = frame.locator(".pv-node").nth(1);
+		await secondNode.focus();
+		const beforeNodeKeys = await worldView(frame);
+		await page.keyboard.press("ArrowRight");
+		expect((await worldView(frame)).transform).toBe(beforeNodeKeys.transform);
+		await page.keyboard.press("Enter");
+		expect(await secondNode.getAttribute("aria-pressed")).toBe("true");
+
+		await viewport.focus();
+		await page.keyboard.press("ArrowRight");
+		const beforeDrag = await worldView(frame),
+			bounds = await viewport.boundingBox();
+		expect(bounds).not.toBeNull();
+		await page.mouse.move(bounds!.x + 320, bounds!.y + 180);
+		await page.mouse.down();
+		await page.mouse.move(bounds!.x + 345, bounds!.y + 190);
+		await page.mouse.up();
+		current = await worldView(frame);
+		expect(current.x).toBeCloseTo(beforeDrag.x + 25, 5);
+		expect(current.y).toBeCloseTo(beforeDrag.y + 10, 5);
+
+		await page.locator("iframe").evaluate((element) => {
+			(element as HTMLIFrameElement).style.width = "360px";
+		});
+		await frame.waitForFunction(
+			() =>
+				getComputedStyle(document.querySelector(".pv-canvas-keys")!).display ===
+				"none",
+		);
+		await viewport.focus();
+		const narrow = await worldView(frame);
+		await page.keyboard.press("ArrowRight");
+		expect((await worldView(frame)).x).toBeCloseTo(narrow.x - 40, 5);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
+
 it("oversized formatted import retains every previous state owner", async () => {
 	const fixture = await visualFixture();
 	const { frame } = fixture;
@@ -320,6 +587,83 @@ it("oversized formatted import retains every previous state owner", async () => 
 		await fixture.close();
 	}
 });
+
+it("traps replacement confirmation focus and restores the correct owner", async () => {
+	const fixture = await visualFixture();
+	const { frame, page } = fixture;
+	try {
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await frame.getByRole("button", { name: "Edit", exact: true }).click();
+		const input = frame.locator("#pv-json"),
+			original = await input.inputValue(),
+			dirty = original + "\n";
+		await input.fill(dirty);
+		// Settle the autosave before opening the replacement proposal; the fixture
+		// otherwise races the intentionally asynchronous write acknowledgement.
+		await frame.evaluate(() => window.__PV_FLUSH());
+		await frame.locator(".pv-status details summary").click();
+		const dependencies = frame.getByRole("button", {
+			name: "Dependencies",
+			exact: true,
+		});
+		await dependencies.click();
+		const dialog = frame.getByRole("dialog", {
+			name: "Replace the current draft?",
+			exact: true,
+		});
+		await dialog.waitFor();
+		const activeText = () =>
+			frame.evaluate(
+				() => (document.activeElement as HTMLElement | null)?.textContent,
+			);
+		await frame.waitForFunction(
+			() => document.activeElement?.textContent === "Keep editing",
+		);
+		expect(await dialog.getAttribute("aria-modal")).toBe("true");
+		expect(await dialog.getAttribute("aria-describedby")).toBe(
+			"pv-replace-copy",
+		);
+		expect(await frame.locator("#pv-replace-copy").textContent()).toContain(
+			"The committed document stays unchanged until you save.",
+		);
+		await page.keyboard.press("Tab");
+		expect(await activeText()).toBe("Replace draft");
+		await page.keyboard.press("Tab");
+		expect(await activeText()).toBe("Keep editing");
+		await page.keyboard.press("Shift+Tab");
+		expect(await activeText()).toBe("Replace draft");
+		await page.keyboard.press("Shift+Tab");
+		expect(await activeText()).toBe("Keep editing");
+		await page.keyboard.press("Escape");
+		expect(await dialog.count()).toBe(0);
+		expect(await input.inputValue()).toBe(dirty);
+		await frame.waitForFunction(
+			() => document.activeElement?.textContent === "Dependencies",
+		);
+
+		await dependencies.click();
+		await dialog.waitFor();
+		await frame.getByRole("button", { name: "Keep editing", exact: true }).click();
+		expect(await dialog.count()).toBe(0);
+		expect(await input.inputValue()).toBe(dirty);
+		await frame.waitForFunction(
+			() => document.activeElement?.textContent === "Dependencies",
+		);
+
+		await dependencies.click();
+		await dialog.waitFor();
+		await frame.getByRole("button", { name: "Replace draft", exact: true }).click();
+		expect(await dialog.count()).toBe(0);
+		await frame.waitForFunction(
+			() => document.activeElement === document.querySelector("#pv-json"),
+		);
+		expect(await input.inputValue()).not.toBe(dirty);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
 
 it("accepted import survives replacement confirmation autosave handoff reload save and export", async () => {
 	const fixture = await visualFixture();

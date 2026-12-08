@@ -1,4 +1,5 @@
 import {it,expect} from 'vitest';
+import {parse} from 'yaml';
 import {readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
@@ -15,7 +16,7 @@ it('cancels superseded pull-request runs but lets post-merge push verification f
  expect(setting('group')).toContain('github.ref');
  // Removing the push trigger would also stop cancelling those runs, but it
  // would stop verifying merged commits too.
- expect(workflow).toMatch(/^on:\n {2}push:\n {4}branches: \[main[,]/m);
+ expect(parse(workflow).on.push.branches).toContain('main');
 });
 
 it('keeps two landed main revisions in different groups without changing same-PR cancellation',()=>{

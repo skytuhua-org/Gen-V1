@@ -129,8 +129,17 @@ it('recovers a matching completed key behind a pending provisioning marker', asy
   verifyGrant(f.handles[0].authenticator, service.effects.issueApproval(x.operation, x.thread));
 });
 
-it.each(['initializing', 'ready'])('never regenerates an unavailable key with a %s marker and retains readable history', async phase => {
-  const x = await state(), f = custodyFixture(x), marker = { version: 1, keyId, state: phase }; x.saveMarker(marker);
+it('resumes missing first custody with the same reserved key identity', async () => {
+  const x = await state(), f = custodyFixture(x); x.saveMarker({ version: 1, keyId, state: 'initializing' });
+  const service = await compose(x, { toolEffectFlags: flags }, f.factories);
+  expect(f.factories.openKey).toHaveBeenCalledWith(x.root, { expectedKeyId: keyId });
+  expect(f.factories.initializeKey).toHaveBeenCalledWith(x.root, { keyId, resumeExistingDirectory: true });
+  expect(x.marker()).toEqual({ version: 1, keyId, state: 'ready' });
+  verifyGrant(f.handles[0].authenticator, service.effects.issueApproval(x.operation, x.thread));
+});
+
+it('never regenerates an unavailable key with a ready marker and retains readable history', async () => {
+  const x = await state(), f = custodyFixture(x), marker = { version: 1, keyId, state: 'ready' }; x.saveMarker(marker);
   const service = await compose(x, { toolEffectFlags: flags }, f.factories);
   expect(f.factories.initializeKey).not.toHaveBeenCalled(); expect(f.factories.openKey).toHaveBeenCalledOnce();
   expect(x.marker()).toEqual(marker); await blocked(service, x);
@@ -152,14 +161,17 @@ it('keeps an invalid JSON marker distinct from an absent marker', async () => {
   await blocked(service, x);
 });
 
-it('keeps failed initialization pending and only attempts exact reopen on later startup', async () => {
+it('keeps failed initialization pending and retries the same reserved identity on later startup', async () => {
   const x = await state(), f = custodyFixture(x);
   f.factories.initializeKey.mockRejectedValueOnce(Error('Owned interrupted initialization'));
   const first = await compose(x, { toolEffectFlags: flags }, f.factories), marker = x.marker();
   expect(marker.state).toBe('initializing'); await blocked(first, x); await first.dispose();
   const second = await compose(x, { toolEffectFlags: flags }, f.factories);
-  expect(f.factories.initializeKey).toHaveBeenCalledOnce(); expect(f.factories.openKey).toHaveBeenCalledWith(x.root, { expectedKeyId: marker.keyId });
-  expect(x.marker()).toEqual(marker); await blocked(second, x);
+  expect(f.factories.openKey).toHaveBeenCalledWith(x.root, { expectedKeyId: marker.keyId });
+  expect(f.factories.initializeKey).toHaveBeenCalledTimes(2);
+  expect(f.factories.initializeKey).toHaveBeenLastCalledWith(x.root, { keyId: marker.keyId, resumeExistingDirectory: true });
+  expect(x.marker()).toEqual({ ...marker, state: 'ready' });
+  verifyGrant(f.handles[0].authenticator, second.effects.issueApproval(x.operation, x.thread));
 });
 
 it('closes mismatched returned custody and does not complete its pending marker', async () => {

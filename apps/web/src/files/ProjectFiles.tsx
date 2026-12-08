@@ -39,6 +39,11 @@ import {
 	type ProjectSearchAdapter,
 	type ProjectSearchMatch,
 } from "./project-search-api";
+import {
+	lookupLineAttribution,
+	useLineAttribution,
+} from "./line-attribution";
+import { lineAttributionTextLineCount } from "../../../../packages/contracts/file-line-attribution.ts";
 import { useFilesRead } from "./useFilesRead";
 import { readEditCapability } from "./manual-edit-api";
 import { editDisabledReason } from "./manual-edit-state";
@@ -69,6 +74,7 @@ interface ProjectFilesProps {
 	fallback: ReactNode;
 	searchAdapter?: ProjectSearchAdapter;
 	preferences?: UiPreferences;
+	onOpenTerminalIn?: (dir: { path: string; proof: string }) => Promise<void>;
 }
 // Copy uses the raw path; only ordinary single-line relative paths are eligible.
 const copyablePath = (path: string) =>
@@ -87,12 +93,19 @@ function ProjectFilesReader({
 	query,
 	active,
 	fallback,
+	onOpenTerminalIn,
 	searchAdapter = unavailableProjectSearch,
 	preferences = DEFAULT_PREFERENCES,
 }: ProjectFilesProps) {
 	const [path, setPath] = useState(""),
 		[slots, setSlots] = useState<PreviewSlots>(emptySlots),
 		[bindingId, setBindingId] = useState<string | undefined>(),
+		[launching, setLaunching] = useState(false),
+		[launchError, setLaunchError] = useState<string | null>(null),
+		[lastAttempt, setLastAttempt] = useState<{
+			path: string;
+			proof: string;
+		} | null>(null),
 		[selectedMatch, setSelectedMatch] = useState<ProjectSearchMatch | null>(
 			null,
 		),
@@ -102,6 +115,7 @@ function ProjectFilesReader({
 		[capReason, setCapReason] = useState(false),
 		[slotStatus, setSlotStatus] = useState(""),
 		[searchRefresh, setSearchRefresh] = useState(0),
+		[attributionLine, setAttributionLine] = useState<number | null>(null),
 		[editing, setEditing] = useState(false),
 		[editorUi, setEditorUi] = useState<EditorUiState | null>(null),
 		[moreOpen, setMoreOpen] = useState(false),
@@ -196,6 +210,7 @@ function ProjectFilesReader({
 		(signal: AbortSignal) => {
 			const params = new URLSearchParams(query);
 			if (path) params.set("path", path);
+			if (onOpenTerminalIn) params.set("terminalLaunch", "1");
 			return authenticated(() =>
 				fetch(base + "/files?" + params, {
 					credentials: "same-origin",
@@ -209,7 +224,7 @@ function ProjectFilesReader({
 					return data;
 				});
 		},
-		[base, query, path],
+		[base, query, path, onOpenTerminalIn],
 	);
 	const readFile = useCallback(
 		(signal: AbortSignal) => {
@@ -241,6 +256,32 @@ function ProjectFilesReader({
 		(signal: AbortSignal) => readEditCapability(base, query, signal),
 		[base, query],
 	);
+	const launchTerminal = (dirPath: string, proof: string) => {
+		if (launching || !onOpenTerminalIn) return;
+		setLaunching(true);
+		setLaunchError(null);
+		setLastAttempt({ path: dirPath, proof });
+		onOpenTerminalIn({ path: dirPath, proof })
+			.catch((error: unknown) =>
+				setLaunchError(
+					error instanceof Error
+						? error.message
+						: "The terminal could not be opened in this folder.",
+				),
+			)
+			.finally(() => setLaunching(false));
+	};
+	const openTerminalIn = onOpenTerminalIn
+		? {
+				pending: launching,
+				error: launchError,
+				onRetry: () => {
+					if (lastAttempt)
+						launchTerminal(lastAttempt.path, lastAttempt.proof);
+				},
+				open: launchTerminal,
+			}
+		: undefined;
 	const folder = useFilesRead(
 			(bindingId ?? "") + "|" + path,
 			active,
@@ -290,6 +331,33 @@ function ProjectFilesReader({
 		file &&
 		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
 	);
+	const line =
+		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
+	const attribution = file?.lineAttribution,
+		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
+		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
+		attributionProof = attribution?.kind === "eligible" ? attribution.previewProof : "";
+	const attributionControl = useLineAttribution({
+		eligible: attributionEligible,
+		reason: attribution?.kind === "unavailable" ? attribution.reason : "unavailable",
+		lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0,
+		fence: [active, owner.projectId, owner.threadId, bindingId, selected?.path, file?.sha256, attributionProof, preview.pending].join("|"),
+		preferredLine: line ?? undefined,
+		lookup: (selectedLine, signal) =>
+			lookupLineAttribution(
+				base,
+				owner.threadId,
+				{
+					path: selected!.path,
+					previewSha256: file!.sha256,
+					previewProof: attributionProof,
+					line: selectedLine,
+				},
+				signal,
+			),
+		onLine: setAttributionLine,
+		onRefreshPreview: preview.refresh,
+	});
 	// Leaving edit mode clears the header toolbar copy for the next open.
 	useEffect(() => {
 		if (!editing) setEditorUi(null);
@@ -355,8 +423,6 @@ function ProjectFilesReader({
 		[selected?.path, apply, editing],
 	);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
-	const line =
-		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
 	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
 	const missing = !!line && line > logical;
 	const contentCopy =
@@ -556,6 +622,7 @@ function ProjectFilesReader({
 								preferences={preferences}
 								targetLine={missing ? undefined : line ?? undefined}
 								targetSeq={matchSeq}
+								attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 							/>
 						</>
 					) : (
@@ -594,6 +661,7 @@ function ProjectFilesReader({
 							preferences={preferences}
 							targetLine={missing ? undefined : line ?? undefined}
 							targetSeq={matchSeq}
+							attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
 						/>
 					</>
 				)}
@@ -638,6 +706,7 @@ function ProjectFilesReader({
 	return (
 		<>
 			<FilesView
+				terminalLaunch={openTerminalIn}
 				source="project"
 				previewFocusNonce={previewFocusNonce}
 				rootLabel="Project files"
@@ -645,6 +714,7 @@ function ProjectFilesReader({
 				folder={folder}
 				selected={selected}
 				headerActions={headerActions}
+				lineAttribution={attribution && selected ? { action: attributionControl.action, inspector: attributionControl.inspector } : undefined}
 				dirtyPath={editing && editorUi?.dirty ? selected?.path : undefined}
 				onPreviewKeyDown={previewKeyDown}
 				projectSearch={{

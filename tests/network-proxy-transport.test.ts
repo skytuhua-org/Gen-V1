@@ -55,6 +55,14 @@ describe('network proxy transport', () => {
     expect(networkProxyChildEnv().HTTP_PROXY).toContain('keep.corp:1');
     expect(networkProxyDispatcher()).toBeDefined();
   });
+  it('malformed durable endpoint evidence starts inactive rather than crashing transport', async () => {
+    const fs = await import('node:fs/promises');
+    await fs.mkdir(join(dir, 'network-proxy'), { recursive: true });
+    await fs.writeFile(join(dir, 'network-proxy', 'policy.json'), JSON.stringify({ version: 1, revision: 0, url: 'not a proxy url', bypass: [], credentials: null }), 'utf8');
+    await initNetworkProxyTransport(new NetworkProxySettings(dir, stubCodec));
+    expect(networkProxyDispatcher()).toBeUndefined();
+    expect(networkProxyChildEnv()).toEqual({});
+  });
   it('empty/null snapshot yields empty child env (desktop sign-in fallback)', async () => {
     const { networkProxyChildEnvFor } = await import('../packages/core/network-proxy-env.ts');
     expect(networkProxyChildEnvFor(null)).toEqual({});

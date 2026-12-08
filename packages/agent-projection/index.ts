@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { HarnessError, type Thread, type WorkspaceEvent } from '../contracts/index.ts';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { z } from 'zod';
@@ -9,6 +10,7 @@ import {
   type ContentQuery, type MessageSlice, type UpdatesQuery, type InventoryUpdates, type PersonalAgentInventory,
 } from '../contracts/agent-inventory.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { messageSql, nextMessageOffset, sqlJson } from '../storage/message-projection.ts';
 
 type Scope = ReturnType<typeof agentScopeSchema.parse>;
 interface Change { sequence: number; before: AgentSummary[]; after: AgentSummary[]; transcriptIds: string[] }
@@ -39,7 +41,80 @@ export function parseAgentCursorPayload(value:unknown):Cursor|null{
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is invalid for this read scope');
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
 const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
-const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
+function parseProjectionJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidProjectionState(); }
+}
+function projectionRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: parseProjectionJson(row.body)};
+}
+function checkedProjectionState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidProjectionState();
+  return parsed.data as T;
+}
+const projectionThreadSchema = z.looseObject({
+  id: z.string().min(1), title: z.string(), projectName: z.string().nullable().optional(), createdAt: z.string(), updatedAt: z.string(),
+  status: z.enum(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']), epoch: z.number().int().nonnegative().optional(),
+  runId: z.string().nullable().optional(), modelId: z.string().nullable().optional(), sessionPath: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
+  mode: z.enum(['plan', 'build']).optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), parentThreadId: z.string().optional(),
+  jobId: z.string().optional(), projectId: z.string().optional(), workspaceId: z.string().optional(), sideParentId: z.string().optional(),
+});
+const projectionThreadScanSchema = z.looseObject({
+  id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().optional(),
+  runId: z.string().nullable().optional(), projectId: z.string().nullable().optional(),
+});
+function scannedProjectionThread(store: Store, threadId: string): Thread | null {
+  const row = projectionRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedProjectionState(projectionThreadScanSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
+  return thread;
+}
+function storedProjectionThread(store: Store, threadId: string): Thread | null {
+  const row = projectionRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedProjectionState(projectionThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
+  return thread;
+}
+const projectionProjectSchema = z.looseObject({id: z.string().min(1), name: z.string().optional(), authority: z.looseObject({kind: z.string().min(1)})});
+function storedProjectionProject(store: Store, projectId: string): {id: string; name?: string; authority: {kind: string}} | null {
+  const row = projectionRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedProjectionState(projectionProjectSchema, row.value) as {id: string; name?: string; authority: {kind: string}};
+  if (project.id !== projectId || row.threadId !== null) invalidProjectionState();
+  return project;
+}
+const projectionDataSchema = z.looseObject({id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), provenance: z.string(), createdAt: z.string().optional(), value: z.unknown()});
+const projectionMessageRowSchema = z.looseObject({
+  row: z.number().int().positive(), id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']),
+  createdAt: z.string(), runId: z.string().nullable(), content: z.string(), contentLength: z.number().int().nonnegative(),
+  contentIdentity: sha256.nullable(),
+});
+function checkedProjectionMessageRow(value: unknown): MessageRow {
+  return checkedProjectionState(projectionMessageRowSchema, value) as unknown as MessageRow;
+}
+function storedProjectionData(store: Store, id: string): {id: string; threadId: string; revision: number; provenance: string; createdAt: string; value?: unknown} | null {
+  const row = projectionRow(store, 'data', id);
+  if (!row) return null;
+  const record = checkedProjectionState(projectionDataSchema, row.value) as {id: string; threadId: string; revision: number; provenance: string; createdAt: string; value?: unknown};
+  if (record.id !== id || row.threadId !== record.threadId) invalidProjectionState();
+  return record;
+}
+function archivedProjectionThread(store: Store, threadId: string): boolean {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('archivedThread', threadId) as {threadId: string | null; body: string} | undefined;
+  if (!row) return false;
+  const marker = parseProjectionJson(row.body);
+  if (!marker) return false;
+  const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as {id?: unknown}).id === threadId;
+  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidProjectionState();
+  return true;
+}
+
+const messageSelect = `SELECT ${messageSql.columns},${messageSql.slice} AS content,${messageSql.length} AS contentLength,
+  CASE WHEN ${messageSql.length}>${messageSql.limit} THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
 
 /** Personal-only read model over the canonical Store. No runtime or command dependency. */
 export class AgentProjection implements PersonalAgentInventory {
@@ -59,7 +134,7 @@ export class AgentProjection implements PersonalAgentInventory {
   constructor(private readonly store: Store) {
     store.db.function('gen_agent_message_identity', { deterministic: true }, body => {
       if (typeof body !== 'string') throw Error('Invalid message body');
-      return createHash('sha256').update(body).digest('hex');
+      return sha256Hex(body);
     });
     this.sequence = this.floor = store.sequence;
     this.rebuild();
@@ -111,7 +186,7 @@ export class AgentProjection implements PersonalAgentInventory {
   }
 
   private personal(thread: Thread) {
-    const project = thread.projectId ? this.store.get<{ authority?: { kind: string } }>('workspaceProject', thread.projectId) : null;
+    const project = thread.projectId ? storedProjectionProject(this.store, thread.projectId) : null;
     return !project || project.authority?.kind === 'local';
   }
   private assertValidRows(kind: string, filter: { id?: string; threadId?: string } = {}) {
@@ -123,15 +198,17 @@ export class AgentProjection implements PersonalAgentInventory {
   private jobs(parent: Thread): AgentJob[] {
     const id = planDataId(parent.id);
     this.assertValidRows('data', { id, threadId: parent.id });
-    const record = this.store.get<{ threadId?: unknown; provenance?: unknown; value?: unknown }>('data', id);
+    const record = storedProjectionData(this.store, id);
     if (!record || record.threadId !== parent.id || record.provenance !== PLANNING_PROVENANCE) return [];
     let agents = record.value && typeof record.value === 'object' && !Array.isArray(record.value) ? (record.value as { agents?: unknown }).agents : undefined;
     if (typeof agents === 'string') {
       try { agents = JSON.parse(agents); }
-      catch { return []; }
+      catch { invalidProjectionState(); }
     }
+    if (agents === undefined) return [];
     const parsed = agentJobsSchema.safeParse(agents);
-    return parsed.success ? parsed.data : [];
+    if (!parsed.success) invalidProjectionState();
+    return parsed.data as AgentJob[];
   }
   private action(threadId: string) {
     if (!this.actions.has(threadId)) {
@@ -142,14 +219,16 @@ export class AgentProjection implements PersonalAgentInventory {
     return this.actions.get(threadId)!;
   }
   private readGroup(id: string): AgentSummary[] {
-    const parent = this.store.get<Thread>('thread', id);
-    if (!parent || parent.kind === 'delegate' || parent.kind === 'side' || parent.sideParentId || !this.personal(parent)) return [];
-    const jobs = this.jobs(parent);
+    const scanned = scannedProjectionThread(this.store, id);
+    if (!scanned || scanned.kind === 'delegate' || scanned.kind === 'side' || scanned.sideParentId) return [];
+    const jobs = this.jobs(scanned);
     this.assertValidRows('message', { threadId: id });
-    const hasConversation = jobs.length || parent.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
-    if (!jobs.length && !hasConversation && !parent.runId) return [];
-    const project = parent.projectId ? this.store.get<{ name?: string }>('workspaceProject', parent.projectId) : null;
-    const archived = Boolean(this.store.get('archivedThread', id));
+    const hasConversation = jobs.length || scanned.runId || this.store.db.prepare(`SELECT 1 FROM entities WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND ${sqlJson('$.role')} IN ('user','assistant') AND length(trim(${sqlJson('$.content')}))>0 LIMIT 1`).get(id, id);
+    if (!jobs.length && !hasConversation && !scanned.runId) return [];
+    const parent = storedProjectionThread(this.store, id);
+    if (!parent || !this.personal(parent)) return [];
+    const project = parent.projectId ? storedProjectionProject(this.store, parent.projectId) : null;
+    const archived = archivedProjectionThread(this.store, id);
     const base = { rootId: rootId(id), projectId: parent.projectId ?? null, projectName: text(project?.name ?? parent.projectName, 160), archived };
     // Creation and canonical IDs are stable; progress, unread, title and updatedAt never move a column.
     const prefix = JSON.stringify([base.projectId ?? '', parent.createdAt, parent.id]);
@@ -157,14 +236,14 @@ export class AgentProjection implements PersonalAgentInventory {
       title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), mode: parent.mode === 'plan' ? 'plan' : 'build', currentAction: this.action(id),
       reportedPercent: null, createdAt: parent.createdAt, updatedAt: parent.updatedAt, orderKey: prefix + ':0', revision: this.sequence, readOnly: false, metadata: 'thread' };
     return [root, ...jobs.map(job => {
-      const child = job.childThreadId ? this.store.get<Thread>('thread', job.childThreadId) : null;
+      const child = job.childThreadId ? storedProjectionThread(this.store, job.childThreadId) : null;
       const linked = child?.kind === 'delegate' && child.parentThreadId === id && child.jobId === job.id && this.personal(child)
         && (child.projectId ?? null) === (parent.projectId ?? null);
       return { ...base, agentId: jobId(id, job.id), parentId: root.agentId, jobId: job.id, threadId: linked ? child.id : null,
         title: text(job.name, 160)!, status: job.status, modelId: linked ? text(child.modelId, 300) : null,
         currentAction: text(job.summary) ?? (linked ? this.action(child.id) : null), reportedPercent: job.reportedPercent, createdAt: job.createdAt, updatedAt: job.updatedAt,
         orderKey: prefix + ':1:' + JSON.stringify([job.createdAt, job.id]), revision: this.sequence,
-        archived: archived || Boolean(linked && this.store.get('archivedThread', child.id)), readOnly: true,
+        archived: archived || Boolean(linked && archivedProjectionThread(this.store, child.id)), readOnly: true,
         metadata: !job.childThreadId ? 'legacy_job' as const : linked ? 'canonical_job' as const : 'child_link_unavailable' as const };
     })];
   }
@@ -211,7 +290,7 @@ export class AgentProjection implements PersonalAgentInventory {
         before.push(...this.items.values()); this.rebuild(); after.push(...this.items.values());
       } else if (threadId && affectsInventory) {
         if (transcriptType === 'activity' || transcriptType === 'error') this.actions.delete(threadId);
-        const current = this.store.get<Thread>('thread', threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
+        const current = storedProjectionThread(this.store, threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
         for (const id of owners) if (id) { const change = this.replaceGroup(id); before.push(...change.before); after.push(...change.after); }
         if (['assistant.delta', 'assistant.message', 'activity', 'error'].includes(transcriptType ?? '') || /^(message\.send|input\.)/.test(event.type) || event.type === 'agent.followUp') {
           const inputThreadId=event.type==='agent.followUp'?(event.payload as {result?:{childThreadId?:string}})?.result?.childThreadId:threadId;
@@ -230,7 +309,7 @@ export class AgentProjection implements PersonalAgentInventory {
   private target(agentId: string, includeArchived: boolean) {
     const item = this.items.get(agentId);
     if (!item?.threadId || (item.archived && !includeArchived)) throw new HarnessError('NOT_FOUND', 'Agent transcript is unavailable in this scope');
-    const root = this.store.get<Thread>('thread', this.items.get(item.rootId)!.threadId!);
+    const root = storedProjectionThread(this.store, this.items.get(item.rootId)!.threadId!);
     if (!root || !this.personal(root)) throw new HarnessError('CAPABILITY_DENIED', 'Personal transcript authority is unavailable');
     // Revalidate canonical parent/job linkage on every read; a summary grants no authority.
     const live = this.readGroup(root.id).find(row => row.agentId === agentId);
@@ -240,26 +319,20 @@ export class AgentProjection implements PersonalAgentInventory {
   private historyScope(item: AgentSummary, includeArchived: boolean) { return digest({ agentId: item.agentId, threadId: item.threadId, includeArchived }); }
   private contentVersion(row: MessageRow) { return `${this.generation}:${row.contentIdentity ?? ''}`; }
   private messageSlice(row: MessageRow, scope: string, offset = 0): MessageSlice {
-    // SQLite counts an unpaired escaped surrogate once, while its UTF-8 slice
-    // can return several replacement characters for the same characters. Never
-    // publish content whose length contradicts the declared message length or
-    // the cursor arithmetic that resumes from it.
-    const length = [...row.content].length;
-    if (!Number.isSafeInteger(row.contentLength) || row.contentLength < offset || length !== Math.min(4096, row.contentLength - offset))
-      throw new HarnessError('CAPABILITY_DENIED', 'The agent transcript text is unavailable in this read model.');
-    const next = offset + length, version = this.contentVersion(row);
+    const next = nextMessageOffset(row.content, row.contentLength, offset);
+    if (next === null) throw new HarnessError('CAPABILITY_DENIED', 'The agent transcript text is unavailable in this read model.');
+    const version = this.contentVersion(row);
     return { id: row.id, threadId: row.threadId, role: row.role, createdAt: row.createdAt, runId: row.runId, content: row.content,
       contentOffset: offset, contentLength: row.contentLength,
       nextContentCursor: next < row.contentLength ? this.encode({ kind: 'content', scope, messageId: row.id, position: next, version }) : null };
   }
-  private messageSelect = `SELECT rowid AS row,id,${sqlJson('$.threadId')} AS threadId,${sqlJson('$.role')} AS role,${sqlJson('$.createdAt')} AS createdAt,${sqlJson('$.runId')} AS runId,substr(${sqlJson('$.content')},?,4096) AS content,length(${sqlJson('$.content')}) AS contentLength,CASE WHEN length(${sqlJson('$.content')})>4096 THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
   history(input: HistoryQuery): HistoryPage {
     const query = historyQuerySchema.parse(input), item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
     let before = Number.MAX_SAFE_INTEGER;
     if (query.cursor) { const cursor = this.decode(query.cursor, 'history', scope); before = Number(cursor.position); if (!Number.isSafeInteger(before) || before < 1) throw invalidCursor(); }
     this.assertValidRows('message', { threadId: item.threadId! });
-    const rows = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
-      .all(1, item.threadId!, item.threadId!, before, query.limit + 1) as unknown as MessageRow[];
+    const rows = (this.store.db.prepare(messageSelect + ` WHERE kind='message' AND thread_id=? AND ${sqlJson('$.threadId')}=? AND rowid<? ORDER BY rowid DESC LIMIT ?`)
+      .all(1, item.threadId!, item.threadId!, before, query.limit + 1) as unknown[]).map(checkedProjectionMessageRow);
     const selected = rows.slice(0, query.limit).reverse();
     return { authority: this.authority, agentId: item.agentId, threadId: item.threadId!, sequence: this.sequence,
       messages: selected.map(row => this.messageSlice(row, scope)),
@@ -271,8 +344,9 @@ export class AgentProjection implements PersonalAgentInventory {
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
     this.assertValidRows('message', { threadId: item.threadId! });
-    const row = this.store.db.prepare(this.messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
-      .get(offset + 1, cursor.messageId!, item.threadId!, item.threadId!) as MessageRow | undefined;
+    const found = this.store.db.prepare(messageSelect + ` WHERE kind='message' AND id=? AND thread_id=? AND ${sqlJson('$.threadId')}=?`)
+      .get(offset + 1, cursor.messageId!, item.threadId!, item.threadId!);
+    const row = found === undefined ? undefined : checkedProjectionMessageRow(found);
     if (!row || cursor.version !== this.contentVersion(row)) throw resync();
     return this.messageSlice(row, scope, offset);
   }

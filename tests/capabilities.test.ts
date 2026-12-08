@@ -154,7 +154,8 @@ describe("domain permission wrapper and file operations", () => {
   });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");
-    const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original") }, s.ctx) as Operation;
+    const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original"), changeSummary: "Replace original with replacement" }, s.ctx) as Operation;
+    expect((op.args as { changeSummary?: unknown }).changeSummary).toBe("Replace original with replacement");
     expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("original");
     await expect(executeDomainOperation(op, s.ctx)).rejects.toThrow();
     await writeFile(join(s.root, "file.txt"), "concurrent edit");

@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {writeSync} from 'node:fs';
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
@@ -33,7 +33,7 @@ const main=async()=>{
  // The package digest is recomputed here: a worker never trusts the HELLO
  // claim, it must equal the pinned inventory on disk.
  const inventory=await readBoundFile(join(packageDir,'plugin-files.json'),1024*1024);
- const packageDigest=createHash('sha256').update(inventory).digest('hex');
+ const packageDigest=sha256Hex(inventory);
  const manifest:PluginManifest=pluginManifestSchema.parse(JSON.parse((await readBoundFile(join(packageDir,'plugin.json'),256*1024)).toString('utf8')));
  const declaration=isolatedDeclarationSchema.parse(JSON.parse((await readBoundFile(join(packageDir,'isolated.json'),64*1024)).toString('utf8')));
  if(declaration.pluginId!==manifest.id)fail('PROTOCOL_VIOLATION','The isolated declaration does not match the package.');

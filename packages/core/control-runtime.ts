@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { rmSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -17,7 +17,7 @@ import {
   type StoredCaptureV1,
 } from '../contracts/interactive-control.ts';
 import type { Store } from '../storage/store.ts';
-import { sameTargetIdentity, type BrowserConsentHost, type ControlDriverRegistry } from './browser-consent.ts';
+import { sameTargetIdentity, storedInteractiveGrant, type BrowserConsentHost, type ControlDriverRegistry } from './browser-consent.ts';
 import { ControlDispatcher, type ControlDriverOperations, type QueuedControlAction } from './desktop-control.ts';
 
 /** M16 C3/C4 host runtime (followup/m16-windows-control-bridge). Owns the
@@ -77,7 +77,7 @@ export class ControlRuntime {
     }
     this.driver = null;
     for (const grant of grants) {
-      if (this.store.get('interactiveGrant', grant.grantId)) this.consent.revoke(grant.grantId);
+      if (storedInteractiveGrant(this.store, grant.grantId)) this.consent.revoke(grant.grantId);
     }
   }
   driverAttached(): boolean { return this.driver !== null; }
@@ -222,7 +222,7 @@ export class ControlRuntime {
       throw new HarnessError('CAPTURE_BOUNDS_EXCEEDED', 'The capture exceeded the approved driver bounds.');
     }
     const artifactId = `capture-${randomUUID()}`;
-    const sha = createHash('sha256').update(frame.data).digest('hex');
+    const sha = sha256Hex(frame.data);
     const relative = join('control-captures', threadId, `${artifactId}.png`);
     const absolute = join(this.deps.artifactRoot, relative);
     const capture = storedCaptureV1Schema.parse({

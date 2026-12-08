@@ -391,11 +391,19 @@ describe('durable JSON corruption boundaries', () => {
     seed.exec('CREATE TABLE entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id))');
     seed.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrence', 'corrupt', 'thread', '{malformed');
     seed.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('backgroundOccurrenceBackfill', 'corrupt', 'thread', '{malformed');
+    seed.prepare('INSERT INTO entities(kind,id,body) VALUES(?,?,?)').run('backgroundWakeup', 'malformed', '{malformed');
+    seed.prepare('INSERT INTO entities(kind,id,body) VALUES(?,?,?)').run('backgroundWakeup', 'legacy-due', JSON.stringify({state:'PENDING',paused:false,nextDueAtMs:10,trigger:{kind:'AT_UTC'}}));
     seed.close();
     const store = new Store(dir);
     cleanups.push(() => { store.close(); rmSync(dir, { recursive: true, force: true }); });
-    const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as { sql: string }[];
-    expect(indexes).toHaveLength(2);
+    const indexes = store.db.prepare("SELECT sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn','wakeup_due','wakeup_invalid_json')").all() as { sql: string }[];
+    expect(indexes).toHaveLength(4);
+    expect(store.dueWakeupRows(10, 1, null).map(row => row.id)).toEqual(['legacy-due']);
+    expect(store.hasInvalidSchedulerJson()).toBe(true);
+    const version = store.db.prepare('PRAGMA schema_version').get();
+    const reopened = new Store(dir);
+    try { expect(reopened.db.prepare('PRAGMA schema_version').get()).toEqual(version); }
+    finally { reopened.close(); }
     expect(indexes.every(index => index.sql.includes('json_valid'))).toBe(true);
   });
 

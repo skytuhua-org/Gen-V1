@@ -41,7 +41,7 @@ export function AgentsWorkspace({controller, composers, onOpenConversation, pref
  const state = useSyncExternalStore(controller.subscribe, controller.getSnapshot), [searchOpen, setSearchOpen] = useState(Boolean(state.scope.text)), [text, setText] = useState(state.scope.text ?? '');
  const rows = useMemo(() => groupAgents(state.agents), [state.agents]);
  const catalog = useMemo(() => agentProjectCatalog(projects, state.agents), [projects, state.agents]);
- const viewport = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null), latestScope = useRef(state.scope); latestScope.current = state.scope;
+ const viewport = useRef<HTMLDivElement>(null), toolbar = useRef<HTMLDivElement>(null), search = useRef<HTMLInputElement>(null), latestScope = useRef(state.scope); latestScope.current = state.scope;
  const pushed = useRef(state.scope.text ?? undefined);
  const visible = useMemo(() => {
   const ids = new Set<string>(); let frame = 0;
@@ -61,8 +61,14 @@ export function AgentsWorkspace({controller, composers, onOpenConversation, pref
  }, [state.scope.text]);
  useEffect(() => {const external = controller.getSnapshot().scope.text ?? undefined; pushed.current = external; setText(external ?? '');}, [controller]);
  useLayoutEffect(() => {if (viewport.current) viewport.current.scrollTop = controller.view('$workspace').top;}, [controller]);
+ const clearFilters = () => {
+  pushed.current = undefined;
+  setText('');
+  toolbar.current?.querySelector<HTMLElement>('[aria-label="Project filter"]')?.focus({preventScroll: true});
+  void controller.setScope({});
+ };
  return <Visibility.Provider value={visible.set}><section className="agents-workspace" aria-label="Agent workspace" data-density={preferences?.density ?? 'comfortable'}>
-  <div className="agents-toolbar" role="toolbar" aria-label="Agent filters">
+  <div className="agents-toolbar" role="toolbar" aria-label="Agent filters" ref={toolbar}>
    <Select aria-label="Project filter" value={state.scope.projectId === undefined ? '$all' : state.scope.projectId === null ? '$none' : state.scope.projectId} options={[{value: '$all', label: 'All projects'}, ...[...catalog].map(([value, label]) => ({value, label})), {value: '$none', label: 'No project'}]} onValueChange={value => {void controller.setScope({...state.scope, projectId: value === '$all' ? undefined : value === '$none' ? null : value});}}/>
    <Select aria-label="Status filter" value={state.scope.statuses?.[0] ?? '$all'} options={[{value: '$all', label: 'All statuses'}, ...agentStatuses.map(value => ({value, label: statusLabel(value)}))]} onValueChange={value => {void controller.setScope({...state.scope, statuses: value === '$all' ? undefined : [value as AgentStatus]});}}/>
    <button type="button" className="agents-icon" aria-label={searchOpen ? 'Close agent search' : 'Search agents'} aria-expanded={searchOpen} onClick={() => {setSearchOpen(!searchOpen); if (searchOpen) setText(''); else requestAnimationFrame(() => search.current?.focus());}}>{searchOpen ? <X size={16}/> : <Search size={16}/>}</button>
@@ -72,7 +78,7 @@ export function AgentsWorkspace({controller, composers, onOpenConversation, pref
   {state.error && <ErrorState className="agents-error" message={state.error} retryLabel="Retry connection" onRetry={() => {void controller.start();}} />}
   <div className="agents-projects" ref={viewport} onScroll={event => controller.setView('$workspace', {top: event.currentTarget.scrollTop})}>
    <LoadingState pending={state.pending} hasContent={Boolean(state.scopeKey) || rows.length > 0} label="Loading agents…" skeleton={<AgentsSkeleton/>}>
-   {Boolean(state.scopeKey) && !rows.length && <AgentsEmptyState filtered={Boolean(state.scope.text || state.scope.statuses || state.scope.projectId !== undefined)} onClear={() => {pushed.current = undefined; setText(''); void controller.setScope({});}} onNewConversation={onNewConversation} newThreadShortcut={newThreadShortcut}/>}
+   {Boolean(state.scopeKey) && !rows.length && <AgentsEmptyState filtered={Boolean(state.scope.text || state.scope.statuses || state.scope.projectId !== undefined)} onClear={clearFilters} onNewConversation={onNewConversation} newThreadShortcut={newThreadShortcut}/>}
    {rows.map(row => <Project key={row.id ?? '$none'} row={row} controller={controller} composers={composers} onOpenConversation={onOpenConversation} preferences={preferences}/>)}
    </LoadingState>
   </div>

@@ -91,6 +91,28 @@ describe('trusted separately installed plug-ins',()=>{
 it('checks a newly installed plugin against an already loaded registry without activating it twice',async()=>{const f=await fixture();const registry=await loadInstalledPlugins(f.root,'0.6.3');await installPluginPackage(f.source,f.root,f.digest,'0.6.3');expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false});await registry.close();});
 it('counts a dispatch as busy while its package verification is still pending',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');const result=registry.dispatch(manifest.id,'echo',{},new AbortController().signal);expect(await registry.isBusy()).toBe(true);await result;await registry.close();});
 
+it('fails closed when trusted plug-in input or output is not exact serialized JSON evidence',async()=>{
+ const f=await fixture({host:`export default {async activate(){
+  const hidden={visible:1};Object.defineProperty(hidden,'secret',{value:2});
+  const custom=[1];custom.secret=2;
+  const sparse=[];sparse.length=2;
+  const symbol={visible:1};symbol[Symbol('secret')]=2;
+  const accessor={};Object.defineProperty(accessor,'value',{get(){return 1},enumerable:true});
+  const prototypeArray=Object.setPrototypeOf([1],{toJSON(){return {replaced:true}}});
+  return {operations:{echo:async input=>input,hiddenObject:async()=>hidden,customArray:async()=>custom,sparseArray:async()=>sparse,symbolObject:async()=>symbol,accessorObject:async()=>accessor,prototypeArray:async()=>prototypeArray},close:async()=>{}};
+ }};`});
+ let registry:PluginRegistry|undefined;
+ try{
+  await installPluginPackage(f.source,f.root,f.digest,'0.6.3');registry=await loadInstalledPlugins(f.root,'0.6.3');
+  const shared={value:1},validNullPrototype=Object.assign(Object.create(null),{shared,copy:shared});
+  await expect(registry.dispatch(manifest.id,'echo',validNullPrototype,new AbortController().signal)).resolves.toEqual({shared:{value:1},copy:{value:1}});
+  const hiddenInput={visible:1};Object.defineProperty(hiddenInput,'secret',{value:2});
+  await expect(registry.dispatch(manifest.id,'echo',hiddenInput,new AbortController().signal)).rejects.toThrow(/plain JSON values/i);
+  for(const operation of ['hiddenObject','customArray','sparseArray','symbolObject','accessorObject','prototypeArray'])
+   await expect(registry.dispatch(manifest.id,operation,null,new AbortController().signal)).rejects.toThrow('The plug-in operation could not complete.');
+ }finally{await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
 it('rejects inventory opened-file size and EOF instability while preserving a valid package',async()=>{
  const f=await fixture();
  for(const mode of ['initial-size','final-size','short-read'] as const){

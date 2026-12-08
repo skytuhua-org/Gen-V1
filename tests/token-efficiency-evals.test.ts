@@ -8,9 +8,10 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
-import { evidenceFor, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase } from '../evals/token-efficiency/pi-control-driver.ts';
+import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
+import { driverArgvDigest, semanticDriverArgv } from '../evals/token-efficiency/driver-argv.ts';
 import type { Snapshot } from '../packages/contracts/index.ts';
 
 const roots: string[] = [];
@@ -19,6 +20,26 @@ afterEach(async () => {
   await Promise.all(roots.splice(0).map(root => rm(root, { recursive: true, force: true })));
 });
 
+
+it('canonicalizes frozen driver argv identity without local evidence locations', () => {
+  const invocation = ['--manifest', 'D:/run-a/manifest.json', '--out', 'D:/run-a/pi-control', '--auth-file', 'D:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json'];
+  const relocated = ['--manifest', 'E:/retry/manifest.json', '--out', 'E:/retry/pi-control', '--auth-file', 'E:/secrets/auth.json', '--cost-cap', '10.0', '--timeout-ms', '120000', '--gen-v1-rows', 'E:/retry/gen-v1/live-rows.json'];
+  expect(semanticDriverArgv(invocation)).toEqual(['--auth-file', '<redacted-location>', '--cost-cap', '10.0', '--gen-v1-rows', '<redacted-location>', '--manifest', '<redacted-location>', '--out', '<redacted-location>', '--timeout-ms', '120000']);
+  expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(relocated));
+  const missingPairedLedger = invocation.filter((value, index) => value !== '--gen-v1-rows' && invocation[index - 1] !== '--gen-v1-rows');
+  expect(driverArgvDigest(invocation)).not.toBe(driverArgvDigest(missingPairedLedger));
+  const reordered = ['--timeout-ms', '120000', '--gen-v1-rows', 'D:/run-a/gen-v1/live-rows.json', '--cost-cap', '10.0', '--auth-file', 'D:/secrets/auth.json', '--out', 'D:/run-a/pi-control', '--manifest', 'D:/run-a/manifest.json'];
+  expect(driverArgvDigest(invocation)).toBe(driverArgvDigest(reordered));
+  const changedBudget = invocation.map(value => value === '10.0' ? '11.0' : value);
+  expect(driverArgvDigest(invocation)).not.toBe(driverArgvDigest(changedBudget));
+  const lowThenHigh = ['--cost-cap', '2', '--cost-cap', '3', '--manifest', 'D:/run-a/manifest.json'];
+  const highThenLow = ['--cost-cap', '3', '--cost-cap', '2', '--manifest', 'D:/run-a/manifest.json'];
+  expect(() => semanticDriverArgv(lowThenHigh)).toThrow('repeats option: --cost-cap');
+  expect(() => semanticDriverArgv(highThenLow)).toThrow('repeats option: --cost-cap');
+  expect(() => driverArgvDigest(lowThenHigh)).toThrow('repeats option: --cost-cap');
+  const repeatedLocation = [...invocation, '--out', 'D:/other/pi-control'];
+  expect(() => semanticDriverArgv(repeatedLocation)).toThrow('repeats option: --out');
+});
 
 it('persists a rotated benchmark OAuth credential before deleting the host copy', async () => {
   const directory = await mkdtemp(join(tmpdir(), 'oauth-rotation-'));
@@ -156,6 +177,16 @@ it('discloses exact fixed answer formats in the task prompt', () => {
   }
 });
 
+it('discloses cancellation status and elapsed-time input units', () => {
+  const cancel = cases.find(row => row.id === 'multi-explicit-cancel')!;
+  expect(cancel.turns[1]).toContain('Report the cancellation as status cancelled');
+  expect(cancel.turns[1]).toContain('evaluator separately checks that no work is dispatched');
+  const elapsed = cases.find(row => row.id === 'coding-elapsed-time')!;
+  expect(elapsed.turns.join('\n')).toContain('start and end inputs are seconds');
+  const quota = cases.find(row => row.id === 'everyday-quota-inclusion')!;
+  expect(quota.turns.join('\n')).toContain('Count guests as people and as non-coordinators');
+});
+
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
   expect(cases).toHaveLength(180);
   expect(new Set(cases.map(row => row.id)).size).toBe(180);
@@ -168,7 +199,7 @@ it('freezes 5 development and 25 distinct screening cases per category, with fix
 });
 
 it('accepts only the standard comparison or deferred-tools-only ablation flags', () => {
-  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true };
+  const candidate = { 'context.compilerV1': true, 'context.promptModulesV1': true, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false };
   const baseline = { ...candidate, 'context.compilerV1': false, 'context.promptModulesV1': false };
   expect(validFrozenGenArmFlags(candidate)).toBe(true);
   expect(validFrozenGenArmFlags({ ...candidate, 'tools.deferredV1': 'true' })).toBe(false);
@@ -179,15 +210,20 @@ it('accepts only the standard comparison or deferred-tools-only ablation flags',
   expect(validFrozenGenArmPair(candidate, candidate)).toBe(false);
 });
 
-it('keeps opaque coverage receipts out of measured smoke cost and token totals', () => {
+it('marks mixed measured and uncertain coverage as unknown cost and usage provenance', () => {
   const coverage = { attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', normalized: { logicalInput: null, totalOutput: null }, cost: { derived: null, derivedCurrency: null } };
   const measured = { attemptScope: 'physical_attempt', dispatch: 'dispatched', normalized: { logicalInput: 100, totalOutput: 20 }, cost: { derived: 0.001, derivedCurrency: 'USD' } };
   const unpriced = { ...measured, cost: { derived: null, derivedCurrency: null } };
-  expect(numericCost({ usage: [coverage, measured] })).toBe(0.001);
-  expect(numericCost({ usage: [coverage] })).toBeNull();
-  expect(numericCost({ usage: [coverage, unpriced] })).toBeNull();
-  expect(usageTotals([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
-  expect(usageTotals([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: false });
+  for (const costOf of [numericCost, piNumericCost]) {
+    expect(costOf({ usage: [coverage, measured] })).toBe(0.001);
+    expect(costOf({ usage: [coverage] })).toBeNull();
+    expect(costOf({ usage: [coverage, unpriced] })).toBeNull();
+  }
+  for (const totalsOf of [usageTotals, piUsageTotals]) {
+    expect(totalsOf([{ usage: [coverage, measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: true });
+    expect(totalsOf([{ usage: [coverage, unpriced] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 1, unknown: true });
+    expect(totalsOf([{ usage: [measured] }])).toEqual({ attempts: 1, inputTokens: 100, outputTokens: 20, unresolvedCoverage: 0, unknown: false });
+  }
 });
 
 
@@ -329,6 +365,28 @@ it('replays bounded live row ledgers with driver and timing metadata intact', as
   expect(result.evidenceClass).toBe('LIVE');
   expect(result.rows[0]).toMatchObject({ slotId: slot.id, startedAt: row.startedAt, stopAction: row.stopAction, error: row.error });
   expect(result.slots[0]!.status).toBe('FAILED');
+  expect(result.splice).toBeNull();
+});
+
+it('propagates splice custody through replay output', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const row = {
+    slotId: slot.id, execution: 'FAILED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+    elapsedMs: 25, startedAt: '2026-12-04T13:00:00.000Z', firstPublicResponseAt: null, settledAt: null,
+    stopAction: null, error: 'bounded failure',
+  };
+  const splice = { digest: 'a'.repeat(64), segments: 3, failureSpendUsd: 1.21, unresolvedAttempts: 2 };
+  const result = replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row], splice,
+  });
+  expect(result.splice).toEqual(splice);
+  expect(() => replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row],
+    splice: { ...splice, failureSpendUsd: 'unknown' },
+  })).toThrow();
 });
 
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {
@@ -569,4 +627,14 @@ it('validates live cache receipts against scheduled cold and warm assignments in
   const setupRows = input.rows.map(row => row.slotId === firstSlot ? { slotId: firstSlot, execution: 'SETUP_FAILED' } : row);
   expect(() => replay(manifest, { ...input, rows: setupRows })).toThrow(/valid measured start/i);
   expect(replay(manifest, { ...input, cacheReceipts: undefined }).cacheProtocol).toBeNull();
+});
+
+it('detects assistant provider failures after Pi prompt resolution', () => {
+  const user = { role: 'user', content: 'run' };
+  const success = { role: 'assistant', stopReason: 'stop', errorMessage: undefined };
+  expect(terminalAssistantError([user, success], 0)).toBeUndefined();
+  const failure = { role: 'assistant', stopReason: 'error', errorMessage: 'provider stream failed' };
+  expect(terminalAssistantError([user, failure], 0)).toBe('provider stream failed');
+  expect(terminalAssistantError([failure, user], 1)).toBeUndefined();
+  expect(terminalAssistantError([user, { role: 'assistant', stopReason: 'error' }], 0)).toBe('assistant provider response failed');
 });

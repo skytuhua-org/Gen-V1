@@ -150,6 +150,26 @@ describe('protected effect service construction', () => {
     expect(marker(f.store)).toEqual(corrupt);
   });
 
+  it('degrades without opening a foreign-custody authority marker', async () => {
+    const f = await fixture();
+    const keyId = randomUUID();
+    f.store.internal('test.seed-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'ready' });
+    });
+    f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'effectAuthorityProfile', 'global');
+    const initializeKey = vi.fn((async () => { throw new Error('foreign-custody marker must not initialize'); }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('foreign-custody marker must not open'); }) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+
+    expect(service).toBe(f.service);
+    expect(initializeKey).not.toHaveBeenCalled();
+    expect(openKey).not.toHaveBeenCalled();
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(marker(f.store)).toMatchObject({ keyId, state: 'ready' });
+  });
+
   it('keeps the service available without an authenticator when key initialization fails', async () => {
     const f = await fixture();
     const initializeKey = vi.fn((async () => { throw new Error('key unavailable'); }) as InitializeKey);
@@ -192,6 +212,75 @@ describe('protected effect service construction', () => {
     await service.dispose();
 
     expect(f.dispose).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+  });
+
+  it.each(['missing', 'present'] as const)('resumes an initializing reservation when custody is %s', async state => {
+    const f = await fixture();
+    const keyId = randomUUID();
+    f.store.internal('test.seed-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'initializing' });
+    });
+    const openKey = vi.fn((async (_dataDir: string, options: { expectedKeyId?: string }) => {
+      expect(options.expectedKeyId).toBe(keyId);
+      if (state === 'missing') throw new Error('key file was never created');
+      return custody(keyId);
+    }) as OpenKey);
+    const initializeKey = vi.fn((async (_dataDir: string, options: { keyId?: string; resumeExistingDirectory?: boolean }) => {
+      expect(options).toMatchObject({ keyId, resumeExistingDirectory: true });
+      return custody(keyId);
+    }) as InitializeKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+
+    await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+
+    expect(openKey).toHaveBeenCalledOnce();
+    expect(initializeKey).toHaveBeenCalledTimes(state === 'missing' ? 1 : 0);
+    expect(marker(f.store)).toMatchObject({ keyId, state: 'ready' });
+    expect(createService.mock.calls[0]![2]).toMatchObject({ toolEffectAuthenticator: expect.objectContaining({ keyId }) });
+  });
+
+  it('retries failed custody closure without repeating confirmed service disposal', async () => {
+    const f = await fixture();
+    const close = vi.fn(async () => {});
+    close.mockRejectedValueOnce(new Error('custody close failed')).mockResolvedValue(undefined);
+    let keyId = '';
+    const initializeKey = vi.fn((async (_dataDir: string, options: { keyId?: string }) => {
+      keyId = options.keyId ?? '';
+      return custody(keyId, close);
+    }) as InitializeKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey });
+
+    await expect(service.dispose()).rejects.toBeInstanceOf(AggregateError);
+    expect(f.dispose).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    await service.dispose();
+    await service.dispose();
+
+    expect(f.dispose).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledTimes(2);
+  });
+
+  it('retries failed service disposal without repeating confirmed custody closure', async () => {
+    const f = await fixture();
+    f.dispose.mockRejectedValueOnce(new Error('service close failed')).mockResolvedValue(undefined);
+    const close = vi.fn(async () => {});
+    let keyId = '';
+    const initializeKey = vi.fn((async (_dataDir: string, options: { keyId?: string }) => {
+      keyId = options.keyId ?? '';
+      return custody(keyId, close);
+    }) as InitializeKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey });
+
+    await expect(service.dispose()).rejects.toBeInstanceOf(AggregateError);
+    expect(f.dispose).toHaveBeenCalledOnce();
+    expect(close).toHaveBeenCalledOnce();
+    await service.dispose();
+    await service.dispose();
+
+    expect(f.dispose).toHaveBeenCalledTimes(2);
     expect(close).toHaveBeenCalledOnce();
   });
 });

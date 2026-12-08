@@ -1,4 +1,5 @@
 import { test, expect, type Page, type Route } from "@playwright/test";
+import { AxeBuilder } from "@axe-core/playwright";
 import { mkdirSync } from "node:fs";
 
 const fixtureRoot = encodeURI("/@fs/" + process.cwd().replaceAll("\\", "/"));
@@ -115,7 +116,7 @@ test("flow 1: Edit opens the editor, typing dirties, Ctrl+S saves and announces 
 	const go = await fixture(page);
 	const { saves } = await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect(editButton(page)).toBeVisible();
 	await page.screenshot({ path: `${shots}/t08-view-dark.png` });
 	// Chunk loads only after Edit: no CodeMirror module request before click.
@@ -127,7 +128,7 @@ test("flow 1: Edit opens the editor, typing dirties, Ctrl+S saves and announces 
 	await page.waitForTimeout(300);
 	expect(saves).toHaveLength(0);
 	// Keyboard-only open: E on the focused preview.
-	await page.locator(".files-preview").focus();
+	await page.locator(".files-preview-content").focus();
 	await page.keyboard.press("e");
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	expect(
@@ -137,6 +138,16 @@ test("flow 1: Edit opens the editor, typing dirties, Ctrl+S saves and announces 
 	await page.keyboard.press("End");
 	await page.keyboard.type("delta");
 	await expect(page.locator(".files-edit-dirty")).toContainText("Edited");
+	await expect(
+		page.getByRole("button", {
+			name: "ok.txt Unsaved changes 10 B file",
+			exact: true,
+		}),
+	).toBeVisible();
+	const mismatches = (await new AxeBuilder({ page }).include(".files-surface").analyze()).violations.filter(
+		(violation) => violation.id === "label-content-name-mismatch",
+	);
+	expect(mismatches).toEqual([]);
 	await page.screenshot({ path: `${shots}/t08-editing-dirty-dark.png` });
 	await page.keyboard.press("Control+s");
 	await expect
@@ -152,6 +163,35 @@ test("flow 1: Edit opens the editor, typing dirties, Ctrl+S saves and announces 
 	expect(body.text).toContain("delta");
 	await expect(page.locator(".files-edit-saved")).toContainText("Saved");
 	await expect(page.locator(".files-edit-announce")).toContainText("Saved");
+	await expect(
+		page.getByRole("button", { name: "ok.txt 10 B file", exact: true }),
+	).toBeVisible();
+});
+
+test("a dirty row accessible name includes unsaved state before size and kind", async ({
+	page,
+}) => {
+	const go = await fixture(page);
+	await project(page, {
+		names: [{ ...entry("notes.txt"), bytes: 2048 }],
+	});
+	await go();
+	await page.getByRole("button", { name: "notes.txt 2 KB file", exact: true }).click();
+	await page.locator(".files-preview-content").focus();
+	await page.keyboard.press("e");
+	await page.locator(".cm-content").focus();
+	await page.keyboard.press("End");
+	await page.keyboard.type("delta");
+	await expect(
+		page.getByRole("button", {
+			name: "notes.txt Unsaved changes 2 KB file",
+			exact: true,
+		}),
+	).toBeVisible();
+	const mismatches = (await new AxeBuilder({ page }).include(".files-surface").analyze()).violations.filter(
+		(violation) => violation.id === "label-content-name-mismatch",
+	);
+	expect(mismatches).toEqual([]);
 });
 
 test("conflict: stale save raises the bar; Compare shows both panes; Overwrite saves", async ({
@@ -160,7 +200,7 @@ test("conflict: stale save raises the bar; Compare shows both panes; Overwrite s
 	const go = await fixture(page);
 	const { setDisk } = await project(page, { saveStatus: 403 });
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	await page.locator(".cm-content").click();
@@ -197,7 +237,7 @@ test("poll: clean editor reloads silently; dirty editor shows the conflict bar",
 	const go = await fixture(page);
 	const { setDisk } = await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	// Clean: the disk copy changes under a clean editor → silent reload.
@@ -224,19 +264,19 @@ test("switching files while dirty asks first: Save / Don't save / Cancel", async
 	const go = await fixture(page);
 	const { saves } = await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	await page.locator(".cm-content").click();
 	await page.keyboard.type("draft");
-	await page.getByRole("button", { name: "next.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^next\.txt(?:\s|$)/ }).click();
 	await expect(
 		page.getByRole("dialog", { name: /Save changes to ok\.txt/ }),
 	).toBeVisible();
 	await page.getByRole("button", { name: "Cancel", exact: true }).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	// Don't save discards the draft and moves to the other file.
-	await page.getByRole("button", { name: "next.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^next\.txt(?:\s|$)/ }).click();
 	await page
 		.getByRole("dialog")
 		.getByRole("button", { name: "Don't save", exact: true })
@@ -251,14 +291,14 @@ test("journal draft: unsaved edits restore after reload with the bar", async ({
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	await page.locator(".cm-content").click();
 	await page.keyboard.type("restored-words");
 	await page.waitForTimeout(700); // 500 ms journal debounce + flush slack
 	await page.reload();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	await expect(page.locator(".files-edit-bar-info")).toContainText(
@@ -283,7 +323,7 @@ test("disabled Edit shows the reason; capability off hides Edit entirely", async
 		}),
 	});
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	const button = editButton(page);
 	await expect(button).toBeVisible();
 	await expect(button).toBeDisabled();
@@ -294,7 +334,7 @@ test("disabled Edit shows the reason; capability off hides Edit entirely", async
 		capability: { available: false, checkpoints: false, reason: "flag_off" },
 	});
 	await go2();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await expect(page.locator(".files-edit-open")).toHaveCount(0);
 	await page.keyboard.press("e");
 	await expect(page.locator(".gen-code-editor")).toHaveCount(0);
@@ -310,7 +350,7 @@ test("reduced motion: bars animate with opacity only, no transforms", async ({
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	// §8.5: under reduced motion every bar/transform animation degrades to the
@@ -335,7 +375,7 @@ test("narrow container collapses Done into More and keeps Save visible", async (
 	const go = await fixture(page, "?width=420");
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await editButton(page).click();
 	await expect(page.locator(".gen-code-editor")).toBeVisible();
 	await expect(page.locator(".files-edit-done")).toBeHidden();
@@ -352,7 +392,7 @@ test("light theme screenshots for the §8.3 table", async ({ page }) => {
 	const go = await fixture(page);
 	await project(page);
 	await go();
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^ok\.txt(?:\s|$)/ }).click();
 	await page.evaluate(() => {
 		document.documentElement.setAttribute("data-theme", "light");
 	});

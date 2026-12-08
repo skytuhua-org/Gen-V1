@@ -1,4 +1,5 @@
 """Real bundled-source hook verification; no model or network calls."""
+import copy
 import importlib.util
 import json
 import os
@@ -39,6 +40,41 @@ class InstalledInventoryTests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 verifier._verify(item)
 
+
+    def test_registry_validation_requires_skill_checksum_custody_and_exact_shape(self):
+        manifest = json.loads((ROOT / "third-party/integrations/manifest.json").read_text(encoding="utf-8"))
+        module._validated_manifest(manifest)
+        broken = copy.deepcopy(manifest)
+        item = next(item for item in broken["integrations"] if item["id"] == "humanizer")
+        skill_path = item["skills"][0]["path"]
+        item["files"] = [file for file in item["files"] if file["path"] != skill_path]
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(broken)
+        mismatch = copy.deepcopy(manifest)
+        item = next(item for item in mismatch["integrations"] if item["id"] == "humanizer")
+        item["capabilities"]["skills"][0] = "humanizer:not-the-admitted-skill"
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(mismatch)
+        unexpected = copy.deepcopy(manifest)
+        unexpected["unexpected"] = True
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(unexpected)
+        escaped = copy.deepcopy(manifest)
+        item = next(item for item in escaped["integrations"] if item["id"] == "graphify")
+        item["runtime"]["entry"] = "../graphify-mcp"
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(escaped)
+        for created in ("2026-01-01T00:00:00", "2026-01-01T00:00:00+00:00"):
+            invalid_created = copy.deepcopy(manifest)
+            invalid_created["createdAt"] = created
+            with self.assertRaises(PermissionError):
+                module._validated_manifest(invalid_created)
+        too_many = copy.deepcopy(manifest)
+        item = next(item for item in too_many["integrations"] if item["id"] == "humanizer")
+        source = item.get("additionalSources", [item["upstream"]])[0]
+        item["additionalSources"] = [source] * 9
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(too_many)
 
 class HookTests(unittest.TestCase):
     def setUp(self):

@@ -38,11 +38,15 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
  useLayoutEffect(()=>{if(tail.current&&scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[messages.map(message=>message.id+message.content).join('\n'),open]);
  const updateDraft=(value:string)=>{setDraft(value);const target=draftTarget.current,epoch=draftEpoch.current;void journalWrite(target,value).catch(cause=>{if(draftTarget.current===target&&draftEpoch.current===epoch)setError(errorMessage(cause,sideChatErrorFallback));});};
  const select=(id:string|null)=>{if(sending.current)return;if(id!==selectedId)draftEpoch.current++;setSelectedId(id);setError('');tail.current=true;};
- const send=async(content=draft)=>{
+ const assertSendable=(content:string)=>{
   if(sending.current||working)throw new Error('Wait for this side response, or stop it before asking another question.');
   if(!ready)throw new Error('Your saved side draft is still opening.');
   if(!content.trim())return;
   if(!modelId)throw new Error('Choose an available model before sending a side question.');
+ };
+ const send=async(content=draft)=>{
+  assertSendable(content);
+  if(!content.trim())return;
   sending.current=true;setBusy(true);setError('');const generation=journalGeneration(draftKey);
   try{
    let id=side?.id,newGeneration:string|undefined,copiedGeneration:string|undefined;
@@ -63,7 +67,7 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
   }catch(cause){setError(errorMessage(cause,sideChatErrorFallback));throw cause;}
   finally{sending.current=false;setBusy(false);}
  };
- useImperativeHandle(ref,()=>({async ask(content){if(!content.trim())return;if(draft.trim()&&draft!==content)throw new Error('Finish or clear the saved side draft before sending another question.');updateDraft(content);await send(content);}}));
+ useImperativeHandle(ref,()=>({async ask(content){if(!content.trim())return;assertSendable(content);if(draft.trim()&&draft!==content)throw new Error('Finish or clear the saved side draft before sending another question.');updateDraft(content);await send(content);}}));
  const execute=async(type:string)=>{if(!side)return;setError('');setBusy(true);try{await command(type,type==='run.resume'?{modelId}:{},side.id);await refresh();}catch(cause){setError(errorMessage(cause,sideChatErrorFallback));}finally{setBusy(false);}};
  const localNow=useLocalNow(),rowBreaks=new Map(dayBreaks(messages,message=>message.createdAt).map(item=>[item.beforeIndex,item.dayKey]));
  return <FloatingWindow id={'side-chat-'+parent.id} title="Side conversation" open={open} onClose={onClose} defaultSize={{width:440,height:540}} minSize={{width:300,height:280}} resetPosition className="side-chat-window">

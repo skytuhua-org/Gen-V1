@@ -124,6 +124,17 @@ describe.runIf(process.platform === 'win32')('real Windows effect-key custody', 
     await custody.close();
   });
 
+  it('resumes a crashed first initialization only through explicit opt-in', async () => {
+    const root = await directory();
+    await mkdir(join(root, 'effect-authority'));
+    await expect(initializeEffectKey(root, { codec, keyId })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+
+    const custody = owned(await initializeEffectKey(root, { codec, keyId, resumeExistingDirectory: true }));
+    expect(custody.authenticator.keyId).toBe(keyId);
+    await expect(initializeEffectKey(root, { codec, keyId: otherId, resumeExistingDirectory: true })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    expect(JSON.parse(await readFile(keyFile(root), 'utf8')).keyId).toBe(keyId);
+  });
+
   it('holds read-only file custody until close', async () => {
     const root = await directory(), custody = owned(await initializeEffectKey(root, { codec }));
     await expect(writeFile(keyFile(root), 'replacement')).rejects.toThrow();

@@ -201,6 +201,12 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(await page.evaluate(()=>(window as any).floatTextarea===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
    expect(await page.locator('[data-split-pane="pane-main"] [role="tab"]').count()).toBe(0);
    const floatSurface=page.locator('[data-split-view="thread:thread-a"]');
+   const gripTarget=floatSurface.locator('.split-float-grip');
+   expect(await gripTarget.evaluate(node=>[node instanceof HTMLButtonElement,node.getAttribute('role'),node.getAttribute('tabindex')])).toEqual([true,null,null]);
+   const headerBox=(await floatSurface.locator('.split-float-header').boundingBox())!,initialGripBox=(await gripTarget.boundingBox())!;
+   expect(initialGripBox.height).toBeGreaterThanOrEqual(29.5);expect(initialGripBox.height).toBeLessThanOrEqual(30.5);expect(Math.abs(initialGripBox.x-headerBox.x)).toBeLessThan(1);expect(Math.abs(initialGripBox.width-headerBox.width)).toBeLessThan(1);
+   for(const y of [initialGripBox.y+3,initialGripBox.y+28])expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.classList.contains('split-float-grip')??false,{x:initialGripBox.x+20,y})).toBe(true);
+   expect(await gripTarget.evaluate(node=>{const style=getComputedStyle(node);return [style.fontSize,style.fontWeight,style.lineHeight,style.height,style.paddingLeft,style.backgroundColor,style.cursor];})).toEqual(['11.5px','600','20px','30px','10px','rgba(0, 0, 0, 0)','grab']);
    const detachBox=(await floatSurface.boundingBox())!;
    const shrinkBox=(await floatSurface.locator('.split-float-resize').boundingBox())!;
    await page.mouse.move(shrinkBox.x+shrinkBox.width/2,shrinkBox.y+shrinkBox.height/2);await page.mouse.down();

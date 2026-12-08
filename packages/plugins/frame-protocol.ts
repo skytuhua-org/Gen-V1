@@ -1,6 +1,7 @@
 /** Data-only bridge for a sandboxed frame. It never carries personal commands,
  * cookies, CSRF tokens, account identities or arbitrary destination URLs. */
 import {pluginIdSchema,pluginWorkspaceContributionSchema,type PluginWorkspaceContribution} from './contracts.ts';
+import {serializedJsonBytes} from '../contracts/json-evidence.ts';
 /** One validated `gen.plugin.request` message posted by a plug-in frame:
  * the owning session, a unique request id, the plug-in id, the host operation
  * name and its JSON input. */
@@ -20,8 +21,12 @@ export const pluginWindowOperation=(operation:string)=>['window.capabilities','w
 export function parsePluginFrameRequest(value:unknown,pluginId:string,session:string):PluginFrameRequest|null {
   if(!value||typeof value!=='object'||Array.isArray(value))return null;
   const item=value as Record<string,unknown>;
-  if(Object.keys(item).length!==6||item.type!=='gen.plugin.request'||item.pluginId!==pluginId||item.session!==session||typeof item.id!=='string'||!identity.test(item.id)||typeof item.operation!=='string'||!/^[a-z][a-zA-Z0-9.:-]{0,99}$/.test(item.operation)||!Object.hasOwn(item,'input'))return null;
-  try{if(JSON.stringify(item).length>1024*1024)return null;}catch{return null;}
+  const frameKeys=['type','session','id','pluginId','operation','input'];
+  if(Object.keys(item).length!==6||Object.getOwnPropertyNames(item).length!==6||Object.getOwnPropertySymbols(item).length!==0)return null;
+  for(const key of frameKeys){const descriptor=Object.getOwnPropertyDescriptor(item,key);if(!descriptor?.enumerable||!('value'in descriptor))return null;}
+  if(item.type!=='gen.plugin.request'||item.pluginId!==pluginId||item.session!==session||typeof item.id!=='string'||!identity.test(item.id)||typeof item.operation!=='string'||!/^[a-z][a-zA-Z0-9.:-]{0,99}$/.test(item.operation)||!Object.hasOwn(item,'input'))return null;
+  const serializedBytes=serializedJsonBytes(item);
+  if(serializedBytes===null||serializedBytes>1024*1024)return null;
   return item as unknown as PluginFrameRequest;
 }
 /** Build the `/plugins/<id>/frame` URL for a plug-in view. `theme` is carried

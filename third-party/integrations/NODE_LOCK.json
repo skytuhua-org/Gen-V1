@@ -34,13 +34,13 @@
     },
     {
       "path": "node_modules/promptfoo/dist/src/entrypoint.js",
-      "bytes": 3642,
-      "sha256": "6f356e4648a7c8eec6b2021d4e5f7a7b498cc90b91fb149c55c1de0cfea2d15f"
+      "bytes": 3622,
+      "sha256": "c935fe4f1dfadc1d575d0a676a594cf48a97fbba91e6c6f5b040089ee345f818"
     },
     {
       "path": "node_modules/promptfoo/package.json",
-      "bytes": 14751,
-      "sha256": "5a01c3551c2e8d49a8895f563760be907034008f34f49c5611522cb457bb95df"
+      "bytes": 13976,
+      "sha256": "f2536b7d4dc41109d29439aecf7e82640afc09474bf6e6294265a9257c42aa24"
     }
   ]
 }

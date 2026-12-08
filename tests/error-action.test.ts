@@ -1,6 +1,7 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {readFile} from 'node:fs/promises';
 import {chromium, type Browser, type Page} from '@playwright/test';
+import {newTestPage} from './fixtures/bundled-browser.ts';
 
 /** The failed-preview source link must render as a styled secondary action, not a bare UA link. */
 describe('error-action link', () => {
@@ -11,7 +12,7 @@ describe('error-action link', () => {
   });
   afterAll(async () => { await browser?.close(); });
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
+    const page = await newTestPage(browser);
     await page.setContent(`<style>${css}</style><div class="document-preview-failure"><button type="button">Retry preview</button><a class="error-action" href="https://example.invalid/signed.pdf" target="_blank" rel="noopener noreferrer"><svg aria-hidden="true" width="14" height="14"></svg>Open source PDF</a></div>`);
     return page;
   }
@@ -24,7 +25,6 @@ describe('error-action link', () => {
     expect(await action.getAttribute('target')).toBe('_blank');
     expect(await action.getAttribute('rel')).toBe('noopener noreferrer');
     expect(await action.locator('svg').getAttribute('aria-hidden')).toBe('true');
-    await page.close();
   });
 
   it('renders as a bordered secondary action with no underline', async () => {
@@ -37,7 +37,6 @@ describe('error-action link', () => {
     expect(styles.height).toBe('32px');
     expect(styles.marginLeft).toBe('8px');
     expect(styles.color).not.toBe('rgb(0, 0, 238)');
-    await page.close();
   });
 
   it('shows a focus ring and no underline on hover', async () => {
@@ -49,6 +48,5 @@ describe('error-action link', () => {
     await action.hover();
     const hovered = await action.evaluate(el => getComputedStyle(el));
     expect(hovered.textDecorationLine).toBe('none');
-    await page.close();
   });
 });

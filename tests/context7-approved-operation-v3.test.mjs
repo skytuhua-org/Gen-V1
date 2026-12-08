@@ -110,6 +110,18 @@ describe('Context7 SecretRef through the real approved Operation lifecycle', () 
     expect((await x.execute(operation)).status).toBe('failed'); expect(await x.starts()).toEqual([]);
   });
 
+  it('rejects malformed durable operation authority before credential resolution', async () => {
+    const x = await fixture(), operation = await x.prepare();
+    x.store.internal('fixture.corrupt-operation', x.thread.id, () => x.store.put('operation', operation.id, operation.threadId,
+      { ...operation, status: 'running', approved: true, revision: String(operation.revision) }));
+    await expect(x.host.operationExecutors['integration.context7'](operation, {
+      signal: new AbortController().signal,
+      owner: operation.args.owner,
+      authenticatedApprovals: true,
+    })).rejects.toMatchObject({ code: 'EXECUTION_CONTEXT_STORE_INVALID' });
+    expect(await x.starts()).toEqual([]);
+  });
+
   it('does not accept model-selected paths, secret values or reference identities', async () => {
     const x = await fixture();
     for (const extra of [{ executable: '/model/path' }, { context7ApiKey: key }, { refId: 'model-reference' }, { id: 'promptfoo' }]) {

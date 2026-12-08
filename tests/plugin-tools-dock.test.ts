@@ -1,6 +1,7 @@
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import {build} from 'esbuild';
 import {chromium,expect as browserExpect,type Browser,type Frame,type Locator} from '@playwright/test';
+import {newTestPage} from './fixtures/bundled-browser.ts';
 import {resolve} from 'node:path';
 import {pluginToolsDockEntry,pluginToolsParent} from './fixtures/plugin-tools-dock';
 
@@ -30,7 +31,7 @@ it('uses the host presentation runtime instead of a plug-in-local React copy',()
 
 const legacy={x:1124,y:72,width:300,height:180,collapsed:false,floating:true};
 async function fixture(width:number,saved:unknown=null,failReads=false,delayReads=false){
- const page=await browser.newPage({viewport:{width,height:1000},reducedMotion:'reduce'}),errors:string[]=[];
+ const page=await newTestPage(browser,{viewport:{width,height:1000},reducedMotion:'reduce'}),errors:string[]=[];
  page.setDefaultTimeout(3000);
  page.on('pageerror',error=>errors.push(error.message));
  if(delayReads)await page.addInitScript(()=>{
@@ -60,7 +61,6 @@ async function fixture(width:number,saved:unknown=null,failReads=false,delayRead
   await page.waitForFunction(()=>(window as any).visualReady===true);
   await frame.getByRole('button',{name:'Edit',exact:true}).waitFor({state:'visible'});
  }catch(cause){
-  await page.close();
   throw new Error(`Plug-in fixture failed before Edit became visible. Browser errors: ${errors.join('; ')||'none'}`,{cause});
  }
  return {page,frame,errors};
@@ -82,7 +82,6 @@ async function geometry(frame:Frame,width:number){
 
 it.each([768,1024,1440])('keeps tools, diagram controls and readable inspector separate at %ipx, including recovered free placement',async width=>{
  const {page,frame,errors}=await fixture(width,legacy);
- try{
   const {tool,inspector}=await geometry(frame,width);
   if(width>=1024){expect((await box(inspector)).width).toBeGreaterThanOrEqual(224);await browserExpect(inspector.getByText('Illustrative example',{exact:true})).toBeVisible();}
   await page.keyboard.press('Tab');
@@ -91,7 +90,6 @@ it.each([768,1024,1440])('keeps tools, diagram controls and readable inspector s
   await page.keyboard.press('Tab');
   const summary=inspector.locator('summary').first();await summary.focus();expect(await summary.evaluate(node=>{const style=getComputedStyle(node);return node.matches(':focus-visible')&&parseFloat(style.outlineWidth)>0;})).toBe(true);
   expect(errors).toEqual([]);
- }finally{await page.close();}
 });
 
 it.each([
@@ -101,7 +99,6 @@ it.each([
  {width:1440,saved:{...legacy,width:undefined},preferredWidth:400},
 ])('uses the settled split on its first visible frame after a delayed read at $width px (preferred $preferredWidth)',async({width,saved,preferredWidth})=>{
  const {page,frame,errors}=await fixture(width,saved,false,true);
- try{
   await browserExpect.poll(()=>page.evaluate(()=>(window as any).pendingReads.length)).toBe(1);
   await frame.evaluate(async()=>{for(let count=0;count<4;count++)await new Promise(requestAnimationFrame);});
   expect(await frame.evaluate(()=>(window as any).dockFrames.length)).toBe(0);
@@ -117,12 +114,10 @@ it.each([
   expect(frames[0].workarea.width).toBe(width-6-frames[0].dock.width);
   for(const snapshot of frames)expect(snapshot).toEqual(frames[0]);
   await geometry(frame,width);expect(errors).toEqual([]);
- }finally{await page.close();}
 });
 
 it('expands on reopening when an expansion request arrived while collapsed and closed',async()=>{
  const {page,frame,errors}=await fixture(1024,{...legacy,collapsed:true});
- try{
   const tool=frame.getByRole('region',{name:'Plugin tools window',exact:true,includeHidden:true}),draft=tool.getByRole('textbox',{name:'Tool draft'});
   await tool.getByRole('button',{name:'Expand Plugin tools',exact:true}).waitFor();
   await tool.getByRole('button',{name:'Close Plugin tools',exact:true}).click();await browserExpect(tool).toBeHidden();
@@ -131,12 +126,10 @@ it('expands on reopening when an expansion request arrived while collapsed and c
   await frame.evaluate(()=>(window as any).setToolsOpen(true));
   await browserExpect(draft).toBeVisible();await browserExpect(tool.getByRole('button',{name:'Minimize Plugin tools',exact:true})).toHaveAttribute('aria-expanded','true');
   await browserExpect.poll(()=>page.evaluate(()=>(window as any).saved)).toEqual(legacy);expect(errors).toEqual([]);
- }finally{await page.close();}
 });
 
 it('suppresses Close for minimize-only windows and keeps Escape minimizing',async()=>{
  const {page,frame,errors}=await fixture(1024,legacy);
- try{
   const tool=frame.getByRole('region',{name:'Plugin tools window',exact:true}),draft=tool.getByRole('textbox',{name:'Tool draft'});
   await draft.waitFor();await frame.evaluate(()=>(window as any).setToolsMinimizeOnly(true));
   await browserExpect(tool.getByRole('button',{name:'Close Plugin tools',exact:true})).toHaveCount(0);
@@ -144,12 +137,10 @@ it('suppresses Close for minimize-only windows and keeps Escape minimizing',asyn
   const disclosure=tool.getByRole('button',{name:'Expand Plugin tools',exact:true});await browserExpect(disclosure).toHaveAttribute('aria-expanded','false');
   await disclosure.press('Escape');await browserExpect(tool).toBeVisible();await browserExpect(draft).toBeHidden();
   await browserExpect.poll(()=>page.evaluate(()=>(window as any).saved)).toEqual({...legacy,collapsed:true});expect(errors).toEqual([]);
- }finally{await page.close();}
 });
 
 it('keeps drafts mounted through collapse, resize and close; journals collapse without overwriting legacy coordinates',async()=>{
  const {page,frame,errors}=await fixture(1440,legacy);
- try{
   const tool=frame.getByRole('region',{name:'Plugin tools window',exact:true}),draft=tool.getByRole('textbox',{name:'Tool draft'});
   await draft.fill('Retain my edit');const original=await draft.elementHandle();
   expect(await page.evaluate(()=>(window as any).calls.filter((call:any)=>call.operation==='state.write'))).toEqual([]);
@@ -162,12 +153,10 @@ it('keeps drafts mounted through collapse, resize and close; journals collapse w
   await browserExpect.poll(()=>frame.locator('#root').evaluate(node=>Math.round(node.getBoundingClientRect().width))).toBe(1440);
   await frame.evaluate(()=>(window as any).setToolsOpen(true));await browserExpect(draft).toHaveValue('Retain my edit');expect(await draft.evaluate((node,old)=>node===old,original)).toBe(true);
   await browserExpect.poll(()=>page.evaluate(()=>(window as any).saved)).toEqual(legacy);expect(errors).toEqual([]);
- }finally{await page.close();}
 });
 
 it('retains recovery and journal retry barriers for the dock',async()=>{
  const {page,frame}=await fixture(1024,legacy,true);
- try{
   await frame.getByRole('button',{name:'Retry recovery',exact:true}).waitFor();
   expect((await box(frame.getByRole('complementary',{name:'Tools',exact:true}))).width).toBe(400);
   await expect(frame.evaluate(()=>(window as any).GenPluginUI.pluginFlush())).rejects.toThrow();
@@ -180,5 +169,4 @@ it('retains recovery and journal retry barriers for the dock',async()=>{
   await page.evaluate(()=>{(window as any).failWrites=false;});await frame.getByRole('button',{name:'Retry saving',exact:true}).click();
   await browserExpect.poll(()=>page.evaluate(()=>(window as any).saved)).toEqual({...legacy,collapsed:true});
   await frame.evaluate(()=>(window as any).GenPluginUI.pluginFlush());
- }finally{await page.close();}
 });
