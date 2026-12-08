@@ -161,6 +161,17 @@ it("marks retry-disabled worker commands only when the eval parity option is con
   await standard.dispose();
 });
 
+it("treats context-auxiliary as a tool-free one-shot Pi purpose", async () => {
+  const workers = mockWorkers(), runtime = createPiRuntime({ dataDir: await temp(), purpose: "context-auxiliary" });
+  runtime.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await runtime.start(input);
+  expect(workers.commands).toContainEqual(expect.objectContaining({ command: "start", modelOnly: true, purpose: "context-auxiliary" }));
+  await expect(runtime.followUp({ ...input, inputId: "denied-context-follow-up", inputIds: ["denied-context-follow-up"] })).rejects.toMatchObject({ code: "CONTEXT_AUXILIARY_SESSION_UNSUPPORTED" });
+  await expect(runtime.compact(input, "session.jsonl", input.modelId)).rejects.toMatchObject({ code: "CONTEXT_AUXILIARY_SESSION_UNSUPPORTED" });
+  await expect(runtime.history("session.jsonl")).rejects.toMatchObject({ code: "CONTEXT_AUXILIARY_SESSION_UNSUPPORTED" });
+  await runtime.dispose();
+});
+
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
   const spawnWorker = workers.spawnWorker.getMockImplementation()!;
