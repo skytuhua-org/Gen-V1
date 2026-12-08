@@ -1,5 +1,7 @@
 import {attestVerificationArtifacts, VerificationArtifactStore} from './verification-artifacts.ts';
-import {createHash, randomUUID} from 'node:crypto';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex as hash} from './hash.ts';
 import {z} from 'zod';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
 import {readdir, stat} from 'node:fs/promises';
@@ -21,7 +23,6 @@ import {assertVerificationSourceRoot, sourceDigestSync} from './project-verifica
 import {toolEffectSchema, type ToolEffectRecord} from '../contracts/tool-effects.ts';
 import {verificationIntentSchema} from '../contracts/verification-workflow.ts';
 
-const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 function denied(message = 'The selected source is not available to this task.'): never {throw new HarnessError('CAPABILITY_DENIED', message);}
 function stale(): never {throw new HarnessError('STALE_SOURCE', 'The source changed. Refresh it or explicitly keep the captured version.', {sendAccepted: false});}
 function unavailable(): never {throw new HarnessError('SOURCE_UNAVAILABLE', 'The source is unavailable. A retained capture must be selected explicitly.', {sendAccepted: false});}
@@ -404,7 +405,7 @@ export class SourceWorkbench {
   }
   owner(threadId: string): LogicalOwnerV1 {
     const thread = storedWorkbenchThread(this.store, threadId);
-    if (!thread || this.store.get('archivedThread', threadId)) denied();
+    if (!thread || storedExecutionArchiveMarker(this.store, threadId)) denied();
     return {threadId, projectId: thread.projectId ?? null, workspaceId: thread.workspaceId ?? null};
   }
   private assertOwner(input: LogicalOwnerV1, mutation = false, admittedAccount?: {accountId: string | null}): string {

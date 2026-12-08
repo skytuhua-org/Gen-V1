@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from './hash.ts';
 import type { HostRequestProjectionV1 } from '../contracts/request-context.ts';
 import type { StartRun } from '../contracts/index.ts';
 import { createContextCompiler, type ContextSource } from './context-compiler.ts';
-
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** Shadow projection of captured host fragments, never a prompt constructor. */
 export function projectHostRequest(input: StartRun, workspaceId: string, toolRegistryDigest: string,
@@ -15,6 +13,7 @@ export function projectHostRequest(input: StartRun, workspaceId: string, toolReg
     captured.set(sourceId, content);
   };
   if (guidance) add('host-guidance', 'INSTRUCTION', guidance);
+  if (input.personalInstructions) add('personal-instructions', 'INSTRUCTION', input.personalInstructions.text);
   if (input.approvedProjectContext?.instructionText) add('approved-project-instructions', 'INSTRUCTION', input.approvedProjectContext.instructionText);
   if (input.memory) add('thread-memory', 'MEMORY', input.memory);
   for (const fragment of fragments.slice(0, 32)) add(fragment.id, fragment.isToolResult ? 'TOOL' : 'USER', fragment.content);
@@ -42,5 +41,6 @@ export function projectHostRequest(input: StartRun, workspaceId: string, toolReg
     ],
     omittedSources: omitted.length,
     ...(input.approvedProjectContext ? { projectInstructions: input.approvedProjectContext.instructions } : {}),
+    ...(input.personalInstructions ? { personalInstructions: { utf8Bytes: Buffer.byteLength(input.personalInstructions.text, 'utf8'), digest: input.personalInstructions.digest } } : {}),
   };
 }

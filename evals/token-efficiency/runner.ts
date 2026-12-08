@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../packages/core/hash.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -10,7 +10,7 @@ import { codingVectors } from './fixtures/workloads.ts';
 const root = fileURLToPath(new URL('../../', import.meta.url));
 const suiteFiles = [
   'evals/token-efficiency/README.md', 'evals/token-efficiency/cases.ts', 'evals/token-efficiency/fixtures/workloads.ts',
-  'evals/token-efficiency/answer-artifact.ts', 'evals/token-efficiency/cache-protocol.ts', 'evals/token-efficiency/live-driver.ts', 'evals/token-efficiency/pi-control-driver.ts', 'evals/token-efficiency/pi-read-provenance.ts', 'evals/token-efficiency/report.ts', 'evals/token-efficiency/runner.ts', 'evals/token-efficiency/verifiers.ts',
+  'evals/token-efficiency/answer-artifact.ts', 'evals/token-efficiency/cache-protocol.ts', 'evals/token-efficiency/driver-argv.ts', 'evals/token-efficiency/live-driver.ts', 'evals/token-efficiency/pi-control-driver.ts', 'evals/token-efficiency/pi-read-provenance.ts', 'evals/token-efficiency/report.ts', 'evals/token-efficiency/runner.ts', 'evals/token-efficiency/verifiers.ts',
 ];
 const pinnedOriginals = [
   'evals/cases.ts', 'evals/runner.ts', 'evals/review.ts', 'evals/project-memory-study.ts',
@@ -75,7 +75,7 @@ const git = (args: string[], cwd = root) => execFileSync('git', args, { cwd, enc
 export function trackedSuiteMatchesCommit(repository = root): boolean {
   return git(['status', '--porcelain', '--untracked-files=all', '--', ...lockedSources], repository) === '';
 }
-export const sha256 = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex');
+export const sha256 = sha256Hex;
 const hashJson = (content: unknown) => sha256(JSON.stringify(content));
 async function hashes(paths: string[]) {
   return Object.fromEntries(await Promise.all(paths.map(async path => [path, sha256(await readFile(join(root, path)))])));

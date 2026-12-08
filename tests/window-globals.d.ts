@@ -39,6 +39,8 @@ interface Window {
 	oldReject(): void;
 	selectProject(id: string): void;
 	mount(): void;
+	outerClose(): void;
+	innerClose(): void;
 	dispose(): void;
 	hideDocument(): void;
 	hideWindow(): void;

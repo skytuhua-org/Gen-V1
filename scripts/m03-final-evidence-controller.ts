@@ -1,6 +1,6 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from './hashing.ts';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { isAbsolute, relative, resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 import {
@@ -133,12 +133,12 @@ export type M03FinalInputs = z.infer<typeof m03FinalInputsSchema>;
 export interface ControllerIo { readBytes(path: string): Buffer | null }
 const localPath = (root: string, path: string) => {
   const full = resolve(root, path);
-  return isAbsolute(path) || relative(root, full).startsWith('..') ? null : full;
+  const part = relative(root, full);
+  return isAbsolute(path) || part === '..' || part.startsWith('..' + sep) || isAbsolute(part) ? null : full;
 };
 export const repositoryIo = (root: string): ControllerIo => ({
   readBytes: path => { const full = localPath(root, path); return full && existsSync(full) ? readFileSync(full) : null; },
 });
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 const issue = (code: string, message: string, phase?: string): EvidenceIssue => ({ code, message, ...(phase ? { phase } : {}) });
 const parseJson = (bytes: Buffer | null): unknown => { try { return bytes ? JSON.parse(bytes.toString('utf8')) : undefined; } catch { return undefined; } };
 const sameArgv = (a: readonly string[], b: readonly string[]) => a.length === b.length && a.every((item, index) => item === b[index]);

@@ -12,7 +12,7 @@ const policies=[
 ].map(policy=>({...policy,workflow:readWorkflow(policy.path),sourceWorkflow:readWorkflow(policy.source)}));
 type Event={merged?:boolean|null;number?:number;runId?:number;ref?:string};
 function evaluate(expression:string,workflow:string,event:Event):unknown {
-  const github={workflow:name(workflow),ref:event.ref??'refs/heads/main',run_id:String(event.runId??900),event_name:'pull_request_target',event:{action:'closed',pull_request:{number:event.number??42,merged:event.merged}}};
+  const github={workflow:name(workflow),ref:event.ref??'refs/heads/main',run_id:String(event.runId??900),event_name:'pull_request',event:{action:'closed',pull_request:{number:event.number??42,merged:event.merged}}};
   // These fixtures use only the boolean/null comparisons, property access and
   // string formatting whose JavaScript and Actions semantics agree here.
   return runInNewContext('('+expression.replace(/^\$\{\{\s*|\s*\}\}$/g,'')+')',{github,format:(template:string,value:string|number)=>template.replace('{0}',String(value))},{timeout:100});
@@ -22,8 +22,8 @@ function groupFor(workflow:string,event:Event){
   return group.replace(/\$\{\{\s*([\s\S]*?)\s*\}\}/g,(_,expression:string)=>String(evaluate(expression,workflow,event)));
 }
 
-it.each(policies)('$path listens only for trusted PR closure events and requests no token permissions',({workflow})=>{
-  expect(block(workflow,'on').trim()).toBe('pull_request_target:\n    types: [closed]');
+it.each(policies)('$path listens only for PR closure events and requests no token permissions',({workflow})=>{
+  expect(block(workflow,'on').trim()).toBe('pull_request:\n    types: [closed]');
   expect(workflow).toMatch(/^permissions: \{\}$/m);
   expect([...workflow.matchAll(/^(\w[\w-]*):/gm)].map(match=>match[1])).toEqual(['name','on','permissions','concurrency','jobs']);
 });

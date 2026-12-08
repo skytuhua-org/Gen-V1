@@ -1,5 +1,5 @@
 .context-inspector,.context-meter { --context-system:#ab8ce3; --context-tools:#35b996; --context-skills:#df9c69; --context-messages:#85abe1; --context-reserved:var(--muted); --context-free:var(--hover); }
-.context-inspector.ui-popover { display:flex; flex-direction:column; box-sizing:border-box; padding:12px; gap:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); box-shadow:var(--elevation); overflow:hidden; font-size:13px; z-index:var(--ui-overlay-z,1000); animation:context-shell-enter var(--ui-motion-popup-enter) var(--ui-ease-enter); }
+.context-inspector.ui-popover { display:flex; flex-direction:column; box-sizing:border-box; padding:12px; gap:12px; border:1px solid var(--border); border-radius:12px; background:var(--surface); color:var(--text); box-shadow:var(--elevation); overflow:hidden; font-size:13px; animation:context-shell-enter var(--ui-motion-popup-enter) var(--ui-ease-enter); }
 .context-inspector>header { display:flex; align-items:baseline; flex-wrap:wrap; gap:8px; flex:none; }
 .context-inspector>header>strong { font-weight:400; color:var(--muted); }
 .context-inspector>header>strong>span { color:var(--text); margin-left:8px; font-variant-numeric:tabular-nums; }
@@ -15,7 +15,7 @@
 .context-category-row>strong { flex:none; font-weight:600; white-space:nowrap; color:var(--text); font-variant-numeric:tabular-nums; }
 .context-category-row:hover { background:var(--subtle); color:var(--text); }
 .context-inspector :is(button):focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-2px; }
-.context-category-detail.ui-popover { display:grid; align-content:start; gap:6px; box-sizing:border-box; padding:12px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--muted); box-shadow:var(--elevation); font-size:12px; line-height:1.5; z-index:var(--ui-overlay-z,1000); overflow:auto; scrollbar-width:thin; pointer-events:none; }
+.context-category-detail.ui-popover { display:grid; align-content:start; gap:6px; box-sizing:border-box; padding:12px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--muted); box-shadow:var(--elevation); font-size:12px; line-height:1.5; z-index:calc(var(--ui-popup-layer) + 1); overflow:auto; scrollbar-width:thin; pointer-events:none; }
 .context-category-detail strong { color:var(--text); font-weight:500; }
 .context-category-detail :is(span,strong) { overflow-wrap:anywhere; }
 .context-subitems { display:grid; grid-template-columns:minmax(0,max-content) max-content; gap:6px 8px; }

@@ -121,23 +121,39 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
         {cardError && <p role="alert" className="error-text">{cardError}</p>}
         <div className="background-actions">
           <button type="button" className="quiet" aria-label={`Decline response for ${work.title}`} disabled={busy} onClick={() => void run(() => onDecline(step.requestId, step.questionRevision, step.owner.threadId), declineButton)} ref={declineButton}>Decline</button>
-          <button ref={respondButton} className="primary" disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
+          <button ref={respondButton} className="primary" aria-label={`${busy ? 'Submit response' : 'Respond'} to human step for ${work.title}`} disabled={busy}>{busy ? 'Submitting…' : 'Respond'}</button>
         </div>
       </form>}
     {step.requiredAction === 'credential' && cardError && <p role="alert" className="error-text">{cardError}</p>}
   </section>;
 }
 
+function outputStateLabel(output: OutputPage, work: Work): string {
+  if (output.exited) return `exited ${String(output.exitCode ?? 'unknown')}`;
+  switch (work.state) {
+    case 'RUNNING': return 'running';
+    case 'WAITING_HUMAN': return 'waiting for your response';
+    case 'BLOCKED': return 'blocked';
+    case 'QUEUED': case 'WAITING_EVENT': return 'waiting to run';
+    case 'SETTLED': return 'completed';
+    default: return 'outcome unknown';
+  }
+}
+
 function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; props: BackgroundWorkViewProps }) {
   const [output, setOutput] = useState<OutputPage | null>(null);
   const [outputError, setOutputError] = useState('');
+  const [outputRefreshing, setOutputRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const card = useRef<HTMLElement>(null), outputId = useId();
   const restore = () => restoreFocus(() => card.current);
-  const load = async (cursor: number) => {
+  const load = async (cursor: number, refresh = false) => {
+    if (refresh) setOutputRefreshing(true);
     setOutputError('');
-    try { setOutput(await props.loadOutput(work.workId, work.owner.threadId, cursor)); } catch (cause) { setOutputError(cause instanceof Error ? cause.message : 'Output could not load.'); }
+    try { setOutput(await props.loadOutput(work.workId, work.owner.threadId, cursor)); } catch (cause) { setOutputError(cause instanceof Error ? cause.message : 'Output could not load.'); } finally {
+      if (refresh) { setOutputRefreshing(false); restore(); }
+    }
   };
   const cancel = async () => {
     setBusy(true); setActionError('');
@@ -161,14 +177,14 @@ function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; p
     {actionError && <p role="alert" className="error-text">{actionError}</p>}
     <div className="background-actions">
       <button type="button" className="quiet" aria-label={`Open child task for ${work.title}`} onClick={() => props.onOpenThread(work.owner.threadId)}>Open child task</button>
-      <button type="button" className="quiet" aria-label={`Output for ${work.title}`} aria-expanded={output !== null} aria-controls={output !== null ? outputId : undefined} onClick={() => output === null ? void load(0) : setOutput(null)}>Output</button>
       {['QUEUED', 'RUNNING', 'WAITING_EVENT', 'WAITING_HUMAN'].includes(work.state) && <button type="button" className="quiet" aria-label={`Cancel ${work.title}`} disabled={busy} onClick={() => void cancel()}>Cancel</button>}
+      <button type="button" className="quiet" aria-label={`Output for ${work.title}`} aria-expanded={output !== null} aria-controls={output !== null ? outputId : undefined} onClick={() => output === null ? void load(0) : setOutput(null)}>Output</button>
     </div>
     {output && <div className="background-output" id={outputId} role="region" aria-label={`Output for ${work.title}`}>
-      <pre>{output.output || '(no output yet)'}</pre>
+      <pre tabIndex={0}>{output.output || '(no output yet)'}</pre>
       <div className="background-actions">
-        <span className="background-muted">cursor {String(output.cursor)} · {output.exited ? `exited ${String(output.exitCode ?? 'unknown')}` : 'running'}</span>
-        <button type="button" className="quiet" onClick={() => void load(output.cursor)}>Refresh output</button>
+        <span className="background-muted" aria-live="polite" aria-atomic="true">cursor {String(output.cursor)} · {outputStateLabel(output, work)}</span>
+        <button type="button" className="quiet" aria-label={`${outputRefreshing ? 'Refreshing…' : 'Refresh output'} for ${work.title}`} disabled={outputRefreshing} onClick={() => void load(0, true)}>{outputRefreshing ? 'Refreshing…' : 'Refresh output'}</button>
       </div>
     </div>}
     {outputError && <p role="alert" className="error-text">{outputError}</p>}
@@ -191,20 +207,27 @@ function ScheduleRow({ schedule, props }: { schedule: Schedule; props: Backgroun
     </div>
     <div className="background-actions">
       <span className="background-state" data-state={schedule.state.toLowerCase()}>{schedule.paused ? 'Paused' : schedule.state}</span>
-      <button type="button" className="quiet" disabled={busy || schedule.state === 'CANCELLED'} onClick={() => void toggle()}>{schedule.paused ? 'Resume' : 'Pause'}</button>
+      <button type="button" className="quiet" aria-label={`${schedule.paused ? 'Resume' : 'Pause'} schedule: ${triggerLabel(schedule)}, next ${when(schedule.nextDueAtMs)}`} disabled={busy || schedule.state === 'CANCELLED'} onClick={() => void toggle()}>{schedule.paused ? 'Resume' : 'Pause'}</button>
     </div>
     {rowError && <p role="alert" className="error-text">{rowError}</p>}
   </li>;
 }
 
 function IntakeSection({ intake, models, defaultModelId, props }: { intake: BackgroundViewData['intake']; models: ModelInfo[]; defaultModelId: string | null; props: BackgroundWorkViewProps }) {
-  const [modelId, setModelId] = useState(defaultModelId ?? '');
+  const [modelByIntakeId, setModelByIntakeId] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState('');
   const [intakeError, setIntakeError] = useState('');
   const proposed = intake.records.filter(record => record.disposition === 'PROPOSED');
   const approved = intake.records.filter(record => record.disposition === 'APPROVED');
   const rejected = intake.records.filter(record => record.disposition === 'REJECTED');
   const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    setModelByIntakeId(current => {
+      const proposedIds = new Set(intake.records.filter(record => record.disposition === 'PROPOSED').map(record => record.intakeId));
+      const next = Object.fromEntries(Object.entries(current).filter(([intakeId]) => proposedIds.has(intakeId)));
+      return Object.keys(next).length === Object.keys(current).length ? current : next;
+    });
+  }, [intake.records]);
   const act = async (intakeId: string, action: () => Promise<void>) => {
     setBusyId(intakeId); setIntakeError('');
     try { await action(); } catch (cause) { setIntakeError(cause instanceof Error ? cause.message : 'The decision could not be recorded.'); } finally {
@@ -221,17 +244,20 @@ function IntakeSection({ intake, models, defaultModelId, props }: { intake: Back
     <h4>Proposed</h4>
     {proposed.length === 0 && <p className="background-muted">No proposed external work.</p>}
     <ul data-intake-list="proposed">
-      {proposed.map(record => <li key={record.intakeId} tabIndex={-1} className="background-intake-row" data-intake-id={record.intakeId}>
-        <div><strong>{record.proposedTask.title}</strong><span className="background-muted">issue {String(record.proposedTask.issueNumber)} · {record.sourceInstallation} · {record.receivedAt}</span></div>
-        <div className="background-actions">
-          <div className="background-model">
-            <Select aria-label={`Model for approved task: ${record.proposedTask.title}`} value={modelId} onValueChange={setModelId} disabled={models.length === 0}
-              options={[{ value: '', label: 'Choose a model' }, ...models.map(model => ({ value: model.id, label: model.name }))]} />
+      {proposed.map(record => {
+        const rowModelId = modelByIntakeId[record.intakeId] ?? defaultModelId ?? '';
+        return <li key={record.intakeId} tabIndex={-1} className="background-intake-row" data-intake-id={record.intakeId}>
+          <div><strong>{record.proposedTask.title}</strong><span className="background-muted">issue {String(record.proposedTask.issueNumber)} · {record.sourceInstallation} · {record.receivedAt}</span></div>
+          <div className="background-actions">
+            <div className="background-model">
+              <Select aria-label={`Model for approved task: ${record.proposedTask.title}`} value={rowModelId} onValueChange={nextModelId => setModelByIntakeId(current => ({ ...current, [record.intakeId]: nextModelId }))} disabled={models.length === 0}
+                options={[{ value: '', label: 'Choose a model' }, ...models.map(model => ({ value: model.id, label: model.name }))]} />
+            </div>
+            <button type="button" className="quiet" aria-label={`Reject external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
+            <button type="button" className="primary" aria-label={`Approve external task: ${record.proposedTask.title}`} disabled={busyId === record.intakeId || !rowModelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, rowModelId))}>Approve</button>
           </div>
-          <button type="button" className="quiet" disabled={busyId === record.intakeId} onClick={() => void act(record.intakeId, () => props.onReject(record.intakeId))}>Reject</button>
-          <button type="button" className="primary" disabled={busyId === record.intakeId || !modelId} onClick={() => void act(record.intakeId, () => props.onApprove(record.intakeId, modelId))}>Approve</button>
-        </div>
-      </li>)}
+        </li>;
+      })}
     </ul>
     <h4>Approved</h4>
     {approved.length === 0 && <p className="background-muted">No approved external work.</p>}
@@ -259,10 +285,10 @@ export function BackgroundWorkView(props: BackgroundWorkViewProps) {
   };
   const announce = loading || error || !data ? '' : `Background work updated: ${data.works.length} work item(s), ${data.schedules.length} schedule(s), ${data.intake.records.length} intake record(s).`;
   return <div className="background-work">
-    <header className="background-toolbar">
+    <div className="background-toolbar">
       <h2>Background work</h2>
       <button ref={refreshButton} type="button" className="quiet" onClick={props.onRefresh}>Refresh</button>
-    </header>
+    </div>
     <p className="sr-only" role="status" aria-live="polite">{announce}</p>
     <p className="background-close-warning" role="note">
       {data?.closeSummary.serviceSupervisorProven
@@ -304,22 +330,29 @@ function refreshBackgroundWork(): Promise<void> {
         return;
       }
       state = { data: parsed.data, loading: false, error: '', sequence: parsed.data.sequence }; publish();
+      connectEvents();
     } catch (cause) {
       state = { ...state, loading: false, error: cause instanceof Error ? cause.message : 'Background work could not load.' }; publish();
     } finally { flight = undefined; }
   })();
 }
+let disconnectEvents: (() => void) | undefined;
+const eventsChanged = () => { clearTimeout(timer); timer = setTimeout(() => void refreshBackgroundWork(), 60); };
+function connectEvents() {
+  // A rejected snapshot has no trustworthy sequence; replaying events from zero can start a second refresh immediately.
+  if (disconnectEvents || !listeners.size) return;
+  // Desktop resyncs as soon as it registers. Wait out the earlier snapshot
+  // so the new read can see changes that preceded registration.
+  const snapshot = flight;
+  const reconnect = () => snapshot && flight === snapshot ? snapshot.then(refreshBackgroundWork) : refreshBackgroundWork();
+  disconnectEvents = subscribe(state.sequence, eventsChanged, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, reconnect);
+}
 function listen(listener: () => void) {
   listeners.add(listener);
   if (listeners.size === 1) {
-    let cancelled = false, disconnect: (() => void) | undefined;
-    const changed = () => { clearTimeout(timer); timer = setTimeout(() => void refreshBackgroundWork(), 60); };
-    void refreshBackgroundWork().then(() => {
-      if (cancelled || !listeners.size) return;
-      disconnect = subscribe(state.sequence, changed, connected => { if (!connected) { state = { ...state, error: 'Background work is reconnecting…' }; publish(); } }, refreshBackgroundWork);
-    });
-    window.addEventListener('focus', changed);
-    stop = () => { cancelled = true; disconnect?.(); window.removeEventListener('focus', changed); };
+    void refreshBackgroundWork();
+    window.addEventListener('focus', eventsChanged);
+    stop = () => { disconnectEvents?.(); disconnectEvents = undefined; window.removeEventListener('focus', eventsChanged); };
   }
   return () => { listeners.delete(listener); if (!listeners.size) { clearTimeout(timer); stop?.(); stop = undefined; } };
 }

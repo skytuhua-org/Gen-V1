@@ -1,0 +1,102 @@
+{
+  "schemaVersion": 1,
+  "startedAt": "2026-12-07T18:07:07.393Z",
+  "status": "PASS",
+  "modelId": "openai/gpt-5.6-luna",
+  "checks": {
+    "liveModelAvailable": true,
+    "bootstrapHandled": true,
+    "waitingHuman": true,
+    "nativeAccepted": true,
+    "nativeHandled": true,
+    "exactInputIdentity": true,
+    "replayWithoutDuplicate": true,
+    "noApprovalCreated": true,
+    "continuationBound": true
+  },
+  "events": [
+    {
+      "at": "2026-12-07T18:07:25.260Z",
+      "name": "humanResponseAdmitted",
+      "value": {
+        "inputId": "human:req-live-human-82873440:1"
+      }
+    }
+  ],
+  "availableModelCount": 41,
+  "model": {
+    "id": "openai/gpt-5.6-luna",
+    "provider": "openai",
+    "name": "GPT-5.6 Luna",
+    "thinkingLevels": [
+      "off",
+      "low",
+      "medium",
+      "high",
+      "xhigh",
+      "max"
+    ]
+  },
+  "setup": {
+    "threadId": "d2659e5e-46fe-40e9-b11b-f9dff5c3e477",
+    "projectId": "df013d7f-1e13-4ee8-9ce3-b17c7d01b6d7",
+    "resourceId": "f8f2749d-5324-41ef-93b5-58344df94407"
+  },
+  "bootstrap": {
+    "inputId": "2ecee83f-7a3f-4caa-a404-9c06c198c695",
+    "status": "handled",
+    "runId": "066639d5-e583-48e3-8d38-3d5868106ed8",
+    "threadModelId": "openai/gpt-5.6-luna",
+    "epoch": 1,
+    "outcome": "completed"
+  },
+  "human": {
+    "workId": "d1689c4b-415f-4259-903e-2114b8be96d8",
+    "requestId": "req-live-human-82873440",
+    "inputId": "human:req-live-human-82873440:1",
+    "waitingState": "WAITING_HUMAN",
+    "processing": {
+      "status": "processing",
+      "enteredRuntime": true,
+      "runId": "00e5f1e6-e168-44a5-a696-f6f108ffcdf1"
+    },
+    "handled": {
+      "status": "handled",
+      "runId": "00e5f1e6-e168-44a5-a696-f6f108ffcdf1",
+      "contentBytes": 264
+    },
+    "thread": {
+      "epoch": 2,
+      "status": "ready",
+      "modelId": "openai/gpt-5.6-luna",
+      "runId": null
+    },
+    "ownerContinuations": [
+      {
+        "inputId": "human:req-live-human-82873440:1",
+        "epoch": 2,
+        "runId": "00e5f1e6-e168-44a5-a696-f6f108ffcdf1",
+        "acceptedEpoch": 2
+      }
+    ],
+    "turnTiming": {
+      "startedAt": "2026-12-07T18:07:25.257Z",
+      "endedAt": "2026-12-07T18:07:32.617Z",
+      "outcome": "completed"
+    },
+    "replay": {
+      "replayed": true,
+      "copies": 1,
+      "approvals": 0
+    },
+    "session": {
+      "present": true,
+      "bytes": 69935,
+      "sha256": "e6c3b0de2aed26d3ca05ab8285026e7bc140004c182c92390c320a12a176bf45"
+    }
+  },
+  "finishedAt": "2026-12-07T18:07:32.846Z",
+  "candidateOnly": false,
+  "source": "exact merged main source head 4c40c54198fb9bc86c9be98c84da5ed79dd4e48b final live human native evidence",
+  "boundary": "Real OpenAI OAuth subscription path using production Service/Hermes composition. This artifact proves that a durable human-step response entered the broker-native runtime, was acknowledged as processing, completed to handled exactly once, replayed without duplicate work, created no approval, and bound only the exact admitted foreground continuation. It does not by itself claim installed OS IME or service-lifetime evidence; those are separate artifacts."
+}

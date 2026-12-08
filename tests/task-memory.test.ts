@@ -2,6 +2,7 @@ import { expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll 
 import { build as buildUi } from 'esbuild';
 import { chromium as chromiumUi, expect as expectUi, type Browser as UiBrowser, type Page as UiPage } from '@playwright/test';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { newTestPage as newUiTestPage } from './fixtures/bundled-browser.ts';
 import type { RuntimeAdapter, StartRun, Thread } from '../packages/contracts';
 
 async function fixture() {
@@ -86,7 +87,7 @@ describeUi('MemoryNote age ticking', () => {
   });
   afterAllUi(async () => { await browser?.close(); }, 45000);
   async function open(): Promise<UiPage> {
-    const page = await browser.newPage();
+    const page = await newUiTestPage(browser);
     await page.setContent('<div id="root"></div>');
     // setContent is not a navigation, so addInitScript never runs; install the
     // minute-compressing interval wrapper inline before the bundle evaluates.
@@ -113,7 +114,6 @@ describeUi('MemoryNote age ticking', () => {
     await expectUi(age).toHaveText('just now');
     await page.evaluate(() => (window as unknown as { __advanceTime: (ms: number) => void }).__advanceTime(4000));
     await expectUi(age).toHaveText('1m ago', {timeout: 8000});
-    await page.close();
   });
   it('clears the per-note minute interval when the note unmounts', async () => {
     const page = await open();
@@ -125,7 +125,6 @@ describeUi('MemoryNote age ticking', () => {
       w.__root.render(null);
     });
     await expectUi.poll(async () => (await page.evaluate(() => (window as unknown as { __ticks: { cleared: number } }).__ticks.cleared))).toBeGreaterThan(before.cleared);
-    await page.close();
   });
 });
 
@@ -164,7 +163,7 @@ describeUi('TaskMemory structural announcements', () => {
   });
   afterAllUi(async () => { await browser?.close(); }, 45000);
   async function open(): Promise<UiPage> {
-    const page = await browser.newPage();
+    const page = await newUiTestPage(browser);
     // about:blank is an opaque origin without IndexedDB, which would leave draft
     // recovery permanently blocked; a routed http origin gives a real journal.
     await page.route('http://memory.fixture/', route => route.fulfill({body: '<div id="root"></div>', contentType: 'text/html'}));
@@ -178,17 +177,15 @@ describeUi('TaskMemory structural announcements', () => {
     await expectUi(region(page)).toHaveText('');
     await page.getByRole('button', {name: 'Add memory note'}).click();
     await page.getByLabel('Note key').fill('qaadd');
-    await page.getByLabel('New thread note').fill('A fresh note.');
+    await page.getByLabel('Note content: new thread note').fill('A fresh note.');
     await page.getByRole('button', {name: 'Add note'}).click();
     await expectUi(region(page)).toHaveText('Note “qaadd” added.', {timeout: 5000});
-    await page.close();
   });
   it('announces "forgotten" through the same region after a saved note is deleted', async () => {
     const page = await open();
     await page.getByRole('button', {name: 'Forget qa-note-1'}).click();
     await page.getByRole('button', {name: 'Confirm forget qa-note-1'}).click();
     await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
-    await page.close();
   });
   it('clears the announcement when a subsequent add starts', async () => {
     const page = await open();
@@ -197,6 +194,5 @@ describeUi('TaskMemory structural announcements', () => {
     await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
     await page.getByRole('button', {name: 'Add memory note'}).click();
     await expectUi(region(page)).toHaveText('');
-    await page.close();
   });
 });

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
+import { isPlainJsonValue } from './json-evidence.ts';
 
 /** M14 contracts: branchable sessions and inert history imports.
  * A branch action never mutates source history, files, approvals, native
@@ -124,7 +125,7 @@ export const archiveV1DocumentSchema = z.strictObject({
   sourceProduct: z.string().min(1).max(200),
   exportedAt: z.string().min(1).max(64),
   conversations: z.array(archiveV1ConversationSchema).min(1).max(ARCHIVE_V1_LIMITS.maxConversations),
-  provenance: z.record(z.string().min(1).max(200), z.unknown()).optional(),
+  provenance: z.record(z.string().min(1).max(200), z.unknown()).refine(isPlainJsonValue, 'Provenance must be exact JSON data').optional(),
   importWarnings: z.array(z.string().max(1000)).max(ARCHIVE_V1_LIMITS.maxImportWarnings).optional(),
 });
 export type ArchiveV1Document = z.infer<typeof archiveV1DocumentSchema>;
@@ -158,7 +159,7 @@ export const importedConversationV1Schema = z.strictObject({
   messages: z.array(importedMessageV1Schema),
   attachmentOmissions: z.number().int().nonnegative(),
   commitSequence: z.number().int().nonnegative(),
-  provenance: z.record(z.string().min(1).max(200), z.unknown()).optional(),
+  provenance: z.record(z.string().min(1).max(200), z.unknown()).refine(isPlainJsonValue, 'Provenance must be exact JSON data').optional(),
   importWarnings: z.array(z.string().max(1000)).max(ARCHIVE_V1_LIMITS.maxImportWarnings).optional(),
 });
 export type ImportedConversationV1 = z.infer<typeof importedConversationV1Schema>;

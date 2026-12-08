@@ -1,9 +1,9 @@
 import {spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
 import {copyFile, mkdir, mkdtemp, readFile, readdir, rm, unlink, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
+import {sha256Hex as sha256} from './hashing.ts';
 import {createWindowsContainerBackend, probeWindowsDockerBackend, windowsContainerConfigurationSha256, type WindowsContainerApprovedBackendConfiguration} from '../packages/core/windows-container-backend.ts';
 
 /** Real Windows-container proof matrix. This is intentionally a standalone
@@ -19,7 +19,6 @@ const OUT=process.env.M03_PROOF_OUT??resolve('docs/implementation/v3/m03-windows
 const STAGING=process.env.M03_PROOF_STAGING??join(tmpdir(),'gen-v1-m03-staging');
 
 if(process.platform!=='win32')throw Error('The Windows container proof requires win32.');
-const sha256=(bytes:Buffer|string)=>createHash('sha256').update(bytes).digest('hex');
 const now=()=>new Date().toISOString();
 function docker(args:string[]){return spawnSync(DOCKER,['-H',DOCKER_HOST,...args],{encoding:'utf8',windowsHide:true,timeout:30_000});}
 function git(args:string[]){const result=spawnSync('git',args,{encoding:'utf8',windowsHide:true,timeout:10_000});return result.status===0?result.stdout.trim():'';}

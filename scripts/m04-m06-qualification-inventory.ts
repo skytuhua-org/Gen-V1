@@ -1,5 +1,5 @@
-import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
+import {sha256Hex as sha256} from './hashing.ts';
 
 export const REQUIRED_QUALIFICATION_ROWS = Array.from({ length: 23 }, (_, index) => `Q${String(index + 1).padStart(2, '0')}`);
 const RESULTS = new Set(['PASS', 'PASS_WITH_EXPLICIT_HOLDS', 'PARTIAL_CASE_COVERAGE', 'PARTIAL_MEASUREMENT_SCOPE', 'BLOCKED', 'NOT_RUN']);
@@ -30,7 +30,6 @@ export const inventoryIo: InventoryIO = {
   exists: path => existsSync(path),
   read: path => readFileSync(path),
 };
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const nonempty = (value: unknown) => typeof value === 'string' && value.trim().length > 0;
 
 export function validateQualificationInventory(input: QualificationInventory, io: InventoryIO = inventoryIo): string[] {

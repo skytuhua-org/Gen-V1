@@ -19,6 +19,7 @@ import {createHash,randomUUID} from 'node:crypto';
 import {createReadStream} from 'node:fs';
 import {lstat} from 'node:fs/promises';
 import {readBoundFile} from '../../packages/core/file-access.ts';
+import {readPackageVersion} from './package-metadata.ts';
 import {loadInstalledPlugins,type PluginRegistry} from '../../packages/plugins/host.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
 import {IsolatedExtensionHost,createBackendWorkerLauncher,createSpawnWorkerLauncher,type WorkerLauncher} from '../../packages/plugins/isolated-host.ts';
@@ -75,7 +76,6 @@ export function readHostOptions(env:NodeJS.ProcessEnv=process.env):HostOptions {
  return {dataDir:resolve(env.HARNESS_DATA_DIR??join(env.LOCALAPPDATA??homedir(),'GenerativeHarness')),port:port(env.HARNESS_PORT??4317,'HARNESS_PORT'),widgetPort:port(env.HARNESS_WIDGET_PORT??4318,'HARNESS_WIDGET_PORT'),dev:env.HARNESS_DEV==='1',launchToken:env.HARNESS_DESKTOP_LAUNCH_TOKEN,...(Object.keys(capabilityFlags).length?{capabilityFlags}:{}),...(Object.keys(toolEffectFlags).length?{toolEffectFlags}:{}),...remoteTransportOptions(env),...appContainerHostOptions(env)};
 }
 
-const PACKAGE_METADATA_MAX_BYTES=64*1024;
 const controlDriverPackageTrustSchema=z.strictObject({
  version:z.literal(1),
  artifactSha256:controlDriverManifestV1Schema.shape.artifactSha256,
@@ -149,7 +149,8 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   ]);
   const failures:unknown[]=results.filter((result):result is PromiseRejectedResult=>result.status==='rejected').map(result=>result.reason);
   try{store?.close();}catch(error){failures.push(error);}
-  if(!failures.length)try{profile?.close();releaseCapabilities?.();}catch(error){failures.push(error);}
+  try{profile?.close();}catch(error){failures.push(error);}
+  try{releaseCapabilities?.();}catch(error){failures.push(error);}
   if(failures.length)throw new AggregateError(failures,`Could not close the harness: ${failures[0] instanceof Error?failures[0].message:'resource cleanup failed'}`);
  })();
  try {
@@ -162,7 +163,7 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   const {configuredBackends,approvedBackendId}=await selectIsolationBackends(options,()=>capabilityEnabled('plugins.isolatedV1')?loadProvenWindowsContainerBackend({}):Promise.resolve(null));
   service=await make.createService(store,runtime,{toolEffectFlags:options.toolEffectFlags,...(options.captureModelAttemptUsage===true?{captureModelAttemptUsage:true}:{}),approvedBackendId:options.approvedBackendId??null,backends:options.isolationBackends??[],...(options.verificationExecutor?{verificationExecutor:options.verificationExecutor}:{}),...(options.verificationQaRuntimeFactory?{verificationQaRuntimeFactory:options.verificationQaRuntimeFactory}:{}),...(options.promptModules===true?{promptModules:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})});
   const pluginRoot=resolve(options.pluginDir??process.env.HARNESS_PLUGIN_DIR??join(process.env.LOCALAPPDATA??homedir(),'GenV1','plugins'));
-  const version=JSON.parse((await readBoundFile(fileURLToPath(new URL('../../package.json',import.meta.url)),PACKAGE_METADATA_MAX_BYTES)).toString('utf8')).version as string;
+  const version=await readPackageVersion();
   try{plugins=await make.loadPlugins(pluginRoot,version);}catch{pluginLoadFailed=true;}
   const pluginFailures=plugins?.failures?.()??[];if(pluginFailures.length)pluginLoadFailed=true;
   const pluginError=pluginLoadFailed?(pluginFailures.length?pluginFailures.map(failure=>failure.message).join(' '):'An installed plug-in could not load. Its saved data is retained.'):undefined;

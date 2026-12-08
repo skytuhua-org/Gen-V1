@@ -5,8 +5,11 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { expect, it } from 'vitest';
 
-it('includes real tracked and untracked Unicode paths in the M15 source cut', () => {
-  const cwd = mkdtempSync(join(tmpdir(), 'gen-m15-inventory-'));
+it.each([
+  ['hashes leading-dash source filenames without treating them as Git options', 'gen-m15-dash-path-', '-tracked.ts', '-untracked.ts', false],
+  ['includes real tracked and untracked Unicode paths in the M15 source cut', 'gen-m15-inventory-', 'équipe notes.ts', '研究 log.ts', true],
+] as const)('%s', (_title, prefix, tracked, untracked, quotePath) => {
+  const cwd = mkdtempSync(join(tmpdir(), prefix));
   const scripts = fileURLToPath(new URL('../scripts/', import.meta.url));
   const root = join(cwd, 'docs', 'implementation', 'v3');
   const git = (...args: string[]) => execFileSync('git', ['-c', 'core.hooksPath=', '-c', 'commit.gpgsign=false', ...args], { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
@@ -18,9 +21,8 @@ it('includes real tracked and untracked Unicode paths in the M15 source cut', ()
   };
   try {
     mkdirSync(join(root, 'm15-artifacts'), { recursive: true });
-    const tracked = 'équipe notes.ts', untracked = '研究 log.ts';
     git('init', '-q');
-    git('config', 'core.quotePath', 'true');
+    if (quotePath) git('config', 'core.quotePath', 'true');
     put('package.json', JSON.stringify({ packageManager: 'pnpm@10.30.3' }));
     put(tracked, 'old\n');
     put('removed.ts', 'old\n');

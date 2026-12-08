@@ -1,6 +1,5 @@
-﻿import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {type Browser} from '@playwright/test';
-import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
+﻿import {describe,expect,it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture=`
 import React,{Suspense,startTransition,useRef,useState} from 'react';
@@ -33,32 +32,27 @@ export const saveNamedDraft=async()=>{};`,
 type FixtureWindow=Window&{suspend:()=>void;disable:()=>void;enable:()=>void;finishPlan?:()=>void;attempted?:boolean};
 
 describe('saved draft committed ownership',()=>{
- let browser:Browser,script:string;
- beforeAll(async()=>{
-  ({browser,script}=await createBundledBrowser(fixture,{plugins:[{name:'stubs',setup(b){
-   b.onResolve({filter:/^(\.\/saved-drafts|\.\.\/\.\.\/\.\.\/packages\/ui-shell\/(Popover|Modal))$/},args=>({path:args.path.endsWith('saved-drafts')?'saved':args.path.endsWith('Popover')?'popover':'modal',namespace:'stub'}));
-   b.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'tsx',resolveDir:process.cwd()}));
-  }}]}));
- });
- afterAll(async()=>{await browser?.close();});
+ const browserFixture=bundledBrowserFixture(fixture,{plugins:[{name:'stubs',setup(b){
+  b.onResolve({filter:/^(\.\/saved-drafts|\.\.\/\.\.\/\.\.\/packages\/ui-shell\/(Popover|Modal))$/},args=>({path:args.path.endsWith('saved-drafts')?'saved':args.path.endsWith('Popover')?'popover':'modal',namespace:'stub'}));
+  b.onLoad({filter:/.*/,namespace:'stub'},args=>({contents:stubs[args.path],loader:'tsx',resolveDir:process.cwd()}));
+ }}]});
  async function pendingRestore(){
-  const page=await openBundledPage(browser,script);
+  const page=await browserFixture.open();
   await page.getByRole('button',{name:'Saved drafts',exact:true}).click();
   await page.getByRole('button',{name:'Restore',exact:true}).click();
   await expect.poll(()=>page.evaluate(()=>typeof (window as unknown as FixtureWindow).finishPlan)).toBe('function');
   return page;
  }
  it('keeps a pending restore available when a disabled render suspends',async()=>{
-  const page=await pendingRestore();try{
+  const page=await pendingRestore();
    await page.evaluate(()=>(window as unknown as FixtureWindow).suspend());
    await expect.poll(()=>page.evaluate(()=>Boolean((window as unknown as FixtureWindow).attempted))).toBe(true);
    expect(await page.getByRole('button',{name:'Saved drafts',exact:true}).isEnabled()).toBe(true);
    await page.evaluate(()=>(window as unknown as FixtureWindow).finishPlan!());
    await expect.poll(()=>page.getByRole('dialog',{name:'Restore saved draft'}).count()).toBe(1);
-  }finally{await page.close();}
  });
  it('blocks the pending restore when disabled commits and recovers after enabling',async()=>{
-  const page=await pendingRestore();try{
+  const page=await pendingRestore();
    await page.evaluate(()=>(window as unknown as FixtureWindow).disable());
    await expect.poll(()=>page.getByRole('button',{name:'Saved drafts',exact:true}).isDisabled()).toBe(true);
    await page.evaluate(()=>(window as unknown as FixtureWindow).finishPlan!());
@@ -69,6 +63,5 @@ describe('saved draft committed ownership',()=>{
    await page.getByRole('button',{name:'Restore',exact:true}).click();
    await page.evaluate(()=>(window as unknown as FixtureWindow).finishPlan!());
    await expect.poll(()=>page.getByRole('dialog',{name:'Restore saved draft'}).count()).toBe(1);
-  }finally{await page.close();}
  });
 });

@@ -152,12 +152,15 @@ describe('M01 current dependency compatibility execution', () => {
     expect(receipt.contracts.every(contract => contract.status === 'BLOCKED')).toBe(true);
   }, 120_000);
 
-  it('blocks successful assertions if current tracked source changes during execution', async () => {
+  it.each([
+    ['blocks successful assertions if current tracked source changes during execution', 'writeFileSync', "writeFileSync('packages/contracts/index.ts', 'export const value = 99;\\n');", 'changes owned fixture source'],
+    ['blocks successful assertions if the supplied source-lock bytes change during execution', 'appendFileSync', "appendFileSync('../source-lock.json', '\\n');", 'changes owned fixture lock'],
+  ] as const)('%s', async (_title, method, operation, name) => {
     const value = fixture([
       "import { expect, test } from 'vitest';",
-      "import { writeFileSync } from 'node:fs';",
-      "test('changes owned fixture source', () => {",
-      "  writeFileSync('packages/contracts/index.ts', 'export const value = 99;\\n');",
+      `import { ${method} } from 'node:fs';`,
+      `test('${name}', () => {`,
+      `  ${operation}`,
       "  expect(true).toBe(true);",
       "});",
     ].join('\n'));
@@ -166,6 +169,7 @@ describe('M01 current dependency compatibility execution', () => {
     expect(receipt.status).toBe('BLOCKED');
     expect(receipt.issues.map(issue => issue.code)).toContain('SOURCE_CHANGED_DURING_EXECUTION');
   }, 120_000);
+
 
   it('blocks a declared file that contains no executable test assertions', async () => {
     const value = fixture('export const unexecutedContract = true;\n');
@@ -173,21 +177,6 @@ describe('M01 current dependency compatibility execution', () => {
     expect(receipt.commands[1]?.status, JSON.stringify(receipt.issues)).toBe('FAIL');
     expect(receipt.status).toBe('BLOCKED');
     expect(receipt.contracts.every(contract => contract.status === 'BLOCKED')).toBe(true);
-  }, 120_000);
-
-  it('blocks successful assertions if the supplied source-lock bytes change during execution', async () => {
-    const value = fixture([
-      "import { expect, test } from 'vitest';",
-      "import { appendFileSync } from 'node:fs';",
-      "test('changes owned fixture lock', () => {",
-      "  appendFileSync('../source-lock.json', '\\n');",
-      "  expect(true).toBe(true);",
-      "});",
-    ].join('\n'));
-    const receipt = await value.run();
-    expect(receipt.commands[1]?.status, JSON.stringify(receipt.issues)).toBe('PASS');
-    expect(receipt.status).toBe('BLOCKED');
-    expect(receipt.issues.map(issue => issue.code)).toContain('SOURCE_CHANGED_DURING_EXECUTION');
   }, 120_000);
 
   const invalidCases: [string, (value: ReturnType<typeof fixture>) => void][] = [

@@ -69,6 +69,12 @@ export const threadStatus = (thread: Thread) =>
 export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
+/** Display title capped for one-line screen-reader transition announcements (#2201). */
+export const announcementTitle = (thread: Thread) => {
+  const title = displayThreadTitle(thread);
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title;
+};
+
 export type SidebarGroups = { pinned: Thread[]; working: Thread[]; settled: Thread[]; remaining: Thread[] };
 
 export const sidebarThreadGroups = (
@@ -177,7 +183,7 @@ export function ShellSidebar({
   onPlaceThread?: (thread: Thread) => void;
   onConnectProject?: () => void;
   detachNavigation?: () => void;
-  detachThread?: (thread: Thread) => void;
+  detachThread?: (thread: Thread) => Promise<boolean>;
   details?: Record<string, { branch?: string; provider?: string }>;
   hoverBlocked?: boolean;
   onOpenThreadPR?: (target:ThreadHoverPRTarget,scope:ThreadHoverScope)=>void;
@@ -207,6 +213,15 @@ export function ShellSidebar({
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
+  const transitionNoticeTimer = useRef<number>(0);
+  // Announces a user-triggered thread state transition in the persistent status
+  // region; resetting the text first so identical consecutive messages re-announce.
+  const announceTransition = (text: string) => {
+    window.clearTimeout(transitionNoticeTimer.current);
+    setLiveStatus('');
+    transitionNoticeTimer.current = window.setTimeout(() => setLiveStatus(text), 30);
+  };
+  useEffect(() => () => window.clearTimeout(transitionNoticeTimer.current), []);
   useEffect(() => {
     setReorderNotice(undefined);
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
@@ -266,12 +281,27 @@ export function ShellSidebar({
   const { pinned, working, settled, remaining } = sidebarThreadGroups(matching, filter, preferences.showWorkingSection);
 
   const orderedRemaining = orderSidebarProjects(remaining, preferences.projectGrouping, preferences.projectOrder);
+  // #2203: consecutive project buckets of the grouped ordering; ordering already
+  // clusters rows by project, so first-appearance order is the project order.
+  const projectSectionKey = (item: Thread) =>
+    item.projectId ? `project:id:${item.projectId}` : item.projectName ? `project:name:${item.projectName}` : 'project:personal';
+  const projectBuckets: { key: string; label: string; projectId: string | null | undefined; rows: Thread[] }[] = [];
+  if (preferences.projectGrouping) {
+    for (const item of orderedRemaining) {
+      const key = projectSectionKey(item);
+      const last = projectBuckets[projectBuckets.length - 1];
+      if (last && last.key === key) last.rows.push(item);
+      else projectBuckets.push({ key, label: item.projectName || 'Personal', projectId: item.projectId, rows: [item] });
+    }
+  }
   const settledFolded = layout.folded['settled'] ?? false;
   const visibleSettled = showAllSettled ? settled : settled.slice(0, 6);
   const navigableThreads = [
     ...(layout.folded.pinned ? [] : pinned),
     ...(layout.folded.working ? [] : working),
-    ...orderedRemaining,
+    ...(preferences.projectGrouping
+      ? projectBuckets.filter(bucket => !(layout.folded[bucket.key] ?? false)).flatMap(bucket => bucket.rows)
+      : orderedRemaining),
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
@@ -298,6 +328,10 @@ export function ShellSidebar({
     ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
     : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
     : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`;
+  const [liveStatus, setLiveStatus] = useState(searchStatus);
+  useEffect(() => {
+    setLiveStatus(current => current === searchStatus ? current : searchStatus);
+  }, [searchStatus]);
   const reorderPauseId = useId();
   const rowShortcuts = ariaKeyShortcuts([
     ...(onPlaceThread ? ['thread-place' as const] : []),
@@ -426,22 +460,22 @@ export function ShellSidebar({
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
-          ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
+          ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: async () => { if (await detachThread(item)) announceTransition(`"${announcementTitle(item)}" detached`); }}] : []),
           {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
           {id: 'move-up', label: 'Move up', icon: <ArrowUp size={13} aria-hidden="true" />, shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, -1); }},
           {id: 'move-down', label: 'Move down', icon: <ArrowDown size={13} aria-hidden="true" />, shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
-            onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
+            onSelect: async () => { const next = !item.presentation?.pinned; if (await presentation(item, {pinned: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'pinned' : 'unpinned'}`); }},
           {id: 'mute-completions', label: 'Mute completion alerts', icon: <BellOff size={13} />, checked: item.presentation?.completionAlertsMuted === true,
             title: 'Silence future completion banners and sounds. Failures and requests still follow notification settings.',
             onSelect: async () => { const next = !(item.presentation?.completionAlertsMuted === true); try { if (await presentation(item, {completionAlertsMuted: next})) toast(next ? `Future completion alerts muted for “${displayThreadTitle(item)}”. Failures and requests still follow notification settings.` : `Completion alerts unmuted for “${displayThreadTitle(item)}”. Earlier completions will not replay.`, {durationMs: 6000}); } catch { toast('Could not save completion alert preference. Try again.', {tone: 'error'}); } }},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
-            onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
+            onSelect: async () => { const next = !item.presentation?.unread; if (await presentation(item, {unread: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`); }},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
@@ -488,6 +522,7 @@ export function ShellSidebar({
           aria-keyshortcuts={rowShortcuts}
           aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
+            let hoverKeyHandled = false;
             if (onPlaceThread && event.altKey && event.key === 'Enter') {
               event.preventDefault();
               onPlaceThread(item);
@@ -495,6 +530,9 @@ export function ShellSidebar({
             }
             if (!document.querySelector('dialog[open]')) {
               if (event.key === 'Escape') {
+                trigger.onKeyDown?.(event);
+                hoverKeyHandled = true;
+                if (event.defaultPrevented) return;
                 event.preventDefault();
                 event.stopPropagation();
                 if (!reorder.cancel()) searchRef.current?.focus();
@@ -513,7 +551,7 @@ export function ShellSidebar({
               }
             }
             if (reorder.key(item, event)) return;
-            trigger.onKeyDown?.(event);
+            if (!hoverKeyHandled) trigger.onKeyDown?.(event);
           }}
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
@@ -610,8 +648,23 @@ export function ShellSidebar({
     return children;
   };
 
-  const group = (key: RowSection, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode } = {}) => {
-    const children = mergedRows(items, key);
+  // Ghost splice for a project bucket: rows are a subsequence of the flat
+  // ordering, so the insertion point counts bucket rows rendered before the
+  // ghost's last flat index.
+  const mergedProjectRows = (bucket: { key: string; rows: Thread[] }) => {
+    const children: ReactNode[] = bucket.rows.map(item => row(item, false));
+    for (const id of leavingRows) {
+      const entry = renderedRows.current.get(id);
+      if (entry && entry.section === 'flat' && !present.has(id) && projectSectionKey(entry.row) === bucket.key) {
+        const at = bucket.rows.filter(item => (renderedRows.current.get(item.id)?.index ?? 0) < entry.index).length;
+        children.splice(Math.min(at, children.length), 0, row(entry.row, false, true));
+      }
+    }
+    return children;
+  };
+
+  const group = (key: string, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode; project?: { name: string; projectId: string | null | undefined }; children?: ReactNode[] } = {}) => {
+    const children = opts.children ?? mergedRows(items, key as RowSection);
     if (!items.length && !children.length && !opts.keepVisible) return null;
     const folded = layout.folded[key] ?? false;
     return (
@@ -626,7 +679,12 @@ export function ShellSidebar({
             }}
           >
             <ChevronRight size={11} />
-            <span>{label}</span>
+            {opts.project && (
+              <span className="thread-project-monogram thread-group-monogram" style={{ color: projectColor({ kind: 'local' }, opts.project.projectId ?? undefined, preferences.projectColors) }} aria-hidden="true">
+                {projectMonogram(opts.project.name)}
+              </span>
+            )}
+            <span className={opts.project ? 'thread-group-project-label' : undefined}>{label}</span>
             <small>{items.length}</small>
           </button>
         </h2>
@@ -773,7 +831,7 @@ export function ShellSidebar({
       {/* Persistent live region: announcements must update an existing
           element — mounting a status region is missed by some screen readers. */}
       <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? searchStatus}
+        {reorderNotice ?? liveStatus}
       </div>
       <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
       {filter !== 'all' && (
@@ -789,7 +847,15 @@ export function ShellSidebar({
           empty: <div className="sidebar-pinned-empty" role="note">Pin a thread from its ⋯ menu, or drag it here.</div>,
         })}
         {group('working', 'Working', working, { list: 'working' })}
-        {flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
+        {preferences.projectGrouping ? (
+          orderedRemaining.length > 0 && (
+            // Project sections nest inside the one flat drop list so drag/keyboard
+            // reorder keeps measuring the same document order across buckets.
+            <div className="thread-flat-list" data-thread-list="flat">
+              {projectBuckets.map(bucket => group(bucket.key, bucket.label, bucket.rows, { project: { name: bucket.label, projectId: bucket.projectId }, children: mergedProjectRows(bucket) }))}
+            </div>
+          )
+        ) : flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
         {reorder.indicatorTop != null && <div className="sidebar-drop-indicator" style={{ top: reorder.indicatorTop }} aria-hidden="true" />}
         {(settled.length > 0 || settledRows.length > 0) && (
           <section className="thread-group thread-group-settled" data-thread-list="settled">

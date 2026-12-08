@@ -38,6 +38,28 @@ function isDescendantPopover(container: Element | null, target: Node): boolean {
   return false;
 }
 
+const nonmodalFocusSelector = 'button:not(:disabled), input:not(:disabled), textarea:not(:disabled), select:not(:disabled), a[href], summary, [tabindex="0"]';
+
+function nonmodalControl(element: HTMLElement): boolean {
+  if (!visible(element) || element.closest('[inert], [hidden], [aria-hidden="true"]')) return false;
+  const style = element.ownerDocument.defaultView?.getComputedStyle(element);
+  return style?.visibility !== 'collapse';
+}
+
+function nonmodalControls(root: HTMLElement): HTMLElement[] {
+  return Array.from(root.querySelectorAll<HTMLElement>(nonmodalFocusSelector)).filter(nonmodalControl);
+}
+
+function nonmodalReceiver(anchor: HTMLElement | null): HTMLElement | null {
+  const document = anchor?.ownerDocument;
+  if (!document) return null;
+  for (const selector of ['.workspace-layouts-trigger', '.workspace-panel-toggle']) {
+    const target = Array.from(document.querySelectorAll<HTMLElement>(selector)).find(element => nonmodalControl(element) && !element.matches(':disabled'));
+    if (target) return target;
+  }
+  return escapeFocusTarget(anchor);
+}
+
 export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'children'> {
   anchor: RefObject<HTMLElement | null>;
   /** Optional viewport geometry within the real anchor, such as a visible text range. */
@@ -46,6 +68,7 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   getBoundary?: () => OverlayAnchor | null;
   contentRef?: RefObject<HTMLDivElement | null>;
   initialFocus?: RefObject<HTMLElement | null>;
+  focusMode?: 'contained' | 'nonmodal';
   open: boolean;
   present?: boolean;
   width: number;
@@ -59,23 +82,24 @@ export interface PopoverProps extends Omit<HTMLAttributes<HTMLDivElement>, 'chil
   children: ReactNode;
 }
 
-export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initialFocus, open, present, width, height, contentSized = false, preferredSide, align, layoutRevision,
+export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initialFocus, focusMode = 'contained', open, present, width, height, contentSized = false, preferredSide, align, layoutRevision,
   onDismiss, onReady, children, className = '', style, onKeyDown, ...attributes }: PopoverProps) {
   const ownRef = useRef<HTMLDivElement>(null), content = contentRef ?? ownRef;
   const dismiss = useRef(onDismiss); dismiss.current = onDismiss;
   const ready = useRef(onReady); ready.current = onReady;
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
-  const modality = useRef('pointer'), origin = useRef('pointer'), previousOpen = useRef(false);
-  if (open && !previousOpen.current) origin.current = anchor.current?.matches(':focus-visible') ? 'keyboard' : modality.current;
+  const modality = useRef('pointer'), origin = useRef('pointer'), activation = useRef('pointer'), previousOpen = useRef(false);
+  if (open && !previousOpen.current) { activation.current = modality.current; origin.current = anchor.current?.matches(':focus-visible') ? 'keyboard' : modality.current; }
   previousOpen.current = open;
   useLayoutEffect(() => {
     const owner = anchor.current?.ownerDocument ?? document;
     const pointer = () => { modality.current = 'pointer'; };
     const keyboard = () => { modality.current = 'keyboard'; };
     owner.addEventListener('pointerdown', pointer, true);
+    owner.addEventListener('pointerover', pointer, true);
     owner.addEventListener('keydown', keyboard, true);
-    return () => { owner.removeEventListener('pointerdown', pointer, true); owner.removeEventListener('keydown', keyboard, true); };
+    return () => { owner.removeEventListener('pointerdown', pointer, true); owner.removeEventListener('pointerover', pointer, true); owner.removeEventListener('keydown', keyboard, true); };
   }, [anchor]);
   // Without an owner-managed `present`, stay mounted until the CSS exit finishes.
   const [exit, setExit] = useState({ open, leaving: false });
@@ -152,8 +176,16 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   }, [open, root, placement, anchor, content]);
 
   useLayoutEffect(() => {
-    if (open && root) { initialFocus?.current?.focus(); ready.current?.(); }
-  }, [open, root, initialFocus]);
+    if (!open || !root) return;
+    if (focusMode === 'nonmodal') {
+      if (initialFocus?.current && activation.current === 'keyboard') {
+        const first = content.current ? nonmodalControls(content.current)[0] : undefined;
+        if (first) first.focus();
+        else { dismiss.current(); escapeFocusTarget(anchor.current)?.focus({ preventScroll: true }); }
+      }
+    } else initialFocus?.current?.focus();
+    ready.current?.();
+  }, [open, root, initialFocus, focusMode, anchor, content]);
 
   useEffect(() => {
     if (!open || !anchor.current) return;
@@ -164,18 +196,26 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
       if (isDescendantPopover(content.current, target)) return;
       dismiss.current();
     };
+    const anchorTab = (event: KeyboardEvent) => {
+      if (focusMode !== 'nonmodal' || event.key !== 'Tab' || event.defaultPrevented || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.target !== anchor.current) return;
+      const first = content.current ? nonmodalControls(content.current)[0] : undefined;
+      event.preventDefault();
+      if (first) first.focus();
+      else { dismiss.current(); nonmodalReceiver(anchor.current)?.focus({ preventScroll: true }); }
+    };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
-    // A focused control that disables drops focus to <body>; pull it back inside.
-    // Microtask scheduling lets this nested retention win over an owning modal's
-    // frame-deferred retention, so focus is not yanked out of the popover.
-    const release = retainFocus(document, () => content.current);
+    anchor.current.addEventListener('keydown', anchorTab);
+    // A focused control that disables drops focus to <body>; contained popovers
+    // pull it back inside. Nonmodal control owners own that recovery instead.
+    const release = focusMode === 'nonmodal' ? undefined : retainFocus(document, () => content.current);
     return () => {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
-      release();
+      anchor.current?.removeEventListener('keydown', anchorTab);
+      release?.();
     };
-  }, [open, anchor, content]);
+  }, [open, anchor, content, focusMode]);
 
   if (!(present ?? (open || leaving)) || !root || !placement) return null;
   const { side, ...geometry } = placement;
@@ -184,8 +224,18 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
     data-state={open ? 'open' : 'closed'} data-motion-origin={origin.current} aria-hidden={!open} inert={!open}
     style={{ ...style, ...popupGeometry, position: 'fixed', '--popover-max-height': `${geometry.height}px` } as CSSProperties & { '--popover-max-height': string }} onKeyDown={event => {
       onKeyDown?.(event);
+      if (focusMode === 'nonmodal' && event.key === 'Tab' && !event.defaultPrevented && !event.nativeEvent.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey) {
+        const controls = content.current ? nonmodalControls(content.current) : [], active = content.current?.ownerDocument.activeElement as HTMLElement | null;
+        if (event.shiftKey && active === controls[0]) {
+          event.preventDefault(); dismiss.current(); escapeFocusTarget(anchor.current)?.focus({ preventScroll: true });
+        } else if (!event.shiftKey && active === controls[controls.length - 1]) {
+          const view = content.current?.ownerDocument.defaultView;
+          dismiss.current();
+          view?.requestAnimationFrame(() => nonmodalReceiver(anchor.current)?.focus({ preventScroll: true }));
+        }
+      }
       if (event.key === 'Escape' && !event.defaultPrevented && !event.nativeEvent.isComposing && event.keyCode !== 229 && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) {
-        event.preventDefault(); event.stopPropagation(); dismiss.current(); escapeFocusTarget(anchor.current)?.focus();
+        event.preventDefault(); event.stopPropagation(); dismiss.current(); escapeFocusTarget(anchor.current)?.focus(focusMode === 'nonmodal' ? { preventScroll: true } : undefined);
       }
     }}>{children}</div>, root);
 }

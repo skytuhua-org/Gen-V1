@@ -6,6 +6,7 @@ import { Store } from '../packages/storage/store';
 import { ContextAuxiliaryCoordinator, CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES, type ContextAuxiliaryApproval, type ContextAuxiliaryPurpose } from '../packages/core/context-auxiliary';
 import { SHADOW_OBSERVER_TIMEOUT_MS } from '../packages/core/context-relevance';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
+import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 
 type Script = (input: StartRun, callbacks: RuntimeCallbacks) => void | Promise<void>;
 interface Harness { store: Store; coordinator: ContextAuxiliaryCoordinator; starts: StartRun[]; cancels: number; disposals: number; toolErrors: unknown[] }
@@ -30,9 +31,8 @@ function harness(script: Script, approval: (purpose: ContextAuxiliaryPurpose) =>
     factory: (): RuntimeAdapter => {
       let callbacks!: RuntimeCallbacks;
       let current: StartRun | undefined;
-      return {
+      return testRuntimeAdapter({
         configure: next => { callbacks = next; },
-        models: async () => [],
         start: async input => {
           current = input;
           state.starts.push({ ...input, resources: [...input.resources] });
@@ -46,7 +46,7 @@ function harness(script: Script, approval: (purpose: ContextAuxiliaryPurpose) =>
         compact: async () => { throw new Error('compact denied'); },
         history: async () => { throw new Error('history denied'); },
         dispose: async () => { state.disposals++; },
-      };
+      });
     },
     admit: async () => () => {},
   });

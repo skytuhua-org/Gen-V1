@@ -3,28 +3,10 @@ import { isConnectionProviderId, type ConnectionProviderId } from './connections
 import { isAccountId } from './accounts.ts';
 
 /** Public metadata only. A configured credential does not establish identity or entitlement. */
-export interface AccountAuthTarget { providerId: ConnectionProviderId; accountId: string | null }
-export interface AccountIdentity {
-  availability: 'verified' | 'metadata' | 'unavailable';
-  subject: string | null;
-  email: string | null;
-  organization: string | null;
-  subscription: string | null;
-}
-export interface AccountAuthStatus extends AccountAuthTarget {
-  state: 'signed-out' | 'configured' | 'authenticated' | 'rejected' | 'signing-in' | 'blocked' | 'unknown' | 'unavailable';
-  identity: AccountIdentity;
-  lastCheckedAt: string | null;
-  localSignout: boolean;
-  message: string;
-}
-export interface AccountLoginFlow extends AccountAuthTarget {
-  id: string;
-  state: 'opening' | 'waiting' | 'cancelling' | 'completed' | 'cancelled' | 'failed' | 'blocked';
-  startedAt: string;
-  updatedAt: string;
-  message: string;
-}
+export type AccountAuthTarget = z.infer<typeof accountAuthTargetSchema>;
+export type AccountIdentity = z.infer<typeof accountIdentitySchema>;
+export type AccountAuthStatus = z.infer<typeof accountAuthStatusSchema>;
+export type AccountLoginFlow = z.infer<typeof accountLoginFlowSchema>;
 export const unavailableIdentity = (): AccountIdentity => ({ availability: 'unavailable', subject: null, email: null, organization: null, subscription: null });
 
 const providerIdSchema = z.custom<ConnectionProviderId>(isConnectionProviderId);
