@@ -16,7 +16,17 @@ export function createWidgetRuntime(options: WidgetRuntimeOptions) {
   const pendingMessages: Record<string, unknown>[] = [];
   const abort = new AbortController();
   const frame = (type: string, payload: unknown) => iframe.contentWindow?.postMessage({ channel: 'harness-widget', ...identity, type, payload }, '*');
-  const postWorker = (message: Record<string, unknown>) => frame('worker.post', message);
+  // The untrusted worker receives protocol data only. Envelope credentials and
+  // mount identity remain confined to the trusted receiver frame.
+  const workerMessage = (message: Record<string, unknown>): Record<string, unknown> => {
+    if (message.type === 'init') return { type: 'init', inputs: message.inputs, state: message.state, theme: message.theme, stateRevision: message.stateRevision };
+    if (message.type === 'start') return { type: 'start', html: message.html, stateSchemaVersion: message.stateSchemaVersion };
+    if (message.type === 'ping') return { type: 'ping', nonce: message.nonce };
+    const forwarded: Record<string, unknown> = { type: message.type };
+    if (Object.hasOwn(message, 'payload')) forwarded.payload = message.payload;
+    return forwarded;
+  };
+  const postWorker = (message: Record<string, unknown>) => frame('worker.post', workerMessage(message));
   function startWorker() {
     if (disposed || !frameReady || !workerSource || workerStarted) return;
     workerStarted = true; lastPong = performance.now();

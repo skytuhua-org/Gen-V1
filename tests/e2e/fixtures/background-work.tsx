@@ -9,25 +9,38 @@ declare global { interface Window { backgroundWork: { calls: Call[]; respondMode
 window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success', outputExtra: '' };
 
 const owner = (threadId: string) => ({ threadId, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null });
-const base = { lifetime: 'RUN' as const, outputRef: null, error: null, deadlineMs: 1_700_000_600_000, startedAtMs: 1_700_000_000_000, settledAtMs: null, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z', processIdentity: null };
+const fixtureNow = Date.now();
+const base = { lifetime: 'RUN' as const, outputRef: null, error: null, deadlineMs: fixtureNow + 600_000, startedAtMs: fixtureNow - 2_000, settledAtMs: null, createdAt: new Date(fixtureNow - 2_000).toISOString(), updatedAt: new Date(fixtureNow - 2_000).toISOString(), processIdentity: null };
 const initial: BackgroundViewData = {
   sequence: 7,
   works: [
     { ...base, workId: 'w-queued', owner: owner('thread-a'), kind: 'MAINTENANCE', state: 'QUEUED', outcome: null, blockedReason: null, title: 'Nightly verification', command: null, startedAtMs: null },
-    { ...base, workId: 'w-event', owner: owner('thread-h'), kind: 'MAINTENANCE', state: 'WAITING_EVENT', outcome: null, blockedReason: null, title: 'Event-dependent cleanup', command: null, startedAtMs: null },
+    { ...base, workId: 'w-event', owner: owner('thread-h'), kind: 'MAINTENANCE', lifetime: 'APPROVED_SERVICE', state: 'WAITING_EVENT', outcome: null, blockedReason: null, title: 'Event-dependent cleanup', command: null, startedAtMs: null },
     { ...base, workId: 'w-running', owner: owner('thread-b'), kind: 'COMMAND', state: 'RUNNING', outcome: null, blockedReason: null, title: 'Owned command', command: { executable: '/usr/bin/node', argv: ['-e', 'console.log(1)'], cwd: '/tmp/project' }, processIdentity: { pid: 4242, creationToken: '9911' } },
     { ...base, workId: 'w-human', owner: owner('thread-c'), kind: 'EXTERNAL_TASK', state: 'WAITING_HUMAN', outcome: null, blockedReason: null, title: 'Blocked external step', command: null },
     { ...base, workId: 'w-credential', owner: owner('thread-f'), kind: 'EXTERNAL_TASK', state: 'WAITING_HUMAN', outcome: null, blockedReason: null, title: 'Credential step', command: null },
     { ...base, workId: 'w-blocked', owner: owner('thread-d'), kind: 'REVIEW', state: 'BLOCKED', outcome: null, blockedReason: 'HOLD_FORK_API', title: 'Review fork', command: null },
-    { ...base, workId: 'w-ok', owner: owner('thread-e'), kind: 'COMMAND', state: 'SETTLED', outcome: 'SUCCEEDED', blockedReason: null, title: 'Finished command', command: null, settledAtMs: 1_700_000_030_000 },
-    { ...base, workId: 'w-failed', owner: owner('thread-e'), kind: 'COMMAND', state: 'SETTLED', outcome: 'FAILED', blockedReason: null, title: 'Failed command', command: null, settledAtMs: 1_700_000_030_000 },
-    { ...base, workId: 'w-cancelled', owner: owner('thread-e'), kind: 'MAINTENANCE', state: 'SETTLED', outcome: 'CANCELLED', blockedReason: null, title: 'Cancelled idle', command: null, settledAtMs: 1_700_000_030_000 },
+    { ...base, workId: 'w-blocked-profile', owner: owner('thread-d1'), kind: 'REVIEW', state: 'BLOCKED', outcome: null, blockedReason: 'HOLD_EXECUTION_PROFILE', title: 'Execution profile hold', command: null },
+    { ...base, workId: 'w-blocked-drift', owner: owner('thread-d2'), kind: 'REVIEW', state: 'BLOCKED', outcome: null, blockedReason: 'HOLD_SOURCE_DRIFT', title: 'Source drift hold', command: null },
+    { ...base, workId: 'w-blocked-supervisor', owner: owner('thread-d3'), kind: 'MAINTENANCE', state: 'BLOCKED', outcome: null, blockedReason: 'HOLD_SUPERVISOR', title: 'Supervisor hold', command: null },
+    { ...base, workId: 'w-blocked-toolchain', owner: owner('thread-d4'), kind: 'COMMAND', state: 'BLOCKED', outcome: null, blockedReason: 'HOLD_TOOLCHAIN', title: 'Toolchain hold', command: null },
+    { ...base, workId: 'w-blocked-worktree', owner: owner('thread-d5'), kind: 'COMMAND', state: 'BLOCKED', outcome: null, blockedReason: 'HOLD_WORKTREE_OWNER', title: 'Worktree hold', command: null },
+    { ...base, workId: 'w-blocked-intake', owner: owner('thread-d6'), kind: 'EXTERNAL_TASK', state: 'BLOCKED', outcome: null, blockedReason: 'INTAKE_APPROVAL_REQUIRED', title: 'Intake approval hold', command: null },
+    { ...base, workId: 'w-blocked-followup', owner: owner('thread-d7'), kind: 'EXTERNAL_TASK', state: 'BLOCKED', outcome: null, blockedReason: 'FOLLOW_UP_UNAVAILABLE', title: 'Follow-up hold', command: null },
+    { ...base, workId: 'w-blocked-unlisted', owner: owner('thread-d8'), kind: 'COMMAND', state: 'BLOCKED', outcome: null, blockedReason: 'UNLISTED_HOST_HOLD', title: 'Unlisted host hold', command: null },
+    { ...base, workId: 'w-blocked-sentence', owner: owner('thread-d9'), kind: 'COMMAND', state: 'BLOCKED', outcome: null, blockedReason: 'backend supplied detail', title: 'Sentence-like hold', command: null },
+    { ...base, workId: 'w-ok', owner: owner('thread-e'), kind: 'COMMAND', state: 'SETTLED', outcome: 'SUCCEEDED', blockedReason: null, title: 'Finished command', command: null, settledAtMs: fixtureNow - 1_000 },
+    { ...base, workId: 'w-failed', owner: owner('thread-e'), kind: 'COMMAND', state: 'SETTLED', outcome: 'FAILED', blockedReason: null, title: 'Failed command', command: null, settledAtMs: fixtureNow - 1_000 },
+    { ...base, workId: 'w-cancelled', owner: owner('thread-e'), kind: 'MAINTENANCE', state: 'SETTLED', outcome: 'CANCELLED', blockedReason: null, title: 'Cancelled idle', command: null, settledAtMs: fixtureNow - 1_000 },
     { ...base, workId: 'w-unknown', owner: owner('thread-g'), kind: 'COMMAND', state: 'UNKNOWN', outcome: null, blockedReason: null, title: 'Orphaned command', command: null, error: 'The host restarted before an exit receipt was observed.' },
   ],
   schedules: [
-    { wakeupId: 's-interval', taskId: 'w-queued', state: 'PENDING', paused: false, trigger: { kind: 'INTERVAL_UTC', anchorMs: 1_700_000_000_000, intervalMs: 60_000 }, scheduleTimezone: 'Europe/Berlin', nextDueAtMs: 1_700_000_060_000, lastRunAtMs: 1_700_000_000_000, skippedTotal: 4 },
+    { wakeupId: 's-interval', taskId: 'w-queued', state: 'PENDING', paused: false, trigger: { kind: 'INTERVAL_UTC', anchorMs: 1_700_000_000_000, intervalMs: 3_600_000 }, scheduleTimezone: 'Europe/Berlin', nextDueAtMs: 1_700_003_600_000, lastRunAtMs: 1_700_000_000_000, skippedTotal: 4 },
     { wakeupId: 's-event', taskId: 'w-blocked', state: 'PENDING', paused: false, trigger: { kind: 'HOST_EVENT', eventKind: 'runtime.settled', correlationKey: 'nightly' }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: null, skippedTotal: 0 },
     { wakeupId: 's-once', taskId: 'w-running', state: 'DELIVERED', paused: true, trigger: { kind: 'AT_UTC', dueAtMs: 1_700_000_000_000 }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: 1_700_000_000_000, skippedTotal: 0 },
+    { wakeupId: 's-event-human', taskId: 'w-human', state: 'CLAIMED', paused: false, trigger: { kind: 'HOST_EVENT', eventKind: 'humanStep.answered', correlationKey: 'answer' }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: null, skippedTotal: 0 },
+    { wakeupId: 's-cancelled', taskId: 'w-ok', state: 'CANCELLED', paused: false, trigger: { kind: 'INTERVAL_UTC', anchorMs: 1_700_000_000_000, intervalMs: 86_400_000 }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: null, skippedTotal: 0 },
+    { wakeupId: 's-blocked', taskId: 'w-blocked', state: 'BLOCKED', paused: false, trigger: { kind: 'INTERVAL_UTC', anchorMs: 1_700_000_000_000, intervalMs: 1_000 }, scheduleTimezone: null, nextDueAtMs: null, lastRunAtMs: null, skippedTotal: 0 },
   ],
   humanSteps: [
     { requestId: 'req-1', owner: owner('thread-c'), questionRevision: 2, responseSchema: { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] }, requiredAction: 'answer', deliveryState: 'PENDING', resumeBinding: { workId: 'w-human', threadId: 'thread-c' } },
@@ -44,7 +57,7 @@ const initial: BackgroundViewData = {
       { intakeId: 'i-rejected', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_3', receivedAt: '2026-11-16T00:00:10Z', disposition: 'REJECTED', rejectionReason: 'WRONG_REPOSITORY', proposedTask: { title: 'Wrong repo', sourceUrl: 'https://github.com/other/repo/issues/1', issueNumber: 1 }, decision: null },
     ],
   },
-  closeSummary: { serviceSupervisorProven: false, runWorkStopsWithApp: true, uncertainWork: 1, activeWork: 5 },
+  closeSummary: { serviceSupervisorProven: false, runWorkStopsWithApp: true, uncertainWork: 1, activeWork: 16 },
 };
 const empty: BackgroundViewData = { ...initial, works: [], schedules: [], humanSteps: [], intake: { ...initial.intake, records: [] }, closeSummary: { serviceSupervisorProven: false, runWorkStopsWithApp: true, uncertainWork: 0, activeWork: 0 } };
 const transcript = Array.from({ length: 80 }, (_, index) => `transcript line ${String(index + 1)}`).join('\n');

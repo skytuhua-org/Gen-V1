@@ -1,9 +1,8 @@
-import { randomUUID, scryptSync } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { cpus, totalmem } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -12,6 +11,7 @@ import { cases, type TaskCase } from './cases.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 import { driverArgvDigest } from './driver-argv.ts';
+import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
 import { codingVerifierSource } from './verifiers.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
@@ -34,39 +34,7 @@ export function supportsPiControlCase(task: TaskCase): boolean {
 }
 const mutationTools = new Set(['edit', 'write']);
 
-type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
-type Row = {
-  slotId: string;
-  execution: Execution;
-  fixtureDigest: string;
-  harnessCommit: string;
-  evidence?: { captures: { channel: 'artifact' | 'host' | 'filesystem' | 'test'; key: string; value: unknown }[]; assistantText?: string };
-  usage?: unknown[];
-  usageCoverage?: 'complete' | 'partial' | 'unknown';
-  elapsedMs?: number;
-  startedAt?: string;
-  settledAt?: string | null;
-  error?: string;
-};
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
-
-function accountScopeDigest(key: string): string {
-  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
-  if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
-  const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
-  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');
-  const scope = { iss: payload.iss, sub: payload.sub, aud: payload.aud, clientId: payload.client_id, scope: payload.scope };
-  return scryptSync(JSON.stringify(scope), 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
-}
-
-function hardwareDigest(): string {
-  return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
-}
-
-function terraPricingVersion(): string {
-  const inputRate = 1, outputRate = 5, cacheReadRate = 0.05, cacheWriteRate = 1.25;
-  return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
-}
 
 function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
