@@ -5,6 +5,7 @@
 // only; visual design belongs to the front-end team (T09).
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ExternalLink,GitPullRequest,RefreshCw} from 'lucide-react';
+import {openWebLink} from './open-web-link.ts';
 import {readPublishOperation} from './publish-api.ts';
 import {authenticated,read} from './api.ts';
 import {checkRows,checkSummary,type CheckRow} from './WorkspaceSurfaceBody.tsx';
@@ -88,7 +89,7 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
   {checks!==null&&<p className="thread-pr-card-checks" aria-label="Check summary">{checks.length?checkSummary(checks):'No checks reported yet.'}</p>}
   {error&&<p className="thread-pr-card-error" role="status">{error}</p>}
   <div className="thread-pr-card-actions">
-   <a className="quiet" href={result.url} target="_blank" rel="noreferrer">View on GitHub<ExternalLink size={12} aria-hidden="true"/></a>
+   <a className="quiet" href={result.url} onClick={event=>{event.preventDefault();void openWebLink(result.url).catch(()=>{});}}>View on GitHub<ExternalLink size={12} aria-hidden="true"/></a>
    <button type="button" className="quiet" disabled={refreshing} onClick={()=>void refresh(true)} aria-busy={refreshing||undefined}><RefreshCw size={12} aria-hidden="true"/>{refreshing?'Refreshing…':'Refresh checks'}</button>
    {onOpenPanel&&<button type="button" className="quiet" onClick={onOpenPanel}>Open in Pull request panel</button>}
   </div>
