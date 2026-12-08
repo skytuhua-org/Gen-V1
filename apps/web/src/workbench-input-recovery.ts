@@ -11,17 +11,34 @@ const recoveryKeyTarget=(key:string):{owner:LogicalOwnerV1;inputId:string}|undef
   return {owner:{threadId:decoded[0] as string,projectId:decoded[1] as string|null,workspaceId:decoded[2] as string|null},inputId:decoded[3] as string};
  }catch{return undefined;}
 };
-export async function pendingInputRecoveries(owner:LogicalOwnerV1):Promise<WorkbenchInputRecoveryRequestV1[]>{
+const unreadableRecovery=()=>Error('One active recovery command is unreadable. Valid recovery commands were retained; keep this window open and retry after the journal recovers.');
+export interface PendingInputRecoveryRead{
+ pending:WorkbenchInputRecoveryRequestV1[];
+ degraded:boolean;
+ error?:Error;
+}
+
+/** Reads each recovery row independently so one corrupt journal record cannot erase valid retry custody. */
+export async function readPendingInputRecoveries(owner:LogicalOwnerV1):Promise<PendingInputRecoveryRead>{
  const pending:WorkbenchInputRecoveryRequestV1[]=[];
+ let degraded=false,error:Error|undefined;
  for(const {key,record} of await journalEntries()){
   const target=recoveryKeyTarget(key);
   if(!target||!sameLogicalOwner(target.owner,owner)||!record.value)continue;
   let value:WorkbenchInputRecoveryRequestV1;
   try{value=workbenchInputRecoveryRequestV1Schema.parse(record.value);}
-  catch(cause){throw Error('The active recovery command is unreadable. Keep this window open and retry after the journal recovers.',{cause});}
+  catch{degraded=true;error??=unreadableRecovery();continue;}
   if(sameLogicalOwner(value.logicalOwner,owner)&&key===recoveryCommandKey(owner,value.inputId))pending.push(value);
+  else{degraded=true;error??=unreadableRecovery();}
  }
- return pending;
+ return {pending,degraded,error};
+}
+
+// Legacy callers that cannot carry partial degradation still fail closed when every active row is unreadable.
+export async function pendingInputRecoveries(owner:LogicalOwnerV1):Promise<WorkbenchInputRecoveryRequestV1[]>{
+ const read=await readPendingInputRecoveries(owner);
+ if(read.degraded&&!read.pending.length&&read.error)throw read.error;
+ return read.pending;
 }
 
 /** This local record is retry custody for an existing host input, never a queue
