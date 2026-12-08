@@ -37,6 +37,25 @@ it("runs the retention sweep periodically inside the host lifecycle", async()=>{
  expect(x.store.eventsAfter(0).length).toBeLessThan(before);
 },15_000);
 
+it("surfaces a failed sweep as a bounded diagnostic and retries on the next cadence", async()=>{
+ // keepEvents:-1 fails Store validation on every cadence — the failure must be
+ // observable as a bounded category, never raw exception text, and the cadence
+ // must keep retrying rather than dying or looping tightly.
+ const x=await setup({intervalMs:10,keepEvents:-1,maxBatches:50});
+ await expect.poll(()=>x.store.eventsAfter(0).filter(event=>event.type==="store.retention.error").length,{timeout:5000,interval:10}).toBeGreaterThan(0);
+ const first=x.store.eventsAfter(0).filter(event=>event.type==="store.retention.error")[0];
+ const detail=JSON.stringify(first);
+ expect(detail).toContain("INVALID_INPUT");
+ expect(detail).not.toMatch(/keepEvents must be/);
+ // Retried, not one-shot: more failures accumulate on later cadences.
+ const count=x.store.eventsAfter(0).filter(event=>event.type==="store.retention.error").length;
+ await expect.poll(()=>x.store.eventsAfter(0).filter(event=>event.type==="store.retention.error").length,{timeout:5000,interval:10}).toBeGreaterThan(count);
+ void first;
+ // A failing cadence never blocks shutdown cleanup.
+ await x.service.dispose();
+ expect(true).toBe(true);
+},15_000);
+
 it("cancels the retention cadence before the store closes", async()=>{
  const x=await setup({intervalMs:10,keepEvents:1,maxBatches:50});
  const first=(await x.send("thread.create",{title:"seed"})).result as {id:string};

@@ -282,7 +282,7 @@ export class Service {
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
   private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
-  private retentionTimer:ReturnType<typeof setInterval>;
+  private retentionTimer?:ReturnType<typeof setInterval>;
 
   private readonly source?:SourceIntegration;
   private readonly predictions:ComposerPredictions;
@@ -549,10 +549,6 @@ export class Service {
       releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
     },{extractionFactory:options.memoryExtractionRuntimeFactory,extractionAdmission:options.memoryExtractionAdmission,extractionTimeoutMs:options.memoryExtractionTimeoutMs});
     this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.curateIdle();},60_000);this.curatorTimer.unref();
-    // #3762 (audit H13) — the durable retention sweep now runs inside the host
-    // lifecycle instead of existing only as an uncalled Store primitive: one
-    // periodic bounded pass after readiness, unref'd like the curator cadence.
-    this.retentionTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.runRetentionSweep();},this.options.retentionSweep?.intervalMs??3_600_000);this.retentionTimer.unref();
   }
   /** One bounded retention cadence. Errors stay visible as a diagnostic audit
    * event carrying only a bounded category — never raw exception text, which
@@ -3418,6 +3414,10 @@ export class Service {
     // post-listen in launchHost) so a failed launch never mutates saved work.
     this.agentWork.recover();
     this.purgeMemoryRetention();
+    // #3762 (audit H13) — the durable retention sweep cadence starts only after
+    // recovery completes and the Store is ready, never from the constructor: one
+    // periodic bounded pass, unref'd like the curator cadence.
+    if(!this.retentionTimer){this.retentionTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.runRetentionSweep();},this.options.retentionSweep?.intervalMs??3_600_000);this.retentionTimer.unref();}
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
