@@ -101,3 +101,39 @@ describe('Notes header counter and cap',()=>{
   expect(html).toContain('id="memory-add-disabled-hint"');
  });
 });
+
+describe('thread memory byte-cap add control (issue #4095)',()=>{
+ it('disables Add memory note at exactly 4096 bytes with the byte-cap copy wired in',()=>{
+  const unit=Buffer.byteLength(JSON.stringify([{key:'a',content:''}]))-2; // per-note overhead excluding content
+  const content=4096-unit-2; // array brackets
+  const notes:Note[]=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
+  const html=panel(notes,'t1');
+  expect(Buffer.byteLength(JSON.stringify(notes.map(({key,content})=>({key,content}))))).toBe(4096);
+  expect(html).toContain('id="memory-byte-limit-note"');
+  expect(html).toContain('Thread notes are full. Remove or shorten a note to add another.');
+  const add=html.match(/<button[^>]*aria-label="Add memory note"[^>]*>/)![0];
+  expect(add).toContain('disabled');
+  expect(add).toContain('aria-describedby="memory-byte-limit-note"');
+ });
+ it('keeps Add memory note enabled at 4095 bytes and shows count-cap copy alone at twelve notes',()=>{
+  const unit=Buffer.byteLength(JSON.stringify([{key:'a',content:''}]))-2;
+  const content=4095-unit-2;
+  const under:Note[]=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
+  const htmlUnder=panel(under,'t1');
+  expect(Buffer.byteLength(JSON.stringify(under.map(({key,content})=>({key,content}))))).toBe(4095);
+  const addUnder=htmlUnder.match(/<button[^>]*aria-label="Add memory note"[^>]*>/)![0];
+  expect(addUnder).not.toContain('disabled');
+  expect(htmlUnder).not.toContain('memory-byte-limit-note');
+  const twelve:Note[]=Array.from({length:12},(_,i)=>({id:'n'+i,threadId:'t1',key:'k'+i,content:'x',revision:1,author:'user' as const,updatedAt:''}));
+  const htmlTwelve=panel(twelve,'t1');
+  expect(htmlTwelve).toContain('id="memory-count-limit-note"');
+  expect(htmlTwelve).toContain('12 notes saved. Remove a note to add another.');
+  expect(htmlTwelve).not.toContain('memory-byte-limit-note');
+  const addTwelve=htmlTwelve.match(/<button[^>]*aria-label="Add memory note"[^>]*>/)![0];
+  expect(addTwelve).toContain('aria-describedby="memory-count-limit-note"');
+ });
+ it('shows no cap copy when no thread is selected',()=>{
+  const html=panel([],undefined as unknown as string);
+  expect(html).not.toContain('memory-limit-note');
+ });
+});
