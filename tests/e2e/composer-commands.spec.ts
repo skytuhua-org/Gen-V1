@@ -136,13 +136,14 @@ test('URLs, filesystem paths and composing Enter do not accidentally activate co
   expect(f.commands.filter(command => ['thread.mode', 'message.send'].includes(command.type))).toHaveLength(0);
   await f.input.dispatchEvent('compositionend');
 });
-test('plan and default use canonical mode commands, while Escape reopens only for a retyped token', async ({page}) => {
+test('plan and build use canonical mode commands, while Escape reopens only for a retyped token', async ({page}) => {
   const f = await fixture(page); await f.input.fill('/plan'); const menu = page.getByRole('listbox', {name: 'Commands and skills'}); await expect(menu).toBeVisible();
   await f.input.press('Escape'); await f.input.press('Backspace'); await expect(menu).toHaveCount(0);
   for (let index = 0; index < 4; index++) await f.input.press('Backspace');
   await f.input.pressSequentially('/plan'); await expect(menu).toBeVisible();
   await f.input.press('Enter'); await expect.poll(() => f.commands.filter(command => command.type === 'thread.mode').map(command => command.payload)).toEqual([{mode: 'plan'}]);
-  await f.input.fill('/default'); await expect(page.getByRole('listbox', {name: 'Commands and skills'})).toBeVisible(); await f.input.press('Enter');
+  await f.input.fill('/default'); await expect(menu).toBeVisible(); await expect(page.getByText('No commands or skills found', {exact: true})).toBeVisible(); await expect(menu.getByRole('option')).toHaveCount(0);
+  await f.input.fill('/build'); await expect(menu.getByRole('option', {name: '/build Switch to Build'})).toBeVisible(); await f.input.press('Enter');
   await expect.poll(() => f.commands.filter(command => command.type === 'thread.mode').map(command => command.payload)).toEqual([{mode: 'plan'}, {mode: 'build'}]);
   expect(f.commands.filter(command => command.type === 'message.send')).toHaveLength(0);
 });
