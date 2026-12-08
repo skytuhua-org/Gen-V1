@@ -1,4 +1,5 @@
 import { Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
+import {registerComposerInsert} from './composer-insert';
 import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleStop, FileDown, Folder, FolderKanban, Laptop, LoaderCircle, Menu, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, Sparkles, Square, WifiOff, X } from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
 import type { ArtifactRecord, InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
@@ -558,6 +559,11 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     }
     const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
   };
+
+  // R13: surfaces (e.g. the secret check sheet) insert requests into this thread's
+  // draft through the registry - insert only, never send.
+  useEffect(()=>{if(!thread)return;const target={threadId:thread.id,insert:(text:string)=>{const current=draftLatest.current;updateDraft(current.startsWith(text)?current:text+(current.trim()?'\n\n'+current:''));input.current?.focus();}};return registerComposerInsert(target);},[thread?.id]);
+
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
     {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={handlePublished}/>}
     {thread?.projectId&&<ThreadPullRequestCard key={publishTick} projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}

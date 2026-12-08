@@ -1,4 +1,7 @@
 import {useEffect,useId,useRef,useState,type CSSProperties,type ReactNode} from 'react';
+import {SecretCheckSheet,type SecretCheckScan,type SecretCheckAction} from './SecretCheckSheet.tsx';
+import {useComposerInsert} from './composer-insert.ts';
+import type {SecretScanResult} from './secret-scan-api.ts';
 import {Bot,CalendarClock,ChevronDown,ChevronRight,Code2,FileDiff,Folder,GitBranch,GitCommitHorizontal,ListChecks,MessageSquare,Plus,Server,SlidersHorizontal,Terminal,Undo2} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal.tsx';
 import type {ModelInfo,Snapshot} from '../../../packages/contracts/index.ts';
@@ -35,6 +38,8 @@ export interface ProjectContextCardProps {
 /** Data and callbacks only: this card is safe to consume from either authority's shell. */
 export function ProjectContextCard({picker=false,context,loading,error,threadTitle,plan,planOpen=false,onTogglePlan,fullPlanVisible=false,onAction,onSelectThread,onShowChanges,onConnect,snapshot,threadId,onOpenDetailedPlan,automationItems=[],automationsAvailable=false,composerChangesAvailable=false,connectable:connectableProp=true,modelDefault,onSaveModelDefault,loadDefaultCatalog,modelDefaultOpen,loadSuggestions}:ProjectContextCardProps){
  const planId=useId(),[expanded,setExpanded]=useState<'scripts'|'branch'|'commit'|'lineage'|'model'|null>(null),[busy,setBusy]=useState(false),[actionError,setActionError]=useState(''),[scriptName,setScriptName]=useState(''),[scriptCommand,setScriptCommand]=useState(''),[branch,setBranch]=useState(''),[commit,setCommit]=useState(''),[undoOpen,setUndoOpen]=useState(false),[notice,setNotice]=useState('');
+ const [secretScanRefusal,setSecretScanRefusal]=useState<{scan:SecretCheckScan;payload:Record<string,unknown>;actionKind:SecretCheckAction;scope:'commit'|'push'}|null>(null);
+ const composerInsert=useComposerInsert();
  const [modelDraft,setModelDraft]=useState({modelId:'',thinking:''}),[catalog,setCatalog]=useState<ModelInfo[]|undefined>(),[catalogError,setCatalogError]=useState(''),[modelSaved,setModelSaved]=useState('');
  useEffect(()=>{if(modelDefaultOpen)setExpanded('model');},[modelDefaultOpen]);
  useEffect(()=>{if(expanded==='model')setModelDraft({modelId:modelDefault?.modelId??'',thinking:modelDefault?.thinkingLevel??''});},[expanded,modelDefault]);
@@ -45,6 +50,11 @@ export function ProjectContextCard({picker=false,context,loading,error,threadTit
  const modelSummary=modelDefault?(modelDefaultName??'')+(modelDefault.thinkingLevel?' · '+effortTitle(modelDefault.thinkingLevel):''):'Global default';
  const saveModelDefault=(value:{modelId:string;thinkingLevel:string|null}|null)=>{if(!onSaveModelDefault)return;setModelSaved('');void onSaveModelDefault(value).then(()=>setModelSaved('Saved.')).catch(cause=>setModelSaved(cause instanceof Error?cause.message:'The project default could not be saved.'));};
  const run=(type:string,payload:Record<string,unknown>={})=>{if(!onAction||busy)return;setBusy(true);setActionError('');setNotice('');void onAction(type,payload).then(()=>{setExpanded(null);setCommit('');}).catch(cause=>setActionError(errorMessage(cause, 'The project action could not finish.'))).finally(()=>setBusy(false));};
+ const runCommit=(payload:Record<string,unknown>)=>{if(!onAction||busy)return;setBusy(true);setActionError('');setNotice('');void onAction('commit',payload).then(()=>{setExpanded(null);setCommit('');}).catch(cause=>{
+  const code=(cause as {code?:string})?.code,details=(cause as {details?:{scanId?:string|null;result?:SecretScanResult}})?.details;
+  if((code==='SECRET_DETECTED'||code==='SECRET_SCAN_FAILED')&&details?.result){setSecretScanRefusal({scan:{scanId:details.scanId??null,result:details.result},payload,actionKind:'commit',scope:'commit'});}
+  else setActionError(errorMessage(cause, 'The project action could not finish.'));
+ }).finally(()=>setBusy(false));};
  const undo=context?.undo,undoHead=undo?.head;
  // A changed tip means the reviewed commit is no longer current; the pending
  // confirmation must not carry over to a commit it did not name.
@@ -105,7 +115,7 @@ export function ProjectContextCard({picker=false,context,loading,error,threadTit
      {context.scriptsTruncated?<p className="project-context-note">{context.scriptsTruncated} saved script(s) are not shown because project evidence is bounded.</p>:null}
     </>}
     {context.capabilities.git&&<><button className="project-context-row" aria-busy={busy} disabled={busy||!onAction} title={context.head??undefined} aria-expanded={expanded==='commit'} onClick={()=>toggle('commit')}><GitCommitHorizontal size={16}/><span>Commit</span><ChevronDown size={13}/></button>
-     {expanded==='commit'&&<form onSubmit={event=>{event.preventDefault();run('commit',{message:commit,expectedHead:context.head,revision:context.revision});}}><label>Commit message<textarea value={commit} onChange={event=>setCommit(event.target.value)} required maxLength={4000} rows={2}/></label><div className="project-commit-actions"><button className="secondary" aria-busy={busy} disabled={busy||!commit.trim()}>Commit changes</button>
+     {expanded==='commit'&&<form onSubmit={event=>{event.preventDefault();runCommit({message:commit,expectedHead:context.head,revision:context.revision});}}><label>Commit message<textarea value={commit} onChange={event=>setCommit(event.target.value)} required maxLength={4000} rows={2}/></label><div className="project-commit-actions"><button className="secondary" aria-busy={busy} disabled={busy||!commit.trim()}>Commit changes</button>
       {undo&&<button type="button" className="secondary project-undo-button" aria-busy={busy} disabled={busy||!onAction||!undo.eligible} title={undo.eligible?undefined:undo.reason} onClick={()=>setUndoOpen(true)}><Undo2 size={13}/>Undo last commit</button>}</div>
       {undo&&!undo.eligible&&undo.reason&&<p className="project-context-note">{undo.reason}</p>}</form>}
     </>}
@@ -122,5 +132,18 @@ export function ProjectContextCard({picker=false,context,loading,error,threadTit
    <p>This moves the current branch back one commit. Its changes return to staging and its message is restored as a draft. Your files won't be discarded.{commit.trim()?' This replaces the current commit message draft.':''}</p>
    <div className="project-undo-actions"><button type="button" className="secondary" autoFocus onClick={()=>setUndoOpen(false)}>Cancel</button><button type="button" className="primary" aria-busy={busy} disabled={busy} onClick={confirmUndo}>{busy?'Undoing…':'Undo last commit'}</button></div>
   </div></Modal>
+  {secretScanRefusal&&context?.project&&<SecretCheckSheet
+   open={true}
+   onClose={()=>setSecretScanRefusal(null)}
+   projectId={context.project.id}
+   threadId={threadId??''}
+   scope={secretScanRefusal.scope}
+   action={secretScanRefusal.actionKind}
+   initialScan={secretScanRefusal.scan}
+   preflightInput={{revision:context.revision??''}}
+   onRetry={async secretApprovalId=>{await onAction?.('commit',{...secretScanRefusal.payload,...(secretApprovalId?{secretApprovalId}:{})});setSecretScanRefusal(null);setExpanded(null);setCommit('');}}
+   onAskAgent={composerInsert&&threadId&&composerInsert.threadId===threadId?text=>composerInsert.insert(text):undefined}
+   onShowChanges={onShowChanges}
+  />}
  </div>;
 }
