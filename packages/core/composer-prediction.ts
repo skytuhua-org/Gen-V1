@@ -3,6 +3,7 @@ import {sha256Hex,sha256Json} from './hash.ts';
 import {HarnessError,type Message,type RunContext,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage} from '../contracts/index.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {bindOptionalInferencePolicy,optionalInferenceSkip,type OptionalInferenceSkip,type ReadOptionalInferencePolicy} from './optional-inference-policy.ts';
+import {modelOnlyTransportSessionId} from '../runtime/model-only.ts';
 
 export const PREDICTION_LIMITS={messages:12,contextBytes:16*1024,outputBytes:4096,characters:280,slots:32,lifetimeMs:10*60*1000,timeoutMs:15000} as const;
 export interface PredictionRequest {threadId:string;replyId:string;modelId:string}
@@ -137,7 +138,7 @@ export class ComposerPredictions {
     if(this.optionalInferencePolicy&&(this.optionalInferenceBlocked(owner.slot)||owner.closed||!this.current(owner.slot)||!this.optionalInferencePolicy.isCurrent()))
      throw new HarnessError('CANCELLED_RUN','Optional prediction no longer has an admitted source and budget.');
     const basis=owner.slot.basis;
-    return adapter.start({...owner.context,modelId:basis.modelId,accountId:basis.accountId,sessionPath:null,inputId:contextInput(owner),inputIds:[contextInput(owner)],resources:[],prompt:instructions+basis.context});
+    return adapter.start({...owner.context,modelId:basis.modelId,accountId:basis.accountId,sessionPath:null,transportSessionId:modelOnlyTransportSessionId('prediction',[basis.threadId,basis.modelId,basis.accountId]),inputId:contextInput(owner),inputIds:[contextInput(owner)],resources:[],prompt:instructions+basis.context});
    });
    await owner.startup;
   }catch{if(!owner.closed)await this.close(owner,false).catch(()=>{});}
