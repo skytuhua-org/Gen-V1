@@ -88,4 +88,10 @@ it('rejects duplicate-overflow enum lists, unsafe times and unbounded capture cl
   expect(controlDriverManifestV1Schema.safeParse({ ...manifest, apiProtocols: ['browser-tab', 'browser-tab', 'native-window'] }).success).toBe(false);
   expect(controlDriverManifestV1Schema.safeParse({ ...manifest, captureBounds: { ...manifest.captureBounds, maxWidth: 8192.5 } }).success).toBe(false);
   expect(controlDriverManifestV1Schema.safeParse({ ...manifest, captureBounds: { ...manifest.captureBounds, maxBytes: 33_554_433 } }).success).toBe(false);
+  expect(controlCaptureResponseSchema.safeParse({ seq: 1, capture: { ...capture, frameDimensions: { width: 8192, height: 8192 } }, artifactRef: capture.artifactRef }).success).toBe(true);
+  expect(controlCaptureResponseSchema.safeParse({ seq: 1, capture: { ...capture, frameDimensions: { width: 8193, height: 8192 } }, artifactRef: capture.artifactRef }).success).toBe(false);
+  expect(controlCaptureResponseSchema.safeParse({ seq: 1, capture: { ...capture, frameDimensions: { width: 8192, height: 8193 } }, artifactRef: capture.artifactRef }).success).toBe(false);
+  expect(controlSurfaceResponseSchema.safeParse({ seq: 1, control: { ...control, expiryMs: -1 } }).success).toBe(false);
+  expect(controlSurfaceResponseSchema.safeParse({ seq: 1, control: { ...control, expiryMs: Number.MAX_SAFE_INTEGER + 1 } }).success).toBe(false);
+  expect(controlSurfaceResponseSchema.safeParse({ seq: 1, control: { ...control, expiryMs: null } }).success).toBe(true);
 });

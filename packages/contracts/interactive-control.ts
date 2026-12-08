@@ -24,6 +24,7 @@ export const CONTROL_ALLOWED_ORIGINS_MAX = 32;
 const CONTROL_EVIDENCE_TEXT_MAX_BYTES = 1024;
 const CONTROL_ORIGIN_TEXT_MAX_BYTES = 2048;
 const CONTROL_CAPTURE_MAX_BYTES = 33_554_432;
+const CONTROL_CAPTURE_DIMENSION_MAX = 8192;
 
 const boundedString = (maxBytes: number) => z.string().max(maxBytes)
   .refine(value => utf8ByteLength(value) <= maxBytes, `Must be at most ${maxBytes} UTF-8 bytes`);
@@ -146,7 +147,7 @@ export const captureV1Schema = z.strictObject({
   artifactId: evidenceText,
   target: controlTargetIdentityV1Schema,
   timestampMs,
-  frameDimensions: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  frameDimensions: z.strictObject({ width: z.number().int().positive().max(CONTROL_CAPTURE_DIMENSION_MAX), height: z.number().int().positive().max(CONTROL_CAPTURE_DIMENSION_MAX) }),
   sourceOwner: evidenceText,
   captureScope: captureScopeV1Schema,
 });
@@ -163,8 +164,8 @@ export const controlDriverRegistrationV1Schema = z.strictObject({
   backendProofRef: evidenceText,
   targetIdentityFormat: evidenceText,
   captureBounds: z.strictObject({
-    maxWidth: z.number().int().positive().max(8192),
-    maxHeight: z.number().int().positive().max(8192),
+    maxWidth: z.number().int().positive().max(CONTROL_CAPTURE_DIMENSION_MAX),
+    maxHeight: z.number().int().positive().max(CONTROL_CAPTURE_DIMENSION_MAX),
     maxBytes: z.number().int().positive().max(CONTROL_CAPTURE_MAX_BYTES),
   }),
   supportsInputCancellation: z.literal(true),
@@ -250,7 +251,7 @@ export const controlSurfaceModelV1Schema = z.strictObject({
   liveControlActive: z.boolean(),
   modes: z.array(z.strictObject({ mode: controlModeSchema, available: z.boolean(), reason: displayText.nullable() })).max(controlModeSchema.options.length),
   permissions: z.strictObject({ observe: z.boolean(), interact: z.boolean() }),
-  expiryMs: z.number().int().nullable(),
+  expiryMs: timestampMs.nullable(),
   activeGrant: interactiveGrantV1Schema.nullable(),
   pendingConsent: consentRequestV1Schema.nullable(),
   stopAvailable: z.boolean(),
