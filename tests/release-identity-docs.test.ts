@@ -55,6 +55,8 @@ describe('generated-app and M12 documentation drift (issue #3787 T02)',()=>{
   expect(progress).toContain('packages/core/tool-programs.ts');
   expect(progress).toContain('packages/runtime/python-program-worker.ts');
   expect(progress).toContain('implementation/v3/M12-verification.json');
+  expect(progress).toContain('implementation/v3/M12-handoff.md');
+  expect(progress).toContain('implementation/v6/M12/M12-verification.json');
   expect(progress).toContain('tools.jsReadProgramV1');
  });
 });

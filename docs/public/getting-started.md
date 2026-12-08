@@ -6,10 +6,10 @@ Gen runs a local application host and a Windows desktop or browser interface. Yo
 
 ## Try the published preview
 
-Open the [v0.6.1 preview release](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1). It contains an unsigned Windows x64 installer and `SHA256SUMS.txt`. Check the release notes and compare the installer’s SHA-256 with that file:
+Open the [v0.6.5 preview release](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.5). It contains an unsigned Windows x64 installer and a `build-manifest.json`. Check the release notes and compare the installer’s SHA-256 with the digest recorded in the build manifest:
 
 ```powershell
-Get-FileHash -Algorithm SHA256 -LiteralPath .\Gen-V1-Setup-0.6.1-win-x64.exe
+Get-FileHash -Algorithm SHA256 -LiteralPath .\Gen-V1-Setup-0.6.5-win-x64.exe
 ```
 
 This is a prerelease. The published 0.6.5 installer does not include [changes merged after the 0.6.5 prerelease](release-notes.md#065--2026-12-05). The [gallery](media/README.md) shows a 0.6.4 source snapshot, not the installer or the latest checkout. Installed upgrade acceptance remains incomplete.
