@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diff as diffLines } from "node:util";
 import { z } from "zod";
@@ -199,6 +199,11 @@ export class EditJournal {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw error;
+      // Reusing a legitimately old blob is a custody handoff: the receipt that
+      // will reference it is not durable yet, so refresh maturity to keep the
+      // garbage collector from treating the object as abandoned mid-write.
+      // A failed touch keeps the pre-existing behavior and never fails the write.
+      try { utimesSync(target, new Date(), new Date()); } catch { /* maturity stays as-is */ }
     }
     return ref;
   }

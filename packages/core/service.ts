@@ -3345,7 +3345,17 @@ export class Service {
     // collector is maturity-gated and rechecks references after a settle
     // window, so it cannot race writers; with no candidates it costs one
     // directory scan and returns before the settle wait.
-    await collectStorageGarbage(this.store);
+    // The collection outcome is durable operator evidence: bounded counters
+    // only, never paths or content. A collector failure must not wedge host
+    // recovery — it is visible as a bounded category and the next recovery
+    // retries the pass.
+    try{
+      const gcReport=await collectStorageGarbage(this.store);
+      this.store.internal('storage.gc.completed',null,()=>({checkpointBlobs:{scanned:gcReport.checkpointBlobs.scanned,collected:gcReport.checkpointBlobs.collected,skipped:gcReport.checkpointBlobs.skipped,failed:gcReport.checkpointBlobs.failed,deferred:gcReport.checkpointBlobs.deferred},journalBlobs:{scanned:gcReport.journalBlobs.scanned,collected:gcReport.journalBlobs.collected,skipped:gcReport.journalBlobs.skipped,failed:gcReport.journalBlobs.failed,deferred:gcReport.journalBlobs.deferred}}));
+    }catch(gcFailure){
+      const gcCode=gcFailure instanceof HarnessError&&/^[A-Z0-9_]{1,64}$/.test(gcFailure.code)?gcFailure.code:'unexpected';
+      try{this.store.internal('storage.gc.error',null,()=>({code:gcCode}));}catch{/* Never let diagnostics break recovery. */}
+    }
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.

@@ -4821,6 +4821,8 @@
     "tests/split-workspace-repository.test.ts",
     "tests/stale-claim-release.test.ts",
     "tests/startup-feedback.test.ts",
+    "tests/storage-gc-v3.test.ts",
+    "tests/storage-gc-visibility.test.ts",
     "tests/storage-migrations.test.ts",
     "tests/store-backed-helpers.test.ts",
     "tests/store-read-benchmark-cleanup.test.ts",

@@ -303,3 +303,52 @@ it("a restart rerun is idempotent: the second pass finds nothing", async () => {
   expect(report.checkpointBlobs.scanned).toBe(0);
   expect(report.checkpointBlobs.collected).toBe(0);
 });
+
+it("control: an aged unreferenced blob with no reuse is collected", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("reused-old-blob-bytes");
+  await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const target = join(blobRoot(store), digest(bytes));
+  // Expire the first checkpoint so the blob is unreferenced, then age it past
+  // maturity: exactly the reused-old-orphan shape the review called out.
+  for (const row of store.all<{ retention: string }>("workspaceCheckpoint")) {
+    store.internal("test.expire", null, () => { store.put("workspaceCheckpoint", (row as unknown as { id: string }).id ?? "checkpoint", null, { ...row, retention: "EXPIRED" }); return null; });
+  }
+  await age(target);
+  expect((await collectStorageGarbage(store, { settleMs: 0 })).checkpointBlobs.collected).toBe(1);
+});
+
+it("a reuse write of an aged unreferenced blob refreshes custody so collection cannot race it", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("reused-under-slow-writer");
+  // Plant the aged orphan directly, with no live reference anywhere.
+  const target = await plantOrphan(blobRoot(store), bytes);
+  // The reuse path in writeBlob must re-establish maturity: after the write,
+  // the blob is young again even though its bytes are legitimately old.
+  await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const { lstat } = await import("node:fs/promises");
+  const refreshed = await lstat(target);
+  expect(Date.now() - refreshed.mtimeMs).toBeLessThan(STORAGE_GC_MATURITY_MS);
+  // Collection in the same instant must spare it: maturity, not the settle
+  // window, is what protects a reuse whose durable record lands seconds later.
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.collected).toBe(0);
+  expect(report.checkpointBlobs.candidates).toBe(0);
+});
+
+it("refreshes maturity on journal blob reuse", async () => {
+  const { store } = await fixture();
+  const journal = new EditJournal(store);
+  const bytes = Buffer.from("journal-reused-bytes");
+  journal.writeBlob(bytes);
+  const target = join(journalRoot(store), digest(bytes));
+  await age(target);
+  const aged = (await import("node:fs/promises")).lstat;
+  expect((await aged(target)).mtimeMs).toBeLessThan(Date.now() - STORAGE_GC_MATURITY_MS);
+  journal.writeBlob(bytes);
+  expect((await aged(target)).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.journalBlobs.collected).toBe(0);
+});

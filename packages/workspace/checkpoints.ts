@@ -2,7 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { z } from "zod";
-import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, rm, utimes } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
 import { readBoundFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
@@ -266,7 +266,20 @@ export class CheckpointService {
       );
       // Reuse verified bytes without a write lease or replacement. Another
       // checkpoint reader may still hold a deny-delete pin on this blob.
-      if (previousHash === ref) return ref;
+      // The reuse is a custody handoff: the durable record for this write only
+      // lands after the whole checkpoint scan, so the blob's maturity must be
+      // refreshed or a garbage collector could treat the legitimately old
+      // object as abandoned and delete it mid-write. The refresh is a metadata
+      // touch inside the same guard, never a rewrite of live bytes.
+      if (previousHash === ref) {
+        try {
+          await utimes(target, new Date(), new Date());
+          return ref;
+        } catch {
+          // A failed touch cannot establish custody freshness; fall through to
+          // the verified atomic replacement path instead of risking collection.
+        }
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
