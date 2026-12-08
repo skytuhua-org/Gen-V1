@@ -10,12 +10,13 @@ const spec=(text:string)=>({root:'document',elements:{document:{type:'Markdown',
 async function documentFixture(page:Page,text:string){const snapshot=taskFixture(spec(text));await serveTaskFixture(page,snapshot);await page.goto('/');const markdown=page.locator('[data-artifact-id="task-surface"] .markdown');await expect(markdown).toBeVisible();return markdown;}
 
 
-test('renders inline and display math through the bounded markdown pipeline',async({page})=>{
+test('renders inline and display math through the bounded markdown pipeline',async({page},testInfo)=>{
  const markdown=await documentFixture(page,'Before **$x+1$** after.\n\n$$\na^2+b^2\n$$\n\nDone.');
  await expect(markdown.locator('[data-markdown-math]')).toHaveCount(2);
  await expect(markdown.locator('[data-source-transformed="true"]')).toHaveCount(2);
  await expect(markdown.locator('strong').first().locator('annotation')).toHaveText('x+1');await expect(markdown.locator('annotation').nth(1)).toHaveText('a^2+b^2');
  await expect(markdown.getByRole('region',{name:'Rendered formula',exact:true})).toBeVisible();
+ await markdown.screenshot({path:testInfo.outputPath('markdown-math-rendered.png')});
 });
 
 test('keeps hostile math as source and honors the per-document formula budget',async({page})=>{
