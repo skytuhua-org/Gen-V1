@@ -57,6 +57,7 @@ const workspaceActionIntentSchema = z.looseObject({
   result: z.unknown().optional(),
 });
 const legacyWorkspaceActionSchema = z.looseObject({ command: hostCommandStateSchema.optional() });
+const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const kind = 'workspaceActionOutcome';
 const duplicate = () => new HarnessError('DUPLICATE_COMMAND', 'Command ID reused with different content');
 const denied = () => new HarnessError('CAPABILITY_DENIED', 'The original action owner or access changed.');
@@ -340,6 +341,20 @@ export class WorkspaceActionOutcomes {
       return secretReason && state === 'not-applied' ? { state, reason: secretReason } : { state };
     }
   }
+  /** Host-internal read-only journal lookup by command id. Never writes, never
+   * executes, never inspects current diffs. Callers in the host trust domain
+   * (publish recovery) use the journaled command itself, so no digest input is
+   * needed; custody mismatches throw like every other journal read. */
+  journaled(projectId: string, threadId: string, id: string): { status: 'prepared' | 'started' | 'confirmed' | 'not-applied'; type: string; result?: unknown } | null {
+    identifier.parse(projectId); identifier.parse(threadId); identifier.parse(id);
+    const row = storedWorkspaceCustodyValue(this.store, kind, id);
+    if (!row) return null;
+    if (row.threadId !== threadId) invalidWorkspaceCustody();
+    const intent = checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent;
+    if ((intent.command.payload as { projectId?: unknown }).projectId !== projectId) invalidWorkspaceCustody();
+    return { status: intent.status, type: intent.command.type, ...(intent.result === undefined ? {} : { result: intent.result }) };
+  }
+
   /** Read only: no commands, retries, current diff inspection, or remote review searches. */
   async inspect(raw: unknown): Promise<WorkspaceActionOutcome> {
     const operation = workspaceActionOperationSchema.parse(raw),

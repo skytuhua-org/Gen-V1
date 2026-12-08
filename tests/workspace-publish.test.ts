@@ -37,7 +37,7 @@ async function serviceFixture(options:{enabled?:boolean;status?:GitStatus[]|GitS
  const gitStatus=vi.fn(async()=>statuses[Math.min(index++,statuses.length-1)]!),projects={store,binding:vi.fn(async()=>({path:root})),gitStatus} as unknown as ProjectTools;
  const details=vi.fn(async()=>({repo:'example/fixture',item:{number:12,title:'Publish reviewed changes',url:createdPull.url,state:'OPEN'},head:next,revision:nextRevision,canReview:true}));
  const github={defaultBranch:vi.fn(async()=>({base:'main',note:undefined})),details} as unknown as GitHubTools;
- const outcomes={execute:vi.fn(async()=>confirmedReceipt('outcome'))} as unknown as WorkspaceActionOutcomes;
+ const outcomes={execute:vi.fn(async()=>confirmedReceipt('outcome')),journaled:vi.fn(()=>null)} as unknown as WorkspaceActionOutcomes;
  const enabled=options.enabled??true,publish=new PublishService(projects,github,outcomes,()=>enabled);
  return{store,projects,github,outcomes,publish,gitStatus,details};
 }
@@ -163,8 +163,13 @@ it('durably stops before commit when HEAD moves after staging confirms',async()=
  expect(outcomes.execute).toHaveBeenCalledExactlyOnceWith('project',expect.objectContaining({type:'stage',payload:expect.objectContaining({expectedHead:head,revision})}));
  expect(details).not.toHaveBeenCalled();
  expect(store.get('workspacePublish',validRequest.id)).toEqual(operation);
- expect(await publish.execute('project',validRequest)).toEqual(operation);
- expect(outcomes.execute).toHaveBeenCalledOnce();
+ // Recovery semantics: re-approving the same request resumes the incomplete
+ // operation. The reviewed head still moved, so the retry fails not-applied
+ // again rather than replaying a stale snapshot or retrying anything uncertain.
+ const resumed=publishOperationV1Schema.parse(await publish.execute('project',validRequest));
+ expect(resumed.steps).toMatchObject({commit:{state:'not-applied',error:{code:'REVISION_CHANGED'}},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}});
+ expect(resumed.result).toBeUndefined();
+ expect(outcomes.execute).toHaveBeenCalledTimes(2);
 });
 it('rejects duplicate request IDs carrying different content',async()=>{
  const{publish}=await runFixture();
@@ -238,4 +243,94 @@ it('keeps publish routes beneath the real host, origin, cookie and CSRF hooks',a
  const boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4481'}}),cookie=String(boot.headers['set-cookie']).split(';')[0],headers={host:'127.0.0.1:4481',origin:'http://127.0.0.1:4481',cookie};
  expect((await app.inject({method:'POST',url,headers,payload:validRequest})).json().error.code).toBe('CSRF_REQUIRED');
  expect((await app.inject({method:'POST',url,headers:{...headers,'x-harness-csrf':boot.json().csrfToken},payload:validRequest})).json().error.code).toBe('CAPABILITY_DENIED');
+});
+// T08 recovery: inspection resolves uncertain steps from the durable journal only
+async function uncertainFixture(journal:{status:'prepared'|'started'|'confirmed'|'not-applied';type:string;result?:unknown}|null){
+ const fixture=await serviceFixture();
+ const execute=vi.mocked(fixture.outcomes.execute);
+ execute.mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  if(id==='publish-1:stage')return confirmedReceipt(id);
+  return{state:'uncertain' as const};
+ });
+ const operation=await fixture.publish.execute('project',validRequest);
+ expect(operation.steps.commit.state).toBe('uncertain');
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
+  if(id==='publish-1:commit')return journal;
+  return null;
+ });
+ return{...fixture,operation};
+}
+it('resolves a crash-before-write commit step to not-applied and retries under a fresh generation',async()=>{
+ const{publish,outcomes,projects}=await uncertainFixture({status:'prepared',type:'project.commit'});
+ const inspected=await publish.inspectOperation('project','thread');
+ expect(inspected?.steps.commit.state).toBe('not-applied');
+ // A prepared journal proves the write never began, but same-id re-execution
+ // replays the sticky record, so the retry must use the next generation.
+ const statuses=[status(),status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]}),status({files:[],head:next,revision:nextRevision})];
+ let index=0;
+ vi.mocked(projects.gitStatus).mockImplementation(async()=>statuses[Math.min(index++,statuses.length-1)]!);
+ vi.mocked(outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ vi.mocked(outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
+  if(id==='publish-1:commit')return{status:'prepared' as const,type:'project.commit'};
+  return null;
+ });
+ vi.mocked(outcomes.execute).mockClear();
+ const resumed=publishOperationV1Schema.parse(await publish.execute('project',validRequest));
+ const ids=vi.mocked(outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id);
+ expect(ids).toEqual(['publish-1:commit:r2','publish-1:pr']);
+ expect(resumed.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}});
+ expect(resumed.result).toMatchObject({number:12});
+});
+it('keeps a genuinely started outcome uncertain and never retries it',async()=>{
+ const{publish,outcomes}=await uncertainFixture({status:'started',type:'project.commit'});
+ const inspected=await publish.inspectOperation('project','thread');
+ expect(inspected?.steps.commit.state).toBe('uncertain');
+ const replay=await publish.execute('project',validRequest);
+ expect(replay.steps.commit.state).toBe('uncertain');
+ const calls=vi.mocked(outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id);
+ expect(calls.filter(id=>id.includes('~'))).toHaveLength(0);
+});
+it('recovers a confirmed pull request outcome and result from the journal',async()=>{
+ const fixture=await serviceFixture({status:[status({files:[]}),status({files:[],head:next,revision:nextRevision})]});
+ const execute=vi.mocked(fixture.outcomes.execute);
+ execute.mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  if(id==='publish-1:pr')return{state:'uncertain' as const};
+  return confirmedReceipt(id);
+ });
+ const operation=await fixture.publish.execute('project',validRequest);
+ expect(operation.steps).toMatchObject({commit:{state:'not-applied'},push:{state:'uncertain'},pr:{state:'uncertain'},link:{state:'not-started'}});
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:pr')return{status:'confirmed' as const,type:'project.create-pr',result:createdPull};
+  return null;
+ });
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps).toMatchObject({push:{state:'confirmed'},pr:{state:'confirmed'}});
+ expect(inspected?.result).toMatchObject({url:createdPull.url,number:12,repo:'example/fixture'});
+ // Resume now links the recovered result without re-executing the confirmed envelope.
+ const statuses=[status({files:[],head:next,revision:nextRevision})];
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>statuses[0]);
+ execute.mockClear();
+ const resumed=await fixture.publish.execute('project',validRequest);
+ expect(resumed.steps.link.state).toBe('confirmed');
+ expect(execute).not.toHaveBeenCalled();
+ expect(fixture.store.get('linkedPullRequest',JSON.stringify(['project','thread','example/fixture',12]))).toMatchObject({repo:'example/fixture'});
+});
+it('resolves the link step by observing the durable linked record',async()=>{
+ const fixture=await serviceFixture({status:[status({files:[]}),status({files:[],head:next,revision:nextRevision})]});
+ vi.mocked(fixture.outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ vi.mocked(fixture.github.details).mockRejectedValueOnce(Error('host interrupted after the record write'));
+ const operation=await fixture.publish.execute('project',validRequest);
+ expect(operation.steps.link.state).toBe('uncertain');
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps.link.state).toBe('not-applied');
 });
