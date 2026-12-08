@@ -269,6 +269,24 @@ export function unifiedDiff(path: string, before: Buffer | null, after: Buffer |
   return { diff: diff === header ? null : diff, truncated };
 }
 
+async function readOpenBlob(file: Awaited<ReturnType<typeof open>>): Promise<Buffer> {
+  const info = await file.stat();
+  if (!info.isFile() || info.nlink !== 1) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob custody verification failed.");
+  if (info.size > CHECKPOINT_V1_LIMITS.fileBytes) throw new HarnessError("RESOURCE_LIMIT", "Resource exceeds its byte limit");
+  const bytes = Buffer.alloc(info.size + 1);
+  let length = 0;
+  while (length < bytes.length) {
+    const part = await file.read(bytes, length, bytes.length - length, length);
+    if (!part.bytesRead) break;
+    length += part.bytesRead;
+  }
+  const after = await file.stat();
+  if (length !== info.size || after.size !== info.size || after.nlink !== 1) {
+    throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
+  }
+  return bytes.subarray(0, length);
+}
+
 export class CheckpointService {
   constructor(private readonly store: Store) {}
 
@@ -283,22 +301,55 @@ export class CheckpointService {
     let previousHash: string | undefined;
     try {
       await lstat(target);
-      previousHash = await withPathGuard(
-        [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }],
-        signal,
-        async () => {
+      const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
+      previousHash = await withPathGuard(guard, signal, async () => {
+        const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
+        if (digest === ref && process.platform !== "win32") {
+          // POSIX fsync does not need write capability, so custody never drops there.
+          const file = await open(target, "r");
+          try { await file.sync(); } finally { await file.close(); }
+        }
+        return digest;
+      });
+      if (previousHash === ref && process.platform !== "win32") {
+        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
+        return ref;
+      }
+      if (previousHash === ref) {
+        // Windows fsync needs write capability, which a read-only pin denies even
+        // to this same process. Release only our pin, verify and fsync the opened
+        // object without mutating it, then pin/revalidate the pathname before reuse.
+        // If another reader still pins the blob, the open fails closed instead of
+        // weakening that reader's custody or claiming durability prematurely.
+        let file: Awaited<ReturnType<typeof open>>;
+        try {
+          file = await open(target, "r+");
+        } catch (error) {
+          if (["EBUSY", "EPERM", "EROFS", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+            throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob is pinned by another reader; retry after the reader releases it.");
+          }
+          throw error;
+        }
+        let identity: { dev: bigint; ino: bigint };
+        try {
+          const before = await readOpenBlob(file);
+          if (sha256hex(before) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed before durability verification.");
+          const stat = await file.stat({ bigint: true });
+          identity = { dev: stat.dev, ino: stat.ino };
+          await file.sync();
+          const after = await readOpenBlob(file);
+          if (sha256hex(after) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
+        } finally {
+          await file.close();
+        }
+        previousHash = await withPathGuard(guard, signal, async () => {
           const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
-          if (digest === ref) {
-            // Windows requires a write-capable handle for fsync; r+ does not truncate.
-            const file = await open(target, "r+");
-            try { await file.sync(); } finally { await file.close(); }
+          const stat = await lstat(target, { bigint: true });
+          if (digest !== ref || stat.dev !== identity.dev || stat.ino !== identity.ino) {
+            throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed after durability verification.");
           }
           return digest;
-        },
-      );
-      // Reuse verified bytes without a write lease or replacement. Another
-      // checkpoint reader may still hold a deny-delete pin on this blob.
-      if (previousHash === ref) {
+        });
         await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
         return ref;
       }
