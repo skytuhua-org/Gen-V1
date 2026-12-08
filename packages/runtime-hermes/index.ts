@@ -93,7 +93,7 @@ function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunCon
 export function createHermesEngine(options:HermesEngineOptions,dependencies:HermesRuntimeDependencies={}):HermesEngine {
  const root=resolve(options.dataDir),home=resolve(options.home??join(root,'hermes')),sessions=join(home,'sessions');
  if(!within(root,home))throw error('HERMES_HOME_INVALID','Hermes must use an app-owned profile directory.');
- const nativeFactory=dependencies.createNativeRuntime??createRuntime,nativeOptions={dataDir:root,accounts:options.accounts,modelOnly:true,...(options.retryDisabled===true?{retryDisabled:true}:{})};
+ const nativeFactory=dependencies.createNativeRuntime??createRuntime,nativeOptions={dataDir:root,accounts:options.accounts,modelOnly:true,projectSemanticInput:true,...(options.retryDisabled===true?{retryDisabled:true}:{})};
  const catalog=options.nativeCatalog??nativeFactory(nativeOptions),makeClient=dependencies.createClient??(value=>new HermesClient(value));
  const checkpointCapabilities=new WeakMap<HermesSourceClient,boolean>();
  const compactionCapabilities=new WeakMap<HermesSourceClient,boolean>();
