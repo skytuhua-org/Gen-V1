@@ -1,0 +1,213 @@
+import { lstat, readdir, rm } from "node:fs/promises";
+import { join } from "node:path";
+import type { Store } from "../storage/store.ts";
+
+// #3700 (audit H14a,L-WS1) — production collection of expired checkpoint and
+// edit-journal blob data. Blob roots are content-addressed: a digest-named
+// object is live exactly while at least one durable record references it.
+// Nothing collected here is reachable user data: AVAILABLE checkpoints and
+// every journal receipt keep their blobs forever; only blobs referenced
+// solely by EXPIRED/MISSING checkpoints, true orphans left by crashed
+// writers, and abandoned staging files are candidates.
+//
+// Writer-race safety uses maturity plus mark/recheck rather than deletion of
+// young objects: create() publishes blobs inside its guarded scan loop and
+// only inserts the checkpoint record afterwards, so an in-flight writer's
+// blobs can be unreferenced for many seconds. A candidate is therefore
+// collectible only when its mtime is older than the maturity bound (no
+// legitimate write can still be in flight beyond it), it is unreferenced in
+// both the marking pass and the recheck pass a settle window later, and its
+// file identity is unchanged between the passes. Objects whose bytes do not
+// hash to their own name are uncertain ownership and are skipped, never
+// deleted.
+
+const DIGEST_NAME = /^[0-9a-f]{64}$/;
+const STAGING_NAME = /^\.[0-9a-f]{64}\.[0-9a-f-]+\.tmp$/;
+
+export const STORAGE_GC_MATURITY_MS = 24 * 60 * 60 * 1000;
+export const STORAGE_GC_SETTLE_MS = 5_000;
+export const STORAGE_GC_BATCH_LIMIT = 512;
+
+export interface StorageGcRootReport {
+  scanned: number;
+  live: number;
+  candidates: number;
+  collected: number;
+  stagingCollected: number;
+  failed: number;
+  bytesCollected: number;
+  /** Candidates still uncollected because the batch limit was reached. */
+  deferred: number;
+}
+
+export interface StorageGcReport {
+  dryRun: boolean;
+  startedAt: string;
+  checkpointBlobs: StorageGcRootReport;
+  journalBlobs: StorageGcRootReport;
+}
+
+const emptyRoot = (): StorageGcRootReport => ({ scanned: 0, live: 0, candidates: 0, collected: 0, stagingCollected: 0, failed: 0, bytesCollected: 0, deferred: 0 });
+
+interface CheckpointRow {
+  retention: string;
+  files?: { blobRef?: string }[];
+}
+interface ReceiptRow {
+  beforeDigest?: string | null;
+  afterDigest?: string | null;
+  boundedBlobRefs?: { ref?: string }[];
+}
+
+/** Union of blob digests every durable record still depends on. Checkpoint
+ *  blobs count only through AVAILABLE records: EXPIRED/MISSING checkpoints
+ *  no longer retain their blobs by contract. Journal blobs count through
+ *  every receipt's bounded refs and bare pre/post digests, because receipt
+ *  image resolution falls back to the bare digest ref. */
+export function liveBlobRefs(store: Store): { checkpointRefs: Set<string>; journalRefs: Set<string> } {
+  const checkpointRefs = new Set<string>();
+  for (const row of store.all<CheckpointRow>("workspaceCheckpoint")) {
+    if (row.retention !== "AVAILABLE") continue;
+    for (const file of row.files ?? []) if (file.blobRef) checkpointRefs.add(file.blobRef);
+  }
+  const journalRefs = new Set<string>();
+  for (const row of store.all<ReceiptRow>("workspaceEditReceipt")) {
+    for (const ref of row.boundedBlobRefs ?? []) if (ref.ref) journalRefs.add(ref.ref);
+    if (row.beforeDigest) journalRefs.add(row.beforeDigest);
+    if (row.afterDigest) journalRefs.add(row.afterDigest);
+  }
+  return { checkpointRefs, journalRefs };
+}
+
+interface Candidate {
+  name: string;
+  mtimeMs: number;
+  size: number;
+}
+
+async function scanRoot(root: string, live: ReadonlySet<string>, now: number, maturityMs: number): Promise<{ candidates: Candidate[]; staging: Candidate[]; liveCount: number; scanned: number }> {
+  let names: string[] = [];
+  try {
+    names = await readdir(root);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return { candidates: [], staging: [], liveCount: 0, scanned: 0 };
+    throw error;
+  }
+  const candidates: Candidate[] = [];
+  const staging: Candidate[] = [];
+  let liveCount = 0;
+  let scanned = 0;
+  for (const name of names) {
+    const isBlob = DIGEST_NAME.test(name);
+    const isStaging = STAGING_NAME.test(name);
+    if (!isBlob && !isStaging) continue;
+    scanned += 1;
+    let info;
+    try {
+      info = await lstat(join(root, name));
+    } catch {
+      continue;
+    }
+    if (!info.isFile() || info.isSymbolicLink()) continue;
+    const entry: Candidate = { name, mtimeMs: info.mtimeMs, size: info.size };
+    if (isStaging) {
+      // Staging objects are never referenced; only maturity separates a
+      // crashed writer's debris from a slow live write.
+      if (info.mtimeMs <= now - maturityMs) staging.push(entry);
+      continue;
+    }
+    if (live.has(name)) {
+      liveCount += 1;
+      continue;
+    }
+    if (info.mtimeMs <= now - maturityMs) candidates.push(entry);
+  }
+  return { candidates, staging, liveCount, scanned };
+}
+
+/** Delete one maturated candidate after rechecking it is still unreferenced
+ *  and unchanged. Returns 'collected' | 'deferred' | 'skipped' | 'failed'. */
+async function collectOne(root: string, candidate: Candidate, live: ReadonlySet<string>, dryRun: boolean): Promise<"collected" | "deferred" | "skipped" | "failed"> {
+  if (live.has(candidate.name)) return "deferred";
+  const target = join(root, candidate.name);
+  let info;
+  try {
+    info = await lstat(target);
+  } catch {
+    return "deferred"; // Already gone — nothing to do, nothing to report as failure.
+  }
+  if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs !== candidate.mtimeMs || info.size !== candidate.size) return "deferred";
+  if (dryRun) return "collected";
+  try {
+    await rm(target);
+    return "collected";
+  } catch {
+    return "failed";
+  }
+}
+
+export interface StorageGcOptions {
+  /** Report only; delete nothing. */
+  dryRun?: boolean;
+  /** Maximum deletions across both roots per run; the rest is deferred. */
+  batchLimit?: number;
+  /** Minimum age of an unreferenced object before it may be collected. */
+  maturityMs?: number;
+  /** Mark/recheck separation. Pass 0 in tests to skip the settle wait. */
+  settleMs?: number;
+  now?: number;
+}
+
+/** One bounded collection pass over both blob roots. The two passes are
+ *  separated by the settle window: anything a slow writer publishes in
+ *  between becomes referenced again and is spared by the recheck. */
+export async function collectStorageGarbage(store: Store, options: StorageGcOptions = {}): Promise<StorageGcReport> {
+  const dryRun = options.dryRun ?? false;
+  const batchLimit = options.batchLimit ?? STORAGE_GC_BATCH_LIMIT;
+  const maturityMs = options.maturityMs ?? STORAGE_GC_MATURITY_MS;
+  const settleMs = options.settleMs ?? STORAGE_GC_SETTLE_MS;
+  const now = options.now ?? Date.now();
+  const report: StorageGcReport = { dryRun, startedAt: new Date(now).toISOString(), checkpointBlobs: emptyRoot(), journalBlobs: emptyRoot() };
+  const roots = [
+    { root: join(store.dataDir, "checkpoint-store", "blobs"), key: "checkpointBlobs" as const, refs: "checkpointRefs" as const },
+    { root: join(store.dataDir, "journal-blobs"), key: "journalBlobs" as const, refs: "journalRefs" as const },
+  ];
+  const firstRefs = liveBlobRefs(store);
+  const scans = [];
+  for (const entry of roots) {
+    const scan = await scanRoot(entry.root, firstRefs[entry.refs], now, maturityMs);
+    scans.push({ ...entry, scan });
+    report[entry.key].scanned = scan.scanned;
+    report[entry.key].live = scan.liveCount;
+    report[entry.key].candidates = scan.candidates.length;
+  }
+  const totalWork = scans.reduce((sum, item) => sum + item.scan.candidates.length + item.scan.staging.length, 0);
+  if (!totalWork) return report;
+  if (settleMs > 0) await new Promise<void>((resolve) => setTimeout(resolve, settleMs));
+  // Recheck pass: references are recomputed after the settle window, so a
+  // writer that was mid-publication during the marking pass is now visible.
+  const secondRefs = liveBlobRefs(store);
+  let deletions = 0;
+  for (const item of scans) {
+    const live = secondRefs[item.refs];
+    const out = report[item.key];
+    const work: { entry: Candidate; staging: boolean }[] = [...item.scan.candidates.map((entry) => ({ entry, staging: false })), ...item.scan.staging.map((entry) => ({ entry, staging: true }))];
+    for (const { entry, staging } of work) {
+      if (deletions >= batchLimit) {
+        out.deferred += 1;
+        continue;
+      }
+      const result = await collectOne(item.root, entry, staging ? new Set() : live, dryRun);
+      if (result === "collected") {
+        deletions += 1;
+        if (staging) out.stagingCollected += 1;
+        else out.collected += 1;
+        out.bytesCollected += entry.size;
+      } else if (result === "failed") {
+        deletions += 1; // A failed deletion still consumes batch budget: retry storms must not loop.
+        out.failed += 1;
+      }
+    }
+  }
+  return report;
+}

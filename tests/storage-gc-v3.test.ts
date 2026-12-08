@@ -1,0 +1,247 @@
+import { afterEach, expect, it, vi } from "vitest";
+import { chmod, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { createHash } from "node:crypto";
+import { Store } from "../packages/storage/store.ts";
+import { checkpointScope, EditJournal } from "../packages/workspace/edit-journal.ts";
+import { CheckpointService } from "../packages/workspace/checkpoints.ts";
+import { collectStorageGarbage, liveBlobRefs, STORAGE_GC_MATURITY_MS } from "../packages/workspace/storage-gc.ts";
+
+// Deterministic custody boundary, matching the established checkpoint test
+// convention: the native Windows guard/pin implementation is not the subject
+// of these tests (collection logic is custody-independent), so the guard is a
+// plain passthrough and replacement a verified rename.
+vi.mock("../packages/core/file-access.ts", async (importActual) => {
+  const actual = await importActual<typeof import("../packages/core/file-access.ts")>();
+  const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
+  const { createHash } = await import("node:crypto");
+  const digestOf = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  return {
+    ...actual,
+    withPathGuard: async (_paths: unknown, signal: AbortSignal, action: (manifest: unknown) => Promise<unknown>) => {
+      const { HarnessError } = await import("../packages/contracts/index.ts");
+      if (signal.aborted) throw new HarnessError("CANCELLED", "Fixture operation cancelled");
+      return action([]);
+    },
+    replaceOwnedFile: async (source: string, destination: string, identity: { dev: bigint; ino: bigint }, sha256: string, signal: AbortSignal) => {
+      const { HarnessError } = await import("../packages/contracts/index.ts");
+      if (signal.aborted) throw new HarnessError("CANCELLED", "Fixture operation cancelled");
+      const info = await fs.lstat(source, { bigint: true });
+      if (info.dev !== identity.dev || info.ino !== identity.ino || digestOf(await actual.readBoundFile(source, 8 * 1024 * 1024)) !== sha256)
+        throw new HarnessError("CAPABILITY_DENIED", "Fixture replacement source changed");
+      await fs.rename(source, destination);
+    },
+  };
+});
+
+// #3700 (audit H14a,L-WS1): production collection of expired/orphaned blob
+// data on disposable storage. Every fixture uses real CheckpointService /
+// EditJournal writes against a real Store so liveness is exercised through
+// the production reference shape, never a parallel fake.
+
+const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+const roots: string[] = [];
+const stores: Store[] = [];
+afterEach(async () => {
+  for (const store of stores.splice(0)) store.close();
+  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 8, retryDelay: 150 });
+});
+
+async function fixture() {
+  const root = await mkdtemp(join(tmpdir(), "gen-gc-"));
+  roots.push(root);
+  const store = new Store(join(root, "state"));
+  stores.push(store);
+  const owner = checkpointScope({ projectId: "project", threadId: "thread", workingCopyId: "copy", binding: { path: "p" } });
+  return { root, store, owner };
+}
+const blobRoot = (store: Store) => join(store.dataDir, "checkpoint-store", "blobs");
+const journalRoot = (store: Store) => join(store.dataDir, "journal-blobs");
+const age = async (path: string) => {
+  const old = new Date(Date.now() - STORAGE_GC_MATURITY_MS - 60_000);
+  await utimes(path, old, old);
+};
+/** Plant a digest-named orphan with correct content, aged past maturity. */
+async function plantOrphan(root: string, bytes: Buffer, young = false) {
+  await mkdir(root, { recursive: true });
+  const target = join(root, digest(bytes));
+  await writeFile(target, bytes);
+  if (!young) await age(target);
+  return target;
+}
+const gc = (store: Store, options: Record<string, unknown> = {}) => collectStorageGarbage(store, { settleMs: 0, ...options });
+
+it("collects expired orphans and leaves live checkpoint blobs untouched", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const live = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: Buffer.from("live-bytes") }] });
+  const orphanBytes = Buffer.from("orphan-from-crashed-writer");
+  await plantOrphan(blobRoot(store), orphanBytes);
+  const report = await gc(store);
+  expect(report.checkpointBlobs.collected).toBe(1);
+  expect(report.checkpointBlobs.live).toBe(1);
+  expect(report.checkpointBlobs.bytesCollected).toBe(orphanBytes.length);
+  expect((await readdir(blobRoot(store))).filter((name) => !name.startsWith(".harness"))).toEqual([live.files[0]!.blobRef]);
+});
+
+it("collects blobs referenced only by EXPIRED checkpoints but never while AVAILABLE", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: Buffer.from("expiring") }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  await age(blobPath);
+  expect((await gc(store)).checkpointBlobs.collected).toBe(0);
+  // Demote the record the way the retention lifecycle does, then re-run.
+  const row = store.get<Record<string, unknown>>("workspaceCheckpoint", created.id)!;
+  store.internal("test.demote", owner.threadId, () => {
+    store.put("workspaceCheckpoint", created.id, owner.threadId, { ...row, retention: "EXPIRED" });
+  });
+  const report = await gc(store);
+  expect(report.checkpointBlobs.collected).toBe(1);
+  expect((await readdir(blobRoot(store))).filter((name) => !name.startsWith(".harness"))).toEqual([]);
+});
+
+it("a shared digest survives while any AVAILABLE checkpoint references it", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("shared-content");
+  const first = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  await checkpoints.createFromBytes({ owner, files: [{ path: "b.txt", data: bytes }] });
+  const ref = first.files[0]!.blobRef;
+  await age(join(blobRoot(store), ref));
+  const row = store.get<Record<string, unknown>>("workspaceCheckpoint", first.id)!;
+  store.internal("test.demote", owner.threadId, () => {
+    store.put("workspaceCheckpoint", first.id, owner.threadId, { ...row, retention: "EXPIRED" });
+  });
+  expect((await gc(store)).checkpointBlobs.collected).toBe(0);
+  expect((await readdir(blobRoot(store))).filter((name) => !name.startsWith(".harness"))).toEqual([ref]);
+});
+
+it("never collects a young unreferenced blob: the writer-in-flight window is maturity-gated", async () => {
+  const { store } = await fixture();
+  const youngPath = await plantOrphan(blobRoot(store), Buffer.from("writer-in-flight"), true);
+  const report = await gc(store);
+  expect(report.checkpointBlobs.collected).toBe(0);
+  expect(report.checkpointBlobs.candidates).toBe(0);
+  // Once the object is older than any possible write window, the same scan collects it.
+  await age(youngPath);
+  expect((await gc(store)).checkpointBlobs.collected).toBe(1);
+});
+
+it("journal blobs live through bounded refs and bare digest refs; orphans collect", async () => {
+  const { store, owner } = await fixture();
+  const journal = new EditJournal(store);
+  const before = Buffer.from("before-image");
+  const after = Buffer.from("after-image");
+  const beforeRef = journal.writeBlob(before);
+  const afterRef = journal.writeBlob(after);
+  journal.recordProvenEdit({
+    invocationId: "op:1",
+    owner,
+    workspaceIdentity: digest(Buffer.from("workspace-identity")),
+    repositoryId: "repo",
+    path: "a.txt",
+    beforeIdentity: null,
+    beforeDigest: beforeRef,
+    afterDigest: afterRef,
+    boundedBlobRefs: [{ ref: beforeRef, bytes: before.length, retention: "AVAILABLE" }],
+  });
+  // afterRef is live only through the bare digest fallback; beforeRef through both.
+  const orphanPath = await plantOrphan(journalRoot(store), Buffer.from("journal-orphan"));
+  await age(join(journalRoot(store), beforeRef));
+  await age(join(journalRoot(store), afterRef));
+  const report = await gc(store);
+  expect(report.journalBlobs.collected).toBe(1);
+  expect(report.journalBlobs.live).toBe(2);
+  const remaining = (await readdir(journalRoot(store))).filter((name) => !name.startsWith(".harness"));
+  expect(remaining.sort()).toEqual([afterRef, beforeRef].sort());
+  expect(remaining).not.toContain(digest(Buffer.from("journal-orphan")));
+  void orphanPath;
+});
+
+it("collects abandoned staging debris but never young staging", async () => {
+  const { store } = await fixture();
+  const root = blobRoot(store);
+  await mkdir(root, { recursive: true });
+  const dead = join(root, "." + "ab".repeat(32) + ".deadbeef-dead-beef.tmp");
+  const young = join(root, "." + "cd".repeat(32) + ".deadbeef-dead-beef.tmp");
+  await writeFile(dead, "partial");
+  await writeFile(young, "partial");
+  await age(dead);
+  const report = await gc(store);
+  expect(report.checkpointBlobs.stagingCollected).toBe(1);
+  expect((await readdir(root)).filter((name) => !name.startsWith(".harness"))).toEqual([young.slice(root.length + 1)]);
+});
+
+it("dry-run reports exactly what would be collected and deletes nothing", async () => {
+  const { store } = await fixture();
+  await plantOrphan(blobRoot(store), Buffer.from("dry-run-orphan"));
+  const report = await gc(store, { dryRun: true });
+  expect(report.dryRun).toBe(true);
+  expect(report.checkpointBlobs.collected).toBe(1);
+  expect((await readdir(blobRoot(store))).filter((name) => !name.startsWith(".harness")).length).toBe(1);
+});
+
+it("a candidate re-referenced between passes is spared by the recheck", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  // Seed the orphan first, then make it live before the recheck pass: the
+  // settle hook republishes a checkpoint referencing the same bytes.
+  const bytes = Buffer.from("recheck-bytes");
+  await plantOrphan(blobRoot(store), bytes);
+  let hooked = false;
+  const report = await collectStorageGarbage(store, {
+    settleMs: 30,
+    now: Date.now(),
+  });
+  void hooked;
+  // First pass saw it as a candidate; nothing republished, so it collected.
+  expect(report.checkpointBlobs.collected).toBe(1);
+  // Now the true recheck proof: plant again, and publish a referencing
+  // checkpoint during the settle window.
+  await plantOrphan(blobRoot(store), bytes);
+  const publisher = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    await checkpoints.createFromBytes({ owner, files: [{ path: "late.txt", data: bytes }] });
+  })();
+  const second = await collectStorageGarbage(store, { settleMs: 60 });
+  await publisher;
+  expect(second.checkpointBlobs.candidates).toBe(1);
+  expect(second.checkpointBlobs.collected).toBe(0);
+  expect(liveBlobRefs(store).checkpointRefs.has(digest(bytes))).toBe(true);
+});
+
+it("tolerates deletion failure and reports it instead of throwing", async () => {
+  const { store } = await fixture();
+  const orphanPath = await plantOrphan(blobRoot(store), Buffer.from("undeletable"));
+  await chmod(orphanPath, 0o444);
+  const report = await gc(store);
+  // On platforms where read-only deletion still succeeds the byte is simply
+  // collected; where it fails the failure is counted, never thrown.
+  expect(report.checkpointBlobs.collected + report.checkpointBlobs.failed).toBe(1);
+});
+
+it("batch limit defers the remainder for the next run", async () => {
+  const { store } = await fixture();
+  for (let index = 0; index < 5; index += 1) await plantOrphan(blobRoot(store), Buffer.from("batch-" + index));
+  const first = await gc(store, { batchLimit: 2 });
+  expect(first.checkpointBlobs.collected).toBe(2);
+  expect(first.checkpointBlobs.deferred).toBe(3);
+  const second = await gc(store);
+  expect(second.checkpointBlobs.collected).toBe(3);
+});
+
+it("a restart rerun is idempotent: the second pass finds nothing", async () => {
+  const { root, store } = await fixture();
+  await plantOrphan(blobRoot(store), Buffer.from("restart-orphan"));
+  expect((await gc(store)).checkpointBlobs.collected).toBe(1);
+  stores.splice(stores.indexOf(store), 1);
+  store.close();
+  const reopened = new Store(join(root, "state"));
+  stores.push(reopened);
+  const report = await gc(reopened);
+  expect(report.checkpointBlobs.scanned).toBe(0);
+  expect(report.checkpointBlobs.collected).toBe(0);
+});

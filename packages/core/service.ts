@@ -43,6 +43,7 @@ import {ComposerEnhance,type EnhanceBasis,type EnhanceRequest,type EnhanceResult
 import {PlanningQuestionSchema} from '../contracts/planning-question.ts';
 import { getPreferences, mergePreferences } from "../contracts/preferences.ts";
 import {accountResolver,assertAccountAvailable,changeAccount,modelProvider,sweepStaleAccountLeases} from './accounts.ts';
+import {collectStorageGarbage} from '../workspace/storage-gc.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {ServiceResources} from './service-resources.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,setSkillFlags,skillIndex} from './skills.ts';
@@ -3339,6 +3340,12 @@ export class Service {
     this.planning.recover();
     this.programHost.recover();
     sweepStaleAccountLeases(this.store);
+    // Host-owned blob maintenance lifecycle (#3700): collect expired and
+    // orphaned checkpoint/edit-journal blob data on every recovery. The
+    // collector is maturity-gated and rechecks references after a settle
+    // window, so it cannot race writers; with no candidates it costs one
+    // directory scan and returns before the settle wait.
+    await collectStorageGarbage(this.store);
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.
