@@ -15,6 +15,7 @@ import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext, withIdleApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { stat, open, type FileHandle } from "node:fs/promises";
@@ -3356,6 +3357,11 @@ export class Service {
     this.planning.recover();
     this.programHost.recover();
     sweepStaleAccountLeases(this.store);
+    // Host-owned maintenance lifecycle (#3701): collect finished managed
+    // working copies on every recovery. The collector is terminal-state and
+    // maturity gated, never deletes refs, and preserves dirty, replaced,
+    // missing or unverifiable worktrees with per-worktree receipts.
+    await collectWorktreeGarbage(this.store);
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.

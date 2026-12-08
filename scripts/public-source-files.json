@@ -3645,6 +3645,7 @@
     "packages/workspace/terminal.ts",
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
+    "packages/workspace/worktree-gc.ts",
     "patches/node-pty-1.1.0.patch",
     "playwright.config.ts",
     "plugins/personal-visuals/README.md",
@@ -4968,6 +4969,7 @@
     "tests/workspace-sync-contract.test.ts",
     "tests/workspace-tabstrip-surface-stub.tsx",
     "tests/workspace-tabstrip.test.ts",
+    "tests/worktree-gc-v3.test.ts",
     "tests/zoom-indicator.test.tsx",
     "third-party/git-tools/manifest.json",
     "third-party/hermes-agent/LICENSE",
@@ -6411,6 +6413,7 @@
     "packages/workspace/terminal.ts",
     "packages/workspace/tools.ts",
     "packages/workspace/workspace-custody-state.ts",
+    "packages/workspace/worktree-gc.ts",
     "tests/skill-materialize.test.ts"
   ]
 }
