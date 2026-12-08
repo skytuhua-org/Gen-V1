@@ -1,11 +1,13 @@
 // Pure secret scanner for unified diffs (issue #1331, plan r1 §2).
 // Scans only added lines; produces masked findings — the preview and the
 // fingerprint are the only representations of a matched value that leave
-// this module. No I/O, no git calls, no network.
+// this module. No I/O, no git calls, no network. Rules v2 parse git C-quoted
+// path boundaries, detect base64/AWS and unquoted assignment edge cases, and
+// mark every truncated long line incomplete.
 
 import { createHmac } from "node:crypto";
 
-const SECRET_SCAN_RULES_VERSION = 1;
+export const SECRET_SCAN_RULES_VERSION = 2;
 const LONG_LINE_LIMIT = 4096;
 // Distinct findings cap: the approval contract accepts at most 500 fingerprints,
 // so scans must bound their findings (marking incomplete) to stay approvable.
@@ -18,7 +20,9 @@ interface SecretScanRule {
   label: string;
   confidence: "high" | "medium";
   regex: RegExp;
-  capture?: 1;
+  // Capture-group index, or ordered alternatives for quoted/unquoted forms;
+  // the first participating group is the candidate secret value.
+  capture?: number | readonly number[];
   minEntropy?: number;
 }
 
@@ -26,7 +30,7 @@ interface SecretScanRule {
 // literal prefixes or \b, with no nested quantifiers (ReDoS by construction).
 const RULES: readonly SecretScanRule[] = [
   { id: "aws-access-key-id", label: "AWS access key", confidence: "high", regex: /\b(?:AKIA|ASIA|ABIA|ACCA)[0-9A-Z]{16}\b/g },
-  { id: "aws-secret-key", label: "AWS secret key", confidence: "high", regex: /aws.{0,20}(?:secret|private).{0,20}['"=:\s]([A-Za-z0-9/+=]{40})\b/gi, capture: 1, minEntropy: 4.0 },
+  { id: "aws-secret-key", label: "AWS secret key", confidence: "high", regex: /aws.{0,20}(?:secret|private).{0,20}['"=:\s]([A-Za-z0-9/+=]{40})(?![A-Za-z0-9/+=])/gi, capture: 1, minEntropy: 4.0 },
   { id: "github-token", label: "GitHub token", confidence: "high", regex: /\bgh[pousr]_[A-Za-z0-9]{36,255}\b/g },
   { id: "github-fine-grained", label: "GitHub token", confidence: "high", regex: /\bgithub_pat_[A-Za-z0-9_]{60,255}\b/g },
   { id: "gitlab-token", label: "GitLab token", confidence: "high", regex: /\bglpat-[A-Za-z0-9_-]{20,}\b/g },
@@ -46,7 +50,7 @@ const RULES: readonly SecretScanRule[] = [
   { id: "databricks-token", label: "Databricks token", confidence: "high", regex: /\bdapi[a-f0-9]{32}(?:-[0-9])?\b/g },
   { id: "jwt", label: "JSON Web Token", confidence: "medium", regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g },
   { id: "url-credentials", label: "Password in URL", confidence: "medium", regex: /\b[a-z][a-z0-9+.-]{1,20}:\/\/[^\s/:@'"]{1,64}:([^\s/@'"]{6,128})@[^\s/'"]+/g, capture: 1 },
-  { id: "generic-assignment", label: "Possible secret value", confidence: "medium", regex: /\b(?:api[_-]?key|apikey|secret|client[_-]?secret|access[_-]?token|auth[_-]?token|private[_-]?key|password|passwd)\b["']?\s*[:=]\s*["']([^"'\s]{16,256})["']/gi, capture: 1, minEntropy: 3.5 },
+  { id: "generic-assignment", label: "Possible secret value", confidence: "medium", regex: /\b(?:api[_-]?key|apikey|secret|client[_-]?secret|access[_-]?token|auth[_-]?token|private[_-]?key|password|passwd)\b["']?\s*[:=]\s*(?:["']([^"'\s]{16,256})["']|([^\s"'#;,]{16,256}))/gi, capture: [1, 2], minEntropy: 3.5 },
 ];
 
 // §R07(c): generic (medium) rules skip generated/minified files; high rules
@@ -122,7 +126,7 @@ type SecretScanIncompleteReason =
 
 export interface SecretScanResultV1 {
   version: 1;
-  rulesVersion: 1;
+  rulesVersion: typeof SECRET_SCAN_RULES_VERSION;
   scope: "commit" | "push";
   findings: SecretFindingV1[];
   skipped: { path: string; reason: "binary" | "not-utf8" | "too-large" }[];
@@ -140,8 +144,86 @@ export interface SecretScanOptions {
 }
 
 const HUNK_HEADER = /^@@ -\d+(?:,\d+)? \+(\d+)(?:,\d+)? @@/;
-const DIFF_GIT = /^diff --git a\/.+ b\/(.+)$/;
-const NEW_FILE = /^\+\+\+ b\/(.+)$/;
+
+// Parses one git path token at the start of `input`; handles C-quoting.
+// Returns { path, rest } or null when unparseable (treated as unquoted literal).
+function parseGitPathToken(input: string): { path: string; rest: string } | null {
+  if (!input.startsWith('"')) {
+    const end = input.search(/\s/);
+    return end === -1 ? { path: input, rest: "" } : { path: input.slice(0, end), rest: input.slice(end) };
+  }
+  const bytes: number[] = [];
+  let index = 1;
+  let closed = false;
+  while (index < input.length) {
+    const ch = input[index];
+    if (ch === '"') {
+      closed = true;
+      index++;
+      break;
+    }
+    if (ch !== "\\") {
+      for (const byte of Buffer.from(ch, "utf8")) bytes.push(byte);
+      index++;
+      continue;
+    }
+    if (index + 1 >= input.length) return null;
+    const escaped = input[index + 1];
+    if (/^[0-7]$/.test(escaped)) {
+      if (index + 3 >= input.length || !/^[0-7]{3}$/.test(input.slice(index + 1, index + 4))) return null;
+      bytes.push(parseInt(input.slice(index + 1, index + 4), 8));
+      index += 4;
+      continue;
+    }
+    const simple: Record<string, string> = { "\\": "\\", '"': '"', n: "\n", t: "\t", r: "\r", b: "\b", f: "\f", v: "\v", a: "\x07" };
+    const decoded = simple[escaped];
+    if (decoded === undefined) return null;
+    for (const byte of Buffer.from(decoded, "utf8")) bytes.push(byte);
+    index += 2;
+  }
+  if (!closed) return null;
+  return { path: Buffer.from(bytes).toString("utf8"), rest: input.slice(index) };
+}
+
+function stripDiffPrefix(path: string, prefix: "a/" | "b/"): string {
+  return path.startsWith(prefix) ? path.slice(2) : path;
+}
+
+function parseDiffGitLine(line: string): string {
+  const remainder = line.slice("diff --git ".length);
+  let secondInput = "";
+  if (remainder.startsWith('"')) {
+    const first = parseGitPathToken(remainder);
+    if (!first || !/^\s+/.test(first.rest)) return remainder;
+    secondInput = first.rest.replace(/^\s+/, "");
+  } else {
+    // Unquoted paths may contain spaces. The new-side token is introduced by
+    // the final whitespace before `b/` or `"b/`; earlier spaces belong to the
+    // old-side path. This preserves the established unquoted-path behavior
+    // while quoted boundaries remain exact above.
+    let boundary = -1;
+    for (let index = 0; index < remainder.length; index++) {
+      if (!/\s/.test(remainder[index])) continue;
+      const next = remainder.slice(index + 1);
+      if (next.startsWith("b/") || next.startsWith('"b/')) boundary = index;
+    }
+    if (boundary === -1) return remainder;
+    secondInput = remainder.slice(boundary + 1);
+  }
+  const second = parseGitPathToken(secondInput);
+  if (!second) return remainder;
+  // For an unquoted new-side path, spaces are part of the path: the second
+  // token is the last token on the line, so use its complete remainder.
+  const secondPath = secondInput.startsWith('"') ? second.path : secondInput;
+  return stripDiffPrefix(secondPath, "b/");
+}
+
+function parseNewFileLine(line: string): string {
+  const remainder = line.slice("+++ ".length);
+  const parsed = parseGitPathToken(remainder);
+  if (!parsed) return stripDiffPrefix(remainder, "b/");
+  return stripDiffPrefix(remainder.startsWith('"') ? parsed.path : remainder, "b/");
+}
 
 export function scanDiff(input: string, options: SecretScanOptions): SecretScanResultV1 {
   const findings: SecretFindingV1[] = [];
@@ -160,17 +242,18 @@ export function scanDiff(input: string, options: SecretScanOptions): SecretScanR
 
   for (const rawLine of input.split("\n")) {
     if (capped) break;
-    const fileHeader = DIFF_GIT.exec(rawLine);
-    if (fileHeader) {
-      pendingPath = fileHeader[1];
-      path = pendingPath;
+    if (rawLine.startsWith("diff --git ")) {
+      // Every new file header resets per-file state before parsing. Even a
+      // malformed boundary must fail open only for that file, never by making
+      // a prior deletion/binary skip sticky.
       skipFile = false;
       fileAddedBytes = 0;
+      pendingPath = parseDiffGitLine(rawLine);
+      path = pendingPath;
       continue;
     }
-    const newFile = NEW_FILE.exec(rawLine);
-    if (newFile) {
-      path = newFile[1];
+    if (rawLine.startsWith("+++ b/") || rawLine.startsWith('+++ "b/')) {
+      path = parseNewFileLine(rawLine);
       continue;
     }
     if (rawLine.startsWith("+++ /dev/null")) {
@@ -227,7 +310,9 @@ export function scanDiff(input: string, options: SecretScanOptions): SecretScanR
       rule.regex.lastIndex = 0;
       for (const match of text.matchAll(rule.regex)) {
         const whole = match[0];
-        const value = rule.capture ? match[1]! : whole;
+        const captureGroups = rule.capture === undefined ? [] : Array.isArray(rule.capture) ? [...rule.capture] : [rule.capture];
+        const captured = captureGroups.map((group) => match[group]).find((group) => group !== undefined);
+        const value = rule.capture === undefined ? whole : captured ?? whole;
         if (rule.id === "openai-key" && whole.startsWith("sk-ant-")) continue;
         if (rule.minEntropy !== undefined && shannonEntropy(value) < rule.minEntropy) continue;
         if (isPlaceholderValue(value)) continue;
