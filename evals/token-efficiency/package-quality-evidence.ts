@@ -6,6 +6,7 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow } from './quality-evidence.ts';
 import { argumentValue } from './driver-common.ts';
+import { trustedEvalChildEnv } from './coding-verifier.ts';
 
 const utf8 = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
 const artifactByteLimit = 262_144;
@@ -48,7 +49,7 @@ $rule = New-Object System.Security.AccessControl.FileSystemAccessRule($identity,
 $info.SetAccessControl($acl)
 `;
     execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-Command', script], {
-      env: { ...process.env, GEN_V1_ACL_PATH: path, GEN_V1_ACL_SID: sid, GEN_V1_ACL_DIRECTORY: directory ? '1' : '0' },
+      env: trustedEvalChildEnv({ GEN_V1_ACL_PATH: path, GEN_V1_ACL_SID: sid, GEN_V1_ACL_DIRECTORY: directory ? '1' : '0' }),
       stdio: 'pipe',
     });
     return;
