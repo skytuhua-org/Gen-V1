@@ -664,12 +664,12 @@ export class DurableWakeupScheduler {
   /** A cancelled occurrence remains historical, so re-arming one-shot work
    * needs a fresh revision/key rather than reusing the cancelled receipt key. */
   private pendingAfterCancelledClaim(wakeup: WakeupRecord, stamp: number): WakeupRecord {
-    const rearm = wakeup.trigger.kind === "AT_UTC";
+    const rearmAtUtc = wakeup.trigger.kind === "AT_UTC" ? wakeup.trigger.dueAtMs : null;
     return {
       ...wakeup,
       state: "PENDING",
-      scheduleRevision: rearm ? wakeup.scheduleRevision + 1 : wakeup.scheduleRevision,
-      nextDueAtMs: rearm ? wakeup.trigger.dueAtMs : wakeup.nextDueAtMs,
+      scheduleRevision: rearmAtUtc !== null ? wakeup.scheduleRevision + 1 : wakeup.scheduleRevision,
+      nextDueAtMs: rearmAtUtc ?? wakeup.nextDueAtMs,
       leaseExpiresAtMs: null,
       occurrenceKey: null,
       updatedAt: iso(stamp),

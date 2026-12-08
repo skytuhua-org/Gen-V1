@@ -9,7 +9,7 @@ import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { BackgroundWorkCoordinator, captureCreationToken, verifyProcessIdentity, type BackgroundWorkRecord } from "../packages/core/background-work.ts";
 import { WindowsTaskSchedulerSupervisor, type ServiceJobMetadataV1 as SchedulerServiceJobMetadataV1 } from "../packages/core/windows-task-scheduler-supervisor.ts";
-import { DurableWakeupScheduler } from "../packages/core/durable-wakeups.ts";
+import { DurableWakeupScheduler, type WakeupDelivery } from "../packages/core/durable-wakeups.ts";
 import { ModelCapacity } from "../packages/runtime/model-capacity.ts";
 import { __setCapabilityFlagForTests, registeredCapabilityFlags } from "../packages/core/capability-flags.ts";
 import type { RuntimeAdapter, StartRun, Thread } from "../packages/contracts/index.ts";
@@ -2773,7 +2773,7 @@ describe("M10 v6 completeness regressions", () => {
 
   it("drain cancellation restores exact AT_UTC custody and retains interval cadence", async () => {
     const f = fixture();
-    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const deliver = vi.fn(async (_delivery: WakeupDelivery) => ({ status: "DELIVERED" as const }));
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
     cleanups.push(() => scheduler.stop());
     const dueAtMs = f.now();
