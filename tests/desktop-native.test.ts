@@ -6,7 +6,7 @@ import {DESKTOP_CHANNELS,PERSONAL_INSTRUCTIONS_CHANNEL} from '../packages/deskto
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {createBackendStderrTail,nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {createBackendRestartSupervisor,createBackendStderrTail,nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -70,6 +70,45 @@ describe('bounded backend readiness',()=>{
  it('fails immediately on an authenticated backend startup error',async()=>{
   const child=fixture(),rejected=expect(waitForBackendReady(child,token,4357,()=>'')).rejects.toThrow('Original source initialization failed');
   child.emit('message',{type:'harness.error',token,message:'Original source initialization failed'});await rejected;clean(child);
+ });
+});
+
+
+describe('bounded backend restart recovery',()=>{
+ beforeEach(()=>vi.useFakeTimers());afterEach(()=>vi.useRealTimers());
+ const fixture=(launch:()=>Promise<void>,maxAttempts=3)=>{const statuses:string[]=[];let shutdown=false;const supervisor=createBackendRestartSupervisor({launch,report:message=>statuses.push(message??'healthy'),isShuttingDown:()=>shutdown,maxAttempts,baseDelayMs:10,maxDelayMs:100});return {statuses,supervisor,stop:()=>{shutdown=true;supervisor.shutdown();},shutdown:()=>{shutdown=true;}};};
+ it('recovers from one transient restart failure and reports a healthy state',async()=>{
+  let calls=0;const {statuses,supervisor}=fixture(async()=>{calls++;if(calls===1)throw Error('transient startup failure');});
+  supervisor.childStopped();expect(statuses).toEqual(['The local backend stopped. Reconnecting…']);
+  await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);expect(statuses.at(-1)).toBe('Backend restart failed. Retrying in 1s…');
+  await vi.advanceTimersByTimeAsync(19);expect(calls).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);expect(calls).toBe(2);expect(statuses.at(-1)).toBe('healthy');expect(vi.getTimerCount()).toBe(0);
+ });
+ it('uses bounded backoff, then leaves a clear exhausted state without more launches',async()=>{
+  let calls=0;const {statuses,supervisor}=fixture(async()=>{calls++;throw Error('persistent startup failure');});
+  supervisor.childStopped();
+  await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  await vi.advanceTimersByTimeAsync(20);expect(calls).toBe(2);
+  await vi.advanceTimersByTimeAsync(39);expect(calls).toBe(2);
+  await vi.advanceTimersByTimeAsync(1);expect(calls).toBe(3);
+  expect(statuses.at(-1)).toBe('The local backend is unavailable after 3 restart attempts. Restart Gen V1 to try again.');
+  await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(3);expect(vi.getTimerCount()).toBe(0);
+ });
+ it('keeps rapid exits single-flight while one restart is pending or running',async()=>{
+  let calls=0;const {supervisor}=fixture(async()=>{calls++;await new Promise(()=>{});});
+  supervisor.childStopped();supervisor.childStopped();
+  await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  supervisor.childStopped();await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(1);
+ });
+ it('cancels a pending retry during shutdown before any child is launched',async()=>{
+  let calls=0;const {supervisor,stop}=fixture(async()=>{calls++;});
+  supervisor.childStopped();stop();await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(0);expect(vi.getTimerCount()).toBe(0);
+ });
+ it('does not queue another child when shutdown wins during an in-flight launch',async()=>{
+  let calls=0,rejectLaunch:(error:Error)=>void=()=>{};const {statuses,supervisor,stop}=fixture(()=>{calls++;return new Promise<void>((_resolve,reject)=>{rejectLaunch=reject;});});
+  supervisor.childStopped();await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  stop();rejectLaunch(Error('late startup failure'));await Promise.resolve();await vi.advanceTimersByTimeAsync(1000);
+  expect(calls).toBe(1);expect(statuses).not.toContain('Backend restart failed. Retrying in 1s…');expect(vi.getTimerCount()).toBe(0);
  });
 });
 

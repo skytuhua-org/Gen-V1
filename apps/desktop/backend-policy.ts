@@ -116,3 +116,55 @@ export async function finishBackendStartup(child:Pick<ChildProcess,'exitCode'|'s
  try{activate();}catch(error){observeStartup(observe,{stage:'backend-activation-error',error:startupErrorDiagnostic(error)});throw error;}
  observeStartup(observe,{stage:'backend-active',error:null});
 }
+
+export interface BackendRestartSupervisorOptions{
+ launch:()=>Promise<void>;
+ report:(message:string|undefined)=>void;
+ isShuttingDown:()=>boolean;
+ maxAttempts?:number;
+ baseDelayMs?:number;
+ maxDelayMs?:number;
+}
+
+/** Bounded single-flight restart backoff; the attempt count resets only after the launcher confirms a healthy startup. */
+export function createBackendRestartSupervisor(options:BackendRestartSupervisorOptions){
+ const maxAttempts=options.maxAttempts??5,baseDelayMs=options.baseDelayMs??700,maxDelayMs=options.maxDelayMs??30000;
+ let timer:ReturnType<typeof setTimeout>|undefined,generation=0,launching=false,failedAttempts=0,exhausted=false;
+ const clearPending=()=>{if(timer!==undefined)clearTimeout(timer);timer=undefined;};
+ const emit=(message:string|undefined)=>{try{options.report(message);}catch{/* Status reporting must not turn into another backend failure. */}};
+ const delayFor=(failure:number)=>Math.min(maxDelayMs,baseDelayMs*2**failure);
+ const start=(ticket:number)=>{
+  if(launching||options.isShuttingDown()||ticket!==generation)return;
+  launching=true;
+  void (async()=>{
+   try{
+    if(options.isShuttingDown()||ticket!==generation)return;
+    emit('The local backend stopped. Reconnecting…');
+    await options.launch();
+    if(options.isShuttingDown()||ticket!==generation)return;
+    failedAttempts=0;exhausted=false;emit(undefined);
+   }catch{
+    if(options.isShuttingDown()||ticket!==generation)return;
+    failedAttempts++;
+    if(failedAttempts>=maxAttempts){exhausted=true;emit('The local backend is unavailable after '+maxAttempts+' restart attempts. Restart Gen V1 to try again.');return;}
+    const delay=delayFor(failedAttempts);
+    emit('Backend restart failed. Retrying in '+Math.max(1,Math.ceil(delay/1000))+'s…');
+    timer=setTimeout(()=>{timer=undefined;start(ticket);},delay);
+   }finally{
+    if(ticket===generation)launching=false;
+   }
+  })();
+ };
+ return {
+  childStopped(){
+   if(options.isShuttingDown()||exhausted||timer!==undefined||launching)return;
+   generation++;failedAttempts=0;
+   emit('The local backend stopped. Reconnecting…');
+   const ticket=generation;
+   timer=setTimeout(()=>{timer=undefined;start(ticket);},baseDelayMs);
+  },
+  shutdown(){
+   generation++;clearPending();failedAttempts=0;launching=false;
+  },
+ };
+}
