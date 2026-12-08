@@ -69,7 +69,7 @@ test('custom planning responses survive reload and composition does not submit o
 
 test('live usage reflects reported values and can be disabled without inventing subscription cost',async({page})=>{
   const snapshot=fixture();snapshot.usage['task-thread']={...EMPTY_USAGE,contextTokens:5000,contextWindow:100000,inputTokens:12000,outputTokens:400,activity:'running'};const host=await serveTaskFixture(page,snapshot);await page.goto('/');await showLiveUsage(page);
-  const footer=page.getByRole('region',{name:'Live usage',exact:true});await expect(footer).toContainText('12,000');await footer.getByRole('button',{name:'Inspect live usage',exact:true}).click();await footer.getByRole('button',{name:'Open Usage',exact:true}).click();
+  const footer=page.getByRole('region',{name:'Live usage',exact:true});await expect(footer).toContainText('12,000');await footer.getByRole('button',{name:'Open Usage details',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Usage',exact:true});await expect(dialog.getByText('Not reported',{exact:true}).first()).toBeVisible();await expect(dialog).not.toContainText('$');
   snapshot.usage['task-thread']={...snapshot.usage['task-thread'],outputTokens:900,cost:0.0125};await host.publish();await expect(dialog).toContainText('0.0125 (currency not reported)');await expect(dialog).not.toContainText('$');await dialog.getByRole('tab',{name:'Tokens',exact:true}).click();await expect(dialog).toContainText('900');
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();snapshot.settings.preferences={...snapshot.settings.preferences,showUsageFooter:false};await host.publish();await expect(footer).toHaveCount(0);
@@ -84,7 +84,7 @@ test('planning views remain keyboard usable and within the narrow viewport with 
     const folder=process.env.HARNESS_PLANNING_CAPTURE;snapshot.usage['task-thread']={...EMPTY_USAGE,inputTokens:12640,outputTokens:820,contextTokens:35000,contextWindow:200000,activity:'running'};await host.publish();
     await openPlan(page);await expect.poll(()=>page.locator('.plan-status:visible').evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);
     await page.screenshot({path:`${folder}/narrow.png`});
-    await page.setViewportSize({width:1920,height:1080});snapshot.settings.theme='light';await host.publish();await openPlan(page);const details=page.locator('[data-agent-id="agent-tests"] .plan-agent-details');await expect(details.getByText('Reported passed',{exact:true})).toHaveCount(1);await expect(details.getByText('Pending',{exact:true})).toHaveCount(1);await expect(details).toHaveAttribute('data-motion-phase','open');await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect.poll(()=>page.getByRole('region',{name:'Live usage',exact:true}).evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);await page.screenshot({path:`${folder}/desktop-light.png`});
+    await page.setViewportSize({width:1920,height:1080});snapshot.settings.theme='light';await host.publish();await openPlan(page);const details=page.locator('[data-agent-id="agent-tests"] .plan-agent-details');await expect(details.getByText('Reported passed',{exact:true})).toHaveCount(1);await expect(details.getByText('Pending',{exact:true})).toHaveCount(1);await expect(details).toHaveAttribute('data-motion-phase','open');await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();await expect(page.getByRole('button',{name:'Open Usage details',exact:true})).toBeVisible();await expect.poll(()=>page.getByRole('region',{name:'Live usage',exact:true}).evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);await page.screenshot({path:`${folder}/desktop-light.png`});
     snapshot.settings.theme='dark';await host.publish();await expect(page.locator('html')).toHaveAttribute('data-theme','dark');await page.screenshot({path:`${folder}/desktop-dark.png`});
   }
 });
@@ -105,14 +105,14 @@ test('failed planning detail requests show a recoverable error without losing th
 });
 
 test('live usage details dismiss with Escape and restore their trigger focus',async({page})=>{
-  await serveTaskFixture(page,fixture());await page.goto('/');await showLiveUsage(page);const footer=page.getByRole('region',{name:'Live usage',exact:true}),trigger=footer.getByRole('button',{name:'Inspect live usage',exact:true});await trigger.click();await expect(footer.getByRole('region',{name:'Runtime usage details',exact:true})).toBeVisible();await footer.getByRole('button',{name:'Open Usage',exact:true}).focus();await page.keyboard.press('Escape');await expect(footer.getByRole('region',{name:'Runtime usage details',exact:true})).toBeHidden();await expect(trigger).toBeFocused();
+  await serveTaskFixture(page,fixture());await page.goto('/');await showLiveUsage(page);const footer=page.getByRole('region',{name:'Live usage',exact:true}),trigger=footer.getByRole('button',{name:'Open Usage details',exact:true});await trigger.click();const dialog=page.getByRole('dialog',{name:'Usage',exact:true});await expect(dialog).toBeVisible();await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(trigger).toBeFocused();
 });
 
 test('live usage yields to the workspace panel and returns visible and clickable',async({page})=>{
   const snapshot=fixture();snapshot.usage['task-thread']={...EMPTY_USAGE,inputTokens:12000,outputTokens:400};await serveTaskFixture(page,snapshot);await page.goto('/');await showLiveUsage(page);await openPlan(page,true);
-  await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeHidden();await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();const trigger=page.getByRole('button',{name:'Inspect live usage',exact:true});await expect(trigger).toBeVisible();
+  await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeHidden();await page.getByRole('button',{name:'Hide workspace panel',exact:true}).click();const trigger=page.getByRole('button',{name:'Open Usage details',exact:true});await expect(trigger).toBeVisible();
   expect(await trigger.evaluate(button=>{const box=button.getBoundingClientRect();return button.contains(document.elementFromPoint(box.left+box.width/2,box.top+box.height/2));})).toBe(true);
-  await trigger.click();await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeVisible();
+  await trigger.click();await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
 });
 
 test('a settled unanswered planning detail becomes retryable without clearing the decision draft',async({page})=>{

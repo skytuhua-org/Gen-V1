@@ -85,9 +85,10 @@ test('automatic Plan summary reserves task space while telemetry preserves the m
   const planPane=page.getByRole('region',{name:'Task plan',exact:true});await expect(planPane).toBeVisible();
   const splitBefore=(await page.locator('.split-workspace').boundingBox())!,planBox=(await planPane.boundingBox())!,workspaceBefore=(await page.locator('main.workspace').boundingBox())!;
   expect(planBox.width).toBeGreaterThan(250);expect(planBox.x).toBeGreaterThanOrEqual(workspaceBefore.x+workspaceBefore.width);expect(planBox.x+planBox.width).toBeLessThanOrEqual(1600);
-  await page.getByRole('button',{name:'Show live usage',exact:true}).click();await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
-  const dock=(await page.locator('.summary-dock').boundingBox())!;expect(dock.width).toBeGreaterThanOrEqual(270);expect(dock.width).toBeLessThanOrEqual(310);
-  await expect.poll(async()=>(await page.locator('.split-workspace').boundingBox())!.width).toBeLessThan(splitBefore.width);
+  await page.getByRole('button',{name:'Show live usage',exact:true}).click();const usage=page.getByRole('region',{name:'Live usage',exact:true});await expect(usage).toBeVisible();await expect(usage.getByRole('button',{name:'Open Usage details',exact:true})).toBeVisible();
+  const dock=(await page.locator('.summary-dock').boundingBox())!,usageBox=(await usage.boundingBox())!;expect(usageBox.width).toBeLessThanOrEqual(300);expect(dock.width).toBeGreaterThan(usageBox.width);
+  await expect.poll(async()=>(await page.locator('.split-workspace').boundingBox())!.height).toBeLessThan(splitBefore.height);
+  expect((await page.locator('.split-workspace').boundingBox())!.width).toBeCloseTo(splitBefore.width,0);
   const collapsed=page.getByRole('button',{name:'Expand Project overview',exact:true});await expect(collapsed).toHaveAttribute('aria-expanded','false');await collapsed.click();await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Review the delivery');
   const widthBeforeCollapse=(await page.locator('.split-workspace').boundingBox())!.width;await page.getByRole('button',{name:'Collapse Project overview',exact:true}).click();await expect(collapsed).toHaveAttribute('aria-expanded','false');
   await expect.poll(async()=>(await page.locator('.split-workspace').boundingBox())!.width).toBeCloseTo(widthBeforeCollapse,0);
