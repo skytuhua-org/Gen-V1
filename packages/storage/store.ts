@@ -248,15 +248,17 @@ export class Store {
   /** One chronological read across entity kinds for thread export. Kind values
    * are allowlisted and bound as parameters; SQL text never carries input. */
   timelineFor(threadId: string, kinds: readonly string[]): { kind: string; value: unknown }[] {
+    this.reconcileIfNeeded();
     const allowed = new Set(['message', 'dataVersion', 'operation', 'request', 'artifact', 'resource', 'toolEffect']);
     if (!kinds.length || kinds.some(kind => !allowed.has(kind))) throw new HarnessError('INVALID_INPUT', 'Unknown timeline entity kind');
-    const key = kinds.join(',');
+    const normalizedKinds = [...new Set(kinds)].sort();
+    const key = normalizedKinds.join(',');
     let statement = this.timelineStatements.get(key);
     if (!statement) {
-      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY rowid`);
+      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${normalizedKinds.map(() => '?').join(',')}) ORDER BY rowid`);
       this.timelineStatements.set(key, statement);
     }
-    const rows = statement.all(threadId, ...kinds) as { kind: string; body: string }[];
+    const rows = statement.all(threadId, ...normalizedKinds) as { kind: string; body: string }[];
     return rows.map(row => ({ kind: row.kind, value: parseDurableJson(row.body, { table: 'entities', kind: row.kind }) }));
   }
   put(kind: string, id: string, threadId: string | null, value: unknown): void {
