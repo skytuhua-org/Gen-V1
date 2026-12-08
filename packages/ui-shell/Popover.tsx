@@ -72,6 +72,11 @@ function nonmodalControls(root: HTMLElement): HTMLElement[] {
   return Array.from(root.querySelectorAll<HTMLElement>(nonmodalFocusSelector)).filter(nonmodalControl);
 }
 
+function pointerFocusReceiver(target: Node): HTMLElement | null {
+  const element = target instanceof Element ? target.closest<HTMLElement>(nonmodalFocusSelector) : null;
+  return element && nonmodalControl(element) ? element : null;
+}
+
 export function nextNonmodalFocusable(anchor: HTMLElement | null): HTMLElement | null {
   if (!anchor) return null;
   const document = anchor.ownerDocument;
@@ -222,7 +227,7 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
       if (isDescendantPopover(content.current, target)) return;
       const focusInside = Boolean(content.current?.contains(document.activeElement));
       dismiss.current();
-      if (event.type === 'pointerdown' && focusInside) {
+      if (event.type === 'pointerdown' && focusInside && !pointerFocusReceiver(target)) {
         document.defaultView?.requestAnimationFrame(() => escapeFocusTarget(anchor.current)?.focus({ preventScroll: true }));
       }
     };
