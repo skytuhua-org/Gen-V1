@@ -705,6 +705,55 @@ it('re-publishes a preserved sign-in hold after relaunch and recovers through ex
   await finishQuit(recovered);
 });
 
+it('restores an account-scoped hold against the same account target', async () => {
+  const accountId = 'a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5';
+  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-account-'));
+  const completion = deferred();
+  desktop.signInLaunch.mockResolvedValue({
+    completion: completion.promise,
+    cancel: async () => { throw Object.assign(Error('Native shutdown could not be confirmed.'), { code: 'RUNTIME_TEARDOWN_FAILED' }); },
+  });
+  const first = await launch(undefined, reused);
+  const flow = await first.invoke(channels.signIn, { provider: 'openai', accountId }) as { id: string };
+  await pollUntilIdle(async () => {
+    expect(((await first.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('waiting');
+  });
+  await expect(first.invoke(channels.cancelSignIn, flow.id)).rejects.toThrow();
+  await first.beginQuit();
+  first.closeRelay();
+  await finishQuit(first);
+
+  const hold = JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
+  expect(hold).toMatchObject({ version: 1, flowId: flow.id, providerId: 'openai', accountId, state: 'blocked' });
+
+  vi.resetModules();
+  vi.clearAllMocks();
+  desktop.signInLaunch.mockResolvedValue({ completion: new Promise(() => {}), cancel: async () => {} });
+  const recovered = await launch(undefined, reused);
+  // The recovered guard keeps the original account target: cancelling it
+  // confirms teardown for the account whose native shutdown is unconfirmed,
+  // never the legacy/null target.
+  const held = await recovered.invoke(channels.activeSignIn) as { id: string; state: string; accountId: string | null } | null;
+  expect(held).toMatchObject({ id: flow.id, state: 'blocked', accountId });
+  const cancelled = await recovered.invoke(channels.cancelSignIn, flow.id) as { state: string };
+  expect(cancelled.state).toBe('cancelled');
+  await recovered.beginQuit();
+  recovered.closeRelay();
+  await finishQuit(recovered);
+});
+
+it('ignores a hold record whose account target is malformed', async () => {
+  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-badtarget-'));
+  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
+    version: 1, flowId: 'f'.repeat(32), providerId: 'openai', accountId: 42, state: 'blocked', recordedAt: new Date().toISOString(),
+  }), 'utf8');
+  const fixture = await launch(undefined, reused);
+  expect(await fixture.invoke(channels.activeSignIn)).toBeNull();
+  await fixture.beginQuit();
+  fixture.closeRelay();
+  await finishQuit(fixture);
+});
+
 it('keeps an unattended recovered hold durable across repeated shutdowns', async () => {
   const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-kept-'));
   await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({

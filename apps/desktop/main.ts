@@ -62,18 +62,24 @@ const stateFile=join(app.getPath('userData'),'desktop-windows.json');
 // next launch re-publishes the guard instead of forgetting unconfirmed native
 // teardown. The record carries no credentials, content or private paths.
 const signInHoldFile=join(app.getPath('userData'),'signin-hold.json');
-async function writeSignInHold(flow:{id:string;providerId:string;state:string}):Promise<void>{
+async function writeSignInHold(flow:{id:string;providerId:string;state:string;accountId?:string|null}):Promise<void>{
  await mkdir(dirname(signInHoldFile),{recursive:true});
- await writeFile(signInHoldFile,JSON.stringify({version:1,flowId:flow.id,providerId:flow.providerId,state:flow.state,recordedAt:new Date().toISOString()}),{encoding:'utf8',mode:0o600});
+ await writeFile(signInHoldFile,JSON.stringify({version:1,flowId:flow.id,providerId:flow.providerId,accountId:flow.accountId??null,state:flow.state,recordedAt:new Date().toISOString()}),{encoding:'utf8',mode:0o600});
 }
 async function clearSignInHold():Promise<void>{try{await unlink(signInHoldFile);}catch{/* An absent hold record needs no clearing. */}}
 async function restoreSignInHold():Promise<void>{
  let raw:unknown;
  try{raw=JSON.parse((await readFile(signInHoldFile,'utf8')));}catch{return;}
- const hold=raw as {version?:unknown;flowId?:unknown;providerId?:unknown;state?:unknown}|null;
+ const hold=raw as {version?:unknown;flowId?:unknown;providerId?:unknown;accountId?:unknown;state?:unknown}|null;
  if(!hold||hold.version!==1||!desktopId(hold.flowId)||!isConnectionProviderId(hold.providerId)||hold.state!=='blocked')return;
+ // The account target is part of the guard: a hold recorded for an
+ // account-scoped sign-in must be restored against the same account, never
+ // the legacy/null target, or cancellation stops guarding the account whose
+ // native teardown is unconfirmed.
+ if(hold.accountId!==null&&hold.accountId!==undefined&&typeof hold.accountId!=='string')return;
+ if(typeof hold.accountId==='string'&&(hold.accountId.length===0||hold.accountId.length>256))return;
  try{
-  signInFlows.adoptHeld({id:hold.flowId,providerId:hold.providerId,accountId:null,state:'blocked',startedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),message:'Native shutdown was not confirmed before the last shutdown.'});
+  signInFlows.adoptHeld({id:hold.flowId,providerId:hold.providerId,accountId:typeof hold.accountId==='string'?hold.accountId:null,state:'blocked',startedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),message:'Native shutdown was not confirmed before the last shutdown.'});
  }catch{/* An active flow already owns sign-in custody. */}
 }
 let saved:SavedWindow[]=[],saveTimer:ReturnType<typeof setTimeout>|undefined,backend:ChildProcess|undefined,backendOrigin='',backendError:string|undefined,launchToken='',quitting=false,quitPending=false,restarting=false;
