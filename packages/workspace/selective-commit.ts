@@ -55,6 +55,7 @@ export interface SelectivePreview {
   candidates: SelectiveCandidate[];
   omissions: SelectiveOmission[];
   omittedCount: number;
+  omissionReasons: Record<SelectiveOmissionReason, number>;
 }
 
 export interface SelectiveCommitResult {
@@ -195,7 +196,7 @@ export class SelectiveCommitService {
     git: (args: string[], environment?: NodeJS.ProcessEnv) => Promise<string>,
     worktree: string,
     scope: CheckpointScope | undefined,
-  ): Promise<{ sections: FileSection[]; omissions: SelectiveOmission[]; omittedCount: number }> {
+  ): Promise<{ sections: FileSection[]; omissions: SelectiveOmission[]; omittedCount: number; omissionReasons: Record<SelectiveOmissionReason, number> }> {
     // Git status may refresh the caller index by default, even for review.
     const readOnlyGit = { GIT_OPTIONAL_LOCKS: "0" };
     const entries = (await git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], readOnlyGit)).split("\0");
@@ -212,8 +213,10 @@ export class SelectiveCommitService {
     const names = allNames.slice(0, 200);
     const omissions: SelectiveOmission[] = [];
     let omittedCount = 0;
+    const omissionReasons: Record<SelectiveOmissionReason, number> = { "preview-cap": 0, "binary-or-oversized": 0, unreadable: 0, encoding: 0 };
     const omit = (path: string, reason: SelectiveOmissionReason) => {
       omittedCount++;
+      omissionReasons[reason]++;
       // Keep the exact count bounded: thousands of omitted binaries must not
       // make the review response itself unbounded.
       if (omissions.length < 50) omissions.push({ path, reason });
@@ -299,7 +302,7 @@ export class SelectiveCommitService {
       sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;
-    return { sections, omissions, omittedCount };
+    return { sections, omissions, omittedCount, omissionReasons };
   }
 
   // The HEAD preimage and postimage line numbers a hunk changes — the
@@ -333,7 +336,7 @@ export class SelectiveCommitService {
       if (!/^[0-9a-f]{40}$/.test(head) || !branch) throw new HarnessError("CAPABILITY_DENIED", "A managed working copy needs a branch and a commit head.");
       const indexPath = join(binding.gitDirectory, "index");
       const indexDigest = sha256hex((await callerIndex(indexPath)).bytes);
-      const { sections, omissions, omittedCount } = await this.candidates(git, binding.path, scope);
+      const { sections, omissions, omittedCount, omissionReasons } = await this.candidates(git, binding.path, scope);
       if (sha256hex((await callerIndex(indexPath)).bytes) !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The caller index changed while preparing the preview.");
       const candidates: SelectiveCandidate[] = [];
@@ -362,7 +365,7 @@ export class SelectiveCommitService {
         indexDigest,
         createdAt: new Date().toISOString(),
       });
-      return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates, omissions, omittedCount };
+      return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates, omissions, omittedCount, omissionReasons };
     });
   }
 

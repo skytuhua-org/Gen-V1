@@ -401,6 +401,7 @@ it("reports binary and encoding omissions while committing only the visible sele
     { path: "binary.dat", reason: "binary-or-oversized" },
     { path: "latin.txt", reason: "encoding" },
   ]));
+  expect(preview.omissionReasons).toMatchObject({ "binary-or-oversized": 1, encoding: 1, unreadable: 0, "preview-cap": 0 });
   const result = await approveAndCommit(f, {
     expectedHead: preview.expectedHead,
     selectedHunks: select(preview, ["visible.txt"]),
@@ -423,5 +424,6 @@ it("reports files beyond the selective preview cap without admitting them", asyn
   expect(preview.omittedCount).toBe(6);
   expect(preview.omissions).toHaveLength(6);
   expect(preview.omissions.every((omission) => omission.reason === "preview-cap")).toBe(true);
+  expect(preview.omissionReasons["preview-cap"]).toBe(6);
   expect(preview.candidates.some((candidate) => preview.omissions.some((omission) => omission.path === candidate.path))).toBe(false);
 });
