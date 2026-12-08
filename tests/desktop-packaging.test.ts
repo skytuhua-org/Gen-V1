@@ -6,6 +6,7 @@ import {execFileSync} from 'node:child_process';
 import {chmodSync,copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
+import {fileURLToPath} from 'node:url';
 import {join} from 'node:path';
 
 describe('desktop distribution custody',()=>{
@@ -241,7 +242,7 @@ describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>
  it('keeps builder, manifest constant and package pin in agreement',async()=>{
   const {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT}=await import('../scripts/electron-release-identity.ts');
   expect(desktopBuilderConfig('C:/build').electronVersion).toBe(PACKAGED_ELECTRON_VERSION);
-  expect(()=>assertPackagedElectronPin(new URL('../package.json',import.meta.url).pathname)).not.toThrow();
+  expect(()=>assertPackagedElectronPin(fileURLToPath(new URL('../package.json',import.meta.url)))).not.toThrow();
   expect(PACKAGED_ELECTRON_VERSION).toBe('45.5.0');
   expect(ELECTRON_HEADERS_INPUT.name).toBe('node-v45.5.0-headers.tar.gz');
   expect(ELECTRON_NODE_LIB_INPUT.sha256).toBe('c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156');

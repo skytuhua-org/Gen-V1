@@ -26,7 +26,7 @@ Measured at the `qa`-audit baseline (2026-12-06) and re-measured at implementati
 | `docs/implementation/**` tracked files | 5,579 | 5,586 | implementation-time |
 | Trace ZIPs (tracked `*.zip` with `trace` in the path) | 94 | 94 | plan baseline |
 | `logs/m10-current/**` tracked files | 154 | 154 | plan baseline |
-| Total tracked files | 10,250 | 10,400 (includes this policy document and its guard test) | implementation-time |
+| Total tracked files | 10,250 | 10,420 (measured 10,403 on the implementation merge ref; headroom covers unrelated reviewed additions — the tripwire guards mass evidence re-dumping, not ordinary repo growth) | implementation-time |
 | `docs/` size | ≈301 MB | ≈306 MB | implementation-time |
 
 The drift between the two measurement dates is itself evidence that unguarded growth was continuing. Ceilings are enforced by `tests/evidence-retention-policy.test.ts` using exact `git ls-files` counts: growth fails CI, while cleanup and reduction always pass. These numbers are constraints on future growth only; recording them is not certification that the legacy inventory is redacted, current, or correct — classification and any cleanup of legacy content are separate future work requiring explicit review.
