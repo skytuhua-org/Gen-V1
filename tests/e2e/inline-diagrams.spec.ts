@@ -25,7 +25,7 @@ test('inline horizontal history wraps complete readable nodes and preserves sele
 test('inline architecture reflows its complete layers without clipping or shrinking readable nodes',async({page})=>{
  await page.setViewportSize({width:390,height:844});
  await open(page,'ArchitectureCanvas',{revision:'a1',layers:Array.from({length:6},(_,i)=>({id:`layer-${i}`,label:`Layer ${i+1}`})),nodes:Array.from({length:12},(_,i)=>({id:`node-${i}`,layerId:`layer-${Math.floor(i/2)}`,label:`Service ${i+1}`,kind:'service'})),edges:Array.from({length:11},(_,i)=>({from:`node-${i}`,to:`node-${i+1}`}))});
- const node=page.getByRole('button',{name:'service, Service 12',exact:true});await expect(node).toBeAttached();await fits(page,'.architecture-scroll','[data-architecture-node]');expect((await node.boundingBox())!.width).toBeGreaterThanOrEqual(140);
+ const node=page.getByRole('button',{name:'service Service 12',exact:true});await expect(node).toBeAttached();await fits(page,'.architecture-scroll','[data-architecture-node]');expect((await node.boundingBox())!.width).toBeGreaterThanOrEqual(140);
  await node.click();const original=await node.elementHandle();await page.setViewportSize({width:1440,height:1000});await fits(page,'.architecture-scroll','[data-architecture-node]');expect(await node.evaluate((current,old)=>current===old,original)).toBe(true);await expect(node).toHaveAttribute('aria-pressed','true');
 });
 
