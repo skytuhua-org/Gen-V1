@@ -8,12 +8,12 @@ const script=(workflow.split('          script: |\n')[1]??'').split('\n').map(li
 const admission=/^    if: >-\n((?: {6}.+\n)+)/m.exec(workflow)?.[1]??'false';
 const oldSha='a'.repeat(40),newSha='b'.repeat(40);
 const automaticWorkflows=[
-  ['CI','ci.yml',true],
-  ['Agents UI evidence','agents-ui-evidence.yml',true],
-  ['CodeQL','codeql.yml',false],
-  ['Docs links','docs-links.yml',false],
-  ['M01 M02 M03 integration audit','m01-m03-audit.yml',true],
-  ['M05 bounded purge qualification','m05-purge-qualification.yml',true],
+  ['CI','ci.yml'],
+  ['Agents UI evidence','agents-ui-evidence.yml'],
+  ['CodeQL','codeql.yml'],
+  ['Docs links','docs-links.yml'],
+  ['M01 M02 M03 integration audit','m01-m03-audit.yml'],
+  ['M05 bounded purge qualification','m05-purge-qualification.yml'],
 ] as const;
 const makeRun=()=>({id:501,name:'CI',path:'.github/workflows/ci.yml',event:'pull_request',status:'queued',head_sha:oldSha,head_branch:'stack/feature',repository:{id:71},head_repository:{id:72},pull_requests:[{number:42,base:{repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}}]});
 const makePull=()=>({number:42,state:'open',draft:true as boolean|undefined,base:{ref:'stack/base',repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}});
@@ -72,18 +72,10 @@ it.each(['draft','closed','superseded'])('cancels a proven %s PR run from a stac
   const result=await execute({pull});expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
   expect(result.requests.map(request=>request.method)).toEqual([...Array.from({length:12},()=>'list'),'run','pull','run','pull','cancel']);
 });
-it.each(automaticWorkflows)('applies the draft policy for %s',async(name,file,cancelDraft)=>{
+it.each(automaticWorkflows)('cancels a proven draft run for %s',async(name,file)=>{
   const run=makeRun();run.name=name;run.path='.github/workflows/'+file;
   const result=await execute({run});
-  expect(result.cancelled).toEqual(cancelDraft?[501]:[]);expect(result.result.cancellationRequested).toBe(cancelDraft?1:0);
-});
-it.each(automaticWorkflows.filter(([, , cancelDraft])=>!cancelDraft))('cancels only proven superseded draft work for %s',async(name,file)=>{
-  const run=makeRun();run.name=name;run.path='.github/workflows/'+file;run.pull_requests[0].head.sha=newSha;
-  const pull=makePull();pull.head.sha=newSha;
-  const result=await execute({run,pull,commits:[{sha:oldSha},{sha:newSha}]});
   expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
-  const current=makeRun();current.name=name;current.path='.github/workflows/'+file;current.head_sha=newSha;current.pull_requests[0].head.sha=newSha;
-  expect((await execute({run:current,pull})).cancelled).toEqual([]);
 });
 it.each(automaticWorkflows)('cancels a proven closed run for %s',async(name,file)=>{
   const run=makeRun();run.name=name;run.path='.github/workflows/'+file;
@@ -108,10 +100,15 @@ it('tracks the current automatic pull-request workflows without sweeping close-e
     return /^  pull_request:\s*$/m.test(source)&&!file.includes('merged-pr-cleanup');
   }).sort();
   expect(actual).toEqual(automaticWorkflows.map(([,file])=>file).sort());
-  for(const [name,file,cancelDraft] of automaticWorkflows){
+  for(const [name,file] of automaticWorkflows){
     const source=readFileSync(new URL(file,directory),'utf8').replaceAll('\r\n','\n');
     expect(source, file).toMatch(new RegExp('^name: '+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$', 'm'));
-    if(cancelDraft)expect(source,file).toContain('ready_for_review');
+    expect(source,file).toContain('ready_for_review');
+    expect(source,file).toContain('converted_to_draft');
+  }
+  for(const file of ['codeql.yml','docs-links.yml']){
+    const source=readFileSync(new URL(file,directory),'utf8').replaceAll('\r\n','\n');
+    expect(source,file).toContain("if: github.event_name != 'pull_request' || github.event.pull_request.draft == false");
   }
 });
 it('uses periodic sweeps without a pending-replacing concurrency group',()=>{

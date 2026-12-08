@@ -36,16 +36,15 @@ jobs:
             const summary = {checked: 0, cancellationRequested: 0, preserved: 0, raced: 0, limited: false};
             const validId = value => Number.isSafeInteger(value) && value > 0;
             const validSha = value => typeof value === 'string' && /^[a-f0-9]{40}$/.test(value);
-            // CI and qualification workflows rerun on ready_for_review. CodeQL
-            // and docs do not, so their draft work is cancelled only when it is
-            // closed or proven superseded rather than merely because drafting began.
+            // Every swept pull-request workflow reruns on ready_for_review, so
+            // draft conversion never needs in-flight work preserved for coverage.
             const workflows = [
-              {name: 'CI', path: '.github/workflows/ci.yml', file: 'ci.yml', cancelDraft: true},
-              {name: 'Agents UI evidence', path: '.github/workflows/agents-ui-evidence.yml', file: 'agents-ui-evidence.yml', cancelDraft: true},
-              {name: 'CodeQL', path: '.github/workflows/codeql.yml', file: 'codeql.yml', cancelDraft: false},
-              {name: 'Docs links', path: '.github/workflows/docs-links.yml', file: 'docs-links.yml', cancelDraft: false},
-              {name: 'M01 M02 M03 integration audit', path: '.github/workflows/m01-m03-audit.yml', file: 'm01-m03-audit.yml', cancelDraft: true},
-              {name: 'M05 bounded purge qualification', path: '.github/workflows/m05-purge-qualification.yml', file: 'm05-purge-qualification.yml', cancelDraft: true},
+              {name: 'CI', path: '.github/workflows/ci.yml', file: 'ci.yml'},
+              {name: 'Agents UI evidence', path: '.github/workflows/agents-ui-evidence.yml', file: 'agents-ui-evidence.yml'},
+              {name: 'CodeQL', path: '.github/workflows/codeql.yml', file: 'codeql.yml'},
+              {name: 'Docs links', path: '.github/workflows/docs-links.yml', file: 'docs-links.yml'},
+              {name: 'M01 M02 M03 integration audit', path: '.github/workflows/m01-m03-audit.yml', file: 'm01-m03-audit.yml'},
+              {name: 'M05 bounded purge qualification', path: '.github/workflows/m05-purge-qualification.yml', file: 'm05-purge-qualification.yml'},
             ];
             const finish = () => {core.info('CI queue guard: ' + JSON.stringify(summary)); return summary;};
             if (!validId(repositoryId)) return finish();
@@ -97,10 +96,9 @@ jobs:
               if (pr.state === 'closed') return 'closed';
               if (!matchesPull(run, associated, pr)) return null;
               if (pr.state !== 'open') return null;
-              const superseded = pr.head.sha !== run.head_sha &&
-                (associated.head.sha === run.head_sha || commitProofs.get(pr.number + ':' + pr.head.sha)?.has(run.head_sha));
-              if (pr.draft === true) return associated.workflow.cancelDraft === true ? 'draft' : superseded ? 'superseded' : null;
-              if (pr.draft === false && superseded) return 'superseded';
+              if (pr.draft === true) return 'draft';
+              if (pr.draft === false && pr.head.sha !== run.head_sha &&
+                  (associated.head.sha === run.head_sha || commitProofs.get(pr.number + ':' + pr.head.sha)?.has(run.head_sha))) return 'superseded';
               return null;
             }
             if (!['push', 'schedule', 'workflow_dispatch'].includes(context.eventName) ||
@@ -148,8 +146,7 @@ jobs:
               const associated = association(run, id);
               if (!associated) {summary.preserved++; continue;}
               const pr = await read(github.rest.pulls.get, {pull_number: associated.number});
-              if (matchesPull(run, associated, pr) && pr.state === 'open' &&
-                  (pr.draft === false || associated.workflow.cancelDraft !== true) &&
+              if (matchesPull(run, associated, pr) && pr.state === 'open' && pr.draft === false &&
                   pr.head.sha !== run.head_sha && associated.head.sha !== run.head_sha) await cachePullCommits(pr);
               if (!reason(run, associated, pr)) {summary.preserved++; continue;}
               // Finish all proof requests before the final authority reads. A
