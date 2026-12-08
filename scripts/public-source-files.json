@@ -3838,6 +3838,7 @@
     "tests/audit-1081-terminal.test.ts",
     "tests/backend-pdf.test.ts",
     "tests/background-contract-decisions-v6.test.ts",
+    "tests/background-work-idle-restart.test.ts",
     "tests/background-work-v3.test.ts",
     "tests/baseline-cancellation-v3.test.ts",
     "tests/baseline-command-timeout-v3.test.ts",
