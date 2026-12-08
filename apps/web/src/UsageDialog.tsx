@@ -14,6 +14,16 @@ export interface UsageDialogProps {
   loading?: boolean; error?: string; onRefresh?: () => Promise<void>;
 }
 const tabs = ['Cost', 'Tokens', 'Limits', 'Requests'] as const;
+const positive = (value: unknown): value is number => typeof value === 'number' && Number.isFinite(value) && value > 0;
+// Initial-tab precedence (issue #4129): Cost when any report has measured cost,
+// then Tokens, then Limits, deterministic Cost empty state otherwise. Never Requests.
+export function initialUsageTab(reports: readonly UsageProviderReport[]): typeof tabs[number] {
+  const extra = (report: UsageProviderReport, key: string) => (report as unknown as Record<string, unknown>)[key];
+  if (reports.some(report => positive(report.cost?.amount))) return 'Cost';
+  if (reports.some(report => positive(report.inputTokens) || positive(report.cacheReadTokens) || positive(report.cacheWriteTokens) || positive(report.outputTokens) || positive(extra(report, 'totalTokens')) || positive(extra(report, 'contextTokens')))) return 'Tokens';
+  if (reports.some(report => report.limits?.some(limit => positive(limit.usedPercent)))) return 'Limits';
+  return 'Cost';
+}
 const elapsed = (value: number | null) => value === null ? 'Not reported' : `${value < 10 ? Math.round(value * 10) / 10 : Math.round(value)} ms`;
 // `queued` is the epoch-ms admission point, not an elapsed offset like the
 // other stages — render it as a time, not a duration.
@@ -37,10 +47,12 @@ const REQUEST_METRICS = [
 ] as const;
 export function UsageDialog({ open, onClose, reports = [], requests = [], loading = false, error, onRefresh }: UsageDialogProps) {
   const [tab, setTab] = useState<typeof tabs[number]>('Cost'), [scope, setScope] = useState(''), [provider, setProvider] = useState('');
+  const wasOpen = useRef(false);
   const [refreshing, setRefreshing] = useState(false), [refreshError, setRefreshError] = useState('');
   const pending = useRef(false), generation = useRef(0), id = useId();
   useEffect(() => { generation.current++; return () => { generation.current++; }; }, [open]);
   useEffect(() => { if (!open) { pending.current = false; setRefreshing(false); setRefreshError(''); } }, [open]);
+  useEffect(() => { if (open && !wasOpen.current) setTab(initialUsageTab(reports)); wasOpen.current = open; }, [open, reports]);
   const scopes = [...new Map(reports.map(report => [report.scopeId, report.scopeLabel])).entries()];
   const reportProviders = new Map(reports.map(report => [report.providerId, report.providerLabel]));
   const isRequests = tab === 'Requests';
