@@ -38,7 +38,9 @@ test('keyboard reasoning, working lock, project selection and narrow popup stay 
  const bounds=await page.locator('.model-picker-popover').boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(8);expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(382);expect(bounds!.y).toBeGreaterThanOrEqual(8);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(836);
  await page.screenshot({path:testInfo.outputPath('model-picker-narrow.png')});
  const search=page.getByRole('searchbox',{name:'Search models'});await search.press('Tab');
- await expect(page.getByRole('button',{name:'Add openai/sol to favorites',exact:true})).toBeFocused();
+ await expect(page.getByRole('button',{name:'All models, 3 models',exact:true})).toBeFocused();
+ for(const name of ['Favorites, 0 models','ChatGPT / Codex, 2 models','Claude, 1 model']){await page.keyboard.press('Tab');await expect(page.getByRole('button',{name,exact:true})).toBeFocused();}
+ await page.keyboard.press('Tab');await expect(page.getByRole('button',{name:'Add openai/sol to favorites',exact:true})).toBeFocused();
  await page.keyboard.press('Tab');await expect(page.getByRole('radio',{name:'Ultra',exact:true})).toBeFocused();
  await page.keyboard.press('ArrowDown');await page.keyboard.press('ArrowDown');
  await expect(page.getByRole('radio',{name:'Low',exact:true})).toBeFocused();

@@ -1,9 +1,16 @@
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,type Browser} from '@playwright/test';
-import {createServer,type Server} from 'node:http';
-import type {AddressInfo} from 'node:net';
-import {formatNoteAge} from '../apps/web/src/TaskMemory';
+import {describe,expect,it} from 'vitest';
+import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import {formatNoteAge,totalNoteBytes} from '../apps/web/src/TaskMemory';
+
+describe('totalNoteBytes', () => {
+  it('reports zero bytes when no notes are saved', () => {
+    expect(totalNoteBytes([])).toBe(0);
+  });
+  it('keeps the exact serialized key/content payload size for saved notes', () => {
+    const notes = [{key:'k',content:'c'}];
+    expect(totalNoteBytes(notes)).toBe(new TextEncoder().encode(JSON.stringify(notes)).length);
+  });
+});
 
 describe('formatNoteAge relative buckets', () => {
   const now = new Date('2026-11-24T12:00:00Z').getTime();
@@ -38,24 +45,17 @@ describe('formatNoteAge relative buckets', () => {
   });
 });
 
-let browser: Browser, server: Server, origin: string;
-beforeAll(async () => {
-  const bundle = await build({stdin: {resolveDir: process.cwd(), loader: 'tsx', contents: `
+const browserFixture=useBundledBrowserServer(`
     import React from 'react';import {createRoot} from 'react-dom/client';
     import {TaskMemory} from './apps/web/src/TaskMemory';
     const note={id:'n1',threadId:'t1',key:'decision',content:'remember this',revision:2,author:'agent',updatedAt:new Date(Date.now()-2*3600*1000).toISOString()};
     const snapshot={memory:[note]};
     createRoot(document.getElementById('root')).render(<TaskMemory snapshot={snapshot} threadId="t1"/>);
-  `}, bundle: true, write: false, platform: 'browser', format: 'iife', define: {'process.env.NODE_ENV': '"production"'}, loader: {'.css': 'empty'}});
-  server = createServer((request, response) => { if (request.url === '/bundle.js') { response.setHeader('Content-Type', 'text/javascript'); response.end(bundle.outputFiles[0]!.text); } else { response.setHeader('Content-Type', 'text/html'); response.end('<!doctype html><div id="root"></div><script src="/bundle.js"></script>'); } });
-  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve)); origin = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
-  browser = await chromium.launch({headless: true});
-});
-afterAll(async () => { await browser?.close(); if (server) await new Promise<void>(resolve => server.close(() => resolve())); });
+  `);
 
 it('renders author, separator and relative age with the ISO title on saved notes only', async () => {
-  const page = await browser.newPage(); try {
-    await page.goto(`${origin}/`);
+  const page = await browserFixture.newPage();
+    await page.goto(`${browserFixture.origin}/`);
     const header = page.locator('.memory-note header small');
     await expect.poll(() => header.innerText()).toContain('Agent note');
     expect(await header.innerText()).toContain('2h ago');
@@ -65,5 +65,4 @@ it('renders author, separator and relative age with the ISO title on saved notes
     // Only the saved note renders a timestamp; the collapsed create form has none.
     expect(await page.locator('.memory-note').count()).toBe(1);
     expect(await page.locator('.memory-note header small span[title]').count()).toBe(1);
-  } finally { await page.close(); }
 });

@@ -1,6 +1,8 @@
 import { randomUUID } from "node:crypto";
+import { z } from "zod";
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
 import { Store, digest } from "../storage/store.ts";
+import { durableStateRow, durableStateRows } from "../storage/durable-rows.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { BACKGROUND_SCHEDULER_LIMITS, intakeV1Schema, type IntakeV1 } from "../contracts/background-work.ts";
 
@@ -34,6 +36,62 @@ export interface ExternalIntakeOptions {
   createTask?: (request: IntakeTaskRequest) => Promise<{ threadId: string }>;
   sleep?: (ms: number) => Promise<void>;
   pollMs?: number;
+}
+
+const intakeDecisionSchema = z.strictObject({ commandId: z.string().min(1), at: z.string().min(1), threadId: z.string().min(1).nullable() });
+const intakeRecordSchema = intakeV1Schema.extend({
+  issueUpdatedAt: z.string().min(1),
+  updatedAt: z.string().min(1),
+  rejectionReason: z.string().max(200).nullable(),
+  decision: intakeDecisionSchema.nullable(),
+});
+const intakeConfigSchema = z.strictObject({ repositoryId: z.number().int().positive(), enabled: z.boolean(), projectId: z.string().min(1).nullable(), sourceInstallation: z.string().min(1).nullable(), updatedAt: z.string().min(1) });
+const intakeApprovalClaimSchema = z.strictObject({ intakeId: z.string().min(1), modelId: z.string().min(1), projectId: z.string().min(1).nullable(), threadCommandId: z.string().min(1), messageCommandId: z.string().min(1), createdAt: z.string().min(1) });
+const intakeDeliverySchema = z.strictObject({ repositoryId: z.number().int().positive(), eventId: z.string().min(1), updatedAt: z.string().min(1), capturedAt: z.string().min(1) });
+function invalidIntakeState(): never { throw new HarnessError('INTAKE_STORE_INVALID', 'Durable external intake state is invalid.'); }
+function checkedIntakeState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidIntakeState();
+  return parsed.data;
+}
+function intakeValue(store: Store, kind: string, id: string): unknown | null {
+  const row = durableStateRow(store, kind, id, invalidIntakeState);
+  if (row === null) return null;
+  if (row.threadId !== null) invalidIntakeState();
+  return row.value;
+}
+function storedIntakeConfig(store: Store): IntakeConfig | null {
+  const value = intakeValue(store, 'intakeConfig', 'global');
+  return value === null ? null : checkedIntakeState(intakeConfigSchema, value);
+}
+function storedIntakeRecord(store: Store, intakeId: string): IntakeRecord | null {
+  const value = intakeValue(store, 'intakeRecord', intakeId);
+  if (value === null) return null;
+  const record = checkedIntakeState(intakeRecordSchema, value);
+  if (record.intakeId !== intakeId) invalidIntakeState();
+  return record;
+}
+function storedIntakeRecords(store: Store): IntakeRecord[] {
+  return durableStateRows(store, 'intakeRecord', invalidIntakeState).map(({id, threadId, value}) => {
+    if (threadId !== null) invalidIntakeState();
+    const record = checkedIntakeState(intakeRecordSchema, value);
+    if (record.intakeId !== id) invalidIntakeState();
+    return record;
+  });
+}
+function storedIntakeApprovalClaim(store: Store, claimKey: string): IntakeApprovalClaim | null {
+  const value = intakeValue(store, 'intakeApprovalClaim', claimKey);
+  if (value === null) return null;
+  const claim = checkedIntakeState(intakeApprovalClaimSchema, value);
+  if (claimKey !== `approve:${claim.intakeId}`) invalidIntakeState();
+  return claim;
+}
+function storedIntakeDelivery(store: Store, deliveryKey: string): z.infer<typeof intakeDeliverySchema> | null {
+  const value = intakeValue(store, 'intakeDelivery', deliveryKey);
+  if (value === null) return null;
+  const delivery = checkedIntakeState(intakeDeliverySchema, value);
+  if (deliveryKey !== JSON.stringify([delivery.repositoryId, delivery.eventId, delivery.updatedAt])) invalidIntakeState();
+  return delivery;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -71,7 +129,7 @@ export class ExternalIntakeCoordinator {
     if (!Number.isSafeInteger(input.repositoryId) || input.repositoryId <= 0)
       throw new HarnessError("INVALID_INPUT", "Configure the numeric GitHub repository ID.");
     return this.store.command(command, () => {
-      const previous = this.store.get<IntakeConfig>("intakeConfig", "global");
+      const previous = storedIntakeConfig(this.store);
       const config: IntakeConfig = {
         repositoryId: input.repositoryId, enabled: input.enabled === true,
         projectId: input.projectId === undefined ? previous?.projectId ?? null : input.projectId,
@@ -82,7 +140,7 @@ export class ExternalIntakeCoordinator {
     }).result as IntakeConfig;
   }
 
-  config(): IntakeConfig | null { return this.store.get<IntakeConfig>("intakeConfig", "global"); }
+  config(): IntakeConfig | null { return storedIntakeConfig(this.store); }
 
   start(): void {
     if (this.timer || this.stopped) return;
@@ -109,7 +167,8 @@ export class ExternalIntakeCoordinator {
 
   private async pollOnceInner(): Promise<{ status: "DISABLED" | "UNAVAILABLE" | "OK" | "FAILED" | "CANCELLED"; proposals: number; duplicates: number; rejected: number; attempts: number; error?: string }> {
     const empty = { proposals: 0, duplicates: 0, rejected: 0, attempts: 0 };
-    if (this.stopped) return { status: "CANCELLED", ...empty };
+    const cancelled = (attempts = 0) => ({...empty, status: "CANCELLED" as const, attempts});
+    if (this.stopped) return cancelled();
     const config = this.config();
     if (!this.isEnabled() || !config?.enabled) return { status: "DISABLED", ...empty };
     if (!this.auth) return { status: "UNAVAILABLE", ...empty, error: "GITHUB_AUTH_REQUIRED" };
@@ -118,10 +177,11 @@ export class ExternalIntakeCoordinator {
       token = await this.auth.token();
       installation = this.auth.login ?? "authenticated-github";
     } catch (error) {
+      if (this.stopped) return cancelled();
       this.lastError = error instanceof Error ? error.message : String(error);
       return { status: "UNAVAILABLE", ...empty, error: this.lastError };
     }
-    if (this.stopped) return { status: "CANCELLED", ...empty };
+    if (this.stopped) return cancelled();
     this.store.internal("intake.installation", null, () => {
       const current = this.config();
       if (current && current.sourceInstallation !== installation) this.store.put("intakeConfig", "global", null, { ...current, sourceInstallation: installation, updatedAt: iso(this.now()) });
@@ -142,15 +202,16 @@ export class ExternalIntakeCoordinator {
       let response: Response | null = null;
       for (let attempt = 1; attempt <= BACKGROUND_SCHEDULER_LIMITS.retryAttempts; attempt++) {
         attempts++;
-        if (this.stopped) return { status: "CANCELLED", ...empty, attempts };
+        if (this.stopped) return cancelled(attempts);
         if (attempt > 1) await this.sleep(BACKGROUND_SCHEDULER_LIMITS.retryDelaysMs[attempt - 2] ?? 2_000);
-        if (this.stopped) return { status: "CANCELLED", ...empty, attempts };
+        if (this.stopped) return cancelled(attempts);
         try {
           const candidate = await this.fetchImpl(url, {
             method: "GET",
             headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "gen-v1-host" },
             redirect: "error",
           });
+          if (this.stopped) return cancelled(attempts);
           if (candidate.ok) { response = candidate; break; }
           lastFailure = new HarnessError("INTAKE_READ_FAILED", `GitHub read failed with status ${candidate.status}`);
           if (!this.transient(candidate.status, null)) {
@@ -159,6 +220,7 @@ export class ExternalIntakeCoordinator {
             return { status: candidate.status === 401 || candidate.status === 403 ? "UNAVAILABLE" : "FAILED", ...empty, attempts, error: this.lastError };
           }
         } catch (error) {
+          if (this.stopped) return cancelled(attempts);
           lastFailure = error;
           if (!this.transient(null, error)) {
             this.lastError = error instanceof Error ? error.message : String(error);
@@ -174,9 +236,11 @@ export class ExternalIntakeCoordinator {
       let pageRecords: unknown;
       try { pageRecords = await response.json(); }
       catch (error) {
+        if (this.stopped) return cancelled(attempts);
         this.lastError = error instanceof Error ? error.message : String(error);
         return { status: "FAILED", ...empty, attempts, error: this.lastError };
       }
+      if (this.stopped) return cancelled(attempts);
       if (!Array.isArray(pageRecords)) {
         this.lastError = "GitHub issue payload was not a list.";
         return { status: "FAILED", ...empty, attempts, error: this.lastError };
@@ -218,28 +282,33 @@ export class ExternalIntakeCoordinator {
       let verdict: "VERIFIED" | "WRONG" | "INDETERMINATE" = "INDETERMINATE";
       for (let attempt = 1; attempt <= BACKGROUND_SCHEDULER_LIMITS.retryAttempts; attempt++) {
         attempts++;
-        if (this.stopped) return { status: "CANCELLED", ...empty, attempts };
+        if (this.stopped) return cancelled(attempts);
         if (attempt > 1) await this.sleep(BACKGROUND_SCHEDULER_LIMITS.retryDelaysMs[attempt - 2] ?? 2_000);
-        if (this.stopped) return { status: "CANCELLED", ...empty, attempts };
+        if (this.stopped) return cancelled(attempts);
         try {
           const res = await this.fetchImpl(repositoryUrl, {
             method: "GET",
             headers: { Authorization: `Bearer ${token}`, Accept: "application/vnd.github+json", "User-Agent": "gen-v1-host" },
             redirect: "error",
           });
+          if (this.stopped) return cancelled(attempts);
           if (res.ok) {
             const repo = await res.json() as { id?: unknown };
+            if (this.stopped) return cancelled(attempts);
             verdict = repo && repo.id === config.repositoryId ? "VERIFIED" : "WRONG";
             break;
           }
           if (!this.transient(res.status, null)) { verdict = "WRONG"; break; }
         } catch (error) {
+          if (this.stopped) return cancelled(attempts);
           if (!this.transient(null, error)) { verdict = "WRONG"; break; }
         }
       }
       if (verdict === "VERIFIED") verifiedRepositories.add(repositoryUrl);
       else if (verdict === "INDETERMINATE") indeterminateRepositories.add(repositoryUrl);
     }
+    // A pause can arrive while the final response body is being read.
+    if (this.stopped) return cancelled(attempts);
     const stamp = this.now();
     const result = this.store.internal("intake.polled", null, () => {
       let proposals = 0, duplicates = 0, rejected = 0;
@@ -252,7 +321,7 @@ export class ExternalIntakeCoordinator {
         }
         if (record.pull_request) continue; // issue records only
         const deliveryKey = JSON.stringify([config.repositoryId, record.node_id, record.updated_at]);
-        if (this.store.get("intakeDelivery", deliveryKey)) { duplicates++; continue; }
+        if (storedIntakeDelivery(this.store, deliveryKey)) { duplicates++; continue; }
         // Indeterminate provenance defers the record to a later poll without
         // a dedup key or a rejection record — it is neither seen nor decided.
         if (indeterminateRepositories.has(record.repository_url)) continue;
@@ -297,13 +366,11 @@ export class ExternalIntakeCoordinator {
    * repository write access or issue content. The approved task enters the
    * same project/role/execution gates as a manual task. */
   async approve(command: HostCommand, input: { intakeId: string; modelId: string; projectId?: string | null }): Promise<IntakeRecord> {
-    const record = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+    const record = storedIntakeRecord(this.store, input.intakeId);
     if (!record) throw new HarnessError("NOT_FOUND", "Intake record unavailable.");
-    if (record.disposition === "APPROVED") {
-      const duplicate = this.store.receipt(command);
-      if (duplicate) return duplicate.result as IntakeRecord;
-      throw new HarnessError("STALE_REVISION", "This proposal was already approved.");
-    }
+    const duplicate = this.store.receipt(command);
+    if (duplicate) return duplicate.result as IntakeRecord;
+    if (record.disposition === "APPROVED") throw new HarnessError("STALE_REVISION", "This proposal was already approved.");
     if (record.disposition !== "PROPOSED") throw new HarnessError("INVALID_INPUT", "Only a proposed task can be approved.");
     if (!this.createTask) throw new HarnessError("INTAKE_EXECUTION_UNAVAILABLE", "This host cannot admit the approved task.");
     // Task creation is side-effecting and cannot run inside the store
@@ -313,7 +380,7 @@ export class ExternalIntakeCoordinator {
     const config = this.config();
     const projectId = input.projectId ?? config?.projectId ?? null;
     const claimKey = `approve:${input.intakeId}`;
-    let claim = this.store.get<IntakeApprovalClaim>("intakeApprovalClaim", claimKey);
+    let claim = storedIntakeApprovalClaim(this.store, claimKey);
     if (claim && (claim.modelId !== input.modelId || claim.projectId !== projectId))
       throw new HarnessError("STALE_REVISION", "A conflicting approval for this proposal is already in flight.");
     if (!claim) {
@@ -321,9 +388,9 @@ export class ExternalIntakeCoordinator {
       // The claim commits inside one transaction with the proposal re-check, so
       // a second host sharing this Store cannot slip an approval between them.
       this.store.internal("intake.approvalClaim", null, () => {
-        const current = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+        const current = storedIntakeRecord(this.store, input.intakeId);
         if (!current || current.disposition !== "PROPOSED") throw new HarnessError("STALE_REVISION", "This proposal is no longer awaiting a decision.");
-        if (this.store.get<IntakeApprovalClaim>("intakeApprovalClaim", claimKey)) throw new HarnessError("STALE_REVISION", "An approval for this proposal is already in flight.");
+        if (storedIntakeApprovalClaim(this.store, claimKey)) throw new HarnessError("STALE_REVISION", "An approval for this proposal is already in flight.");
         this.store.put("intakeApprovalClaim", claimKey, null, intent);
       });
       claim = intent;
@@ -345,24 +412,26 @@ export class ExternalIntakeCoordinator {
         this.store.internal("intake.approvalClaim.release", null, () => {
           const receiptExists = (id: string) => this.store.db.prepare("SELECT 1 FROM receipts WHERE id=?").get(id);
           if (receiptExists(claim!.threadCommandId) || receiptExists(claim!.messageCommandId)) return;
-          const current = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+          const current = storedIntakeRecord(this.store, input.intakeId);
           if (current?.disposition === "PROPOSED") this.store.remove("intakeApprovalClaim", claimKey);
         });
         throw error;
       }
       return this.store.command(command, () => {
-        const current = this.store.get<IntakeRecord>("intakeRecord", input.intakeId)!;
-        if (current.disposition === "APPROVED") return current;
+        const current = storedIntakeRecord(this.store, input.intakeId)!;
+        if (current.disposition === "APPROVED") { this.store.remove("intakeApprovalClaim", claimKey); return current; }
         if (current.disposition !== "PROPOSED") {
           // A rejection landed while task creation was in flight; that decision
           // stays authoritative, but the thread that was already created keeps
           // a visible link so the leftover task is never lost or duplicated.
           const next: IntakeRecord = { ...current, updatedAt: iso(this.now()), decision: { commandId: command.id, at: iso(this.now()), threadId: created.threadId } };
           this.store.put("intakeRecord", next.intakeId, null, next);
+          this.store.remove("intakeApprovalClaim", claimKey);
           return next;
         }
         const next: IntakeRecord = { ...current, disposition: "APPROVED", updatedAt: iso(this.now()), decision: { commandId: command.id, at: iso(this.now()), threadId: created.threadId } };
         this.store.put("intakeRecord", next.intakeId, null, next);
+        this.store.remove("intakeApprovalClaim", claimKey);
         return next;
       }).result as IntakeRecord;
     } finally {
@@ -372,7 +441,7 @@ export class ExternalIntakeCoordinator {
 
   reject(command: HostCommand, input: { intakeId: string; reason?: string }): IntakeRecord {
     return this.store.command(command, () => {
-      const record = this.store.get<IntakeRecord>("intakeRecord", input.intakeId);
+      const record = storedIntakeRecord(this.store, input.intakeId);
       if (!record) throw new HarnessError("NOT_FOUND", "Intake record unavailable.");
       if (record.disposition === "APPROVED") throw new HarnessError("STALE_REVISION", "Approved work cannot be rejected here; stop the task instead.");
       const next: IntakeRecord = { ...record, disposition: "REJECTED", rejectionReason: input.reason?.slice(0, 200) ?? "USER_REJECTED", updatedAt: iso(this.now()) };
@@ -382,7 +451,7 @@ export class ExternalIntakeCoordinator {
   }
 
   records(): IntakeRecord[] {
-    return this.store.all<IntakeRecord>("intakeRecord").sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, 200);
+    return storedIntakeRecords(this.store).sort((a, b) => b.receivedAt.localeCompare(a.receivedAt)).slice(0, 200);
   }
   status(): { enabled: boolean; available: boolean; config: IntakeConfig | null; lastPollAt: string | null; lastError: string | null } {
     const config = this.config();

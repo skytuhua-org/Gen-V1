@@ -1,6 +1,7 @@
 import { z } from "zod";
+import { Sha256Hex } from './hashing.ts';
 export const MANUAL_EDIT_LIMITS = { bytes: 1024 * 1024, bodyLimit: 2 * 1024 * 1024 } as const;
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 export const manualEditCapabilityV1 = z.strictObject({
   available: z.boolean(),
   checkpoints: z.boolean(),
@@ -20,7 +21,7 @@ export const manualEditSaveRequestV1 = z.strictObject({
 });
 export const manualEditSaveResponseV1 = z.strictObject({
   sha256,
-  bytes: z.number().int().nonnegative(),
+  bytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   checkpoint: z.enum(["captured", "excluded", "unavailable", "disabled"]),
   checkpointId: z.string().optional(),
 });

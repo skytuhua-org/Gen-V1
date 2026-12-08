@@ -5,12 +5,15 @@
 
 import { createHmac } from "node:crypto";
 
-export const SECRET_SCAN_RULES_VERSION = 1;
+const SECRET_SCAN_RULES_VERSION = 1;
 const LONG_LINE_LIMIT = 4096;
+// Distinct findings cap: the approval contract accepts at most 500 fingerprints,
+// so scans must bound their findings (marking incomplete) to stay approvable.
+export const SECRET_SCAN_FINDING_CAP = 500;
 export const SECRET_SCAN_FILE_CAP_BYTES = 1024 * 1024;
-export const SECRET_SCAN_TOTAL_CAP_BYTES = 16 * 1024 * 1024;
+const SECRET_SCAN_TOTAL_CAP_BYTES = 16 * 1024 * 1024;
 
-export interface SecretScanRule {
+interface SecretScanRule {
   id: string;
   label: string;
   confidence: "high" | "medium";
@@ -97,7 +100,7 @@ export function fingerprintFor(key: string | Buffer, ruleId: string, path: strin
   return createHmac("sha256", key).update(`${ruleId}\0${path}\0${value}`).digest("hex").slice(0, 32);
 }
 
-export interface SecretFindingV1 {
+interface SecretFindingV1 {
   id: string;
   ruleId: string;
   ruleLabel: string;
@@ -106,15 +109,16 @@ export interface SecretFindingV1 {
   line: number;
   preview: string;
   fingerprint: string;
-  commit?: { sha: string; subject: string };
+  commit?: { sha: string };
 }
 
-export type SecretScanIncompleteReason =
+type SecretScanIncompleteReason =
   | "file-cap"
   | "total-cap"
   | "commit-cap"
   | "unreadable"
-  | "long-line-truncated";
+  | "long-line-truncated"
+  | "finding-cap";
 
 export interface SecretScanResultV1 {
   version: 1;
@@ -128,7 +132,7 @@ export interface SecretScanResultV1 {
 export interface SecretScanOptions {
   scope: "commit" | "push";
   fingerprintKey: string | Buffer;
-  commit?: { sha: string; subject: string };
+  commit?: { sha: string };
   fileCapBytes?: number;
   totalCapBytes?: number;
   preSkipped?: { path: string; reason: "binary" | "not-utf8" | "too-large" }[];
@@ -213,6 +217,10 @@ export function scanDiff(input: string, options: SecretScanOptions): SecretScanR
     if (added.includes("gen-secret-scan: allow")) continue;
 
     const truncated = added.length > LONG_LINE_LIMIT;
+    // Text beyond the limit is never scanned, so the scan is incomplete even
+    // when no partial match straddles the boundary - a secret entirely inside
+    // the unchecked tail must not pass as fully scanned.
+    if (truncated) reasons.add("long-line-truncated");
     const text = truncated ? added.slice(0, LONG_LINE_LIMIT) : added;
     for (const rule of RULES) {
       if (rule.confidence === "medium" && MEDIUM_SKIP_PATH.test(path)) continue;
@@ -229,10 +237,14 @@ export function scanDiff(input: string, options: SecretScanOptions): SecretScanR
         }
         const fingerprint = fingerprintFor(options.fingerprintKey, rule.id, path, value);
         const id = fingerprint.slice(0, 12) + "-" + lineNo + (options.commit ? "-" + options.commit.sha.slice(0, 7) : "");
+        if (findings.length >= SECRET_SCAN_FINDING_CAP) {
+          reasons.add("finding-cap");
+          continue;
+        }
         findings.push({
           id, ruleId: rule.id, ruleLabel: rule.label, confidence: rule.confidence,
           path, line: lineNo, preview: maskedPreview(rule.id, value), fingerprint,
-          ...(options.commit ? { commit: { sha: options.commit.sha, subject: options.commit.subject.slice(0, 80) } } : {}),
+          ...(options.commit ? { commit: { sha: options.commit.sha } } : {}),
         });
       }
     }

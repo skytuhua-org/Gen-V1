@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import type {Page} from '@playwright/test';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -28,7 +28,7 @@ function Fixture() {
   element.dispatchEvent(new Event('input', {bubbles: true}));
   setDraft(value);
  });
- return <><textarea ref={input} aria-label="Message" onKeyDown={event => window.keyResults.push(commands.current?.keyDown(event))}/><ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}}/></>;
+ return <><textarea ref={input} aria-label="Message" onKeyDown={event => window.keyResults.push(commands.current?.keyDown(event))}/><ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}} skills={[]} onSkill={() => {}}/></>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
@@ -36,17 +36,10 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 type HarnessWindow = Window & {catalogMode: string; keyResults: boolean[]; type(value: string): void};
 
 describe('slash-command palette empty state', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
-  afterAll(async () => {await browser?.close();});
+  const browserFixture = bundledBrowserFixture(fixture);
 
   async function type(mode: string, draft: string): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await browserFixture.open();
     await page.evaluate(([m, d]) => {const w = window as unknown as HarnessWindow; w.catalogMode = m; w.type(d);}, [mode, draft]);
     return page;
   }
@@ -56,18 +49,15 @@ describe('slash-command palette empty state', () => {
     await page.getByText('No commands or skills found').waitFor({state: 'visible'});
     expect(await page.getByText('Bundled').isVisible()).toBe(true);
     expect(await page.getByText('No access').isVisible()).toBe(true);
-    await page.close();
   });
   it('shows "No commands or skills found" when the catalog returns no sources', async () => {
     const page = await type('empty', '/xyz');
     await page.getByText('No commands or skills found').waitFor({state: 'visible'});
-    await page.close();
   });
   it('keeps the empty state hidden while a command option matches', async () => {
     const page = await type('unavailable', '/mod');
     await page.locator('.composer-command-option', {hasText: '/model'}).waitFor({state: 'visible'});
     expect(await page.getByText('No commands or skills found').count()).toBe(0);
-    await page.close();
   });
 
   it('consumes Enter with no selectable command, closes the palette, and preserves the draft', async () => {
@@ -81,13 +71,11 @@ describe('slash-command palette empty state', () => {
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).keyResults)).toEqual([true]);
     await box.press('Enter');
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).keyResults)).toEqual([true, false]);
-    await page.close();
   });
 
   it('prefers the error state over the empty state', async () => {
     const page = await type('error', '/xyz');
     await page.getByText('The catalog failed.').waitFor({state: 'visible'});
     expect(await page.getByText('No commands or skills found').count()).toBe(0);
-    await page.close();
   });
 });

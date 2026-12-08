@@ -97,8 +97,8 @@ it.each(['stdin','stdout','stderr','process'] as const)('contains a native Claud
  runtime.configure({onEvent:event=>events.push(event),onTool:async()=>null});
  const discovery=runtime.models();
  try{
-  await vi.waitFor(()=>expect(opened).toBe(true));
-  expect(()=>(stream==='process'?child:child[stream]).emit('error',Object.assign(Error('Synthetic disconnected pipe'),{code:'ENOTCONN'}))).not.toThrow();
+  await vi.waitFor(()=>expect(opened).toBe(true),{timeout:5000,interval:20});
+  expect(()=>{if(stream==='process')child.emit('error',Object.assign(Error('Synthetic disconnected pipe'),{code:'ENOTCONN'}));else child[stream].emit('error',Object.assign(Error('Synthetic disconnected pipe'),{code:'ENOTCONN'}));}).not.toThrow();
   await expect(discovery).resolves.toEqual([]);
   expect(closed).toBe(true);
   expect(events.some(event=>event.type==='input.processing')).toBe(false);

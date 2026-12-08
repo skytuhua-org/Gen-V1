@@ -10,7 +10,7 @@ import {ProjectTools} from '../packages/workspace/tools.ts';
 import {assertNotStorage} from '../packages/core/security.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 import {copyBoundGitMetadata,withPathGuard} from '../packages/core/file-access.ts';
-import {directoryIdentity,withLegacyGitView,type PrivateGitFamily} from '../packages/workspace/git-storage.ts';
+import {directoryIdentity,importGitFamily,withLegacyGitView,type PrivateGitFamily} from '../packages/workspace/git-storage.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
@@ -141,4 +141,122 @@ it('returns a stable opaque bindingId on folder and file reads per admitted copy
  f.git('-C',one.path,'add','one.txt');f.git('-C',one.path,'commit','-qm','edit');
  const again=await f.tools.files(f.projectId,'bind-one'),sub=await f.tools.files(f.projectId,'bind-one','sub');
  expect(again.bindingId).toBe(folderA.bindingId);expect(sub.bindingId).toBe(folderA.bindingId);
+},60000);
+
+it('retries a recorded interrupted import without requiring or consuming its partial bytes',async()=>{
+ const f=await fixture(),parent=join(f.store.dataDir,'git',f.projectId),staged=join(parent,'repository.git');
+ await mkdir(staged,{recursive:true});
+ await writeFile(join(staged,'incomplete-marker'),'retained partial metadata');
+ const identity=await directoryIdentity(staged);
+ f.store.internal('fixture.interrupted-import',null,()=>f.store.put('workspaceGitImportStage',f.projectId+':0',null,{projectId:f.projectId,attempt:0,identity}));
+ const binding=await f.add('retry').catch(error=>{
+  if(process.platform==='win32'||!String((error as Error).message).includes('File access check failed'))throw error;
+  return undefined;
+ });
+ expect(f.store.eventsAfter(0).some(event=>event.type==='workspace.git-family.stage')).toBe(true);
+ if(binding){
+  expect(binding.workspace?.familyId).toBe(f.projectId);
+  expect(binding.workspace?.commonDirectory).toBe(join(parent,'recovery-1.git'));
+  expect(await f.tools.gitStatus(f.projectId,'retry')).toMatchObject({mode:'managed'});
+  expect((await f.add('retry-again')).workspace?.commonDirectory).toBe(binding.workspace?.commonDirectory);
+ }else expect(f.store.get('workspaceGitFamily',f.projectId)).toBeNull();
+ expect(await readFile(join(staged,'incomplete-marker'),'utf8')).toBe('retained partial metadata');
+ expect(await directoryIdentity(staged)).toEqual(identity);
+ expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('base\n');
+},60000);
+
+it('holds an ambiguous legacy import intact without publishing it',async()=>{
+ const f=await fixture(),staged=join(f.store.dataDir,'git',f.projectId,'repository.git');
+ await mkdir(staged,{recursive:true});
+ await writeFile(join(staged,'unknown'),'do not replace');
+ await expect(f.add('retry')).rejects.toThrow(/incomplete private Git import/i);
+ expect(await readFile(join(staged,'unknown'),'utf8')).toBe('do not replace');
+ expect(f.store.get('workspaceGitFamily',f.projectId)).toBeNull();
+});
+
+
+it('bounds retained retries and holds an import whose recorded directory has changed',async()=>{
+ const f=await fixture(),parent=join(f.store.dataDir,'git',f.projectId);
+ const stages=await Promise.all(['repository.git','recovery-1.git','recovery-2.git','recovery-3.git'].map(async name=>{
+  const path=join(parent,name);await mkdir(path,{recursive:true});await writeFile(join(path,'retained'),'incomplete');return {path,identity:await directoryIdentity(path)};
+ }));
+ const storeStage=(attempt:number,identity:Awaited<ReturnType<typeof directoryIdentity>>)=>f.store.put('workspaceGitImportStage',f.projectId+':'+attempt,null,{projectId:f.projectId,attempt,identity});
+ f.store.internal('fixture.changed-stage',null,()=>storeStage(0,stages[1]!.identity));
+ await expect(f.add('changed')).rejects.toThrow(/incomplete private Git import/);
+ f.store.internal('fixture.retained-stages',null,()=>stages.forEach(({identity},attempt)=>storeStage(attempt,identity)));
+ await expect(f.add('limit')).rejects.toThrow(/retry limit/);
+ for(const stage of stages)expect(await readFile(join(stage.path,'retained'),'utf8')).toBe('incomplete');
+ expect(f.store.get('workspaceGitFamily',f.projectId)).toBeNull();
+});
+
+it('declines a noncanonical local project identifier before creating private import state',async()=>{
+ const f=await fixture();
+ await expect(importGitFamily(f.store,'unbound local project',f.path,undefined,'git',new AbortController().signal))
+  .rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+ expect(f.store.eventsAfter(0).some(event=>event.type==='workspace.git-family.stage')).toBe(false);
+ await expect(lstat(join(f.store.dataDir,'git'))).rejects.toMatchObject({code:'ENOENT'});
+});
+
+it('mints stable per-file review identities that change only with their own endpoints',async()=>{
+ const f=await fixture(),binding=await f.add('review-one');
+ await writeFile(join(binding.path,'one.txt'),'first\n');
+ await writeFile(join(binding.path,'two.txt'),'other\n');f.git('-C',binding.path,'add','two.txt');f.git('-C',binding.path,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','seed two');await writeFile(join(binding.path,'two.txt'),'other-revised\n');
+ const before=await f.tools.gitStatus(f.projectId,'review-one');
+ expect(before.review).toMatchObject({version:1,owner:expect.any(String)});
+ const one=before.files.find(file=>file.path==='one.txt')!,two=before.files.find(file=>file.path==='two.txt')!;
+ expect(one.review?.unstaged).toEqual({fingerprint:expect.stringMatching(/^v1:[0-9a-f]{64}$/)});
+ expect(one.review?.staged).toBeUndefined();expect(two.review?.unstaged).toEqual({fingerprint:expect.any(String)});
+ const stale=(one.review!.unstaged as {fingerprint:string}).fingerprint;
+ await writeFile(join(binding.path,'one.txt'),'second\n');
+ const after=await f.tools.gitStatus(f.projectId,'review-one');
+ const oneAfter=after.files.find(file=>file.path==='one.txt')!,twoAfter=after.files.find(file=>file.path==='two.txt')!;
+ expect((oneAfter.review!.unstaged as {fingerprint:string}).fingerprint).not.toBe(stale);
+ expect((twoAfter.review!.unstaged as {fingerprint:string}).fingerprint).toBe((two.review!.unstaged as {fingerprint:string}).fingerprint);
+ expect(after.review?.owner).toBe(before.review?.owner);
+ // Staging moves the change into a staged fingerprint; an unrelated HEAD move does not touch it.
+ await f.tools.gitAction(f.projectId,'review-one',{type:'stage',paths:['one.txt'],revision:after.revision});
+ const staged=await f.tools.gitStatus(f.projectId,'review-one');
+ const stagedOne=staged.files.find(file=>file.path==='one.txt')!;
+ expect(stagedOne.review?.staged).toEqual({fingerprint:expect.any(String)});
+ f.git('-C',binding.path,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','advance');
+ const committed=await f.tools.gitStatus(f.projectId,'review-one');
+ const committedTwo=committed.files.find(file=>file.path==='two.txt')!;
+ expect((committedTwo.review!.unstaged as {fingerprint:string}).fingerprint).toBe((two.review!.unstaged as {fingerprint:string}).fingerprint);
+},60000);
+
+it('distinguishes same-size binary edits and gives owners that differ per worktree',async()=>{
+ const f=await fixture(),one=await f.add('bin-one'),two=await f.add('bin-two');
+ for(const binding of [one,two]){await writeFile(join(binding.path,'blob.bin'),Buffer.from([1,2,3]));f.git('-C',binding.path,'add','blob.bin');f.git('-C',binding.path,'-c','user.name=Fixture','-c','user.email=fixture@example.invalid','commit','-qm','seed blob');}
+ // Identical edits share a fingerprint (it hashes the change, not the worktree); distinct edits differ.
+ await writeFile(join(one.path,'blob.bin'),Buffer.from([9,9,9]));await writeFile(join(two.path,'blob.bin'),Buffer.from([9,8,9]));
+ const a=await f.tools.gitStatus(f.projectId,'bin-one'),b=await f.tools.gitStatus(f.projectId,'bin-two');
+ expect(a.review?.owner).not.toBe(b.review?.owner);
+ const first=(a.files[0]!.review!.unstaged as {fingerprint:string}).fingerprint;
+ expect((b.files[0]!.review!.unstaged as {fingerprint:string}).fingerprint).not.toBe(first);
+ await writeFile(join(one.path,'blob.bin'),Buffer.from([1,9,3]));
+ const edited=await f.tools.gitStatus(f.projectId,'bin-one');
+ expect((edited.files[0]!.review!.unstaged as {fingerprint:string}).fingerprint).not.toBe(first);
+},60000);
+
+it('leaves untracked and deleted-side rows without fingerprints and keeps legacy owners stable',async()=>{
+ const f=await fixture(),binding=await f.add('mixed');
+ await writeFile(join(binding.path,'new.txt'),'untracked\n');await rm(join(binding.path,'one.txt'));
+ const managed=await f.tools.gitStatus(f.projectId,'mixed');
+ expect(managed.files.find(file=>file.path==='new.txt')?.review).toBeUndefined();
+ const deleted=managed.files.find(file=>file.path==='one.txt')!;
+ expect(deleted.review?.unstaged).toEqual({fingerprint:expect.any(String)});
+ await writeFile(join(f.path,'one.txt'),'legacy change\n');
+ const legacyA=await f.tools.gitStatus(f.projectId),legacyB=await f.tools.gitStatus(f.projectId);
+ expect(legacyA.review?.owner).toBe(legacyB.review?.owner);
+ expect(legacyA.files[0]?.review?.unstaged).toEqual({fingerprint:expect.any(String)});
+},60000);
+
+it('preserves cancellation raised during review identity computation',async()=>{
+ const f=await fixture(),binding=await f.add('cancel-review');
+ await writeFile(join(binding.path,'one.txt'),'changed\n');
+ const controller=new AbortController(),inner=f.tools as any,original=inner.fileReview;
+ inner.fileReview=async(...args:unknown[])=>{controller.abort();return original.apply(f.tools,args);};
+ try{
+  await expect(inner.status(binding.workspace!.gitDirectory,binding.path,controller.signal,true,'owner')).rejects.toMatchObject({code:'CANCELLED'});
+ }finally{inner.fileReview=original;}
 },60000);

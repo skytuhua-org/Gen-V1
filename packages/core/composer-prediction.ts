@@ -1,6 +1,8 @@
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex,sha256Json} from './hash.ts';
 import {HarnessError,type Message,type RunContext,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage} from '../contracts/index.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
+import {bindOptionalInferencePolicy,optionalInferenceSkip,type OptionalInferenceSkip,type ReadOptionalInferencePolicy} from './optional-inference-policy.ts';
 
 export const PREDICTION_LIMITS={messages:12,contextBytes:16*1024,outputBytes:4096,characters:280,slots:32,lifetimeMs:10*60*1000,timeoutMs:15000} as const;
 export interface PredictionRequest {threadId:string;replyId:string;modelId:string}
@@ -8,8 +10,14 @@ export interface PredictionBasis extends PredictionRequest {accountId:string|nul
 export interface PredictionResult {suggestion:string|null;replyId:string;modelId:string;usage?:Partial<RuntimeUsage>}
 interface Slot {basis:PredictionBasis;fingerprint:string;expires:number;state:'eligible'|'pending'|'result'|'none';result?:PredictionResult}
 interface Owner {slot:Slot;context:RunContext;creating:Promise<RuntimeAdapter>;startup?:Promise<void>;closed:boolean;timedOut:boolean;closing?:Promise<void>;callers:Set<symbol>;text:string;usage:Partial<RuntimeUsage>;result:Promise<PredictionResult>;resolve(value:PredictionResult):void;timer:ReturnType<typeof setTimeout>}
+interface PredictionHooks {
+ factory():RuntimeAdapter|Promise<RuntimeAdapter>;
+ current(threadId:string):PredictionBasis|null;
+ readOptionalInferencePolicy?:ReadOptionalInferencePolicy;
+ onOptionalInferenceSkip?(skip:OptionalInferenceSkip):void;
+}
 const key=(input:PredictionRequest)=>JSON.stringify([input.threadId,input.replyId]);
-const fingerprint=(input:PredictionBasis)=>createHash('sha256').update(JSON.stringify(input)).digest('hex');
+const fingerprint=(input:PredictionBasis)=>sha256Json(input);
 const empty=(input:PredictionRequest):PredictionResult=>({suggestion:null,replyId:input.replyId,modelId:input.modelId});
 // Only a settled run is closing when its deadline fires; its reported usage still reaches the caller.
 const timedOut=(owner:Owner):PredictionResult=>({...empty(owner.slot.basis),...(owner.closing&&Object.keys(owner.usage).length?{usage:{...owner.usage}}:{})});
@@ -52,7 +60,8 @@ export class ComposerPredictions {
  private slots=new Map<string,Slot>();
  private owner?:Owner;
  private disposed=false;
- constructor(private hooks:{factory:()=>RuntimeAdapter|Promise<RuntimeAdapter>;current:(threadId:string)=>PredictionBasis|null}){}
+ private readonly optionalInferencePolicy:ReturnType<typeof bindOptionalInferencePolicy>;
+ constructor(private hooks:PredictionHooks){this.optionalInferencePolicy=bindOptionalInferencePolicy(()=>hooks.readOptionalInferencePolicy);}
  get busy():boolean{return this.owner!==undefined;}
  /** Call only from a Service-accepted foreground settled transition. */
  settled(input:PredictionBasis):void {
@@ -65,6 +74,19 @@ export class ComposerPredictions {
  private remove(id:string,slot:Slot):void {this.slots.delete(id);if(this.owner?.slot===slot)void this.close(this.owner,false).catch(()=>{});}
  private prune():void {for(const [id,slot]of this.slots)if(slot.expires<=Date.now())this.remove(id,slot);}
  private current(slot:Slot):boolean {try{const current=this.hooks.current(slot.basis.threadId);return!this.disposed&&slot.expires>Date.now()&&this.slots.get(key(slot.basis))===slot&&!!current&&fingerprint(current)===slot.fingerprint;}catch{return false;}}
+ private optionalInferenceBlocked(slot:Slot,signal?:AbortSignal):boolean {
+  const readPolicy=this.optionalInferencePolicy?.read;
+  if(!readPolicy)return false;
+  const {threadId,modelId,accountId,context,epoch}=slot.basis;
+  const content=context.trim();
+  const skip=optionalInferenceSkip({phase:'prediction',
+   ownerDigest:sha256Json([threadId,modelId,accountId]),
+   sourceDigest:sha256Hex(context),sourceRevision:epoch,
+   hasNewEvidence:content!==''&&content!=='[]'},readPolicy,signal);
+  if(!skip)return false;
+  try{this.hooks.onOptionalInferenceSkip?.(skip);}catch{/* Recording a declined attempt cannot change the user response. */}
+  return true;
+ }
  async request(input:PredictionRequest,signal?:AbortSignal):Promise<PredictionResult> {
   this.prune();const slot=this.slots.get(key(input));
   if(this.disposed||signal?.aborted||!slot||slot.basis.modelId!==input.modelId||!this.current(slot))return empty(input);
@@ -73,6 +95,7 @@ export class ComposerPredictions {
   if(slot.state==='eligible'){
    // No queue: a busy host leaves this recent slot eligible for another window.
    if(this.owner)return empty(input);
+   if(this.optionalInferencePolicy&&(this.optionalInferenceBlocked(slot,signal)||this.owner||!this.current(slot)||!this.optionalInferencePolicy.isCurrent()))return empty(input);
    this.start(slot);
   }
   const owner=this.owner;if(!owner||owner.slot!==slot||owner.closed)return empty(input);
@@ -100,7 +123,13 @@ export class ComposerPredictions {
    // The trusted prediction-purpose adapter validates the advertised model for
    // this exact account in start(). A second cold all-provider models() probe
    // would duplicate that validation and consume most of the short deadline.
-   owner.startup=Promise.resolve().then(()=>{if(owner.closed||!this.current(owner.slot))throw new HarnessError('CANCELLED_RUN','Prediction context changed.');const basis=owner.slot.basis;return adapter.start({...owner.context,modelId:basis.modelId,accountId:basis.accountId,sessionPath:null,inputId:contextInput(owner),inputIds:[contextInput(owner)],resources:[],prompt:instructions+basis.context});});
+   owner.startup=Promise.resolve().then(()=>{
+    if(owner.closed||!this.current(owner.slot))throw new HarnessError('CANCELLED_RUN','Prediction context changed.');
+    if(this.optionalInferencePolicy&&(this.optionalInferenceBlocked(owner.slot)||owner.closed||!this.current(owner.slot)||!this.optionalInferencePolicy.isCurrent()))
+     throw new HarnessError('CANCELLED_RUN','Optional prediction no longer has an admitted source and budget.');
+    const basis=owner.slot.basis;
+    return adapter.start({...owner.context,modelId:basis.modelId,accountId:basis.accountId,sessionPath:null,inputId:contextInput(owner),inputIds:[contextInput(owner)],resources:[],prompt:instructions+basis.context});
+   });
    await owner.startup;
   }catch{if(!owner.closed)await this.close(owner,false).catch(()=>{});}
  }

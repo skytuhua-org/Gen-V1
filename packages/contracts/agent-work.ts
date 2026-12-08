@@ -1,4 +1,7 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
+import { serializedJsonBytes } from './json-evidence.ts';
+import { provisionManifestV1Schema, repositoryGroupV1Schema } from './workspace-checkpoints.ts';
 
 // M09 typed multi-agent work: the durable contracts for admitted child work,
 // ordered agent input, the bounded task message board and the versioned plan
@@ -8,7 +11,7 @@ import { z } from 'zod';
 // artifact reference, never inline.
 
 const id = z.string().min(1).max(160).regex(/^[\w:.-]+$/);
-const sha256Hex = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256Hex = Sha256Hex;
 const sha1Hex = z.string().regex(/^[a-f0-9]{40}$/);
 const iso = z.string().datetime();
 const seq = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -62,8 +65,11 @@ const AgentWorkBudgetSchema = z.strictObject({
 
 
 const jsonSchema = z.record(z.string(), z.unknown()).refine(
-  value => utf8(JSON.stringify(value)) <= AGENT_WORK_LIMITS.schemaBytes,
-  `Output schema must fit within ${AGENT_WORK_LIMITS.schemaBytes} UTF-8 bytes`,
+  value => {
+    const bytes = serializedJsonBytes(value);
+    return bytes !== null && bytes <= AGENT_WORK_LIMITS.schemaBytes;
+  },
+  `Output schema must be exact JSON data within ${AGENT_WORK_LIMITS.schemaBytes} UTF-8 bytes`,
 );
 
 
@@ -96,6 +102,14 @@ export const AgentWorkAdmissionV1Schema = z.strictObject({
   workId: id,
   role: AgentWorkRoleSchema,
   childThreadId: id,
+  /** CODE_WORKTREE admission must name the exact parent approval consumed by the managed-child allocation. */
+  approvalId: z.string().min(1).max(256).optional(),
+  /** User-approved managed-child allocation operation; the host resolves its exact approval. */
+  allocationOperationId: z.string().min(1).max(256).optional(),
+  /** Exact non-secret setup manifest and multi-repository group approved by
+   * the allocation operation. They must be replayed byte-for-byte at admission. */
+  provisionManifest: provisionManifestV1Schema.optional(),
+  repositoryGroup: repositoryGroupV1Schema.optional(),
   prompt: z.string().trim().min(1).max(AGENT_WORK_LIMITS.promptBytes).refine(value => utf8(value) <= AGENT_WORK_LIMITS.promptBytes, `Prompt must fit within ${AGENT_WORK_LIMITS.promptBytes} UTF-8 bytes`),
   expectedOutputSchema: jsonSchema,
   grantSubset: z.array(id).max(AGENT_WORK_LIMITS.grants).refine(items => new Set(items).size === items.length, 'Grant IDs must be unique'),
@@ -202,11 +216,17 @@ const QaObservationSchema = z.strictObject({
   outcome: z.enum(['PASS', 'FAIL', 'BLOCKED']),
   evidenceRef: ref.nullable(),
 });
-const QaResultV1Schema = z.strictObject({
+export const QaResultV1Schema = z.strictObject({
   ...resultBase,
   observations: z.array(QaObservationSchema).max(16),
 });
 
+export type QaResultV1 = z.infer<typeof QaResultV1Schema>;
+
+export function agentResultJsonSchemaFor(role: AgentWorkRole): Record<string, unknown> {
+  // The AgentWork coordinator compiles the admitted output contract with Draft 7 Ajv.
+  return z.toJSONSchema(agentResultSchemaFor(role), {target: 'draft-07'}) as Record<string, unknown>;
+}
 
 export function agentResultSchemaFor(role: AgentWorkRole): z.ZodType<unknown> {
   switch (role) {

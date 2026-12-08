@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import type {Page} from '@playwright/test';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -30,7 +30,7 @@ function Fixture() {
   setDraft(value);
  });
  return <><textarea ref={input} aria-label="Message" onKeyDown={event => commands.current?.keyDown(event)}/>
-  <ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}}/></>;
+  <ComposerCommands ref={commands} input={input} draft={draft} onDraft={setDraft} onModel={() => {}} onMode={() => {}} skills={[]} onSkill={() => {}}/></>;
 }
 createRoot(document.getElementById('root')).render(<Fixture/>);
 `;
@@ -38,17 +38,10 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 type HarnessWindow = {type(value: string): void; calls: string[]};
 
 describe('slash-command palette list navigation keys', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
-  afterAll(async () => {await browser?.close();});
+  const browserFixture = bundledBrowserFixture(fixture);
 
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await browserFixture.open();
     await page.evaluate(() => (window as unknown as HarnessWindow).type('/'));
     await page.locator('.composer-command-option').nth(14).waitFor({state: 'visible'});
     return page;
@@ -57,32 +50,31 @@ describe('slash-command palette list navigation keys', () => {
     await page.waitForFunction(expected => document.querySelector('textarea')?.getAttribute('aria-activedescendant')?.endsWith(expected) ?? false, suffix);
   }
 
-  it('Home selects the first selectable option and End the last, fetching the next page at the bottom', async () => {
+  it('End loads the next page before moving selection, and Home selects the first option', async () => {
     const page = await open();
     const box = page.locator('textarea[aria-label="Message"]');
     await active(page, '-model');
     await box.press('End');
-    await active(page, '-default');
-    await box.press('Home');
+    await page.getByRole('option', {name: /Procedure 14/}).waitFor({state: 'attached'});
     await active(page, '-model');
     await box.press('End');
-    await active(page, '-default');
-    await page.waitForFunction(() => (window as unknown as HarnessWindow).calls.some(url => url.includes('cursor=more')));
-    await page.close();
+    await active(page, '-skill-14');
+    await box.press('Home');
+    await active(page, '-model');
+    expect(await page.evaluate(() => (window as unknown as HarnessWindow).calls.filter(url => url.includes('cursor=more')).length)).toBe(1);
   });
   it('PageDown and PageUp move by the rendered page size without wrapping', async () => {
     const page = await open();
     const box = page.locator('textarea[aria-label="Message"]');
     await box.press('Home');
     const rows = await page.evaluate(() => Math.max(1, Math.floor((document.querySelector('.composer-command-list')?.clientHeight ?? 168) / 42)));
-    const index = Math.min(2, rows);
+    const ids = ['model', 'plan', 'build', ...Array.from({length: 12}, (_, index) => 'skill-' + index)];
     await box.press('PageDown');
-    await active(page, '-' + ['model', 'plan', 'default'][index]!);
+    await active(page, '-' + ids[Math.min(rows, ids.length - 1)]!);
     await box.press('PageUp');
     await active(page, '-model');
     await box.press('PageUp');
     await active(page, '-model');
-    await page.close();
   });
   it('Shift+End is left to the textarea and does not move the palette selection', async () => {
     const page = await open();
@@ -93,6 +85,5 @@ describe('slash-command palette list navigation keys', () => {
     await page.waitForTimeout(100);
     await active(page, '-model');
     expect(await page.evaluate(() => document.querySelector('textarea')!.selectionStart)).toBe(1);
-    await page.close();
   });
 });

@@ -6,6 +6,7 @@ import { Store } from '../packages/storage/store';
 import { Service } from '../packages/core/service';
 import type { RuntimeAdapter } from '../packages/contracts';
 import { DEFAULT_PREFERENCES, getPreferences, mergePreferences, projectIdentityKeySchema } from '../packages/contracts/preferences';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanup: (() => void)[] = [];
 afterEach(() => cleanup.splice(0).forEach(clean => clean()));
@@ -34,7 +35,7 @@ describe('project color preferences', () => {
 
   it('persists an explicit custom override only in its owning profile and supports reset', async () => {
     const root = mkdtempSync(join(tmpdir(), 'project-color-profiles-'));
-    const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+    const runtime: RuntimeAdapter = testRuntimeAdapter();
     let store = new Store(join(root, 'a'));
     const other = new Store(join(root, 'b'));
     cleanup.push(() => { store.close(); other.close(); rmSync(root, { recursive: true, force: true }); });

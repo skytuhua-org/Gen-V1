@@ -1,9 +1,9 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstatSync,readFileSync} from 'node:fs';
-import {readFile} from 'node:fs/promises';
+import {closeSync,lstatSync,openSync,readSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {basename,isAbsolute} from 'node:path';
 import {CONTROL_GRANT_TTL_MS} from '../../packages/contracts/interactive-control.ts';
+import {fileSha256} from '../../packages/core/security.ts';
 
 /** M16 C3/C4 first-party Windows control bridge — the desktop-main half of the
  * single approved driver. The backend attaches a sidecar proxy; every driver
@@ -29,7 +29,7 @@ import {CONTROL_GRANT_TTL_MS} from '../../packages/contracts/interactive-control
  * dispatch stays UNSUPPORTED this milestone (no proven selected-target
  * delivery): only observation/capture register for 'native-window'. */
 
-export interface ControlBridgeError extends Error { code?: string }
+interface ControlBridgeError extends Error { code?: string }
 function fail(code: string, message: string): never {
   const error: ControlBridgeError = new Error(message);
   error.code = code;
@@ -171,7 +171,7 @@ function windowIdentity(nativeId: BridgeWindowIdentity, chooserSession: string):
 
 export interface ControlBridge {
   close(): Promise<void>;
-  /** Routes one 'harness.control.call' frame; returns true when handled. */
+  /** Routes a driver call or registration reply from this backend. */
   handleCall(value: Record<string, unknown>): Promise<boolean>;
   /** Pushes the built-artifact manifest to the backend and resolves when the
    * host accepted the registration. Rejects without registering otherwise. */
@@ -181,6 +181,10 @@ export interface ControlBridge {
 export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
   type Binding = { expiry: ReturnType<typeof setTimeout>; release?: Promise<void> };
   const bindings = new Map<string, Binding>();
+  const registrations = new Map<string, {
+    resolve(value: Record<string, unknown>): void;
+    reject(error: Error): void;
+  }>();
   let closed = false;
 
   function scheduleBindingRelease(bindingId: string, delay: number) {
@@ -390,10 +394,18 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
   return {
     async close() {
       closed = true;
+      for (const waiter of registrations.values()) waiter.reject(new Error('The control bridge was disconnected.'));
       await Promise.allSettled([...bindings.keys()].map(releaseBinding));
     },
     async handleCall(value) {
-      if (closed || value.type !== 'harness.control.call' || value.token !== deps.token) return false;
+      if (closed || value.token !== deps.token) return false;
+      if (value.type === 'harness.control.register.result' && typeof value.requestId === 'string') {
+        const waiter = registrations.get(value.requestId);
+        if (!waiter) return false;
+        waiter.resolve(value);
+        return true;
+      }
+      if (value.type !== 'harness.control.call') return false;
       const requestId = String(value.requestId ?? '');
       const op = String(value.op ?? '');
       const payload = (value.payload ?? {}) as Record<string, unknown>;
@@ -408,9 +420,9 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
       return true;
     },
     async register() {
-      const artifactSha256 = createHash('sha256').update(await readFile(deps.artifactPath)).digest('hex');
+      const artifactSha256 = await fileSha256(deps.artifactPath);
       const adapterModuleSha256 = deps.adapterModulePath
-        ? deps.adapterModuleSha256 ?? createHash('sha256').update(await readFile(deps.adapterModulePath)).digest('hex')
+        ? deps.adapterModuleSha256 ?? await fileSha256(deps.adapterModulePath)
         : null;
       const manifest = {
         driverId: 'gen-v1-windows-control-bridge',
@@ -428,45 +440,44 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
         captureBounds: { maxWidth: 8192, maxHeight: 8192, maxBytes: 33554432 },
         stopRoute: 'HOST_CANCEL',
       };
-      // The register reply itself arrives on this same channel; the caller
-      // routes 'harness.control.register.result' before invoking us.
-      const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
-        const requestId = `control-register-${randomUUID()}`;
-        const timer = setTimeout(() => reject(new Error('The backend did not acknowledge the control driver registration.')), 15000);
-        const finish = (value: Record<string, unknown>) => {
-          clearTimeout(timer);
-          const failure = value.error as { message?: unknown } | undefined;
-          if (failure) reject(new Error(String(failure.message ?? 'The control driver registration failed.').slice(0, 500)));
-          else resolve(value);
-        };
-        registerWaiters.set(requestId, finish);
-        void Promise.resolve(deps.send({ type: 'harness.control.register', token: deps.token, requestId, manifest })).catch(error => {
-          registerWaiters.delete(requestId);
-          clearTimeout(timer);
-          reject(error instanceof Error ? error : new Error(String(error)));
+      requireConnection();
+      const requestId = `control-register-${randomUUID()}`;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+          registrations.set(requestId, { resolve, reject });
+          timer = setTimeout(() => reject(new Error('The backend did not acknowledge the control driver registration.')), 15000);
+          void Promise.resolve(deps.send({ type: 'harness.control.register', token: deps.token, requestId, manifest }))
+            .catch(error => reject(error instanceof Error ? error : new Error(String(error))));
         });
-      });
-      return { registered: result.registered === true };
+        const failure = result.error as { message?: unknown } | undefined;
+        if (failure) throw new Error(String(failure.message ?? 'The control driver registration failed.').slice(0, 500));
+        return { registered: result.registered === true };
+      } finally {
+        clearTimeout(timer);
+        registrations.delete(requestId);
+      }
     },
   };
 }
 
-/** Registration replies share the call channel's custody. */
-const registerWaiters = new Map<string, (value: Record<string, unknown>) => void>();
-export function handleRegisterReply(value: Record<string, unknown>): boolean {
-  if (value.type !== 'harness.control.register.result' || typeof value.requestId !== 'string') return false;
-  const finish = registerWaiters.get(value.requestId);
-  if (!finish) return true;
-  registerWaiters.delete(value.requestId);
-  finish(value);
-  return true;
+function fileSha256Sync(path: string): string {
+  const fd = openSync(path, 'r'), digest = createHash('sha256'), buffer = Buffer.allocUnsafe(1024 * 1024);
+  try {
+    for (;;) {
+      const bytesRead = readSync(fd, buffer, 0, buffer.length, null);
+      if (!bytesRead) break;
+      digest.update(buffer.subarray(0, bytesRead));
+    }
+    return digest.digest('hex');
+  } finally { closeSync(fd); }
 }
 
 /** Loads only the native addon at the package path, after checking its build digest. */
 export function loadWindowsWindowBridge(artifactPath: string, expectedSha256: string): WindowsWindowBridge | null {
   try {
     if (!isAbsolute(artifactPath) || basename(artifactPath) !== 'windows-control-bridge.node' || !lstatSync(artifactPath).isFile()) return null;
-    if (createHash('sha256').update(readFileSync(artifactPath)).digest('hex') !== expectedSha256) return null;
+    if (fileSha256Sync(artifactPath) !== expectedSha256) return null;
     const require = createRequire(import.meta.url);
     const addon = require(artifactPath) as Partial<WindowsWindowBridge>;
     if (typeof addon.pickWindow !== 'function' || typeof addon.listWindows !== 'function' || typeof addon.windowIdentity !== 'function' || typeof addon.captureWindow !== 'function' || typeof addon.dropBinding !== 'function') return null;

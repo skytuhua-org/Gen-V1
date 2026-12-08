@@ -3,15 +3,7 @@ import {expect, it} from 'vitest';
 import {IntegrationManager} from '../packages/integrations/index.ts';
 import {createSecretRedactor} from '../packages/core/secret-references.ts';
 
-it.each(['raw', 'base64'] as const)('redacts an already-materialized %s child error stack', form => {
- const secret = 'CONTEXT7_CREDENTIAL_STACK_FIXTURE_124';
- const exposed = form === 'raw' ? secret : Buffer.from(secret, 'utf8').toString('base64');
- // This is the real Error instance and integration failure boundary. Accessing
- // stack first reproduces Node's cached stack, which changing message alone
- // cannot sanitize before the error reaches a caller or a log sink.
- const failure = new Error('MCP child echoed ' + exposed);
- const originalStack = failure.stack;
- expect(originalStack).toContain(exposed);
+function redactionHarness(secret: string) {
  const manager = new IntegrationManager({
   root: process.cwd(), dataRoot: process.cwd(),
   getPreferences: async () => ({}), setPreference: async () => {},
@@ -21,8 +13,30 @@ it.each(['raw', 'base64'] as const)('redacts an already-materialized %s child er
  });
  const redactor = createSecretRedactor([secret]);
  const sanitize = manager as unknown as {
-  redactFailure(session: {redactor: typeof redactor}, error: Error): Error;
+  redactFailure<T>(session: {redactor: typeof redactor}, error: T): T;
  };
+ return {redactor, sanitize};
+}
+
+function expectRedactionRejection({redactor, sanitize}: ReturnType<typeof redactionHarness>, value: unknown, exposed: string, depth?: number | null) {
+ let rejected: unknown;
+ try { sanitize.redactFailure({redactor}, value); } catch (error) { rejected = error; }
+ expect(rejected).toBeInstanceOf(Error);
+ expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
+ if (depth !== null) expect(depth === undefined ? inspect(rejected) : inspect(rejected, {depth})).not.toContain(exposed);
+ return rejected as Error;
+}
+
+it.each(['raw', 'base64'] as const)('redacts an already-materialized %s child error stack', form => {
+ const secret = 'CONTEXT7_CREDENTIAL_STACK_FIXTURE_124';
+ const exposed = form === 'raw' ? secret : Buffer.from(secret, 'utf8').toString('base64');
+ // This is the real Error instance and integration failure boundary. Accessing
+ // stack first reproduces Node's cached stack, which changing message alone
+ // cannot sanitize before the error reaches a caller or a log sink.
+ const failure = new Error('MCP child echoed ' + exposed);
+ const originalStack = failure.stack;
+ expect(originalStack).toContain(exposed);
+ const {redactor, sanitize} = redactionHarness(secret);
  const returned = sanitize.redactFailure({redactor}, failure);
  expect(returned).toBe(failure);
  expect(returned.message).not.toContain(exposed);
@@ -38,17 +52,7 @@ it.each(['raw', 'base64'] as const)('redacts an already-materialized %s nested c
  const originalStack = inner.stack;
  expect(originalStack).toContain(exposed);
  const failure = new Error('Context7 failed', {cause: inner});
- const manager = new IntegrationManager({
-  root: process.cwd(), dataRoot: process.cwd(),
-  getPreferences: async () => ({}), setPreference: async () => {},
-  authorize: async () => ({profileId: 'test-only'}),
-  hostComplete: async (_scope, prompt) => ({output: prompt}),
-  onDisable: async () => {},
- });
- const redactor = createSecretRedactor([secret]);
- const sanitize = manager as unknown as {
-  redactFailure(session: {redactor: typeof redactor}, error: Error): Error;
- };
+ const {redactor, sanitize} = redactionHarness(secret);
  const returned = sanitize.redactFailure({redactor}, failure);
  expect(returned).toBe(failure);
  expect(returned.cause).toBe(inner);
@@ -67,17 +71,7 @@ it('redacts string Error.cause and safely walks a cyclic Error cause chain', () 
  const stringCause = new Error('safe third', {cause: 'child echoed ' + secret});
  nested.cause = stringCause;
  stringCause.cause = failure;
- const manager = new IntegrationManager({
-  root: process.cwd(), dataRoot: process.cwd(),
-  getPreferences: async () => ({}), setPreference: async () => {},
-  authorize: async () => ({profileId: 'test-only'}),
-  hostComplete: async (_scope, prompt) => ({output: prompt}),
-  onDisable: async () => {},
- });
- const redactor = createSecretRedactor([secret]);
- const sanitize = manager as unknown as {
-  redactFailure(session: {redactor: typeof redactor}, error: Error): Error;
- };
+ const {redactor, sanitize} = redactionHarness(secret);
  expect(sanitize.redactFailure({redactor}, failure)).toBe(failure);
  expect(stringCause.cause).toBe(failure);
  expect(nested.cause).toBe(stringCause);
@@ -97,28 +91,14 @@ it.each([true, false])('redacts or blocks an immutable child cause (configurable
  // Native Node formatting includes a non-enumerable own Error.cause, even
  // when the property is read-only. This reproduces the leak before sanitizing.
  expect(inspect(failure)).toContain(secret);
- const manager = new IntegrationManager({
-  root: process.cwd(), dataRoot: process.cwd(),
-  getPreferences: async () => ({}), setPreference: async () => {},
-  authorize: async () => ({profileId: 'test-only'}),
-  hostComplete: async (_scope, prompt) => ({output: prompt}),
-  onDisable: async () => {},
- });
- const redactor = createSecretRedactor([secret]);
- const sanitize = manager as unknown as {
-  redactFailure(session: {redactor: typeof redactor}, error: Error): Error;
- };
+ const {redactor, sanitize} = redactionHarness(secret);
  if(configurable){
   const returned = sanitize.redactFailure({redactor}, failure);
   expect(returned).toBe(failure);
   expect(Object.getOwnPropertyDescriptor(inner, 'cause')?.value).toBe('child echoed [REDACTED]');
   expect(inspect(returned)).not.toContain(secret);
  }else{
-  let safelyRejected: unknown;
-  try{sanitize.redactFailure({redactor}, failure);}catch(error){safelyRejected=error;}
-  expect(safelyRejected).toBeInstanceOf(Error);
-  expect((safelyRejected as Error).message).toContain('could not be safely redacted');
-  expect(inspect(safelyRejected)).not.toContain(secret);
+  expectRedactionRejection({redactor, sanitize}, failure, secret);
  }
 });
 
@@ -133,38 +113,14 @@ it.each(['raw', 'base64'] as const)('blocks structured child Error.cause metadat
  const failure = new Error('safe outer failure', {cause: {details: metadata}});
  // The real Node formatter prints even nested values in Error.cause.
  expect(inspect(failure, {depth: 6})).toContain(exposed);
- const manager = new IntegrationManager({
-  root: process.cwd(), dataRoot: process.cwd(),
-  getPreferences: async () => ({}), setPreference: async () => {},
-  authorize: async () => ({profileId: 'test-only'}),
-  hostComplete: async (_scope, prompt) => ({output: prompt}),
-  onDisable: async () => {},
- });
- const redactor = createSecretRedactor([secret]);
- const sanitize = manager as unknown as {
-  redactFailure(session: {redactor: typeof redactor}, error: Error): Error;
- };
- let rejected: unknown;
- try { sanitize.redactFailure({redactor}, failure); } catch (error) { rejected = error; }
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected)).not.toContain(exposed);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed);
  expect(getterCalls).toBe(0);
 });
 it.each(['raw', 'base64'] as const)('redacts a non-Error child rejection (%s) before it can be surfaced', form => {
  const secret='CONTEXT7_THROWN_STRING_FIXTURE_155';
  const exposed=form==='raw'?secret:Buffer.from(secret,'utf8').toString('base64');
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:unknown):unknown;
- };
+ const {redactor, sanitize} = redactionHarness(secret);
  const leaked='MCP child rejected: '+exposed;
  expect(leaked).toContain(exposed);
  const safe=sanitize.redactFailure({redactor},leaked);
@@ -179,21 +135,8 @@ it('fails closed on a structured non-Error child rejection without inspecting ge
  Object.defineProperty(metadata,'unsafeGetter',{
   enumerable:true,get(){getterCalls++;throw Error('untrusted getter must not run');},
  });
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:unknown):unknown;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},metadata);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
+ const {redactor, sanitize} = redactionHarness(secret);
+ const rejected = expectRedactionRejection({redactor, sanitize}, metadata, secret, null);
  expect(String(rejected)).not.toContain(secret);
  expect(getterCalls).toBe(0);
 });
@@ -207,22 +150,8 @@ it.each(['raw', 'base64'] as const)('blocks structured child Error metadata befo
  const failure=new Error('safe child failure') as Error&{data?:unknown};
  failure.data=details;
  expect(inspect(failure,{depth:6})).toContain(exposed);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:6})).not.toContain(exposed);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed, 6);
  expect(getterCalls).toBe(0);
 });
 
@@ -232,17 +161,7 @@ it.each(['raw', 'base64'] as const)('redacts a primitive own Error field (%s)', 
  const failure=new Error('safe child failure') as Error&{response?:string};
  failure.response='Child response: '+exposed;
  expect(inspect(failure)).toContain(exposed);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
+ const {redactor, sanitize} = redactionHarness(secret);
  expect(sanitize.redactFailure({redactor},failure)).toBe(failure);
  expect(failure.response).toBe('Child response: [REDACTED]');
  expect(inspect(failure)).not.toContain(exposed);
@@ -255,22 +174,8 @@ it.each(['frozen', 'getter'] as const)('fails closed on unsafe own Error field (
  Object.defineProperty(failure,'metadata',kind==='getter'
   ?{get(){getterCalls++;return secret;},enumerable:true,configurable:true}
   :{value:'Child echoed '+secret,writable:false,configurable:false,enumerable:true});
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected)).not.toContain(secret);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret);
  expect(getterCalls).toBe(0);
 });
 
@@ -280,22 +185,8 @@ it.each(['raw', 'base64'] as const)('fails closed on a credential-bearing Symbol
  const failure=new Error('safe child failure',{cause:Symbol('child echoed '+exposed)});
  // Node 22 util.inspect renders the Symbol description from Error.cause.
  expect(inspect(failure,{depth:6})).toContain(exposed);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:6})).not.toContain(exposed);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed, 6);
 });
 
 it.each(['number', 'bigint'] as const)('fails closed on a numeric credential in Error.cause (%s)', kind => {
@@ -304,22 +195,8 @@ it.each(['number', 'bigint'] as const)('fails closed on a numeric credential in 
  const failure=new Error('safe child failure',{cause});
  // Native Node rendering exposes both number and bigint causes verbatim.
  expect(inspect(failure,{depth:6})).toContain(secret);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:6})).not.toContain(secret);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret, 6);
 });
 
 it.each(['raw', 'base64'] as const)('fails closed on credential-bearing child Error metadata keys (%s)', form => {
@@ -329,22 +206,8 @@ it.each(['raw', 'base64'] as const)('fails closed on credential-bearing child Er
  Object.defineProperty(failure,'child_'+exposed,{value:42,enumerable:true,configurable:true});
  // Node prints own property names, even when their values are nonsecret.
  expect(inspect(failure,{depth:5})).toContain(exposed);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:5})).not.toContain(exposed);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, exposed, 5);
 });
 
 it.each([
@@ -369,22 +232,8 @@ it.each([
  if(key==='cause'&&inherited)expect(failure.cause).toBe(secret);
  else expect(inspect(failure,{depth:5})).toContain(secret);
  const exposedReads=getterReads;
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:5})).not.toContain(secret);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret, 5);
  expect(getterReads).toBe(exposedReads);
 });
 
@@ -396,22 +245,8 @@ it('fails closed on an inherited custom Error inspection hook', () => {
  Object.setPrototypeOf(failure,prototype);
  // Node invokes inherited hooks even when message, stack and cause are clean.
  expect(inspect(failure,{depth:5})).toContain(secret);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
- let rejected:unknown;
- try{sanitize.redactFailure({redactor},failure);}catch(error){rejected=error;}
- expect(rejected).toBeInstanceOf(Error);
- expect((rejected as Error).message).toBe('The integration error could not be safely redacted.');
- expect(inspect(rejected,{depth:5})).not.toContain(secret);
+ const {redactor, sanitize} = redactionHarness(secret);
+ expectRedactionRejection({redactor, sanitize}, failure, secret, 5);
 });
 it('preserves genuine Node stack accessors and safe diagnostics while redacting credentials', () => {
  const secret='CONTEXT7_NATIVE_ERROR_STACK_FIXTURE_181';
@@ -421,17 +256,7 @@ it('preserves genuine Node stack accessors and safe diagnostics while redacting 
  expect(typeof original?.get).toBe('function');
  expect(failure.stack).toContain(secret);
  expect(Object.getOwnPropertyDescriptor(failure,'stack')?.get).toBe(original?.get);
- const manager=new IntegrationManager({
-  root:process.cwd(),dataRoot:process.cwd(),
-  getPreferences:async()=>({}),setPreference:async()=>{},
-  authorize:async()=>({profileId:'test-only'}),
-  hostComplete:async(_scope,prompt)=>({output:prompt}),
-  onDisable:async()=>{},
- });
- const redactor=createSecretRedactor([secret]);
- const sanitize=manager as unknown as {
-  redactFailure(session:{redactor:typeof redactor},error:Error):Error;
- };
+ const {redactor, sanitize} = redactionHarness(secret);
  const returned=sanitize.redactFailure({redactor},failure);
  expect(returned).toBe(failure);
  expect(returned.message).toContain('Upstream request timed out');

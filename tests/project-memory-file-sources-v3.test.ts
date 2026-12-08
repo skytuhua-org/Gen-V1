@@ -1,6 +1,6 @@
 import {afterEach, expect, it, vi} from 'vitest';
 import {createHash, randomUUID} from 'node:crypto';
-import {mkdirSync, rmSync, statSync, writeFileSync} from 'node:fs';
+import {mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 import {PROJECT_MEMORY_LIMITS, type MemorySourceSnapshot} from '../packages/contracts/project-memory.ts';
@@ -8,7 +8,8 @@ import type {SourceRefV1} from '../packages/contracts/source-selection.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {digest} from '../packages/storage/store.ts';
-import {memoryFixture} from './project-memory-fixture.ts';
+import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 
 const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 const cleanups: (() => Promise<void>)[] = [];
@@ -22,21 +23,16 @@ afterEach(async () => {
 async function fixture(options: ServiceOptions = {}) {
   __setCapabilityFlagForTests('memory.projectV1', true);
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const f = await memoryFixture(store => store.internal('fixture.accounts', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
-  }));
-  let callbacks!: RuntimeCallbacks;
-  const starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = {configure(value) {callbacks = value;}, models: async () => [{id: 'test/model', name: 'Fixture', provider: 'test'}],
-    start: async input => {starts.push(input);}, followUp: async () => {}, compact: async () => {}, cancel: async () => {}, history: async () => [], dispose: async () => {}};
+  const f = await memoryFixture(store => store.internal('fixture.accounts', null, () => useTestModelThreads(store)));
+  const {runtime, starts, callbacks} = recordingRuntime({modelName: 'Fixture'});
   const service = new Service(f.store, runtime, {requestContextEnabled: true, ...options});
-  cleanups.push(async () => {await service.dispose(); f.store.close(); rmSync(f.root, {recursive: true, force: true});});
+  cleanups.push(async () => {await service.dispose();});
   const owner = service.sourceWorkbench.owner('thread'), physical = statSync(f.path, {bigint: true});
   const grant: ResourceGrant = {id: 'selected-project', threadId: 'thread', kind: 'project', path: f.path, identity: {dev: String(physical.dev), ino: String(physical.ino)},
     label: 'Selected project', writable: false, createdAt: '2026-11-17T00:00:00.000Z'};
   f.store.internal('fixture.grant', 'thread', () => f.store.put('resource', grant.id, 'thread', grant));
   const access = () => service.projectMemory.currentAccess('project', 'thread');
-  return {...f, service, starts, callbacks: () => callbacks, grant, owner, access};
+  return {...f, service, starts, callbacks, grant, owner, access};
 }
 type Fixture = Awaited<ReturnType<typeof fixture>>;
 
@@ -85,7 +81,7 @@ it.each([false, true])('retains the sent revision after the file changes (Keep c
   expect(fileSources(f)).toEqual([expect.objectContaining({content: 'Use SQLite for durable project storage.', ref: expect.objectContaining({sourceRevision: selected.source.sourceRevision})})]);
 });
 
-it.each(['revoked', 'changed-grant', 'missing-physical-identity', 'foreign-owner', 'changed-selection', 'changed-revision', 'corrupt-capture'] as const)('excludes a retained selection with %s custody', async kind => {
+it.each(['revoked', 'changed-grant', 'missing-physical-identity', 'foreign-owner', 'changed-selection', 'changed-revision'] as const)('excludes a retained selection with %s custody', async kind => {
   const f = await fixture(), selected = retainedCapture(f);
   if (kind === 'foreign-owner') selected.source.logicalOwner = {...selected.source.logicalOwner, threadId: 'other'};
   if (kind === 'changed-selection' && selected.source.kind === 'FILE_RANGE') selected.source.range = {encoding: 'LINES_1_BASED', startLine: 1, endLine: 1};
@@ -95,10 +91,23 @@ it.each(['revoked', 'changed-grant', 'missing-physical-identity', 'foreign-owner
     if (kind === 'revoked') f.store.remove('resource', f.grant.id);
     if (kind === 'changed-grant') f.store.put('resource', f.grant.id, 'thread', {...f.grant, createdAt: '2026-11-17T01:00:00.000Z'});
     if (kind === 'missing-physical-identity') {const {identity: _, ...unbound} = f.grant; f.store.put('resource', f.grant.id, 'thread', unbound);}
-    if (kind === 'corrupt-capture') f.store.put('sourceCapture', selected.captureId, 'thread', {...f.store.get<Record<string, unknown>>('sourceCapture', selected.captureId)!, text: 'Tampered text'});
   });
   expect(fileSources(f)).toEqual([]);
   expect(f.store.all<MemorySourceSnapshot>('projectMemorySource').filter(source => source.ref.sourceKind === 'FILE')).toEqual([]);
+});
+
+it('fails closed on durable corrupt-capture custody instead of silently extracting it', async () => {
+  const f = await fixture(), selected = retainedCapture(f); handledInput(f, [selected]);
+  f.store.internal('fixture.corrupt', 'thread', () => {
+    f.store.put('sourceCapture', selected.captureId, 'thread', {...f.store.get<Record<string, unknown>>('sourceCapture', selected.captureId)!, text: 'Tampered text'});
+  });
+  expect(() => fileSources(f)).toThrowError(expect.objectContaining({code: 'SOURCE_WORKBENCH_STORE_INVALID'}));
+});
+
+it('fails closed on malformed resource evidence instead of extracting file memory', async () => {
+  const f = await fixture(), selected = retainedCapture(f); handledInput(f, [selected]);
+  f.store.internal('fixture.corrupt-resource-evidence', 'thread', () => f.store.put('resource', f.grant.id, 'thread', { ...f.grant, path: null }));
+  await expect(f.service.projectMemory.captureFile(f.access(), f.grant.id)).rejects.toThrowError(expect.objectContaining({ code: 'TOOL_AUTHORITY_STORE_INVALID' }));
 });
 
 it.each([{runId: 'older-run'}, {enteredRuntime: false}])('does not extract an attachment that lacks the exact handled runtime witness %j', async changed => {

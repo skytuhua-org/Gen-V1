@@ -5,20 +5,14 @@ import { join } from 'node:path';
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { RequestContextCustody, type RequestContextBasis } from '../packages/core/request-custody.ts';
 import { Store } from '../packages/storage/store.ts';
-import type { RuntimeAdapter, RuntimeCallbacks, StartRun, Thread } from '../packages/contracts/index.ts';
+import type { StartRun, Thread } from '../packages/contracts/index.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const close of cleanups.splice(0)) await close(); });
 async function fixture(options: ServiceOptions = {}) {
   const base = mkdtempSync(join(tmpdir(), 'm04-custody-')), store = new Store(join(base, 'profile'));
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: vi.fn(async () => [{ id: 'test/model', provider: 'test', name: 'Fixture' }, { id: 'test/other', provider: 'test', name: 'Other' }]),
-    start: vi.fn(async input => { starts.push(input); }), followUp: vi.fn(async input => { followUps.push(input); }),
-    cancel: vi.fn(async () => {}), compact: vi.fn(async () => {}), history: vi.fn(async () => []), dispose: vi.fn(async () => {}),
-  };
+  const { runtime, starts, followUps, callbacks } = recordingRuntime({ models: [{ id: 'test/model', provider: 'test', name: 'Fixture' }, { id: 'test/other', provider: 'test', name: 'Other' }] });
   const service = new Service(store, runtime, { requestContextEnabled: true, ...options });
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) => service.command({ id, type, threadId, payload });
   const create = async () => (await send('thread.create', {})).result as Thread;
@@ -27,7 +21,7 @@ async function fixture(options: ServiceOptions = {}) {
   const message = (content: string, requestContextId?: string, id?: string) => send('message.send', { content, modelId: 'test/model', ...(requestContextId ? { requestContextId } : {}) }, thread.id, id);
   let disposed = false;
   cleanups.push(async () => { if (!disposed) { disposed = true; await service.dispose(); } store.close(); rmSync(base, { recursive: true, force: true }); });
-  return { base, store, runtime, service, starts, followUps, thread, prepare, message, send, create, callbacks: () => callbacks, dispose: async () => { if (!disposed) { disposed = true; await service.dispose(); } } };
+  return { base, store, runtime, service, starts, followUps, thread, prepare, message, send, create, callbacks, dispose: async () => { if (!disposed) { disposed = true; await service.dispose(); } } };
 }
 
 it('retains the same immutable preparation identity through the actual admitted request', async () => {
@@ -158,7 +152,7 @@ it.each(['owner', 'epoch', 'grant'] as const)('keeps the original %s fence after
 it('rolls back a later failed claim without releasing another accepted request', async () => {
   const f = await fixture(); let release!: () => void;
   const gate = new Promise<void>(resolve => {release = resolve;});
-  vi.mocked(f.runtime.start).mockImplementationOnce(async input => {f.starts.push(input); await gate;});
+  vi.spyOn(f.runtime, 'start').mockImplementationOnce(async input => {f.starts.push(input); await gate;});
   try {
     const first = await f.prepare('Already accepted'), receipt = await f.message('Already accepted', first.requestId, 'accepted-before-rollback');
     await vi.waitFor(() => expect(f.starts).toHaveLength(1));
@@ -273,7 +267,7 @@ it.each(['stop', 'note', 'grant', 'hook assertion'] as const)('revalidates after
 it('dispatches queued token-bound follow-ups separately without losing later outbox inputs', async () => {
   const f = await fixture(); let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
-  vi.mocked(f.runtime.start).mockImplementation(async input => { f.starts.push(input); await gate; });
+  vi.spyOn(f.runtime, 'start').mockImplementation(async input => { f.starts.push(input); await gate; });
   try {
     const first = await f.prepare('First assignment'); await f.message('First assignment', first.requestId);
     await vi.waitFor(() => expect(f.starts).toHaveLength(1));
@@ -331,7 +325,7 @@ it('expires abandoned previews, calls cleanup, and never resurrects the same ide
 it.each(['session', 'settled'] as const)('preserves an accepted queued token across the prior native %s lifecycle event', async change => {
   const f = await fixture(); let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });
-  vi.mocked(f.runtime.start).mockImplementationOnce(async input => { f.starts.push(input); await gate; });
+  vi.spyOn(f.runtime, 'start').mockImplementationOnce(async input => { f.starts.push(input); await gate; });
   try {
     await f.message('First native turn'); await vi.waitFor(() => expect(f.starts).toHaveLength(1));
     const next = await f.prepare('Queued after the native turn'); await f.message('Queued after the native turn', next.requestId);
@@ -404,4 +398,13 @@ it('resolves the source learn expansion once and dispatches the same captured te
   expect(calls).toHaveBeenCalledOnce();
   expect(f.starts[0].prompt).toContain('Captured original learn expansion'); expect(f.starts[0].prompt).not.toContain('Late source replacement');
   expect(f.starts[0].requestContext?.requestId).toBe(preparation.requestId);
+});
+
+
+it.each(['foreign custody', 'malformed generation'] as const)('fails closed for a request generation counter with %s', async corruption => {
+  const f = await fixture();
+  f.store.internal('fixture.generation', f.thread.id, () => f.store.put('requestContextGeneration', f.thread.id, f.thread.id, { generation: 1 }));
+  if (corruption === 'foreign custody') f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'requestContextGeneration', f.thread.id);
+  else f.store.internal('fixture.corrupt-generation', f.thread.id, () => f.store.put('requestContextGeneration', f.thread.id, f.thread.id, { generation: '1' }));
+  await expect(f.prepare('Durable counter evidence')).rejects.toMatchObject({ code: 'INVALID_REQUEST_CONTEXT' });
 });

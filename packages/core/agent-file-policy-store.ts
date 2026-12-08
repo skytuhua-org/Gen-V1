@@ -8,6 +8,7 @@ import {
 } from '../contracts/agent-file-policy.ts';
 import type { Store } from '../storage/store.ts';
 import { compileFilePolicy, filePolicyDenies } from './file-policy.ts';
+import { checkedWorkspaceState, invalidWorkspaceState, storedWorkspaceValue } from './workspace-authority-state.ts';
 
 const kind = 'agentFilePolicy';
 export const agentFilePolicyScopeSchema = (value: unknown): value is string =>
@@ -18,15 +19,20 @@ export interface ResolvedAgentFilePolicy extends AgentFilePolicy {
 	explicit: boolean;
 }
 
+
+function storedAgentFilePolicy(store: Store, scope: string): AgentFilePolicy | null {
+	const row = storedWorkspaceValue(store, kind, scope);
+	if (!row) return null;
+	if (row.threadId !== null) invalidWorkspaceState();
+	return checkedWorkspaceState(agentFilePolicySchema, row.value);
+}
+
 /** An absent global record resolves to the shipped defaults at revision zero; an absent project record is empty. */
 export function readAgentFilePolicy(store: Store, scope: string): ResolvedAgentFilePolicy {
 	if (!agentFilePolicyScopeSchema(scope)) throw new HarnessError('INVALID_INPUT', 'Choose a global or project scope.');
-	const stored = store.get<AgentFilePolicy>(kind, scope);
+	const stored = storedAgentFilePolicy(store, scope);
 	if (!stored) return { revision: 0, rules: scope === 'global' ? [...AGENT_FILE_POLICY_DEFAULTS] : [], explicit: false };
-	// A corrupt record must not weaken policy silently: validate, then fall back to the virtual default on failure.
-	const parsed = agentFilePolicySchema.safeParse(stored);
-	if (!parsed.success) return { revision: 0, rules: scope === 'global' ? [...AGENT_FILE_POLICY_DEFAULTS] : [], explicit: false };
-	return { ...parsed.data, explicit: true };
+	return { ...stored, explicit: true };
 }
 
 /** Effective deny is the union of the global scope with every applicable project scope. */
@@ -44,7 +50,14 @@ export function saveAgentFilePolicy(store: Store, scope: string, baseRevision: n
 	const { rules, errors } = parseAgentFilePolicyRules(rulesText);
 	if (errors.length > 0) throw new HarnessError('INVALID_INPUT', 'Fix the highlighted rules before saving.', errors);
 	return store.internal('agentFilePolicy.save', null, (): { scope: string; revision: number } => {
-		const current = store.get<AgentFilePolicy>(kind, scope);
+		let current: AgentFilePolicy | null = null;
+		try { current = storedAgentFilePolicy(store, scope); }
+		catch (error) {
+			// Saving is also the local recovery path for a corrupt policy row:
+			// treat the row as absent so reset/default rules can be written,
+			// while reads and enforcement continue to fail closed until then.
+			if (!(error instanceof HarnessError) || error.code !== 'WORKSPACE_AUTHORITY_STORE_INVALID') throw error;
+		}
 		const revision = current?.revision ?? 0;
 		if (revision !== baseRevision) throw new HarnessError('AGENT_FILE_POLICY_CHANGED', 'File rules changed. Reload before saving.');
 		const next: AgentFilePolicy = { revision: revision + 1, rules };

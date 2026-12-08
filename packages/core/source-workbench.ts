@@ -1,13 +1,17 @@
 import {attestVerificationArtifacts, VerificationArtifactStore} from './verification-artifacts.ts';
-import {createHash, randomUUID} from 'node:crypto';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex as hash} from './hash.ts';
+import {z} from 'zod';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
 import {readdir, stat} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
 import {HarnessError, type ArtifactRecord, type CommandReceipt, type DataRecord, type HostCommand, type Message, type ResourceGrant, type Thread} from '../contracts/index.ts';
-import {WORKBENCH_LIMITS, logicalOwnerV1Schema, sameLogicalOwner, selectedSourceV1Schema, sourceCaptureRequestV1Schema, sourceDescribeRequestV1Schema, sourceOpenRequestV1Schema, sourceRefreshRequestV1Schema, sourceRefsV1Schema, outputReadRequestV1Schema, workbenchInputRecoveryRequestV1Schema, type CapturedSourceV1, type LogicalOwnerV1, type SelectedSourceV1, type SourceCandidateV1, type SourceCapabilityV1, type SourceDescriptorV1, type SourceLocatorV1, type SourceOpenV1, type SourceRefV1, type WorkbenchEvidenceItemV1, type WorkbenchModuleV1, type WorkbenchOutputReadV1, type WorkbenchInputsV1, type WorkbenchInputV1} from '../contracts/source-selection.ts';
-import {checkObservationV1Schema, visualObservationV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1} from '../contracts/verification.ts';
+import {WORKBENCH_LIMITS, logicalOwnerV1Schema, sameLogicalOwner, selectedSourceV1Schema, capturedSourceV1Schema, sourceCaptureRequestV1Schema, sourceDescribeRequestV1Schema, sourceOpenRequestV1Schema, sourceRefreshRequestV1Schema, sourceRefsV1Schema, outputReadRequestV1Schema, workbenchInputRecoveryRequestV1Schema, type CapturedSourceV1, type LogicalOwnerV1, type SelectedSourceV1, type SourceCandidateV1, type SourceCapabilityV1, type SourceDescriptorV1, type SourceLocatorV1, type SourceOpenV1, type SourceRefV1, type WorkbenchEvidenceItemV1, type WorkbenchModuleV1, type WorkbenchOutputReadV1, type WorkbenchInputsV1, type WorkbenchInputV1} from '../contracts/source-selection.ts';
+import {checkObservationV1Schema, deliverableAssessmentV1Schema, verificationDeclarationV1Schema, visualObservationV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1} from '../contracts/verification.ts';
 import type {RequestContextV1, RequestPreparationV1} from '../contracts/request-context.ts';
 import {Store, digest} from '../storage/store.ts';
+import {Sha256Hex} from '../contracts/hashing.ts';
 import type {ProjectTools} from '../workspace/tools.ts';
 import type {GitHubTools} from '../workspace/github.ts';
 import {capabilityEnabled} from './capability-flags.ts';
@@ -16,13 +20,297 @@ import {readBoundFile, withResourceGrant} from './file-access.ts';
 import {assertNotStorage, inside} from './security.ts';
 import {computeAssessment, observationMatchesThreadOwner} from './verification-gate.ts';
 import {assertVerificationSourceRoot, sourceDigestSync} from './project-verification.ts';
-import type {ToolEffectRecord} from '../contracts/tool-effects.ts';
+import {toolEffectSchema, type ToolEffectRecord} from '../contracts/tool-effects.ts';
+import {verificationIntentSchema} from '../contracts/verification-workflow.ts';
 
-const hash = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 function denied(message = 'The selected source is not available to this task.'): never {throw new HarnessError('CAPABILITY_DENIED', message);}
 function stale(): never {throw new HarnessError('STALE_SOURCE', 'The source changed. Refresh it or explicitly keep the captured version.', {sendAccepted: false});}
 function unavailable(): never {throw new HarnessError('SOURCE_UNAVAILABLE', 'The source is unavailable. A retained capture must be selected explicitly.', {sendAccepted: false});}
 function invalidRange(): never {throw new HarnessError('INVALID_SOURCE_RANGE', 'The selected source range is not valid.');}
+
+/* Durable workbench rows are authority for owner fencing, captured evidence,
+ * queued-input recovery and artifact/data custody. Validate the fields this
+ * host interprets plus exact storage key/custody before use. */
+function invalidWorkbenchState(): never {
+  throw new HarnessError('SOURCE_WORKBENCH_STORE_INVALID', 'Durable source workbench state is invalid.');
+}
+function rethrowInvalidWorkbenchState(error: unknown): void {
+  if (error instanceof HarnessError && error.code === 'SOURCE_WORKBENCH_STORE_INVALID') throw error;
+}
+function checkedWorkbenchState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidWorkbenchState();
+  return parsed.data;
+}
+function workbenchJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidWorkbenchState(); }
+}
+function workbenchRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: workbenchJson(row.body)};
+}
+function workbenchRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
+  const rows = (threadId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(row => ({id: row.id, threadId: row.threadId, value: workbenchJson(row.body)}));
+}
+function assertWorkbenchJsonRows(store: Store, kind: string, threadId: string): void {
+  const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, threadId);
+  if (malformed) invalidWorkbenchState();
+}
+const workbenchId = z.string().min(1).max(500);
+const workbenchIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
+const workbenchThreadSchema = z.looseObject({
+  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), modelId: z.string().nullable(), sessionPath: z.string().nullable(),
+  accountId: z.string().nullable().optional(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
+  sideParentId: z.string().nullable().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(),
+});
+const workspaceProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
+const workspaceProjectRootSchema = z.looseObject({path: z.string().min(1), identity: workbenchIdentitySchema.optional()});
+const workspaceBindingSchema = z.looseObject({id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().nullable(), path: z.string().min(1), identity: workbenchIdentitySchema.optional()});
+const resourceGrantSchema = z.looseObject({
+  id: workbenchId, threadId: z.string().min(1), kind: z.enum(['project', 'file', 'database', 'export', 'attachment']),
+  path: z.string().min(1), label: z.string(), createdAt: z.string().min(1), identity: workbenchIdentitySchema.optional(),
+});
+const dataBindingSchema = z.union([
+  z.strictObject({mode: z.literal('snapshot'), ref: z.strictObject({id: workbenchId, revision: z.number().int().positive(), pointer: z.string().optional()})}),
+  z.strictObject({mode: z.literal('live'), id: workbenchId, pointer: z.string().optional()}),
+]);
+const artifactRecordSchema = z.looseObject({
+  id: workbenchId, threadId: z.string().min(1), title: z.string(), kind: z.enum(['structured', 'widget']), revision: z.number().int().positive(),
+  lifecycle: z.enum(['active', 'archived']), bindings: z.record(z.string(), dataBindingSchema),
+});
+const dataRecordSchema = z.looseObject({id: workbenchId, threadId: z.string().min(1), revision: z.number().int().positive(), value: z.unknown()});
+const messageSchema = z.looseObject({id: workbenchId, threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']), content: z.string()});
+const sourceCaptureSchema = z.looseObject({
+  id: workbenchId, threadId: z.string().min(1), source: selectedSourceV1Schema, label: z.string().max(300), text: z.string().refine(value => Buffer.byteLength(value, 'utf8') <= WORKBENCH_LIMITS.maxSelectedBytes),
+  ownerStamp: Sha256Hex, scopeDigest: Sha256Hex, selectedDigest: Sha256Hex, accountUnbound: z.literal(true).optional(),
+});
+const sourceAccountAdmissionSchema = z.strictObject({
+  threadId: z.string().min(1), inputId: workbenchId, logicalOwner: logicalOwnerV1Schema, accountId: z.string().nullable(), unboundOwnerStamp: Sha256Hex, ownerStamp: Sha256Hex,
+});
+const queuedInputSchema = z.looseObject({
+  id: workbenchId, threadId: z.string().min(1), content: z.string(), status: z.enum(['persisted', 'processing', 'handled']), runId: z.string().nullable(),
+  enteredRuntime: z.boolean().optional(), requestContextId: z.string().optional(), sourceRefs: sourceRefsV1Schema.optional(),
+  sourceFailure: z.strictObject({code: z.string().min(1), reason: z.string()}).optional(),
+  sourceRecovery: z.strictObject({action: z.enum(['KEEP_CAPTURED', 'CANCEL']), commandId: z.string().min(1), at: z.string().min(1), resumeRequired: z.boolean()}).optional(),
+});
+
+const requestContextRecordSchema = z.looseObject({
+  status: z.literal('HOST_PREPARED'), inputId: workbenchId, runId: z.string().min(1), epoch: z.number().int().nonnegative(),
+  preparation: z.looseObject({threadId: z.string().min(1), projectId: z.string().nullable(), workspaceId: z.string().min(1), accountId: z.string().nullable()}),
+  receipt: z.looseObject({
+    requestId: workbenchId,
+    owner: z.looseObject({threadId: z.string().min(1), workspaceId: z.string().min(1)}),
+    modelBinding: z.looseObject({accountId: z.string().nullable()}),
+  }),
+});
+
+const latestRequestContextReceiptSchema = z.looseObject({
+  receipt: z.looseObject({
+    requestId: workbenchId,
+    owner: z.looseObject({threadId: z.string().min(1), workspaceId: z.string().min(1)}),
+    contextGeneration: z.number().int().nonnegative(),
+    sourceCut: z.looseObject({revisionDigest: Sha256Hex}),
+    modelBinding: z.looseObject({modelId: z.string().min(1), accountId: z.string().nullable()}),
+    instructionDigest: Sha256Hex,
+    toolRegistryDigest: Sha256Hex,
+    segments: z.array(z.looseObject({
+      category: z.enum(['SYSTEM', 'INSTRUCTION', 'MEMORY', 'USER', 'TOOL', 'REFERENCE']),
+      sourceId: z.string().min(1), sourceRevision: z.number().int().nonnegative(),
+    })).max(1024),
+  }),
+});
+/** Latest-receipt compaction authority is narrower than the full workbench
+ * context scan: older unrelated rows must not hide or rewrite the latest row. */
+export function latestStoredRequestContextReceipt(store: Store, threadId: string): RequestContextV1 | null {
+  const row = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
+  if (!row) return null;
+  const record = checkedWorkbenchState(latestRequestContextReceiptSchema, workbenchJson(row.body));
+  const receipt = record.receipt as unknown as RequestContextV1;
+  if (receipt.requestId !== row.id || receipt.owner.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
+  return receipt;
+}
+function checkedQueuedInput(value: unknown, rowId: string, rowThreadId: string | null): WorkbenchQueuedInput {
+  const input = checkedWorkbenchState(queuedInputSchema, value) as unknown as WorkbenchQueuedInput;
+  if (input.id !== rowId || rowThreadId !== input.threadId) invalidWorkbenchState();
+  return input;
+}
+function storedRequestContextRows(store: Store, threadId: string): RequestContextRecord[] {
+  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 128").all(threadId) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(row => {
+    const record = checkedWorkbenchState(requestContextRecordSchema, workbenchJson(row.body)) as unknown as RequestContextRecord;
+    if (record.receipt.requestId !== row.id || row.threadId !== threadId) invalidWorkbenchState();
+    return record;
+  });
+}
+
+function storedWorkbenchThread(store: Store, threadId: string): Thread | null {
+  const row = workbenchRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedWorkbenchState(workbenchThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidWorkbenchState();
+  return thread;
+}
+function storedWorkspaceProject(store: Store, projectId: string): z.infer<typeof workspaceProjectSchema> | null {
+  const row = workbenchRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedWorkbenchState(workspaceProjectSchema, row.value);
+  if (project.id !== projectId || row.threadId !== null) invalidWorkbenchState();
+  return project;
+}
+function storedWorkspaceProjectRoot(store: Store, projectId: string): z.infer<typeof workspaceProjectRootSchema> | null {
+  const row = workbenchRow(store, 'workspaceProjectRoot', projectId);
+  if (!row) return null;
+  if (row.threadId !== null) invalidWorkbenchState();
+  return checkedWorkbenchState(workspaceProjectRootSchema, row.value);
+}
+function storedWorkspaceBinding(store: Store, workspaceId: string): z.infer<typeof workspaceBindingSchema> | null {
+  const row = workbenchRow(store, 'workspaceBinding', workspaceId);
+  if (!row) return null;
+  const binding = checkedWorkbenchState(workspaceBindingSchema, row.value);
+  if (binding.id !== workspaceId || row.threadId !== binding.threadId) invalidWorkbenchState();
+  return binding;
+}
+function storedResourceGrant(store: Store, sourceId: string): ResourceGrant | null {
+  const row = workbenchRow(store, 'resource', sourceId);
+  if (!row) return null;
+  const grant = checkedWorkbenchState(resourceGrantSchema, row.value) as unknown as ResourceGrant;
+  if (grant.id !== sourceId || row.threadId !== grant.threadId) invalidWorkbenchState();
+  return grant;
+}
+function storedResourceGrants(store: Store, threadId: string): ResourceGrant[] {
+  return workbenchRows(store, 'resource', threadId).map(row => {
+    const grant = checkedWorkbenchState(resourceGrantSchema, row.value) as unknown as ResourceGrant;
+    if (grant.id !== row.id || row.threadId !== grant.threadId) invalidWorkbenchState();
+    return grant;
+  });
+}
+function storedArtifact(store: Store, artifactId: string): ArtifactRecord | null {
+  const row = workbenchRow(store, 'artifact', artifactId);
+  if (!row) return null;
+  const artifact = checkedWorkbenchState(artifactRecordSchema, row.value) as unknown as ArtifactRecord;
+  if (artifact.id !== artifactId || row.threadId !== artifact.threadId) invalidWorkbenchState();
+  return artifact;
+}
+function storedArtifacts(store: Store, threadId: string): ArtifactRecord[] {
+  return workbenchRows(store, 'artifact', threadId).map(row => {
+    const artifact = checkedWorkbenchState(artifactRecordSchema, row.value) as unknown as ArtifactRecord;
+    if (artifact.id !== row.id || row.threadId !== artifact.threadId) invalidWorkbenchState();
+    return artifact;
+  });
+}
+function checkedDataRecord(value: unknown): DataRecord {
+  return checkedWorkbenchState(dataRecordSchema, value) as unknown as DataRecord;
+}
+function storedData(store: Store, dataId: string): DataRecord | null {
+  const row = workbenchRow(store, 'data', dataId);
+  if (!row) return null;
+  const data = checkedDataRecord(row.value);
+  if (data.id !== dataId || row.threadId !== data.threadId) invalidWorkbenchState();
+  return data;
+}
+function storedDataVersion(store: Store, key: string): DataRecord | null {
+  const row = workbenchRow(store, 'dataVersion', key);
+  if (!row) return null;
+  const data = checkedDataRecord(row.value);
+  if (`${data.id}@${data.revision}` !== key || row.threadId !== data.threadId) invalidWorkbenchState();
+  return data;
+}
+function storedMessage(store: Store, messageId: string): Message | null {
+  const row = workbenchRow(store, 'message', messageId);
+  if (!row) return null;
+  const message = checkedWorkbenchState(messageSchema, row.value) as unknown as Message;
+  if (message.id !== messageId || row.threadId !== message.threadId) invalidWorkbenchState();
+  return message;
+}
+function storedSourceCapture(store: Store, captureId: string): SourceCapture | null {
+  const row = workbenchRow(store, 'sourceCapture', captureId);
+  if (!row) return null;
+  const capture = checkedWorkbenchState(sourceCaptureSchema, row.value) as SourceCapture;
+  if (capture.id !== captureId || row.threadId !== capture.threadId || capture.source.logicalOwner.threadId !== capture.threadId || hash(capture.text) !== capture.selectedDigest) invalidWorkbenchState();
+  return capture;
+}
+function storedSourceAccountAdmission(store: Store, threadId: string): SourceAccountAdmission | null {
+  const row = workbenchRow(store, 'sourceAccountAdmission', threadId);
+  if (!row) return null;
+  const admission = checkedWorkbenchState(sourceAccountAdmissionSchema, row.value);
+  if (admission.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
+  return admission;
+}
+
+const workbenchToolEffectSchema = toolEffectSchema.extend({
+  threadId: z.string().min(1), transitions: z.array(z.unknown()).max(200),
+  outcome: z.strictObject({value: z.unknown().optional(), error: z.string().optional()}).optional(),
+});
+function latestWorkbenchRows(store: Store, kind: string, threadId: string, limit: number): {id: string; threadId: string | null; value: unknown}[] {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT ?').all(kind, threadId, limit) as {id: string; threadId: string | null; body: string}[];
+  return rows.reverse().map(row => ({id: row.id, threadId: row.threadId, value: workbenchJson(row.body)}));
+}
+function checkedStoredArtifact(value: unknown, rowId: string, rowThreadId: string | null): ArtifactRecord {
+  const artifact = checkedWorkbenchState(artifactRecordSchema, value) as unknown as ArtifactRecord;
+  if (artifact.id !== rowId || rowThreadId !== artifact.threadId) invalidWorkbenchState();
+  return artifact;
+}
+function latestStoredArtifacts(store: Store, threadId: string, limit: number): ArtifactRecord[] {
+  return latestWorkbenchRows(store, 'artifact', threadId, limit).map(row => checkedStoredArtifact(row.value, row.id, row.threadId));
+}
+function checkedStoredCapture(value: unknown, rowId: string, rowThreadId: string | null): SourceCapture {
+  const capture = checkedWorkbenchState(sourceCaptureSchema, value) as SourceCapture;
+  if (capture.id !== rowId || rowThreadId !== capture.threadId || capture.source.logicalOwner.threadId !== capture.threadId || hash(capture.text) !== capture.selectedDigest) invalidWorkbenchState();
+  return capture;
+}
+function latestStoredSourceCaptures(store: Store, threadId: string, limit: number): SourceCapture[] {
+  return latestWorkbenchRows(store, 'sourceCapture', threadId, limit).map(row => checkedStoredCapture(row.value, row.id, row.threadId));
+}
+
+function latestStoredMessages(store: Store, threadId: string, limit: number): Message[] {
+  return latestWorkbenchRows(store, 'message', threadId, limit).map(row => {
+    const message = checkedWorkbenchState(messageSchema, row.value) as unknown as Message;
+    if (message.id !== row.id || row.threadId !== message.threadId) invalidWorkbenchState();
+    return message;
+  });
+}
+
+function storedVerificationDeclaration(store: Store, threadId: string): VerificationDeclarationV1 | null {
+  const row = workbenchRow(store, 'verificationDeclaration', threadId);
+  if (!row) return null;
+  if (row.threadId !== threadId) invalidWorkbenchState();
+  return checkedWorkbenchState(verificationDeclarationV1Schema, row.value);
+}
+function storedToolEffects(store: Store, threadId: string): ToolEffectRecord[] {
+  return workbenchRows(store, 'toolEffect', threadId).map(row => {
+    const effect = checkedWorkbenchState(workbenchToolEffectSchema, row.value) as unknown as ToolEffectRecord;
+    if (effect.invocationId !== row.id || effect.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
+    return effect;
+  });
+}
+
+const managedVerificationSchema = z.strictObject({
+  operationId: workbenchId, intent: verificationIntentSchema,
+  status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']),
+  outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),
+});
+function storedVerificationManaged(store: Store, threadId: string): z.infer<typeof managedVerificationSchema> | null {
+  const row = workbenchRow(store, 'verificationManaged', threadId);
+  if (!row) return null;
+  if (row.threadId !== threadId) invalidWorkbenchState();
+  return checkedWorkbenchState(managedVerificationSchema, row.value);
+}
+
+function latestAssessment(store: Store, threadId: string): DeliverableAssessmentV1 | null {
+  const rows = latestWorkbenchRows(store, 'assessment', threadId, 1);
+  if (!rows.length) return null;
+  const row = rows[0]!, assessment = checkedWorkbenchState(deliverableAssessmentV1Schema, row.value);
+  if (assessment.assessmentId !== row.id || row.threadId !== threadId) invalidWorkbenchState();
+  return assessment;
+}
+
+function storedQueuedInput(store: Store, inputId: string): WorkbenchQueuedInput | null {
+  const row = workbenchRow(store, 'outbox', inputId);
+  return row ? checkedQueuedInput(row.value, inputId, row.threadId) : null;
+}
 
 interface SourceCapture {id: string; threadId: string; source: SelectedSourceV1; label: string; text: string; ownerStamp: string; scopeDigest: string; selectedDigest: string; accountUnbound?: true}
 interface SourceAccountAdmission {threadId: string; inputId: string; logicalOwner: LogicalOwnerV1; accountId: string | null; unboundOwnerStamp: string; ownerStamp: string}
@@ -43,6 +331,7 @@ export interface WorkbenchModuleRead {
 export interface SourceWorkbenchHostReaders {
   readonly requestContextEnabled?: () => boolean;
   readonly readMemoryModule?: (owner: Readonly<LogicalOwnerV1 & {projectId: string}>) => Promise<WorkbenchModuleRead>;
+  readonly readVerificationCurrent?: (threadId: string) => Promise<{readonly environmentId: string; readonly recipeDigest: string} | null>;
 }
 const locatorOf = (source: SelectedSourceV1): SourceLocatorV1 => {
   if (source.kind === 'MESSAGE') return {kind: source.kind, sourceId: source.sourceId};
@@ -115,18 +404,18 @@ export class SourceWorkbench {
     this.projects = projects; this.github = github;
   }
   owner(threadId: string): LogicalOwnerV1 {
-    const thread = this.store.get<Thread>('thread', threadId);
-    if (!thread || this.store.get('archivedThread', threadId)) denied();
+    const thread = storedWorkbenchThread(this.store, threadId);
+    if (!thread || storedExecutionArchiveMarker(this.store, threadId)) denied();
     return {threadId, projectId: thread.projectId ?? null, workspaceId: thread.workspaceId ?? null};
   }
   private assertOwner(input: LogicalOwnerV1, mutation = false, admittedAccount?: {accountId: string | null}): string {
     const owner = logicalOwnerV1Schema.parse(input);
     if (!sameLogicalOwner(owner, this.owner(owner.threadId))) denied('The source belongs to another task, project, or working copy.');
-    const thread = this.store.get<Thread>('thread', owner.threadId)!;
+    const thread = storedWorkbenchThread(this.store, owner.threadId)!;
     if (mutation && (thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate')) denied('This task is read-only.');
-    const project = owner.projectId ? this.store.get<{authority: {kind: string}}>('workspaceProject', owner.projectId) : null;
-    const root = owner.projectId ? this.store.get<{path: string; identity?: {dev: string; ino: string}}>('workspaceProjectRoot', owner.projectId) : null;
-    const workspace = owner.workspaceId ? this.store.get<{id: string; threadId: string; projectId: string; path: string; identity?: {dev: string; ino: string}}>('workspaceBinding', owner.workspaceId) : null;
+    const project = owner.projectId ? storedWorkspaceProject(this.store, owner.projectId) : null;
+    const root = owner.projectId ? storedWorkspaceProjectRoot(this.store, owner.projectId) : null;
+    const workspace = owner.workspaceId ? storedWorkspaceBinding(this.store, owner.workspaceId) : null;
     if (owner.projectId && (!project || project.authority.kind !== 'local' || !root) || owner.workspaceId && (!workspace || workspace.id !== owner.workspaceId || workspace.threadId !== owner.threadId || workspace.projectId !== owner.projectId)) denied('The project or working copy is no longer bound to this task.');
     for (const value of [root, workspace]) if (value) this.physical(value.path, value.identity);
     return digest({owner, accountId: admittedAccount ? admittedAccount.accountId : thread.accountId ?? null, project, root, workspace});
@@ -139,16 +428,17 @@ export class SourceWorkbench {
    * The witness advances account custody without changing captured bytes or
    * allowing a source to choose an account. Legacy captures lack this proof. */
   prepareInitialAccountBinding(threadId: string, inputId: string, accountId: string | null): (() => void) | null {
-    const thread = this.store.get<Thread>('thread', threadId);
+    const thread = storedWorkbenchThread(this.store, threadId);
     if (!thread || !this.accountUnbound(thread)) return null;
-    if (!this.store.db.prepare("SELECT 1 FROM entities WHERE kind='sourceCapture' AND thread_id=? AND json_extract(body,'$.accountUnbound')=1 LIMIT 1").get(threadId)) return null;
+    assertWorkbenchJsonRows(this.store, 'sourceCapture', threadId);
+    if (!this.store.db.prepare("SELECT 1 FROM entities WHERE kind='sourceCapture' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.accountUnbound')=1 LIMIT 1").get(threadId)) return null;
     const logicalOwner = this.owner(threadId), unboundOwnerStamp = this.assertOwner(logicalOwner, true), ownerStamp = this.assertOwner(logicalOwner, true, {accountId});
-    if (this.store.get('sourceAccountAdmission', threadId)) denied('Initial source account custody has already settled.');
+    if (storedSourceAccountAdmission(this.store, threadId)) denied('Initial source account custody has already settled.');
     return () => {
-      const current = this.store.get<Thread>('thread', threadId), input = this.store.get<WorkbenchQueuedInput>('outbox', inputId);
+      const current = storedWorkbenchThread(this.store, threadId), input = storedQueuedInput(this.store, inputId);
       if (!current || current.accountId !== accountId || current.epoch !== thread.epoch || current.runId !== thread.runId || current.sessionPath !== thread.sessionPath
         || this.assertOwner(logicalOwner, true) !== ownerStamp || !input || input.threadId !== threadId || input.status !== 'persisted' || input.runId !== null || input.enteredRuntime === true
-        || this.store.get('sourceAccountAdmission', threadId)) denied('The first input did not retain its admitted source account.');
+        || storedSourceAccountAdmission(this.store, threadId)) denied('The first input did not retain its admitted source account.');
       const admission: SourceAccountAdmission = {threadId, inputId, logicalOwner, accountId, unboundOwnerStamp, ownerStamp};
       this.store.put('sourceAccountAdmission', threadId, threadId, admission);
     };
@@ -177,16 +467,16 @@ export class SourceWorkbench {
     ];
   }
   private grant(owner: LogicalOwnerV1, sourceId: string): ResourceGrant {
-    const grant = this.store.get<ResourceGrant>('resource', sourceId);
+    const grant = storedResourceGrant(this.store, sourceId);
     if (!grant || grant.threadId !== owner.threadId || !['project', 'file', 'attachment', 'export'].includes(grant.kind)) denied();
     return grant;
   }
   private artifact(owner: LogicalOwnerV1, locator: Extract<SourceLocatorV1, {kind: 'ARTIFACT_REGION'}>): {artifact: ArtifactRecord; data: DataRecord; value: unknown; scope: unknown} {
-    const artifact = this.store.get<ArtifactRecord>('artifact', locator.sourceId);
+    const artifact = storedArtifact(this.store, locator.sourceId);
     if (!artifact || artifact.threadId !== owner.threadId || artifact.kind !== 'structured') denied('Select data from a declared structured artifact.');
     const binding = artifact.bindings[locator.binding]; if (!binding) denied('This artifact binding was not declared.');
     const dataId = binding.mode === 'snapshot' ? binding.ref.id : binding.id;
-    const data = binding.mode === 'snapshot' ? this.store.get<DataRecord>('dataVersion', dataId + '@' + binding.ref.revision) : this.store.get<DataRecord>('data', dataId);
+    const data = binding.mode === 'snapshot' ? storedDataVersion(this.store, dataId + '@' + binding.ref.revision) : storedData(this.store, dataId);
     if (!data || data.threadId !== owner.threadId) denied('The declared artifact data is unavailable to this task.');
     const pointer = binding.mode === 'snapshot' ? binding.ref.pointer ?? '' : binding.pointer ?? '';
     return {artifact, data, value: jsonPointer(data.value, pointer), scope: {artifactId: artifact.id, binding: locator.binding, dataId, pointer}};
@@ -196,7 +486,7 @@ export class SourceWorkbench {
     if (locator.kind === 'FILE_RANGE') {const grant = this.grant(owner, locator.sourceId); return digest({id: grant.id, threadId: grant.threadId, kind: grant.kind, path: grant.path, createdAt: grant.createdAt, selectedPath: locator.path ?? null});}
     if (locator.kind === 'ARTIFACT_REGION') return digest(this.artifact(owner, locator).scope);
     if (locator.kind === 'DIFF_HUNK') {if (!owner.projectId || !this.projects) denied('The project comparison reader is unavailable.'); return digest({owner, path: locator.path, comparison: locator.comparison});}
-    const message = this.store.get<Message>('message', locator.sourceId);
+    const message = storedMessage(this.store, locator.sourceId);
     if (message && (message.threadId !== owner.threadId || message.role !== 'assistant')) denied();
     return digest({owner, messageId: locator.sourceId});
   }
@@ -222,7 +512,7 @@ export class SourceWorkbench {
     const assertScope = (admittedOwnerStamp = ownerStamp) => {if (this.assertOwner(owner) !== admittedOwnerStamp || this.scope(owner, locator) !== scopeDigest) denied('The source owner or access grant changed.');};
     let text: string, sourceRevision: string, label: string, check: () => void;
     if (locator.kind === 'MESSAGE') {
-      const read = () => {const message = this.store.get<Message>('message', locator.sourceId); if (!message) return unavailable(); if (message.threadId !== owner.threadId || message.role !== 'assistant') denied(); return message.content;};
+      const read = () => {const message = storedMessage(this.store, locator.sourceId); if (!message) return unavailable(); if (message.threadId !== owner.threadId || message.role !== 'assistant') denied(); return message.content;};
       text = read(); sourceRevision = hash(text); label = 'Assistant message'; check = () => {if (hash(read()) !== sourceRevision) stale();};
     } else if (locator.kind === 'FILE_RANGE') {
       const grant = this.grant(owner, locator.sourceId); let stablePath = '';
@@ -258,14 +548,14 @@ export class SourceWorkbench {
   }
   async describe(raw: unknown): Promise<SourceDescriptorV1> {this.enabled(); const input = sourceDescribeRequestV1Schema.parse(raw), resolved = await this.resolveSource(input.logicalOwner, input.locator); this.enabled(); resolved.assertCurrent(); return resolved.descriptor;}
   private captured(record: SourceCapture, ref: SourceRefV1 = {captureId: record.id, source: record.source, keepCaptured: false}): CapturedSourceV1 {
-    const text = preview(record.text); return {ref, label: record.label, preview: text, previewTruncated: text !== record.text, selectedBytes: Buffer.byteLength(record.text), retained: true, state: 'CURRENT'};
+    const text = preview(record.text); return {ref, label: record.label, preview: text, previewTruncated: text !== record.text, previewBytes: Buffer.byteLength(text), selectedBytes: Buffer.byteLength(record.text), retained: true, state: 'CURRENT'};
   }
   private record(owner: LogicalOwnerV1, ref: SourceRefV1): SourceCapture {
     if (!sameLogicalOwner(owner, ref.source.logicalOwner)) denied();
-    const record = this.store.get<SourceCapture>('sourceCapture', ref.captureId);
+    const record = storedSourceCapture(this.store, ref.captureId);
     if (!record || record.threadId !== owner.threadId || digest(record.source) !== digest(ref.source) || hash(record.text) !== record.selectedDigest) denied('The captured source identity is not valid.');
-    const ownerStamp = this.assertOwner(owner), thread = this.store.get<Thread>('thread', owner.threadId)!;
-    const admission = record.accountUnbound ? this.store.get<SourceAccountAdmission>('sourceAccountAdmission', owner.threadId) : null;
+    const ownerStamp = this.assertOwner(owner), thread = storedWorkbenchThread(this.store, owner.threadId)!;
+    const admission = record.accountUnbound ? storedSourceAccountAdmission(this.store, owner.threadId) : null;
     const ownsCapture = admission
       ? admission.threadId === owner.threadId && sameLogicalOwner(admission.logicalOwner, owner) && admission.unboundOwnerStamp === record.ownerStamp && admission.ownerStamp === ownerStamp && thread.accountId === admission.accountId
       : ownerStamp === record.ownerStamp && (!record.accountUnbound || this.accountUnbound(thread));
@@ -283,7 +573,7 @@ export class SourceWorkbench {
   }
   private retain(command: HostCommand, source: SelectedSourceV1, resolved: ResolvedSource): CapturedSourceV1 {
     const text = validateSourceSelection(source, resolved.descriptor);
-    const record: SourceCapture = {id: randomUUID(), threadId: source.logicalOwner.threadId, source: {...source, capturedAt: new Date().toISOString()}, label: resolved.descriptor.label, text, ownerStamp: resolved.ownerStamp, scopeDigest: resolved.scopeDigest, selectedDigest: hash(text), ...(this.accountUnbound(this.store.get<Thread>('thread', source.logicalOwner.threadId)!) ? {accountUnbound: true as const} : {})};
+    const record: SourceCapture = {id: randomUUID(), threadId: source.logicalOwner.threadId, source: {...source, capturedAt: new Date().toISOString()}, label: resolved.descriptor.label, text, ownerStamp: resolved.ownerStamp, scopeDigest: resolved.scopeDigest, selectedDigest: hash(text), ...(this.accountUnbound(storedWorkbenchThread(this.store, source.logicalOwner.threadId)!) ? {accountUnbound: true as const} : {})};
     const receipt = this.store.command(command, () => {
       this.enabled(); this.assertOwner(source.logicalOwner, true); resolved.assertCurrent();
       const count = Number((this.store.db.prepare("SELECT COUNT(*) AS count FROM entities WHERE kind='sourceCapture' AND thread_id=?").get(record.threadId) as {count: number}).count);
@@ -295,21 +585,21 @@ export class SourceWorkbench {
   async capture(raw: unknown): Promise<CapturedSourceV1> {
     this.enabled(); const input = sourceCaptureRequestV1Schema.parse(raw), owner = input.source.logicalOwner; this.assertOwner(owner, true); this.captureKind(input.source.kind);
     const command: HostCommand = {id: input.commandId, type: 'workbench.source.capture', threadId: owner.threadId, payload: {source: input.source}};
-    const old = this.store.receipt(command); if (old) {const result = old.result as CapturedSourceV1; this.record(owner, result.ref); return result;}
+    const old = this.store.receipt(command); if (old) {const result = checkedWorkbenchState(capturedSourceV1Schema, old.result); this.record(owner, result.ref); return result;}
     return this.retain(command, input.source, await this.resolveSource(owner, locatorOf(input.source)));
   }
   async open(raw: unknown): Promise<SourceOpenV1> {
     const input = sourceOpenRequestV1Schema.parse(raw), record = this.record(input.logicalOwner, input.ref);
     let state: SourceOpenV1['state'] = 'CURRENT';
     try {const current = await this.resolveSource(input.logicalOwner, locatorOf(record.source)); if (current.descriptor.sourceRevision !== record.source.sourceRevision || current.descriptor.contentDigest !== record.source.contentDigest) state = 'STALE';}
-    catch (error) {if (error instanceof HarnessError && error.code === 'CAPABILITY_DENIED') throw error; state = error instanceof HarnessError && ['STALE_SOURCE', 'REVISION_CHANGED', 'COMPARISON_EXPIRED'].includes(error.code) ? 'STALE' : 'UNAVAILABLE';}
+    catch (error) {rethrowInvalidWorkbenchState(error); if (error instanceof HarnessError && error.code === 'CAPABILITY_DENIED') throw error; state = error instanceof HarnessError && ['STALE_SOURCE', 'REVISION_CHANGED', 'COMPARISON_EXPIRED'].includes(error.code) ? 'STALE' : 'UNAVAILABLE';}
     this.record(input.logicalOwner, input.ref);
     return {...this.captured(record, input.ref), state, text: record.text};
   }
   async refresh(raw: unknown): Promise<CapturedSourceV1> {
     this.enabled(); const input = sourceRefreshRequestV1Schema.parse(raw), oldRecord = this.record(input.logicalOwner, input.ref); this.assertOwner(input.logicalOwner, true); this.captureKind(oldRecord.source.kind);
     const command: HostCommand = {id: input.commandId, type: 'workbench.source.refresh', threadId: input.logicalOwner.threadId, payload: {logicalOwner: input.logicalOwner, ref: input.ref}};
-    const receipt = this.store.receipt(command); if (receipt) {const result = receipt.result as CapturedSourceV1; this.record(input.logicalOwner, result.ref); return result;}
+    const receipt = this.store.receipt(command); if (receipt) {const result = checkedWorkbenchState(capturedSourceV1Schema, receipt.result); this.record(input.logicalOwner, result.ref); return result;}
     let locator = locatorOf(oldRecord.source);
     if (locator.kind === 'DIFF_HUNK' && this.projects && input.logicalOwner.projectId) {
       const comparison = locator.comparison.kind === 'local' ? await this.projects.gitComparison(input.logicalOwner.projectId, input.logicalOwner.threadId, {scope: locator.comparison.scope}) : await this.github?.comparison(input.logicalOwner.projectId, input.logicalOwner.threadId, locator.comparison.number);
@@ -347,21 +637,22 @@ export class SourceWorkbench {
   /** Inspect accepted source inputs without exposing references that lost their
    * original owner or grant. Native delivery ambiguity is never recoverable. */
   async inputs(threadId: string): Promise<WorkbenchInputsV1> {
-    const logicalOwner = this.owner(threadId), ownerStamp = this.assertOwner(logicalOwner), thread = this.store.get<Thread>('thread', threadId)!;
+    const logicalOwner = this.owner(threadId), ownerStamp = this.assertOwner(logicalOwner), thread = storedWorkbenchThread(this.store, threadId)!;
     const readOnly = Boolean(thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate');
-    const rows = this.store.db.prepare("SELECT body FROM entities WHERE kind='outbox' AND thread_id=? AND json_extract(body,'$.status') <> 'handled' AND json_array_length(body,'$.sourceRefs') > 0 ORDER BY rowid LIMIT ?").all(threadId, WORKBENCH_LIMITS.maxQueuedInputs) as {body: string}[];
+    assertWorkbenchJsonRows(this.store, 'outbox', threadId);
+    const rows = this.store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='outbox' AND thread_id=? AND json_valid(body) AND json_extract(body,'$.status') <> 'handled' AND json_array_length(body,'$.sourceRefs') > 0 ORDER BY rowid LIMIT ?").all(threadId, WORKBENCH_LIMITS.maxQueuedInputs) as {id: string; threadId: string | null; body: string}[];
     const inputs: WorkbenchInputV1[] = [];
     for (const row of rows) {
-      const input = JSON.parse(row.body) as WorkbenchQueuedInput, refs = sourceRefsV1Schema.parse(input.sourceRefs);
+      const input = checkedQueuedInput(workbenchJson(row.body), row.id, row.threadId), refs = sourceRefsV1Schema.parse(input.sourceRefs);
       const canCancel = !readOnly && this.undispatched(input);
       let canKeepCaptured = false, authorized = true, state: WorkbenchInputV1['state'] = 'QUEUED', reason: string | null = input.sourceFailure?.reason ?? null;
-      try {for (const ref of refs) this.record(logicalOwner, ref);} catch {authorized = false; reason = 'Captured sources are no longer authorized to this task.';}
+      try {for (const ref of refs) this.record(logicalOwner, ref);} catch (error) {rethrowInvalidWorkbenchState(error); authorized = false; reason = 'Captured sources are no longer authorized to this task.';}
       if (!canCancel) reason ??= 'Runtime delivery has started or its outcome is uncertain. This input cannot be changed here.';
       if (input.sourceRecovery?.resumeRequired) reason = 'The captured version is retained. Resume the task explicitly to continue.';
       if (authorized) {
-        try {await this.prepareSend(logicalOwner, refs, {accepted: true});} catch (error) {reason ??= error instanceof Error ? error.message : 'The source context is unavailable.';}
+        try {await this.prepareSend(logicalOwner, refs, {accepted: true});} catch (error) {rethrowInvalidWorkbenchState(error); reason ??= error instanceof Error ? error.message : 'The source context is unavailable.';}
         if (canCancel && capabilityEnabled('ui.sourceWorkbenchV1') && !refs.every(ref => ref.keepCaptured)) {
-          try {await this.prepareSend(logicalOwner, refs.map(ref => ({...ref, keepCaptured: true})), {accepted: true}); canKeepCaptured = true;} catch {/* Keeping bytes cannot bypass their original access authority. */}
+          try {await this.prepareSend(logicalOwner, refs.map(ref => ({...ref, keepCaptured: true})), {accepted: true}); canKeepCaptured = true;} catch (error) {rethrowInvalidWorkbenchState(error); /* Keeping bytes cannot bypass their original access authority. */}
         }
       }
       if (reason) state = 'BLOCKED';
@@ -382,13 +673,13 @@ export class SourceWorkbench {
     if (this.recoveries.size >= 128) throw new HarnessError('RECOVERY_BUSY', 'Too many input recoveries are pending.', {recoveryAccepted: false});
     const work = Promise.resolve().then(async () => {
       try {
-        const ownerStamp = this.assertOwner(input.logicalOwner, true), saved = this.store.get<WorkbenchQueuedInput>('outbox', input.inputId);
+        const ownerStamp = this.assertOwner(input.logicalOwner, true), saved = storedQueuedInput(this.store, input.inputId);
         if (!saved || saved.threadId !== input.logicalOwner.threadId || !this.undispatched(saved)) throw new HarnessError('INPUT_RECOVERY_UNAVAILABLE', 'Only a saved input proven not to have entered runtime can be changed.');
         const nextRefs = input.action === 'KEEP_CAPTURED' ? sourceRefsV1Schema.parse(saved.sourceRefs).map(ref => ({...ref, keepCaptured: true})) : null;
         const prepared = nextRefs ? await this.prepareSend(input.logicalOwner, nextRefs) : null;
         const receipt = this.store.command(command, () => {
           if (this.assertOwner(input.logicalOwner, true) !== ownerStamp) denied('The input owner changed while preparing recovery.');
-          const current = this.store.get<WorkbenchQueuedInput>('outbox', saved.id);
+          const current = storedQueuedInput(this.store, saved.id);
           if (!current || digest(current) !== digest(saved) || !this.undispatched(current)) throw new HarnessError('INPUT_RECOVERY_UNAVAILABLE', 'The accepted input changed or delivery already started.');
           prepared?.assertCurrent();
           this.store.put('outbox', saved.id, saved.threadId, {...current, ...(nextRefs ? {sourceRefs: nextRefs, sourceFailure: undefined} : {}), status: input.action === 'CANCEL' ? 'handled' : 'persisted', runId: null, enteredRuntime: false, requestContextId: undefined, sourceRecovery: {action: input.action, commandId: command.id, at: new Date().toISOString(), resumeRequired: input.action === 'KEEP_CAPTURED'}});
@@ -409,16 +700,16 @@ export class SourceWorkbench {
     const logicalOwner = this.owner(threadId), enabled = capabilityEnabled('ui.sourceWorkbenchV1'), ownerStamp = this.assertOwner(logicalOwner);
     const sourceCapabilities = this.sourceCapabilities();
     if (!enabled) return {logicalOwner, enabled, sources: [], sourceCapabilities};
-    const sources: SourceCandidateV1[] = this.store.messagesFor(threadId, undefined, 20).messages.filter(message => message.role === 'assistant').map(message => ({locator: {kind: 'MESSAGE', sourceId: message.id}, label: 'Assistant: ' + message.content.slice(0, 70)}));
-    for (const grant of FILE_LEAF_GUARD ? this.store.all<ResourceGrant>('resource', threadId).slice(0, 40) : []) {
+    const sources: SourceCandidateV1[] = latestStoredMessages(this.store, threadId, 20).filter(message => message.role === 'assistant').map(message => ({locator: {kind: 'MESSAGE', sourceId: message.id}, label: 'Assistant: ' + message.content.slice(0, 70)}));
+    for (const grant of FILE_LEAF_GUARD ? storedResourceGrants(this.store, threadId).slice(0, 40) : []) {
       try {await withResourceGrant(grant, this.store.dataDir, undefined, false, new AbortController().signal, async path => {
         if ((await stat(path)).isFile()) sources.push({locator: {kind: 'FILE_RANGE', sourceId: grant.id}, label: grant.label.slice(0, 300)});
         else for (const entry of (await readdir(path, {withFileTypes: true})).slice(0, 30)) if (entry.isFile() && !entry.name.startsWith('.') && !entry.isSymbolicLink()) sources.push({locator: {kind: 'FILE_RANGE', sourceId: grant.id, path: entry.name}, label: entry.name});
-      });} catch {/* Unavailable grants do not become selectable candidates. */}
+      });} catch (error) {rethrowInvalidWorkbenchState(error); /* Unavailable grants do not become selectable candidates. */}
     }
-    for (const artifact of this.store.all<ArtifactRecord>('artifact', threadId)) if (artifact.kind === 'structured' && artifact.lifecycle === 'active') for (const binding of Object.keys(artifact.bindings)) {
+    for (const artifact of storedArtifacts(this.store, threadId)) if (artifact.kind === 'structured' && artifact.lifecycle === 'active') for (const binding of Object.keys(artifact.bindings)) {
       const locator: SourceLocatorV1 = {kind: 'ARTIFACT_REGION', sourceId: artifact.id, binding};
-      try {this.scope(logicalOwner, locator); sources.push({locator, label: (artifact.title + ' / ' + binding).slice(0, 300)});} catch {/* Undeclared or unavailable data never becomes a source. */}
+      try {this.scope(logicalOwner, locator); sources.push({locator, label: (artifact.title + ' / ' + binding).slice(0, 300)});} catch (error) {rethrowInvalidWorkbenchState(error); /* Undeclared or unavailable data never becomes a source. */}
     }
     if (this.assertOwner(logicalOwner) !== ownerStamp) denied('The source owner changed during this read.');
     const stillEnabled = capabilityEnabled('ui.sourceWorkbenchV1'); return {logicalOwner, enabled: stillEnabled, sources: stillEnabled ? sources.slice(0, WORKBENCH_LIMITS.maxCandidates) : [], sourceCapabilities};
@@ -426,18 +717,18 @@ export class SourceWorkbench {
   /** Retained M04 metadata is private to its original logical/account owner. */
   context(threadId: string): {logicalOwner: LogicalOwnerV1; state: 'EMPTY' | 'AVAILABLE'; requestContext: RequestContextRecord | null} {
     const logicalOwner = this.owner(threadId); this.assertOwner(logicalOwner);
-    const thread = this.store.get<Thread>('thread', threadId)!, accountId = thread.accountId ?? null, workspaceId = logicalOwner.workspaceId ?? (logicalOwner.projectId ? 'project:' + logicalOwner.projectId : 'thread:' + threadId);
-    const rows = this.store.db.prepare("SELECT body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 128").all(threadId) as {body: string}[];
-    const requestContext = rows.map(row => JSON.parse(row.body) as RequestContextRecord).find(record => record.status === 'HOST_PREPARED' && record.preparation?.threadId === threadId && record.preparation.projectId === logicalOwner.projectId && record.preparation.workspaceId === workspaceId && record.preparation.accountId === accountId && record.receipt?.owner.threadId === threadId && record.receipt.owner.workspaceId === workspaceId && record.receipt.modelBinding.accountId === accountId) ?? null;
+    const thread = storedWorkbenchThread(this.store, threadId)!, accountId = thread.accountId ?? null, workspaceId = logicalOwner.workspaceId ?? (logicalOwner.projectId ? 'project:' + logicalOwner.projectId : 'thread:' + threadId);
+    const rows = storedRequestContextRows(this.store, threadId);
+    const requestContext = rows.find(record => record.preparation.threadId === threadId && record.preparation.projectId === logicalOwner.projectId && record.preparation.workspaceId === workspaceId && record.preparation.accountId === accountId && record.receipt.owner.threadId === threadId && record.receipt.owner.workspaceId === workspaceId && record.receipt.modelBinding.accountId === accountId) ?? null;
     return {logicalOwner, state: requestContext ? 'AVAILABLE' : 'EMPTY', requestContext};
   }
   /** Authorized complete read for Copy/Search. The mounted output window is
    * never used as a source of canonical activity data. This path is read-only. */
   readOutput(raw: unknown): WorkbenchOutputReadV1 {
-    this.enabled(); const input = outputReadRequestV1Schema.parse(raw), ownerStamp = this.assertOwner(input.logicalOwner), thread = this.store.get<Thread>('thread', input.logicalOwner.threadId)!;
+    this.enabled(); const input = outputReadRequestV1Schema.parse(raw), ownerStamp = this.assertOwner(input.logicalOwner), thread = storedWorkbenchThread(this.store, input.logicalOwner.threadId)!;
     let bytes = 0;
     const messages = input.messageIds.map(id => {
-      const message = this.store.get<Message>('message', id);
+      const message = storedMessage(this.store, id);
       if (!message || message.threadId !== input.logicalOwner.threadId || message.role !== 'activity') denied('An activity source is missing or belongs to another task.');
       bytes += Buffer.byteLength(message.content);
       if (bytes > WORKBENCH_LIMITS.maxOutputBytes) throw new HarnessError('RESOURCE_LIMIT', 'The complete output exceeds the read byte limit. Narrow the selected activity group.');
@@ -457,17 +748,17 @@ export class SourceWorkbench {
       }
     }
     this.enabled();
-    if (this.assertOwner(input.logicalOwner) !== ownerStamp || this.store.get<Thread>('thread', thread.id)?.epoch !== thread.epoch) denied('The activity owner changed during this read.');
+    if (this.assertOwner(input.logicalOwner) !== ownerStamp || storedWorkbenchThread(this.store, thread.id)?.epoch !== thread.epoch) denied('The activity owner changed during this read.');
     return {logicalOwner: input.logicalOwner, sourceId: messages[0].id, sourceRevision, rows, complete: true, trailingNewline};
   }
   async evidence(threadId: string): Promise<{logicalOwner: LogicalOwnerV1; items: WorkbenchEvidenceItemV1[]; modules: WorkbenchModuleV1[]}> {
     const logicalOwner = this.owner(threadId), ownerStamp = this.assertOwner(logicalOwner);
     const items: WorkbenchEvidenceItemV1[] = [];
-    const latest = <T>(kind: string, limit: number): T[] => (this.store.db.prepare('SELECT body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT ?').all(kind, threadId, limit) as {body: string}[]).reverse().map(row => JSON.parse(row.body) as T);
-    for (const artifact of latest<ArtifactRecord>('artifact', 100)) if (artifact.kind === 'structured' && artifact.lifecycle === 'active' && artifact.threadId === threadId) items.push({id: 'artifact:' + artifact.id, kind: 'ARTIFACT', label: artifact.title.slice(0, 2000) || 'Structured artifact', grade: 'REPORTED', freshness: 'CURRENT', outcome: 'ACTIVE', sourceRevision: String(artifact.revision), command: null, logRefs: [], screenshotRefs: []});
-    for (const record of latest<SourceCapture>('sourceCapture', 50)) {
+    const latest = <T>(kind: string, limit: number): T[] => (this.store.db.prepare('SELECT body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT ?').all(kind, threadId, limit) as {body: string}[]).reverse().map(row => workbenchJson(row.body) as T);
+    for (const artifact of latestStoredArtifacts(this.store, threadId, 100)) if (artifact.kind === 'structured' && artifact.lifecycle === 'active' && artifact.threadId === threadId) items.push({id: 'artifact:' + artifact.id, kind: 'ARTIFACT', label: artifact.title.slice(0, 2000) || 'Structured artifact', grade: 'REPORTED', freshness: 'CURRENT', outcome: 'ACTIVE', sourceRevision: String(artifact.revision), command: null, logRefs: [], screenshotRefs: []});
+    for (const record of latestStoredSourceCaptures(this.store, threadId, 50)) {
       const ref: SourceRefV1 = {captureId: record.id, source: record.source, keepCaptured: true};
-      try {const opened = await this.open({logicalOwner, ref}); items.push({id: record.id, kind: 'SOURCE', label: record.label, grade: record.source.kind === 'MESSAGE' ? 'REPORTED' : 'OBSERVED', freshness: opened.state === 'CURRENT' ? 'CURRENT' : opened.state === 'STALE' ? 'STALE' : 'UNKNOWN', outcome: opened.state, sourceRevision: record.source.sourceRevision, command: null, logRefs: [], screenshotRefs: [], sourceRef: ref, ...(record.source.kind === 'ARTIFACT_REGION' && items.some(item => item.id === 'artifact:' + record.source.sourceId) ? {parentId: 'artifact:' + record.source.sourceId} : {})});} catch {/* Revoked material is excluded from the authorized evidence model. */}
+      try {const opened = await this.open({logicalOwner, ref}); items.push({id: record.id, kind: 'SOURCE', label: record.label, grade: record.source.kind === 'MESSAGE' ? 'REPORTED' : 'OBSERVED', freshness: opened.state === 'CURRENT' ? 'CURRENT' : opened.state === 'STALE' ? 'STALE' : 'UNKNOWN', outcome: opened.state, sourceRevision: record.source.sourceRevision, command: null, logRefs: [], screenshotRefs: [], sourceRef: ref, ...(record.source.kind === 'ARTIFACT_REGION' && items.some(item => item.id === 'artifact:' + record.source.sourceId) ? {parentId: 'artifact:' + record.source.sourceId} : {})});} catch (error) {rethrowInvalidWorkbenchState(error); /* Revoked material is excluded from the authorized evidence model. */}
     }
     const readMemoryModule = this.hostReaders.readMemoryModule;
     const memoryRead = logicalOwner.projectId && readMemoryModule ? await readMemoryModule({...logicalOwner, projectId: logicalOwner.projectId}) : null;
@@ -490,10 +781,12 @@ export class SourceWorkbench {
     if (this.assertOwner(logicalOwner) !== ownerStamp) denied('The evidence owner changed during this read.');
     // Finish verification after every metadata await so source, declaration and
     // effect changes cannot leave an earlier green cut in the returned model.
-    const currentThread = this.store.get<Thread>('thread', threadId), declaration = this.store.get<VerificationDeclarationV1>('verificationDeclaration', threadId);
+    const currentThread = storedWorkbenchThread(this.store, threadId), declaration = storedVerificationDeclaration(this.store, threadId);
     const verificationItems: WorkbenchEvidenceItemV1[] = [];
+    const managedVerification = storedVerificationManaged(this.store, threadId);
+    const verificationBasis = declaration && managedVerification && this.hostReaders.readVerificationCurrent ? await this.hostReaders.readVerificationCurrent(threadId) : null;
     let current: {codeDigest: string; dependencyDigest: string; environmentId: string} | null = null;
-    if (declaration) try {assertVerificationSourceRoot(this.store, threadId, declaration.rootPath); current = {codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles), dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles), environmentId: declaration.environmentId};} catch {/* Unknown freshness remains unknown. */}
+    if (declaration && (!managedVerification || verificationBasis)) try {assertVerificationSourceRoot(this.store, threadId, declaration.rootPath); current = {codeDigest: sourceDigestSync(declaration.rootPath, declaration.sourceFiles), dependencyDigest: sourceDigestSync(declaration.rootPath, declaration.dependencyFiles), environmentId: verificationBasis?.environmentId ?? declaration.environmentId};} catch {/* Unknown freshness remains unknown. */}
     const observations: CheckObservationV1[] = [], checkRows=latest('checkObservation',101), visualRows=latest('visualObservation',101);
     // One extra row proves whether the displayed cut is complete. A bound
     // failure outside that cut must never disappear into a Verified summary.
@@ -505,8 +798,8 @@ export class SourceWorkbench {
     }
     // Reuse M06's assessment algorithm only for a complete authorized read cut.
     // An old-account observation cannot supply a hidden Verified requirement.
-    const recorded = latest<DeliverableAssessmentV1>('assessment', 1)[0];
-    const unresolvedEffects = this.store.all<ToolEffectRecord>('toolEffect', threadId).filter(effect => !['SUCCEEDED', 'FAILED', 'CANCELLED', 'DENIED'].includes(effect.state)).map(effect => effect.invocationId);
+    const recorded = latestAssessment(this.store, threadId);
+    const unresolvedEffects = storedToolEffects(this.store, threadId).filter(effect => !['SUCCEEDED', 'FAILED', 'CANCELLED', 'DENIED'].includes(effect.state)).map(effect => effect.invocationId);
     const assessment = observationsComplete && recorded && declaration && current ? computeAssessment({threadId, sourceCut: {headSha: recorded.sourceCut.headSha, ...current}, requirements: declaration.requirements, observations: observations.filter(check => check.observationKind !== 'review-advisory'), artifactAttestations: attestVerificationArtifacts(this.store, observations, declaration.requirements), unresolvedEffects: unresolvedEffects.slice(0, 64), verifierIdentity: recorded.verifierIdentity, provenance: `workbench read recomputed from complete current authorized observations; unresolved effects: ${unresolvedEffects.length}`}) : null;
     const assessed = new Map(assessment?.requirements.map(requirement => [requirement.id, requirement]));
     const freshnessOf = (check: CheckObservationV1): WorkbenchEvidenceItemV1['freshness'] => current ? check.codeDigest === current.codeDigest && check.dependencyDigest === current.dependencyDigest && check.environmentId === current.environmentId ? 'CURRENT' : 'STALE' : 'UNKNOWN';

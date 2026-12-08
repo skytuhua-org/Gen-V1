@@ -1,10 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { HarnessError, type Thread } from '../contracts/index.ts';
+import { HarnessError } from '../contracts/index.ts';
 import type { ProjectSummary } from '../contracts/workspace.ts';
-import { approvalSchema, type ApprovalV1, type ToolOwner } from '../contracts/tool-effects.ts';
+import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   checkObservationV1Schema, verificationRecipeV1Schema, type CheckObservationV1, type RecipePhase,
   type VerificationRecipeV1, type BrowserChecklistV1, type VerificationDeclarationV1,
@@ -15,6 +16,8 @@ import { digest, type Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
+import {checkedVerificationState, invalidVerificationState, storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, verificationStateRow, verificationStateRows} from './verification-state.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
  * against an explicit, previously approved workspace identity. Every check
@@ -24,6 +27,44 @@ import { observationMatchesThreadOwner } from './verification-gate.ts';
  * execution inside the M03 permitted execution environment. */
 
 const now = () => new Date().toISOString();
+
+/* Durable verification rows decide source authority, recipe custody, approval
+ * consumption and observation evidence. Validate interpreted fields plus exact
+ * storage key/custody before those decisions. */
+const verificationProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
+const verificationIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
+const verificationRootSchema = z.looseObject({path: z.string().min(1), identity: verificationIdentitySchema});
+const verificationWorkspaceSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string().min(1), identity: verificationIdentitySchema,
+});
+function storedVerificationProject(store: Store, projectId: string): ProjectSummary | null {
+  const row = verificationStateRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedVerificationState(verificationProjectSchema, row.value) as unknown as ProjectSummary;
+  if (project.id !== projectId || row.threadId !== null) invalidVerificationState();
+  return project;
+}
+function storedVerificationRoot(store: Store, projectId: string): {path: string; identity: {dev: string; ino: string}} | null {
+  const row = verificationStateRow(store, 'workspaceProjectRoot', projectId);
+  if (!row) return null;
+  const root = checkedVerificationState(verificationRootSchema, row.value) as {path: string; identity: {dev: string; ino: string}};
+  if (row.threadId !== null) invalidVerificationState();
+  return root;
+}
+function storedVerificationWorkspace(store: Store, workspaceId: string): {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}} | null {
+  const row = verificationStateRow(store, 'workspaceBinding', workspaceId);
+  if (!row) return null;
+  const workspace = checkedVerificationState(verificationWorkspaceSchema, row.value) as {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}};
+  if (workspace.id !== workspaceId || row.threadId !== workspace.threadId) invalidVerificationState();
+  return workspace;
+}
+function storedCheckObservations(store: Store, threadId?: string): CheckObservationV1[] {
+  return verificationStateRows(store, 'checkObservation', threadId).map(row => {
+    const observation = checkedVerificationState(checkObservationV1Schema, row.value);
+    if (observation.checkId !== row.id || row.threadId !== observation.owner.threadId) invalidVerificationState();
+    return observation;
+  });
+}
 const MAX_DIGEST_FILE_BYTES = 64 * 1024 * 1024;
 // Shared host limits, including synchronous completion reads inside Store.
 const MAX_DIGEST_TOTAL_BYTES = 128 * 1024 * 1024;
@@ -52,12 +93,25 @@ async function settleStart(wait: ReturnType<LaunchedProcess['wait']>, timeoutMs:
 export interface LaunchedProcess {
   /** Host-level identity of the launched root process, for ownership checks. */
   pid: number;
+  /** Backend-owned immutable instance token when the backend can supply one
+   * stronger than a host PID alone (for example a container identity). */
+  identityToken?: string;
   /** PIDs this launch owns (root + observed children). */
   tree(): Promise<number[]>;
   wait(): Promise<{ exitCode: number | null; termination: 'NONE' | 'TIMEOUT' | 'CANCELLED' | 'SPAWN_ERROR' }>;
   /** Terminate only this process tree; never unrelated processes. */
   terminate(): Promise<void>;
   log(): Promise<{ text: string; truncated: boolean }>;
+  /** Resolves when inherited output streams can no longer produce a tail;
+   * absent for backends whose wait/log custody is already atomic. */
+  stdioClosed?: Promise<void>;
+  /** Retained ordered stdout/stderr byte observations when the backend can
+   * preserve stream boundaries; 0 is stdout, 1 is stderr. `start` is the
+   * absolute combined byte offset of the first retained byte, so eviction
+   * cannot be mistaken for a complete log. `streamStart` is the same offset
+   * per stream, allowing the consumer to discard an incomplete UTF-8 sequence
+   * whose continuation was evicted without inventing output. */
+  outputEvents?: () => Promise<{ start: number; streamStart: readonly [number, number]; events: readonly { stream: 0 | 1; bytes: Uint8Array }[] }>;
 }
 
 /** The authorized launcher: the only execution path. The host composes it from
@@ -99,13 +153,12 @@ async function digestSourceFiles(base: string, files: readonly string[], signal?
   const items: { path: string; sha256: string }[] = [];
   let totalBytes = 0;
   const chunk = Buffer.allocUnsafe(DIGEST_CHUNK_BYTES);
-  const readPathInfo = versions ? lstat : stat;
   for (const relative of files.slice().sort()) {
     const declaredPath = join(base, ...relative.split('/'));
     const candidate = await canonical(declaredPath);
     signal?.throwIfAborted();
     if (!inside(base, candidate)) throw new HarnessError('CAPABILITY_DENIED', 'A digest input leaves the workspace root');
-    const pathInfo = await readPathInfo(candidate, { bigint: true });
+    const pathInfo = versions ? await lstat(candidate, { bigint: true }) : await stat(candidate, { bigint: true });
     signal?.throwIfAborted();
     if (!pathInfo.isFile()) throw new HarnessError('INVALID_RESOURCE', 'Digest inputs must be regular files');
     assertDigestSize(pathInfo.size, totalBytes);
@@ -191,22 +244,25 @@ function canonicalSync(path: string): string {
 export function assertVerificationSourceRoot(store: Store, threadId: string, rootPath: string): string {
   const denied = () => new HarnessError('CAPABILITY_DENIED', 'Verification sources require the current attested project working copy.');
   try {
-    const thread = store.get<Thread>('thread', threadId);
-    const project = thread?.projectId ? store.get<ProjectSummary>('workspaceProject', thread.projectId) : null;
+    const thread = storedVerificationThread(store, threadId);
+    const project = thread?.projectId ? storedVerificationProject(store, thread.projectId) : null;
     type PhysicalRoot = {path: string; identity: {dev: string; ino: string}};
-    const root = project ? store.get<PhysicalRoot>('workspaceProjectRoot', project.id) : null;
-    if (!thread || !project || project.authority.kind !== 'local' || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || store.get('archivedThread', threadId) || !root) throw denied();
+    const root = project ? storedVerificationRoot(store, project.id) : null;
+    if (!thread || !project || project.authority.kind !== 'local' || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || storedExecutionArchiveMarker(store, threadId) || !root) throw denied();
     const attest = (value: PhysicalRoot) => {
       const info = lstatSync(value.path, {bigint: true});
       if (!info.isDirectory() || info.isSymbolicLink() || resolve(canonicalSync(value.path)) !== resolve(value.path) || String(info.dev) !== value.identity.dev || String(info.ino) !== value.identity.ino) throw denied();
     };
     attest(root);
-    const workspace = thread.workspaceId ? store.get<PhysicalRoot & {id: string; threadId: string; projectId: string}>('workspaceBinding', thread.workspaceId) : null;
+    const workspace = thread.workspaceId ? storedVerificationWorkspace(store, thread.workspaceId) : null;
     if (thread.workspaceId && (!workspace || workspace.id !== thread.workspaceId || workspace.threadId !== threadId || workspace.projectId !== project.id)) throw denied();
     if (workspace) attest(workspace);
     if (resolve(rootPath) !== resolve((workspace ?? root).path)) throw denied();
     return JSON.stringify([project.id, root.path, root.identity, workspace?.id, workspace?.path, workspace?.identity]);
-  } catch { throw denied(); }
+  } catch (error) {
+    if (error instanceof HarnessError && ['VERIFICATION_STORE_INVALID', 'EXECUTION_CONTEXT_STORE_INVALID'].includes(error.code)) throw error;
+    throw denied();
+  }
 }
 
 export async function readVerificationSourceCut(store: Store, threadId: string, declaration: VerificationDeclarationV1, signal?: AbortSignal) {
@@ -253,9 +309,8 @@ export function recipeApprovalCommitment(recipe: VerificationRecipeV1): string {
 }
 
 function consumeRecipeApproval(store: Store, approvalId: string, recipe: VerificationRecipeV1, owner: ToolOwner): void {
-  const raw = store.get<ApprovalV1>('approval', approvalId);
-  let approval: ApprovalV1;
-  try { approval = approvalSchema.parse(raw); } catch { throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval is unavailable or malformed'); }
+  const approval = storedVerificationApproval(store, approvalId);
+  if (!approval) throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval is unavailable or malformed');
   if (digest(approval.owner) !== digest(owner)) throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval belongs to another owner binding');
   if (approval.remainingUses < 1 || approval.expiresAt <= now()) throw new HarnessError('APPROVAL_REQUIRED', 'Recipe approval expired or was already consumed');
   if (approval.actionCommitment !== recipeApprovalCommitment(recipe)) throw new HarnessError('APPROVAL_REQUIRED', 'The approved recipe changed; approve the current recipe again');
@@ -302,7 +357,7 @@ export class ProjectVerificationService {
   }
 
   recipe(recipeId: string): VerificationRecipeV1 | null {
-    return this.store.get<VerificationRecipeV1>('verificationRecipe', recipeId);
+    return storedVerificationRecipe(this.store, recipeId);
   }
 
   /** Register or replace a recipe inside one host transaction. M02 approval is
@@ -315,8 +370,8 @@ export class ProjectVerificationService {
       throw new HarnessError('RECIPE_DIGEST_MISMATCH', 'Recipe approvedDigest must equal the canonical digest of its phases and environment');
     let recorded!: VerificationRecipeV1;
     this.store.internal('verification.recipe.registered', owner.threadId, () => {
-      const prior = this.store.get<VerificationRecipeV1>('verificationRecipe', parsed.recipeId);
-      if (prior && !this.store.all<VerificationRecipeV1>('verificationRecipe', owner.threadId).some(value => value.recipeId === parsed.recipeId))
+      const prior = storedVerificationRecipe(this.store, parsed.recipeId);
+      if (prior && !storedVerificationRecipes(this.store, owner.threadId).some(value => value.recipeId === parsed.recipeId))
         throw new HarnessError('CAPABILITY_DENIED', 'A recipe belongs to another thread');
       consumeRecipeApproval(this.store, approvalId, parsed, owner);
       if (parsed.revision !== (prior?.revision ?? 0) + 1)
@@ -329,7 +384,7 @@ export class ProjectVerificationService {
   }
 
   observations(threadId?: string): CheckObservationV1[] {
-    return this.store.all<CheckObservationV1>('checkObservation', threadId);
+    return storedCheckObservations(this.store, threadId);
   }
 
   /** External advisory evidence (M07 diagnostics and debug observations):
@@ -360,7 +415,7 @@ export class ProjectVerificationService {
    * recipe launched and is recorded separately. */
   async runRecipe(owner: ToolOwner, request: RecipeExecutionRequest, launcher: VerificationLauncher, probe?: ListenerProbe, control: RecipeExecutionControl = {}): Promise<RecipeExecutionResult> {
     this.assertEnabled();
-    const saved = this.store.all<VerificationRecipeV1>('verificationRecipe', owner.threadId).find(value => value.recipeId === request.recipeId);
+    const saved = storedVerificationRecipes(this.store, owner.threadId).find(value => value.recipeId === request.recipeId);
     if (!saved) throw new HarnessError('NOT_FOUND', 'Verification recipe is unavailable');
     const recipe = verificationRecipeV1Schema.parse(saved), committedRecipe = recipeDigest(recipe);
     if (recipe.approvedDigest !== committedRecipe) throw new HarnessError('BLOCKED_SOURCE_DRIFT', 'The stored recipe no longer matches its approved digest');
@@ -369,8 +424,8 @@ export class ProjectVerificationService {
     if (!info.isDirectory() || String(info.dev) !== recipe.workspaceIdentity.dev || String(info.ino) !== recipe.workspaceIdentity.ino)
       throw new HarnessError('BLOCKED_SOURCE_DRIFT', 'BLOCKED_SOURCE_DRIFT: the workspace identity no longer matches the approved recipe');
     const assertCurrent = () => {
-      const thread = this.store.get<Thread>('thread', owner.threadId);
-      if (control.signal?.aborted || !observationMatchesThreadOwner({owner}, thread) || thread?.runId !== owner.runId || thread?.epoch !== owner.epoch || this.store.get('archivedThread', owner.threadId))
+      const thread = storedVerificationThread(this.store, owner.threadId);
+      if (control.signal?.aborted || !observationMatchesThreadOwner({owner}, thread) || thread?.runId !== owner.runId || thread?.epoch !== owner.epoch || storedExecutionArchiveMarker(this.store, owner.threadId))
         throw new HarnessError('CANCELLED_RUN', 'Verification execution owner was cancelled or changed');
       control.assertCurrent?.();
       const current = lstatSync(root, {bigint: true});

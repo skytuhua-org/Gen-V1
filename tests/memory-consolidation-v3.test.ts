@@ -1,18 +1,17 @@
 import {deferred} from './fixtures/deferred.ts';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from '../packages/core/hash.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
 import { HarnessError } from '../packages/contracts/index.ts';
 import type { MemoryAccess, MemoryItemV1, MemorySourceSnapshot, MemoryTombstoneV1 } from '../packages/contracts/project-memory.ts';
-import { MemoryConsolidator, validateMemoryExtraction, checkpointBeforeCompaction, type MemoryCheckpointV1, type MemoryConsolidationSnapshot, type MemoryDerivedIndex, type MemoryExtractionCut } from '../packages/core/memory-consolidation.ts';
+import { MemoryConsolidator, validateMemoryExtraction, checkpointBeforeCompaction, type MemoryCheckpointV1, type MemoryConsolidationHooks, type MemoryConsolidationSnapshot, type MemoryDerivedIndex, type MemoryExtractionCut } from '../packages/core/memory-consolidation.ts';
 
 const cleanups: (() => void)[] = [];
 afterEach(() => { for (const cleanup of cleanups.splice(0).reverse()) cleanup(); vi.useRealTimers(); });
 const stamp = '2026-11-15T12:00:00.000Z';
-const hash = (content: string) => createHash('sha256').update(content).digest('hex');
 const additionalSecretCases = [
   { label: 'passwd assignment', text: 'passwd=deliberate-secret' },
   { label: 'generic secret assignment', text: 'secret=deliberate-secret' },
@@ -35,6 +34,17 @@ function fixture() {
   cleanups.push(() => { if (store.db.isOpen) store.close(); rmSync(directory, { recursive: true, force: true }); });
   let state: MemoryConsolidationSnapshot = { access: structuredClone(access), items: [item()], watermark: 4, tombstones: [] };
   return { store, snapshot: () => structuredClone(state), set: (next: Partial<MemoryConsolidationSnapshot>) => { state = { ...state, ...next }; }, current: () => state };
+}
+
+type OptionalPolicyReader = NonNullable<MemoryConsolidationHooks['readOptionalInferencePolicy']>;
+const optionalPolicy = (budget: NonNullable<ReturnType<OptionalPolicyReader>>['budget'] | (() => NonNullable<ReturnType<OptionalPolicyReader>>['budget'])): OptionalPolicyReader => source => ({ ...source, enabled: true, settled: true, foregroundPending: false, processedSourceDigest: null, budget: typeof budget === 'function' ? budget() : budget });
+function consolidationHooks(x: ReturnType<typeof fixture>, run: NonNullable<MemoryConsolidationHooks['provider']>['run'], over: Omit<MemoryConsolidationHooks, 'snapshot' | 'provider' | 'now'> = {}): MemoryConsolidationHooks {
+  return { snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run }, ...over };
+}
+function stealLease(x: ReturnType<typeof fixture>, label: string, expiresAt?: number) {
+  const lease = x.store.all<{ id: string; token: string }>('projectMemoryLease')[0];
+  x.store.internal(label, null, () => x.store.put('projectMemoryLease', lease.id, null, { ...lease, token: 'another-owner', ...(expiresAt === undefined ? {} : { expiresAt }) }));
+  return lease;
 }
 
 describe('M05 reference consolidation', () => {
@@ -63,6 +73,93 @@ describe('M05 reference consolidation', () => {
     x.set({ watermark: 9 });
     expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UNCHANGED', index: { watermark: 9 }, usage: { modelCalls: 0, cost: null } });
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it('preserves deterministic reference maintenance when optional inference spend is unproved', async () => {
+    const x = fixture(), run = vi.fn(async ({ acceptedRefs }: { acceptedRefs: MemoryDerivedIndex['refs'] }) => ({ refs: acceptedRefs,
+      usage: { inputTokens: 7, outputTokens: 3, cost: 0.01 } }));
+    let remainingTokens: number | null = null;
+    const coordinator = new MemoryConsolidator(x.store, consolidationHooks(x, run, {
+      readOptionalInferencePolicy: optionalPolicy(() => ({ remainingCalls: 1, remainingTokens, reservedTokens: 10 })),
+    }));
+    const skip = { phase: 'consolidation', reason: 'BUDGET_UNKNOWN', dispatched: false };
+    expect(await coordinator.consolidate(access)).toMatchObject({
+      status: 'UPDATED', index: { refs: [{ itemId: 'utc', revision: 1 }] }, optionalInferenceSkip: skip,
+      usage: { modelCalls: 0, inputTokens: null, outputTokens: null, cost: null },
+    });
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toContainEqual(expect.objectContaining({ optionalInferenceSkip: skip, settled: true }));
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UNCHANGED', optionalInferenceSkip: { reason: 'NO_NEW_EVIDENCE' } });
+    expect(run).not.toHaveBeenCalled();
+    remainingTokens = 10;
+    x.set({ items: [item('utc', 2, 'Use ISO 8601 with explicit offset.')], watermark: 5 });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', usage: { modelCalls: 1, inputTokens: 7, outputTokens: 3, cost: 0.01 } });
+    expect(run).toHaveBeenCalledOnce();
+    x.set({ tombstones: [tombstone()], watermark: 6 });
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', index: { refs: [] }, optionalInferenceSkip: { reason: 'NO_NEW_EVIDENCE' } });
+    expect(run).toHaveBeenCalledOnce();
+  });
+
+  it('rechecks optional budget immediately after the pending-dispatch receipt', async () => {
+    const x = fixture(), run = vi.fn(async () => ({ refs: [{ itemId: 'utc', revision: 1 }] }));
+    let reads = 0;
+    const coordinator = new MemoryConsolidator(x.store, consolidationHooks(x, run, {
+      readOptionalInferencePolicy: source => optionalPolicy(++reads === 1 ? { remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 } : null)(source),
+    }));
+    expect(await coordinator.consolidate(access)).toMatchObject({ status: 'UPDATED', usage: { modelCalls: 0, cost: null },
+      optionalInferenceSkip: { reason: 'BUDGET_UNKNOWN' } });
+    expect(run).not.toHaveBeenCalled();
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toHaveLength(1);
+    expect(x.store.all('projectMemoryAuxiliaryUsage')[0]).toMatchObject({ settled: true, usage: { modelCalls: 0, cost: null } });
+  });
+
+  it('keeps an opt-in interrupted invocation unknown until the provider hook is entered', async () => {
+    const x = fixture(), gate = deferred<{ refs: MemoryDerivedIndex['refs'] }>();
+    const run = vi.fn(() => gate.promise);
+    const coordinator = new MemoryConsolidator(x.store, consolidationHooks(x, run, {
+      readOptionalInferencePolicy: optionalPolicy({ remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 }),
+    }));
+    const pending = coordinator.consolidate(access);
+    await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
+    const beforeSettlement = x.store.all('projectMemoryAuxiliaryUsage');
+    gate.resolve({ refs: [{ itemId: 'utc', revision: 1 }] });
+    await pending;
+    expect(beforeSettlement).toEqual([expect.objectContaining({ status: 'PENDING', settled: false,
+      optionalProviderInvocation: 'UNCERTAIN', usage: expect.objectContaining({ modelCalls: 0, cost: null }) })]);
+    expect(x.store.all('projectMemoryAuxiliaryUsage')).toEqual([expect.objectContaining({ status: 'UPDATED', settled: true,
+      optionalProviderInvocation: 'INVOKED', usage: expect.objectContaining({ modelCalls: 1, cost: null }) })]);
+  });
+
+  it('does not enter a provider that was replaced after the opt-in preparation fence', async () => {
+    const x = fixture(), refs = [{ itemId: 'utc', revision: 1 }];
+    const run = vi.fn(async () => ({ refs })), replacement = vi.fn(async () => ({ refs }));
+    let reads = 0;
+    const hooks: MemoryConsolidationHooks = {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => {
+        if (++reads === 2) hooks.provider = { id: 'replacement-provider', run: replacement };
+        return optionalPolicy({ remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 })(source);
+      },
+    };
+    expect(await new MemoryConsolidator(x.store, hooks).consolidate(access)).toMatchObject({ status: 'UPDATED',
+      index: { refs }, optionalInferenceSkip: { reason: 'STALE_PROVIDER', dispatched: false }, usage: { modelCalls: 0, cost: null } });
+    expect(run).not.toHaveBeenCalled();
+    expect(replacement).not.toHaveBeenCalled();
+    expect(x.store.all('projectMemoryAuxiliaryUsage')[0]).toMatchObject({ optionalProviderInvocation: 'NOT_INVOKED' });
+  });
+
+  it('does not reuse an opt-in policy grant from a reader that removes itself at the final fence', async () => {
+    const x = fixture(), refs = [{ itemId: 'utc', revision: 1 }], run = vi.fn(async () => ({ refs }));
+    let reads = 0;
+    const hooks: MemoryConsolidationHooks = {
+      snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run },
+      readOptionalInferencePolicy: source => {
+        if (++reads === 2) delete hooks.readOptionalInferencePolicy;
+        return optionalPolicy({ remainingCalls: 1, remainingTokens: 10, reservedTokens: 10 })(source);
+      },
+    };
+    expect(await new MemoryConsolidator(x.store, hooks).consolidate(access)).toMatchObject({ status: 'UPDATED',
+      index: { refs }, optionalInferenceSkip: { reason: 'POLICY_UNAVAILABLE', dispatched: false } });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('supplies only changed accepted bodies to an optional provider and keeps corrected references', async () => {
@@ -100,10 +197,7 @@ describe('M05 reference consolidation', () => {
     if (change === 'forget') x.set({ tombstones: [tombstone()], watermark: 5 });
     if (change === 'source-revocation') revoked = true;
     if (change === 'binding') x.set({ access: { ...access, bindingDigest: 'c'.repeat(64) } });
-    if (change === 'lease-token') {
-      const lease = x.store.all<{ id: string; token: string }>('projectMemoryLease')[0];
-      x.store.internal('fixture.lease-stolen-before-dispatch', null, () => x.store.put('projectMemoryLease', lease.id, null, { ...lease, token: 'another-owner' }));
-    }
+    if (change === 'lease-token') stealLease(x, 'fixture.lease-stolen-before-dispatch');
     if (change === 'lease-expiry') clock += 1001;
     await expect(pending).resolves.toMatchObject({ status: 'STALE', usage: { modelCalls: 0, inputBytes: 0 } });
     expect(run).not.toHaveBeenCalled();
@@ -133,10 +227,7 @@ describe('M05 reference consolidation', () => {
       changed = true;
       if (change === 'forget') x.set({ tombstones: [tombstone()], watermark: 5 });
       else if (change === 'cancel') control.abort();
-      else {
-        const lease = x.store.all<{ id: string; token: string }>('projectMemoryLease')[0];
-        x.store.internal('fixture.lease-stolen-by-observer', null, () => x.store.put('projectMemoryLease', lease.id, null, { ...lease, token: 'another-owner' }));
-      }
+      else stealLease(x, 'fixture.lease-stolen-by-observer');
     });
     try {
       const result = await new MemoryConsolidator(x.store, { snapshot: x.snapshot, now: () => Date.parse(stamp), provider: { id: 'fixture-provider', run } }).consolidate(access, { signal: control.signal });
@@ -178,8 +269,7 @@ describe('M05 reference consolidation', () => {
     let clock = Date.parse(stamp);
     const pending = new MemoryConsolidator(x.store, { snapshot: x.snapshot, now: () => clock, leaseMs: 1000, provider: { id: 'fixture-provider', run } }).consolidate(access);
     await vi.waitFor(() => expect(run).toHaveBeenCalledOnce());
-    const lease = x.store.all<{ id: string; token: string }>('projectMemoryLease')[0];
-    x.store.internal('fixture.lease-stolen', null, () => x.store.put('projectMemoryLease', lease.id, null, { ...lease, token: 'another-owner', expiresAt: clock + 5000 }));
+    const lease = stealLease(x, 'fixture.lease-stolen', clock + 5000);
     clock += 1001; gate.resolve({ refs: [{ itemId: 'utc', revision: 1 }] });
     expect(await pending).toMatchObject({ status: 'STALE' });
     expect(x.store.all('projectMemoryDerived')).toEqual([]);
@@ -325,13 +415,10 @@ describe('M05 bounded extraction validation', () => {
     expect(Object.keys(result).sort()).toEqual(['items', 'sourceRunId', 'unresolvedWork', 'usage', 'watermark']);
   });
 
-  it.each(['sk-proj-' + 'x'.repeat(35), 'password=deliberate-secret', '-----BEGIN PRIVATE KEY-----\nseeded-secret'])('rejects deliberate secret-bearing candidates or sources', text => {
-    expect(() => validateMemoryExtraction(cut(), [{ ...candidate(), text }], options)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY_SECRET' }));
-    const value = cut(); value.sources = [source(text)];
-    expect(() => validateMemoryExtraction(value, [{ kind: 'FACT', text: 'Source contains a credential.', sourceRefs: [value.sources[0].ref] }], options)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY_SECRET' }));
-  });
-
-  it.each(additionalSecretCases)('rejects $label in extraction candidates and retained sources', ({ text }) => {
+  it.each([
+    { label: 'project key', text: 'sk-proj-' + 'x'.repeat(35) }, { label: 'password assignment', text: 'password=deliberate-secret' },
+    { label: 'private key', text: '-----BEGIN PRIVATE KEY-----\nseeded-secret' }, ...additionalSecretCases,
+  ])('rejects $label in extraction candidates and retained sources', ({ text }) => {
     expect(() => validateMemoryExtraction(cut(), [{ ...candidate(), text }], options)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY_SECRET' }));
     const value = cut(); value.sources = [source(text)];
     expect(() => validateMemoryExtraction(value, [{ ...candidate(), sourceRefs: [value.sources[0].ref] }], options)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY_SECRET' }));

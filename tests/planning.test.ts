@@ -3,7 +3,7 @@ import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
-import { HarnessError, type RunContext, type RuntimeAdapter, type RuntimeCallbacks, type StartRun, type Thread } from '../packages/contracts/index.ts';
+import { HarnessError, type ResourceGrant, type RunContext, type RuntimeAdapter, type RuntimeCallbacks, type StartRun, type Thread } from '../packages/contracts/index.ts';
 import { PlanningCoordinator, type PlanningHooks } from '../packages/core/planning.ts';
 import { agentProgress, PlanUpdateSchema } from '../packages/contracts/planning.ts';
 import { PLANNING_TOOLS } from '../packages/core/planning-tools.ts';
@@ -11,6 +11,7 @@ import type { DomainContext } from '../packages/capabilities/index.ts';
 import {createRuntime} from '../packages/runtime/index.ts';
 import {accountResolver,beginAccountLogin} from '../packages/core/accounts.ts';
 import {applySkillOperations} from '../packages/core/skills.ts';
+import {readResourceGrant} from '../packages/core/file-access.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const clean of cleanups.splice(0)) await clean(); });
@@ -48,6 +49,41 @@ function setup() {
   return { store, coordinator, ctx, controller, children, domain, hooks, directory, tasks, waitStarted, event, tool, revoke: () => { valid = false; } };
 }
 
+it.runIf(process.platform === 'linux')('forwards the parent-owned granted byte reader to delegates without exposing descriptor aliases', async () => {
+  const x = setup(), source = mkdtempSync(join(tmpdir(), 'm12-delegate-read-'));
+  cleanups.push(async () => { rmSync(source, { recursive: true, force: true }); });
+  writeFileSync(join(source, 'ordinary.txt'), 'actual delegated source');
+  const grant: ResourceGrant = { id: 'source', threadId: x.ctx.threadId, kind: 'project', path: source, label: 'Source', writable: false, createdAt: '' };
+  x.store.internal('fixture.grant', x.ctx.threadId, () => x.store.put('resource', grant.id, x.ctx.threadId, grant));
+  x.domain.readResource = vi.fn((id, path, maxBytes) => {
+    expect(id).toBe(grant.id);
+    return readResourceGrant(grant, x.store.dataDir, path, maxBytes, x.controller.signal);
+  });
+  x.domain.withResource = vi.fn(async () => { throw new Error('Delegates must use the granted byte boundary'); });
+  const pending = x.coordinator.delegate(x.ctx, { commandId: 'bounded-byte-read', tasks: x.tasks() }, x.controller.signal);
+  await x.waitStarted();
+  try {
+    await x.tool(0, 'repository_read', { resourceId: 'source', path: 'ordinary.txt' });
+    expect(x.domain.readResource).toHaveBeenCalledOnce();
+    expect(x.domain.withResource).not.toHaveBeenCalled();
+    expect(x.domain.publishData).toHaveBeenCalledWith(expect.objectContaining({ text: 'actual delegated source' }), expect.stringContaining('resource:source/ordinary.txt'));
+    expect(JSON.stringify(vi.mocked(x.domain.publishData).mock.calls)).not.toContain('/proc/self/fd/');
+  } finally { x.event(0, 'settled'); await pending; }
+});
+
+it('revokes delegated byte reads again after asynchronous delivery', async () => {
+  const x = setup();
+  x.domain.readResource = vi.fn(async () => { x.revoke(); return { path: 'ordinary.txt', bytes: Buffer.from('must not publish') }; });
+  x.domain.withResource = vi.fn(async () => { throw new Error('Delegates must use the granted byte boundary'); });
+  const pending = x.coordinator.delegate(x.ctx, { commandId: 'revoked-byte-read', tasks: x.tasks() }, x.controller.signal);
+  await x.waitStarted();
+  try {
+    await expect(x.tool(0, 'repository_read', { resourceId: 'source', path: 'ordinary.txt' })).rejects.toMatchObject({ code: 'CANCELLED_RUN' });
+    expect(x.domain.readResource).toHaveBeenCalledOnce();
+    expect(x.domain.publishData).not.toHaveBeenCalled();
+  } finally { x.event(0, 'settled'); await pending; }
+});
+
 it('lets auxiliary readers load shared skills while denying library mutations',async()=>{
  const x=setup();x.store.internal('fixture.skill',null,()=>applySkillOperations(x.store,[{action:'create',name:'inspect-failure',description:'Inspect a failing check using actual evidence.',content:'Read the failing assertion before changing its source.',baseRevision:0}],{kind:'user'}));
  const pending=x.coordinator.delegate(x.ctx,{commandId:'read-skills',tasks:x.tasks()},x.controller.signal);await x.waitStarted();
@@ -68,6 +104,16 @@ it('persists real delegate threads and deduplicated transcripts without settling
   x.event(0,'settled');await pending;const before=x.store.sequence;x.event(0,'assistant.message',{content:'late'});expect(x.store.sequence).toBe(before);
   expect(x.store.get<Thread>('thread',x.ctx.threadId)?.status).toBe('working');expect(x.store.get<Thread>('thread',job.childThreadId!)?.runId).toBeNull();
  }finally{x.controller.abort();await pending;}
+});
+
+it('fails closed when stored child usage evidence is malformed', async () => {
+  const x = setup(), pending = x.coordinator.delegate(x.ctx, {commandId: 'usage-evidence', tasks: x.tasks()}, x.controller.signal);
+  await x.waitStarted();
+  try {
+    const job = x.coordinator.inspect(x.ctx.threadId)!.value.agents[0];
+    x.store.internal('fixture.corruptUsage', job.childThreadId!, () => x.store.put('usage', job.childThreadId!, job.childThreadId!, {id: job.childThreadId, value: {inputTokens: 'corrupt'}}));
+    expect(() => x.event(0, 'usage', {usage: {inputTokens: 1}})).toThrow(expect.objectContaining({code: 'PLANNING_STORE_INVALID'}));
+  } finally { x.event(0, 'settled'); await pending; }
 });
 
 it('pins auxiliary readers to the parent account before asynchronous runtime creation',async()=>{
@@ -301,4 +347,28 @@ describe('durable plan and real auxiliary jobs', () => {
     await expect(recovered.delegate(x.ctx, args, x.controller.signal)).rejects.toMatchObject({ code: 'DELEGATION_INTERRUPTED' });
     await recovered.dispose(); x.controller.abort(); await x.coordinator.cancel(x.ctx); await promise;
   });
+
+  it('fails closed on malformed or custody-inconsistent durable plan records', () => {
+    const x = setup();
+    x.coordinator.updatePlan(x.ctx, { title: 'Validate durable state', steps: [] });
+    const valid = x.coordinator.inspect(x.ctx.threadId)!;
+    x.store.internal('fixture.corrupt.shape', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, { ...valid, value: { ...valid.value, steps: 'corrupt' } }));
+    expect(() => x.coordinator.inspect(x.ctx.threadId)).toThrow(expect.objectContaining({ code: 'PLAN_STORE_INVALID' }));
+    x.store.internal('fixture.restore', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, valid));
+    expect(x.coordinator.inspect(x.ctx.threadId)).toMatchObject({ id: valid.id });
+    x.store.internal('fixture.corrupt.custody', 'other-parent', () => x.store.put('data', valid.id, 'other-parent', valid));
+    expect(() => x.coordinator.inspect(x.ctx.threadId)).toThrow(expect.objectContaining({ code: 'PLAN_STORE_INVALID' }));
+    x.store.internal('fixture.restore.final', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, valid));
+  });
+
+  it('fails closed on custody-inconsistent durable delegation batches before dedupe', async () => {
+    const x = setup(), args = { commandId: 'validated-batch', tasks: x.tasks() };
+    const pending = x.coordinator.delegate(x.ctx, args, x.controller.signal); await x.waitStarted();
+    const valid = x.store.get('planningBatch', args.commandId)!;
+    x.store.internal('fixture.corrupt.batch', 'other-parent', () => x.store.put('planningBatch', args.commandId, 'other-parent', valid));
+    await expect(x.coordinator.delegate(x.ctx, args, x.controller.signal)).rejects.toMatchObject({ code: 'PLAN_STORE_INVALID' });
+    x.store.internal('fixture.restore.batch', x.ctx.threadId, () => x.store.put('planningBatch', args.commandId, x.ctx.threadId, valid));
+    x.event(0, 'settled'); await pending;
+  });
+
 });

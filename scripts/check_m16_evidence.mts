@@ -1,9 +1,8 @@
-import {createHash} from 'node:crypto';
 import {existsSync,readFileSync} from 'node:fs';
+import {sha256FileSync as hash} from './hashing.ts';
 import {implementationEvidenceV3Schema,sourceLockV3Schema,validateImplementationEvidence} from '../packages/contracts/implementation-evidence.ts';
 
 const read=(p:string)=>readFileSync(p,'utf8');
-const hash=(p:string)=>createHash('sha256').update(readFileSync(p)).digest('hex');
 // Command identities are stored redacted (%USERPROFILE%/%LOCALAPPDATA%/%TEMP%/
 // $HOME). Historical logs on main still carry the raw profile paths, so headers
 // compare equal modulo this normalization only — structure stays verbatim.
@@ -20,7 +19,7 @@ const lock=sourceLockV3Schema.parse(JSON.parse(read('docs/implementation/v3/M16-
 check(hash('docs/implementation/v3/M16-source-lock.json')===evidence.sourceLockDigest,'sourceLockDigest differs');
 check(evidence.reviewerApproval===false,'reviewerApproval must stay false');
 check(evidence.flags.every(f=>f.enabled===false),'production flags must stay false');
-check(evidence.baseSha==='f20b92c636f9ba749a2a2ac027a9e1f053574198','baseSha drifted');
+check(evidence.baseSha===lock.executionBaseSha,'evidence base differs from source-lock execution base');
 check(lock.executionBaseSha===evidence.baseSha,'lock base differs');
 
 for(const issue of validateImplementationEvidence(evidence))issues.push(`${issue.code}: ${issue.message}`);

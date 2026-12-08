@@ -20,9 +20,9 @@
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "3cc1ccf530aaa143d9182d9a5bc64b46e0876f247cbe7a4bfba3be7027455555",
+      "fingerprint": "6491959bee469ce407a513ff408c69fd1586a5d128b86a54c1a84730f0ae21c9",
       "reason": "Retained geometry: bounded conversation scrollbar, not a popup.",
-      "evidence": ".chat-scroll-indicator{position:absolute;inset:8px auto 8px 0;width:20px;z-index:2;touch-action:none;cursor:pointer;outline-offset:-2px}",
+      "evidence": ".chat-scroll-indicator{position:absolute;inset:8px auto 8px 0;width:20px;z-index:2;touch-action:none;cursor:pointer;outline-offset:-2px;opacity:1;transform:translateY(0);transition:opacity var(--ui-motion-status) var(--ui-ease-enter),transform var(--ui-motion-status) var(--ui-ease-enter),visibility 0s}",
       "disposition": "retained-geometry"
     },
     {
@@ -170,6 +170,17 @@
     },
     {
       "file": "apps/web/src/shell.css",
+      "line": 289,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "00b5597b22cbd3a9eb242cc12916494ce0071e7ce4f60f476c03d4c3183fc6be",
+      "reason": "Retained geometry: collapsed-sidebar recovery is a small overlaid control, not a popup or modal; positive local stacking is required so the reserved workspace-switcher hit surface cannot make it unclickable. Covered by sidebar-collapse.spec.ts.",
+      "evidence": ".sidebar-recovery { position:absolute; top:6px; left:8px; z-index:1; width:28px; height:28px; -webkit-app-region:no-drag; }",
+      "disposition": "retained-geometry"
+    },
+    {
+      "file": "apps/web/src/shell.css",
       "line": 208,
       "column": 1,
       "rule": "ad-hoc-overlay",
@@ -203,13 +214,13 @@
     },
     {
       "file": "apps/web/src/styles.css",
-      "line": 255,
+      "line": 288,
       "column": 1,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "c7689ef6ef754181a502d2b9dd2f4a20d2f0052f23aa5fe7b593e24691dcdcb9",
-      "reason": "Retained geometry: conversation jump-to-latest action, not a popup.",
-      "evidence": ".jump-latest { position:absolute; bottom:165px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
+      "fingerprint": "0baeb5858a39931044145ee43330144af287abbfcd53f7958f951c2a5b5230dc",
+      "reason": "Retained geometry: conversation jump-to-latest action, not a popup. Anchored to the scrollport frame 12px above the composer per #2937 so the gap no longer drifts with composer height.",
+      "evidence": ".jump-latest { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); border:1px solid var(--control-border); background:var(--surface); z-index:10; border-radius:20px; box-shadow:var(--elevation); }",
       "disposition": "retained-geometry"
     },
     {
@@ -258,13 +269,13 @@
     },
     {
       "file": "apps/web/src/work-objects.css",
-      "line": 8,
-      "column": 3735,
+      "line": 9,
+      "column": 1088,
       "rule": "ad-hoc-overlay",
       "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
-      "fingerprint": "c8569ffbdb7b7bd9bc8af7b96af600bf3c39a207387b1e066bbd121612baba40",
+      "fingerprint": "58bb354d0094af537f98c7a4ccdf6a57d9cb656ecb7f8ca57c467ca9c79189b8",
       "reason": "Retained geometry: trace-local collapse control, not a popup.",
-      "evidence": ".trace-collapse{position:absolute;top:12px;width:18px;height:23px;z-index:3;padding:0;color:var(--muted);display:grid;place-items:center}.trace-collapse:disabled{pointer-events:none;visibility:hidden}.trace-span:focus-vi",
+      "evidence": ".trace-collapse{position:absolute;top:5px;width:18px;height:19px;z-index:3;padding:0;color:var(--muted);display:grid;place-items:center}.trace-collapse:disabled{pointer-events:none;visibility:hidden}.trace-span:focus-vi",
       "disposition": "retained-geometry"
     },
     {
@@ -335,11 +346,11 @@
     },
     {
       "file": "plugins/personal-visuals/src/frontend.tsx",
-      "line": 893,
+      "line": 995,
       "column": 6,
       "rule": "ad-hoc-overlay",
       "message": "overlay role dialog: use packages/ui-shell primitives; legacy occurrences require an individually reviewed migration entry.",
-      "fingerprint": "13891236480947e300352ab84f9dfc0327f765334f7de15f86dd6cc89fff3bc0",
+      "fingerprint": "6a24bfca7e08540c2435ffa584733d619b1aac3c664370188695d3ef10c10356",
       "reason": "Public optional visuals: migrate existing document/diagram dialogs and backdrops to shared Modal.",
       "evidence": "<section",
       "disposition": "staged-migration"
@@ -431,6 +442,37 @@
       "reason": "Issue #1880 combobox semantics: the textarea is owned by the parent composer, so only this effect can annotate it; role/aria wiring applies only while the palette is open and is removed on close and unmount. Migrate once the composer input is expressed through a shared primitive.",
       "evidence": "element.setAttribute('role', 'combobox');",
       "disposition": "staged-migration"
+    },
+    {
+      "file": "apps/web/src/conversation-find.css",
+      "line": 2,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "d2b8464678142cf89f1dd925ca29670acfd515d1bb92caba3b27df13e4d94e74",
+      "reason": "Find-in-conversation dropdown must overlay pane chrome: in-flow expansion inside the fixed-height workspace header overflows upward and is clipped by .workspace overflow:hidden, making the close control unclickable in split surfaces. Anchored below the trigger until migration to the ui-shell Popover primitive."
+    },
+    {
+      "file": "apps/web/src/empty-workspace.css",
+      "line": 19,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "a922e212e2814551b8e96e7a08e070311798f210e76ea058d94548d5515413a6",
+      "reason": "Retained geometry: decorative concentric rings render behind the empty-workspace hero content (z-index:-1, pointer-events:none); no overlay interaction. A layered radial-gradient background cannot reproduce the masked vertical fade and crisp 1px ring strokes; reviewed as part of the PR #1305 repair.",
+      "evidence": ".empty-workspace-rings { position:absolute; z-index:-1; inset:-126px 0 auto; height:380px; pointer-events:none; overflow:hidden; mask-image:linear-gradient(to bottom,#000 8%,#0009 45%,transparent 88%); animation:empty-workspace-fade var(--ui-motion-receipt) var(--ui-ease-enter) both; }",
+      "disposition": "retained-geometry"
+    },
+    {
+      "file": "apps/web/src/shell.css",
+      "line": 307,
+      "column": 1,
+      "rule": "ad-hoc-overlay",
+      "message": "Overlay CSS geometry/backdrop: styles belong to named shared primitives; legacy rules require an individually reviewed migration entry.",
+      "fingerprint": "ac54fa9e8f0b0483d1539e257c9f81db794c0a41e4a895eb45c4908f5ce1040c",
+      "reason": "Retained geometry: transient zoom readout pill like .shell-notice; status text only, no overlay interaction beyond its own buttons.; no-drag keeps its buttons clickable inside native title-bar drag regions.",
+      "evidence": ".zoom-indicator { -webkit-app-region:no-drag; position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:56; display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 4px 0 12px; border:1px solid var(--border); background:var(--surface); color:var(--text); box-shadow:var(--elevation); border-radius:999px; font-size:12px; font-variant-numeric:tabular-nums; animation:zoom-indicator-in var(--ui-motion-toast-enter) var(--ui-ease-enter) both; }",
+      "disposition": "retained-geometry"
     }
   ]
 }

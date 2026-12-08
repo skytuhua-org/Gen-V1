@@ -30,7 +30,7 @@ async function fixture(page:Page,options:{empty?:boolean;stale?:boolean;proposal
   if(command.type==='skill.decide'){snapshot.skillProposals=[];if(p.approve){saved=detail(2);snapshot.skills=[saved.skill];}}
   snapshot.seq++;await route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:{status:'applied',changes:[saved.skill]}}});
  });
- const open=async()=>{await page.goto('/');const settings=page.getByRole('button',{name:'Settings',exact:true});await expect(settings).toBeAttached();const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.isVisible())await navigation.click();await settings.click();await expect(page.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();const section=page.getByRole('combobox',{name:'Settings section',exact:true});if(await section.isVisible()){await section.click();await page.getByRole('option',{name:'Skills & Integrations',exact:true}).click();}else await page.getByRole('button',{name:'Skills & Integrations',exact:true}).click();};
+ const open=async()=>{await page.goto('/');const controls=page.getByRole('button',{name:'App controls',exact:true});await expect(controls).toBeAttached();const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.isVisible())await navigation.click();await controls.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(page.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();const section=page.getByRole('combobox',{name:'Settings section',exact:true});if(await section.isVisible()){await section.click();await page.getByRole('option',{name:'Skills & Integrations',exact:true}).click();}else await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();};
  return{snapshot,host,open,historyControl,get saved(){return saved;},get reads(){return reads;}};
 }
 
@@ -85,6 +85,32 @@ test('empty libraries and automatic review controls work with old snapshots',asy
  await expect(page.getByText('Uses the task’s selected model and subscription quota.',{exact:true})).toBeVisible();
 });
 
+test('review interval keeps invalid drafts and saves only settled whole numbers',async({page})=>{
+ const x=await fixture(page);await x.open();
+ const field=page.getByRole('spinbutton',{name:'Review after model iterations',exact:true});
+ const hint=page.getByRole('alert').filter({hasText:'Enter a whole number from 0 to 100.'});
+ const saved=await field.inputValue();
+ // Measure the height of the field's own row rather than a distant sibling's position:
+ // the overlap hint must not change the row's layout, while sibling positions are
+ // polluted by unrelated settings surfaces settling asynchronously.
+ const row=page.locator('.settings-row',{has:field});
+ const before=(await row.boundingBox())!.height;
+ await field.fill('');await field.pressSequentially('999');
+ await expect(field).toHaveValue('999');
+ await expect(field).toHaveAttribute('aria-invalid','true');
+ await expect(field).toHaveAccessibleDescription('Enter a whole number from 0 to 100.');
+ await expect(hint).toBeVisible();
+ expect(Math.abs((await row.boundingBox())!.height-before)).toBeLessThanOrEqual(1);
+ await field.press('Tab');await expect(field).toHaveValue('999');await expect(hint).toBeVisible();
+ expect(x.host.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
+ await field.focus();await field.press('Escape');
+ await expect(field).toBeFocused();await expect(field).toHaveValue(saved);await expect(hint).toHaveCount(0);
+ await field.fill('1.5');await expect(field).toHaveValue('1.5');await expect(hint).toBeVisible();
+ await field.fill('');await expect(hint).toBeVisible();
+ await field.fill('50');await expect(hint).toHaveCount(0);
+ await expect.poll(()=>x.snapshot.settings.preferences).toMatchObject({learningInterval:50});
+ expect(x.host.commands.filter(command=>command.type==='settings.update')).toHaveLength(1);
+});
 test('pending legacy migration keeps saved instructions and supporting files readable',async({page})=>{
  const x=await fixture(page);x.snapshot.skills[0].migrationError='This legacy skill needs migration before activation.';await x.open();
  await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();
@@ -94,16 +120,36 @@ test('pending legacy migration keeps saved instructions and supporting files rea
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();
  await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();
 });
+test('malformed skill detail responses fail closed instead of populating the editor',async({page})=>{
+ const x=await fixture(page);
+ await page.route('**/api/skills/verify-release*',route=>route.fulfill({json:{...detail(),content:null}}));
+ await x.open();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();
+ await expect(skillStatus(page,'The host returned an unexpected response.')).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveCount(0);
+});
+
 test('inspect, edit, supporting files, flags and recoverable archive use current revisions',async({page})=>{
  const x=await fixture(page);await x.open();expect(x.reads).toBe(0);await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail().content);expect(x.reads).toBe(1);
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();
  await page.getByRole('textbox',{name:'Instructions for verify-release',exact:true}).fill('Read the exact receipt, then run its checks.');await page.getByRole('button',{name:'Save skill',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].revision).toBe(2);
  await page.getByRole('button',{name:'Disable verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].enabled).toBe(false);await page.getByRole('button',{name:'Protect verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].protected).toBe(true);
- await page.getByRole('button',{name:'Archive verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');await page.getByRole('button',{name:'Restore verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('active');
+ await page.getByRole('button',{name:'Archive verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');
+ const archiveNotice='This skill is archived. Restore it from the skill list before editing.';await expect(skillStatus(page,archiveNotice)).toHaveText(archiveNotice);
+ const archivedDescription=page.getByRole('textbox',{name:'Description for verify-release',exact:true}),archivedInstructions=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});
+ await expect(archivedDescription).toHaveJSProperty('readOnly',true);await expect(archivedDescription).toHaveJSProperty('disabled',false);await expect(archivedInstructions).toHaveJSProperty('readOnly',true);await expect(archivedInstructions).toHaveJSProperty('disabled',false);await expect(page.getByRole('button',{name:'Save skill',exact:true})).toBeDisabled();
+ await archivedInstructions.focus();await page.keyboard.insertText('typed into archived');await expect(archivedInstructions).toHaveValue('Read the exact receipt, then run its checks.');
+ await page.getByRole('button',{name:'Restore verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('active');await expect(skillStatus(page,archiveNotice)).toHaveCount(0);await expect(archivedInstructions).toHaveJSProperty('readOnly',false);
+});
+test('an archived recovered draft remains visible read-only and can be discarded explicitly',async({page})=>{
+ const x=await fixture(page);x.snapshot.skills[0].state='archived';x.saved.skill.state='archived';await x.open();await writeNewerSkillDraft(page);
+ await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const input=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});
+ await expect(input).toHaveValue('Newer recovered instructions.');await expect(input).toHaveJSProperty('readOnly',true);await expect(input).toHaveJSProperty('disabled',false);await expect(page.getByRole('button',{name:'Save skill',exact:true})).toBeDisabled();
+ const recoveredNotice='A recovered draft is shown read-only. Copy or discard it before restoring this skill.';await expect(skillStatus(page,recoveredNotice)).toHaveText(recoveredNotice);
+ const discard=page.getByRole('button',{name:'Discard draft',exact:true});await expect(discard).toBeEnabled();await discard.click();await expect(input).toHaveValue(detail().content);await expect(input).toHaveJSProperty('readOnly',true);await expect(discard).toHaveCount(0);await expect(skillStatus(page,recoveredNotice)).toHaveCount(0);
 });
 test('a conflicting skill edit survives refresh and reload until the user chooses a saved version',async({page})=>{
  const x=await fixture(page,{stale:true});await x.open();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const input=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});await input.fill('Keep my local review of the procedure.');await page.getByRole('button',{name:'Save skill',exact:true}).click();await expect(skillStatus(page,'Your draft is retained')).toContainText('Your draft is retained');await expect(input).toHaveValue('Keep my local review of the procedure.');
- await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(input).toHaveValue('Keep my local review of the procedure.');
+ await page.reload();await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(input).toHaveValue('Keep my local review of the procedure.');
  await page.getByRole('button',{name:'Review saved version',exact:true}).click();await expect(page.getByText(detail(2).content,{exact:true})).toBeVisible();await expect(input).toHaveValue('Keep my local review of the procedure.');await page.getByRole('button',{name:'Use saved version',exact:true}).click();await expect(input).toHaveValue(detail(2).content);
 });
 test('pending changes show the proposed text and require an explicit approval or rejection',async({page})=>{
@@ -126,8 +172,10 @@ test('unconfirmed learning cleanup stays visibly blocked and allows an explicit 
 test('skill controls and editors fit desktop and narrow light and dark views',async({page},info)=>{
  const x=await fixture(page);for(const width of [1440,390])for(const theme of ['dark','light'] as const){
   await page.setViewportSize({width,height:1000});await page.emulateMedia({reducedMotion:'reduce'});x.snapshot.settings.theme=theme;await x.open();
-  await expect.poll(()=>page.locator('.settings-dialog').evaluate(node=>getComputedStyle(node).backgroundColor)).toBe(theme==='dark'?'rgb(15, 15, 15)':'rgb(255, 255, 255)');
-  const selectedSection=width<700?page.getByRole('combobox',{name:'Settings section',exact:true}):page.getByRole('button',{name:'Skills & Integrations',exact:true});await expect(selectedSection).toHaveText('Skills & Integrations');await expect.poll(async()=>{const selected=await selectedSection.boundingBox(),nav=await page.locator(width<700?'.settings-section-select':'.settings-navigation').boundingBox();return Boolean(selected&&nav&&selected.x>=nav.x-1&&selected.x+selected.width<=nav.x+nav.width+1);}).toBe(true);
+  const glassSurface=page.locator('.settings-dialog .settings-layout');
+  await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe('rgba(0, 0, 0, 0)');
+  await expect.poll(()=>glassSurface.evaluate(node=>getComputedStyle(node).backdropFilter)).toContain('blur(');
+  const selectedSection=width<700?page.getByRole('combobox',{name:'Settings section',exact:true}):page.getByRole('tab',{name:'Skills & Integrations',exact:true});await expect(selectedSection).toHaveText('Skills & Integrations');await expect.poll(async()=>{const selected=await selectedSection.boundingBox(),nav=await page.locator(width<700?'.settings-section-select':'.settings-navigation').boundingBox();return Boolean(selected&&nav&&selected.x>=nav.x-1&&selected.x+selected.width<=nav.x+nav.width+1);}).toBe(true);
   expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`skills-${width}-${theme}-controls.png`)});
   await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const editor=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});await expect(editor).toHaveValue(detail().content);await editor.scrollIntoViewIfNeeded();const box=await editor.boundingBox();expect(box!.x).toBeGreaterThanOrEqual(0);expect(box!.x+box!.width).toBeLessThanOrEqual(width);if(width===390)expect(box!.width).toBeGreaterThanOrEqual(250);await page.screenshot({path:info.outputPath(`skills-${width}-${theme}-editor.png`)});
  }

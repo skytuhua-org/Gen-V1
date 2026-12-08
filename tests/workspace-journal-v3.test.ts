@@ -1,17 +1,13 @@
-import { afterEach, expect, it } from "vitest";
-import { mkdtemp, rm } from "node:fs/promises";
+import { expect, it } from "vitest";
+import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
+import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import { editReceiptV1Schema } from "../packages/contracts/workspace-checkpoints.ts";
 import { checkpointScope, EditJournal, sha256hex } from "../packages/workspace/edit-journal.ts";
 
-const roots: string[] = [];
-const stores: Store[] = [];
-afterEach(async () => {
-  for (const store of stores.splice(0)) store.close();
-  for (const root of roots.splice(0)) await rm(root, { recursive: true, force: true, maxRetries: 5 });
-});
+const { roots, stores } = registerStoreCleanup();
 
 async function fixture() {
   const root = await mkdtemp(join(tmpdir(), "harness-journal-v3-"));
@@ -53,10 +49,13 @@ it("keeps conflicting edits to the same path as independent receipts", async () 
   expect(receipts[1]!.beforeDigest).toBe(sha256hex("v1"));
 });
 
-it("marks shell-window changes process-window-only and unexplained files unattributed", async () => {
-  const { journal, owner } = await fixture();
-  journal.recordProcessWindow({ invocationId: "shell-1", owner, workspaceIdentity: sha256hex("w"), repositoryId: "repo", path: "gen/out.txt", afterDigest: sha256hex("x") });
-  journal.recordUnattributed({ owner, workspaceIdentity: sha256hex("w"), repositoryId: "repo", path: "mystery.bin" });
+it("reads persisted process-window and unattributed receipts", async () => {
+  const { store, journal, owner } = await fixture();
+  const receipt = { version: 1, owner, workspaceIdentity: sha256hex("w"), repositoryId: "repo", beforeIdentity: null, beforeDigest: null, afterDigest: null, boundedBlobRefs: [], createdAt: "2026-01-01T00:00:00.000Z" };
+  store.internal("fixture.receipts", owner.threadId, () => {
+    store.put("workspaceEditReceipt", "receipt-1", owner.threadId, { ...receipt, journalId: "receipt-1", invocationId: "shell-1", path: "gen/out.txt", attribution: "PROCESS_WINDOW_ONLY" });
+    store.put("workspaceEditReceipt", "receipt-2", owner.threadId, { ...receipt, journalId: "receipt-2", invocationId: "process:fixture", path: "mystery.bin", attribution: "UNATTRIBUTED" });
+  });
   expect(journal.attribution(owner, "gen/out.txt")).toBe("process-window");
   expect(journal.attribution(owner, "mystery.bin")).toBe("unattributed");
   expect(journal.attribution(owner, "never.seen")).toBe("unattributed");
@@ -82,6 +81,14 @@ it("leaves a prepared marker as recovery evidence when no write completed", asyn
   const pending = journal.pendingPrepared(owner);
   expect(pending).toHaveLength(1);
   expect(pending[0]).toMatchObject({ invocationId: "inv-crash", path: "src/crashed.ts" });
+});
+
+it("bounds stored journal blob reads by their evidence byte cap", async () => {
+  const { store, journal } = await fixture();
+  const oversizedRef = sha256hex("oversized-journal-blob");
+  await mkdir(join(store.dataDir, "journal-blobs"), { recursive: true });
+  await writeFile(join(store.dataDir, "journal-blobs", oversizedRef), Buffer.alloc(8 * 1024 * 1024 + 1, 1));
+  expect(journal.readBlob(oversizedRef)).toBeNull();
 });
 
 it("rejects receipts that miss their scope or write journal state outside a transaction", async () => {

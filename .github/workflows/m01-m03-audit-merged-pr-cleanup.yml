@@ -1,20 +1,22 @@
-name: M01 M02 M03 merged PR cleanup
+name: M01 M02 M03 closed PR cleanup
 
 on:
-  pull_request_target:
+  pull_request:
     types: [closed]
 
 permissions: {}
 
-# Workflow concurrency cancels the merged PR's obsolete audit without a runner.
-# Unmerged closures remain isolated because the PR may be reopened.
+# Cancel the closed PR's obsolete audit without an API token, credential access or checkout.
+# The plain pull_request event avoids the public-repository pull_request_target
+# policy that makes these cleanup runs fail before startup. GitHub does not run
+# pull_request events for conflicted PRs, so that platform gap remains explicit.
+# A reopened PR triggers fresh CI through the source workflow's reopened event.
 concurrency:
-  group: ${{ github.event.pull_request.merged == true && format('m01-m03-audit-refs/pull/{0}/merge', github.event.pull_request.number) || format('m01-m03-audit-merged-pr-cleanup-{0}', github.run_id) }}
+  group: ${{ format('m01-m03-audit-refs/pull/{0}/merge', github.event.pull_request.number) }}
   cancel-in-progress: true
 
 jobs:
   cleanup:
-    if: ${{ false }}
     runs-on: ubuntu-latest
     timeout-minutes: 1
     steps:

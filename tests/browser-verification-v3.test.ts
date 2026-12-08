@@ -85,6 +85,14 @@ it('a passing checklist navigates, asserts and captures bound visual observation
  expect(driver.profileDir).toContain('profile');
 });
 
+it('fails closed for contradictory durable archive custody before browser evidence collection',async()=>{
+ const store=stateStore();
+ store.internal('fixture.bad-archive','foreign-thread',()=>store.put('archivedThread','t1','foreign-thread',true));
+ const driver=fakeDriver(),result=await run(store,[{kind:'NAVIGATE',url:'http://127.0.0.1:4100/'}],driver);
+ expect(result.outcome).toBe('BLOCKED');expect(driver.launched).toBe(0);
+ expect(result.observations.some(obs=>obs.observed.includes('Durable execution context state is invalid'))).toBe(true);
+});
+
 it('navigation or traffic outside the approved origins fails closed',async()=>{
  const store=stateStore();
  const denied=await run(store,[{kind:'NAVIGATE',url:'https://attacker.example/'}],fakeDriver());
@@ -499,4 +507,16 @@ it('does not record a successful assertion at an unapproved actual page origin',
  const driver=fakeDriver({url:'https://foreign.example/',texts:{h1:'Ready'},origins:['http://127.0.0.1:4100']});
  const result=await run(stateStore(),[{kind:'ASSERT_TEXT',selector:'h1',text:'Ready',checklistItemId:'item-1'},{kind:'ASSERT_TEXT',selector:'h1',text:'Ready',checklistItemId:'item-2'}],driver);
  expect(result.outcome).toBe('BLOCKED');expect(result.observations.some(value=>value.outcome==='PASS')).toBe(false);
+});
+
+it('malformed durable owner state cannot yield passing browser evidence',async()=>{
+ const store=stateStore();
+ store.internal('test.corrupt-owner','t1',()=>store.put('thread','t1','t1',{id:'t1',epoch:'corrupt',runId:'r1'}));
+ const result=await run(store,[
+  {kind:'NAVIGATE',url:'http://127.0.0.1:4100/'},
+  {kind:'ASSERT_TEXT',selector:'h1',text:'Welcome home',checklistItemId:'item-1'},
+ ],fakeDriver({texts:{'h1':'Welcome home'}}));
+ expect(result.outcome).toBe('BLOCKED');
+ expect(result.observations.some(obs=>obs.outcome==='PASS')).toBe(false);
+ expect(result.observations.some(obs=>obs.outcome==='BLOCKED')).toBe(true);
 });

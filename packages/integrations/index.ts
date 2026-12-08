@@ -1,9 +1,11 @@
 import {execFile,type ChildProcess} from 'node:child_process';
-import {randomBytes,createHash} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {createServer,type Server} from 'node:http';
 import {mkdir,writeFile,lstat,readdir,mkdtemp,rm} from 'node:fs/promises';
 import {basename,dirname,isAbsolute,join,relative,resolve} from 'node:path';
 import {promisify} from 'node:util';
+import {z} from 'zod';
 import {Client} from '@modelcontextprotocol/sdk/client/index.js';
 import {StdioClientTransport,type StdioServerParameters} from '@modelcontextprotocol/sdk/client/stdio.js';
 import type {Tool} from '@modelcontextprotocol/sdk/types.js';
@@ -13,7 +15,7 @@ import {integrationPreferenceSchema,type HostComplete,type IntegrationId,type In
 import {dependencyFile,integrationIds,ordinaryFile,payloadPath,readManifest,verifyDefinition,type IntegrationDefinition,type IntegrationManifest} from './manifest.ts';
 import {readBoundFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {createSecretRedactor,type SecretRedactor} from '../core/secret-references.ts';
-import {inlineJson} from './inline-json.ts';
+import {boundedIntegrationJson,inlineJson} from './inline-json.ts';
 import type {Context7ExecutionBinding,Context7LaunchDescriptor} from './context7-execution.ts';
 
 export interface ResolvedIntegrationScope {profileId:string;projectRoot?:string;scope?:IntegrationScope;runId?:string|null;epoch?:number}
@@ -33,10 +35,21 @@ class ObservedStdioTransport extends StdioClientTransport {
 interface Session {id:IntegrationId;key:string;scope:IntegrationScope;generation:number;client:Client;transport:ObservedStdioTransport;starting:Promise<void>;ready:boolean;released?:boolean;bridge?:Server;controllers:Set<AbortController>;closing?:Promise<void>;redactor?:SecretRedactor}
 interface OwnedCommand {id:IntegrationId;scope?:IntegrationScope;child:ChildProcess;settled:Promise<unknown>}
 interface Context7Permit {operationId:string;binding:Context7ExecutionBinding;signal:AbortSignal;assertCurrent():void;resolveSecret():Promise<string>;selected(session:Session):void}
-const hash=(value:string)=>createHash('sha256').update(value).digest('hex').slice(0,24);
+const hash=(value:string)=>sha256Hex(value).slice(0,24);
 const promptfooTools=new Set(['run_evaluation','list_evaluations','get_evaluation_details']);
 const graphTools=new Set(['query_graph','get_node','get_neighbors','get_community','god_nodes','graph_stats','shortest_path']);
+// Evaluator calls time out after five minutes; only much older owned inputs are definitely abandoned.
+const evaluationAbandonedAfterMs=15*60*1000;
 const deterministicAssertions=new Set(['equals','contains','icontains','not-contains','not-icontains','starts-with','regex','not-regex','is-json','contains-json','rouge-n','levenshtein','latency','cost','is-xml','contains-xml']);
+const evaluationControlKeys=['testCaseIndices','promptFilter','timeoutMs','repeat','delay','resultLimit','resultOffset'] as const;
+const evaluationControlSchema=z.strictObject({
+ testCaseIndices:z.union([z.number(),z.array(z.number()),z.object({start:z.number(),end:z.number()})]).optional(),
+ promptFilter:z.union([z.string(),z.array(z.string())]).optional(),
+ timeoutMs:z.number().min(1000).max(300000).optional(),repeat:z.number().min(1).max(10).optional(),delay:z.number().min(0).optional(),
+ resultLimit:z.number().min(1).max(100).optional(),resultOffset:z.number().min(0).optional(),
+});
+const fixedEvaluationControls={maxConcurrency:2,share:false,cache:false,write:true} as const;
+const hiddenEvaluationControls=['providerFilter',...Object.keys(fixedEvaluationControls)] as const;
 // V8's native Error.stack accessor remains an accessor after materialization.
 // Match its descriptor by identity, never by function name or source text.
 const nativeStackAccessors=Object.getOwnPropertyDescriptor(new Error('native stack probe'),'stack');
@@ -119,7 +132,7 @@ export class IntegrationManager {
   session={id,key,scope:{...effectiveScope,...(scoped.epoch===undefined?{}:{epoch:scoped.epoch,runId:scoped.runId})},generation:this.generations.get(id)??0,client,transport,starting:Promise.resolve(),ready:false,controllers:new Set()};this.sessions.set(key,session);
   permit?.selected(session);
   const selected=session;client.onclose=()=>{void this.closeSession(selected).catch(()=>this.failures.set(id,'Integration teardown did not confirm completion'));};client.onerror=()=>{void this.closeSession(selected).catch(()=>this.failures.set(id,'Integration teardown did not confirm completion'));};session.starting=(async()=>{try{
-   if(id==='promptfoo')await rm(this.evaluationStaging(key),{recursive:true,force:true});await mkdir(directory,{recursive:true});permit?.assertCurrent();if(id==='context7'){const secret=permit?await permit.resolveSecret():await this.options.context7Key?.();if(secret){
+   if(id==='promptfoo'){await this.sweepEvaluationStaging(key);await rm(this.evaluationStaging(key),{recursive:true,force:true});}await mkdir(directory,{recursive:true});permit?.assertCurrent();if(id==='context7'){const secret=permit?await permit.resolveSecret():await this.options.context7Key?.();if(secret){
     // The declared redactor cannot track short secrets. Never deliver one to a
     // child that can echo it into a model-visible result or error.
     if(!createSecretRedactor([secret]).tracked)throw new HarnessError('SECRET_REF_REDACTION_UNSUPPORTED','Context7 credential cannot be protected by the supported output-redaction scope.');
@@ -146,8 +159,8 @@ export class IntegrationManager {
    const data=await ordinaryFile(path,8*1024*1024);bytes+=data.length;if(bytes>64*1024*1024)throw Error('Integration output exceeds its byte bound');
    if((await this.admitted(id,scope,'write')).scoped.projectRoot!==root)throw Error('Integration project changed before publication');
    await withPathGuard([{path:dirname(target),leaf:false,allowChildWrites:true}],signal,async()=>{
-    const sha256=createHash('sha256').update(data).digest('hex');let expected:string|undefined;
-    try{expected=createHash('sha256').update(await ordinaryFile(target,8*1024*1024)).digest('hex');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+    const sha256=sha256Hex(data);let expected:string|undefined;
+    try{expected=sha256Hex(await ordinaryFile(target,8*1024*1024));}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
     if(expected===sha256)return;
     const temporary=join(dirname(target),'.harness-integration-'+randomBytes(12).toString('hex'));
     try{await writeFile(temporary,data,{flag:'wx'});await replaceOwnedFile(temporary,target,await lstat(temporary,{bigint:true}),sha256,signal,expected);}finally{await rm(temporary,{force:true});}
@@ -310,10 +323,33 @@ export class IntegrationManager {
    if(selected)try{await this.closeSession(selected);}catch{throw new HarnessError('OPERATION_OUTCOME_UNKNOWN','The approved Context7 child did not confirm teardown.');}
   }
  }
- async listTools(id:IntegrationId,scope:IntegrationScope):Promise<Tool[]>{const list=async()=>{const session=await this.session(id,scope);const result=await session.client.listTools().catch(error=>{throw this.redactFailure(session,error);});return this.redactOutput(session,result.tools.filter(tool=>id==='promptfoo'?promptfooTools.has(tool.name):id==='graphify'?graphTools.has(tool.name):id==='spec-kit'?['specify_version','specify_list_commands','specify_describe_command','specify_run_command'].includes(tool.name):true));};return id==='graphify'?this.graphRead(scope,list):list();}
+ async listTools(id:IntegrationId,scope:IntegrationScope):Promise<Tool[]>{const list=async()=>{const session=await this.session(id,scope);const result=await session.client.listTools().catch(error=>{throw this.redactFailure(session,error);});return this.redactOutput(session,result.tools.filter(tool=>id==='promptfoo'?promptfooTools.has(tool.name):id==='graphify'?graphTools.has(tool.name):id==='spec-kit'?['specify_version','specify_list_commands','specify_describe_command','specify_run_command'].includes(tool.name):true).map(tool=>{
+  if(id!=='promptfoo'||tool.name!=='run_evaluation')return tool;
+  const schema=tool.inputSchema,properties=schema.properties;
+  if(!properties||typeof properties!=='object'||Array.isArray(properties))return tool;
+  return {...tool,inputSchema:{...schema,properties:Object.fromEntries(Object.entries(properties).filter(([key])=>!(hiddenEvaluationControls as readonly string[]).includes(key))) as typeof properties}};
+  }));};return id==='graphify'?this.graphRead(scope,list):list();}
  private evaluationStaging(key:string){return join(this.options.dataRoot,'integrations','evaluations',key);}
+ private async sweepEvaluationStaging(activeKey:string){
+  const root=join(this.options.dataRoot,'integrations','evaluations');let entries;
+  try{entries=await readdir(root,{withFileTypes:true});}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return;throw error;}
+  const active=new Set([activeKey,...[...this.sessions.values()].filter(session=>session.id==='promptfoo').map(session=>session.key)]);
+  for(const entry of entries){
+   if(!entry.isDirectory()||!/^[0-9a-f]{24}$/.test(entry.name)||active.has(entry.name))continue;
+   const directory=join(root,entry.name);let children;try{children=await readdir(directory,{withFileTypes:true});}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')continue;throw error;}let owned=true,newest=0;
+   for(const child of children){
+    if(!child.isFile()||!/^[0-9a-f]{24}\.json$/.test(child.name)){owned=false;break;}
+    try{newest=Math.max(newest,(await lstat(join(directory,child.name))).mtimeMs);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+   }
+   if(owned&&(children.length===0||Date.now()-newest>=evaluationAbandonedAfterMs))await rm(directory,{recursive:true,force:true});
+  }
+ }
  private async prepareEvaluation(args:Record<string,unknown>,scope:IntegrationScope,session:Session){
   const {scoped}=await this.admitted('promptfoo',scope,'evaluate');const root=scoped.projectRoot!;
+  const admittedKeys=['config','configPath','allowModelGrading','projectId',...evaluationControlKeys,...Object.keys(fixedEvaluationControls)];
+  if(Object.keys(args).some(key=>!admittedKeys.includes(key as typeof admittedKeys[number])))throw Error('Native evaluation contains unsupported controls');
+  for(const [key,value] of Object.entries(fixedEvaluationControls))if(args[key]!==undefined&&args[key]!==value)throw Error('Native evaluation control is host-owned');
+  const controls=evaluationControlSchema.parse(Object.fromEntries(evaluationControlKeys.flatMap(key=>args[key]===undefined?[]:[[key,args[key]]])));
   let config:Record<string,unknown>;if(args.config!==undefined)config=object(args.config);else{if(typeof args.configPath!=='string')throw Error('Evaluation requires an explicit configuration');const path=await scopedFile(root,args.configPath);if(!path.endsWith('.json'))throw Error('Native evaluations require a JSON configuration');const data=await withPathGuard([{path,leaf:true,readOnly:true}],new AbortController().signal,()=>readBoundFile(path,1024*1024));config=object(JSON.parse(data.toString()));}
   if(Object.keys(config).some(key=>!['description','prompts','providers','tests','defaultTest'].includes(key)))throw Error('Native evaluation configuration contains unsupported execution options');
   if(!Array.isArray(config.prompts)||config.prompts.length<1||config.prompts.length>20||config.prompts.some(prompt=>typeof prompt!=='string'||prompt.length>128*1024||prompt.startsWith('file://')))throw Error('Evaluation prompts must be bounded inline strings');
@@ -326,11 +362,11 @@ export class IntegrationManager {
   const normalized={...data,providers:[{id:provider,label:'harness-native-selected-account'}],defaultTest:{...defaultTest,options:{...object(defaultTest.options??{}),provider:{id:provider}}}};
   const directory=this.evaluationStaging(session.key);await mkdir(directory,{recursive:true});const path=join(directory,randomBytes(12).toString('hex')+'.json');await writeFile(path,JSON.stringify(normalized),{flag:'wx'});
   try{
-   const forwarded:Record<string,unknown>={configPath:path,maxConcurrency:2,share:false,cache:false,write:true};for(const key of ['testCaseIndices','promptFilter','timeoutMs','repeat','delay','resultLimit','resultOffset'])if(args[key]!==undefined)forwarded[key]=args[key];return object(inlineJson(forwarded));
+   const forwarded:Record<string,unknown>={configPath:path,...fixedEvaluationControls,...controls};return object(inlineJson(forwarded));
   }catch(error){await rm(path,{force:true});throw error;}
  }
  async callTool(id:IntegrationId,name:string,args:unknown,scope:IntegrationScope){
-  const input={...object(args)},tools=await this.listTools(id,scope),tool=tools.find(tool=>tool.name===name);if(!tool)throw Error('Integration tool is not admitted');const {scoped}=await this.admitted(id,scope,'tool'),session=await this.session(id,scope);
+  const input={...object(boundedIntegrationJson(args))},tools=await this.listTools(id,scope),tool=tools.find(tool=>tool.name===name);if(!tool)throw Error('Integration tool is not admitted');const {scoped}=await this.admitted(id,scope,'tool'),session=await this.session(id,scope);
   let forwarded=input,staged:string|undefined;if(id==='graphify')forwarded={...input,project_path:scoped.projectRoot};if(id==='spec-kit'&&name==='specify_run_command'&&input.command!=='version')throw Error('Spec Kit MCP commands are read-only version queries');if(id==='promptfoo'&&name==='run_evaluation'){forwarded=await this.prepareEvaluation(input,scope,session);if(typeof forwarded.configPath==='string')staged=forwarded.configPath;}
   const invoke=async()=>{if(this.blocked.has(id)||session.released||session.generation!==(this.generations.get(id)??0))throw Error('Integration grant revoked');const result=await session.client.callTool({name,arguments:forwarded},undefined,{timeout:id==='promptfoo'?300000:60000}).catch(error=>{throw this.redactFailure(session,error);});return this.redactOutput(session,result);};
   const execute=()=>id==='graphify'?this.graphRead(scope,invoke):invoke();if(!staged)return execute();
@@ -338,6 +374,7 @@ export class IntegrationManager {
  }
  async health(id:IntegrationId,scope:IntegrationScope){const {item,scoped}=await this.admitted(id,scope,'health');if(item.capabilities.mcp)return {tools:(await this.listTools(id,scope)).map(tool=>tool.name)};if(id==='impeccable'||id==='biome'){const executable=id==='impeccable'?join(this.root,'third-party/integrations/impeccable/engine/impeccable.exe'):join(this.root,'node_modules/@biomejs/cli-win32-x64/biome.exe');const result=await this.runNative(id,executable,['--version'],scoped.projectRoot!,this.environment(join(this.options.dataRoot,'integrations','diagnostics')),10000,scoped.scope??scope,scoped.projectRoot);return {version:result.stdout.trim()};}return {skills:item.capabilities.skills};}
  async command(id:IntegrationId,name:string,args:unknown,scope:IntegrationScope){
+  args=args===undefined?undefined:boundedIntegrationJson(args);
   const {item,scoped}=await this.admitted(id,scope,'command');scope=scoped.scope??scope;if(!item.capabilities.commands.includes(name))throw Error('Integration command is not admitted');
   if(id==='ponytail'&&name==='ponytail'&&typeof args==='string'&&['off','lite','full','ultra'].includes(args.trim())){await this.configure(id,{mode:args.trim() as IntegrationPreference['mode']},scope);return {result:{mode:args.trim()}};}
   if(id==='promptfoo'&&name==='evaluate')return {result:await this.callTool(id,'run_evaluation',args,scope)};
@@ -350,10 +387,10 @@ export class IntegrationManager {
     try{const changes=[];for(let i=0;i<targets.length;i++){
      const path=targets[i]!,data=await withPathGuard([{path,leaf:true,readOnly:true}],new AbortController().signal,()=>readBoundFile(path,1024*1024)),copy=join(stage,String(i)+'-'+basename(path));await writeFile(copy,data,{flag:'wx'});
      await this.runNative(id,executable,[name,copy,'--write'],stage,this.environment(base),60000,scope,scoped.projectRoot);
-     changes.push({path:relative(scoped.projectRoot!,path),sha256:createHash('sha256').update(data).digest('hex'),text:(await ordinaryFile(copy,1024*1024)).toString()});
+     changes.push({path:relative(scoped.projectRoot!,path),sha256:sha256Hex(data),text:(await ordinaryFile(copy,1024*1024)).toString()});
     }return {changes,next:'Prepare each change with file_replace_prepare using a writable grant for that file, content=text and expectedSha256=sha256 (and a grant-relative path if needed); request approval before execution.'};}finally{await rm(stage,{recursive:true,force:true});}
    }
-   return withPathGuard(targets.map(path=>({path,leaf:true,readOnly:true})),new AbortController().signal,async()=>({result:await this.runNative(id,executable,[name,...paths as string[]],scoped.projectRoot!,this.environment(join(this.options.dataRoot,'integrations','biome')),60000,scope,scoped.projectRoot)}));
+   return withPathGuard(targets.map(path=>({path,leaf:true,readOnly:true})),new AbortController().signal,async()=>({result:await this.runNative(id,executable,[name,...targets],scoped.projectRoot!,this.environment(join(this.options.dataRoot,'integrations','biome')),60000,scope,scoped.projectRoot)}));
   }
   if(id==='spec-kit'){
    const root=scoped.projectRoot!;if(name==='init'){

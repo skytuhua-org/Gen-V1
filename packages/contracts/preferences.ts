@@ -27,6 +27,13 @@ const projectModelDefaultEntry = z.strictObject({
   modelId: z.string().min(1).max(200),
   thinkingLevel: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i, 'Use letters, digits, dashes and underscores only.').nullable(),
 });
+const taskModelProfileEntry = z.strictObject({
+  providerId: z.string().min(1).max(200),
+  accountId: z.string().min(1).max(200).nullable(),
+  modelId: z.string().min(1).max(300),
+  thinkingLevel: z.string().min(1).max(40).regex(/^[a-z0-9_-]+$/i, 'Use letters, digits, dashes and underscores only.').nullable().optional(),
+});
+const taskModelProfileRole = z.string().regex(/^[A-Z][A-Z0-9_]{0,63}$/);
 const rasterImage = z.string().max(2_800_000).refine(value => {
   const match = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   return Boolean(match && match[2]!.length % 4 === 0 && (match[1] === 'png' && match[2]!.startsWith('iVBORw0KGgo') || match[1] === 'jpeg' && match[2]!.startsWith('/9j/') || match[1] === 'webp' && match[2]!.startsWith('UklGR')));
@@ -36,6 +43,13 @@ const keybindings = z.strictObject({
   search: z.string().min(1).max(80), newThread: z.string().min(1).max(80),
   toggleSidebar: z.string().min(1).max(80), toggleRightPanel: z.string().min(1).max(80),
   openSettings: z.string().min(1).max(80), stop: z.string().min(1).max(80),
+  filesGoToLine: z.string().min(1).max(80),
+  quickAsk: z.string().min(1).max(80),
+  threadCycleForward: z.string().min(1).max(80), threadCycleBackward: z.string().min(1).max(80),
+  threadSidebar1: z.string().min(1).max(80), threadSidebar2: z.string().min(1).max(80), threadSidebar3: z.string().min(1).max(80),
+  threadSidebar4: z.string().min(1).max(80), threadSidebar5: z.string().min(1).max(80), threadSidebar6: z.string().min(1).max(80),
+  threadSidebar7: z.string().min(1).max(80), threadSidebar8: z.string().min(1).max(80), threadSidebar9: z.string().min(1).max(80),
+  threadNextUnread: z.string().min(1).max(80),
 });
 export const preferencesSchema = z.strictObject({
   density: z.enum(['compact', 'comfortable', 'touch']), uiFontSize: z.number().int().min(13).max(16),
@@ -48,6 +62,7 @@ export const preferencesSchema = z.strictObject({
   interfaceFont: font, promptFont: font, codeFont: z.enum(['monospace', 'Consolas', 'Cascadia Code']),
   contrast: z.enum(['normal', 'high']), panelAnimations: z.boolean(), motionDuration: z.number().int().min(0).max(400),
   sendShortcut: z.enum(['enter', 'mod-enter-multiline', 'mod-enter']), composerPredictions: z.boolean(),
+  imageGeneration: z.boolean(),
   projectGrouping: z.boolean(), projectOrder: z.enum(['recent', 'created', 'manual']), showWorkingSection: z.boolean(),
   timeFormat: z.enum(['system', '12h', '24h']), archiveConfirmation: z.boolean(), deleteConfirmation: z.boolean(), unpinConfirmation: z.boolean(),
   threadNotifications: z.enum(['off', 'notifications', 'sound', 'both']), inAppNotifications: z.boolean(),
@@ -56,27 +71,37 @@ export const preferencesSchema = z.strictObject({
   backgroundStyle: z.enum(['solid', 'graphite', 'midnight', 'image']), backgroundImage: rasterImage.nullable(), backgroundOpacity: z.number().finite().min(0).max(1),
   projectColors: z.record(projectIdentityKeySchema, projectColorSchema).refine(value => Object.keys(value).length <= 200, 'Keep at most 200 project color overrides.'),
   projectModelDefaults: z.record(projectIdentityKeySchema, projectModelDefaultEntry).refine(value => Object.keys(value).length <= 200, 'Keep at most 200 project model defaults.'),
+  taskModelProfiles: z.record(taskModelProfileRole, taskModelProfileEntry).refine(value => Object.keys(value).length <= 50, 'Keep at most 50 task model profiles.'),
   diffLayout: z.enum(['stacked', 'split']), hideWhitespace: z.boolean(), diffDefaultExpanded: z.boolean(), diffColors: z.enum(['red-green', 'blue-orange']),
   showThreadDetails: z.boolean(), showComposerContext: z.boolean(), showUsageFooter:z.boolean(), wordWrap: z.boolean(), keybindings,
   learningEnabled:z.boolean(),learningApproval:z.boolean(),learningInterval:z.number().int().min(0).max(100),skillCurator:z.boolean(),
+  personalInstructionsEnabled: z.boolean(),
+  secretScan:z.boolean(),
+  quickAskEnabled: z.boolean(),
 });
 export type UiPreferences = z.infer<typeof preferencesSchema>;
 export type PreferencePatch = Partial<Omit<UiPreferences, 'keybindings'>> & { keybindings?: Partial<UiPreferences['keybindings']> };
 export const DEFAULT_PREFERENCES: UiPreferences = {
-  density: 'comfortable', uiFontSize: 14, chatFontSize: 14, codeFontSize: 14, controlRadius: 6,
+  density: 'comfortable', uiFontSize: 13, chatFontSize: 14, codeFontSize: 13, controlRadius: 6,
   customAccent: null, motion: 'system', motionSpeed: 1, browserStartUrl: '',
-  chatWidth: 'wide', fontSize: 14, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
+  chatWidth: 'wide', fontSize: 13, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
   contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', composerPredictions: false,
+  imageGeneration: true,
   projectGrouping: true, projectOrder: 'recent', showWorkingSection: true, timeFormat: 'system',
   archiveConfirmation: true, deleteConfirmation: true, unpinConfirmation: false, threadNotifications: 'off', inAppNotifications: true,
   notificationVolume: .35, notificationPreview: 'title', notificationQuietHours: { enabled: false, start: '22:00', end: '08:00' },
-  appearanceAccent: 'blue', backgroundStyle: 'solid', backgroundImage: null, backgroundOpacity: .18, projectColors: {}, projectModelDefaults: {},
+  appearanceAccent: 'blue', backgroundStyle: 'solid', backgroundImage: null, backgroundOpacity: .18, projectColors: {}, projectModelDefaults: {}, taskModelProfiles: {},
   diffLayout: 'split', hideWhitespace: false, diffDefaultExpanded: true, diffColors: 'red-green',
   showThreadDetails: true, showComposerContext: true, showUsageFooter:true, wordWrap: true,
-  learningEnabled:true,learningApproval:false,learningInterval:10,skillCurator:true,
-  keybindings: { search: 'Ctrl+K', newThread: 'Ctrl+Shift+O', toggleSidebar: 'Ctrl+B', toggleRightPanel: 'Ctrl+Shift+B', openSettings: 'Ctrl+Comma', stop: 'Escape' },
+  learningEnabled:true,learningApproval:false,learningInterval:10,skillCurator:true,personalInstructionsEnabled:true,secretScan:true, quickAskEnabled:false,
+  keybindings: { search: 'Ctrl+K', newThread: 'Ctrl+Shift+O', toggleSidebar: 'Ctrl+B', toggleRightPanel: 'Ctrl+Shift+B', openSettings: 'Ctrl+Comma', stop: 'Escape', filesGoToLine: 'Ctrl+G', quickAsk: 'Alt+Space',
+    threadCycleForward: 'Ctrl+Tab', threadCycleBackward: 'Ctrl+Shift+Tab',
+    threadSidebar1: 'Ctrl+1', threadSidebar2: 'Ctrl+2', threadSidebar3: 'Ctrl+3', threadSidebar4: 'Ctrl+4', threadSidebar5: 'Ctrl+5',
+    threadSidebar6: 'Ctrl+6', threadSidebar7: 'Ctrl+7', threadSidebar8: 'Ctrl+8', threadSidebar9: 'Ctrl+9',
+    threadNextUnread: 'Alt+Shift+U' },
 };
 const patchSchema = preferencesSchema.partial().extend({ keybindings: keybindings.partial().optional() }).strict();
+export function parsePreferencePatch(value: unknown): PreferencePatch { return patchSchema.parse(value); }
 export function mergePreferences(current: UiPreferences, patch: unknown): UiPreferences {
   const next = patchSchema.parse(patch);
   return readPreferences({ ...current, ...next, keybindings: { ...current.keybindings, ...next.keybindings } });

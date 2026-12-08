@@ -9,6 +9,8 @@ interface Options {input:Readable;output:Writable;brokerUrl:string;jobKey:string
 interface RpcMessage {jsonrpc:'2.0';id?:string|number|null;method:string;params?:Record<string,unknown>}
 class RpcError extends Error {constructor(readonly code:number,message:string){super(message);}}
 const object=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
+const validId=(value:unknown):value is RpcMessage['id']=>value===undefined||value===null||typeof value==='string'&&value.length<=300||typeof value==='number'&&Number.isFinite(value);
+const rpcMessage=(value:unknown):value is RpcMessage=>object(value)&&value.jsonrpc==='2.0'&&typeof value.method==='string'&&validId(value.id)&&(value.params===undefined||object(value.params));
 const model=(value:unknown):value is string=>typeof value==='string'&&/^[^\s\u0000]{1,300}$/.test(value);
 const invalid=()=>new RpcError(-32602,'Invalid model transport parameters.');
 function measuredUsage(value:unknown){
@@ -31,15 +33,49 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
  const session=(params:Record<string,unknown>)=>{if(!sessionId||params.sessionId!==sessionId)throw new RpcError(-32004,'Unknown model transport session.');return sessionId;};
  async function completion(id:string,text:string,abort:AbortController){
   try{
-   const response=await (options.fetch??fetch)(url,{method:'POST',redirect:'error',headers:{authorization:'Bearer '+options.jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:id,modelId:selected,prompt:text}),signal:abort.signal});
+   const response=await (options.fetch??fetch)(url,{method:'POST',redirect:'error',headers:{authorization:'Bearer '+options.jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:id,modelId:selected,prompt:text,stream:true}),signal:abort.signal});
    if(!response.ok)throw new RpcError(-32001,'The owned model broker rejected the request.');
-   const chunks:Uint8Array[]=[];let bytes=0;const reader=response.body?.getReader();if(!reader)throw new RpcError(-32001,'The model broker returned no response.');
-   try{while(true){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}chunks.push(next.value);}}finally{reader.releaseLock();}
-   const value:unknown=JSON.parse(Buffer.concat(chunks).toString('utf8'));
-   if(!object(value)||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid text response.');
+   const reader=response.body?.getReader();if(!reader)throw new RpcError(-32001,'The model broker returned no response.');
+   if((response.headers.get('content-type')??'').includes('application/json')){
+    const chunks:Uint8Array[]=[];let bytes=0;
+    try{while(true){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}chunks.push(next.value);}}finally{reader.releaseLock();}
+    let value:unknown;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new RpcError(-32001,'The model broker returned invalid JSON.');}
+    if(!object(value)||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid text response.');
+    if(abort.signal.aborted)return{stopReason:'cancelled'};
+    if(value.content)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value.content}}}});
+    const usage=measuredUsage(value.usage);return{stopReason:'end_turn',...(usage?{usage}:{})};
+   }
+   const utf8=new TextDecoder();let bytes=0,buffered='',streamed='',lastSequence=0,finalContent:string|undefined,finalUsage:unknown;
+   const publish=(text:string)=>{if(text&&!abort.signal.aborted)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}}});};
+   const frame=(line:string)=>{
+    if(!line.trim())return;
+    let value:unknown;try{value=JSON.parse(line);}catch{throw new RpcError(-32001,'The model broker returned invalid JSON.');}
+    if(!object(value)||typeof value.type!=='string')throw new RpcError(-32001,'The model broker returned an invalid stream frame.');
+    if(value.type==='delta'){
+     if(!Number.isSafeInteger(value.sequence)||value.sequence!==lastSequence+1||typeof value.text!=='string'||Buffer.byteLength(value.text)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid delta frame.');
+     lastSequence=value.sequence;streamed+=value.text;if(Buffer.byteLength(streamed)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker stream exceeded its bounded limit.');
+     publish(value.text);return;
+    }
+    if(value.type==='final'){
+     if(finalContent!==undefined||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid final frame.');
+     if(lastSequence&&streamed!==value.content)throw new RpcError(-32001,'The model broker stream did not exactly match its final source output.');
+     finalContent=value.content;finalUsage=value.usage;if(!lastSequence)publish(value.content);return;
+    }
+    if(value.type==='error')throw new RpcError(-32001,'The owned model request could not finish.');
+    throw new RpcError(-32001,'The model broker returned an unknown stream frame.');
+   };
+   try{
+    while(true){
+     const next=await reader.read();if(next.done)break;
+     bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}
+     buffered+=utf8.decode(next.value,{stream:true});let newline:number;
+     while((newline=buffered.indexOf('\n'))>=0){const line=buffered.slice(0,newline);buffered=buffered.slice(newline+1);frame(line);}
+    }
+    buffered+=utf8.decode();if(buffered.trim())frame(buffered);
+   }finally{reader.releaseLock();}
+   if(finalContent===undefined)throw new RpcError(-32001,'The model broker ended before its final frame.');
    if(abort.signal.aborted)return{stopReason:'cancelled'};
-   if(value.content)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value.content}}}});
-   const usage=measuredUsage(value.usage);return{stopReason:'end_turn',...(usage?{usage}:{})};
+   const usage=measuredUsage(finalUsage);return{stopReason:'end_turn',...(usage?{usage}:{})};
   }catch(error){if(abort.signal.aborted)return{stopReason:'cancelled'};throw error;}
  }
  async function handle(message:RpcMessage):Promise<unknown>{
@@ -64,8 +100,9 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
  const line=(text:string)=>{
   if(shuttingDown||!text.trim())return;
   let value:unknown;try{value=JSON.parse(text);}catch{fail(null,new RpcError(-32700,'Invalid JSON-RPC message.'));return;}
-  if(!object(value)||value.jsonrpc!=='2.0'||typeof value.method!=='string'||value.id!==undefined&&value.id!==null&&typeof value.id!=='string'&&typeof value.id!=='number'||value.params!==undefined&&!object(value.params)){fail(object(value)?value.id as RpcMessage['id']:null,new RpcError(-32600,'Invalid JSON-RPC request.'));return;}
-  const message=value as unknown as RpcMessage,work=handle(message).then(result=>reply(message.id,result)).catch(error=>fail(message.id,error));pending.add(work);void work.finally(()=>pending.delete(work));
+  const envelopeId=object(value)&&validId(value.id)?value.id:null;
+  if(!rpcMessage(value)){fail(envelopeId,new RpcError(-32600,'Invalid JSON-RPC request.'));return;}
+  const work=handle(value).then(result=>reply(value.id,result)).catch(error=>fail(value.id,error));pending.add(work);void work.finally(()=>pending.delete(work));
  };
  const data=(chunk:Buffer|string)=>{
   if(shuttingDown)return;buffer+=typeof chunk==='string'?chunk:decoder.write(chunk);let newline:number;

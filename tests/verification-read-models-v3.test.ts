@@ -3,9 +3,10 @@ import {mkdtempSync, readSync, renameSync, rmSync, utimesSync, writeFileSync, ls
 import {open, type FileHandle} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
+import {createHash} from 'node:crypto';
 import {Store} from '../packages/storage/store';
 import {verificationPanelModel} from '../packages/core/verification-read-models';
-import {computeAssessment} from '../packages/core/verification-gate';
+import {computeAssessment, SecurityFindingLedger} from '../packages/core/verification-gate';
 import {sourceDigestSync} from '../packages/core/project-verification';
 import type {CheckObservationV1, VerificationDeclarationV1, VisualObservationV1} from '../packages/contracts/verification';
 import type {ToolEffectRecord, ToolOwner} from '../packages/contracts/tool-effects';
@@ -278,4 +279,71 @@ it('projects browser assertion details by their fields even when the observation
   const model = await verificationPanelModel(f.store, 't1');
   expect(model.rows[0].details).toMatchObject({observationKind: 'browser', exitCode: null, detail: null, visual});
   expect(model.rows[0]).toMatchObject({outcome: 'FAIL', freshness: 'CURRENT'});
+});
+
+
+it('caps overlong historical rows with an explicit omission count', async () => {
+  const f = fixture();
+  f.store.internal('test.long-history', 't1', () => {
+    for (let index = 0; index < 8193; index += 1) f.store.put('checkObservation', 'unbound-' + index, 't1', {...f.observation, checkId: 'unbound-' + index, executionId: 'execution-' + index});
+  });
+  const model = await verificationPanelModel(f.store, 't1');
+  expect(model.rows).toHaveLength(8192);
+  expect(model.rowsOmitted).toBe(1);
+});
+
+it('does not truncate a growing security-finding source into current byte evidence', async () => {
+  const f = fixture(); f.save();
+  const path = join(f.root, 'app.ts');
+  const bytes = Buffer.from('export const version = 1;\n');
+  const header = Buffer.concat([Buffer.from(`blob ${bytes.length}`), Buffer.alloc(1)]);
+  const blobSha = createHash('sha1').update(header).update(bytes).digest('hex');
+  new SecurityFindingLedger(f.store).record({
+    version: 1, findingId: 'growing-source', source: {path: 'app.ts', blobSha, line: 1},
+    authorizedScope: 'local fixture project only', observation: 'Fixture observation', impact: 'Fixture impact', status: 'OPEN',
+    reproduction: null, createdAt: f.stamp,
+  }, 't1');
+  const originalReadSync = (await vi.importActual<typeof import('node:fs')>('node:fs')).readSync;
+  vi.mocked(readSync).mockClear().mockImplementationOnce(((fd, buffer, offset, length, position) => {
+    const count = originalReadSync(fd, buffer, offset, length, position);
+    writeFileSync(path, 'export const version = 1;\n// growth\n');
+    return count;
+  }) as typeof readSync);
+  const model = await verificationPanelModel(f.store, 't1');
+  expect(model.findings.rows[0]).toMatchObject({findingId: 'growing-source', sourceState: 'UNAVAILABLE'});
+  expect(model.securityFindings?.items[0]).toMatchObject({findingId: 'growing-source', freshness: 'STALE'});
+});
+
+it('fails closed for a malformed durable declaration before freshness decisions', async () => {
+  const f = fixture(); f.save();
+  f.store.internal('test.corrupt-declaration', 't1', () => f.store.put('verificationDeclaration', 't1', 't1', {...f.declaration, environmentId: ''}));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for a durable observation whose key or custody disagrees with its body', async () => {
+  const f = fixture(); f.save();
+  f.store.internal('test.corrupt-observation', 't1', () => {
+    f.store.put('checkObservation', 'check-1', 't1', {...f.observation, checkId: 'different-check'});
+    f.store.put('checkObservation', 'other-thread-check', 't1', {...f.observation, checkId: 'other-thread-check', owner: {...owner, threadId: 'other-thread'}});
+  });
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for a durable assessment whose custody or identity disagrees with its body', async () => {
+  const f = fixture(); const saved = f.save();
+  f.store.internal('test.corrupt-assessment', 't1', () => f.store.put('assessment', saved.assessmentId, 't1', {...saved, threadId: 'other-thread'}));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for an unsettled effect whose storage key disagrees with its invocation', async () => {
+  const f = fixture(); f.save();
+  const effect: ToolEffectRecord = {effectId: 'effect-1', invocationId: 'effect-1', attemptId: 1, parentInvocationId: null, owner, toolId: 'external_write', definitionDigest: 'definition', privateArgumentCommitment: 'arguments', publicRedactedSummary: 'Write is not settled', targetPreconditions: [], approvalId: null, state: 'UNKNOWN_EXTERNAL_OUTCOME', providerReceiptRef: null, createdAt: f.stamp, updatedAt: f.stamp, threadId: 't1', transitions: [{from: 'DISPATCHED', to: 'UNKNOWN_EXTERNAL_OUTCOME', at: f.stamp}]};
+  f.store.internal('test.corrupt-effect', 't1', () => f.store.put('toolEffect', 'storage-key', 't1', effect));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
+});
+
+it('fails closed for a malformed durable thread before ownership projection', async () => {
+  const f = fixture(); f.save();
+  f.store.internal('test.corrupt-thread', 't1', () => f.store.put('thread', 't1', 't1', {id: 't1', epoch: 'not-a-number', runId: 'r1'}));
+  await expect(verificationPanelModel(f.store, 't1')).rejects.toMatchObject({code: 'VERIFICATION_STORE_INVALID'});
 });

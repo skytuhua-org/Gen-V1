@@ -1,7 +1,25 @@
-import { HarnessError, type Operation } from "../contracts/index.ts";
+import { HarnessError, type Operation, type Thread } from "../contracts/index.ts";
 import type { EffectState, ObservationFreshness, ToolEffectRecord } from "../contracts/tool-effects.ts";
 import type { RegistryEntry } from "./tool-authority.ts";
+import { storedRecoveryToolEffects, storedToolEffect, storedToolEffects, type ToolEffectLedger } from "./tool-effects.ts";
 import type { Store } from "../storage/store.ts";
+import { storedExecutionOperation, storedExecutionThread } from "./execution-context-state.ts";
+
+// Recovery quarantines malformed receipts as uncertain without blocking host startup.
+function recoveredOperation(store: Store, operationId: string): Operation | null {
+  try { return storedExecutionOperation(store, operationId); }
+  catch (error) {
+    if (error instanceof HarnessError && error.code === 'EXECUTION_CONTEXT_STORE_INVALID') return null;
+    throw error;
+  }
+}
+function recoveredThread(store: Store, threadId: string): Thread | null {
+  try { return storedExecutionThread(store, threadId); }
+  catch (error) {
+    if (error instanceof HarnessError && error.code === 'EXECUTION_CONTEXT_STORE_INVALID') return null;
+    throw error;
+  }
+}
 
 const now = () => new Date().toISOString();
 const appendTransition = (effect: ToolEffectRecord, to: EffectState, note: string): ToolEffectRecord => ({
@@ -15,9 +33,9 @@ const appendTransition = (effect: ToolEffectRecord, to: EffectState, note: strin
  * explicitly uncertain — the external outcome may or may not have happened.
  * PREPARED effects never left the host and stay durable; their owner was
  * revoked by recovery, so they fail closed rather than being replayable. */
-export function recoverEffects(store: Store): { uncertain: string[]; interrupted: string[] } {
-  const uncertain: string[] = [], interrupted: string[] = [];
-  for (const effect of store.all<ToolEffectRecord>("toolEffect")) {
+export function recoverEffects(store: Store, ledger?: ToolEffectLedger | readonly ToolEffectLedger[]): { uncertain: string[]; interrupted: string[] } {
+  const uncertain: string[] = [], interrupted: string[] = [], ledgers = ledger ? Array.isArray(ledger) ? ledger as readonly ToolEffectLedger[] : [ledger as ToolEffectLedger] : [];
+  for (const effect of storedRecoveryToolEffects(store)) {
     if (effect.state === "DISPATCHED") {
       // An operation dispatch that committed its own record before the crash is
       // a recorded result, not an uncertainty: settle the effect from it. The
@@ -25,18 +43,16 @@ export function recoverEffects(store: Store): { uncertain: string[]; interrupted
       // effect must genuinely be that operation's dispatch (same tool, thread
       // and revision) before the operation's outcome is inherited.
       const opMatch = /^operation:(.+)@(\d+)$/.exec(effect.invocationId);
-      const operation = opMatch ? store.get<Operation>("operation", opMatch[1]) : null;
-      const bound = Boolean(
-        operation &&
-        effect.toolId === "operation:" + operation!.kind &&
-        effect.threadId === operation!.threadId &&
-        effect.owner.threadId === operation!.threadId &&
-        Number(opMatch![2]) === operation!.revision);
+      const operation = opMatch ? recoveredOperation(store, opMatch[1]) : null;
+      // Recompute the exact authenticated dispatch and consumed approval.
+      // Without host custody, a matching name/precondition string is not proof.
+      const bound = Boolean(operation && ledgers.some(item => item.matchesRecoveredOperationDispatch(
+        effect, operation, recoveredThread(store, operation.threadId))));
       const recorded = bound && ["succeeded", "failed", "cancelled"].includes(operation!.status)
         ? ({ succeeded: "SUCCEEDED", failed: "FAILED", cancelled: "CANCELLED" } as const)[operation!.status as "succeeded" | "failed" | "cancelled"]
         : null;
       store.internal("toolEffect.recovered", effect.threadId, () => {
-        const current = store.get<ToolEffectRecord>("toolEffect", effect.invocationId);
+        const current = storedToolEffect(store, effect.invocationId);
         if (current?.state !== "DISPATCHED") return { effectId: effect.effectId };
         if (recorded)
           store.put("toolEffect", current.invocationId, current.threadId, { ...appendTransition(current, recorded, "host_restart: recorded in operation ledger"), outcome: { value: operation?.result ?? null, error: operation?.error ?? undefined } });
@@ -47,7 +63,7 @@ export function recoverEffects(store: Store): { uncertain: string[]; interrupted
       if (!recorded) uncertain.push(effect.invocationId);
     } else if (effect.state === "PREPARED") {
       store.internal("toolEffect.recovered", effect.threadId, () => {
-        const current = store.get<ToolEffectRecord>("toolEffect", effect.invocationId);
+        const current = storedToolEffect(store, effect.invocationId);
         if (current?.state === "PREPARED") store.put("toolEffect", current.invocationId, current.threadId, { ...appendTransition(current, "FAILED", "interrupted"), outcome: { error: "Interrupted before dispatch" } });
         return { effectId: effect.effectId };
       });
@@ -62,10 +78,10 @@ export function recoverEffects(store: Store): { uncertain: string[]; interrupted
  * is preserved — pending writes are never replayed. */
 export function disableEffects(store: Store): { marked: string[] } {
   const marked: string[] = [];
-  for (const effect of store.all<ToolEffectRecord>("toolEffect")) {
+  for (const effect of storedToolEffects(store)) {
     if (effect.state !== "DISPATCHED" && effect.state !== "PREPARED") continue;
     store.internal("toolEffect.rolledback", effect.threadId, () => {
-      const current = store.get<ToolEffectRecord>("toolEffect", effect.invocationId);
+      const current = storedToolEffect(store, effect.invocationId);
       if (current && !["SUCCEEDED", "FAILED", "CANCELLED", "DENIED"].includes(current.state))
         store.put("toolEffect", current.invocationId, current.threadId, appendTransition(current, "UNKNOWN_EXTERNAL_OUTCOME", "rolled_back"));
       return { effectId: effect.effectId };
@@ -104,7 +120,7 @@ export function retryDecision(effect: ToolEffectRecord, definition: RegistryEntr
  * the verified result as a new labeled record — process disappearance or a
  * disappearing artifact is never proof of success. */
 export function reconcileEffect(store: Store, invocationId: string): { invocationId: string; state: EffectState; basis: "recorded-result" | "unresolved"; transitions: ToolEffectRecord["transitions"] } {
-  const effect = store.get<ToolEffectRecord>("toolEffect", invocationId);
+  const effect = storedToolEffect(store, invocationId);
   if (!effect) throw new HarnessError("NOT_FOUND", "Tool effect unavailable");
   if (effect.state === "UNKNOWN_EXTERNAL_OUTCOME") return { invocationId, state: effect.state, basis: "unresolved", transitions: effect.transitions };
   return { invocationId, state: effect.state, basis: "recorded-result", transitions: effect.transitions };
@@ -113,7 +129,7 @@ export function reconcileEffect(store: Store, invocationId: string): { invocatio
 /** Observation freshness: separate from outcome. A page read at a sequence
  * fence older than the store is STALE; a record whose owner scope can no
  * longer be verified is INDETERMINATE. */
-export function observationFreshness(store: Store, fencedSequence: number | null): ObservationFreshness {
+export function effectReadFreshness(store: Store, fencedSequence: number | null): ObservationFreshness {
   if (fencedSequence === null) return "INDETERMINATE";
   if (fencedSequence < store.sequence) return "STALE";
   return "CURRENT";

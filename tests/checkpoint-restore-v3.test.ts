@@ -80,6 +80,37 @@ it("reviews a checkpoint with bounded side-by-side diffs", async () => {
   expect(file.diff).toContain("+old");
 });
 
+it("does not let malformed foreign checkpoints block another owner's history", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const foreignOwner = checkpointScope({ projectId: "project", threadId: "foreign-thread", workingCopyId: "wc-foreign", binding: { path: project } });
+  store.internal("fixture.foreign-checkpoints", "foreign-thread", () => {
+    store.put("workspaceCheckpoint", "chk-foreign-corrupt", "foreign-thread", { ...checkpoint, id: "chk-foreign-corrupt", scope: foreignOwner, files: null });
+    store.put("workspaceCheckpoint", "chk-foreign-legacy", null, { ...checkpoint, id: "chk-foreign-legacy", scope: foreignOwner });
+  });
+  const list = await service.list(owner);
+  expect(list.items.map(item => item.id)).toEqual([checkpoint.id]);
+});
+
+it("fails closed on malformed durable checkpoint evidence before restore decisions", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  store.internal("fixture.corrupt-checkpoint", owner.threadId, () => store.put("workspaceCheckpoint", checkpoint.id, owner.threadId, { ...checkpoint, files: null }));
+  await expect(service.detail(owner, checkpoint.id)).rejects.toMatchObject({ code: "WORKSPACE_CHECKPOINT_STORE_INVALID" });
+});
+
+it("fails closed on malformed durable restore-plan evidence before any write", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["code.ts"], approvalId: "approval-corrupt" });
+  store.internal("fixture.corrupt-plan", owner.threadId, () => store.put("workspaceRestorePlan", plan.id, owner.threadId, { ...plan, selectedPaths: null }));
+  await expect(service.applyRestore(owner, { planId: plan.id, approvalId: "approval-corrupt", root: project })).rejects.toMatchObject({ code: "WORKSPACE_CHECKPOINT_STORE_INVALID" });
+  expect((await readFile(join(project, "code.ts"), "utf8"))).toBe("old\n");
+});
+
 it("restores selected paths exactly with a recorded pre-restore checkpoint", async () => {
   const { project, service, owner, store } = await fixture();
   await writeFile(join(project, "a.txt"), "a-old\n");
@@ -182,6 +213,7 @@ it("provisions only manifest-pinned non-secret files", async () => {
   const target = join(root, "target");
   await mkdir(source);
   await mkdir(target);
+  await writeFile(join(target, "example.json"), Buffer.alloc(1024 * 1024 + 1, 65));
   await writeFile(join(source, "example.json"), '{ "ok": true }\n');
   const { createHash } = await import("node:crypto");
   const digest = createHash("sha256").update(await readFile(join(source, "example.json"))).digest("hex");
@@ -435,4 +467,16 @@ it("uses three exterior lines around each checkpoint diff hunk and joins meeting
   const joined = unifiedDiff("note.txt", before, bytes(touching)).diff!;
   expect(joined.match(/^@@[^\n]+/gm)).toEqual(["@@ -2,14 +2,14 @@"]);
   expect(joined).toContain("+changed 12\n line 13\n line 14\n line 15\n");
+});
+
+it("reports a checkpoint preview as unavailable for changed bytes outside UTF-8", () => {
+  const before = Buffer.from("café\n", "latin1"), after = Buffer.from("cafè\n", "latin1");
+  expect(before.equals(after)).toBe(false);
+  expect(unifiedDiff("legacy.txt", before, after)).toEqual({
+    diff: "Text preview unavailable for non-UTF-8 file legacy.txt.", truncated: true,
+  });
+  expect(unifiedDiff("legacy.txt", before, Buffer.from(before))).toEqual({ diff: null, truncated: false });
+  expect(unifiedDiff("utf8.txt", Buffer.from("caf�\n"), Buffer.from("café\n"))).toMatchObject({
+    diff: expect.stringContaining("-caf�\n+café"), truncated: false,
+  });
 });

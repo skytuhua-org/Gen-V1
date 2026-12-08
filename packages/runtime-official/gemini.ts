@@ -1,10 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
+import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
-import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
+import { hostSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
 import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES,PREDICTION_MAX_OUTPUT_BYTES} from '../runtime/model-only.ts';
 import { AcpConnection } from './acp.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
@@ -12,19 +13,54 @@ import { bounded, finite, type DriverContext, type HistoryReceipt, type Official
 import { saveManifest, secureDirectory, type ManifestState } from './manifest.ts';
 import { createHostMcp } from './mcp.ts';
 import { leadingReceipts } from './receipts.ts';
+import { readBoundFile } from '../core/file-access.ts';
 
 const BUILTIN_TOOLS = ['list_directory', 'read_file', 'read_many_files', 'glob', 'grep_search', 'run_shell_command', 'write_file', 'replace', 'web_fetch', 'google_web_search', 'write_todos', 'activate_skill', 'ask_user', 'get_internal_docs', 'invoke_agent', 'enter_plan_mode', 'exit_plan_mode', 'update_topic', 'complete_task', 'read_mcp_resource', 'list_mcp_resources', 'list_background_processes', 'read_background_output', 'tracker_create_task', 'tracker_update_task', 'tracker_get_task', 'tracker_list_tasks', 'tracker_add_dependency', 'tracker_visualize', 'take_snapshot'];
 
 async function assertGoogleLogin(dataDir: string): Promise<void> {
   let settings: { security?: { auth?: { selectedType?: unknown } } } | undefined;
-  try { settings = JSON.parse(await readFile(join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini', 'settings.json'), 'utf8')); }
+  try { settings = JSON.parse((await readBoundFile(join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini', 'settings.json'), 64 * 1024)).toString('utf8')); }
   catch { /* Authentication metadata only; never read oauth_creds.json. */ }
   if (settings?.security?.auth?.selectedType !== 'oauth-personal') throw new HarnessError('OFFICIAL_SUBSCRIPTION_REQUIRED', 'This connection requires your own Google account signed in directly through the official Gemini CLI. API-key, Vertex, gateway, and unknown authentication contexts are not accepted here.');
 }
 
 type GeminiConfigOption = { category?: unknown; type?: unknown; id?: unknown; options?: unknown; value?: unknown; name?: unknown; currentValue?: unknown };
 type GeminiLegacyModel = { modelId?: unknown; name?: unknown };
-interface AcpPromptResult { stopReason?: string; usage?: { inputTokens?: number; outputTokens?: number } }
+interface AcpPromptResult {
+  stopReason?: string;
+  usage?: { inputTokens?: number; outputTokens?: number; cachedReadTokens?: number; thoughtTokens?: number };
+}
+type GeminiUsageEvidence = Pick<AttemptUsageInputV1, 'attemptId' | 'phase' | 'attemptScope' | 'dispatch' | 'outcome' | 'source' | 'format' | 'raw' | 'measurementRef'> & { wireId: string };
+export type GeminiUsageContext = DriverContext & { onAttemptUsage?(evidence: GeminiUsageEvidence): void };
+type GeminiUsageCounters = { input?: unknown; output?: unknown; cacheRead?: unknown; reasoning?: unknown };
+type GeminiUsageReporter = (outcome: GeminiUsageEvidence['outcome'], counters?: GeminiUsageCounters) => void;
+const rawCounter = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+
+/** Gemini CLI 0.66.0 reports ACP prompt totals and stream-json session stats.
+ * Neither surface carries a physical request identity or retry coverage. */
+export function geminiUsageReporter(context: GeminiUsageContext, wireId: string, surface: 'acp-prompt' | 'stream-json-stats'): GeminiUsageReporter | undefined {
+  const observe = context.onAttemptUsage;
+  if (!observe) return;
+  const attemptId = randomUUID();
+  let reported = false;
+  return (outcome, counters) => {
+    if (reported || !context.current()) return;
+    reported = true;
+    const raw = {
+      input: rawCounter(counters?.input), output: rawCounter(counters?.output),
+      cacheRead: rawCounter(counters?.cacheRead), cacheWrite: null,
+      reasoning: rawCounter(counters?.reasoning), reportedCost: null,
+    };
+    const source = Object.values(raw).some(counter => counter !== null) ? 'sdk_session_aggregate' : 'unavailable';
+    try {
+      observe({
+        wireId, attemptId, phase: context.purpose === 'prediction' ? 'prediction' : 'unknown',
+        attemptScope: 'unresolved', dispatch: 'dispatch_uncertain', outcome, source, format: 'unknown', raw,
+        measurementRef: `gemini-cli@0.66.0:${surface}`,
+      });
+    } catch { /* Usage observation cannot interrupt delivery or teardown. */ }
+  };
+}
 interface AcpInitializeResult { protocolVersion?: number; agentCapabilities?: { mcpCapabilities?: { http?: boolean }; loadSession?: boolean }; authMethods?: { id?: unknown }[] }
 interface AcpSessionResult { sessionId?: string; configOptions?: unknown; models?: { availableModels?: unknown } }
 interface AcpSetConfigResult { configOptions?: GeminiConfigOption[] }
@@ -42,7 +78,7 @@ function advertisedModels(response: { configOptions?: unknown; models?: { availa
 }
 
 /** Published ACP v1 is supported explicitly. V2 has a different acceptance/state lifecycle. */
-export async function openGemini(context: DriverContext, spawnProcess: typeof spawn, modelId?: string, historyOnly = false): Promise<OfficialDriver> {
+export async function openGemini(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string, historyOnly = false): Promise<OfficialDriver> {
   await assertGoogleLogin(context.dataDir);
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
   if(context.purpose==='prediction'&&context.manifest.value.sessionId)throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions require a fresh conversation.');
@@ -65,7 +101,7 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
     telemetry: { enabled: false },
     advanced: { autoConfigureMemory: false },
   };
-  await Promise.all([writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 }), writeFile(promptPath, context.modelOnly?modelOnlySystemPrompt(context.purpose):hostSystemPrompt(context.memory), { mode: 0o600 })]);
+  await Promise.all([writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 }), writeFile(promptPath, context.modelOnly?modelOnlySystemPrompt(context.purpose):withPersonalInstructions(hostSystemPrompt(context.memory),context.personalInstructions), { mode: 0o600 })]);
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
   const command = officialRuntimeCommand('gemini-cli');
   const child = spawnProcess(command.file, [...command.args, '--acp', '--extensions', '__harness_no_extensions__', '--allowed-mcp-server-names', 'host'], {
@@ -124,14 +160,21 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
   async function drain() {
     if (processing) return;
     processing = true;
+    let report: GeminiUsageReporter | undefined;
     try {
       while (queue.length) {
         assert(); activeWire = queue.shift()!; content = '';
+        report = geminiUsageReporter(context, activeWire.uuid, 'acp-prompt');
         const result = await prompt(activeWire.text);
         // v1 replies only when the prompt completes. A successful non-cancelled terminal
         // response proves the prompt entered the official runtime; stdin writes do not.
         if (result.stopReason !== 'cancelled') await context.observed(activeWire.uuid);
         assert();
+        report?.(result.stopReason === 'cancelled' ? 'cancelled' : 'completed', {
+          input: result.usage?.inputTokens, output: result.usage?.outputTokens,
+          cacheRead: result.usage?.cachedReadTokens, reasoning: result.usage?.thoughtTokens,
+        });
+        report = undefined;
         if (content) context.event('assistant.message', { messageId: randomUUID(), content, inputIds: result.stopReason === 'cancelled' ? [] : context.inputIds([activeWire.uuid]) });
         context.event('usage', { usage: { ...contextUsage, inputTokens: finite(result.usage?.inputTokens), outputTokens: finite(result.usage?.outputTokens), cost: null, sessionPercent: null, weeklyPercent: null, activity: queue.length ? 'running' : 'idle' } });
         activeWire = undefined;
@@ -139,6 +182,7 @@ export async function openGemini(context: DriverContext, spawnProcess: typeof sp
       }
     } catch (error) {
       if (context.current() && !closed) {
+        report?.(error instanceof HarnessError && error.code === 'OFFICIAL_PROTOCOL_TIMEOUT' ? 'timeout' : 'failed');
         try { context.event('error', { message: error instanceof Error ? error.message : 'Official Gemini CLI failed. Delivery remains uncertain.' }); } catch { /* Notification cannot prevent settlement. */ }
         try { context.event('settled', { aborted: false }); } catch { /* Notification cannot prevent teardown. */ }
         await driver.close();

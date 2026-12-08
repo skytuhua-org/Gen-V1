@@ -1,8 +1,10 @@
-import Fastify, { type FastifyInstance, type FastifyRequest } from 'fastify';
-import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
-import { readFile } from 'node:fs/promises';
+import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
+import fastifyRateLimit from '@fastify/rate-limit';
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError } from '../../packages/contracts/index.ts';
+import { readBoundFile } from '../../packages/core/file-access.ts';
+import { RequestRateLimit } from './request-rate-limit.ts';
 import {
   DEVICE_GRANT_TTL_MS,
   DEVICE_TOKEN_BYTES,
@@ -30,8 +32,12 @@ import {
   type PairingRequestV1,
 } from '../../packages/contracts/paired-device.ts';
 import { capabilityEnabled } from '../../packages/core/capability-flags.ts';
-import type { Store } from '../../packages/storage/store.ts';
+import { sha256Hex } from '../../packages/core/hash.ts';
+import { writeStoreEvent, type Store } from '../../packages/storage/store.ts';
 import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
+
+const PAIRING_PRUNE_BATCH = 16;
+const TLS_IDENTITY_MAX_BYTES = 64 * 1024;
 
 /** M17 device pairing host (S02/D01/D02). The host owns pairing records and
  * grants in the canonical Store; a presented code is never sufficient without
@@ -40,22 +46,64 @@ import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
  * bytes leave the host only inside the single issuing/confirming response,
  * never in the durable event log, receipts or snapshots (T01). */
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const iso = (ms: number) => new Date(ms).toISOString();
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join('') === [...b].sort().join('');
+function invalidPairingState(): never { throw new HarnessError('DEVICE_PAIRING_STORE_INVALID', 'Durable device pairing state is invalid.'); }
+function parsePairingJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidPairingState(); }
+}
+function pairingRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
+  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as { id: string; threadId: string | null; body: string }[])
+    .map(row => ({ id: row.id, threadId: row.threadId, value: parsePairingJson(row.body) }));
+}
+function pairingRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
+  return row === undefined ? null : { threadId: row.threadId, value: parsePairingJson(row.body) };
+}
+function checkedPairingState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidPairingState();
+  return parsed.data as T;
+}
+function checkedPairingRequest(value: unknown, pairingId: string, threadId: string | null): PairingRequestV1 {
+  const parsed = pairingRequestV1Schema.safeParse(value);
+  if (!parsed.success || parsed.data.pairingId !== pairingId || threadId !== null) invalidPairingState();
+  return parsed.data;
+}
+function checkedDeviceGrant(value: unknown, grantId: string, threadId: string | null): DeviceGrantV1 {
+  const parsed = deviceGrantV1Schema.safeParse(value);
+  if (!parsed.success || parsed.data.grantId !== grantId || threadId !== null) invalidPairingState();
+  return parsed.data;
+}
+function storedPairingRequest(store: Store, pairingId: string): PairingRequestV1 | null {
+  const row = pairingRow(store, 'pairingRequest', pairingId);
+  return row === null ? null : checkedPairingRequest(row.value, pairingId, row.threadId);
+}
+function storedDeviceGrant(store: Store, grantId: string): DeviceGrantV1 | null {
+  const row = pairingRow(store, 'deviceGrant', grantId);
+  return row === null ? null : checkedDeviceGrant(row.value, grantId, row.threadId);
+}
 
-interface RateDeps { now?: () => number }
+const pairingProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
+function storedPairingProject(store: Store, projectId: string): {id: string; authority: {kind?: string}} | null {
+  const row = pairingRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedPairingState(pairingProjectSchema, row.value) as {id: string; authority: {kind?: string}};
+  if (project.id !== projectId || row.threadId !== null) invalidPairingState();
+  return project;
+}
+
+interface RateDeps { now?: () => number; submitInputAvailable?: () => boolean }
 
 export class DevicePairingHost {
   private readonly failures = new Map<string, number[]>();
   constructor(private readonly store: Store, private readonly deps: RateDeps = {}) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
-  private write<T>(type: string, apply: () => T): T {
-    return this.store.inTransaction ? apply() : this.store.internal(type, null, apply) as T;
-  }
+  private inputAvailable(): boolean { return capabilityEnabled('remote.submitInputV1') && this.deps.submitInputAvailable?.() === true; }
 
-  private requests(): PairingRequestV1[] { return this.store.all<PairingRequestV1>('pairingRequest'); }
-  private grants(): DeviceGrantV1[] { return this.store.all<DeviceGrantV1>('deviceGrant'); }
+  private requests(): PairingRequestV1[] { return pairingRows(this.store, 'pairingRequest').map(row => checkedPairingRequest(row.value, row.id, row.threadId)); }
+  private grants(): DeviceGrantV1[] { return pairingRows(this.store, 'deviceGrant').map(row => checkedDeviceGrant(row.value, row.id, row.threadId)); }
 
   /** D02: failed attempts are bounded per authenticated session/client
    * binding. The caller supplies the binding from its authenticated context —
@@ -63,19 +111,29 @@ export class DevicePairingHost {
    * pending records. */
   private rateLimit(binding: string) {
     const cutoff = this.now() - PAIRING_FAILED_ATTEMPT_WINDOW_MS;
-    const kept = (this.failures.get(binding) ?? []).filter(at => at > cutoff);
-    if (kept.length >= PAIRING_MAX_FAILED_ATTEMPTS) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many failed pairing attempts. Try again later.');
-    this.failures.set(binding, kept);
+    // fail() moves the latest failure to the end. Reclaim idle identities in
+    // bounded batches without allocating counters for successful callers.
+    let pruned = 0;
+    for (const [key, hits] of this.failures) {
+      if (pruned === PAIRING_PRUNE_BATCH || hits.some(at => at > cutoff)) break;
+      this.failures.delete(key);
+      pruned++;
+    }
+    const hits = this.failures.get(binding);
+    if (hits && hits.filter(at => at > cutoff).length >= PAIRING_MAX_FAILED_ATTEMPTS)
+      throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many failed pairing attempts. Try again later.');
   }
   private fail(binding: string) {
-    const kept = (this.failures.get(binding) ?? []).filter(at => at > this.now() - PAIRING_FAILED_ATTEMPT_WINDOW_MS);
-    kept.push(this.now());
+    const stamp = this.now();
+    const kept = (this.failures.get(binding) ?? []).filter(at => at > stamp - PAIRING_FAILED_ATTEMPT_WINDOW_MS);
+    kept.push(stamp);
+    this.failures.delete(binding);
     this.failures.set(binding, kept);
   }
 
   private requestByChallenge(challenge: string): PairingRequestV1 | null {
     if (!/^[a-f0-9]{64}$/.test(challenge)) return null;
-    const verifier = Buffer.from(sha256(challenge), 'utf8');
+    const verifier = Buffer.from(sha256Hex(challenge), 'utf8');
     for (const request of this.requests()) {
       const expected = Buffer.from(request.verifier, 'utf8');
       if (expected.length === verifier.length && timingSafeEqual(expected, verifier)) return request;
@@ -91,12 +149,10 @@ export class DevicePairingHost {
     if (!capabilityEnabled('remote.readSyncV1')) throw new HarnessError('CAPABILITY_DENIED', 'Remote read synchronization is disabled on this host.');
     this.rateLimit(clientBinding);
     const cutoff = this.now();
-    const pending = this.requests().filter(item => (item.state === 'ISSUED' || item.state === 'PENDING_APPROVAL') && Date.parse(item.expiresAt) > cutoff);
-    if (pending.length >= PAIRING_MAX_PENDING) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many pending pairing requests. Approve or deny existing requests first.');
     const challenge = randomBytes(PAIRING_CHALLENGE_BYTES).toString('hex');
     const request: PairingRequestV1 = pairingRequestV1Schema.parse({
       pairingId: `pair-${randomUUID()}`,
-      verifier: sha256(challenge),
+      verifier: sha256Hex(challenge),
       deviceIdentity: null,
       requestedScopes: [],
       requestedProjects: [],
@@ -106,7 +162,19 @@ export class DevicePairingHost {
       claimedAt: null,
       consumedAt: null,
     });
-    const issued = this.write('device.pairing.issued', () => {
+    const issued = writeStoreEvent(this.store,'device.pairing.issued', () => {
+      let pending = 0, pruned = 0;
+      for (const item of this.requests()) {
+        const expires = Date.parse(item.expiresAt);
+        if (expires > cutoff && (item.state === 'ISSUED' || item.state === 'PENDING_APPROVAL')) pending++;
+        // Preserve recent expiry/replay diagnostics. Only the one-time request
+        // expires here; grants, events and receipts remain durable.
+        if (expires <= cutoff - PAIRING_CHALLENGE_TTL_MS && pruned < PAIRING_PRUNE_BATCH) {
+          this.store.remove('pairingRequest', item.pairingId);
+          pruned++;
+        }
+      }
+      if (pending >= PAIRING_MAX_PENDING) throw new HarnessError(PAIRING_RATE_LIMITED, 'Too many pending pairing requests. Approve or deny existing requests first.');
       this.store.put('pairingRequest', request.pairingId, null, request);
       return { pairingId: request.pairingId, expiresAt: request.expiresAt };
     });
@@ -128,10 +196,10 @@ export class DevicePairingHost {
     const expired = Date.parse(request.expiresAt) <= this.now();
     if (expired || request.state !== 'ISSUED') {
       this.fail(clientBinding);
-      if (expired && request.state === 'ISSUED') this.write('device.pairing.expired', () => this.store.put('pairingRequest', request.pairingId, null, { ...request, state: 'EXPIRED' as const }));
+      if (expired && request.state === 'ISSUED') writeStoreEvent(this.store,'device.pairing.expired', () => this.store.put('pairingRequest', request.pairingId, null, { ...request, state: 'EXPIRED' as const }));
       throw new HarnessError(expired ? PAIRING_EXPIRED : PAIRING_CONSUMED, expired ? 'The pairing code expired.' : 'The pairing code was already used.');
     }
-    return this.write('device.pairing.claimed', () => {
+    return writeStoreEvent(this.store,'device.pairing.claimed', () => {
       const claimed: PairingRequestV1 = { ...request, state: 'PENDING_APPROVAL', deviceIdentity, requestedScopes: scopes, requestedProjects: projects, claimedAt: iso(this.now()) };
       this.store.put('pairingRequest', request.pairingId, null, claimed);
       return claimed;
@@ -141,7 +209,7 @@ export class DevicePairingHost {
   private projectsExist(projects: readonly string[]) {
     for (const projectId of projects) {
       if (projectId === PERSONAL_PROJECT_SCOPE) continue;
-      const project = this.store.get<{ authority?: { kind?: string } }>('workspaceProject', projectId);
+      const project = storedPairingProject(this.store, projectId);
       if (!project || project.authority?.kind !== 'local') throw new HarnessError('CAPABILITY_DENIED', 'A requested project is not a connected personal project.');
     }
   }
@@ -153,18 +221,18 @@ export class DevicePairingHost {
   confirmChallenge(pairingId: string, approval: { scopes: DeviceScope[]; projects: string[]; evidenceConsent?: boolean }, sessionId: string): { grant: DeviceGrantV1; deviceToken: string } {
     const binding = `session:${sessionId}`;
     this.rateLimit(binding);
-    const request = this.store.get<PairingRequestV1>('pairingRequest', pairingId);
+    const request = storedPairingRequest(this.store, pairingId);
     if (!request || request.state !== 'PENDING_APPROVAL' || !request.deviceIdentity) { this.fail(binding); throw new HarnessError(PAIRING_DENIED, 'No device is waiting for approval on this request.'); }
     if (Date.parse(request.expiresAt) <= this.now()) {
       this.fail(binding);
-      this.write('device.pairing.expired', () => this.store.put('pairingRequest', pairingId, null, { ...request, state: 'EXPIRED' as const }));
+      writeStoreEvent(this.store,'device.pairing.expired', () => this.store.put('pairingRequest', pairingId, null, { ...request, state: 'EXPIRED' as const }));
       throw new HarnessError(PAIRING_EXPIRED, 'The pairing code expired.');
     }
     if (!sameSet(approval.scopes, request.requestedScopes) || !sameSet(approval.projects, request.requestedProjects)) {
       this.fail(binding);
       throw new HarnessError(PAIRING_SCOPE_CHANGED, 'Approval must match the requested projects and capabilities. Deny or let the device request again.');
     }
-    if (approval.scopes.includes('SUBMIT_INPUT')) throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote input submission is not available in this release.');
+    if (approval.scopes.includes('SUBMIT_INPUT') && !this.inputAvailable()) throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote input submission is disabled on this host.');
     if (approval.scopes.includes('VIEW_EVIDENCE') && approval.evidenceConsent !== true) throw new HarnessError('CAPABILITY_DENIED', 'Evidence read access requires a separate explicit approval.');
     this.projectsExist(approval.projects);
     const token = randomBytes(DEVICE_TOKEN_BYTES).toString('hex');
@@ -173,18 +241,18 @@ export class DevicePairingHost {
       deviceId: request.deviceIdentity.deviceId,
       deviceIdentity: request.deviceIdentity,
       userBinding: 'local-host',
-      approverSessionDigest: sha256(sessionId),
+      approverSessionDigest: sha256Hex(sessionId),
       scopes: [...new Set(approval.scopes)],
       approvedProjects: [...new Set(approval.projects)],
       issuedAt: iso(this.now()),
       expiresAt: iso(this.now() + DEVICE_GRANT_TTL_MS),
       revokedAt: null,
       grantGeneration: 1,
-      deviceTokenDigest: sha256(token),
+      deviceTokenDigest: sha256Hex(token),
       lastSeenAt: null,
     });
-    const outcome = this.write('device.pairing.approved', () => {
-      const live = this.store.get<PairingRequestV1>('pairingRequest', pairingId);
+    const outcome = writeStoreEvent(this.store,'device.pairing.approved', () => {
+      const live = storedPairingRequest(this.store, pairingId);
       if (!live || live.state !== 'PENDING_APPROVAL') throw new HarnessError(PAIRING_CONSUMED, 'The pairing code was already used.');
       this.store.put('pairingRequest', pairingId, null, { ...live, state: 'CONSUMED' as const, consumedAt: iso(this.now()) });
       this.store.put('deviceGrant', grant.grantId, null, grant);
@@ -194,9 +262,9 @@ export class DevicePairingHost {
   }
 
   denyChallenge(pairingId: string): PairingRequestV1 {
-    const request = this.store.get<PairingRequestV1>('pairingRequest', pairingId);
+    const request = storedPairingRequest(this.store, pairingId);
     if (!request || request.state !== 'PENDING_APPROVAL') throw new HarnessError(PAIRING_DENIED, 'No device is waiting for approval on this request.');
-    return this.write('device.pairing.denied', () => {
+    return writeStoreEvent(this.store,'device.pairing.denied', () => {
       const denied: PairingRequestV1 = { ...request, state: 'DENIED', consumedAt: iso(this.now()) };
       this.store.put('pairingRequest', pairingId, null, denied);
       return denied;
@@ -207,11 +275,11 @@ export class DevicePairingHost {
    * issued under the old generation dies immediately. Always available —
    * revocation is the rollback surface, never a gated capability. */
   revokeGrant(grantId: string): DeviceGrantV1 {
-    const grant = this.store.get<DeviceGrantV1>('deviceGrant', grantId);
+    const grant = storedDeviceGrant(this.store, grantId);
     if (!grant) throw new HarnessError('NOT_FOUND', 'Unknown device grant.');
     if (grant.revokedAt) return grant;
-    return this.write('device.grant.revoked', () => {
-      const live = this.store.get<DeviceGrantV1>('deviceGrant', grantId)!;
+    return writeStoreEvent(this.store,'device.grant.revoked', () => {
+      const live = storedDeviceGrant(this.store, grantId)!;
       const revoked: DeviceGrantV1 = { ...live, revokedAt: iso(this.now()), grantGeneration: live.grantGeneration + 1 };
       this.store.put('deviceGrant', grantId, null, revoked);
       return revoked;
@@ -232,7 +300,7 @@ export class DevicePairingHost {
    * is the UI's last-seen display (U01) and is written at most once a minute. */
   authenticateDevice(token: string): DeviceGrantV1 {
     if (!/^[a-f0-9]{64}$/.test(token)) throw new HarnessError('CAPABILITY_DENIED', 'A device credential is required.');
-    const digest = Buffer.from(sha256(token), 'utf8');
+    const digest = Buffer.from(sha256Hex(token), 'utf8');
     let found: DeviceGrantV1 | null = null;
     for (const grant of this.grants()) {
       const expected = Buffer.from(grant.deviceTokenDigest, 'utf8');
@@ -242,8 +310,8 @@ export class DevicePairingHost {
     if (found.revokedAt) throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
     if (found.expiresAt && Date.parse(found.expiresAt) <= this.now()) throw new HarnessError('CAPABILITY_DENIED', 'This device grant expired.');
     if (!found.lastSeenAt || Date.parse(found.lastSeenAt) < this.now() - 60_000) {
-      const seen = this.write('device.grant.seen', () => {
-        const live = this.store.get<DeviceGrantV1>('deviceGrant', found!.grantId);
+      const seen = writeStoreEvent(this.store,'device.grant.seen', () => {
+        const live = storedDeviceGrant(this.store, found!.grantId);
         if (!live || live.revokedAt) return live!;
         const updated = { ...live, lastSeenAt: iso(this.now()) };
         this.store.put('deviceGrant', live.grantId, null, updated);
@@ -256,7 +324,7 @@ export class DevicePairingHost {
   }
 
   liveGrant(grantId: string): DeviceGrantV1 {
-    const grant = this.store.get<DeviceGrantV1>('deviceGrant', grantId);
+    const grant = storedDeviceGrant(this.store, grantId);
     if (!grant) throw new HarnessError('NOT_FOUND', 'Unknown device grant.');
     if (grant.revokedAt) throw new HarnessError('DEVICE_GRANT_REVOKED', 'This device grant was revoked.');
     return grant;
@@ -273,12 +341,12 @@ export class DevicePairingHost {
         revokedAt: grant.revokedAt, lastSeenAt: grant.lastSeenAt, grantGeneration: grant.grantGeneration,
         state: grant.revokedAt ? 'revoked' : grant.expiresAt && Date.parse(grant.expiresAt) <= now ? 'expired' : 'active',
       })),
-      pending: this.requests().filter(item => item.state === 'PENDING_APPROVAL').map(item => ({
+      pending: this.requests().filter(item => item.state === 'PENDING_APPROVAL' && Date.parse(item.expiresAt) > now).map(item => ({
         pairingId: item.pairingId, deviceIdentity: item.deviceIdentity, requestedScopes: item.requestedScopes,
         requestedProjects: item.requestedProjects, claimedAt: item.claimedAt, expiresAt: item.expiresAt,
       })),
       readOnly: true,
-      submitInputAvailable: false,
+      submitInputAvailable: this.inputAvailable(),
     };
   }
 }
@@ -327,15 +395,15 @@ export function remoteTransportDecision(config: unknown): { state: 'ENABLED' | '
 /** Builds — but does not listen — the device-facing remote surface. Requires
  * the configured TLS identity and client authentication; the certificate and
  * key are read from the supplied deployment paths and no other origin is
- * trusted. Submission/approval routes fail closed with REMOTE_INPUT_DISABLED
- * until their M09/M02 bindings are proven (S08). */
+ * trusted. Submission/approval routes fail closed unless the explicitly granted
+ * durable-input/M02 authority adapter is present (S08). */
 export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync: ReadSyncHost, config: unknown): Promise<FastifyInstance> {
   const decision = remoteTransportDecision(config);
   if (decision.state !== 'ENABLED') throw new HarnessError(REMOTE_TRANSPORT_DISABLED, 'A remote listener requires the configured TLS identity and client authentication; it is not available.');
   const parsed = remoteTransportConfigV1Schema.parse(config);
   let cert: Buffer, key: Buffer;
   try {
-    [cert, key] = await Promise.all([readFile(parsed.tls.certPath), readFile(parsed.tls.keyPath)]);
+    [cert, key] = await Promise.all([readBoundFile(parsed.tls.certPath, TLS_IDENTITY_MAX_BYTES), readBoundFile(parsed.tls.keyPath, TLS_IDENTITY_MAX_BYTES)]);
   } catch {
     throw new HarnessError(REMOTE_TRANSPORT_DISABLED, 'The configured TLS certificate or key is unreadable; remote access stays disabled.');
   }
@@ -344,22 +412,44 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
   // detail; everything else collapses to a generic failure.
   app.setErrorHandler((error, _request, reply) => {
     const known = error instanceof HarnessError, malformed = error instanceof z.ZodError;
-    const code = known ? error.code : malformed ? 'INVALID_INPUT' : 'HOST_ERROR';
-    const status = code === 'NOT_FOUND' ? 404
+    const rateLimited = (error as { statusCode?: unknown }).statusCode === 429;
+    const code = rateLimited ? 'RATE_LIMITED' : known ? error.code : malformed ? 'INVALID_INPUT' : 'HOST_ERROR';
+    const status = rateLimited ? 429 : code === 'NOT_FOUND' ? 404
       : code === 'REMOTE_INPUT_DISABLED' || code === 'CAPABILITY_DENIED' || code === 'DEVICE_GRANT_REVOKED' ? 403
       : known || malformed ? 400 : 500;
-    reply.code(status).send({ error: { code, message: known || malformed ? error.message : 'The remote host could not complete this request' } });
+    reply.code(status).send({ error: { code, message: rateLimited ? 'Too many remote requests. Wait before retrying.' : known || malformed ? error.message : 'The remote host could not complete this request' } });
   });
+  // Precise pairing, credential and grant budgets below remain authoritative; this is a coarse per-socket ceiling.
+  await app.register(fastifyRateLimit, { max: 5000, timeWindow: '1 minute' });
+  const rateWindowMs = 60_000;
+  const pairingRate = new RequestRateLimit(rateWindowMs);
+  const missingCredentialRate = new RequestRateLimit(rateWindowMs);
+  const lookupRate = new RequestRateLimit(rateWindowMs);
+  const grantRate = new RequestRateLimit(rateWindowMs);
+  const limited = (reply: FastifyReply) => reply.header('Retry-After', Math.ceil(rateWindowMs / 1000)).code(429)
+    .send({ error: { code: 'RATE_LIMITED', message: 'Too many remote requests. Wait before retrying.' } });
   app.addHook('onRequest', async (request, reply) => {
-    if (request.url === '/remote/pair/claim') return;
     reply.header('Cache-Control', 'no-store');
+    if (request.url === '/remote/pair/claim') {
+      if (!pairingRate.consume(request.ip, 30)) return limited(reply);
+      return;
+    }
     const token = /^Bearer ([a-f0-9]{64})$/.exec(String(request.headers.authorization ?? ''))?.[1];
-    if (!token) return reply.code(401).send({ error: { code: 'AUTH_REQUIRED', message: 'A device credential is required.' } });
-    try { (request as FastifyRequest & { deviceGrant?: DeviceGrantV1 }).deviceGrant = pairing.authenticateDevice(token); }
+    if (!token) {
+      if (!missingCredentialRate.consume(request.ip, 30)) return limited(reply);
+      return reply.code(401).send({ error: { code: 'AUTH_REQUIRED', message: 'A device credential is required.' } });
+    }
+    // Bound credential lookups before reading the Store. The larger socket budget
+    // leaves room for multiple granted devices to share one local or NAT address.
+    if (!lookupRate.consume(request.ip, 300)) return limited(reply);
+    let grant: DeviceGrantV1;
+    try { grant = pairing.authenticateDevice(token); }
     catch (error) {
       const code = error instanceof HarnessError ? error.code : 'CAPABILITY_DENIED';
       return reply.code(code === 'DEVICE_GRANT_REVOKED' ? 403 : 401).send({ error: { code, message: error instanceof Error ? error.message : 'The device credential was rejected.' } });
     }
+    if (!grantRate.consume(grant.grantId, 120)) return limited(reply);
+    (request as FastifyRequest & { deviceGrant?: DeviceGrantV1 }).deviceGrant = grant;
   });
   const grantOf = (request: FastifyRequest) => (request as FastifyRequest & { deviceGrant?: DeviceGrantV1 }).deviceGrant!;
   const claimSchema = z.strictObject({
@@ -378,11 +468,9 @@ export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync
     const advance = request.query.advance === '1';
     return advance ? sync.advance(grantOf(request), cursor) : sync.page(grantOf(request), cursor);
   });
-  app.post('/remote/input/submit', { bodyLimit: 2048 }, async () => {
-    throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote input submission is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
-  });
-  app.post('/remote/operations/approve', { bodyLimit: 2048 }, async () => {
-    throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote operation approval is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
-  });
+  app.post('/remote/input/submit', { bodyLimit: 66 * 1024 }, async request =>
+    sync.submitInput(grantOf(request), request.body ?? {}));
+  app.post('/remote/operations/approve', { bodyLimit: 2048 }, async request =>
+    sync.approveOperation(grantOf(request), request.body ?? {}));
   return app;
 }

@@ -60,6 +60,32 @@ def scripted_acp() -> None:
                 first = "M04_INSTRUCTION_ONE_SENTINEL" in prompt
                 second = "M04_INSTRUCTION_TWO_SENTINEL" in prompt
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
+            elif "SCOPED_RECEIPT_FIXTURE" in prompt:
+                content = "receipt sees original=" + str(int("SCOPED_WRITE_FIXTURE" in prompt))
+            elif "SCOPED_WRITE_FIXTURE" in prompt:
+                if "scoped-prepare-result" in prompt:
+                    content = "unexpected scoped final"
+                elif "scoped-read-result" in prompt:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-prepare", "type": "function", "function": {"name": "file_replace_prepare", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"})}}) + '</tool_call>'
+                else:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-read", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs"})}}) + '</tool_call>'
+            elif "STREAM_REASONING_FIXTURE" in prompt:
+                content = ""
+                for part in ("<thi", "nk>private reasoning</think>", "public answer"):
+                    print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
+            elif "STREAM_SPLIT_FIXTURE" in prompt:
+                content = ""
+                for part in ("Hel", "lo", " streamed"):
+                    print(json.dumps({"jsonrpc": "2.0", "method": "session/update", "params": {"sessionId": "fixture", "update": {"sessionUpdate": "agent_message_chunk", "content": {"type": "text", "text": part}}}}), flush=True)
+            elif "PLAIN_LANE_SHAPE_FIXTURE" in prompt:
+                content = json.dumps({
+                    "identity": "Hermes Agent inside Generative Harness" in prompt,
+                    "help": "Hermes configuration or troubleshooting" in prompt,
+                    "profile": "Active isolated Hermes profile" in prompt,
+                    "timestamp": "Conversation started:" in prompt,
+                    "system": "plain lane system" in prompt,
+                    "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
+                })
             elif "PLAIN_REPLY_ONLY" in prompt:
                 content = "A plain source reply."
             elif '"success": true' in prompt or '"success":true' in prompt:
@@ -71,6 +97,100 @@ def scripted_acp() -> None:
             result = {"stopReason": "end_turn"}
         if "id" in msg:
             print(json.dumps({"jsonrpc": "2.0", "id": msg["id"], "result": result}), flush=True)
+
+
+class ACPStreamParserFixture(unittest.TestCase):
+    def setUp(self):
+        sys.path.insert(0, str(ROOT / ".harness-hermes-python-deps"))
+        sys.path.insert(0, str(ROOT / "third-party/hermes-agent/upstream"))
+        spec = importlib.util.spec_from_file_location("acp_stream_parser_fixture", WORKER)
+        self.worker_module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.worker_module)
+        from agent.acp_openai_bridge import extract_tool_calls_from_text
+        self.extract = extract_tool_calls_from_text
+
+    def parse(self, parts):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for part in parts:
+            out.extend(parser.feed(part))
+        out.extend(parser.flush())
+        return out
+
+    def test_split_xml_tool_call_never_streams_protocol_text(self):
+        raw = 'hel<tool_call>{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{\\"name\\":\\"s\\"}"}}</tool_call> after'
+        pieces = [raw[index:index + 3] for index in range(0, len(raw), 3)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'hel after')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.name, 'skill_view')
+        self.assertNotIn('<tool_call>', ''.join(str(value) for _kind, value in out))
+
+    def test_bare_json_tool_call_is_typed_and_normal_json_is_public_after_completion(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse(['pre ', call[:20], call[20:], ' post'])
+        self.assertEqual([kind for kind, _value in out], ['text', 'tool_call', 'text'])
+        normal = self.parse(['normal {"a":', '1} post'])
+        self.assertEqual(''.join(value for kind, value in normal if kind == 'text'), 'normal {"a":1} post')
+
+    def test_unterminated_tool_protocol_is_withheld_not_rendered(self):
+        out = self.parse(['safe <tool_call>{"id":"x"'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+        bare = self.parse(['safe {"id":"x","type":"function","function":{"name":"skill_view"'])
+        self.assertEqual(''.join(value for kind, value in bare if kind == 'text'), 'safe ')
+        malformed = self.parse(['{"id":"x","type":"function","function":{"name":7,"arguments":"{}"}}'])
+        self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
+        self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
+    def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
+        out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {"a":"<", "b":1} after')
+
+    def test_close_delimiter_inside_quoted_tool_argument_does_not_end_the_call(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "skill_view", "arguments": json.dumps({"value": "</tool_call>"})}})
+        raw = 'before <tool_call>' + body + '</tool_call> after'
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.arguments, '{"value": "</tool_call>"}')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'before  after')
+
+    def test_ordinary_json_function_key_remains_public_text(self):
+        raw = 'result {"function":{"nested":true},"value":1} done'
+        out = self.parse([raw[:18], raw[18:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_closed_tool_block_is_withheld_without_swallowing_answer(self):
+        raw = '<tool_call>{"id":"x","type":"function","function":{"arguments":"{}"}}</tool_call>answer'
+        out = self.parse([raw])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_bare_function_call_without_id_is_withheld_as_protocol(self):
+        raw = '{"type":"function","function":{"name":"skill_view","arguments":"{}"}} answer'
+        out = self.parse([raw])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+
+    def test_formatted_xml_tool_call_and_function_definition_json(self):
+        body = chr(10) + json.dumps({"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}, indent=2) + chr(10)
+        out = self.parse(['<tool_call>' + body + '</tool_call>answer'])
+        self.assertEqual(len([v for k,v in out if k == 'tool_call']), 1)
+        self.assertEqual(''.join(v for k,v in out if k == 'text'), 'answer')
+        definition = '{"type":"function","function":{"name":"skill_view","parameters":{"type":"object"}}}'
+        public = self.parse([definition])
+        self.assertEqual(''.join(v for k,v in public if k == 'text'), definition)
+
+    def test_reasoning_scrubber_preserves_turkish_text_after_hidden_block(self):
+        sys.path.insert(0, str(ROOT / 'third-party/hermes-agent/upstream'))
+        from agent.think_scrubber import StreamingThinkScrubber
+        scrubber = StreamingThinkScrubber()
+        visible = self.worker_module.scrub_stream_text(scrubber, '<think>İ private</think>İstanbul answer')
+        visible += self.worker_module.scrub_stream_text(scrubber, '', flush=True)
+        self.assertEqual(visible, 'İstanbul answer')
 
 
 class ContextCaptureFixture(unittest.TestCase):
@@ -259,6 +379,88 @@ class AutomaticContainmentFixture(unittest.TestCase):
         self.assertNotIn("_compress_context", vars(self.agent))
 
 
+class WorkerControlPlaneFixture(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("worker_control_plane_fixture", WORKER)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def test_main_routes_cancel_and_dispose_to_a_separate_control_executor(self):
+        module = self.module
+        created = []
+        submissions = []
+
+        class FakeExecutor:
+            def __init__(self, max_workers, thread_name_prefix):
+                self.max_workers = max_workers
+                self.thread_name_prefix = thread_name_prefix
+                self.shutdown_called = False
+                created.append(self)
+
+            def submit(self, fn, request):
+                submissions.append((self, fn, request))
+
+            def shutdown(self, wait=False, cancel_futures=True):
+                self.shutdown_called = True
+
+        lines = [
+            json.dumps({"id": 1, "method": "hello", "params": {}}) + "\n",
+            json.dumps({"id": 2, "method": "skills.list", "params": {}}) + "\n",
+            json.dumps({"id": 3, "method": "agent.cancel", "params": {}}) + "\n",
+            json.dumps({"id": 4, "method": "agent.dispose", "params": {}}) + "\n",
+            json.dumps({"id": 5, "method": "agent.cancelBackground", "params": {}}) + "\n",
+        ]
+        original_executor = module.ThreadPoolExecutor
+        original_stdin = sys.stdin
+        original_emit = module.emit
+        try:
+            module.ThreadPoolExecutor = FakeExecutor
+            sys.stdin = iter(lines)
+            module.emit = lambda frame: None
+            module.main()
+        finally:
+            module.ThreadPoolExecutor = original_executor
+            sys.stdin = original_stdin
+            module.emit = original_emit
+
+        self.assertEqual(len(created), 2)
+        rpc, control = created
+        self.assertEqual((rpc.max_workers, control.max_workers), (4, 2))
+        self.assertNotEqual(rpc.thread_name_prefix, control.thread_name_prefix)
+        self.assertTrue(rpc.shutdown_called)
+        self.assertTrue(control.shutdown_called)
+        routed = {request["method"]: executor for executor, _fn, request in submissions}
+        self.assertIs(routed["skills.list"], rpc)
+        self.assertIs(routed["agent.cancelBackground"], rpc)
+        self.assertIs(routed["agent.cancel"], control)
+        self.assertIs(routed["agent.dispose"], control)
+        self.assertNotIn("hello", routed)
+
+    def test_unanswered_host_call_has_a_finite_sanitized_timeout(self):
+        module = self.module
+        worker = module.Worker()
+        secret = "PRIVATE_HOST_CALL_SECRET"
+        original_emit = module.emit
+        had_timeout = hasattr(module, "HOST_CALL_TIMEOUT_SECONDS")
+        original_timeout = getattr(module, "HOST_CALL_TIMEOUT_SECONDS", None)
+        cancel_guard = threading.Timer(1.0, worker.cancelled.set)
+        try:
+            module.emit = lambda frame: None
+            module.HOST_CALL_TIMEOUT_SECONDS = 0.2
+            cancel_guard.start()
+            with self.assertRaises(RuntimeError) as raised:
+                worker.host_call("$transport.usage", {"secret": secret})
+        finally:
+            cancel_guard.cancel()
+            module.emit = original_emit
+            if had_timeout:
+                module.HOST_CALL_TIMEOUT_SECONDS = original_timeout
+            elif hasattr(module, "HOST_CALL_TIMEOUT_SECONDS"):
+                del module.HOST_CALL_TIMEOUT_SECONDS
+        self.assertEqual(str(raised.exception), "Host call timed out")
+        self.assertNotIn(secret, str(raised.exception))
+
+
 class WorkerFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="hermes-original-")
@@ -276,6 +478,7 @@ class WorkerFixture(unittest.TestCase):
         self.on_compaction_commit = None
         self.transport_usage = None
         self.gate_result = None
+        self.scoped_prepare_failed = False
 
     def tearDown(self):
         self.proc.terminate()
@@ -303,6 +506,12 @@ class WorkerFixture(unittest.TestCase):
                     result = self.transport_usage
                 if call["name"] == "host_gate" and self.gate_result is not None:
                     result = self.gate_result
+                if call["name"] == "repository_read":
+                    result = {"read": "scoped-read-result"}
+                if call["name"] == "file_replace_prepare":
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    if self.scoped_prepare_failed:
+                        result["status"] = "failed"
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -334,6 +543,12 @@ class WorkerFixture(unittest.TestCase):
                     result = self.transport_usage
                 if call["name"] == "host_gate" and self.gate_result is not None:
                     result = self.gate_result
+                if call["name"] == "repository_read":
+                    result = {"read": "scoped-read-result"}
+                if call["name"] == "file_replace_prepare":
+                    result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
+                    if self.scoped_prepare_failed:
+                        result["status"] = "failed"
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
@@ -376,6 +591,83 @@ class WorkerFixture(unittest.TestCase):
         inspected = self.request("skills.inspect", {"name": "verified-source"})
         self.assertEqual(inspected["frontmatter"]["metadata"], {"retained": True})
         self.assertEqual(report["usage"]["verified-source"]["created_by"], "learn")
+
+    def test_plain_answer_lane_removes_irrelevant_upstream_prompt_sections(self):
+        self.hello(config={"agent": {"prompt_compression": True}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
+        settled = self.until_settled()[-1]["data"]
+        shape = json.loads(settled["result"]["final_response"])
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "system": True, "user": True})
+        self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
+        settled = self.until_settled()[-1]["data"]
+        full_shape = json.loads(settled["result"]["final_response"])
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "system": False, "user": True})
+
+    def test_scoped_coding_lane_caps_preparation_and_uses_fresh_receipt_inference(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "scoped-write"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        params = {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True}
+        self.request("agent.start", params)
+        first = self.until_settled()[-1]["data"]
+        self.assertEqual(first["result"]["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.", json.dumps({"calls": self.host_calls, "messages": first["result"].get("messages"), "result": {key: first["result"].get(key) for key in ("turn_exit_reason", "failed", "completed")}}, default=str)[:4000])
+        self.assertTrue(first["result"]["completed"])
+        self.assertEqual(first["result"]["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertLess(self.host_calls.index("repository_read"), self.host_calls.index("file_replace_prepare"))
+        saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
+        initial_count = len(saved["messages"])
+        self.assertEqual(saved["messages"][-1]["content"], first["result"]["final_response"])
+
+        receipt = dict(params)
+        receipt["ctx"] = {"threadId": thread, "runId": "two"}
+        receipt["prompt"] = "SCOPED_RECEIPT_FIXTURE"
+        receipt["plainAnswerFreshSession"] = True
+        self.request("agent.start", receipt)
+        second = self.until_settled()[-1]["data"]
+        self.assertEqual(second["result"]["final_response"], "receipt sees original=0")
+        saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
+        self.assertEqual(len(saved["messages"]), initial_count + 2)
+        self.assertEqual(saved["messages"][0]["content"], "SCOPED_WRITE_FIXTURE")
+        self.assertEqual(saved["messages"][-2]["content"], "SCOPED_RECEIPT_FIXTURE")
+
+    def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.scoped_prepare_failed = True
+        thread = "scoped-write-rejected"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertTrue(result["final_response"].startswith("unexpected scoped final"), result["final_response"])
+        self.assertIn("maximum tool-iteration limit", result["final_response"])
+        self.assertNotEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertNotEqual(result.get("turn_exit_reason"), "prepared_operation_handoff")
+
+    def test_real_streaming_emits_incremental_public_deltas_before_settlement(self):
+        self.hello()
+        self.request("agent.start", {"ctx": {"threadId": "streaming", "runId": "one"}, "modelId": "fixture-model", "prompt": "STREAM_SPLIT_FIXTURE", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("streaming")})
+        events = self.until_settled()
+        deltas = [event["data"]["args"][0] for event in events if event.get("event") == "assistant_delta" and event.get("data", {}).get("args") and isinstance(event["data"]["args"][0], str)]
+        self.assertGreaterEqual(len(deltas), 2, events)
+        self.assertEqual("".join(deltas), "Hello streamed")
+        self.assertEqual(events[-1]["data"]["text"], "Hello streamed")
+
+    def test_real_streaming_scrubs_inline_reasoning_before_public_deltas(self):
+        self.hello()
+        self.request("agent.start", {"ctx": {"threadId": "stream-reasoning", "runId": "one"}, "modelId": "fixture-model", "prompt": "STREAM_REASONING_FIXTURE", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("stream-reasoning")})
+        events = self.until_settled()
+        deltas = [event["data"]["args"][0] for event in events if event.get("event") == "assistant_delta" and event.get("data", {}).get("args") and isinstance(event["data"]["args"][0], str)]
+        self.assertEqual("".join(deltas), "public answer", events)
+        self.assertNotIn("private reasoning", "".join(deltas))
 
     def test_parent_instance_and_source_iteration_counter_survive_turns(self):
         self.hello()

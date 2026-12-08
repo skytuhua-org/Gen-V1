@@ -51,7 +51,7 @@ const hash = (s: string | Buffer) => createHash("sha256").update(s).digest("hex"
 
 describe("trusted surface admission", () => {
   it("publishes strict schemas and valid examples for every requested component", () => {
-    expect(CAPABILITIES.map(c => c.name).sort()).toEqual("Stack Grid Split Tabs Panel Disclosure Text Markdown EvidenceList Metric Progress Timeline Table Chart Tree Form Input Select Toggle Button Code Diff Document Image ChoiceList Steps RelationshipGraph Status DocumentPreview SignaturePad MapView Diagnostics ChangeSet ApiExplorer Pipeline ImageCompare Stats Comparison CredentialEntry ReviewQueue EditableTable ParameterControls ImageAnnotator SchedulePicker LogExplorer WorkflowBoard ArchitectureCanvas TraceWaterfall".split(" ").sort());
+    expect(CAPABILITIES.map(c => c.name).sort()).toEqual("Stack Grid Split Tabs Panel Disclosure Text Markdown EvidenceList Metric Progress Timeline Table Chart Tree Form Input Select Toggle Button Code Diff Document Image ChoiceList Steps RelationshipGraph Status DocumentPreview SignaturePad MapView Diagnostics ChangeSet ApiExplorer Pipeline ImageCompare Stats Comparison CredentialEntry DependencyCheck ReviewQueue EditableTable ParameterControls ImageAnnotator SchedulePicker LogExplorer WorkflowBoard ArchitectureCanvas TraceWaterfall".split(" ").sort());
     for (const capability of CAPABILITIES) {
       expect(capability.props.additionalProperties).toBe(false);
       validateSurface({ root: "a", elements: { a: { type: capability.name, props: capability.example as Record<string, unknown> } } });
@@ -110,9 +110,52 @@ describe("domain permission wrapper and file operations", () => {
     expect(knowledge.value).toMatchObject({ sources: [{ resourceId: "file", sha256: hash("source evidence") }], value: { rows: [{ title: "Finding" }] } });
     expect(knowledge.provenance).toContain("Derived synthesis");
   });
+  it("searches granted UTF-8 files with bounded excerpts and exact source hashes", async () => {
+    const logText = ["alpha", "needle one", "beta needle two", ""].join(String.fromCharCode(10));
+    const s = await sandbox(); await writeFile(join(s.root, "large.log"), logText);
+    const result = await handleDomainTool("repository_search", { resourceId: "project", path: "large.log", query: "needle", maxMatches: 1 }, s.ctx) as DataRecord;
+    expect(result.value).toMatchObject({ matchCount: 1, truncated: true, sources: [{ path: "large.log", sha256: hash(logText) }] });
+    expect((result.value as any).matches[0]).toMatchObject({ path: "large.log", line: 2, text: "needle one" });
+    expect(result.provenance).toContain("large.log");
+    expect(s.calls.every(call => !call.write)).toBe(true);
+    const caseSensitive = await handleDomainTool("repository_search", { resourceId: "project", path: "large.log", query: "Needle", caseSensitive: true }, s.ctx) as DataRecord;
+    expect((caseSensitive.value as any).matchCount).toBe(0);
+    const longName = `long-${"path".repeat(24)}.log`;
+    await writeFile(join(s.root, longName), "needle three");
+    const twoSources = await handleDomainTool("repository_search", { resourceId: "project", query: "needle", maxMatches: 10 }, s.ctx) as DataRecord;
+    expect((twoSources.value as any).sources).toHaveLength(2);
+    expect(twoSources.provenance.length).toBeGreaterThan(200);
+    expect(twoSources.provenance.length).toBeLessThanOrEqual(8192);
+    await expect(handleDomainTool("repository_search", { resourceId: "project", query: "needle", shell: true }, s.ctx)).rejects.toThrow();
+
+    await writeFile(join(s.root, "minified.json"), '{"first":"needle","second":"needle"}');
+    const repeated = await handleDomainTool("repository_search", { resourceId: "project", path: "minified.json", query: "needle", maxMatches: 5 }, s.ctx) as DataRecord;
+    expect((repeated.value as any).matchCount).toBe(2);
+    expect((repeated.value as any).matches).toEqual([expect.objectContaining({ line: 1, occurrences: 2 })]);
+    const capped = await handleDomainTool("repository_search", { resourceId: "project", path: "minified.json", query: "needle", maxMatches: 1 }, s.ctx) as DataRecord;
+    expect((capped.value as any).matchCount).toBe(1);
+    expect((capped.value as any).truncated).toBe(true);
+
+
+    await writeFile(join(s.root, "secret.txt"), "needle secret");
+    const denied = { ...s.ctx, denyFilePath: (path: string) => path === "secret.txt" };
+    await expect(handleDomainTool("repository_search", { resourceId: "project", path: "secret.txt", query: "needle" }, denied)).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
+
+    await writeFile(join(s.root, "a.bin"), new Uint8Array([255, 254, 253]));
+    await writeFile(join(s.root, "z.txt"), "later needle");
+    const continued = await handleDomainTool("repository_search", { resourceId: "project", query: "needle", maxMatches: 10 }, s.ctx) as DataRecord;
+    expect((continued.value as any).matches.some((match: any) => match.path === "z.txt")).toBe(true);
+    expect((continued.value as any)).toMatchObject({ truncated: true, skippedFiles: 1 });
+
+    await writeFile(join(s.root, "dense.json"), Array.from({ length: 80 }, (_, index) => `x${index}needle`).join(""));
+    const dense = await handleDomainTool("repository_search", { resourceId: "project", path: "dense.json", query: "needle", maxMatches: 100 }, s.ctx) as DataRecord;
+    expect((dense.value as any).truncated).toBe(true);
+    expect((dense.value as any).matches.reduce((count: number, match: any) => count + match.text.length, 0)).toBeLessThanOrEqual(8192);
+  });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");
-    const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original") }, s.ctx) as Operation;
+    const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original"), changeSummary: "Replace original with replacement" }, s.ctx) as Operation;
+    expect((op.args as { changeSummary?: unknown }).changeSummary).toBe("Replace original with replacement");
     expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("original");
     await expect(executeDomainOperation(op, s.ctx)).rejects.toThrow();
     await writeFile(join(s.root, "file.txt"), "concurrent edit");
@@ -256,8 +299,9 @@ describe("disposable fixtures and held-out evaluations", () => {
     await expect(createFixtures(destination)).rejects.toThrow(/exist/i);
     await expect(createFixtures(s.root)).rejects.toThrow(/exist/i);
     // This integration case starts several real Git processes. Allow Windows CI
-    // cold starts without changing fixture, conflict, or exclusive-path assertions.
-  }, 30_000);
+    // cold starts and full-suite native-guard load without changing fixture,
+    // conflict, or exclusive-path assertions; keep other platforms strict.
+  }, process.platform === "win32" ? 120_000 : 30_000);
   it("freezes 12 cases and keeps category and novel gates pending without real model results", () => {
     expect(CASES).toHaveLength(12);
     const counts = Object.fromEntries(["coding", "research-data", "documents", "planning", "novel-apps"].map(c => [c, CASES.filter(x => x.category === c).length]));

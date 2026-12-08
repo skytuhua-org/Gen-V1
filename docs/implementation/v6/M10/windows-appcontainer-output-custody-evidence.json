@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "status": "PASS-FINAL-NATIVE-CANONICAL-CUSTODY",
+  "recordedAt": "2026-12-07T18:07:32.965785Z",
+  "source": "exact merged main source head 4c40c54198fb9bc86c9be98c84da5ed79dd4e48b final trusted-install evidence",
+  "backendId": "windows-appcontainer-v1",
+  "workId": "744bd4de-d3af-465f-a41d-b6fe79b3460e",
+  "outputRef": "1b1d12ab-8939-48a9-bee1-9f152a54fe16",
+  "nativeExecution": {
+    "state": "SETTLED",
+    "outcome": "SUCCEEDED",
+    "pid": 8372,
+    "creationToken": "windows-appcontainer:S-1-15-2-892602168-3629502739-2198845071-1978494508-1983776283-3026225955-300421159:8372"
+  },
+  "canonicalCustody": {
+    "handle": "1b1d12ab-8939-48a9-bee1-9f152a54fe16",
+    "owner": {
+      "threadId": "installed-m10-run-owner",
+      "workspaceId": "[null,null]",
+      "accountId": null
+    },
+    "digest": "f69b0a36d14c9f71ad21335072ba8a984027a1b1be2dfefc1f29a5ed30336ab4",
+    "bytes": 524287,
+    "mediaType": "text/plain",
+    "operation": "read-result-range",
+    "digestMatchesPayload": true
+  },
+  "outputFacts": {
+    "retainedBytes": 524287,
+    "windowCapBytes": 524288,
+    "exactlyAtWindowCapBytes": false,
+    "euroScalarCount": 174726,
+    "doneOffset": 524178,
+    "replacementCharacterBytes": 0,
+    "cleanupMarkerPresent": true,
+    "digestSha256": "f69b0a36d14c9f71ad21335072ba8a984027a1b1be2dfefc1f29a5ed30336ab4",
+    "drawerByteLength": 524287,
+    "drawerTruncated": true
+  },
+  "interpretation": "A real approved AppContainer process emitted multibyte UTF-8 output beyond the retained-output window. The activated installed host retained the bounded window, published a canonical UUID outputRef, and the canonical custody payload digest matches the final retained bytes with no replacement-character corruption. The trailing GEN_APPC_CLEANUP_OK line is backend cleanup output after DONE, so DONE is not required to be the final byte.",
+  "platformScope": "Windows win32 is the declared native approved-backend target. Linux is not an approved service-backend target and no Linux native service claim is made.",
+  "boundary": "This artifact proves native execution plus canonical custody publication on the recorded source. Authorized context_result_read ranges, owner drift, delayed close, account/workspace drift, and byte-boundary behavior are proven by the exact production-Service regression tests in tests/background-work-v3.test.ts; it is not by itself a claim that every #2014 matrix row or final merged-source gate is closed.",
+  "launchAdmission": {
+    "backendId": "windows-appcontainer-v1",
+    "backendConfigurationDigest": "72e3d7ddc80def9fc3bff5d83195888242927cd9945c9401aa6febcd3e6ab9dd",
+    "platformProofRef": "m03-windows-appcontainer-native-proof.json",
+    "profileId": "WORKSPACE_EXECUTE_NO_NETWORK",
+    "profileVersion": 1,
+    "executableSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9",
+    "networkPolicy": {
+      "mode": "none"
+    },
+    "secretRefs": []
+  }
+}

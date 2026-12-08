@@ -4,7 +4,7 @@ import { isComposing } from './list-navigation';
 import { retainFocus } from './focus-retention';
 import './controls.css';
 
-export interface ModalProps { open: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; initialFocusRef?: RefObject<HTMLElement | null>; closeDisabled?: boolean }
+export interface ModalProps { open: boolean; title: string; onClose: () => void; children: ReactNode; className?: string; initialFocusRef?: RefObject<HTMLElement | null>; closeDisabled?: boolean; titleRef?: RefObject<HTMLHeadingElement | null> }
 
 const openModals = new Set<HTMLDialogElement>();
 const modalListeners = new Set<() => void>();
@@ -18,7 +18,7 @@ function publishModals() {
   for (const listener of modalListeners) listener();
 }
 
-export function Modal({ open, title, onClose, children, className = '', initialFocusRef, closeDisabled }: ModalProps) {
+export function Modal({ open, title, onClose, children, className = '', initialFocusRef, closeDisabled, titleRef }: ModalProps) {
   const dialog = useRef<HTMLDialogElement>(null), close = useRef(onClose), pressedBackdrop = useRef(false), armedEscape = useRef<Element | null>(null);
   const titleId = useId(); close.current = onClose;
   // The closed dialog stays mounted, showing its last open content, until the CSS exit finishes.
@@ -82,7 +82,7 @@ export function Modal({ open, title, onClose, children, className = '', initialF
         const picker = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && ['date', 'datetime-local', 'month', 'time', 'week'].includes(target.type));
         if (picker && armedEscape.current !== target) { armedEscape.current = target; event.preventDefault(); }
       } else armedEscape.current = null;
-      if (event.key === 'Tab' && dialog.current) {
+      if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && dialog.current) {
         const scope = dialog.current;
         const focusable = Array.from(scope.querySelectorAll<HTMLElement>('button, [href], input, select, textarea, summary, [contenteditable="true"], [tabindex]')).filter(element => {
           if (element.tabIndex < 0 || element.matches(':disabled') || element.closest('[inert], [hidden], [aria-hidden="true"]') || !element.getClientRects().length) return false;
@@ -94,7 +94,7 @@ export function Modal({ open, title, onClose, children, className = '', initialF
         if (event.shiftKey ? (active === first || !scope.contains(active)) : (active === last || !scope.contains(active))) { event.preventDefault(); (event.shiftKey ? last : first).focus(); }
       }
     }}>
-    <header className="ui-modal-header"><h2 id={titleId}>{shown.current.title}</h2><button type="button" className="ui-modal-close" aria-label="Close dialog" disabled={closeDisabled} onClick={onClose}><X size={17} /></button></header>
+    <header className="ui-modal-header"><h2 id={titleId} ref={titleRef} tabIndex={titleRef ? -1 : undefined}>{shown.current.title}</h2><button type="button" className="ui-modal-close" aria-label="Close dialog" disabled={closeDisabled} onClick={onClose}><X size={17} /></button></header>
     {shown.current.children}
   </dialog>;
 }

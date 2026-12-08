@@ -1,0 +1,15 @@
+
+ RUN  v5.1.1 C:/Users/Administrator/repos/Gen-V1-m08
+
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+warning: in the working copy of 'one.txt', LF will be replaced by CRLF the next time Git touches it
+
+ Test Files  3 passed (3)
+      Tests  31 passed (31)
+   Start at  11:43:40
+   Duration  229.30s (tests 100%)
+

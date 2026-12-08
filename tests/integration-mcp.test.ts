@@ -1,5 +1,5 @@
 import {afterEach,expect,it} from 'vitest';
-import {link,mkdir,mkdtemp,readFile,readdir,rm,symlink,writeFile} from 'node:fs/promises';
+import {link,mkdir,mkdtemp,readFile,readdir,rm,symlink,utimes,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve} from 'node:path';
 import {IntegrationManager,type IntegrationManagerOptions} from '../packages/integrations/index.ts';
@@ -26,6 +26,9 @@ it('initializes the genuine Context7 stdio service and revokes its owned process
 it('runs the genuine Promptfoo CLI MCP evaluation through only the scoped host callback',async()=>{
  const {manager,completions}=await setup();const tools=await manager.listTools('promptfoo',scope);
  expect(tools.map(tool=>tool.name)).toEqual(expect.arrayContaining(['run_evaluation','list_evaluations','get_evaluation_details']));
+ const advertised=(tools.find(tool=>tool.name==='run_evaluation')?.inputSchema.properties??{}) as Record<string,unknown>;
+ expect(advertised).toHaveProperty('configPath');expect(advertised).toHaveProperty('timeoutMs');
+ for(const key of ['providerFilter','maxConcurrency','cache','write','share'])expect(advertised).not.toHaveProperty(key);
  expect(tools.map(tool=>tool.name)).not.toContain('test_provider');expect(completions).toEqual([]);
  const result=await manager.callTool('promptfoo','run_evaluation',{config:{prompts:['fixture native callback transport'],tests:[{assert:[{type:'equals',value:'fixture native callback transport'}]}]}},scope);
  expect(result.isError).not.toBe(true);expect(completions).toEqual([{scope,prompt:'fixture native callback transport'}]);
@@ -77,6 +80,16 @@ it('bounds staged evaluation configuration lifetime across success failure and r
  await manager.releaseOwner(scope);await mkdir(staged,{recursive:true});await writeFile(join(staged,'abandoned.json'),'{}',{flag:'wx'});
  await manager.listTools('promptfoo',scope);expect(await names()).toEqual([]);expect(await readFile(join(unowned,'keep.json'),'utf8')).toBe('keep');
 },90000);
+it('sweeps only expired key-shaped abandoned evaluation staging',async()=>{
+ const {manager,dataRoot}=await setup(),root=join(dataRoot,'integrations','evaluations');
+ const expired=join(root,'a'.repeat(24)),empty=join(root,'b'.repeat(24)),fresh=join(root,'c'.repeat(24)),foreign=join(root,'d'.repeat(24)),unowned=join(root,'unowned');
+ for(const directory of [expired,empty,fresh,join(foreign,'nested'),unowned])await mkdir(directory,{recursive:true});
+ await writeFile(join(expired,'e'.repeat(24)+'.json'),'{}');await writeFile(join(fresh,'f'.repeat(24)+'.json'),'{}');await writeFile(join(unowned,'keep.json'),'{}');
+ const oldTime=new Date(Date.now()-16*60*1000);await utimes(join(expired,'e'.repeat(24)+'.json'),oldTime,oldTime);await utimes(join(unowned,'keep.json'),oldTime,oldTime);
+ const exists=async(path:string)=>await readdir(path).then(()=>true,(error:NodeJS.ErrnoException)=>{if(error.code==='ENOENT')return false;throw error;});
+ await manager.listTools('promptfoo',scope);
+ expect(await exists(expired)).toBe(false);expect(await exists(empty)).toBe(false);expect(await exists(fresh)).toBe(true);expect(await exists(foreign)).toBe(true);expect(await readFile(join(unowned,'keep.json'),'utf8')).toBe('{}');
+},90000);
 it('builds a real Graphify code graph, queries its stdio server and exports GraphML without a model',async()=>{
  const {manager,completions,dataRoot}=await setup();await writeFile(join(dataRoot,'sample.py'),'def add(first, second):\n    return first + second\n\ndef run():\n    return add(1, 2)\n');
  await manager.command('graphify','graphify',{operation:'extract'},scope);
@@ -125,6 +138,31 @@ it('refuses external evaluator loaders recursively before invoking the genuine e
   {assert:[{type:'equals',value:{nested:'package:@fixture/module'}}]},
   {options:{rubricPrompt:'file://fixture.mjs'}},
  ])await expect(prepare({config:{prompts:['fixture'],tests:[test]}},scope,{key:'inline-fixture'})).rejects.toThrow(/inline|external|vars/i);
+},45000);
+
+it('validates forwarded evaluator controls against the producer contract before staging',async()=>{
+ const {manager}=await setup();
+ const prepare=(manager as unknown as {prepareEvaluation:(args:Record<string,unknown>,scope:IntegrationScope,session:{key:string})=>Promise<Record<string,unknown>>}).prepareEvaluation.bind(manager);
+ const config={prompts:['fixture'],tests:[{assert:[{type:'equals',value:'fixture'}]}]};
+ const forwarded=await prepare({config,projectId:'route-selected-project',cache:false,write:true,share:false,maxConcurrency:2,testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0},scope,{key:'controlled-fixture'});
+ expect(forwarded).toMatchObject({testCaseIndices:{start:0,end:1},promptFilter:['0'],timeoutMs:1000,repeat:1,delay:0,resultLimit:1,resultOffset:0,maxConcurrency:2,share:false,cache:false,write:true});
+ expect(forwarded).not.toHaveProperty('projectId');
+ for(const controls of [
+  {timeoutMs:999},{timeoutMs:300001},{repeat:0},{repeat:11},{delay:-1},{resultLimit:0},{resultLimit:101},{resultOffset:-1},
+  {testCaseIndices:'0'},{promptFilter:{value:'0'}},{providerFilter:'openai:unadmitted'},{maxConcurrency:3},{cache:true},{write:false},{share:true},{unknownControl:true},
+ ])await expect(prepare({config,...controls},scope,{key:'controlled-fixture'})).rejects.toThrow();
+},45000);
+
+it('passes canonical pinned targets to read-only Biome instead of caller path spellings',async()=>{
+ const {manager,dataRoot}=await setup(),target=join(dataRoot,'sample.js');await writeFile(target,'const value={x:1};\n');
+ const calls:string[][]=[];const native=(manager as unknown as {runNative:(id:string,file:string,args:string[])=>Promise<{stdout:string;stderr:string}>}).runNative;
+ (manager as unknown as {runNative:(id:string,file:string,args:string[])=>Promise<{stdout:string;stderr:string}>}).runNative=async(id,_file,args)=>{if(id==='biome')calls.push(args);return {stdout:'',stderr:''}};
+ try{
+  await manager.command('biome','format',{paths:['sample.js']},scope);
+  expect(calls).toHaveLength(1);expect(calls[0][0]).toBe('format');expect(calls[0][1]).toBe(target);expect(calls[0]).not.toContain('sample.js');
+ }finally{
+  (manager as unknown as {runNative:typeof native}).runNative=native;
+ }
 },45000);
 
 it('refuses linked Graphify graph input and linked export directories inside the owned fixture',async()=>{

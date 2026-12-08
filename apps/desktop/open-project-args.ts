@@ -29,11 +29,19 @@ function validateFolder(value:string):OpenProjectArgsResult {
 }
 
 export function parseOpenProjectArgs(argv:readonly string[]):OpenProjectArgsResult {
+ if(argv.some(arg=>arg.startsWith(SWITCH+'=')))return {kind:'invalid',reason:'The --open-project value must be a separate argument.'};
  const positions:number[]=[];
  argv.forEach((arg,index)=>{if(arg===SWITCH)positions.push(index);});
  if(positions.length>1)return {kind:'invalid',reason:'The launch contained more than one --open-project request.'};
- if(positions.length===0)return argv.some(arg=>arg.startsWith(SWITCH+'='))?{kind:'invalid',reason:'The --open-project value must be a separate argument.'}:{kind:'none'};
- const value=argv[positions[0]+1];
+ if(positions.length===0)return {kind:'none'};
+ // Chromium's Windows single-instance relay injects its own switches (observed:
+ // --allow-file-access-from-files) between --open-project and its value in the
+ // second-instance argv. Skip relay-shaped '--' tokens so the warm envelope
+ // normalizes to the cold one; the path itself is still validated below and a
+ // missing or single-dash value keeps failing closed.
+ let valueIndex=positions[0]+1;
+ while(valueIndex<argv.length&&argv[valueIndex].startsWith('--'))valueIndex+=1;
+ const value=argv[valueIndex];
  if(value===undefined||value==='')return {kind:'invalid',reason:'The --open-project switch needs a folder path.'};
  if(value.startsWith('-'))return {kind:'invalid',reason:'The --open-project value must be a folder path, not a switch.'};
  return validateFolder(value);

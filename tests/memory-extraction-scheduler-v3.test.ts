@@ -1,6 +1,5 @@
 import {deferred} from './fixtures/deferred.ts';
 import {afterEach, expect, it, vi} from 'vitest';
-import {rmSync} from 'node:fs';
 import type {RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 import {MemoryExtractionCoordinator, type MemoryExtractionHooks, type MemoryExtractionJob} from '../packages/core/memory-extraction.ts';
 import type {ProjectMemoryHost} from '../packages/core/project-memory-host.ts';
@@ -16,18 +15,15 @@ vi.mock('../packages/workspace/terminal.ts', () => ({TerminalHost: class {async 
 
 type Admission = (job: Readonly<MemoryExtractionJob>, signal: AbortSignal) => Promise<() => void>;
 const source = {threadId: 'thread', runId: 'run', epoch: 1};
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
 const turn = () => new Promise<void>(resolve => setImmediate(resolve));
 async function fixture(modelId = 'provider/model') {
   const f = await memoryFixture(store => store.internal('fixture-model', 'thread', () => store.put('thread', 'thread', 'thread', {...store.get<Thread>('thread', 'thread')!, modelId})));
-  fixtures.push(f);
   f.store.internal('fixture-settled', 'thread', () => f.store.put('outbox', 'input', 'thread', {id: 'input', threadId: 'thread', messageId: 'source', content: 'Use SQLite.', status: 'handled', runId: 'run'}));
   return {...f, modelId};
 }
 afterEach(() => {
   vi.restoreAllMocks();
   __setCapabilityFlagForTests('memory.projectV1', undefined);
-  for (const f of fixtures.splice(0)) {f.store.close(); rmSync(f.root, {recursive: true, force: true});}
 });
 function runtime(run: (input: StartRun, callbacks: RuntimeCallbacks) => void | Promise<void> = (input, callbacks) => {
   callbacks.onEvent({...input, type: 'assistant.message', content: '[]'}); callbacks.onEvent({...input, type: 'settled'});
@@ -138,7 +134,23 @@ it.each(['cancel', 'dispose'] as const)('retains the shared permit when native %
   } finally {control.abort(); waitingControl.abort(); await waiting?.catch(() => undefined); await pending; await expect(owner.dispose()).rejects.toMatchObject({code: 'MEMORY_EXTRACTION_CLEANUP_FAILED'});}
 });
 
-it.each(['settles', 'rejects'] as const)('joins the original cancellation promise when it %s instead of releasing through a second cancel call', async result => {
+it('retries transient native disposal before releasing the shared permit', async () => {
+  const f = await fixture(), scheduler = new RequestScheduler(1), control = new AbortController(), native = runtime(() => {});
+  native.dispose.mockRejectedValueOnce(new Error('Synthetic transient native teardown failure')).mockResolvedValue(undefined);
+  const owner = coordinator(f, {factory: () => native, admit: admission(scheduler)}), pending = owner.extract(job(f, control.signal));
+  const waitingControl = new AbortController(); let waiting: Promise<Awaited<ReturnType<typeof scheduler.acquire>>> | undefined;
+  try {
+    await vi.waitFor(() => expect(native.start).toHaveBeenCalledOnce());
+    waiting = scheduler.acquire('provider', 'account', waitingControl.signal);
+    control.abort();
+    await expect(pending).resolves.toMatchObject({status: 'CANCELLED', usage: {modelCalls: 1}});
+    await owner.cancel();
+    const next = await waiting; next.release();
+    expect(owner.busy).toBe(false); expect(native.cancel).toHaveBeenCalledOnce(); expect(native.dispose).toHaveBeenCalledTimes(2);
+  } finally {control.abort(); waitingControl.abort(); (await waiting?.catch(() => undefined))?.release(); await pending; await owner.dispose().catch(() => {});}
+});
+
+it.each(['settles', 'rejects'] as const)('joins the original cancellation operation when its first native promise %s', async result => {
   const f = await fixture(), scheduler = new RequestScheduler(1), control = new AbortController(), cancellation = deferred<void>(), native = runtime(() => {});
   native.cancel.mockImplementationOnce(() => cancellation.promise).mockResolvedValue(undefined);
   const owner = coordinator(f, {factory: () => native, admit: admission(scheduler)}), pending = owner.extract(job(f, control.signal));
@@ -151,12 +163,13 @@ it.each(['settles', 'rejects'] as const)('joins the original cancellation promis
     if (result === 'settles') {
       cancellation.resolve(); await owner.cancel(); const next = await waiting; next.release();
       expect(granted).toBe(true); expect(owner.busy).toBe(false); expect(native.dispose).toHaveBeenCalledOnce();
+      expect(native.cancel).toHaveBeenCalledOnce();
     } else {
       cancellation.reject(new Error('Synthetic original cancellation failure'));
-      await expect(owner.cancel()).rejects.toMatchObject({code: 'MEMORY_EXTRACTION_CLEANUP_FAILED'});
-      await turn(); expect(granted).toBe(false); expect(owner.busy).toBe(true); expect(native.dispose).not.toHaveBeenCalled();
+      await owner.cancel(); const next = await waiting; next.release();
+      expect(granted).toBe(true); expect(owner.busy).toBe(false); expect(native.dispose).toHaveBeenCalledOnce();
+      expect(native.cancel).toHaveBeenCalledTimes(2);
     }
-    expect(native.cancel).toHaveBeenCalledOnce();
   } finally {control.abort(); cancellation.resolve(); waitingControl.abort(); (await waiting?.catch(() => undefined))?.release(); await pending; await owner.dispose().catch(() => {});}
 });
 

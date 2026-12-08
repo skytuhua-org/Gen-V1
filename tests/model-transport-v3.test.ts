@@ -56,6 +56,27 @@ it('records dispatch before output emitted while the native start promise is pen
   expect(stages.indexOf('requestSent')).toBeLessThan(stages.indexOf('firstProviderDelta'));
  }finally{acknowledge();await b.close();}
 });
+it('streams exact provider deltas as ordered bounded frames without treating broker transport as public output',async()=>{
+ const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque',stream:true});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+  n.event('assistant.delta',{delta:'hel'});n.event('assistant.delta',{delta:'lo'});
+  n.event('assistant.message',{content:'hello'});n.event('usage',{usage:{inputTokens:2,outputTokens:1,cacheReadTokens:0}});n.event('settled');
+  const wire=await response;expect(wire.status).toBe(200);expect(wire.headers.get('content-type')).toContain('application/x-ndjson');
+  const frames=(await wire.text()).trim().split('\n').map(line=>JSON.parse(line));
+  expect(frames).toEqual([
+   {type:'delta',sequence:1,text:'hel'},
+   {type:'delta',sequence:2,text:'lo'},
+   {type:'final',content:'hello',usage:expect.objectContaining({inputTokens:2,outputTokens:1,cacheReadTokens:0})},
+  ]);
+  const observation=b.observation(1)!;
+  expect(observation.timings.firstProviderDelta).not.toBeNull();
+  // The broker carries raw source deltas. firstPublicDelta remains unknown here:
+  // only the downstream Hermes parser can approve public assistant text.
+  expect(observation.timings.firstPublicDelta).toBeNull();
+ }finally{await b.close();}
+});
 it('marks no firstPublicDelta when buffered output never publishes, and keeps absent usage unknown',async()=>{
  const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
   b.expect({sequence:1,inputIds:[],phase:'background_review'});
@@ -95,7 +116,7 @@ it('thrown failures record a failed outcome and failed disposal never confirms t
   expect(observation.timings.teardownConfirmed).not.toBeNull();
  }finally{await b.close();}
  const n2=native();n2.runtime.dispose=vi.fn(async()=>{throw new Error('leak');});
- const b2=await createHermesBroker({input,createRuntime:()=>n2.runtime});try{
+ const b2=await createHermesBroker({input:{...input,accountId:'failed-dispose-account'},createRuntime:()=>n2.runtime});try{
   b2.expect({sequence:1,inputIds:[],phase:'foreground'});
   const response=post(b2,{sessionId:'acp',modelId:input.modelId,prompt:'x'});await vi.waitFor(()=>expect(n2.runtime.start).toHaveBeenCalled());
   n2.event('assistant.message',{content:'hi'});n2.event('settled');
@@ -135,8 +156,8 @@ it.each(['start','dispose'] as const)('%s failure never copies source prose or c
   }else{
    expect(stored.timings.requestSent).toBeGreaterThanOrEqual(stored.timings.runtimeReady!);expect(stored.timings.firstProviderDelta).toBeGreaterThanOrEqual(stored.timings.requestSent!);expect(stored.timings.settled).toBeGreaterThanOrEqual(stored.timings.firstProviderDelta!);
    expect(stored.timings.teardownConfirmed).toBeNull();expect(stored.usageConvention).toBe('provider-reported');expect(stored.usage).toMatchObject({inputTokens:7,outputTokens:3});
-   // Failed native disposal still owns its permit; telemetry redaction must not release it.
-   const abort=new AbortController(),queued=scheduler.acquire('openai','selected-account',abort.signal);abort.abort();await expect(queued).rejects.toMatchObject({code:'MODEL_REQUEST_CANCELLED'});
+   // Failed native disposal releases capacity only behind a same-account custody hold.
+   const abort=new AbortController(),queued=scheduler.acquire('openai','selected-account',abort.signal);abort.abort();await expect(queued).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
   }
  }finally{if(phase==='dispose')await expect(b.close()).rejects.toBe(failure);else await b.close();}
 });
@@ -157,7 +178,7 @@ it('RequestMetrics finishes exactly once and first mark wins',()=>{
 it('adapter capabilities are asserted with reasons and proof, never inferred from a model name',()=>{
  const capabilities=hermesModelTransportCapabilities();
  expect(requestCapabilitiesV1Schema.parse(capabilities)).toBeTruthy();
- expect(capabilities.supportsPublicStreaming).toBe(false);expect(capabilities.reasons.supportsPublicStreaming).toBeTruthy();
+ expect(capabilities.supportsPublicStreaming).toBe(true);expect(capabilities.reasons.supportsPublicStreaming).toBeUndefined();
  expect(capabilities.supportsStatelessReuse).toBe(false);expect(capabilities.reasons.supportsStatelessReuse).toBeTruthy();
  expect(capabilities.supportsUsageCacheBreakdown).toBe(true);expect(capabilities.supportsNativeCompaction).toBe(true);expect(capabilities.supportsSteering).toBe(true);
  expect(capabilities.proofRef).toContain('tests/');

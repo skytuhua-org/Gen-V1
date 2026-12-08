@@ -35,6 +35,25 @@ it('records queue delays, honours queued cancellation, and never exceeds the acc
  a.release();await vi.waitFor(()=>expect(scheduler.queueDelays().length).toBeGreaterThanOrEqual(2));
  b.release();expect(started).toBe(0);
 });
+
+it('rejects same-lane admissions behind unconfirmed teardown until each hold confirms',async()=>{
+ const scheduler=new RequestScheduler(2),first=await scheduler.acquire('p','acct'),second=await scheduler.acquire('p','acct');
+ let queuedSettled=false;const queued=scheduler.acquire('p','acct').then(permit=>{queuedSettled=true;return permit;},error=>{queuedSettled=true;throw error;});
+ const firstHold=first.releaseUnconfirmedTeardown!();
+ await expect(queued).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
+ expect(queuedSettled).toBe(true);
+ await expect(scheduler.acquire('p','acct')).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
+ const unrelated=await scheduler.acquire('p','other');unrelated.release();
+ const secondHold=second.releaseUnconfirmedTeardown!();
+ firstHold.confirm();
+ await expect(scheduler.acquire('p','acct')).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
+ secondHold.confirm();
+ const recovered=await scheduler.acquire('p','acct'),secondRecovered=await scheduler.acquire('p','acct');
+ let extraGranted=false;const extra=scheduler.acquire('p','acct').then(permit=>{extraGranted=true;return permit;});
+ first.release();second.release();
+ await Promise.resolve();expect(extraGranted).toBe(false);
+ recovered.release();(await extra).release();secondRecovered.release();
+});
 it('budgets admit before dispatch and reconcile measured spend only',()=>{
  const budget=new RequestBudget({maxCalls:1,maxInputTokens:100});
  budget.admit();budget.reconcile({inputTokens:40,outputTokens:5});
@@ -179,4 +198,31 @@ it('attempts every idle transport close before reporting a pool shutdown failure
   expect(result).toMatchObject({errors:[failure]});
   await expect(pool.take(key({accountId:'different'}))).resolves.toBeNull();
  }finally{await pool.close();}
+});
+
+it('retains a failed timer close, shares its retry, and blocks only the same key until it settles',async()=>{
+ vi.useFakeTimers();
+ const pool=new StatelessTransportPool(), failure=new Error('Synthetic timed close failure');
+ let finish!:()=>void;
+ const delayed=new Promise<void>(accept=>{finish=accept;});
+ const close=vi.fn<()=>Promise<void>>().mockRejectedValueOnce(failure).mockReturnValue(delayed);
+ const owner={...transport(),close},replacement=transport(),other=transport(),otherKey=key({accountId:'other'});
+ try{
+  expect(pool.offer(key(),owner)).toBe(true);
+  await vi.advanceTimersByTimeAsync(STATELESS_IDLE_EXPIRY_MS);
+  expect(close).toHaveBeenCalledOnce();
+  expect(await pool.take(key())).toBeNull();
+  expect(pool.offer(key(),replacement)).toBe(false);
+  expect(pool.offer(otherKey,other)).toBe(true);
+  let settled=false;
+  const retry=pool.invalidate(key()),closing=pool.close().then(()=>{settled=true;});
+  await Promise.resolve();
+  expect(close).toHaveBeenCalledTimes(2);
+  expect(pool.offer(key(),replacement)).toBe(false);
+  expect(settled).toBe(false);
+  finish();await Promise.all([retry,closing]);
+  expect(other.closed).toBe(true);
+  expect(pool.offer(key(),replacement)).toBe(true);
+  await pool.close();expect(replacement.closed).toBe(true);
+ }finally{finish();await pool.close();vi.useRealTimers();}
 });

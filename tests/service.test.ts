@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -20,6 +20,23 @@ async function setup() {
 }
 const spec={root:"main",elements:{main:{type:"Text",props:{text:"Evidence"}}}};
 describe("thread and UI integrity",()=>{
+ it('stores one-line thread titles without changing the first message',async()=>{
+  const x=await setup();
+  const task=(await x.send('thread.create')).result as Thread;
+  const content='line one of a draft\nline two/zz\tline   three';
+  await x.send('message.send',{content,modelId:'test/model'},task.id);
+  expect(x.store.get<Thread>('thread',task.id)?.title).toBe('line one of a draft line two/zz line three');
+  expect(x.store.all<{role:string;content:string}>('message',task.id).find(message=>message.role==='user')?.content).toBe(content);
+
+  const explicit=(await x.send('thread.create',{title:'  Workspace\r\n  & settings  '})).result as Thread;
+  expect(explicit.title).toBe('Workspace & settings');
+  const renamed=(await x.send('thread.rename',{title:' Review\t  notes '},explicit.id)).result as Thread;
+  await new Promise(resolve=>setTimeout(resolve,5));
+  const beforeRename=explicit.updatedAt;
+  expect(renamed.title).toBe('Review notes');
+  expect(renamed.updatedAt).toBe(beforeRename);
+  expect(x.store.get<Thread>('thread',explicit.id)?.updatedAt).toBe(beforeRename);
+ });
  it('never silently discards selected skill references before send admission is connected',async()=>{
   const x=await setup(),before=x.store.all('message',x.threadId);
   const skill={version:1,scope:{kind:'personal'},sourceId:'personal:test',skillId:'skill',locator:'a'.repeat(64),revision:'b'.repeat(64),digest:'c'.repeat(64),sourceBinding:'d'.repeat(64)};
@@ -46,6 +63,14 @@ describe("thread and UI integrity",()=>{
    await expect(x.send('settings.update',{preferences:{unsupported:true}})).rejects.toMatchObject({code:'INVALID_INPUT'});
    expect(snapshot).not.toHaveBeenCalled();
   } finally {snapshot.mockRestore();}
+ });
+ it('rejects malformed personal instruction updates without deleting saved text',async()=>{
+  const x=await setup();
+  const saved=(await x.send('instructions.personal.update',{text:'rules',baseDigest:null})).result as {digest:string;text:string};
+  for(const malformed of [{baseDigest:saved.digest},{text:42,baseDigest:saved.digest}])
+   await expect(x.send('instructions.personal.update',malformed)).rejects.toMatchObject({code:'INVALID_INPUT'});
+  const {readPersonalInstructions}=await import('../packages/core/personal-instructions.ts');
+  expect((await readPersonalInstructions(x.store.dataDir)).text).toBe('rules');
  });
  it("stores retry receipts only for UI tool calls with an explicit reusable command ID",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);
@@ -133,7 +158,7 @@ describe("thread and UI integrity",()=>{
   const hash=createHash("sha256").update("before").digest("hex");
   const grant=await x.send("resource.grant",{path:filename,kind:"file",writable:true},x.threadId) as {result:{id:string}};
   await x.send("message.send",{content:"Prepare",modelId:"test/model"},x.threadId);
-  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after"}},x.ctx()) as {id:string;revision:number};
+  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after",changeSummary:"Replace before with after in source.txt"}},x.ctx()) as {id:string;revision:number};
   let terminal!:(status:string)=>void;const completed=new Promise<string>(resolve=>{terminal=resolve});
   const unsubscribe=x.store.subscribe(event=>{if(event.type==="data.published"&&x.store.all<{provenance:string}>("data").some(d=>d.provenance.includes("operation:"+op.id)))void x.send("run.stop",{},x.threadId);if(event.type==='operation.succeeded'||event.type==='operation.failed'){const status=x.store.get<{status:string}>('operation',op.id)?.status;if(status&&status!=='running'&&status!=='prepared')terminal(status);}});
   await x.send("operation.approve",{operationId:op.id,revision:op.revision},x.threadId);
@@ -141,6 +166,9 @@ describe("thread and UI integrity",()=>{
   // Windows helper. The test asserts Stop/receipt ordering rather than latency.
   expect(await completed).toBe('succeeded');unsubscribe();
   expect(readFileSync(filename,"utf8")).toBe("after");expect(x.store.get<Thread>("thread",x.threadId)?.status).toBe("stopped");
+  const writeReceipt=x.store.get<{content:string}>("outbox","operation-result:"+op.id);
+  expect(writeReceipt?.content).toContain("Replacement path:");
+  expect(writeReceipt?.content).toContain("Prepared change summary (untrusted model-authored text): \"Replace before with after in source.txt\"");
   expect(await x.service.resolveResource(x.threadId,grant.result.id)).toBe(filename);
  });
  it("a generated operation button leads to native approval and cannot approve by its label",async()=>{
@@ -169,5 +197,23 @@ describe("thread and UI integrity",()=>{
   x.store.internal("data.changed",x.threadId,()=>x.store.put("data",data.id,x.threadId,{...data,revision:2,value:{text:"New"}}));
   expect(x.store.snapshot().data.filter(d=>d.id===data.id).map(d=>d.revision).sort()).toEqual([1,2]);
   expect(x.store.get<ArtifactRecord>("artifact",p.artifactId)?.spec?.elements.main.props.text).toBe("Updated");
+ });
+ it("keeps hostile upload IDs inside attachment storage and bounds duplicate comparison",async()=>{
+  const x=await setup(),bytes=Buffer.from("same upload"),folder=join(x.store.dataDir,"attachments",x.threadId);mkdirSync(folder,{recursive:true});
+  const attempt=async(id:string,existing:Buffer)=>{
+   const path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");writeFileSync(path,existing);
+   return {path,outcome:await x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id as ReturnType<typeof crypto.randomUUID>).then(result=>result.result as {path:string},error=>error as Error)};
+  };
+  const same=await attempt("../hostile-upload",bytes);expect(same.outcome).toMatchObject({path:same.path});expect(same.path).not.toContain("hostile-upload");
+  expect((await attempt("../oversized-upload",Buffer.alloc(20*1024*1024+1,1))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+  expect((await attempt("../different-upload",Buffer.from("different"))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+ });
+ it("pins replacement grants only to exact bounded postimage evidence",async()=>{
+  const x=await setup(),file=join(x.base,"replace-target.txt");writeFileSync(file,"after");
+  const grant=(await x.send("resource.grant",{path:file,kind:"file",writable:true},x.threadId)).result as {id:string};
+  const service=x.service as unknown as {replacementGrant(operation:unknown,result:unknown):Promise<{identity?:unknown}|null>},op={kind:"file.replace",threadId:x.threadId,args:{resourceId:grant.id}},result={sha256:createHash("sha256").update("after").digest("hex")};
+  expect(await service.replacementGrant(op,result)).toMatchObject({identity:{dev:expect.any(String),ino:expect.any(String)}});
+  writeFileSync(file,"changed");expect(await service.replacementGrant(op,result)).toBeNull();
+  writeFileSync(file,Buffer.alloc(8*1024*1024+1,1));expect(await service.replacementGrant(op,{sha256:createHash("sha256").update(readFileSync(file)).digest("hex")})).toBeNull();
  });
 });

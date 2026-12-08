@@ -2,7 +2,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { lstat, mkdtemp, mkdir, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
@@ -10,14 +10,10 @@ import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
 import { CODE_INTELLIGENCE_LIMITS } from '../packages/contracts/code-intelligence.ts';
 
-// M07 T02 route/service integration fixtures for issue #2021. The registry
-// itself is proven by tests/edit-preview-v3.test.ts; these exercise the live
-// POST /api/projects/:projectId/previews dispatch. The `it.fails` cases fail
-// today for the stated route gaps and must be flipped to `it` by the fix:
-// seal binds no preimage (beforeDigestFor returns null), settle trusts the
-// client outcome, ownership is project-wide, and nothing discards on cancel.
+// Route/service integration for #2021. These requests exercise the live
+// preview lifecycle, including target fingerprints, host-verified settlement,
+// thread ownership, cancellation and the aggregate argument byte limit.
 
-const sha = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const schemaDigest = sha('{"type":"object","properties":{"files":{}}}');
 const args = (path: string, content: string) => JSON.stringify({ files: [{ path, content }] });
 const projectId = 'project-1';

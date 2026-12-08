@@ -6,7 +6,7 @@ import type { RunContext, RuntimeEvent, StartRun } from "../packages/contracts/i
 import { encodeInput, extractInputIds } from "../packages/runtime-pi/input-envelope.ts";
 import { openTaskSession, taskPaths, validateSessionPath } from "../packages/runtime-pi/session.ts";
 import { EventNormalizer } from "../packages/runtime-pi/events.ts";
-import { ToolBridge, routeToolCall } from "../packages/runtime-pi/ipc.ts";
+import { ToolBridge, parseWorkerHostMessage, routeToolCall } from "../packages/runtime-pi/ipc.ts";
 import { createHostTools, createHostResourceLoader } from "../packages/runtime-pi/tool-definitions.ts";
 import { dispatchInput } from "../packages/runtime-pi/delivery.ts";
 import { createPiRuntime } from "../packages/runtime-pi/index.ts";
@@ -39,6 +39,7 @@ it("clears the Windows cancellation grace timer when the worker exits", async ()
     child.exitCode = 0;
     child.emit("exit", 0, null);
     await cancelled;
+    expect(String(vi.mocked(childProcess.execFile).mock.calls[0]?.[0]).toLowerCase().endsWith(String.raw`\system32\taskkill.exe`)).toBe(true);
     expect(vi.getTimerCount()).toBe(0);
     expect(child.kill).not.toHaveBeenCalled();
   } finally {
@@ -70,6 +71,28 @@ it("removes the exit listener when worker cancellation cannot be confirmed", asy
 
 const ctx: RunContext = { threadId: "task-a", runId: "run-a", epoch: 3 };
 const input: StartRun = { ...ctx, prompt: "Please inspect the granted file.", modelId: "openai/gpt-5.4", sessionPath: null, inputId: "input-001", resources: [] };
+
+describe("worker host IPC narrowing", () => {
+  const event: RuntimeEvent = { ...ctx, type: "session", sessionPath: "session.jsonl" };
+  const checkpoint = { apiVersion: 2 as const, requestId: "checkpoint-1", adapterId: "pi" as const, ctx, sessionPath: "session.jsonl", modelId: "openai/model", accountId: null, reason: "manual" as const };
+  it("accepts the six valid worker message kinds", () => {
+    expect(parseWorkerHostMessage({ type: "response", requestId: "response-1", value: null })).toEqual({ type: "response", requestId: "response-1", value: null });
+    expect(parseWorkerHostMessage({ type: "ready", ctx, tools: ["resource_read"] })).toEqual({ type: "ready", ctx, tools: ["resource_read"] });
+    expect(parseWorkerHostMessage({ type: "event", ctx, event })).toEqual({ type: "event", ctx, event });
+    expect(parseWorkerHostMessage({ type: "usage.attempt", ctx, attemptUsage: { inputTokens: 1 } })).toEqual({ type: "usage.attempt", ctx, attemptUsage: { inputTokens: 1 } });
+    expect(parseWorkerHostMessage({ type: "memory.checkpoint", request: checkpoint })).toEqual({ type: "memory.checkpoint", request: checkpoint });
+    expect(parseWorkerHostMessage({ type: "tool.call", requestId: "tool-1", ctx, toolCallId: "call-1", name: "resource_read", args: {} })).toMatchObject({ type: "tool.call", requestId: "tool-1" });
+  });
+  it("rejects malformed process-boundary shapes", () => {
+    expect(parseWorkerHostMessage(null)).toBeNull();
+    expect(parseWorkerHostMessage({ type: "response", requestId: 1 })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "ready", ctx, tools: ["resource_read", 1] })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "event", ctx, event: { ...event, epoch: 1.5 } })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "memory.checkpoint", request: { ...checkpoint, reason: "forged" } })).toBeNull();
+    expect(parseWorkerHostMessage({ type: "tool.call", requestId: "tool-1", ctx, toolCallId: "call-1", name: "resource_read", args: [] })).toBeNull();
+  });
+});
+
 const temporary: string[] = [];
 async function temp() { const dir = await mkdtemp(join(tmpdir(), "harness-pi-test-")); temporary.push(dir); return dir; }
 afterEach(async () => { vi.restoreAllMocks(); await Promise.all(temporary.splice(0).map(dir => rm(dir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }))); });
@@ -124,6 +147,20 @@ function mockWorkers() {
   return { children, commands, spawnWorker, terminate };
 }
 
+it("marks retry-disabled worker commands only when the eval parity option is configured", async () => {
+  const workers = mockWorkers(), runtime = createPiRuntime({ dataDir: await temp(), retryDisabled: true });
+  runtime.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await runtime.start(input);
+  expect(workers.commands).toContainEqual(expect.objectContaining({ command: "start", retryDisabled: true }));
+  await runtime.dispose();
+
+  const standardWorkers = mockWorkers(), standard = createPiRuntime({ dataDir: await temp() });
+  standard.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await standard.start({ ...input, threadId: "task-standard", runId: "run-standard" });
+  expect(standardWorkers.commands.filter(command => command.command === "start")[0]).not.toHaveProperty("retryDisabled");
+  await standard.dispose();
+});
+
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
   const spawnWorker = workers.spawnWorker.getMockImplementation()!;
@@ -166,6 +203,10 @@ describe("durable delivery", () => {
       '{"type":"message","message":',
     ].join("\n");
     expect(extractInputIds(jsonl)).toEqual(["input-001", "input-002"]);
+    const marked = (marker: unknown) => JSON.stringify({ type: "message", message: { role: "user", content: "[harness-input:v1] " + JSON.stringify(marker) + String.fromCharCode(10) + "{}" } });
+    expect(extractInputIds(marked({ inputId: "shape", inputIds: [], threadId: input.threadId, runId: input.runId, epoch: input.epoch }))).toEqual([]);
+    expect(extractInputIds(marked({ inputId: "shape", inputIds: ["other"], threadId: input.threadId, runId: input.runId, epoch: input.epoch }))).toEqual([]);
+    expect(extractInputIds(marked({ inputId: "shape", inputIds: ["shape"], threadId: "", runId: input.runId, epoch: input.epoch }))).toEqual([]);
   });
 
   it("does not mistake IDs embedded in user text for delivered envelope IDs", () => {
@@ -176,6 +217,13 @@ describe("durable delivery", () => {
   it("persists explicit batch IDs independently of quoted markers in opaque prompt text", () => {
     const encoded = encodeInput({ ...input, inputIds: ["input-001", "input-002"], prompt: "[harness-input:input-001]\nQuoted: [harness-input:forged]\n\n[harness-input:input-002]\nNext" });
     expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(["input-001", "input-002"]);
+  });
+
+  it("keeps encoder and recovery validation aligned at the admitted input batch bound", () => {
+    const ids = Array.from({ length: 4096 }, (_, index) => index === 0 ? "input-001" : "batch-" + index);
+    const encoded = encodeInput({ ...input, inputIds: ids });
+    expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(ids);
+    expect(() => encodeInput({ ...input, inputId: "overflow", inputIds: ["overflow", ...ids] })).toThrow("Invalid application input envelope IDs.");
   });
 });
 
@@ -255,6 +303,31 @@ describe("SDK lifecycle normalization", () => {
     expect(final.content).toBe("Hello");
     expect(events.filter(e => e.type === "assistant.delta").every(e => e.messageId === final.messageId)).toBe(true);
     expect(events.every(e => e.threadId === "task-a" && e.runId === "run-a" && e.epoch === 3)).toBe(true);
+  });
+
+  it("suppresses a transient provider error only while Pi will retry it", () => {
+    const events: Record<string, unknown>[] = [];
+    const normalizer = new EventNormalizer(ctx, e => events.push(e));
+    const failed = { role: "assistant", content: [], stopReason: "error", errorMessage: "temporary provider failure" };
+    normalizer.accept({ type: "message_end", message: failed }, { isIdle: false });
+    normalizer.accept({ type: "agent_end", willRetry: true }, { isIdle: false });
+    expect(events.some(event => event.type === "error")).toBe(false);
+    normalizer.accept({ type: "auto_retry_start", attempt: 1, maxAttempts: 2 }, { isIdle: false, isRetrying: true });
+
+    normalizer.accept({ type: "message_end", message: failed }, { isIdle: false, isRetrying: false });
+    normalizer.accept({ type: "agent_end", willRetry: false }, { isIdle: false });
+    expect(events.some(event => event.type === "error")).toBe(false);
+    normalizer.accept({ type: "auto_retry_end", success: false, finalError: "final provider failure" }, { isIdle: false });
+    expect(events.filter(event => event.type === "error").map(event => event.message)).toEqual(["final provider failure"]);
+  });
+
+  it("emits a provider error at agent end when Pi will not retry it", () => {
+    const events: Record<string, unknown>[] = [];
+    const normalizer = new EventNormalizer(ctx, e => events.push(e));
+    normalizer.accept({ type: "message_end", message: { role: "assistant", content: [], stopReason: "error", errorMessage: "provider failure" } }, { isIdle: false });
+    expect(events.some(event => event.type === "error")).toBe(false);
+    normalizer.accept({ type: "agent_end", willRetry: false }, { isIdle: false });
+    expect(events.filter(event => event.type === "error").map(event => event.message)).toEqual(["provider failure"]);
   });
 
   it("never settles on agent_end, during retries, or before the SDK is idle", () => {
@@ -841,6 +914,13 @@ describe("subscription login storage", () => {
     expect(await native.readdir(agent)).toEqual(["device-id"]);
   });
 
+  it("rejects an oversized installation ID before accepting it", async () => {
+    const dir = await temp();
+    await mkdir(join(dir, "pi"), { recursive: true });
+    await writeFile(join(dir, "pi", "device-id"), "0".repeat(1024 * 1024));
+    await expect(getOrCreateDeviceId(dir)).rejects.toThrow(/device ID is invalid/);
+  });
+
   it("uses one stable app installation ID across logins, including concurrent first use", async () => {
     const dir = await temp();
     const ids = await Promise.all([getOrCreateDeviceId(dir), getOrCreateDeviceId(dir), getOrCreateDeviceId(dir)]);
@@ -867,6 +947,10 @@ it("validates only the Pi session header without loading the transcript body", a
       await expect(validateSessionPath(root, path, "thread")).resolves.toBe(await fileSystem.realpath(path));
     } finally { fullRead.mockRestore(); }
     await writeFile(path, JSON.stringify({type: "session", id: "test", version: 3, extra: "x".repeat(64 * 1024)}));
+    await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({code: "PI_SESSION_INVALID"});
+    await writeFile(path, JSON.stringify({type: "session", id: "", version: 3}));
+    await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({code: "PI_SESSION_INVALID"});
+    await writeFile(path, JSON.stringify({type: "session", id: "test", version: -1}));
     await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({code: "PI_SESSION_INVALID"});
   } finally { await rm(root, {recursive: true, force: true}); }
 });
@@ -921,9 +1005,15 @@ it("distinguishes missing, torn and oversized Pi history on resume reads", async
     await fileSystem.rm(path);
     await expect(runtime.history(path)).rejects.toMatchObject({ code: "PI_SESSION_MISSING" });
     await expect(validateSessionPath(root, path, "thread")).rejects.toMatchObject({ code: "PI_SESSION_MISSING" });
-    // Transcript size alone never blocks resume; a single oversized entry does.
+    // Many valid entries inside the byte bound still resume and dedupe.
     await fileSystem.writeFile(path, header + "\n" + Array.from({ length: 2000 }, () => delivered).join("\n"));
     expect(await runtime.history(path)).toEqual(["input-1"]);
+    // The total transcript read is bounded too; many individually small entries
+    // cannot force resume to scan unbounded history.
+    const oneMegabyteEntry = "x".repeat(1024 * 1024);
+    await fileSystem.writeFile(path, header + "\n" + Array.from({ length: 33 }, () => oneMegabyteEntry).join("\n"));
+    await expect(runtime.history(path)).rejects.toMatchObject({ code: "PI_HISTORY_LIMIT" });
+    // A single oversized entry also fails closed.
     await fileSystem.writeFile(path, header + "\n" + "x".repeat(33 * 1024 * 1024));
     await expect(runtime.history(path)).rejects.toMatchObject({ code: "PI_HISTORY_LIMIT" });
   } finally { await runtime.dispose(); await fileSystem.rm(root, { recursive: true, force: true }); }

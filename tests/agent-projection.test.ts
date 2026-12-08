@@ -56,6 +56,65 @@ it('joins multiple personal projects, exact children and legacy jobs without inf
   expect(p.inventory({ text: 'LEGACY' }).items.map(a => a.title)).toEqual(['legacy']);
 });
 
+it('fails closed with controlled errors when thread inventory JSON is malformed', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='thread' AND id='parent'").run();
+  expect(() => x.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+});
+
+it('accepts legacy conversations without newer optional thread metadata', () => {
+  const x = setup();
+  const legacy = thread('legacy-parent', { status: 'completed', runId: null }) as Partial<Thread>;
+  delete legacy.projectName; delete legacy.epoch; delete legacy.runId; delete legacy.modelId; delete legacy.sessionPath;
+  x.putThread(legacy as Thread); x.putMessage('legacy-parent', 'legacy-message', 'visible');
+  expect(x.open().inventory({}).items).toEqual([expect.objectContaining({ threadId: 'legacy-parent', projectName: null, modelId: null })]);
+});
+
+it('fails closed for exact malformed planning rows while isolating unrelated data corruption', () => {
+  const isolated = setup(); isolated.putThread(thread('parent'));
+  isolated.store.db.prepare('INSERT INTO entities(kind,id,thread_id,body) VALUES(?,?,?,?)').run('data', 'foreign-plan', 'foreign', '{malformed');
+  expect(isolated.open().inventory({}).items).toHaveLength(1);
+
+  const exact = setup(); exact.putThread(thread('parent')); exact.putPlan('parent', [job('live')]);
+  exact.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='data' AND id='plan:parent'").run();
+  expect(() => exact.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+});
+
+it('accepts untimestamped canonical legacy planning evidence', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.internal('fixture.untimestamped-plan', 'parent', () => x.store.put('data', 'plan:parent', 'parent', {
+    id: 'plan:parent', threadId: 'parent', revision: 1, provenance: 'harness:plan', value: {version: 1, title: 'Plan', steps: [], agents: [job('legacy')]},
+  }));
+  expect(x.open().inventory({}).items.find(item => item.jobId === 'legacy')).toMatchObject({metadata: 'legacy_job'});
+});
+
+it('fails closed when valid JSON evidence violates the durable plan or transcript shape', () => {
+  const malformedPlan = setup(); malformedPlan.putThread(thread('parent'));
+  malformedPlan.putPlan('parent', [job('live')]);
+  malformedPlan.store.internal('fixture.bad-plan', 'parent', () => malformedPlan.store.put('data', 'plan:parent', 'parent', {
+    id: 'plan:parent', threadId: 'parent', revision: 1, provenance: 'harness:plan', createdAt: date, value: {version: 1, title: 'Plan', steps: [], agents: [{}]},
+  }));
+  expect(() => malformedPlan.open()).toThrow(expect.objectContaining({code: 'AGENT_PROJECTION_STORE_INVALID'}));
+
+  const malformedMessage = setup(); malformedMessage.putThread(thread('parent')); malformedMessage.putMessage('parent', 'message', 'visible');
+  malformedMessage.store.internal('fixture.bad-message', 'parent', () => malformedMessage.store.put('message', 'message', 'parent', {
+    id: 'message', threadId: 'parent', role: 'assistant', createdAt: date, runId: 'run-parent', content: null,
+  }));
+  expect(() => malformedMessage.open().history({agentId: 'thread:parent'})).toThrow(expect.objectContaining({code: 'AGENT_PROJECTION_STORE_INVALID'}));
+});
+
+it('fails closed with controlled errors when exact transcript JSON is malformed', () => {
+  const x = setup(); x.putThread(thread('parent')); x.putMessage('parent', 'message', 'visible');
+  x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='message' AND id='message'").run();
+  expect(() => x.open()).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+});
+
+it('fails closed before completed-thread inventory membership when its sole message is malformed', () => {
+  const x = setup(); x.putThread(thread('parent', { status: 'completed', runId: null })); x.putMessage('parent', 'message', 'visible');
+  x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='message' AND id='message'").run();
+  expect(() => x.open().inventory({})).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+});
+
 it('preserves every canonical job outcome independently of thread status and reported progress', () => {
   const x = setup(); x.putThread(thread('parent'));
   const statuses: AgentJob['status'][] = ['queued', 'working', 'completed', 'needs_review', 'failed', 'cancelled', 'interrupted'];
@@ -76,6 +135,12 @@ it('pages stable positions, binds cursors to filters, rejects tampering and resy
   expect(() => p.inventory({ limit: 101 })).toThrow();
   x.putThread(thread('new'));
   expect(() => p.inventory({ limit: 2, cursor: second.nextCursor! })).toThrow(/resync/i);
+});
+
+it('treats explicit false archive markers as unarchived legacy evidence', () => {
+  const x = setup(); x.putThread(thread('parent'));
+  x.store.internal('fixture.inactive-archive', 'parent', () => x.store.put('archivedThread', 'parent', 'parent', false));
+  expect(x.open().inventory({}).items.map(item => item.threadId)).toEqual(['parent']);
 });
 
 it('keeps archive opt-in, including archived descendants, and rejects unbound transcript authority', () => {
@@ -235,6 +300,15 @@ it('rejects out-of-order concurrent read responses by scope and exact checkpoint
   expect(inventoryUpdateDisposition(third, second)).toBe('stale');
   expect(inventoryUpdateDisposition(first, third)).toBe('resync');
   expect(inventoryUpdateDisposition({ ...first, scopeKey: 'new-filter' }, third)).toBe('stale');
+});
+
+it('does not rebuild agent summaries for artifact-only ui_present events', () => {
+  const x = setup(); x.putThread(thread('a'));
+  const p = x.open(), first = p.inventory({});
+  const prepare = vi.spyOn(x.store.db, 'prepare');
+  x.store.internal('ui_present', 'a', () => x.store.put('artifact', 'artifact', 'a', { id: 'artifact', threadId: 'a' }));
+  expect(prepare).not.toHaveBeenCalled();
+  expect(p.updates({ after: first.sequence, scopeKey: first.scopeKey }).upserts).toEqual([]);
 });
 
 it('refreshes an owning ancestor when the parent itself is excluded by the inventory filter', () => {

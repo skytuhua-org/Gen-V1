@@ -35,6 +35,12 @@ it('recovers active metadata and reports completed auth once after checking the 
     await vi.advanceTimersByTimeAsync(3000);expect(status).toHaveBeenCalledOnce();expect(authenticated).toHaveBeenCalledOnce();
   }finally{monitor.close();}
 });
+it('rejects malformed native flow observations before publishing them',async()=>{
+ const changed=vi.fn(),malformed={...flow('broken'),unexpected:true};
+ const monitor=createAccountLoginMonitor({activeSignIn:async()=>malformed} as unknown as DesktopBridge,changed,vi.fn(async()=>{}));
+ try{await expect(monitor.recover()).rejects.toThrow('account sign-in response is invalid');expect(changed).not.toHaveBeenCalled();}
+ finally{monitor.close();}
+});
 it('does not publish a completion after its application generation is disposed',async()=>{
   vi.useFakeTimers();let release!:(value:Awaited<ReturnType<typeof getAccountAuth>>)=>void;
   vi.mocked(getAccountAuth).mockImplementationOnce(()=>new Promise(resolve=>{release=resolve;}));

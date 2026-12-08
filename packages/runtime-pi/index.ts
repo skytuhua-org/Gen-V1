@@ -1,17 +1,21 @@
 import { spawn, type ChildProcess } from "node:child_process";
+import { networkProxyChildEnv } from '../core/network-proxy-transport.ts';
 import { randomUUID } from "node:crypto";
 import { mkdir, open } from "node:fs/promises";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { z } from 'zod';
 import { HarnessError, type ModelInfo, type RunContext, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from "../contracts/index.ts";
+import { attemptUsageInputV1Schema } from '../contracts/token-efficiency.ts';
 import { messageInputIds } from "./input-envelope.ts";
-import { routeToolCall, sameContext, type ToolRequest } from "./ipc.ts";
+import { parseWorkerHostMessage, routeToolCall, sameContext, type ToolRequest } from "./ipc.ts";
 import { safeError } from "./sdk.ts";
 import { taskPaths, validateSessionPath } from "./session.ts";
 import { terminateProcessTree } from "./process-tree.ts";
 import {assertModelOnlyInput,type ModelPurpose} from '../runtime/model-only.ts';
 import {MEMORY_CHECKPOINT_TIMEOUT_MS,requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
+import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from "../core/trusted-module-resolution.ts";
 
 interface Worker {
   process: ChildProcess; ctx?: RunContext; allowed: Set<string>; active: boolean; stopping: boolean; transportFailed?: boolean;
@@ -23,9 +27,12 @@ interface Worker {
 }
 interface RunAuthority { ctx: RunContext; revoked: boolean; settled?: boolean; worker?: Worker }
 const failedTransport = () => new HarnessError("PI_WORKER_TRANSPORT_FAILED", "Pi worker transport failed before completing the request.");
+const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
+  attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true, measurementCoverage: true,
+}).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
-export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose }): RuntimeAdapter {
-  const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction';
+export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean }): RuntimeAdapter {
+  const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction'||purpose==='composer-enhance';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
   let disposed = false;
@@ -68,6 +75,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
   function workerEnvironment(): NodeJS.ProcessEnv {
     const env: NodeJS.ProcessEnv = { ELECTRON_RUN_AS_NODE: "1", PI_OFFLINE: "1" };
     for (const name of WORKER_ENV) if (process.env[name] !== undefined) env[name] = process.env[name];
+    Object.assign(env, networkProxyChildEnv()); // #1531 T03: profile policy wins over inherited env
     return env;
   }
   async function spawnWorker(authority?: RunAuthority): Promise<Worker> {
@@ -75,7 +83,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
     assertAuthority(authority);
     await mkdir(taskPaths(storage, ctx?.threadId ?? "models").agentDir, { recursive: true, mode: 0o700 });
     assertAuthority(authority);
-    const child = spawn(process.execPath, ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, fileURLToPath(new URL("./worker.ts", import.meta.url))], {
+    const child = spawn(process.execPath, ["--import", pathToFileURL(createRequire(import.meta.url).resolve("tsx")).href, ...TRUSTED_MODULE_PRELOAD_ARGUMENTS, fileURLToPath(new URL("./worker.ts", import.meta.url))], {
       cwd: taskPaths(storage, "worker").agentDir,
       stdio: ["ignore", "ignore", "ignore", "ipc"], detached: process.platform !== "win32", windowsHide: true,
       env: workerEnvironment(), serialization: "advanced",
@@ -84,8 +92,9 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
     const worker: Worker = { process: child, ctx, authority, allowed: new Set(), active: !!ctx, stopping: false, pending: new Map(), exited: new Promise(resolve => { didExit = resolve; }) };
     if (authority) authority.worker = worker;
     workers.add(worker);
-    child.on("message", (message: any) => {
-      if (!message || typeof message !== "object") return;
+    child.on("message", (rawMessage: unknown) => {
+      const message = parseWorkerHostMessage(rawMessage);
+      if (!message) return;
       if (message.type === "response") {
         const pending = worker.pending.get(message.requestId);
         if (!pending) return;
@@ -100,6 +109,15 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
           if (worker.authority) { worker.authority.settled = true; worker.authority.revoked = true; }
         }
         callbacks?.onEvent(message.event);
+      } else if (message.type === 'usage.attempt' && worker.ctx && worker.input && worker.active && current(worker) && sameContext(message.ctx, worker.ctx)) {
+        const observe = callbacks?.onNativeAttemptUsage;
+        if (!observe) return;
+        const parsed = piAttemptUsageSchema.safeParse(message.attemptUsage);
+        if (!parsed.success) return;
+        const { providerId, modelId, ...receipt } = parsed.data;
+        if (modelId !== worker.input.modelId || providerId !== worker.input.modelId.split('/')[0]) return;
+        try { void Promise.resolve(observe({ ...worker.ctx }, receipt)).catch(() => {}); }
+        catch { /* A private diagnostic observer cannot affect the owning worker. */ }
       } else if(message.type==='memory.checkpoint'&&worker.ctx&&current(worker)){
         const request=message.request;
         let expired = false;
@@ -177,7 +195,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         reject(error);
       };
       try {
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...args }, error => {
+        const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }
@@ -226,7 +245,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
         const worker = await prepare(authority);
         worker.input=original;worker.sessionPath=original.sessionPath??undefined;
         assertAuthority(authority);
-        await request(worker, command, { input: original }, timeoutMs);
+        await request(worker, command, { input: original, ...(modelOnly && projectSemanticInput === true && command === "start" ? { projectSemanticInput: true } : {}) }, timeoutMs);
         if (authority.settled) return;
         assertAuthority(authority);
       } catch (error) {
@@ -268,7 +287,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
       modelCache = options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
     },
     start(input) { return queueRun(input, "start"); },
-    followUp(input) { if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));return serial(input.threadId, async () => {
+    followUp(input) { if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot continue a conversation.'));return serial(input.threadId, async () => {
       assertContext(input);
       const worker = runs.get(input.threadId);
       if (!worker || !sameContext(worker.ctx, input) || !current(worker) || !worker.active) throw new HarnessError("PI_STALE_RUN", "No matching active Pi run for this follow-up. Start or resume the task first.");
@@ -290,17 +309,19 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
     compact(ctx, sessionPath, modelId,accountId,memoryCheckpoint) {
       if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot compact conversations.'));
       if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot compact conversations.'));
+      if(purpose==='composer-enhance')return Promise.reject(new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot compact conversations.'));
       const input: StartRun = { ...ctx, sessionPath, modelId,accountId,memoryCheckpoint, prompt: "", inputId: "", resources: [] };
       return queueRun(input, "compact", 180_000);
     },
     async history(sessionPath) {
       if(purpose==='memory-extraction')throw new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot read conversations.');
       if(purpose==='prediction')throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot read conversations.');
+      if(purpose==='composer-enhance')throw new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement cannot read conversations.');
       const file = await validateSessionPath(storage, sessionPath);
       const absent = (error: unknown): never => { if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("PI_SESSION_MISSING", "Pi session history is missing or moved. Restore the session file or start a new session."); throw error; };
-      // Stream line by line: memory stays bounded on arbitrarily large
-      // transcripts, a torn final append is still skipped, and a single
-      // record over the limit fails closed instead of blocking resume.
+      // Stream line by line: memory stays bounded, a torn final append is
+      // still skipped, and total or per-record overruns fail closed instead
+      // of blocking resume.
       const handle = await open(file, "r").catch(absent);
       try {
         const ids = new Set<string>(), decoder = new TextDecoder("utf-8"), buffer = Buffer.alloc(1024 * 1024);
@@ -310,6 +331,7 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose }
           const { bytesRead } = await handle.read(buffer, 0, buffer.length, position);
           if (!bytesRead) break;
           position += bytesRead;
+          if (position > 32 * 1024 * 1024) throw new HarnessError("PI_HISTORY_LIMIT", "Pi session history exceeds the bounded reader limit.");
           pending += decoder.decode(buffer.subarray(0, bytesRead), { stream: true });
           let newline: number;
           while ((newline = pending.indexOf("\n")) >= 0) { const line = pending.slice(0, newline); pending = pending.slice(newline + 1); if (line.length > 32 * 1024 * 1024) throw new HarnessError("PI_HISTORY_LIMIT", "Pi session history entry exceeds the bounded reader limit."); record(line); }
