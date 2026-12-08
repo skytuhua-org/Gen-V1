@@ -101,3 +101,22 @@ describe('Notes header counter and cap',()=>{
   expect(html).toContain('id="memory-add-disabled-hint"');
  });
 });
+
+describe('thread memory empty state (issue #3874)',()=>{
+ it('renders the exact explanatory empty state with a labelled Add note control',()=>{
+  const html=panel([], 't1');
+  expect(html).toContain('class="memory-empty"');
+  expect(html).toContain('Nothing remembered yet.');
+  expect(html).toContain('Save one durable decision for this thread. The agent sees saved notes in future requests.');
+  expect(html).not.toContain('No saved notes.');
+  const button=html.match(/<button[^>]*>Add note<\/button>/)![0];
+  expect(button).toContain('aria-describedby="memory-empty-explainer"');
+  expect(html).toContain('id="memory-empty-explainer"');
+  const svgBlock=html.match(/<svg[^>]*>/)![0];
+  expect(svgBlock).toContain('aria-hidden="true"');
+ });
+ it('hides the empty state when notes exist',()=>{
+  const html=panel([{...note}], 't1');
+  expect(html).not.toContain('memory-empty');
+ });
+});

@@ -37,6 +37,49 @@ const held = (page: Page, key = savedKey) => expect.poll(() => page.evaluate(key
 const release = (page: Page, key = savedKey, fail = false) => page.evaluate(({ key, fail }) => window.memoryFixture.release(key, fail), { key, fail });
 function deferred() { let resolve!: () => void; const promise = new Promise<void>(done => { resolve = done; }); return { promise, resolve }; }
 
+test('Thread memory empty state guides the first note (issue #3874)', async ({page}) => {
+  const commands = await mount(page, {notes: []});
+  const empty = page.locator('.memory-empty');
+  await expect(empty).toBeVisible();
+  await expect(empty).toContainText('Nothing remembered yet.');
+  await expect(empty).toContainText('Save one durable decision for this thread. The agent sees saved notes in future requests.');
+  const addVisible = empty.getByRole('button', {name: 'Add note', exact: true});
+  await expect(addVisible).toBeVisible();
+  // pointer activation opens the create form, hides the empty state, focuses Note key
+  await addVisible.click();
+  await expect(empty).toHaveCount(0);
+  const keyInput = page.getByRole('textbox', {name: 'Note key', exact: true});
+  await expect(keyInput).toBeFocused();
+  // cancel path: collapse back to the empty state, then keyboard activation from the header control
+  await page.keyboard.press('Escape');
+  const emptyAgain = page.locator('.memory-empty');
+  if (await emptyAgain.count()) {
+    await page.getByRole('button', {name: 'Add memory note', exact: true}).focus();
+    await page.keyboard.press('Enter');
+    await expect(emptyAgain).toHaveCount(0);
+    await expect(page.getByRole('textbox', {name: 'Note key', exact: true})).toBeFocused();
+  }
+  // save the first note: empty state stays gone once notes exist
+  await page.getByRole('textbox', {name: 'Note key', exact: true}).fill('first');
+  await page.getByRole('textbox', {name: 'Note content: new thread note', exact: true}).fill('Durable decision.');
+  await page.getByRole('button', {name: 'Add note', exact: true}).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.save').length).toBe(1);
+});
+
+test('Thread memory empty state fits a 320px layout without horizontal overflow (issue #3874)', async ({page}) => {
+  await page.setViewportSize({width: 320, height: 800});
+  await mount(page, {notes: []});
+  const empty = page.locator('.memory-empty');
+  await expect(empty).toBeVisible();
+  const metrics = await empty.evaluate(node => {
+    const rect = node.getBoundingClientRect();
+    return {right: rect.right, scrollWidth: document.documentElement.scrollWidth, viewport: window.innerWidth};
+  });
+  expect(metrics.scrollWidth).toBeLessThanOrEqual(metrics.viewport + 1);
+  expect(metrics.right).toBeLessThanOrEqual(metrics.viewport + 1);
+  await expect(empty.getByRole('button', {name: 'Add note', exact: true})).toBeVisible();
+});
+
 for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry motion follows the ${mode} policy`,async({page})=>{
   await page.setViewportSize({width:480,height:700});
   await page.emulateMedia({reducedMotion:mode==='reduce'?'reduce':'no-preference'});

@@ -54,3 +54,10 @@
   .task-memory :is(.memory-note,.memory-resume,.memory-note>.error-text,.memory-field-error,.memory-recovery,.memory-note>details) { animation:none; }
 }
 .memory-note footer .memory-saved { color: var(--success); }
+
+.memory-empty{margin-top:16px;padding:16px;border:1px solid var(--border);border-radius:10px;background:var(--surface);display:grid;justify-items:start;gap:6px}
+.memory-empty>svg{color:var(--muted);width:18px;height:18px}
+.memory-empty>strong{color:var(--text);font-size:13px;font-weight:600;line-height:18px}
+.memory-empty>p{margin:0;max-width:42ch;color:var(--muted);font-size:12px;font-weight:400;line-height:18px}
+.memory-empty>button{margin-top:4px;min-height:32px}
+@media (max-width:340px){.memory-empty{padding:12px}.memory-empty>button{width:100%}}
