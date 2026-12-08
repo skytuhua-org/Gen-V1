@@ -119,4 +119,9 @@ describe('thread memory empty state (issue #3874)',()=>{
   const html=panel([{...note}], 't1');
   expect(html).not.toContain('memory-empty');
  });
+ it('hides the empty state entirely when no thread is selected',()=>{
+  const html=panel([],null as unknown as string);
+  expect(html).not.toContain('memory-empty');
+  expect(html).toContain('memory-add-disabled-hint');
+ });
 });
