@@ -15,6 +15,7 @@ import './document-preview.css';
 import { ArtifactInline } from './task-context';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {toast} from '../../../packages/ui-shell/Toast';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const MAX_BYTES = 20 * 1024 * 1024, MAX_PAGES = 200, MAX_PIXELS = 8_000_000;
 const TASK_TIMEOUT = 15_000;
@@ -64,7 +65,7 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
 
 export { createPdfDraft } from './pdf-draft';
 
-const message = (error: unknown) => error instanceof Error ? error.message : 'The PDF preview could not be displayed.';
+const message = (error: unknown) => errorMessage(error, 'The PDF preview could not be displayed.');
 const destroy = (task: PDFDocumentLoadingTask) => { void task.destroy().catch(() => {}); };
 const grantIdentity = (grant: DocumentEvidence['resources'][number] | undefined) => grant ? JSON.stringify([grant.id, grant.threadId, grant.path, grant.identity]) : '';
 

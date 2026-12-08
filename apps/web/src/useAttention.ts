@@ -1,6 +1,7 @@
 import {useSyncExternalStore} from 'react';
 import {attentionEnvelopeSchema,type AttentionEnvelope} from '../../../packages/contracts/attention.ts';
 import {authenticated,csrfToken,read,subscribe} from './api';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 let state:AttentionEnvelope&{error:string}={items:[],unread:0,sequence:0,error:''};
 const listeners=new Set<()=>void>();let stop:(()=>void)|undefined,flight:Promise<void>|undefined,trailing:Promise<void>|undefined,timer:ReturnType<typeof setTimeout>|undefined;
@@ -15,7 +16,7 @@ function refreshAttention():Promise<void>{
  if(flight)return trailing??=flight.then(()=>{trailing=undefined;return refreshAttention();});
  return flight=Promise.resolve().then(async()=>{
   try{const value=await withAttentionDeadline(signal=>authenticated(()=>fetch('/api/attention',{credentials:'same-origin',cache:'no-store',redirect:'error',signal})).then(read<unknown>));const parsed=attentionEnvelopeSchema.safeParse(value);if(!parsed.success)throw Error('The Inbox response is invalid.');state={...parsed.data,error:''};publish();}
-  catch(cause){state={...state,error:cause instanceof Error?cause.message:'Inbox could not load.'};publish();}
+  catch(cause){state={...state,error:errorMessage(cause, 'Inbox could not load.')};publish();}
   finally{flight=undefined;}
  });
 }

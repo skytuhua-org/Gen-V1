@@ -1,4 +1,4 @@
-import {scanDiff,SECRET_SCAN_FINDING_CAP} from '../../packages/workspace/secret-scan.ts';
+import {scanDiff,SECRET_SCAN_FINDING_CAP,SECRET_SCAN_RULES_VERSION} from '../../packages/workspace/secret-scan.ts';
 // Scan output ceiling: with -U0 the patch is proportional to added bytes,
 // so 20 MiB always covers the scanner's 16 MiB total cap; larger pushes end
 // up scan-incomplete (approvable) instead of hitting the git output limit.
@@ -329,7 +329,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    }
    merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
      if(merged.findings.length>SECRET_SCAN_FINDING_CAP){merged.findings.length=SECRET_SCAN_FINDING_CAP;merged.incompleteReasons.add('finding-cap');}
-   const result:import('../../packages/workspace/secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:1,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
+   const result:import('../../packages/workspace/secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:SECRET_SCAN_RULES_VERSION,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
    const scanId=scanHost.record({projectId,threadId:input.threadId,scope:'push',binding:{head:status.head,branch:status.branch??''},result});
    return{scanId,result};
   }catch(error){
