@@ -63,6 +63,14 @@ describe('createHostTools',()=>{
   expect(JSON.parse(result.content[0].text)).toEqual({count:2});
   expect(result.details).toEqual({count:2});
  });
+ it('omits verification workflow schemas while the capability is disabled',()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const disabled=createHostTools([],async()=>null),enabled=createHostTools([],async()=>null,[],{verificationWorkflow:true});
+  expect(disabled.map(tool=>tool.name)).not.toContain('verification_declare');
+  expect(disabled.map(tool=>tool.name)).not.toContain('security_finding_record');
+  expect(enabled.map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
+  expect(bytes(enabled)-bytes(disabled)).toBe(2900);
+ });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
   ['reserved name',[{name:'bash',description:'d',parameters:{type:'object'}}]],

@@ -62,8 +62,11 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
   return module.DOMAIN_TOOLS.filter((tool: { name: string }) => !(tool.name in flagged) || capabilityEnabled(flagged[tool.name] as never));
 }
 
-export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, programTools: readonly ToolMetadata[] = []): ToolDefinition[] {
-  const metadata = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, VERIFICATION_DECLARE, SECURITY_FINDING_RECORD, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain, ...selectProgramTools(programTools)];
+export interface HostToolCapabilities { verificationWorkflow?: boolean }
+
+export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, programTools: readonly ToolMetadata[] = [], capabilities: HostToolCapabilities = {}): ToolDefinition[] {
+  const verificationTools = capabilities.verificationWorkflow === true ? [VERIFICATION_DECLARE, SECURITY_FINDING_RECORD] : [];
+  const metadata = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, ...verificationTools, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain, ...selectProgramTools(programTools)];
   const seen = new Set<string>();
   return metadata.map(tool => {
     if (!/^[a-z][a-z0-9_]*$/.test(tool.name) || ["bash", "powershell", "read", "write", "edit", "find", "grep", "ls", "codemode", "tool_search"].includes(tool.name) || seen.has(tool.name)) throw new HarnessError("PI_TOOL_POLICY", "Invalid or duplicate host tool metadata.");

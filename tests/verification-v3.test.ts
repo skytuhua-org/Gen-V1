@@ -363,11 +363,12 @@ it('lost source inputs leave blocked evidence and owned processes are still term
  expect(l.launched.every(proc=>proc.terminated)).toBe(true);
 });
 
-it('verification_declare is published to runtimes with strict metadata and a real authority schema',async()=>{
+it('verification_declare is published only with the workflow capability and keeps strict metadata',async()=>{
  const {createHostTools,VERIFICATION_DECLARE}=await import('../packages/runtime-pi/tool-definitions');
  const {ToolAuthority,buildToolRegistry}=await import('../packages/core/tool-authority');
  const {digest}=await import('../packages/storage/store');
- const tools=createHostTools([],async()=>({}));
+ expect(createHostTools([],async()=>({})).map(tool=>tool.name)).not.toContain('verification_declare');
+ const tools=createHostTools([],async()=>({}),[],{verificationWorkflow:true});
  expect(tools.map(tool=>tool.name)).toContain('verification_declare');
  const definition=new ToolAuthority(buildToolRegistry()).definition('verification_declare');
  expect(definition).toBeTruthy();
