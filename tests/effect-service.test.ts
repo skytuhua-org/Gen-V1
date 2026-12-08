@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdtemp, rm } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -45,6 +45,16 @@ function custody(keyId: string, close = vi.fn(async () => {})): EffectKeyCustody
 
 const marker = (store: Store) => store.get<{ version: 1; keyId: string; state: string }>('effectAuthorityProfile', 'global');
 const enabled = { toolEffectFlags: { 'audit.effectsV1': true } };
+
+async function placeProbeKey(root: string, content = 'probe-only'): Promise<void> {
+  const directory = join(root, 'data', 'effect-authority');
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'key.json'), content);
+}
+
+function collectDiagnostic(write: { mock: { calls: unknown[][] } }): string {
+  return write.mock.calls.map(call => String(call[0])).join('');
+}
 
 describe('protected effect service construction', () => {
   it('passes through without key custody when effect authority flags are disabled', async () => {
@@ -97,6 +107,7 @@ describe('protected effect service construction', () => {
     f.store.internal('test.seed-effect-marker', null, () => {
       f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'ready' });
     });
+    await placeProbeKey(f.root);
     const initializeKey = vi.fn((async () => { throw new Error('existing profile must not initialize'); }) as InitializeKey);
     const openKey = vi.fn((async (_dataDir: string, options: { expectedKeyId?: string }) => {
       expect(options.expectedKeyId).toBe(keyId);
@@ -112,6 +123,29 @@ describe('protected effect service construction', () => {
     expect(createService.mock.calls[0]![2]).toMatchObject({ toolEffectAuthenticator: expect.objectContaining({ keyId }) });
   });
 
+  it('reports missing custody distinctly for a ready marker without opening or replacing it', async () => {
+    const f = await fixture();
+    const keyId = randomUUID();
+    f.store.internal('test.seed-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'ready' });
+    });
+    const initializeKey = vi.fn((async () => { throw new Error('missing ready custody must not initialize'); }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('missing ready custody must not open'); }) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
+
+    expect(service).toBe(f.service);
+    expect(initializeKey).not.toHaveBeenCalled();
+    expect(openKey).not.toHaveBeenCalled();
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(marker(f.store)).toMatchObject({ keyId, state: 'ready' });
+    expect(diagnostic).toContain('category=MISSING_KEY code=EFFECT_KEY_UNAVAILABLE');
+  });
+
   it('degrades without an authenticator when reopened custody belongs to another key', async () => {
     const f = await fixture();
     const markerKeyId = randomUUID();
@@ -119,16 +153,21 @@ describe('protected effect service construction', () => {
     f.store.internal('test.seed-effect-marker', null, () => {
       f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId: markerKeyId, state: 'ready' });
     });
+    await placeProbeKey(f.root);
     const close = vi.fn(async () => {});
     const openKey = vi.fn((async () => custody(wrongKeyId, close)) as OpenKey);
     const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
 
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
 
     expect(service).toBe(f.service);
     expect(close).toHaveBeenCalledOnce();
     expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
     expect(marker(f.store)).toMatchObject({ keyId: markerKeyId, state: 'ready' });
+    expect(diagnostic).toContain('category=KEY_MISMATCH code=EFFECT_KEY_UNAVAILABLE');
   });
 
   it('degrades without overwriting a corrupt authority marker', async () => {
@@ -141,13 +180,17 @@ describe('protected effect service construction', () => {
     const openKey = vi.fn((async () => { throw new Error('corrupt marker must not open'); }) as OpenKey);
     const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
 
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
     const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
 
     expect(service).toBe(f.service);
     expect(initializeKey).not.toHaveBeenCalled();
     expect(openKey).not.toHaveBeenCalled();
     expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
     expect(marker(f.store)).toEqual(corrupt);
+    expect(diagnostic).toContain('category=CORRUPT_MARKER code=EFFECT_KEY_UNAVAILABLE');
   });
 
   it('degrades without opening a foreign-custody authority marker', async () => {
@@ -170,16 +213,102 @@ describe('protected effect service construction', () => {
     expect(marker(f.store)).toMatchObject({ keyId, state: 'ready' });
   });
 
-  it('keeps the service available without an authenticator when key initialization fails', async () => {
+  it('keeps the service available after repeated key initialization failures, then resumes with the reserved key id', async () => {
     const f = await fixture();
-    const initializeKey = vi.fn((async () => { throw new Error('key unavailable'); }) as InitializeKey);
+    const keyIds: string[] = [];
+    const initializeKey = vi.fn((async (_dataDir: string, options: { keyId?: string }) => {
+      keyIds.push(options.keyId ?? '');
+      if (keyIds.length <= 2) throw new Error('PRIVATE KEY MATERIAL must not be reported');
+      return custody(keyIds[2]!);
+    }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('missing custody must resume initialization'); }) as OpenKey);
     const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
 
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey });
+    const first = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const second = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const third = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
+
+    expect(first).toBe(f.service);
+    expect(second).toBe(f.service);
+    expect(third).toBe(f.service);
+    expect(initializeKey).toHaveBeenCalledTimes(3);
+    expect(keyIds[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(keyIds[1]).toBe(keyIds[0]);
+    expect(keyIds[2]).toBe(keyIds[0]);
+    expect(openKey).not.toHaveBeenCalled();
+    expect(createService).toHaveBeenCalledTimes(3);
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(createService.mock.calls[1]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(createService.mock.calls[2]![2]).toHaveProperty('toolEffectAuthenticator');
+    expect(diagnostic).toContain('category=FRESH code=EFFECT_KEY_UNAVAILABLE');
+    expect(diagnostic).toContain('category=INITIALIZING_WITHOUT_KEY code=EFFECT_KEY_UNAVAILABLE');
+    expect(diagnostic).not.toContain('PRIVATE KEY MATERIAL');
+  });
+
+  it('does not initialize over an existing key when reopening fails, and sanitizes the diagnostic', async () => {
+    const f = await fixture();
+    const keyId = randomUUID();
+    f.store.internal('test.seed-effect-marker', null, () => {
+      f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'initializing' });
+    });
+    await placeProbeKey(f.root, 'PRIVATE KEY MATERIAL');
+    const initializeKey = vi.fn((async () => { throw new Error('existing custody must not be replaced'); }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('PRIVATE KEY MATERIAL opener detail'); }) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
 
     expect(service).toBe(f.service);
-    expect(createService).toHaveBeenCalledOnce();
+    expect(openKey).toHaveBeenCalledOnce();
+    expect(initializeKey).not.toHaveBeenCalled();
     expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(marker(f.store)).toMatchObject({ keyId, state: 'initializing' });
+    expect(diagnostic).toContain('category=READY code=EFFECT_KEY_UNAVAILABLE');
+    expect(diagnostic).not.toContain('PRIVATE KEY MATERIAL');
+  });
+
+  it('does not overwrite pre-existing custody while creating a fresh marker', async () => {
+    const f = await fixture();
+    await placeProbeKey(f.root, 'PRE-EXISTING CUSTODY');
+    const initializeKey = vi.fn((async () => { throw new Error('pre-existing custody must not initialize'); }) as InitializeKey);
+    const openKey = vi.fn((async () => { throw new Error('fresh profile must not open foreign custody'); }) as OpenKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
+
+    expect(service).toBe(f.service);
+    expect(initializeKey).not.toHaveBeenCalled();
+    expect(openKey).not.toHaveBeenCalled();
+    expect(marker(f.store)).toBeNull();
+    expect(await readFile(join(f.root, 'data', 'effect-authority', 'key.json'), 'utf8')).toBe('PRE-EXISTING CUSTODY');
+    expect(diagnostic).toContain('category=FRESH code=EFFECT_KEY_UNAVAILABLE');
+  });
+
+  it('reports a distinct store-error diagnostic without exposing the store failure detail', async () => {
+    const f = await fixture();
+    vi.spyOn(f.store.db, 'prepare').mockImplementation(() => { throw new Error('PRIVATE STORE DETAIL'); });
+    const initializeKey = vi.fn((async () => { throw new Error('store failure must not initialize'); }) as InitializeKey);
+    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+
+    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey });
+    const diagnostic = collectDiagnostic(write);
+    write.mockRestore();
+
+    expect(service).toBe(f.service);
+    expect(initializeKey).not.toHaveBeenCalled();
+    expect(createService.mock.calls[0]![2]).not.toHaveProperty('toolEffectAuthenticator');
+    expect(diagnostic).toContain('category=STORE_ERROR code=EFFECT_KEY_UNAVAILABLE');
+    expect(diagnostic).not.toContain('PRIVATE STORE DETAIL');
   });
 
   it('closes custody when service construction fails', async () => {
@@ -221,6 +350,7 @@ describe('protected effect service construction', () => {
     f.store.internal('test.seed-effect-marker', null, () => {
       f.store.put('effectAuthorityProfile', 'global', null, { version: 1, keyId, state: 'initializing' });
     });
+    if (state === 'present') await placeProbeKey(f.root);
     const openKey = vi.fn((async (_dataDir: string, options: { expectedKeyId?: string }) => {
       expect(options.expectedKeyId).toBe(keyId);
       if (state === 'missing') throw new Error('key file was never created');
@@ -234,7 +364,7 @@ describe('protected effect service construction', () => {
 
     await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
 
-    expect(openKey).toHaveBeenCalledOnce();
+    expect(openKey).toHaveBeenCalledTimes(state === 'missing' ? 0 : 1);
     expect(initializeKey).toHaveBeenCalledTimes(state === 'missing' ? 1 : 0);
     expect(marker(f.store)).toMatchObject({ keyId, state: 'ready' });
     expect(createService.mock.calls[0]![2]).toMatchObject({ toolEffectAuthenticator: expect.objectContaining({ keyId }) });
