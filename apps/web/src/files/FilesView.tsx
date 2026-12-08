@@ -1,4 +1,5 @@
 import {
+	useEffect,
 	useId,
 	useLayoutEffect,
 	useRef,
@@ -78,6 +79,7 @@ export function FilesView({
 	terminalLaunch,
 	projectPreviews,
 	fileActions,
+	revealVersion,
 	onDirectory,
 	onSelect,
 	onRefresh,
@@ -114,6 +116,8 @@ export function FilesView({
 		body: (openPreview: () => void) => ReactNode;
 	};
 	projectPreviews?: ProjectPreviews;
+	/** Bumps once per reveal request: clears the filter and opens the preview. */
+	revealVersion?: number;
 	onDirectory: (path: string) => void;
 	onSelect: (entry: FilesEntry) => void;
 	onRefresh: () => void;
@@ -182,6 +186,13 @@ export function FilesView({
 		previewFocusRequested.current = true;
 		setTreeOpen(false);
 	};
+	useEffect(() => {
+		if (revealVersion) {
+			setFilter("");
+			setScope("folder");
+			openPreview();
+		}
+	}, [revealVersion]);
 	const slots = projectPreviews?.slots,
 		stripItems = slots ? slotItems(slots) : [],
 		stripLabels = slots ? slotLabels(slots) : new Map();

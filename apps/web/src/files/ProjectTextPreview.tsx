@@ -57,6 +57,8 @@ interface ProjectTextPreviewProps {
 	targetSeq?: number;
 	/** Line-attribution pick mode and retained logical line highlight. */
 	attribution?: { active: boolean; line: number | null; lineCount: number; onPick: (line: number) => void };
+	/** True when the target came from a file-reference reveal: the line pulses once on landing. */
+	targetPulse?: boolean;
 }
 
 export function ProjectTextPreview({
@@ -68,6 +70,7 @@ export function ProjectTextPreview({
 	targetLine,
 	targetSeq = 0,
 	attribution,
+	targetPulse = false,
 }: ProjectTextPreviewProps) {
 	const lines = useMemo(() => parseSourceLines(text), [text]);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -466,6 +469,8 @@ export function ProjectTextPreview({
 							</mark>
 							{content.slice(sel[1])}
 						</>
+					) : targetPulse && target === index ? (
+						<mark className="files-reveal-line" key={`reveal-${targetSeq}`}>{content}</mark>
 					) : (
 						content
 					)}
