@@ -12,6 +12,7 @@ import {contextCompanions} from './project-context-summary';
 import {ConnectFolderNotice,canConnectFolder} from './ConnectFolderNotice';
 import {LoadingState,PendingStatus} from './LoadingState';
 import './project-context.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const compactCount=new Intl.NumberFormat(undefined,{notation:'compact',maximumFractionDigits:1});
 
@@ -48,17 +49,17 @@ export function ProjectContextCard({picker=false,context,loading,error,threadTit
  const modelDefaultName=(catalog??[]).find(model=>model.id===modelDefault?.modelId)?.name??modelDefault?.modelId;
  const modelSummary=modelDefault?(modelDefaultName??'')+(modelDefault.thinkingLevel?' · '+effortTitle(modelDefault.thinkingLevel):''):'Global default';
  const saveModelDefault=(value:{modelId:string;thinkingLevel:string|null}|null)=>{if(!onSaveModelDefault)return;setModelSaved('');void onSaveModelDefault(value).then(()=>setModelSaved('Saved.')).catch(cause=>setModelSaved(cause instanceof Error?cause.message:'The project default could not be saved.'));};
- const run=(type:string,payload:Record<string,unknown>={})=>{if(!onAction||busy)return;setBusy(true);setActionError('');setNotice('');void onAction(type,payload).then(()=>{setExpanded(null);setCommit('');}).catch(cause=>setActionError(cause instanceof Error?cause.message:'The project action could not finish.')).finally(()=>setBusy(false));};
+ const run=(type:string,payload:Record<string,unknown>={})=>{if(!onAction||busy)return;setBusy(true);setActionError('');setNotice('');void onAction(type,payload).then(()=>{setExpanded(null);setCommit('');}).catch(cause=>setActionError(errorMessage(cause, 'The project action could not finish.'))).finally(()=>setBusy(false));};
  const runCommit=(payload:Record<string,unknown>)=>{if(!onAction||busy)return;setBusy(true);setActionError('');setNotice('');void onAction('commit',payload).then(()=>{setExpanded(null);setCommit('');}).catch(cause=>{
   const code=(cause as {code?:string})?.code,details=(cause as {details?:{scanId?:string|null;result?:SecretScanResult}})?.details;
   if((code==='SECRET_DETECTED'||code==='SECRET_SCAN_FAILED')&&details?.result){setSecretScanRefusal({scan:{scanId:details.scanId??null,result:details.result},payload,actionKind:'commit',scope:'commit'});}
-  else setActionError(cause instanceof Error?cause.message:'The project action could not finish.');
+  else setActionError(errorMessage(cause, 'The project action could not finish.'));
  }).finally(()=>setBusy(false));};
  const undo=context?.undo,undoHead=undo?.head;
  // A changed tip means the reviewed commit is no longer current; the pending
  // confirmation must not carry over to a commit it did not name.
  useEffect(()=>{setUndoOpen(false);},[undoHead]);
- const confirmUndo=()=>{if(!onAction||busy||!undo?.eligible||!undo.head||!context?.revision)return;setBusy(true);setActionError('');setNotice('');void onAction('undo',{expectedHead:undo.head,revision:context.revision}).then(result=>{const restored=(result as {result?:{message?:unknown}}|undefined)?.result?.message;setUndoOpen(false);setExpanded('commit');if(typeof restored==='string'&&restored)setCommit(restored);setNotice('Commit undone. Changes are staged.');}).catch(cause=>{setUndoOpen(false);setActionError(cause instanceof Error?cause.message:'The project action could not finish.');}).finally(()=>setBusy(false));};
+ const confirmUndo=()=>{if(!onAction||busy||!undo?.eligible||!undo.head||!context?.revision)return;setBusy(true);setActionError('');setNotice('');void onAction('undo',{expectedHead:undo.head,revision:context.revision}).then(result=>{const restored=(result as {result?:{message?:unknown}}|undefined)?.result?.message;setUndoOpen(false);setExpanded('commit');if(typeof restored==='string'&&restored)setCommit(restored);setNotice('Commit undone. Changes are staged.');}).catch(cause=>{setUndoOpen(false);setActionError(errorMessage(cause, 'The project action could not finish.'));}).finally(()=>setBusy(false));};
 
  const toggle=(name:NonNullable<typeof expanded>)=>setExpanded(value=>value===name?null:name);
  const suggGeneration=useRef(0),scriptsToggle=useRef<HTMLButtonElement|null>(null),suggestionList=useRef<HTMLDivElement|null>(null);
@@ -73,7 +74,7 @@ export function ProjectContextCard({picker=false,context,loading,error,threadTit
    setAddedNote('Added '+item.name);setLeaving(previous=>new Set(previous).add(item.name));
    setTimeout(()=>{setSuggestions(previous=>previous.result?{...previous,result:{...previous.result,suggestions:previous.result.suggestions.filter(entry=>entry.name!==item.name)}}:previous);setLeaving(previous=>{const next=new Set(previous);next.delete(item.name);return next;});
     const next=suggestionList.current?.querySelector<HTMLElement>('.pkg-suggestion:not([data-leaving]) .pkg-add:not(:disabled)'),saved=Array.from(scriptsToggle.current?.closest('.project-context-card')?.querySelectorAll<HTMLElement>('.project-script-row')??[]).find(row=>row.textContent?.includes(item.name));(next??saved??scriptsToggle.current)?.focus();},200);
-  }).catch(cause=>setActionError(cause instanceof Error?cause.message:'The project action could not finish.')).finally(()=>setBusy(false));};
+  }).catch(cause=>setActionError(errorMessage(cause, 'The project action could not finish.'))).finally(()=>setBusy(false));};
  const connected=Boolean(context&&(context.project.rootPath||context.capabilities.git||context.capabilities.terminal||context.editor.available));
  const thread=snapshot?.threads.find(item=>item.id===threadId),connectable=connectableProp&&canConnectFolder(thread);
  const total=(value:number)=>compactCount.format(value);

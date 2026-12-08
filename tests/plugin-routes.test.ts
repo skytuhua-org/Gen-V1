@@ -15,7 +15,7 @@ function setup(){
   const registry={list:()=>[{id:'sample-plugin',name:'Sample',version:'1.0.0',apiVersion:1,compatibleGenVersions:'^0.6.3',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'}],
     validateSurface:async()=>false,
     readAsset:async(_id:string,path:string)=>{seen.push(path);return {bytes:Buffer.from('<html><head></head><body>Private UI</body></html>'),contentType:'text/html'};},
-    dispatch:async(_id:string,operation:string)=>{seen.push(operation);if(operation!=='read')throw Error('private secret');return {available:false};},
+    dispatch:async(_id:string,operation:string)=>{seen.push(operation);if(operation!=='read'&&operation!=='state_read')throw Error('private secret');return {available:false};},
   } as unknown as PluginRegistry;
   registerPluginRoutes(app,registry,'http://127.0.0.1:4317');return {app,seen};
 }
@@ -71,10 +71,26 @@ describe('installed plugin routes',()=>{
   it('dispatches only plugin operations and sanitizes failures',async()=>{
     const {app,seen}=setup();const response=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'read',input:null}});
     expect(response.json()).toEqual({available:false});
+    const underscore=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'state_read',input:null}});
+    expect(underscore.statusCode).toBe(200);expect(underscore.json()).toEqual({available:false});
+    const colon=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'state:read',input:null}});
+    expect(colon.statusCode).toBe(400);
+    const overlong=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'a'.repeat(81),input:null}});
+    expect(overlong.statusCode).toBe(400);
+    const reserved=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'constructor',input:null}});
+    expect(reserved.statusCode).toBe(400);
     const denied=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'message.send',input:{}}});
-    expect(denied.statusCode).toBe(503);expect(denied.body).not.toContain('private secret');expect(seen).toEqual(['read','message.send']);
+    expect(denied.statusCode).toBe(503);expect(denied.body).not.toContain('private secret');expect(seen).toEqual(['read','state_read','message.send']);
     const invalid=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'read',input:null,url:'/api/commands'}});
     expect(invalid.statusCode).toBe(400);
+  });
+  it('returns a correlated typed error for an valid unknown operation without leaking host detail',async()=>{
+    const app=Fastify();apps.push(app);
+    const registry={dispatch:async()=>{throw Error('This plug-in operation is unavailable.');}} as unknown as PluginRegistry;
+    registerPluginRoutes(app,registry,'http://127.0.0.1:4317');
+    const response=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'state_read',input:null}});
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toEqual({error:{code:'INVALID_INPUT',message:'This plug-in is unavailable. Your saved work is retained.'}});
   });
   it('bounds trusted plug-in runtime asset reads before serving them',async()=>{
     const {app}=setup(),originalOpen=fs.open;
