@@ -21,8 +21,6 @@ import {storedExecutionArchiveMarker} from '../core/execution-context-state.ts';
  * the standalone schema. A schema carrying its own `$id` is a separate
  * resource whose refs already resolve inside itself, so it — and any
  * `$id`-scoped subtree — passes through unchanged. */
-type RepositoryInventoryEntry={path:string;bytes:number};
-
 /** Read-only lane inventory priming is metadata only: it never reads file
  * contents, never follows symlinked entries, and stays inside the already
  * verified single project grant admitted by readOnlyRepositoryLane. Compact
@@ -30,7 +28,7 @@ type RepositoryInventoryEntry={path:string;bytes:number};
  * repository_files round trip. Larger inventories are omitted so the lane
  * falls back to the normal bounded tool call. */
 async function compactRepositoryInventory(root:string):Promise<string|undefined>{
- const entries:RepositoryInventoryEntry[]=[];let visited=0,truncated=false;
+ const files:Record<string,number>=Object.create(null);let visited=0,fileCount=0,truncated=false;
  const rootInfo=await lstat(root).catch(()=>undefined);
  if(!rootInfo?.isDirectory())return undefined;
  async function walk(relative?:string):Promise<void>{
@@ -38,18 +36,18 @@ async function compactRepositoryInventory(root:string):Promise<string|undefined>
   const contents=await readdir(absolute,{withFileTypes:true});
   for(const entry of contents){
    if(entry.name==='.git'||entry.name==='node_modules'||entry.isSymbolicLink())continue;
-   if(++visited>10_000||entries.length>=128){truncated=true;return;}
+   if(++visited>10_000||fileCount>=128){truncated=true;return;}
    const child=relative?`${relative}/${entry.name}`:entry.name;
    if(entry.isDirectory())await walk(child);
    else if(entry.isFile()){
     const info=await lstat(join(root,...child.split('/')));
-    if(info?.isFile())entries.push({path:child,bytes:info.size});
+    if(info?.isFile()){files[child]=info.size;fileCount++;}
    }
    if(truncated)return;
   }
  }
  try{await walk();}catch{return undefined;}
- const serialized=JSON.stringify({entries,truncated});
+ const serialized=JSON.stringify({files,truncated});
  if(truncated||serialized.length>4096)return undefined;
  return `\n\nInitial repository inventory JSON (host-generated metadata only, not file contents): ${serialized}`;
 }

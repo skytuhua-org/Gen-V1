@@ -413,8 +413,10 @@ it('primes only compact complete repository inventory metadata for the read-only
   const lane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toContain('Initial repository inventory JSON');
-  expect(lane.plainAnswerPrompt).toContain('\"path\":\"scenario.json\"');
-  expect(lane.plainAnswerPrompt).toContain('\"path\":\"nested/evidence.log\"');
+  const inventory = JSON.parse(lane.plainAnswerPrompt!.split('Initial repository inventory JSON (host-generated metadata only, not file contents): ')[1]) as { files: Record<string, number>; truncated: boolean };
+  expect(inventory.truncated).toBe(false);
+  expect(inventory.files['scenario.json']).toBe(Buffer.byteLength('{"event":"admit_read"}'));
+  expect(inventory.files['nested/evidence.log']).toBe(Buffer.byteLength('Evidence E-1'));
   expect(lane.plainAnswerPrompt).not.toContain('evidence E-1');
 
   for (let index = 0; index < 129; index++) writeFileSync(join(project.path, `file-${String(index).padStart(3, '0')}.txt`), '');
