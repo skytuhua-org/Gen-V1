@@ -65,7 +65,8 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
   // confirmed only after the engine's owned model/native teardown drains.
   fork(request){
    check();
-   const messages=validateForkRequest(request,resolve(options.dataDir,'hermes','sessions')),forkId=`fork-${request.sourceCutDigest.slice(0,12)}-${randomUUID()}`,deadlineMs=Date.now()+60_000;
+   const messages=validateForkRequest(request,resolve(options.dataDir,'hermes','sessions')),forkId=`fork-${request.sourceCutDigest.slice(0,12)}-${randomUUID()}`;
+   let deadlineMs=0;
    const engine=secondary(true,{
     toolAllowlist:Object.freeze([...request.toolList]),
     requestBudget:new ReviewForkRequestBudget(request.auxiliaryBudget.maxTokens,request.auxiliaryBudget.maxCalls),
@@ -73,30 +74,35 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
     admittedSourceMigration:true,
     admittedReviewFork:true,
    });
-   let active:RunContext|undefined,started=false,confirmed=false,disposingFork:Promise<void>|undefined;
+   let active:RunContext|undefined,started=false,confirmed=false,disposingFork:Promise<void>|undefined,timer:NodeJS.Timeout|undefined;
+   const deadlineExceeded=()=>deadlineMs!==0&&Date.now()>=deadlineMs;
    const dispose=()=>disposingFork??=(async()=>{
-    clearTimeout(timer);
+    if(timer)clearTimeout(timer);
     await engine.dispose();
     confirmed=true;
     engines.delete(engine);
    })();
-   const timer=setTimeout(()=>{void dispose().catch(()=>{});},60_000);
-   timer.unref?.();
+   const startDeadline=()=>{
+    deadlineMs=Date.now()+60_000;
+    timer=setTimeout(()=>{void dispose().catch(()=>{});},60_000);
+    timer.unref?.();
+   };
    const runtime:RuntimeAdapter={
     configure(callbacks){engine.configure(callbacks);},
     models(query){return engine.models(query);},
     invalidateModels(query){return engine.invalidateModels?.(query)??Promise.resolve();},
     async start(input:StartRun){
-     if(disposingFork||Date.now()>=deadlineMs)throw new HarnessError('REVIEW_FORK_DEADLINE','The review fork exceeded its admitted deadline.');
+     if(disposingFork||deadlineExceeded())throw new HarnessError('REVIEW_FORK_DEADLINE','The review fork exceeded its admitted deadline.');
      if(started)throw new HarnessError('DUPLICATE_COMMAND','A review fork admits one immutable source run.');
      if(input.threadId!==forkId)throw new HarnessError('HERMES_FORK_OWNER','A review fork cannot write the parent conversation.');
      if(resolve(input.sessionPath??'')!==resolve(request.sourceCut.sessionPath))throw new HarnessError('HERMES_SOURCE_DRIFT','A review fork requires the exact admitted source session path.');
      started=true;active={threadId:input.threadId,runId:input.runId,epoch:input.epoch};
      await engine.start({...input,executionPhase:'background_review'});
+     if(!disposingFork)startDeadline();
     },
     async followUp(input){
      if(!active||input.threadId!==active.threadId||input.runId!==active.runId||input.epoch!==active.epoch)throw new HarnessError('HERMES_FORK_OWNER','A review fork cannot leave its admitted run.');
-     if(disposingFork||Date.now()>=deadlineMs)throw new HarnessError('REVIEW_FORK_DEADLINE','The review fork exceeded its admitted deadline.');
+     if(disposingFork||deadlineExceeded())throw new HarnessError('REVIEW_FORK_DEADLINE','The review fork exceeded its admitted deadline.');
      await engine.followUp(input);
     },
     cancel(ctx){return engine.cancel(ctx);},
@@ -105,7 +111,8 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
     async dispose(){await dispose();},
    };
    const handle:ReviewForkHandleV1&{runtime:RuntimeAdapter}={
-    forkId,deadlineMs,runtime,
+    forkId,runtime,
+    get deadlineMs(){return deadlineMs;},
     get teardownConfirmed(){return confirmed;},
     async cancel(){if(active)await engine.cancel(active);},
     async dispose(){await dispose();},
