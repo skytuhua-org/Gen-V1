@@ -6,7 +6,7 @@ export type MathRenderResult={kind:'rendered';elements:number}|{kind:'source';re
 // trust:false alone still permits URL/embed/HTML commands in katex 0.19.1.
 // User macro primitives are also refused before engine admission, so no
 // definition can influence even this expression through expansion ordering.
-const BLOCKED_COMMANDS=/\\(?:href|url|includegraphics|htmlClass|htmlStyle|htmlData|htmlId|def|gdef|edef|xdef|newcommand|renewcommand|providecommand)(?![A-Za-z])/;
+const BLOCKED_COMMANDS=/\\(?:href|url|includegraphics|htmlClass|htmlStyle|htmlData|htmlId|def|gdef|edef|xdef|let|futurelet|global|long|newcommand|renewcommand|providecommand)(?![A-Za-z])/;
 const UNSAFE_ELEMENTS='a,img,svg,script,iframe,object,embed,link,meta,form,input,button,textarea,select,audio,video';
 const UNSAFE_ATTRIBUTES=new Set(['id','href','src','srcset','xlink:href','formaction','target','rel']);
 function unsafeStyle(value:string):boolean{

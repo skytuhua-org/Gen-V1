@@ -50,7 +50,7 @@ describe('math renderer',()=>{
  it('rejects malformed TeX without raw error markup',async()=>{
   const out=await render(String.raw`\frac{`,'inline');expect(out.result).toEqual({kind:'source',reason:'parse'});expect(out.html).toBe('');
  });
- it.each([String.raw`\def\x{x}\x`,String.raw`\gdef\x{x}\x`,String.raw`\newcommand{\x}{x}\x`,String.raw`\renewcommand{\x}{x}\x`])('preserves source for user macro primitive %s',async tex=>{
+ it.each([String.raw`\def\x{x}\x`,String.raw`\gdef\x{x}\x`,String.raw`\edef\x{x}\x`,String.raw`\xdef\x{x}\x`,String.raw`\let\x\x`,String.raw`\futurelet\x xx`,String.raw`\global\let\x\x`,String.raw`\long\def\x{x}\x`,String.raw`\newcommand{\x}{x}\x`,String.raw`\renewcommand{\x}{x}\x`,String.raw`\providecommand{\x}{x}\x`])('preserves source for user macro primitive %s',async tex=>{
   const out=await render(tex,'inline');expect(out.result).toEqual({kind:'source',reason:'parse'});expect(out.html).toBe('');
  });
  it('admits no unsafe post-render DOM attributes on supported output',async()=>{
