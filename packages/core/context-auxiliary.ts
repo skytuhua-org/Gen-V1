@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { CONTEXT_AUXILIARY_MAX_PROMPT_BYTES, HarnessError, type RuntimeAdapter, type RuntimeUsage } from '../contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../contracts/model-request.ts';
 import type { CompactionBindingV1 } from '../contracts/request-context.ts';
@@ -340,7 +341,7 @@ export class ContextAuxiliaryCoordinator {
       this.store.put('contextAuxiliaryArtifact', 'summary:' + id, input.threadId, {
         id: 'summary:' + id, purpose: 'compaction-precompute', ownerThreadId: input.threadId,
         binding: input.binding, prefixDigest: input.prefixDigest, text: summary,
-        digest: createHash('sha256').update(summary).digest('hex'), bytes: Buffer.byteLength(summary),
+        digest: sha256Hex(summary), bytes: Buffer.byteLength(summary),
         createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CONTEXT_AUXILIARY_SUMMARY_RETENTION_MS).toISOString(),
       });
       return { id };

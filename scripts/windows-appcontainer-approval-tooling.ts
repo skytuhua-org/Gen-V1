@@ -1,9 +1,10 @@
-import {createHash, createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify, type KeyObject} from 'node:crypto';
+import {createPrivateKey, createPublicKey, generateKeyPairSync, randomUUID, sign, verify, type KeyObject} from 'node:crypto';
 import {existsSync, lstatSync, readFileSync, statSync, unlinkSync, writeFileSync} from 'node:fs';
 import {dirname, isAbsolute, join, resolve, win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {parseArgs} from 'node:util';
 import {spawnSync} from 'node:child_process';
+import {sha256Hex as sha256} from './hashing.ts';
 import {z} from 'zod';
 import {Sha256Hex} from '../packages/contracts/hashing.ts';
 import {APPROVAL_MAX_VALIDITY_MS, APPROVAL_ROLES, DEFAULT_APPROVAL_ROLE_KEY_IDS, approvalConfigurationSha256, approvalKeyId, approvalKeyIdLabel, approvalRecordSchema, approvalSignedBytes, approvalStatementSchema, canonicalJson, hostBindingSha256, parseCanonicalJson, verifyWindowsAppContainerApproval, type ApprovalAnchorKey, type ApprovalRecord, type ApprovalRole, type ApprovalStatement, type ApprovalTrustAnchor, type ApprovalVerification, type ApprovalVerifierInput} from '../packages/core/windows-appcontainer-approval-verifier.ts';
@@ -54,7 +55,6 @@ export const roleSignatureSchema = z.strictObject({
 });
 export type RoleSignature = z.infer<typeof roleSignatureSchema>;
 
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const rawPublicKeyHex = (key: KeyObject) => Buffer.from(key.export({format: 'jwk'}).x!, 'base64url').toString('hex');
 
 /** Refuses a path inside any git work tree, so keys are never committed. */

@@ -1,5 +1,6 @@
 import {spawn, spawnSync} from 'node:child_process';
 import {createHash, randomBytes} from 'node:crypto';
+import {sha256Hex as sha256} from './hashing.ts';
 import {existsSync} from 'node:fs';
 import {link, lstat, mkdir, mkdtemp, readFile, readdir, rename, rm, symlink, unlink, writeFile} from 'node:fs/promises';
 import {createServer, type Server} from 'node:net';
@@ -103,7 +104,6 @@ export function overlapMs(a: {start: string; end: string}, b: {start: string; en
   return Math.max(0, Math.min(ae!, be!) - Math.max(as!, bs!));
 }
 
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const now = () => new Date().toISOString();
 const pause = (ms: number) => new Promise<void>(accept => setTimeout(accept, ms));
 const BS = String.fromCharCode(92);

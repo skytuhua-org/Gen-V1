@@ -1,5 +1,5 @@
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -142,7 +142,6 @@ export async function acquireLiteralCredentialLease(authPath: string, options: {
       || named.isSymbolicLink() || named.dev !== after.dev || named.ino !== after.ino) throw unavailable();
     return buffer.subarray(0, size);
   };
-  const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
   const release = () => {
     if (!releasePromise) {
       // Publish the promise before abort listeners can reenter release().
@@ -163,7 +162,7 @@ export async function acquireLiteralCredentialLease(authPath: string, options: {
     if (invalid || options.signal.aborted) {invalidate(); throw unavailable();}
     try {
       barrier.assertCurrent();
-      if (digest(content()) !== original) throw unavailable();
+      if (sha256Hex(content()) !== original) throw unavailable();
       barrier.assertCurrent();
     } catch {invalidate(); throw unavailable();}
   };
@@ -171,7 +170,7 @@ export async function acquireLiteralCredentialLease(authPath: string, options: {
     barrier.assertCurrent();
     // Nonblocking open refuses FIFO/device traps before the ordinary-file check.
     if (process.platform === 'linux') authFd = openSync(authPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const bytes = content(); snapshot = parseData(bytes.toString('utf8')); original = digest(bytes);
+    const bytes = content(); snapshot = parseData(bytes.toString('utf8')); original = sha256Hex(bytes);
     barrier.signal.addEventListener('abort', invalidate, {once: true});
     assertCurrent();
     return Object.freeze({expiresAt: barrier.expiresAt, signal: revoked.signal, settled, assertCurrent,

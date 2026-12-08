@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from './hashing.ts';
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
@@ -9,7 +9,6 @@ import { bundleStatus, implementationEvidenceV3Schema, sourceLockV3Schema, valid
 // receipt must still report FAIL/BLOCKED where execution does not support PASS.
 const root = resolve(fileURLToPath(new URL('../', import.meta.url)));
 const directory = resolve(root, 'docs/implementation/v3');
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const git = (...args: string[]) => execFileSync('git', args, { cwd: root, encoding: 'utf8' });
 const errors: string[] = [];
 const lockBytes = readFileSync(resolve(directory, 'M05-source-lock.json'));
