@@ -16,7 +16,7 @@ import type { SettingsInventoryRow } from './settings-inventory';
 import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
 import { EXPLORER_INTEGRATION_TITLE, explorerIntegrationRowModel, explorerIntegrationSurfaceAllowed } from './explorer-integration-settings';
 import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } from '../../../packages/desktop-contract/index';
-import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
+import { PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, captureKeyForChord, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
 import { matchesShortcut } from './shell-layout';
 import { KeyboardReference } from './KeyboardReference';
 import { SettingsTransfer } from './SettingsTransfer';
@@ -229,7 +229,7 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
     if (event.nativeEvent.isComposing || event.keyCode === 229 || (event.key === 'Tab' && !(event.ctrlKey || event.metaKey || event.altKey))) return;
     event.preventDefault(); event.stopPropagation();
     if (['Control', 'Meta', 'Alt', 'Shift'].includes(event.key)) return;
-    const key = event.key === ',' ? 'Comma' : event.key === ' ' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+    const key = captureKeyForChord(event);
     const modified = event.ctrlKey || event.metaKey || event.altKey || event.shiftKey;
     const reserved = ['Backspace', 'Delete', 'Enter', 'Escape', ' '].includes(event.key);
     const reject = (message: string) => { setConflict(null); setError(message); };

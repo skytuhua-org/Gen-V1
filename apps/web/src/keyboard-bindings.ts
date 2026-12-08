@@ -123,10 +123,19 @@ export function readChord(chord: string) {
 }
 
 type ChordShape = {key: string; shift: boolean; alt: boolean; any: boolean; meta: boolean};
+const shiftedDigitKeys: Record<string, string> = {'!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9'};
 const chordShape = (chord: string): ChordShape => {
-  const {modifiers, key} = readChord(chord);
-  return {key: key === 'comma' ? ',' : key === 'esc' ? 'escape' : key, shift: modifiers.includes('shift'), alt: modifiers.includes('alt'), any: modifiers.includes('ctrl') || modifiers.includes('mod'), meta: modifiers.includes('meta')};
+  const {modifiers, key: rawKey} = readChord(chord), shift = modifiers.includes('shift');
+  const key = rawKey === 'comma' ? ',' : rawKey === 'esc' ? 'escape' : rawKey;
+  return {key: shift ? shiftedDigitKeys[key] ?? key : key, shift, alt: modifiers.includes('alt'), any: modifiers.includes('ctrl') || modifiers.includes('mod'), meta: modifiers.includes('meta')};
 };
+
+/** Canonical key spelling captured for a chord. Shifted number-row symbols name the physical digit because the matcher uses that physical key. */
+export function captureKeyForChord(event: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey'>): string {
+  const digit = event.shiftKey && /^(?:Digit|Numpad)[1-9]$/.test(event.code ?? '') ? event.code.at(-1) : null;
+  const key = digit ?? event.key;
+  return key === ',' ? 'Comma' : key === ' ' ? 'Space' : key.length === 1 ? key.toUpperCase() : key;
+}
 const chordsOverlap = (a: ChordShape, b: ChordShape) => a.key === b.key && a.shift === b.shift && a.alt === b.alt && (a.any || a.meta) === (b.any || b.meta);
 
 /** True when a thread-switching chord has no primary modifier — those rows reject it so typing is never intercepted. */

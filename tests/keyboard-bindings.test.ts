@@ -3,7 +3,7 @@ import {readdirSync, readFileSync} from 'node:fs';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import {DEFAULT_PREFERENCES, getPreferences} from '../packages/contracts/preferences';
-import {KEYBOARD_BINDINGS, KEYBOARD_SCOPES, PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, RESERVED_CHORDS, ariaKeyShortcuts, ariaShortcut, bindingChords, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, readChord, resolveKeybindingsForPlatform, shortcutKeys, shortcutPlatform, type KeyboardBinding} from '../apps/web/src/keyboard-bindings';
+import {KEYBOARD_BINDINGS, KEYBOARD_SCOPES, PREFERENCE_BINDINGS, MODIFIER_REQUIRED_BINDINGS, RESERVED_CHORDS, ariaKeyShortcuts, ariaShortcut, bindingChords, captureKeyForChord, chordFor, chordNeedsModifier, findChordConflict, isReservedChord, readChord, resolveKeybindingsForPlatform, shortcutKeys, shortcutPlatform, type KeyboardBinding} from '../apps/web/src/keyboard-bindings';
 import {KeyboardReference} from '../apps/web/src/KeyboardReference';
 import {SettingsView} from '../apps/web/src/Settings';
 import type {SettingsData} from '../apps/web/src/settings-data';
@@ -112,6 +112,12 @@ describe('editable-target global shortcut policy', () => {
     expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, 'Alt+Shift+2')).toBe(true);
     expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, 'Alt+Shift+3')).toBe(false);
     expect(matchesShortcut({key: '2', code: 'Numpad2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, 'Alt+Shift+2')).toBe(true);
+  });
+  it('captures shifted number-row symbols as their physical digit spelling', () => {
+    expect(captureKeyForChord({key: '@', code: 'Digit2', shiftKey: true})).toBe('2');
+    expect(captureKeyForChord({key: '!', code: 'Digit1', shiftKey: true})).toBe('1');
+    expect(captureKeyForChord({key: '2', code: 'Numpad2', shiftKey: true})).toBe('2');
+    expect(captureKeyForChord({key: '@', code: '', shiftKey: true})).toBe('@');
   });
 });
 
@@ -262,6 +268,13 @@ describe('thread switching bindings (#1598 T01)', () => {
     expect(findChordConflict('Ctrl+7', 'threadSidebar3')).toBe('Sidebar thread 7');
     expect(findChordConflict('Alt+7', 'threadSidebar3')).toBeNull();
     expect(findChordConflict('Ctrl+K', 'threadSidebar3')).toBe('Search threads');
+  });
+  it('detects shifted digit spellings as the same physical chord', () => {
+    const bindings = {...DEFAULT_PREFERENCES.keybindings, threadSidebar1: 'Alt+Shift+2', threadSidebar2: 'Alt+Shift+@'};
+    expect(findChordConflict('Alt+Shift+@', 'threadSidebar2', bindings)).toBe('Sidebar thread 1');
+    expect(findChordConflict('Alt+Shift+2', 'threadSidebar1', bindings)).toBe('Sidebar thread 2');
+    expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, bindings.threadSidebar1)).toBe(true);
+    expect(matchesShortcut({key: '@', code: 'Digit2', ctrlKey: false, altKey: true, shiftKey: true, metaKey: false}, bindings.threadSidebar2)).toBe(true);
   });
   it('detects alt-only and unmodified chord overlaps (#3502)', () => {
     expect(findChordConflict('Alt+ArrowDown', 'threadSidebar3')).toBe('Next prompt');

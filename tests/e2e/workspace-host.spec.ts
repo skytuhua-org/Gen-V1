@@ -1054,6 +1054,11 @@ test('browser thread-switching reference and Reset use platform defaults', async
   await reset.click();
   await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadCycleForward: 'Alt+Shift+ArrowRight'}}});
   await expect(input).toHaveValue('Alt+Shift+ArrowRight');
+  const positional = page.getByRole('textbox', {name: 'Sidebar thread 1 shortcut'});
+  await positional.click();
+  await page.keyboard.press('Alt+Shift+1');
+  await expect(positional).toHaveValue('Alt+Shift+1');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadSidebar1: 'Alt+Shift+1'}}});
 });
 
 test('closing Settings returns focus to the invoker', async ({page}) => {
