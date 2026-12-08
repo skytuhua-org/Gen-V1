@@ -39,13 +39,28 @@ const REPOSITORY_RECIPE_KIND = "workspaceRepositoryRecipe" as const;
 // Own temp files left behind by a killed writeRestored; see sweepRestoreTemps.
 const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
 
-/** Persist the final directory entry state before reporting a file write complete. */
+/** Persist one directory's entries before reporting a file write complete. */
 async function syncDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
+/** Persist a newly created file entry and any newly created parent chain. */
+async function syncDirectoryAndAncestors(directory: string, boundary: string): Promise<void> {
   // Node exposes no portable directory flush on Windows; POSIX directory fsync
   // is supported and required here before a durable success receipt is recorded.
   if (process.platform === "win32") return;
-  const handle = await open(directory, "r");
-  try { await handle.sync(); } finally { await handle.close(); }
+  const root = resolve(boundary);
+  let current = resolve(directory);
+  if (current !== root && !(root === sep ? current.startsWith(sep) : current.startsWith(root + sep))) {
+    await syncDirectory(current);
+    return;
+  }
+  for (;;) {
+    await syncDirectory(current);
+    if (current === root) return;
+    current = dirname(current);
+  }
 }
 
 function invalidCheckpointState(): never {
@@ -283,7 +298,7 @@ export class CheckpointService {
       // Reuse verified bytes without a write lease or replacement. Another
       // checkpoint reader may still hold a deny-delete pin on this blob.
       if (previousHash === ref) {
-        await syncDirectory(this.blobRoot);
+        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
         return ref;
       }
     } catch (error) {
@@ -328,7 +343,7 @@ export class CheckpointService {
         }
       },
     );
-    await syncDirectory(this.blobRoot);
+    await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
     return ref;
   }
 
@@ -749,7 +764,7 @@ export class CheckpointService {
           continue;
         }
         try {
-          await this.writeRestored(absolute, blob, current, signal);
+          await this.writeRestored(absolute, blob, current, signal, input.root);
         } catch (error) {
           // The destination appeared between preview and apply.
           if (error instanceof HarnessError && error.code === "REVISION_CHANGED") {
@@ -791,9 +806,9 @@ export class CheckpointService {
           }
           if (entry.before === null) {
             await rm(absolute, { force: true });
-            await syncDirectory(dirname(absolute));
+            await syncDirectoryAndAncestors(dirname(absolute), input.root);
           } else {
-            await this.writeRestored(absolute, entry.before, nowBytes, signal);
+            await this.writeRestored(absolute, entry.before, nowBytes, signal, input.root);
           }
           results.set(entry.path, "rolled_back");
         } catch {
@@ -903,7 +918,7 @@ export class CheckpointService {
     }
   }
 
-  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal): Promise<void> {
+  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal, syncBoundary: string): Promise<void> {
     const directory = dirname(absolute);
     const temp = join(directory, `.gen-restore-${randomUUID()}.tmp`);
     await mkdir(directory, { recursive: true });
@@ -947,7 +962,7 @@ export class CheckpointService {
         }
       },
     );
-    await syncDirectory(directory);
+    await syncDirectoryAndAncestors(directory, syncBoundary);
   }
 
   /** Atomically move the plan out of PREVIEW; returns whether this call won. */
@@ -1028,7 +1043,7 @@ export class CheckpointService {
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await this.writeRestored(item.destination, item.data, before, signal);
+        await this.writeRestored(item.destination, item.data, before, signal, targetRoot);
         copied.push(item.path);
         entries.push({ path: item.path, copied: true });
       } catch (error) {

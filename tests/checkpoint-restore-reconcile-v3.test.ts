@@ -175,9 +175,9 @@ it("flushes restore file bytes and directory entries before recording success", 
   try {
     const applied = await service.applyRestore(owner, { planId: plan.id, approvalId: "approval-durable", root: project });
     expect(applied.state).toBe("APPLIED");
-    // POSIX: pre-restore blob file+directory sync, then restored file+directory sync.
+    // POSIX: blob file sync + three blob-chain directory syncs, then restored file sync + project directory sync.
     // Windows has no portable directory flush through Node, so only the file syncs are required there.
-    expect(sync).toHaveBeenCalledTimes(process.platform === "win32" ? 2 : 4);
+    expect(sync).toHaveBeenCalledTimes(process.platform === "win32" ? 2 : 6);
   } finally {
     sync.mockRestore();
   }
@@ -194,7 +194,7 @@ it("flushes a reused checkpoint blob before reporting success", async () => {
   try {
     const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
     expect(checkpoint.id).toBeTruthy();
-    expect(sync).toHaveBeenCalledTimes(process.platform === "win32" ? 1 : 2);
+    expect(sync).toHaveBeenCalledTimes(process.platform === "win32" ? 1 : 4);
   } finally {
     sync.mockRestore();
   }
