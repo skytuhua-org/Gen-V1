@@ -4962,6 +4962,7 @@
     "tests/workspace-sync-contract.test.ts",
     "tests/workspace-tabstrip-surface-stub.tsx",
     "tests/workspace-tabstrip.test.ts",
+    "tests/worktree-gc-v3.test.ts",
     "tests/zoom-indicator.test.tsx",
     "third-party/git-tools/manifest.json",
     "third-party/hermes-agent/LICENSE",
