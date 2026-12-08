@@ -81,7 +81,8 @@ export async function serverTestApp(prefix: string, options: ServerTestAppOption
   });
   const host = { host: '127.0.0.1:' + port };
   if (options.authenticate === false) return { ...context, host };
-  const response = await app.inject({ url: '/api/bootstrap', headers: host }), bootstrap = response.json();
+  const launchToken = serverOptions?.launchToken, bootstrapHeaders = launchToken ? { ...host, 'x-harness-launch': launchToken } : host;
+  const response = await app.inject({ url: '/api/bootstrap', headers: bootstrapHeaders }), bootstrap = response.json();
   const csrfToken = String(bootstrap.csrfToken);
   const headers = { ...host, cookie: String(response.headers['set-cookie']).split(';')[0], ...(options.csrf === false ? {} : { 'x-harness-csrf': csrfToken }) };
   return { ...context, host, headers, csrfToken };
