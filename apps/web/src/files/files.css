@@ -1216,6 +1216,8 @@
 	.files-mode-toggle button {
 		transform: none !important;
 		transition: none !important;
+	}
+}
 /* GitHub permalink control (#1664) */
 .files-preview {
 	container-type: inline-size;
