@@ -12,7 +12,7 @@ async function fixture(page: Page) {
     return route.continue();
   });
   await page.goto('/tests/e2e/fixtures/background-work.html');
-  await expect(page.locator('.background-card')).toHaveCount(10);
+  await expect(page.locator('.background-card')).toHaveCount(19);
   return { requests, errors };
 }
 const calls = (page: Page) => page.evaluate(() => window.backgroundWork.calls);
@@ -32,13 +32,14 @@ test('pane toolbar has no nested banner landmark and keeps its visual keyboard c
   expect(results.violations.filter(violation => violation.id.startsWith('landmark'))).toEqual([]);
 });
 
-test('drawer shows every required state with command, owner, elapsed and Open child task', async ({ page }) => {
+test('drawer shows every required state with human metadata, elapsed and Open child task', async ({ page }) => {
   const { requests, errors } = await fixture(page);
   await expect(card(page, 'w-queued').locator('.background-state')).toHaveText('Waiting');
   await expect(card(page, 'w-running').locator('.background-state')).toHaveText('Running');
   await expect(card(page, 'w-human').locator('.background-state').first()).toHaveText('Waiting for you');
   await expect(card(page, 'w-blocked').locator('.background-state')).toHaveText('Blocked');
-  await expect(card(page, 'w-blocked')).toContainText('HOLD_FORK_API');
+  await expect(card(page, 'w-blocked')).toContainText('Review capacity is unavailable');
+  await expect(card(page, 'w-blocked')).not.toContainText('HOLD_FORK_API');
   await expect(card(page, 'w-ok').locator('.background-state')).toHaveText('Completed');
   await expect(card(page, 'w-ok').locator('.background-outcome')).toHaveText('Succeeded');
   await expect(card(page, 'w-failed').locator('.background-outcome')).toHaveText('Failed');
@@ -46,7 +47,11 @@ test('drawer shows every required state with command, owner, elapsed and Open ch
   await expect(card(page, 'w-unknown').locator('.background-state')).toHaveText('Outcome unknown');
   await expect(card(page, 'w-unknown')).toContainText('exit receipt');
   await expect(card(page, 'w-running')).toContainText('/usr/bin/node -e console.log(1)');
-  await expect(card(page, 'w-running')).toContainText('thread-b');
+  await expect(card(page, 'w-running')).not.toContainText('thread-b');
+  await expect(card(page, 'w-running').locator('.background-meta')).not.toContainText('Owner');
+  await expect(card(page, 'w-running')).toContainText('Command · Run');
+  await expect(card(page, 'w-event')).toContainText('Maintenance · Approved service');
+  await expect(card(page, 'w-human')).toContainText('External task · Run');
   await expect(card(page, 'w-running')).toContainText('pid 4242');
   await expect(card(page, 'w-running')).toContainText('Elapsed');
   await card(page, 'w-running').getByRole('button', { name: 'Open child task' }).click();
@@ -54,10 +59,103 @@ test('drawer shows every required state with command, owner, elapsed and Open ch
   expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
 
+
+test('active work elapsed time ticks once per second without live-region output', async ({ page }) => {
+  const { errors } = await fixture(page);
+  const elapsedValue = card(page, 'w-running').locator('.background-meta > div').first().locator('dd');
+  await expect(elapsedValue).toHaveText(/^\d+s$/);
+  await expect(elapsedValue).not.toHaveAttribute('aria-live', /./);
+  const initial = await elapsedValue.textContent();
+  await expect.poll(async () => elapsedValue.textContent(), { timeout: 3500 }).not.toBe(initial);
+  const settledElapsed = card(page, 'w-ok').locator('.background-meta > div').first().locator('dd');
+  const settled = await settledElapsed.textContent();
+  await page.waitForTimeout(1100);
+  await expect(settledElapsed).toHaveText(settled!);
+  await page.getByRole('button', { name: 'Refresh', exact: true }).click();
+  await expect(settledElapsed).toHaveText(settled!);
+  expect(errors).toEqual([]);
+});
+
+test('blocked reasons use exact human copy with a guarded fallback', async ({ page }) => {
+  await fixture(page);
+  const expectations = [
+    ['w-blocked', 'HOLD_FORK_API', 'Review capacity is unavailable'],
+    ['w-blocked-profile', 'HOLD_EXECUTION_PROFILE', 'No execution profile is available'],
+    ['w-blocked-drift', 'HOLD_SOURCE_DRIFT', 'The source task changed'],
+    ['w-blocked-supervisor', 'HOLD_SUPERVISOR', 'No service supervisor is available'],
+    ['w-blocked-toolchain', 'HOLD_TOOLCHAIN', 'The required toolchain is unavailable'],
+    ['w-blocked-worktree', 'HOLD_WORKTREE_OWNER', 'Another worker owns the worktree'],
+    ['w-blocked-intake', 'INTAKE_APPROVAL_REQUIRED', 'External task approval is required'],
+    ['w-blocked-followup', 'FOLLOW_UP_UNAVAILABLE', 'The owning task cannot receive follow-up input'],
+  ] as const;
+  for (const [workId, reason, copy] of expectations) {
+    await expect(card(page, workId)).toContainText(copy);
+    await expect(card(page, workId)).not.toContainText(reason);
+  }
+  await expect(card(page, 'w-blocked-unlisted')).toContainText('Blocked by host policy');
+  await expect(card(page, 'w-blocked-unlisted')).not.toContainText('UNLISTED_HOST_HOLD');
+  await expect(card(page, 'w-blocked-sentence')).toContainText('backend supplied detail');
+});
+
+test('schedule triggers and states use exact human copy', async ({ page }) => {
+  await fixture(page);
+  await page.evaluate(() => {
+    window.backgroundWork.setData?.(current => {
+      if (!current) return current;
+      const template = current.schedules[0];
+      const row = (wakeupId: string, state: typeof template.state, trigger: typeof template.trigger, paused = false) => ({ ...template, wakeupId, state, trigger, paused });
+      return { ...current, schedules: [
+        row('t-minute', 'PENDING', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 60_000 }),
+        row('t-two-minutes', 'CLAIMED', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 120_000 }),
+        row('t-hour', 'PENDING', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 3_600_000 }),
+        row('t-two-hours', 'CLAIMED', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 7_200_000 }),
+        row('t-day', 'DELIVERED', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 86_400_000 }),
+        row('t-two-days', 'CANCELLED', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 172_800_000 }),
+        row('t-second', 'BLOCKED', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 1_000 }),
+        row('t-two-seconds', 'PENDING', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 2_000 }),
+        row('t-milliseconds', 'PENDING', { kind: 'INTERVAL_UTC', anchorMs: 1, intervalMs: 500 }),
+        row('t-runtime', 'PENDING', { kind: 'HOST_EVENT', eventKind: 'runtime.settled', correlationKey: 'nightly' }),
+        row('t-human', 'CLAIMED', { kind: 'HOST_EVENT', eventKind: 'humanStep.answered', correlationKey: 'answer' }),
+      ] };
+    });
+  });
+  const rows = page.locator('.background-schedule');
+  await expect(rows).toHaveCount(11);
+  await expect(page.locator('.background-schedules')).not.toContainText('UTC interval');
+  const expectations = [
+    ['t-minute', 'Every minute', 'Pending', 'pending'],
+    ['t-two-minutes', 'Every 2 minutes', 'Claimed', 'claimed'],
+    ['t-hour', 'Every hour', 'Pending', 'pending'],
+    ['t-two-hours', 'Every 2 hours', 'Claimed', 'claimed'],
+    ['t-day', 'Every day', 'Delivered', 'delivered'],
+    ['t-two-days', 'Every 2 days', 'Cancelled', 'cancelled'],
+    ['t-second', 'Every second', 'Blocked', 'blocked'],
+    ['t-two-seconds', 'Every 2 seconds', 'Pending', 'pending'],
+    ['t-milliseconds', 'Every 500 milliseconds', 'Pending', 'pending'],
+    ['t-runtime', 'When a run settles', 'Pending', 'pending'],
+    ['t-human', 'When a human step is answered', 'Claimed', 'claimed'],
+  ] as const;
+  for (const [id, trigger, state, dataState] of expectations) {
+    const row = page.locator(`.background-schedule[data-wakeup-id="${id}"]`);
+    await expect(row).toContainText(trigger);
+    await expect(row.locator('.background-state')).toHaveText(state);
+    await expect(row.locator('.background-state')).toHaveAttribute('data-state', dataState);
+  }
+});
+
+test('proposed intake rows render received time in locale form', async ({ page }) => {
+  await fixture(page);
+  const expected = await page.evaluate(() => new Date('2026-11-16T00:00:30Z').toLocaleString());
+  const row = page.locator('[data-intake-id="i-proposed"]');
+  await expect(row).toContainText(expected);
+  await expect(row).not.toContainText('2026-11-16T00:00:30Z');
+});
+
 test('human card responds with the exact request revision and declines without approval', async ({ page }) => {
   const { requests, errors } = await fixture(page);
   const human = card(page, 'w-human').locator('.background-human');
-  await expect(human).toContainText('req-1');
+  await expect(human).toContainText('Action needed');
+  await expect(human.locator('strong')).not.toContainText('req-1');
   await expect(human).toContainText('revision 2');
   await human.getByLabel('Answer').fill('proceed carefully');
   await human.getByRole('button', { name: 'Respond' }).click();
@@ -249,7 +347,7 @@ test('output status copy follows work state and exact exit results', async ({ pa
 test('schedules expose next occurrence, display timezone, last run and pause custody', async ({ page }) => {
   const { requests, errors } = await fixture(page);
   const row = page.locator('.background-schedule[data-wakeup-id="s-interval"]');
-  await expect(row).toContainText('Every 60s (UTC interval)');
+  await expect(row).toContainText('Every hour');
   await expect(row).toContainText('timezone Europe/Berlin (display only)');
   await expect(row).toContainText('last run');
   await expect(row).toContainText('skipped 4');
@@ -266,8 +364,8 @@ test('repeated actions expose row-specific accessible names without changing vis
   const interval = page.locator('.background-schedule[data-wakeup-id="s-interval"]');
   const event = page.locator('.background-schedule[data-wakeup-id="s-event"]');
   const once = page.locator('.background-schedule[data-wakeup-id="s-once"]');
-  const intervalPause = interval.getByRole('button', { name: /^Pause schedule: Every 60s \(UTC interval\), next .+/ });
-  const eventPause = event.getByRole('button', { name: 'Pause schedule: Host event runtime.settled, next —', exact: true });
+  const intervalPause = interval.getByRole('button', { name: /^Pause schedule: Every hour, next .+/ });
+  const eventPause = event.getByRole('button', { name: 'Pause schedule: When a run settles, next —', exact: true });
   const onceResume = once.getByRole('button', { name: /^Resume schedule: One-shot at .+, next —$/ });
   await expect(intervalPause).toHaveText('Pause');
   await expect(eventPause).toHaveText('Pause');
@@ -424,7 +522,7 @@ test('loading, empty, offline and retry states stay distinct from success', asyn
   await page.evaluate(() => { window.backgroundWork.refreshMode = 'success'; });
   await retry.focus();
   await page.keyboard.press('Enter');
-  await expect(page.locator('.background-card')).toHaveCount(10);
+  await expect(page.locator('.background-card')).toHaveCount(19);
   await expect(refresh).toBeFocused();
   expect(requests).toEqual([]); expect(errors).toEqual([]);
 });
@@ -443,7 +541,7 @@ test('announces an identical successful refresh again without removing the work 
   await page.keyboard.press('Enter');
   await expect(summary).toBeEmpty();
   await expect(card(page, 'w-running')).toBeVisible();
-  await expect(page.locator('.background-card')).toHaveCount(10);
+  await expect(page.locator('.background-card')).toHaveCount(19);
   await page.evaluate(() => {
     window.backgroundWork.holdRefresh = undefined;
     window.dispatchEvent(new Event('finish-fixture-refresh'));

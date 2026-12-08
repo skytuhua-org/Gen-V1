@@ -7,7 +7,7 @@ import {fileURLToPath} from 'node:url';
 describe.runIf(process.env.GEN_SPLIT_RENDERER_BROWSER==='1')('split renderer browser interaction',()=>{
 let browser:Browser,script:string,css:string;
 const fixture=`
-import React,{useEffect,useState} from 'react';
+import React,{useEffect,useRef,useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {WorkspaceSplitLayout} from './apps/web/src/WorkspaceSplitLayout.tsx';
 import {ChatView} from './packages/ui-shell/ChatView.tsx';
@@ -17,7 +17,7 @@ initial=applySplitWorkspaceCommand(initial,'view.open',{view:{id:'one',kind:'thr
 initial=applySplitWorkspaceCommand(initial,'pane.split',{paneId:'pane-main',newPaneId:'right',splitId:'columns',axis:'horizontal',view:{id:'two',kind:'thread',binding:{authority:{kind:'local'},threadId:'two'}}});
 window.mounts={};window.commands=[];window.editorChoices=[];window.dockCalls=[];window.flushRejected=false;window.deferEditorChoice=false;window.failDock=false;
 function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);const body=<div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>;return window.useChatHeader?<ChatView enabled={false} header={<strong>Thread {id}</strong>} actions={<button aria-label={'Find '+id}>Find</button>}>{body}</ChatView>:body;}
-function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial);window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>applySplitWorkspaceCommand(current,type,payload));const detach=async(view)=>{window.issue('view.park',{viewId:view.id});};const restore=async(view)=>{window.issue('view.move',{viewId:view.id,paneId:'pane-main'});};return <WorkspaceSplitLayout layout={layout} showHistory={false} floating={window.enableFloat?Object.fromEntries(layout.parkedViewIds.map(id=>[id,{x:80,y:80,width:480,height:680}])):undefined} onDetachView={window.enableFloat?detach:undefined} onReturnFloat={window.enableFloat?restore:undefined} onDockFloat={window.enableFloat?async(view,paneId,edge,outer)=>{window.dockCalls.push({viewId:view.id,paneId,edge,outer});if(window.failDock)throw Error('Dock failed');window.issue('view.move',{viewId:view.id,paneId});}:undefined} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.commandFault)throw Error(window.commandFault);setLayout(current=>applySplitWorkspaceCommand(current,type,payload));}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
+function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial),authoritative=useRef(initial);authoritative.current=layout;window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>{const next=applySplitWorkspaceCommand(current,type,payload);authoritative.current=next;return next;});window.replaceLayout=()=>{const next=createSplitWorkspaceLayout('replacement-layout');authoritative.current=next;setLayout(next);};const detach=async(view)=>{window.issue('view.park',{viewId:view.id});};const restore=async(view)=>{window.issue('view.move',{viewId:view.id,paneId:'pane-main'});};return <WorkspaceSplitLayout layout={layout} showHistory={false} floating={window.enableFloat?Object.fromEntries(layout.parkedViewIds.map(id=>[id,{x:80,y:80,width:480,height:680}])):undefined} onDetachView={window.enableFloat?detach:undefined} onReturnFloat={window.enableFloat?restore:undefined} onDockFloat={window.enableFloat?async(view,paneId,edge,outer)=>{window.dockCalls.push({viewId:view.id,paneId,edge,outer});if(window.failDock)throw Error('Dock failed');window.issue('view.move',{viewId:view.id,paneId});}:undefined} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.holdFirstLayoutCommand&&window.commands.length===1)await new Promise(resolve=>{window.finishFirstLayoutCommand=resolve;});if(window.commandFault)throw Error(window.commandFault);const next=applySplitWorkspaceCommand(authoritative.current,type,payload);authoritative.current=next;setLayout(next);return next;}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
 const host=createRoot(document.getElementById('root'));window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
 `;
 beforeAll(async()=>{
@@ -602,6 +602,80 @@ it('falls back to the first visible pane when the recorded destination no longer
   await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
   await tab.waitForTimeout(300);
   expect(await tab.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.isConnected)).toBe(true);
+ }finally{await tab.close();}
+});
+
+
+it('preserves three rapid structural operations in FIFO order with fresh serialized revisions',async()=>{
+ const tab=await page();try{
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'three',kind:'thread',binding:{authority:{kind:'local'},threadId:'three'}}});
+  await issue(tab,'view.open',{paneId:'pane-main',view:{id:'four',kind:'thread',binding:{authority:{kind:'local'},threadId:'four'}}});
+  const startRevision=await tab.evaluate(()=>(window as unknown as {currentLayout:{revision:number}}).currentLayout.revision);
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;
+   for(const name of ['one','two','three'])document.querySelector(`[role="tab"][title="${name}"]`)?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForFunction(()=>(window as unknown as {commands:unknown[]}).commands.length===3);
+  const commands=await tab.evaluate(()=>(window as unknown as {commands:{type:string;payload:{viewId:string;baseRevision:number}}[]}).commands);
+  expect(commands.map(command=>command.type)).toEqual(['view.activate','view.activate','view.activate']);
+  expect(commands.map(command=>command.payload.viewId)).toEqual(['one','two','three']);
+  expect(commands.map(command=>command.payload.baseRevision)).toEqual([startRevision,startRevision+1,startRevision+2]);
+ }finally{await tab.close();}
+});
+
+it('coalesces only adjacent queued resize commits behind a structural operation',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;
+   document.querySelector('[role="tab"][title="two"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+   const divider=document.querySelector('[role="separator"][aria-label="Resize columns"]');
+   divider?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+   divider?.dispatchEvent(new MouseEvent('dblclick',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForFunction(()=>(window as unknown as {commands:unknown[]}).commands.length===2);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string}[]}).commands.map(command=>command.type))).toEqual(['view.activate','pane.resize']);
+ }finally{await tab.close();}
+});
+
+
+it('does not retry a revision conflict after the layout owner switches',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean;commandFault:string};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;globals.commandFault='revision conflict';
+   document.querySelector('[role="tab"][title="two"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>(window as unknown as {replaceLayout:()=>void}).replaceLayout());
+  await tab.waitForFunction(()=>(window as unknown as {currentLayout:{id:string}}).currentLayout.id==='replacement-layout');
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForTimeout(400);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await browserExpect(tab.locator('[role="alert"]').filter({hasText:"Couldn't apply that change because the layout changed. Try again."})).toBeVisible();
+ }finally{await tab.close();}
+});
+
+it('clears queued operations when a resize preview is canceled',async()=>{
+ const tab=await page();try{
+  await tab.evaluate(()=>{
+   const globals=window as unknown as {commands:unknown[];holdFirstLayoutCommand:boolean};
+   globals.commands=[];globals.holdFirstLayoutCommand=true;
+   document.querySelector('[role="tab"][title="one"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+   const divider=document.querySelector<HTMLElement>('[role="separator"][aria-label="Resize columns"]');
+   divider?.focus();divider?.dispatchEvent(new KeyboardEvent('keydown',{key:'ArrowRight',bubbles:true}));
+   document.querySelector('[role="tab"][title="two"]')?.dispatchEvent(new MouseEvent('click',{bubbles:true}));
+  });
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.keyboard.press('Escape');
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await tab.waitForTimeout(400);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string}[]}).commands.map(command=>command.type))).toEqual(['view.activate']);
  }finally{await tab.close();}
 });
 
