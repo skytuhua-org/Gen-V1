@@ -9,6 +9,7 @@ import {PLANNING_TOOLS} from '../core/planning-tools.ts';
 import {selectProgramTools, programResultFailed} from '../core/tool-program-tools.ts';
 import {SKILL_LEARNING_POLICY, skillLearningPolicy} from '../core/learning-context.ts';
 import {modelOnlySystemPrompt,type ModelPurpose} from '../runtime/model-only.ts';
+import {hostFlagEnabled} from '../core/host-flags.ts';
 
 export interface ToolMetadata { name: string; description: string; parameters: Record<string, unknown> }
 const id = Type.String({ minLength: 1, maxLength: 200 });
@@ -65,7 +66,8 @@ export async function loadDomainTools(): Promise<ToolMetadata[]> {
 export interface HostToolCapabilities { verificationWorkflow?: boolean }
 
 export function createHostTools(domain: readonly ToolMetadata[], call: (toolCallId: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => Promise<unknown>, programTools: readonly ToolMetadata[] = [], capabilities: HostToolCapabilities = {}): ToolDefinition[] {
-  const verificationTools = capabilities.verificationWorkflow === true ? [VERIFICATION_DECLARE, SECURITY_FINDING_RECORD] : [];
+  const verificationWorkflow = capabilities.verificationWorkflow ?? hostFlagEnabled('verification.workflowV1');
+  const verificationTools = verificationWorkflow ? [VERIFICATION_DECLARE, SECURITY_FINDING_RECORD] : [];
   const metadata = [...UI_TOOLS, ...PLANNING_TOOLS, TASK_FINISH, ...verificationTools, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain, ...selectProgramTools(programTools)];
   const seen = new Set<string>();
   return metadata.map(tool => {

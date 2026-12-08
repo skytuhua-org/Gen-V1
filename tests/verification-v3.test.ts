@@ -367,7 +367,7 @@ it('verification_declare is published only with the workflow capability and keep
  const {createHostTools,VERIFICATION_DECLARE}=await import('../packages/runtime-pi/tool-definitions');
  const {ToolAuthority,buildToolRegistry}=await import('../packages/core/tool-authority');
  const {digest}=await import('../packages/storage/store');
- expect(createHostTools([],async()=>({})).map(tool=>tool.name)).not.toContain('verification_declare');
+ expect(createHostTools([],async()=>({}),[],{verificationWorkflow:false}).map(tool=>tool.name)).not.toContain('verification_declare');
  const tools=createHostTools([],async()=>({}),[],{verificationWorkflow:true});
  expect(tools.map(tool=>tool.name)).toContain('verification_declare');
  const definition=new ToolAuthority(buildToolRegistry()).definition('verification_declare');
