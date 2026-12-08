@@ -4,7 +4,7 @@ import {existsSync,mkdirSync,readdirSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
-import {browserSuites,validateBrowserSuites,type BrowserSuite} from './browser-suites.ts';
+import {browserSuites,shardBrowserSuites,validateBrowserSuites,type BrowserSuite,type BrowserSuiteLane} from './browser-suites.ts';
 
 const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const require=createRequire(import.meta.url);
@@ -34,7 +34,7 @@ export function runBrowserSuites(suites:BrowserSuite[], list=false):number {
 }
 
 export function browserTestMain(args:string[]):number {
-  let selected:string|undefined,list=false;
+  let selected:string|undefined,lane:BrowserSuiteLane|undefined,shard:string|undefined,list=false;
   for(let index=0;index<args.length;index++){
     if(args[index]==='--')continue;
     if(args[index]==='--list')list=true;
@@ -45,13 +45,32 @@ export function browserTestMain(args:string[]):number {
       selected=name;
       index++;
     }
-    else throw Error('Usage: tsx scripts/test-browser.ts [--suite name] [--list]');
+    else if(args[index]==='--lane'){
+      if(lane!==undefined)throw Error('--lane may be specified only once per browser test run.');
+      const name=args[index+1];
+      if(name!=='gate'&&name!=='scheduled'&&name!=='unsupported')throw Error('--lane requires gate, scheduled or unsupported.');
+      lane=name;
+      index++;
+    }
+    else if(args[index]==='--shard'){
+      const value=args[index+1];
+      if(!value||!/^\d+\/\d+$/.test(value))throw Error('--shard requires an index/count pair such as 2/8.');
+      shard=value;
+      index++;
+    }
+    else throw Error('Usage: tsx scripts/test-browser.ts [--suite name] [--lane gate|scheduled|unsupported] [--shard k/n] [--list]');
   }
+  if(selected&&(lane||shard))throw Error('--suite cannot combine with --lane or --shard.');
+  if(shard&&!lane)throw Error('--shard requires an explicit --lane.');
   const specs=readdirSync(resolve(root,'tests/e2e'),{recursive:true}).map(String).map(path=>path.replaceAll('\\','/')).filter(path=>/\.spec\.[cm]?[jt]sx?$/.test(path));
   validateBrowserSuites(specs);
   for(const suite of browserSuites)if(!existsSync(resolve(root,suite.config)))throw Error(`Browser configuration is missing: ${suite.config}`);
-  const suites=selected?browserSuites.filter(suite=>suite.name===selected):browserSuites;
-  if(!suites.length)throw Error(`Unknown browser suite: ${selected}`);
+  let suites=selected?browserSuites.filter(suite=>suite.name===selected):lane?browserSuites.filter(suite=>suite.lane===lane):browserSuites;
+  if(shard){
+    const [index,count]=shard.split('/').map(Number);
+    suites=shardBrowserSuites(suites,index!,count!);
+  }
+  if(!suites.length)throw Error(`Unknown browser suite: ${selected??lane}`);
   return runBrowserSuites(suites,list);
 }
 
