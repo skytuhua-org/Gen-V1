@@ -1,5 +1,5 @@
 import {sha256Hex as hash} from '../packages/core/hash.ts';
-import {appendFile,mkdtemp,mkdir,writeFile} from 'node:fs/promises';
+import {appendFile,mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -191,16 +191,16 @@ describe('IsolatedWorkerSession requests',()=>{
 describe('real worker process over private pipes',()=>{
  const workerEntry=fileURLToPath(new URL('../packages/plugins/worker-entry.ts',import.meta.url));
  const loader=pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href;
- async function fixture(){
+ async function fixture(echo='async(input)=>({echo:input})'){
   const directory=await mkdtemp(join(tmpdir(),'gen-isolated-')),source=join(directory,'pkg'),data=join(directory,'data');
   await mkdir(join(source,'frontend'),{recursive:true});await mkdir(join(source,'host'));await mkdir(data);
   const manifestJson={id:'sample-ext',name:'Sample extension',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.0 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
   const isolated={manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',declaredCapabilities:['tools.invoke','data.read','data.write'],toolSchemas:[{name:'echo',parameters:{type:'object'}},{name:'contextKeys',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK'};
-  const host=`export default {async activate(context){return {operations:{echo:async(input)=>({echo:input}),contextKeys:async()=>Object.keys(context).sort()},close:async()=>{}};}};`;
+  const host=`export default {async activate(context){return {operations:{echo:${echo},contextKeys:async()=>Object.keys(context).sort()},close:async()=>{}};}};`;
   const files:Record<string,string>={'plugin.json':JSON.stringify(manifestJson),'isolated.json':JSON.stringify(isolated),'frontend/index.html':'<p>Sample</p>','host/main.mjs':host};
   for(const [path,bytes]of Object.entries(files))await writeFile(join(source,path),bytes);
   const inventory={version:1,files:Object.entries(files).map(([path,bytes])=>({path,bytes:Buffer.byteLength(bytes),sha256:hash(bytes)}))};const raw=JSON.stringify(inventory);await writeFile(join(source,'plugin-files.json'),raw);
-  return {source,data,digest:hash(raw),isolated};
+  return {directory,source,data,digest:hash(raw),isolated};
  }
  it('launches the real worker entry, handshakes and serves a bounded request',async()=>{
   const f=await fixture(),launcher=createSpawnWorkerLauncher({entryPath:workerEntry,genVersion:'0.6.5',importLoader:loader});
@@ -212,6 +212,28 @@ describe('real worker process over private pipes',()=>{
   // M13-S01: the activated host context carries only its data dir and version.
   await expect(session.request('contextKeys',null)).resolves.toEqual(['dataDir','genVersion']);
   await expect(session.shutdown(10_000)).resolves.toBe('stopped');
+ },30_000);
+ it('completes concurrent requests while the worker emits diagnostics',async()=>{
+  const f=await fixture(`async input => {
+   const diagnostic = Buffer.alloc(32 * 1024, '.');
+   for (let i = 0; i < 64; i++) {
+    await new Promise((resolve, reject) => process.stderr.write(diagnostic, error => error ? reject(error) : resolve()));
+   }
+   return input;
+  }`);
+  const launcher=createSpawnWorkerLauncher({entryPath:workerEntry,genVersion:'0.6.5',importLoader:loader});
+  const transport=await launcher.launch({packageDir:f.source,dataDir:f.data,generation:1,env:{PATH:process.env.PATH??'',HOME:process.env.HOME??''}});
+  try{
+   const {session}=await IsolatedWorkerSession.connect(transport,{pluginId:'sample-ext',packageDigest:f.digest,dataNamespace:'sample-ext',generation:1},15_000);
+   const signal=AbortSignal.timeout(5_000);
+   const responses=await Promise.all([session.request('echo','first',signal),session.request('echo','second',signal)]);
+   expect(responses).toEqual(['first','second']);
+   await expect(session.shutdown(5_000)).resolves.toBe('stopped');
+   await expect(new Promise<WorkerExit>(resolve=>transport.onExit(resolve))).resolves.toMatchObject({code:0,signal:null});
+  }finally{
+   await transport.terminate();
+   await rm(f.directory,{recursive:true,force:true});
+  }
  },30_000);
  it.each([
   ['plugin-files.json',1024*1024],

@@ -55,6 +55,67 @@ it('discovers loopback models and completes with wire memory and zero monetary c
 });
 
 
+it.each([
+ { purpose: undefined, configured: undefined, expected: 2048 },
+ { purpose: undefined, configured: '16384', expected: 16384 },
+ { purpose: 'memory-extraction', configured: '512', expected: 512 },
+ { purpose: 'prediction', configured: '512', expected: 64 },
+ { purpose: 'prediction', configured: '12', expected: 12 },
+] as const)('sends $expected output tokens for purpose=$purpose and limit=$configured', async ({purpose,configured,expected}) => {
+ let received: number | undefined;
+ const base=await endpoint((body,path)=>{
+  if(path==='/v1/models')return [200,{data:[{id:'model.gguf'}]}];
+  received=JSON.parse(body).max_tokens;
+  return [200,{choices:[{finish_reason:'stop',message:{content:'done'}}]}];
+ });
+ const events: string[]=[];
+ const context:DriverContext={
+  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,modelOnly:true,purpose,
+  current:()=>true,event:type=>events.push(type),observed:async()=>['input-a'],inputIds:()=>['input-a'],own:()=>{},ready:()=>{},
+ };
+ const driver=await openLocalOpenAi(context,'model.gguf',{GEN_LOCAL_OPENAI_BASE_URL:base,GEN_LOCAL_OPENAI_MAX_TOKENS:configured});
+ try {
+  await driver.submit({uuid:'wire-1',text:'test input',inputIds:['input-a']});
+  await vi.waitFor(()=>expect(events).toContain('settled'));
+  expect(received).toBe(expected);
+  expect(events).toContain('assistant.message');
+  expect(events).not.toContain('error');
+ } finally {await driver.close();}
+});
+
+it('reports an exhausted provider limit and handles the next completion normally',async()=>{
+ let requests=0;
+ const base=await endpoint((_body,path)=>{
+  if(path==='/v1/models')return [200,{data:[{id:'model.gguf'}]}];
+  return [200,{choices:[++requests===1?{finish_reason:'length',message:{content:'unfinished'}}:{finish_reason:'stop',message:{content:'done'}}]}];
+ });
+ const events:[string,Record<string,unknown>|undefined][]=[];
+ const context:DriverContext={
+  dataDir:'data',taskDir:'task',manifest:{} as never,mcp:{} as never,current:()=>true,
+  event:(type,value)=>events.push([type,value]),observed:async()=>['input-a'],inputIds:()=>['input-a'],own:()=>{},ready:()=>{},
+ };
+ const env:NodeJS.ProcessEnv={GEN_LOCAL_OPENAI_BASE_URL:base,GEN_LOCAL_OPENAI_MAX_TOKENS:'16385'};
+ const driver=await openLocalOpenAi(context,'model.gguf',env);
+ const run=async(uuid:string)=>{
+  const previous=events.length;
+  await driver.submit({uuid,text:'test input',inputIds:['input-a']});
+  await vi.waitFor(()=>expect(events.slice(previous).some(([type])=>type==='settled')).toBe(true));
+  return events.slice(previous);
+ };
+ try {
+  const invalid=await run('invalid');
+  expect(invalid.find(([type])=>type==='error')?.[1]?.message).toMatch(/between 1 and 16384/);
+  expect(requests).toBe(0);
+  env.GEN_LOCAL_OPENAI_MAX_TOKENS='512';
+  const truncated=await run('limited');
+  expect(truncated.find(([type])=>type==='error')?.[1]?.message).toMatch(/output token limit/);
+  expect(truncated.some(([type])=>type==='assistant.message')).toBe(false);
+  const recovered=await run('retry');
+  expect(recovered.find(([type])=>type==='assistant.message')?.[1]?.content).toBe('done');
+  expect(recovered.some(([type])=>type==='error')).toBe(false);
+ } finally {await driver.close();}
+});
+
 it.each([false, true])('reads model discovery with split UTF-8 and the exact byte limit (oversize %s)', async oversize => {
  const prefix = Buffer.from('\uFEFF{"data":[{"id":"');
  const suffix = Buffer.from('😀"}]}');

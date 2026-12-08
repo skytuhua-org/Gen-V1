@@ -91,7 +91,7 @@ test('unmounting cancels a pending lifecycle focus movement',async({page})=>{
  const gate=deferred();
  await mount(page,{unbound:true,command:async(route,body)=>{if(body.type==='stop'){await gate.promise;const id=new URL(route.request().url()).pathname.split('/').at(-2);await json(route,result(id,'before\r\ndone\r\n',{cursor:14,exited:true}));return;}await json(route,result());}});
  const stop=page.getByRole('button',{name:'Stop',exact:true});await stop.focus();await stop.press('Enter');
- await page.evaluate(()=>window.terminalFixture.show(false));gate.resolve();await page.evaluate(()=>window.terminalFixture.show(true));
+ await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);gate.resolve();await page.evaluate(()=>window.terminalFixture.show(true));
  await expect(phase(page)).toHaveText('Running');const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();await tick(page);await expect(toggle).toBeFocused();
  await expect(page.getByRole('button',{name:'New terminal',exact:true})).toHaveCount(0);await expect(page.getByRole('textbox',{name:'Terminal input',exact:true})).not.toBeFocused();
 });

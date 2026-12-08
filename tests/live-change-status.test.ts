@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {porcelainStatus} from '../apps/web/src/WorkspaceSurfaceBody';
+import {porcelainStatus,viewedSaveStillCurrent} from '../apps/web/src/WorkspaceSurfaceBody';
 
 describe('porcelainStatus',()=>{
  const cases:[string,string,string][]=[
@@ -33,5 +33,20 @@ describe('porcelainStatus',()=>{
  it('keeps each differing pair to a single word',()=>{
   expect(porcelainStatus('R','M')).not.toContain('Modified');
   expect(porcelainStatus('U','A')).toBe('Unmerged');
+ });
+});
+
+
+describe('viewedSaveStillCurrent',()=>{
+ const fingerprint=`v1:${'a'.repeat(64)}`,captured={owner:'owner-a',view:'unstaged' as const,fingerprint};
+ it('accepts only the same owner, view, and exact fingerprint',()=>{
+  expect(viewedSaveStillCurrent(captured,{owner:'owner-a',view:'unstaged',identity:{fingerprint}})).toBe(true);
+  expect(viewedSaveStillCurrent(captured,{owner:'owner-b',view:'unstaged',identity:{fingerprint}})).toBe(false);
+  expect(viewedSaveStillCurrent(captured,{owner:'owner-a',view:'staged',identity:{fingerprint}})).toBe(false);
+  expect(viewedSaveStillCurrent(captured,{owner:'owner-a',view:'unstaged',identity:{fingerprint:`v1:${'b'.repeat(64)}`}})).toBe(false);
+ });
+ it('rejects disappeared and unavailable identities',()=>{
+  expect(viewedSaveStillCurrent(captured,{owner:'owner-a',view:'unstaged',identity:undefined})).toBe(false);
+  expect(viewedSaveStillCurrent(captured,{owner:'owner-a',view:'unstaged',identity:{unavailable:'Changed while reading.'}})).toBe(false);
  });
 });

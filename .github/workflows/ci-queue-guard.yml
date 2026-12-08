@@ -75,8 +75,12 @@ jobs:
                 pr.head?.repo?.id === run.head_repository.id && pr.head?.ref === run.head_branch && validSha(pr.head?.sha);
             }
             function reason(run, associated, pr) {
-              if (!matchesPull(run, associated, pr)) return null;
+              if (!pr || pr.number !== associated.number || pr.base?.repo?.id !== repositoryId) return null;
+              // A closed PR cannot acquire a different head repository while it
+              // remains closed. GitHub represents deleted fork heads as null,
+              // so exact head matching must not preserve obsolete closed work.
               if (pr.state === 'closed') return 'closed';
+              if (!matchesPull(run, associated, pr)) return null;
               if (pr.state !== 'open') return null;
               if (pr.draft === true) return 'draft';
               if (pr.draft === false && pr.head.sha !== run.head_sha &&

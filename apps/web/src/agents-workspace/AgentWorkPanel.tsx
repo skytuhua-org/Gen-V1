@@ -1,4 +1,4 @@
-import {useCallback, useRef, useState} from 'react';
+import {useCallback, useId, useRef, useState} from 'react';
 import {useDisposal, usePolling, type PollingTaskState} from '../usePolling.ts';
 import {ArrowDown, ArrowUp, Ban, Eye, Pencil, Play, Square} from 'lucide-react';
 import {Select} from '../../../../packages/ui-shell/Select';
@@ -9,6 +9,9 @@ import {
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
 import {errorMessage} from '../../../../packages/ui-shell/format-utils';
+
+const agentWorkRoleOrder = ['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'] as const;
+const agentWorkRoleLabels: Record<typeof agentWorkRoleOrder[number], string> = {PLAN_READ: 'Plan read', RESEARCH_READ: 'Research read', CODE_WORKTREE: 'Code worktree', QA: 'QA'};
 
 /** M09 agent work surface: typed child work list with role/owner/worktree/
  * state/budget/evidence freshness, Send now vs After current input modes,
@@ -37,6 +40,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
   const busy = useRef(false);
   const evidenceRequest = useRef(0);
   const lifecycle = useDisposal();
+  const unavailableTitleId = useId();
   const refresh = useCallback(async (polling: PollingTaskState = lifecycle) => {
     if (busy.current) return;
     busy.current = true;
@@ -50,6 +54,11 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
       const nextInputs = (await Promise.all(targets.map(owner => getAgentWorkInputs(threadId, owner)))).flatMap(batch => batch.inputs);
       if (polling.disposed || lifecycle.disposed) return;
       setList(next); setPlan(nextPlan); setMessages(nextMessages.messages); setInputs(nextInputs); setError(null);
+      setCreate(current => {
+        if (next.roles[current.role]?.available) return current;
+        const firstAvailable = agentWorkRoleOrder.find(role => next.roles[role]?.available);
+        return firstAvailable ? {...current, role: firstAvailable} : current;
+      });
     } catch (e) { if (!polling.disposed && !lifecycle.disposed) setError(errorMessage(e, 'Agent work unavailable')); throw e; }
     finally { busy.current = false; }
   }, [threadId, lifecycle]);
@@ -193,6 +202,20 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     const retention = workspace.retained ? ' · retained worktree' : '';
     return `${workspace.repository} · ${branch} · ${worktree} · owner ${workspace.ownerThreadId}${retention}`;
   };
+  const roleRows = agentWorkRoleOrder.map(role => {
+    const state = list?.roles[role], reason = state?.reason?.trim();
+    return {role, label: agentWorkRoleLabels[role], available: state?.available === true, reason};
+  });
+  const availableRoles = roleRows.filter(row => row.available).map(row => row.role);
+  const noAvailableRoles = Boolean(list) && availableRoles.length === 0;
+  const measurement = (tokens: number | null | undefined, ms: number | null | undefined) => [
+    tokens === null || tokens === undefined ? null : `${tokens} ${tokens === 1 ? 'token' : 'tokens'}`,
+    ms === null || ms === undefined ? null : `${ms} ms`,
+  ].filter(Boolean).join(' / ');
+  const budgetSentence = (reserved: string, charged: string, remaining: string) => {
+    const clauses = [reserved && `${reserved} reserved`, charged && `${charged} charged`].filter(Boolean);
+    return `Global budget: ${[...clauses, `remaining ${remaining}`].join(' · ')}`;
+  };
   const amount = (value: number | null, unit: string) => value === null ? null : `${value}${unit}`;
   const budgetLabel = (work: AgentWorkRow) => {
     const reserved = [amount(work.budget.tokens, 'tok'), amount(work.budget.ms, 'ms')].filter(Boolean).join('/');
@@ -204,28 +227,38 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     const chargedPrior = priorEpochs === 0 ? '' : ` · prior epochs charged ${priorAmount}`;
     return work.state === 'QUEUED' || work.state === 'RUNNING' || work.state === 'WAITING_HUMAN' ? `${reserved} reserved · used/remaining unknown${chargedPrior}` : `${reserved} conservatively charged · no reservation remaining${chargedPrior}`;
   };
-  const ledgerLabel = list ? [amount(list.budget.reservedTokens, 'tok'), amount(list.budget.reservedMs, 'ms')].filter(Boolean).join('/') : '';
-  const chargedLabel = list ? [amount(list.budget.spentTokens, 'tok'), amount(list.budget.spentMs, 'ms')].filter(Boolean).join('/') : '';
-  const remainingLabel = list ? [
-    list.budget.limits.tokens === null ? null : amount(Math.max(0, list.budget.limits.tokens - list.budget.reservedTokens - list.budget.spentTokens), 'tok'),
-    list.budget.limits.ms === null ? null : amount(Math.max(0, list.budget.limits.ms - list.budget.reservedMs - list.budget.spentMs), 'ms'),
-  ].filter(Boolean).join('/') || 'uncapped' : '';
+  const ledgerLabel = list ? measurement(list.budget.reservedTokens, list.budget.reservedMs) : '';
+  const chargedLabel = list ? measurement(list.budget.spentTokens, list.budget.spentMs) : '';
+  const remainingLabel = list ? measurement(
+    list.budget.limits.tokens === null ? null : Math.max(0, list.budget.limits.tokens - list.budget.reservedTokens - list.budget.spentTokens),
+    list.budget.limits.ms === null ? null : Math.max(0, list.budget.limits.ms - list.budget.reservedMs - list.budget.spentMs),
+  ) || 'uncapped' : '';
+  const globalBudgetLabel = list ? budgetSentence(ledgerLabel, chargedLabel, remainingLabel) : '';
+  const availabilityList = <ul className="agents-work-role-list">
+    {roleRows.map(row => <li key={row.role}>{row.label} — {row.available ? 'available' : row.reason ? `unavailable: ${row.reason}` : 'unavailable'}</li>)}
+  </ul>;
   return <div className="agents-work" role="group" aria-label="Agent work">
     <button type="button" className="agents-disclosure" aria-haspopup="dialog" aria-expanded={open} onClick={() => setOpen(!open)}>Agent work · {list ? list.works.length : '…'}</button>
     <Modal open={open} title={`Agent work · ${list ? list.works.length : '…'}`} onClose={() => setOpen(false)} className="agents-work-modal">
     <div className="agents-work-body">
       {!list && !error && <p className="agents-work-meta">Loading agent work…</p>}
-      {list && <div className="agents-work-meta">roles: {Object.entries(list.roles).map(([role, r]) => `${role}${r.available ? '' : ` (unavailable${r.reason ? `: ${r.reason}` : ''})`}`).join(', ')} · global budget reserved {ledgerLabel} · lifetime charged {chargedLabel} · remaining {remainingLabel}</div>}
+      {list && !noAvailableRoles && <div className="agents-work-meta agents-work-availability">{availabilityList}<p>{globalBudgetLabel}</p></div>}
       {progress && <div className="agents-work-progress">
         <progress aria-label="Task progress" aria-valuetext={progressLabel} max={progress.total || 1} value={progress.completed}/><span>{progressLabel}</span>
         <PlanTree plan={plan!}/>
       </div>}
       {list && list.works.length === 0 && <p className="agents-empty">No admitted agent work yet.</p>}
-      {list && <details className="agents-work-create">
+      {list && noAvailableRoles && <section className="agents-work-unavailable" role="note" aria-labelledby={unavailableTitleId}>
+        <h3 id={unavailableTitleId}>Agent work unavailable</h3>
+        <p>No work can be admitted because every role is unavailable.</p>
+        {availabilityList}
+        <p>{globalBudgetLabel}</p>
+      </section>}
+      {list && availableRoles.length > 0 && <details className="agents-work-create">
         <summary>Admit agent work</summary>
         <div className="agents-work-create-fields">
           <label className="agents-work-field"><span>Role</span><Select aria-label="Role" value={create.role} onValueChange={value => setCreate(current => ({...current, role: value as AgentWorkRow['role']}))}
-            options={(['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'] as const).filter(role => list.roles[role]?.available).map(role => ({value: role, label: role}))}/></label>
+            options={availableRoles.map(role => ({value: role, label: agentWorkRoleLabels[role]}))}/></label>
           <div className="agents-work-budgets">
             <label className="agents-work-field"><span>Token budget</span><input placeholder="Tokens" inputMode="numeric" value={create.tokens} onChange={e => setCreate(current => ({...current, tokens: e.target.value}))}/></label>
             <label className="agents-work-field"><span>Minute budget</span><input placeholder="Minutes" inputMode="numeric" value={create.minutes} onChange={e => setCreate(current => ({...current, minutes: e.target.value}))}/></label>
