@@ -8,6 +8,12 @@ const LIFECYCLE=new Set(['preinstall','install','postinstall','prepare','prepubl
 // No shell quoting needed on cmd.exe or /bin/sh; fits the 100-char add-script name limit.
 const NAME=/^[@A-Za-z0-9][A-Za-z0-9:._@/+-]{0,99}$/;
 const CAP=50,BODY_MAX=500;
+const truncateBody=(value:string)=>{
+ if(value.length<=BODY_MAX)return value;
+ const truncated=value.slice(0,BODY_MAX),last=truncated.charCodeAt(truncated.length-1);
+ // Do not manufacture a lone high surrogate at the truncation boundary.
+ return last>=0xd800&&last<=0xdbff?truncated.slice(0,-1):truncated;
+};
 
 const packageName=(pkg:unknown)=>typeof pkg==='object'&&pkg!==null?pkg as Record<string,unknown>:undefined;
 
@@ -35,7 +41,7 @@ export function suggestScripts(pkg:unknown,runner:ProjectScriptRunner,savedComma
   const command=`${runner} run ${name}`;
   if(saved.has(command))continue; // already added: hidden, not counted
   if(suggestions.length>=CAP){skipped++;continue;}
-  suggestions.push({name,body:value.length>BODY_MAX?value.slice(0,BODY_MAX):value,command});
+  suggestions.push({name,body:truncateBody(value),command});
  }
  return{suggestions,skipped};
 }
