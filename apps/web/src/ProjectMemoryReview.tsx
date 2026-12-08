@@ -39,7 +39,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
   const [sourceThreads, setSourceThreads] = useState<string[]>([]), [source, setSource] = useState<MemorySourceDetail>();
   const [editor, setEditor] = useState<MemoryItemV1>(), [editorText, setEditorText] = useState<string>(), [forget, setForget] = useState<{item: MemoryItemV1; preview: MemoryForgetPreview}>();
   const [detailPending, setDetailPending] = useState(false);
-  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null), pendingTabFocus = useRef<Tab | undefined>(undefined);
+  const active = useRef(false), locked = useRef(false), generation = useRef(0), detailGeneration = useRef(0), focusedMemoryAction = useRef<{label: string; text: string; rowLabel: string; element: HTMLElement} | undefined>(undefined), bodyRef = useRef<HTMLDivElement>(null), pendingTabFocus = useRef<Tab | undefined>(undefined);
   const scope = useRef<MemoryScope | undefined>(undefined), pendingRead = useRef<AbortController | undefined>(undefined), pendingDetail = useRef<AbortController | undefined>(undefined);
   const configDirty = useRef(false), retry = useRef<{signature: string; commandId: string} | undefined>(undefined);
   const ownerKey = memoryOwnerKey(owner), id = useId();
@@ -114,7 +114,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
     finally {if (active.current) {locked.current = false; setBusy(false);}}
   }
   const blocked = busy || loading, mutationBlocked = blocked || readOnly, rows = view?.items.filter(({item}) => tab === 'Accepted' ? item.state === 'ACCEPTED' || item.state === 'EXPIRED' && !rejectedProposal(item) : tab === 'Proposals' ? item.state === 'PROPOSED' || rejectedProposal(item) : tab === 'Conflicts' ? item.state === 'CONFLICT' : false) ?? [];
-  const rememberFocusedAction = (target: HTMLElement) => {focusedMemoryAction.current = {label: target.getAttribute('aria-label') ?? target.textContent ?? '', element: target};};
+  const rememberFocusedAction = (target: HTMLElement) => {focusedMemoryAction.current = {label: target.getAttribute('aria-label') ?? target.textContent ?? '', text: target.textContent ?? '', rowLabel: target.closest('.project-memory-row')?.getAttribute('aria-label') ?? '', element: target};};
   useEffect(() => {
     let cancelled = false, second = 0;
     const first = requestAnimationFrame(() => {second = requestAnimationFrame(() => {
@@ -130,7 +130,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
           if (!action.element.matches(':disabled') && focused !== action.element && focusMissing) action.element.focus();
           return;
         }
-        const sameLogicalAction = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label);
+        const rowButtons = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).filter(button => !action.rowLabel || button.closest('.project-memory-row')?.getAttribute('aria-label') === action.rowLabel), sameLogicalAction = rowButtons.find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label) ?? rowButtons.find(button => button.textContent === action.text);
         if (sameLogicalAction) {
           if (!sameLogicalAction.matches(':disabled') && focusMissing) sameLogicalAction.focus();
           return;
