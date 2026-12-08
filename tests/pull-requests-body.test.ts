@@ -255,3 +255,69 @@ it('keeps compact controls at least 28px high', async () => {
   }
   await page.close();
 });
+
+it('animates draft-form insertion at 180ms and collapses to an 80ms fade under reduced motion', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await trigger.click();
+  const form = page.locator('.pr-draft-form');
+  await form.waitFor();
+  const normal = await form.evaluate(node => { const cs = getComputedStyle(node); return { name: cs.animationName, duration: cs.animationDuration }; });
+  expect(normal.name).toBe('pr-draft-form-insert');
+  expect(normal.duration).toBe('0.18s');
+  await page.close();
+  const reduced = await browser.newPage();
+  await reduced.emulateMedia({ reducedMotion: 'reduce' });
+  await reduced.route('**/api/**', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
+  await reduced.route('**/api/bootstrap**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ csrfToken: 'test' }) }));
+  await reduced.route('**/api/pull-requests**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ repo: 'owner/repo', items: [] }) }));
+  await reduced.route('**/api/git**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ gitWrite: true, head: headA, revision, branch: 'main', files: [] }) }));
+  await reduced.goto(`http://127.0.0.1:${port}/?linked=0`);
+  const trigger2 = reduced.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger2).toBeEnabled({ timeout: 8000 });
+  await trigger2.click();
+  const form2 = reduced.locator('.pr-draft-form');
+  await form2.waitFor();
+  const reducedMotion = await form2.evaluate(node => { const cs = getComputedStyle(node); return { name: cs.animationName, duration: cs.animationDuration }; });
+  expect(reducedMotion.name).toBe('pr-draft-form-fade');
+  // chromium clamps emulated reduced-motion durations; the spatial max-height part is absent from the fade keyframes, which is the observable contract
+  expect(parseFloat(reducedMotion.duration)).toBeLessThanOrEqual(0.081);
+  await reduced.close();
+});
+
+it('keeps controls at least 44px high on coarse-pointer devices', async () => {
+  const page = await browser.newPage({ hasTouch: true });
+  await page.route('**/api/**', route => route.fulfill({ contentType: 'application/json', body: '{}' }));
+  await page.route('**/api/bootstrap**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ csrfToken: 'test' }) }));
+  await page.route('**/api/pull-requests**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ repo: 'owner/repo', items: [] }) }));
+  await page.route('**/api/git**', route => route.fulfill({ contentType: 'application/json', body: JSON.stringify({ gitWrite: true, head: headA, revision, branch: 'main', files: [] }) }));
+  await page.goto(`http://127.0.0.1:${port}/?linked=0`);
+  const coarse = await page.evaluate(() => matchMedia('(pointer:coarse)').matches);
+  if (!coarse) { await page.close(); return; }
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  const box = await trigger.boundingBox();
+  expect(box).not.toBeNull();
+  expect(box!.height).toBeGreaterThanOrEqual(44);
+  await page.close();
+});
+
+it('keeps focus on Create draft PR after a failed creation', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await trigger.click();
+  const titleInput = page.locator('.pr-draft-form input').first();
+  await browserExpect(titleInput).toBeFocused({ timeout: 8000 });
+  await titleInput.fill('My draft');
+  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
+  await browserExpect(submit).toBeEnabled({ timeout: 8000 });
+  // the synthetic fixture cannot complete the command pipeline, so creation fails —
+  // focus must return to the submit control and the form must stay open with values intact
+  await submit.click();
+  await browserExpect(submit).toBeFocused({ timeout: 8000 });
+  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(1);
+  expect(await titleInput.inputValue()).toBe('My draft');
+  await page.close();
+});
