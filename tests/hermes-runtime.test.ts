@@ -328,8 +328,24 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
   await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:[]})+String.fromCharCode(10));
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
-  await writeValid();await writeFile(receipts,'{');
+  // Interior corruption stays fatal: a newline-terminated invalid row is a
+  // complete write, never a torn append.
+  await writeValid();await writeFile(receipts,'{'+String.fromCharCode(10));
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  // A torn trailing row (crash mid-append, never newline-terminated) is
+  // dropped without bricking the thread; valid rows are preserved.
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10)+'{"threadId":"thr');
+  expect(await f.runtime.history(file,null)).toEqual(['kept']);
+  // A lone torn fragment leaves an empty but readable history.
+  await writeFile(receipts,'{');
+  expect(await f.runtime.history(file,null)).toEqual([]);
+  // Interior corruption followed by further rows is never mistaken for a tail.
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10)+'{bad'+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['after']})+String.fromCharCode(10));
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  // An unterminated tail that fully validates is complete content missing only
+  // its terminator: it is preserved, not dropped.
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
+  expect(await f.runtime.history(file,null)).toEqual(['complete-tail']);
   await writeValid();let opened=unstableOpen(file,'growth');
   try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
   await writeValid();opened=unstableOpen(receipts,'short-read');
