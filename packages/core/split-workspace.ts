@@ -66,14 +66,14 @@ export class SplitWorkspaceRepository {
  command(command:HostCommand){
   if(!command.type.startsWith('split-workspace.'))throw new HarnessError('INVALID_INPUT','Choose a split workspace operation.');
   return this.store.command(command,()=>{
-   const workspaceId=splitWorkspaceIdSchema.parse(command.payload.workspaceId),revision=z.number().int().nonnegative().parse(command.payload.baseRevision),state=this.read(workspaceId),history=this.history(workspaceId),type=command.type.slice('split-workspace.'.length);
+   const workspaceId=splitWorkspaceIdSchema.parse(command.payload.workspaceId),revision=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(command.payload.baseRevision),state=this.read(workspaceId),history=this.history(workspaceId),type=command.type.slice('split-workspace.'.length);
    const resultVersion=type==='profile.save'&&command.payload.resultVersion!==undefined?z.literal(2).parse(command.payload.resultVersion):undefined;
    let savedProfile:{id:string;updatedAt:string}|undefined;
    if(revision!==state.revision)throw new HarnessError('WORKSPACE_CHANGED','The layout revision changed. Refresh before applying this operation.');
    const added=command.payload.view===undefined?[]:[surfaceRefSchema.parse(command.payload.view)];if(type==='layout.seed')added.push(...z.array(surfaceRefSchema).max(100).parse(command.payload.views));for(const view of added)this.authorize(view);
    let next:SplitWorkspaceLayout;const presentationOnly=type==='pane.focus'||type==='view.activate'||type==='profile.save'||type==='profile.rename'||type==='profile.remove'||type==='thread.reconcile';
    if(type==='thread.reconcile'){
-    const input=z.strictObject({workspaceId:splitWorkspaceIdSchema,baseRevision:z.number().int().nonnegative(),viewId:splitWorkspaceIdSchema,expectedBinding:panelBindingSchema,projectId:splitWorkspaceIdSchema.nullable()}).parse(command.payload),target=state.views[input.viewId];
+    const input=z.strictObject({workspaceId:splitWorkspaceIdSchema,baseRevision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),viewId:splitWorkspaceIdSchema,expectedBinding:panelBindingSchema,projectId:splitWorkspaceIdSchema.nullable()}).parse(command.payload),target=state.views[input.viewId];
     if(!target||target.kind!=='thread'||target.binding.authority.kind!=='local'||!target.binding.threadId)throw new HarnessError('FORBIDDEN','Only an existing local conversation view can be reconciled.');
     if(digest(target.binding)!==digest(input.expectedBinding))throw new HarnessError('WORKSPACE_CHANGED','The captured conversation owner binding changed.');
     const threadId=target.binding.threadId,thread=storedWorkspaceThread(this.store,threadId);if(!thread)throw new HarnessError('NOT_FOUND','The owning conversation is unavailable.');
