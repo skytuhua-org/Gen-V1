@@ -68,7 +68,7 @@ function liveProtocol(options: {selectedAccount?: string; missingWarmup?: boolea
     if (url.pathname === '/api/projects/project/memory') return Response.json(view);
     if (url.pathname.endsWith('/memory/usage')) {
       usageReads++; const after = usageReads > 1;
-      const value: MemoryUsageReport = {scope, extraction: {modelCalls: after ? 2 : 1, inputTokens: 20, outputTokens: 10, cost: options.unknownCost && after ? null : after ? 0.4 : 0.2, pending: options.pendingOnce && usageReads === 2 ? 1 : 0}, consolidation: {modelCalls: 1, inputTokens: 10, outputTokens: 2, cost: 0.1, pending: 0}, retrieval: {requests: after ? 12 : 0, injectedBytes: after ? 720 : 0, latencyMs: after ? 30 : 0}};
+      const value: MemoryUsageReport = {scope, extraction: {modelCalls: after ? 2 : 1, inputTokens: 20, outputTokens: 10, cacheReadTokens: 8, cacheWriteTokens: 2, cost: options.unknownCost && after ? null : after ? 0.4 : 0.2, pending: options.pendingOnce && usageReads === 2 ? 1 : 0}, consolidation: {modelCalls: 1, inputTokens: 10, outputTokens: 2, cacheReadTokens: 4, cacheWriteTokens: 1, cost: 0.1, pending: 0}, retrieval: {requests: after ? 12 : 0, injectedBytes: after ? 720 : 0, latencyMs: after ? 30 : 0}};
       return Response.json(value);
     }
     if (url.pathname.endsWith('/requests/prepare')) {
