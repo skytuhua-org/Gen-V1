@@ -96,10 +96,10 @@ export class EventNormalizer {
     }
   }
   usage(context: { tokens: number | null; contextWindow: number; percent: number | null } | undefined,
-      stats: { tokens: { input: number; output: number }; cost: number } | undefined, activity: RuntimeUsage["activity"]) {
+      stats: { tokens: { input: number; output: number; cacheRead?: number; cacheWrite?: number }; cost: number } | undefined, activity: RuntimeUsage["activity"]) {
     this.emit("usage", { usage: {
       contextTokens: number(context?.tokens), contextWindow: number(context?.contextWindow), inputTokens: number(stats?.tokens.input),
-      outputTokens: number(stats?.tokens.output), cost: null, activity, sessionPercent: null, weeklyPercent: null,
+      outputTokens: number(stats?.tokens.output), cacheReadTokens: number(stats?.tokens.cacheRead), cacheWriteTokens: number(stats?.tokens.cacheWrite), cost: null, activity, sessionPercent: null, weeklyPercent: null,
     } satisfies RuntimeUsage });
   }
 }

@@ -345,9 +345,9 @@ describe("SDK lifecycle normalization", () => {
     const events: Record<string, unknown>[] = [];
     const normalizer = new EventNormalizer(ctx, e => events.push(e));
     normalizer.accept({ type: "tool_execution_start", toolCallId: "tc-7", toolName: "ui_compose" }, { isIdle: false });
-    normalizer.usage({ tokens: 87, contextWindow: 1000, percent: 8.7 }, { tokens: { input: 50, output: 12 }, cost: 0 }, "running");
+    normalizer.usage({ tokens: 87, contextWindow: 1000, percent: 8.7 }, { tokens: { input: 50, output: 12, cacheRead: 31, cacheWrite: 4 }, cost: 0 }, "running");
     expect(events[0]).toMatchObject({ ...ctx, type: "activity", toolCallId: "tc-7" });
-    expect(events[1]).toMatchObject({ type: "usage", usage: { contextTokens: 87, contextWindow: 1000, inputTokens: 50, outputTokens: 12, cost: null, sessionPercent: null, weeklyPercent: null } });
+    expect(events[1]).toMatchObject({ type: "usage", usage: { contextTokens: 87, contextWindow: 1000, inputTokens: 50, outputTokens: 12, cacheReadTokens: 31, cacheWriteTokens: 4, cost: null, sessionPercent: null, weeklyPercent: null } });
   });
 });
 
