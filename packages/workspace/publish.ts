@@ -179,6 +179,21 @@ export class PublishService {
     return step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
   }
 
+  /** Envelope id for a write attempt: a journal record that is not confirmed
+   * makes same-id re-execution replay the sticky state or collide with the
+   * moved working copy, so the retry advances the generation lazily, after every
+   * journal read for the current generation already happened. */
+  private writeId(operation: PublishOperationV1, action: 'stage' | 'commit' | 'pr'): string {
+    const record = this.outcomes.journaled(operation.owner.projectId, operation.owner.threadId, this.envelopeId(operation, action));
+    if (record && record.status !== 'confirmed') {
+      const attempts = { ...(operation.attempts ?? {}) } as NonNullable<PublishOperationV1['attempts']>;
+      attempts[action] = (attempts[action] ?? 1) + 1;
+      operation.attempts = attempts;
+      this.saved(operation);
+    }
+    return this.envelopeId(operation, action);
+  }
+
   /** Deterministic outcome envelope id for the operation's current retry generation. */
   private envelopeId(operation: PublishOperationV1, action: 'stage' | 'commit' | 'pr'): string {
     const attempt = operation.attempts?.[action] ?? 1;
@@ -258,24 +273,43 @@ export class PublishService {
       if (Object.values(existing.steps).some(item => item.state === 'uncertain')) return existing;
       // The link write is the final step; anything short of it is resumable.
       if (existing.steps.link.state === 'confirmed') return existing;
-      // Resume: every envelope with a journal record that is not confirmed must
-      // retry under a fresh generation — same-id re-execution replays the sticky
-      // journal state or collides with the moved working copy by design.
-      const attempts = { ...(existing.attempts ?? {}) } as NonNullable<PublishOperationV1['attempts']>;
-      let bumped = false;
-      for (const action of ['stage', 'commit', 'pr'] as const) {
-        const record = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, action));
-        if (record && record.status !== 'confirmed') {
-          attempts[action] = (attempts[action] ?? 1) + 1;
-          bumped = true;
+      // A crash mid-write leaves the journal started while the steps still read
+      // not-started; resuming in that state would blindly retry a write that may
+      // already have reached GitHub. Adopt the uncertainty so recovery inspection
+      // gates the retry instead (R9). Reads predate any generation bump.
+      let adopted = false;
+      if (existing.steps.commit.state !== 'confirmed') {
+        const commitJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'commit'));
+        const stageJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'));
+        if (commitJournal?.status === 'started' || stageJournal?.status === 'started') {
+          existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          adopted = true;
         }
       }
-      if (bumped) {
-        existing.attempts = attempts;
-        this.saved(existing);
+      if (existing.steps.push.state !== 'confirmed') {
+        const prJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'pr'));
+        if (prJournal?.status === 'started') {
+          existing.steps.push = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          existing.steps.pr = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          adopted = true;
+        }
       }
+      if (adopted) return this.saved(existing);
       const resumedStatus = await this.projects.gitStatus(projectId, request.threadId);
       if (resumedStatus.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'Publishing requires a writable managed working copy.');
+      if (existing.steps.commit.state !== 'confirmed') {
+        // The commit step never completed: the working copy must still be the
+        // reviewed one, or continue would publish changes the user never saw.
+        if (resumedStatus.head !== request.head || resumedStatus.revision !== request.revision)
+          throw new HarnessError('REVISION_CHANGED', 'The reviewed working copy changed. Refresh before publishing.');
+        const paths = resumedStatus.files.map((file) => file.path);
+        if (paths.length && (request.selectedPaths.length !== paths.length || !paths.every((path) => request.selectedPaths.includes(path))))
+          throw new HarnessError('REVISION_CHANGED', 'The reviewed file selection does not match the working copy.');
+      } else if (existing.steps.commit.head !== undefined && resumedStatus.head !== existing.steps.commit.head) {
+        // The publish commit landed, but later commits entered the branch; the
+        // push would carry content the approval never covered.
+        throw new HarnessError('REVISION_CHANGED', 'The branch advanced beyond the reviewed publish commit. Refresh before publishing.');
+      }
       return this.run(existing, resumedStatus);
     }
     this.thread(projectId, request.threadId);
@@ -318,17 +352,18 @@ export class PublishService {
         const commitRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'commit'));
         if (commitRecord?.status === 'confirmed') this.setStep(operation, 'commit', step('confirmed', { receiptId: this.envelopeId(operation, 'commit') }));
       }
-      if (operation.steps.push.state !== 'confirmed') {
-        const prRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'pr'));
-        if (prRecord?.status === 'confirmed') {
-          const created = createdPullRequestResultSchema.safeParse(prRecord.result);
-          if (created.success) {
-            operation.steps.push = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
-            operation.steps.pr = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
-            const number = Number(/\/pull\/([1-9]\d*)$/.exec(created.data.url)?.[1]);
-            operation.result = { url: created.data.url, number, head: created.data.head, repo: created.data.repo };
-            this.saved(operation);
-          }
+      const prJournal = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'pr'));
+      if (!operation.result && prJournal?.status === 'confirmed') {
+        // Result recovery is unconditional: a crash between the push
+        // confirmation and the result write leaves confirmed steps without the
+        // PR facts, and the link step can never complete without them.
+        const created = createdPullRequestResultSchema.safeParse(prJournal.result);
+        if (created.success) {
+          operation.steps.push = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+          operation.steps.pr = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+          const number = Number(/\/pull\/([1-9]\d*)$/.exec(created.data.url)?.[1]);
+          operation.result = { url: created.data.url, number, head: created.data.head, repo: created.data.repo };
+          this.saved(operation);
         }
       }
       let current = status;
@@ -336,7 +371,7 @@ export class PublishService {
         const stageRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'stage'));
         if (stageRecord?.status !== 'confirmed') {
           const staged = await this.outcomes.execute(projectId, {
-            id: this.envelopeId(operation, 'stage'),
+            id: this.writeId(operation, 'stage'),
             type: 'stage',
             payload: { revision: current.revision, expectedHead: current.head, paths: request.selectedPaths },
             threadId,
@@ -355,7 +390,7 @@ export class PublishService {
         }
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
         const committed = await this.outcomes.execute(projectId, {
-          id: this.envelopeId(operation, 'commit'),
+          id: this.writeId(operation, 'commit'),
           type: 'commit',
           payload: { revision: current.revision, expectedHead: request.head, message: request.commitMessage },
           threadId,
@@ -364,13 +399,13 @@ export class PublishService {
           this.setStep(operation, 'commit', this.stepFrom(committed));
           return operation;
         }
-        this.setStep(operation, 'commit', step('confirmed', { receiptId: committed.receipt.commandId }));
         current = await this.projects.gitStatus(projectId, threadId);
+        this.setStep(operation, 'commit', step('confirmed', { receiptId: committed.receipt.commandId, head: current.head }));
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
       } else if (operation.steps.commit.state !== 'confirmed') this.setStep(operation, 'commit', step('not-applied'));
       if (operation.steps.push.state !== 'confirmed') {
       const created = await this.outcomes.execute(projectId, {
-        id: this.envelopeId(operation, 'pr'),
+        id: this.writeId(operation, 'pr'),
         type: 'create-pr',
         payload: { title: request.title, body: request.body, base: request.base, push: true, head: current.head, revision: current.revision },
         threadId,

@@ -164,12 +164,10 @@ it('durably stops before commit when HEAD moves after staging confirms',async()=
  expect(details).not.toHaveBeenCalled();
  expect(store.get('workspacePublish',validRequest.id)).toEqual(operation);
  // Recovery semantics: re-approving the same request resumes the incomplete
- // operation. The reviewed head still moved, so the retry fails not-applied
- // again rather than replaying a stale snapshot or retrying anything uncertain.
- const resumed=publishOperationV1Schema.parse(await publish.execute('project',validRequest));
- expect(resumed.steps).toMatchObject({commit:{state:'not-applied',error:{code:'REVISION_CHANGED'}},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}});
- expect(resumed.result).toBeUndefined();
- expect(outcomes.execute).toHaveBeenCalledTimes(2);
+ // operation, but the reviewed working copy moved — continuing would publish
+ // content the user never reviewed, so resume refuses and nothing re-executes.
+ await expect(publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(outcomes.execute).toHaveBeenCalledTimes(1);
 });
 it('rejects duplicate request IDs carrying different content',async()=>{
  const{publish}=await runFixture();
@@ -314,7 +312,8 @@ it('recovers a confirmed pull request outcome and result from the journal',async
  expect(inspected?.steps).toMatchObject({push:{state:'confirmed'},pr:{state:'confirmed'}});
  expect(inspected?.result).toMatchObject({url:createdPull.url,number:12,repo:'example/fixture'});
  // Resume now links the recovered result without re-executing the confirmed envelope.
- const statuses=[status({files:[],head:next,revision:nextRevision})];
+ // A clean tree never moved: the branch head and revision still match the review.
+ const statuses=[status({files:[]})];
  vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>statuses[0]);
  execute.mockClear();
  const resumed=await fixture.publish.execute('project',validRequest);
@@ -333,4 +332,24 @@ it('resolves the link step by observing the durable linked record',async()=>{
  expect(operation.steps.link.state).toBe('uncertain');
  const inspected=await fixture.publish.inspectOperation('project','thread');
  expect(inspected?.steps.link.state).toBe('not-applied');
+});
+
+it('adopts a started journal as uncertain instead of blindly retrying the write',async()=>{
+ // Crash mid-push: the journal proves the write began while the operation steps
+ // still read not-started. Resume must adopt the uncertainty — retrying under a
+ // fresh generation could repeat a write that already reached GitHub.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'confirmed',head},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:pr')return{status:'started' as const,type:'project.create-pr'};
+  return null;
+ });
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head}));
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ const operation=publishOperationV1Schema.parse(await fixture.publish.execute('project',validRequest));
+ expect(operation.steps).toMatchObject({push:{state:'uncertain'},pr:{state:'uncertain'}});
+ expect(execute).not.toHaveBeenCalled();
 });

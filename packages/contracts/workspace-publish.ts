@@ -70,6 +70,9 @@ const publishStepStateSchema = z.enum(['not-started', 'confirmed', 'not-applied'
 const publishStepSchema = z.strictObject({
   state: publishStepStateSchema,
   receiptId: identifier.optional(),
+  // The commit step records the head it produced so resume can prove no
+  // unreviewed commits entered the branch before the push.
+  head: oid.optional(),
   at: z.string().max(64).optional(),
   error: z
     .strictObject({ code: z.string().min(1).max(200), message: z.string().max(4000) })
