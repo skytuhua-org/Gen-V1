@@ -205,6 +205,7 @@ test('visible project actions preserve their payloads and recover after a failed
 
 test('overview dismissal keeps the composer draft and exposes no floating-window controls',async({page})=>{
  await page.setViewportSize({width:1600,height:1100});const plan=await openPickerOverview(page);await page.keyboard.press('Escape');
+ await expect(plan).toBeHidden();await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
  const composer=page.getByRole('textbox',{name:'Message',exact:true});await composer.fill('Keep composing');await expect(composer).toHaveValue('Keep composing');await showPickerOverview(page);
  await expect(plan.getByRole('button',{name:/^Move |^Resize |^Detach |^Close |^Reset /})).toHaveCount(0);await page.keyboard.press('Escape');await expect(plan).toBeHidden();await showPickerOverview(page);await expect(composer).toHaveValue('Keep composing');
 });
