@@ -25,7 +25,7 @@ export const secretFindingV1Schema = z.strictObject({
 
 export const secretScanResultV1Schema = z.strictObject({
   version: z.literal(1),
-  rulesVersion: z.literal(1),
+  rulesVersion: z.literal(2),
   scope: z.enum(['commit', 'push']),
   findings: z.array(secretFindingV1Schema).max(500),
   skipped: z.array(z.strictObject({ path: bounded(1024), reason: z.enum(['binary', 'not-utf8', 'too-large']) })).max(500),
