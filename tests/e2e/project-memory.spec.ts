@@ -184,6 +184,27 @@ test('exposes expired-memory editing as reactivation before and after save', asy
   expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
 
+test('exposes memory byte-limit validation through the editor description and alert', async ({page}) => {
+  await host(page); await page.setViewportSize({width: 1440, height: 1000}); await page.goto('/project-memory');
+  await page.getByRole('button', {name: 'Project memory', exact: true}).focus(); await page.keyboard.press('Enter');
+  const panel = modal(page);
+  await panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true}).focus(); await page.keyboard.press('Enter');
+  const editor = panel.getByRole('form', {name: 'Edit memory', exact: true}), textbox = editor.getByRole('textbox', {name: 'Memory text', exact: true}), save = editor.getByRole('button', {name: 'Save correction', exact: true});
+  await expect(textbox).toBeFocused(); await expect(save).toBeEnabled();
+  expect(await textbox.getAttribute('aria-describedby')).toMatch(/-byte-count$/); expect(await textbox.getAttribute('aria-invalid')).toBeNull();
+  await expect(editor.getByText('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.', {exact: true})).toHaveCount(0);
+  await textbox.fill('é'.repeat(2048));
+  await expect(editor).toContainText('4096 of 2048 UTF-8 bytes');
+  const alert = editor.getByRole('alert').filter({hasText: 'Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.'}); await expect(alert).toHaveCount(1);
+  expect(await textbox.getAttribute('aria-describedby')).toMatch(/-byte-count .*-byte-error$/); expect(await textbox.getAttribute('aria-invalid')).toBe('true');
+  await expect(save).toBeDisabled(); await expect(editor.getByRole('button', {name: 'Cancel edit', exact: true})).toBeEnabled();
+  expect((await new AxeBuilder({page}).include('.project-memory-detail').analyze()).violations).toEqual([]);
+  await textbox.fill('x'.repeat(2048)); await expect(alert).toHaveCount(0); expect(await textbox.getAttribute('aria-invalid')).toBeNull(); await expect(save).toBeEnabled();
+  await textbox.fill(''); await expect(editor.getByText('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled();
+  await page.setViewportSize({width: 390, height: 844}); await expect(textbox).toBeFocused();
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
 test('restores focus to the same logical accepted-memory edit action after save', async ({page}) => {
   await host(page); await open(page); const panel = modal(page);
   const edit = panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true});
