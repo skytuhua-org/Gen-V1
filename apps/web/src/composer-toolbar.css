@@ -7,8 +7,8 @@
 .composer-toolbar .composer-tool[data-pointer-pressed]:active:not(:disabled),.composer-context-chip[data-pointer-pressed]:active:not(:disabled){transform:scale(.97);transition-duration:var(--ui-motion-press)}
 .composer-toolbar .composer-tool:disabled,.composer-toolbar .composer-select:has(select:disabled){opacity:.45;cursor:default}
 .composer-toolbar svg{width:15px;height:15px;flex:none}
-.composer-toolbar .composer-project{flex:0 0 auto;min-width:112px;max-width:168px;background:var(--subtle);border-radius:15px;padding:5px 8px}
-.composer-project>span{overflow:hidden;text-overflow:ellipsis}
+.composer-toolbar .composer-project{flex:0 1 auto;min-width:112px;max-width:168px;background:var(--subtle);border-radius:15px;padding:5px 8px}
+.composer-project>span{min-width:0;overflow:hidden;text-overflow:ellipsis}
 .composer-toolbar .runtime-pill{display:flex;flex:0 0 auto;min-height:29px;padding:5px 9px;font-size:11px}
 .composer-toolbar .attach-button{width:29px;height:29px;padding:5px}
 .composer-toolbar .mode-picker select{font-size:11px;max-width:62px;padding:4px 3px;background:transparent;border:0}
