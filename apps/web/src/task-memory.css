@@ -51,11 +51,11 @@
 .task-memory .memory-resume { animation:memory-in var(--ui-motion-insert) var(--ui-ease-enter) both; }
 .task-memory :is(.memory-note>.error-text,.memory-field-error,.memory-recovery,.memory-note>details) { animation:memory-fade var(--ui-motion-status) var(--ui-ease-enter) both; }
 @media (prefers-reduced-motion:reduce) {
-  :root .task-memory .memory-note-enter,
+  :root .memory-note-enter,
   :root .task-memory .memory-resume,
   :root .task-memory :is(.memory-note>.error-text,.memory-field-error,.memory-recovery,.memory-note>details) { animation:memory-fade var(--ui-motion-press) linear both !important; animation-duration:var(--ui-motion-press) !important; }
 }
-:root[data-motion=reduced] .task-memory .memory-note-enter,
+:root[data-motion=reduced] .memory-note-enter,
 :root[data-motion=reduced] .task-memory .memory-resume,
 :root[data-motion=reduced] .task-memory :is(.memory-note>.error-text,.memory-field-error,.memory-recovery,.memory-note>details) { animation:memory-fade var(--ui-motion-press) linear both !important; }
 :root[data-motion=off] .memory-note-enter,
