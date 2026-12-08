@@ -101,6 +101,19 @@ describe('#3698 isolated RPC cancellation isolation',()=>{
   respond(transport,ids[0]!);
   expect(session.isOpen).toBe(false);
  },15_000);
+ it('an initial REQUEST send throw propagates and frees the slot completely',async()=>{
+  const transport=new FakeTransport(),session=await connect(transport);
+  transport.throwOnSend=true;
+  await expect(session.request('echo',null)).rejects.toThrowError(expect.objectContaining({message:'pipe broken'}));
+  // No dangling in-flight state: the slot is free, no listener or timer left.
+  expect(session.activeCalls).toEqual([]);
+  transport.throwOnSend=false;
+  expect(session.isOpen).toBe(true);
+  const after=session.request('echo',{control:true});
+  respond(transport,transport.requests()[0]!.requestId,{ok:true});
+  await expect(after).resolves.toEqual({ok:true});
+  await session.shutdown(50);
+ });
  it('a CANCEL send that throws still settles the aborted call locally',async()=>{
   const transport=new FakeTransport(),session=await connect(transport);
   const controller=new AbortController();
