@@ -3889,6 +3889,7 @@
     "tests/composer-prediction-service.test.ts",
     "tests/composer-prediction.test.ts",
     "tests/composer-send-timeout.test.ts",
+    "tests/connection-blocked-recovery.test.ts",
     "tests/connection-login.test.ts",
     "tests/context-auxiliary-coordinator.test.ts",
     "tests/context-auxiliary-integration.test.ts",
