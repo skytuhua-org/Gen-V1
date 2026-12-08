@@ -96,8 +96,10 @@ describe("thread and UI integrity",()=>{
  });
  it.each([
   [{aborted:false},'completed'],
+  [{aborted:false,willRetry:true},'completed'],
   [{aborted:true},'cancelled'],
   [{aborted:false,errorMessage:'compaction failed'},'failed'],
+  [{aborted:false,willRetry:true,errorMessage:'compaction failed'},'failed'],
  ] as const)('projects a typed %s compaction outcome without persisting it in usage',async(endFields,status)=>{
   const x=await setup();
   await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);

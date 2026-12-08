@@ -2664,7 +2664,7 @@ export class Service {
         const start = this.compactionOutcomeStarts.get(thread.id);
         const matchingStart = start?.runId === event.runId && start.epoch === event.epoch ? start : undefined;
         this.compactionOutcomeStarts.delete(thread.id);
-        const failed = event.willRetry === true || event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
+        const failed = event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
         const outcome: CompactionOutcomeV1 = { version: 1,
           status: event.aborted === true ? 'cancelled' : failed ? 'failed' : 'completed',
           reason: typeof event.reason === 'string' ? event.reason : 'manual',
