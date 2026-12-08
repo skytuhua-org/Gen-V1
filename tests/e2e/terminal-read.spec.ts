@@ -528,8 +528,8 @@ test('find highlight colors keep 4.5:1 contrast on the dark terminal',()=>{
 });
 
 // --- #1536 clickable terminal links (Ctrl/⌘+click http(s) URLs) ---
-async function linkCell(page:Page,needle:string,{col=0,rowSkip=0}:{col?:number;rowSkip?:number}={}){
- const handle=await page.waitForFunction(({needle,col,rowSkip})=>{
+async function linkCell(page:Page,needle:string,{col=0,rowSkip=0,offset=0}:{col?:number;rowSkip?:number;offset?:number}={}){
+ const handle=await page.waitForFunction(({needle,col,rowSkip,offset})=>{
   const rows=[...document.querySelectorAll<HTMLElement>('.xterm-rows > div')];
   let matched=-1;
   for(let index=0;index<rows.length;index++)if((rows[index]!.textContent??'').includes(needle)){matched=index;break;}
@@ -538,10 +538,10 @@ async function linkCell(page:Page,needle:string,{col=0,rowSkip=0}:{col?:number;r
   const screen=document.querySelector<HTMLElement>('.xterm-screen')!.getBoundingClientRect();
   const cw=screen.width/window.terminalFixture.instances[0]!.cols;
   const text=row.textContent??'';
-  const at=col>0?col:Math.max(0,(matched+rowSkip===matched?text.indexOf(needle):Math.floor(window.terminalFixture.instances[0]!.cols/2)));
+  const at=col>0?col:Math.max(0,(matched+rowSkip===matched?text.indexOf(needle)+offset:Math.floor(window.terminalFixture.instances[0]!.cols/2)));
   const box=row.getBoundingClientRect();
   return {x:screen.x+(at+0.5)*cw,y:box.y+box.height/2};
- },{needle,col,rowSkip});
+ },{needle,col,rowSkip,offset});
  const point=await handle.jsonValue();
  return point as {x:number;y:number};
 }
@@ -676,12 +676,14 @@ for(const theme of ['dark','light'])test(`${theme} link hint fits narrow and wid
  const point=await linkCell(page,'https://example.com/docs?a=1');
  await page.mouse.move(point.x,point.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  await page.screenshot({path:info.outputPath(`06-${theme}-link-hint.png`)});
- const wideCols=await page.evaluate(()=>window.terminalFixture.instances[0]!.cols);
+ const wideCols=await page.evaluate(()=>window.terminalFixture.instances[0]!.cols),rowLayout=()=>page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('.xterm-rows > div')].map(row=>row.textContent??'').join('\n'));
+ const wideLayout=await rowLayout();
  await page.setViewportSize({width:320,height:600});
  await expect.poll(async()=>page.evaluate(()=>window.terminalFixture.instances[0]!.cols)).not.toBe(wideCols);
- await page.evaluate(()=>new Promise(requestAnimationFrame));
+ await expect.poll(rowLayout).not.toBe(wideLayout);
+ await expect.poll(async()=>{const before=await rowLayout();await page.evaluate(()=>new Promise(requestAnimationFrame));return (await rowLayout())===before;}).toBe(true);
  await page.mouse.move(8,8);
- const point2=await linkCell(page,'example.com');
+ const point2=await linkCell(page,'example.com',{offset:5});
  await page.mouse.move(point2.x,point2.y,{steps:3});await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
