@@ -20,6 +20,7 @@ export const memoryDisplayName = (item: MemoryItemV1) => {
   const text = item.text.replace(/\s+/g, ' ').trim();
   return text.length > 48 ? `${text.slice(0, 48).trimEnd()}…` : text || `memory revision ${item.revision}`;
 };
+export const sourceScopeSelectionDirty = (sourceThreads: string[], savedThreadIds: string[]) => sourceThreads.length !== savedThreadIds.length || sourceThreads.some(threadId => !savedThreadIds.includes(threadId));
 const message = (cause: unknown) => errorMessage(cause, 'Project memory could not be updated.');
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : 'Never';
 function age(value: string) {
@@ -114,6 +115,7 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
     finally {if (active.current) {locked.current = false; setBusy(false);}}
   }
   const blocked = busy || loading, mutationBlocked = blocked || readOnly, rows = view?.items.filter(({item}) => tab === 'Accepted' ? item.state === 'ACCEPTED' || item.state === 'EXPIRED' && !rejectedProposal(item) : tab === 'Proposals' ? item.state === 'PROPOSED' || rejectedProposal(item) : tab === 'Conflicts' ? item.state === 'CONFLICT' : false) ?? [];
+  const sourceScopeDirty = view ? sourceScopeSelectionDirty(sourceThreads, view.sourceThreadIds) : false, sourceScopeStatus = sourceScopeDirty ? sourceThreads.length ? 'Unsaved source conversation changes.' : 'Select at least one source conversation.' : '', sourceScopeStatusId = `${id}-source-scope-status`;
   const rememberFocusedAction = (target: HTMLElement) => {focusedMemoryAction.current = {label: target.getAttribute('aria-label') ?? target.textContent ?? '', element: target};};
   useEffect(() => {
     let cancelled = false, second = 0;
@@ -163,9 +165,10 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
           {view.disabledReason && <p>{view.disabledReason}</p>}
           <details open={!view.enabled}><summary>Source conversations ({view.sourceThreadIds.length})</summary>
             <p>Only the conversations selected here may supply memory. Sharing with other projects and user-wide preferences is unavailable.</p>
-            <fieldset disabled={mutationBlocked || !view.available}><legend>Choose source conversations</legend>{view.eligibleThreads.map(thread => <label key={thread.id}><input type="checkbox" checked={sourceThreads.includes(thread.id)} onChange={event => {configDirty.current = true; setSourceThreads(previous => event.target.checked ? [...previous, thread.id] : previous.filter(value => value !== thread.id));}}/>{displayThreadTitle(thread)}</label>)}</fieldset>
+            <fieldset disabled={mutationBlocked || !view.available}><legend>Choose source conversations</legend>{view.eligibleThreads.map(thread => <label key={thread.id}><input type="checkbox" checked={sourceThreads.includes(thread.id)} onChange={event => {const next = event.target.checked ? [...sourceThreads, thread.id] : sourceThreads.filter(value => value !== thread.id); configDirty.current = sourceScopeSelectionDirty(next, view.sourceThreadIds); setSourceThreads(next);}}/>{displayThreadTitle(thread)}</label>)}</fieldset>
             {!view.eligibleThreads.length && <p>No authorized source conversations are available.</p>}
-            <button type="button" disabled={mutationBlocked || !view.available || !sourceThreads.length} onClick={() => void act({action: 'configure', baseRevision: view.configRevision, enabled: true, sourceThreadIds: sourceThreads})}>{view.enabled ? 'Save source scope' : 'Enable for this project'}</button>
+            {sourceScopeStatus && <p id={sourceScopeStatusId} className="project-memory-caption">{sourceScopeStatus}</p>}
+            <button type="button" aria-describedby={sourceScopeStatus ? sourceScopeStatusId : undefined} disabled={mutationBlocked || !view.available || !sourceThreads.length || (view.enabled && !sourceScopeDirty)} onClick={() => void act({action: 'configure', baseRevision: view.configRevision, enabled: true, sourceThreadIds: sourceThreads})}>{view.enabled ? 'Save source scope' : 'Enable for this project'}</button>
           </details>
           {view.enabled && <button type="button" className="quiet" disabled={mutationBlocked} onClick={() => void act({action: 'configure', baseRevision: view.configRevision, enabled: false, sourceThreadIds: view.sourceThreadIds})}>Disable for this project</button>}
         </section>
