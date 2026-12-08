@@ -220,6 +220,7 @@ export async function withLinuxDirectoryGuard<T>(paths:DirectoryPath[],signal:Ab
   get faulted(){return scopedFaulted||session.faulted;},
   loss:session.loss,
   async rpc(value){
+   if(scopedFaulted&&value.command!=='release')throw denied();
    try{return await session.rpc(value);}
    catch(error){
     if(error instanceof HarnessError&&['CAPABILITY_DENIED','RESOURCE_LIMIT','PRECONDITION_FAILED'].includes(error.code))scopedFaulted=true;

@@ -138,6 +138,25 @@ describe('Linux directory guard acquisition cleanup', () => {
     expect(new Set(releases.map(request => request.id)).size).toBe(3);
   });
 
+  it('blocks post-fault mutating requests before dispatch while allowing owning release cleanup', async () => {
+    linuxFixture();
+    state.respond = request => request.command === 'removeOwned' && request.path === '/private/state/project/first'
+      ? { id: request.id, error: 'CAPABILITY_DENIED', message: 'Unsupported Linux guard policy' }
+      : undefined;
+    const { withLinuxDirectoryGuard } = await import('../packages/core/linux-path-guard.ts');
+    const grant = [{ path: '/private/state/project', leaf: false }];
+    await expect(withLinuxDirectoryGuard(grant, new AbortController().signal, async session => {
+      await expect(session.rpc({ command: 'removeOwned', id: 'faulting-request', path: '/private/state/project/first' })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+      await expect(session.rpc({ command: 'removeOwned', id: 'post-fault-request', path: '/private/state/project/second' })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+      await expect(session.rpc({ command: 'replaceOwned', id: 'post-fault-replace', source: '/private/state/project/source', destination: '/private/state/project/destination' })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+      return 'swallowed-owned-failure';
+    })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
+    expect(state.requests.some(request => request.id === 'post-fault-request' || request.path === '/private/state/project/second')).toBe(false);
+    expect(state.requests.some(request => request.id === 'post-fault-replace' || request.source === '/private/state/project/source')).toBe(false);
+    expect(state.requests.filter(request => request.command === 'removeOwned')).toHaveLength(1);
+    expect(state.requests.some(request => request.command === 'release')).toBe(true);
+  });
+
   it('rejects unresolved requests and every active guard when broker transport is lost', async () => {
     linuxFixture();
     state.respond = request => request.command === 'removeOwned' ? 'hold' : undefined;
