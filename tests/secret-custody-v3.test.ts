@@ -101,6 +101,16 @@ describe('secret reference custody',()=>{
   expect(Object.keys(env).sort()).toEqual(['API_TOKEN','HOME','PATH']);
  });
 
+ it('keeps special environment names as data rather than object prototypes',()=>{
+  const protoKey='__proto__';
+  const base:Record<string,string|undefined>=Object.assign(Object.create(null),{[protoKey]:'base-proto'});
+  const env=buildChildEnvironment(base,[protoKey],[{name:'constructor',value:'injected-constructor'}]);
+  expect(Object.getPrototypeOf(env)).toBeNull();
+  expect(Object.hasOwn(env,protoKey)).toBe(true);
+  expect(env[protoKey]).toBe('base-proto');
+  expect(env['constructor']).toBe('injected-constructor');
+ });
+
 describe('structured secret redaction',()=>{
  const TOKEN='sk-live-9f27ab31cd';
  it('redacts known token fields before logs or model output',()=>{
@@ -123,6 +133,50 @@ describe('structured secret redaction',()=>{
   const encoded=createSecretRedactor([TOKEN]);
   expect(encoded.redact(`data=${encodeURIComponent(TOKEN)}`).text).not.toContain(encodeURIComponent(TOKEN));
   expect(encoded.redact(`data=${Buffer.from(TOKEN,'utf8').toString('base64')}`).text).not.toContain(Buffer.from(TOKEN,'utf8').toString('base64'));
+ });
+ it('covers unicode-escaped JSON and unpadded base64 forms of known values',()=>{
+  const secret='unicode-é😀\n-secret';
+  const redactor=createSecretRedactor([secret]);
+  const escaped='unicode-\\u00E9\\uD83D\\uDE00\\u000A-secret';
+  expect(redactor.redact(`prefix "${escaped}" suffix`).text).toBe('prefix "[REDACTED]" suffix');
+  const mixed='unicode-\\u00e9😀\\u000a-secret';
+  expect(redactor.redact(`prefix "${mixed}" suffix`).text).toBe('prefix "[REDACTED]" suffix');
+  const padded=Buffer.from('padding-secret','utf8').toString('base64');
+  expect(padded.endsWith('=')).toBe(true);
+  expect(createSecretRedactor(['padding-secret']).redact(`data=${padded.replace(/=+$/,'')}`).text).toBe('data=[REDACTED]');
+ });
+
+ it('matches arbitrary mixtures of literal and unicode-escaped ASCII characters',()=>{
+  const secret='ascii-secret-value',redactor=createSecretRedactor([secret]);
+  for(const encoded of ['\\u0061scii-secret-value','\\u0061\\u0073\\u0063ii-secret-value','ascii-s\\u0065cret-valu\\u0065']){
+   expect(redactor.redact(`prefix ${encoded} suffix`).text).toBe('prefix [REDACTED] suffix');
+   expect(redactor.redact(`{"token":"${encoded}"}`).text).toBe('{"token":"[REDACTED]"}');
+  }
+  expect(redactor.redact('prefix \\U0061scii-secret-value suffix').redactions).toBe(0);
+  expect(redactor.redact('prefix \\\\u0061scii-secret-value suffix').redactions).toBe(0);
+ });
+
+ it('matches valid simple JSON escapes for special characters in known values',()=>{
+  const secret='complex'+'"'+'\\'+'/'+'\n'+'-secret';
+  const encoded='complex'+'\\u0022'+'\\u005c'+'\\/'+'\\n'+'-secret';
+  expect(createSecretRedactor([secret]).redact(`prefix "${encoded}" suffix`).text).toBe('prefix "[REDACTED]" suffix');
+ });
+ it('matches wrapped base64 with LF or CRLF lines and no required trailing newline',()=>{
+  const secret='wrap-secret-'.repeat(8),base64=Buffer.from(secret,'utf8').toString('base64');
+  expect(base64).toHaveLength(128);
+  const redactor=createSecretRedactor([secret]);
+  for(const width of [64,76]){
+   const lines=[base64.slice(0,width),base64.slice(width)];
+   for(const lineBreak of ['\n','\r\n'])for(const trailing of ['',lineBreak]){
+    const input=`prefix ${lines.join(lineBreak)}${trailing} suffix`;
+    expect(redactor.redact(input).text).toBe('prefix [REDACTED] suffix');
+   }
+  }
+ });
+ it('does not treat a separator newline after unwrapped short base64 as part of the secret',()=>{
+  const secret='ghp_fixture/only+synthetic=20261117',base64=Buffer.from(secret,'utf8').toString('base64');
+  expect(base64.length).toBeLessThan(64);
+  expect(createSecretRedactor([secret]).redact(`Public prefix\n${base64}\nPublic suffix`).text).toBe('Public prefix\n[REDACTED]\nPublic suffix');
  });
  it('declared secret field names redact structured values even when the value is unknown',()=>{
   const redactor=createSecretRedactor([], {fields:['api_key','access_token']});
