@@ -310,3 +310,45 @@ test('enhance control stays reachable at narrow widths',async({page})=>{
  const bounds=await enhance.boundingBox();expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
+
+for (const step of ['immediate', 'blur', 'enhance-and-restore', 'journal-round-trip']) test('paste collapse undo respects ' + step, async ({page}) => {
+  await fixture(page,false,false,'ready','openai/model');
+  const draft = page.getByRole('textbox',{name:'Message',exact:true});
+  const enhancement = page.getByRole('button',{name:'Enhance prompt',exact:true});
+  const chip = page.locator('.pasted-text-chip').first();
+  const inputText = Array.from({length:45},(_,i)=>'paste row '+i).join('\n');
+  await draft.fill('rough thought');
+  await expect(enhancement).toBeEnabled();
+  await draft.focus();
+  await draft.evaluate((node,value)=>{
+    const dt = new DataTransfer(); dt.setData('text/plain',value);
+    node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+  },inputText);
+  await expect(chip).toBeVisible();
+  if (step==='blur') { await enhancement.focus(); await draft.focus(); }
+  if (step==='enhance-and-restore') {
+    await page.route('**/api/composer-enhance', route=>route.fulfill({json:{draft:'rewritten draft',usedProjectContext:false}}));
+    await enhancement.click();
+    await expect(draft).toHaveValue('rewritten draft');
+    await page.getByRole('status').filter({hasText:'Draft enhanced.'}).getByRole('button',{name:'Undo',exact:true}).click();
+    await expect(draft).toHaveValue('rough thought');
+    await expect(draft).toBeFocused();
+  }
+  if (step === 'journal-round-trip') {
+    await draft.evaluate(async () => {
+      const path = '/src/journal.ts', journal = await import(path);
+      await journal.journalWrite('draft:task-thread', 'temporary draft');
+      await journal.journalWrite('draft:task-thread', 'rough thought');
+    });
+    await expect(draft).toHaveValue('rough thought');
+    await expect(draft).toBeFocused();
+  }
+  await draft.press('Control+z');
+  if(step==='immediate') {
+    await expect(chip).toBeHidden();
+    await expect(draft).toHaveValue('rough thought'+inputText);
+  } else {
+    await expect(chip).toBeVisible();
+    expect(await draft.inputValue()).not.toContain(inputText);
+  }
+});
