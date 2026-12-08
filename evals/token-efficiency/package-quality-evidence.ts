@@ -5,6 +5,7 @@ import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync
 import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow } from './quality-evidence.ts';
+import { argumentValue } from './driver-common.ts';
 
 const utf8 = new TextDecoder('utf8', { fatal: true, ignoreBOM: true });
 const artifactByteLimit = 262_144;
@@ -190,11 +191,6 @@ export function packageOfflineQualityEvidence(options: OfflineQualityPackagingOp
     cases: packaged.batch.cases.length,
     executions: packaged.batch.executions.length,
   };
-}
-
-function argumentValue(args: readonly string[], name: string): string | null {
-  const index = args.indexOf(name);
-  return index >= 0 ? args[index + 1] ?? null : null;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
