@@ -177,4 +177,3 @@ it.runIf(process.platform === 'win32')('push-scope preflight scans merge resolut
  expect(paths.filter((p:string)=>p==='inherited.txt').length).toBe(1);
  expect(paths.filter((p:string)=>p==='conflict.txt').length).toBe(1);
 },60000);
-

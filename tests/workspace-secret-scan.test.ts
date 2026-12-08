@@ -175,6 +175,24 @@ describe('secret scan host enforcement', () => {
     // A fresh host over the same store reads the same key.
     expect(new SecretScanHost(host['store']).key().equals(first)).toBe(true);
   });
+
+  it('prunes scan and approval records older than 24 hours', () => {
+    const { host, store } = fixture();
+    const old = new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000).toISOString();
+    const recent = new Date().toISOString();
+    const result = { version: 1 as const, rulesVersion: 1 as const, scope: 'commit' as const, findings: [], skipped: [], incomplete: { reasons: ['unreadable' as const] } };
+    store.privateDiagnosticTransaction(() => {
+      for (const [id, createdAt] of [['old-scan', old], ['recent-scan', recent]]) {
+        store.put('workspaceSecretScan', id, 't1', { version: 1, scanId: id, projectId: 'p1', threadId: 't1', scope: 'commit', binding: {}, result, createdAt, expiresAt: createdAt });
+      }
+      for (const [id, approvedAt] of [['old-approval', old], ['recent-approval', recent]]) {
+        store.put('workspaceSecretApproval', id, 't1', { version: 1, approvalId: id, scanId: 'scan', projectId: 'p1', threadId: 't1', scope: 'commit', binding: {}, fingerprints: [], incomplete: true, approvedAt, expiresAt: approvedAt });
+      }
+    });
+    host.prune();
+    expect(store.all<{ scanId: string }>('workspaceSecretScan').map((scan) => scan.scanId)).toEqual(['recent-scan']);
+    expect(store.all<{ approvalId: string }>('workspaceSecretApproval').map((approval) => approval.approvalId)).toEqual(['recent-approval']);
+  });
 });
 
 describe('secret scan contracts', () => {
