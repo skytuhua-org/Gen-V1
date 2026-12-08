@@ -41,8 +41,9 @@ it('rewrites a draft for a bound thread without touching store, outbox or native
  const result=x.service.composerEnhance({draft:'make it formal',target:{kind:'thread',threadId}});
  await vi.waitFor(()=>expect(x.enhancements[0]?.starts).toHaveLength(1));
  const request=x.enhancements[0].starts[0];expect(request.sessionPath).toBeNull();expect(request.resources).toEqual([]);expect(request.modelId).toBe('openai/prediction-test');expect(request.transportSessionId).toBe(modelOnlyTransportSessionId('composer-enhance',['thread',threadId,'openai/prediction-test',null]));expect(request.transportSessionId).not.toBe(request.inputId);expect(request.prompt).toContain('make it formal');
+ x.enhancements[0].callbacks.onEvent({...request,type:'usage',usage:{inputTokens:9,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:1,cost:0.002,sessionPercent:NaN,activity:'running'}});
  enhance(x,request,'{"draft":"Please formally review the release."}');
- expect(await result).toEqual({draft:'Please formally review the release.',usedProjectContext:false});
+ expect(await result).toEqual({draft:'Please formally review the release.',usedProjectContext:false,usage:{inputTokens:9,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:1,cost:0.002}});
  expect(x.store.sequence).toBe(sequence);expect(x.store.snapshot().messages).toHaveLength(2);
  await x.reopen();expect(x.enhancements).toHaveLength(1);
 });
