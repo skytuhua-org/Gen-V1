@@ -1,6 +1,6 @@
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {pluginIdSchema,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
+import {pluginIdSchema,isPluginOperationName,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
 import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validatePluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
 export {installPluginPackage,removePlugin} from './installation.ts';
 
@@ -48,7 +48,7 @@ function jsonCopy(value:unknown,maxBytes:number):unknown{
 function hostInstance(value:unknown):PluginHostInstance{
  if(!value||typeof value!=='object'||Array.isArray(value))throw unavailable();const host=value as PluginHostInstance;
  if(!host.operations||typeof host.operations!=='object'||Array.isArray(host.operations)||typeof host.close!=='function'||host.validateSurface!==undefined&&typeof host.validateSurface!=='function'||host.isBusy!==undefined&&typeof host.isBusy!=='function')throw unavailable();
- if(Object.entries(host.operations).some(([name,operation])=>!/^[a-z][a-zA-Z0-9_.-]{0,79}$/.test(name)||['constructor','prototype'].includes(name)||typeof operation!=='function'))throw unavailable();return host;
+ if(Object.entries(host.operations).some(([name,operation])=>!isPluginOperationName(name)||typeof operation!=='function'))throw unavailable();return host;
 }
 const contentTypes:Record<string,string>={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp',woff:'font/woff',woff2:'font/woff2',ico:'image/x-icon'};
 
