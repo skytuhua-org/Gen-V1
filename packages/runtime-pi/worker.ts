@@ -13,6 +13,7 @@ import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import { applyPiToolExposure, createProgressiveHostResourceLoader, progressivePiToolOptions } from "./progressive-tools.ts";
 import type { PiCheckpointOptions } from "./memory-checkpoint.ts";
+import { createTaskMemoryProjection, installTaskMemoryCompaction } from "./task-memory-projection.ts";
 import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
 interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean;deferredTools?:boolean;progressiveSchemaCandidate?:boolean }
@@ -63,7 +64,13 @@ async function initialize(command: Command) {
   checkpointBridge=new CheckpointBridge(context,send);
   const toolProfile = input.toolProfile === 'planning_child' || input.toolProfile === 'side' ? input.toolProfile : 'full';
   const progressive = command.deferredTools === true && !command.modelOnly;
-  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
+  const taskMemory = createTaskMemoryProjection(input.memory);
+  const executeHostTool = async (id: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+    const value = await bridge!.call(id, name, args, signal);
+    taskMemory.observeToolResult(name, args, value);
+    return value;
+  };
+  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), executeHostTool, input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
   const customTools = progressive?applyPiToolExposure(baseTools,command.progressiveSchemaCandidate===true):baseTools;
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
@@ -84,6 +91,7 @@ async function initialize(command: Command) {
     customTools,...(command.modelOnly?{noTools:'all' as const}:progressive?progressivePiToolOptions():{tools:customTools.map(tool=>tool.name)}),
   });
   session = created.session;
+  installTaskMemoryCompaction(session, taskMemory.memory);
   if (command.modelOnly && command.projectSemanticInput === true) {
     const owner = context;
     projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown);
