@@ -1,26 +1,15 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync, statSync } from 'node:fs';
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { readFile } from 'node:fs/promises';
+import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { createOpenAiGraderInvoker, gradeBlindQualityPackages, refreshOpenAiOAuth, type GraderInvoker } from './quality-grader.ts';
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
+import { argumentValue, compareText, writeJsonAtomic } from './driver-common.ts';
 
 function positiveInteger(value: number, name: string, maximum: number): number {
   const integer = Math.floor(value);
   if (!Number.isFinite(integer) || integer < 1 || integer > maximum) throw new Error(`${name} must be an integer between 1 and ${maximum}`);
   return integer;
-}
-
-async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
-  await chmod(path, 0o600);
 }
 
 export function createDryRunGraderInvoker(): GraderInvoker {
@@ -161,11 +150,6 @@ export async function runQualityGraderDriver(options: QualityGraderDriverOptions
   await writeJsonAtomic(join(outDir, 'receipts.json'), allReceipts);
   await writeJsonAtomic(join(outDir, 'summary.json'), summary);
   return summary;
-}
-
-function argumentValue(args: readonly string[], name: string): string | null {
-  const index = args.indexOf(name);
-  return index >= 0 ? args[index + 1] ?? null : null;
 }
 
 function numericArgument(args: readonly string[], name: string): number | undefined {

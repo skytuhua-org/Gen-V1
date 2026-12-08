@@ -40,7 +40,7 @@ describe("crash-safe migrations", () => {
     expect(currentVersion(db)).toBe(2);
     const backups = listBackups(d);
     expect(backups).toHaveLength(1);
-    expect(backups[0]).toMatch(/^harness-v1-pre-v2-\d{8}T\d{9}Z\.sqlite$/);
+    expect(backups[0]).toMatch(/^harness-v1-pre-v2-\d{8}T\d{9}Z-[0-9a-f]{8}\.sqlite$/);
     db.close();
     const backup = new DatabaseSync(join(d, "backups", backups[0]));
     expect(currentVersion(backup)).toBe(1);
@@ -133,6 +133,46 @@ describe("crash-safe migrations", () => {
     expect(currentVersion(db)).toBe(1);
     expect(listBackups(d)).toEqual([]);
     db.close();
+  });
+
+  it("backs up writes that were still in the WAL", () => {
+    const d = dir();
+    const seeded = new Store(d);
+    seeded.close();
+    const db = database(d);
+    db.exec("CREATE TABLE wal_probe (id TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    db.prepare("INSERT INTO wal_probe(id, value) VALUES (?, ?)").run("wal-row", "checkpointed");
+    const backup = backupDatabaseSync(db, d, 2);
+    db.close();
+    const probe = new DatabaseSync(backup, { readOnly: true });
+    expect(probe.prepare("SELECT value FROM wal_probe WHERE id = ?").get("wal-row")).toEqual({ value: "checkpointed" });
+    expect(currentVersion(probe)).toBe(1);
+    probe.close();
+  });
+
+  it("fails closed when the WAL checkpoint cannot complete", () => {
+    const d = dir();
+    const seeded = new Store(d);
+    seeded.close();
+    const db = database(d);
+    db.exec("CREATE TABLE wal_probe (id TEXT PRIMARY KEY, value TEXT NOT NULL)");
+    db.prepare("INSERT INTO wal_probe(id, value) VALUES (?, ?)").run("wal-row", "pinned");
+    const reader = new DatabaseSync(join(d, "harness.sqlite"));
+    cleanups.push(() => { try { reader.close(); } catch { /* already closed */ } });
+    reader.exec("BEGIN");
+    reader.prepare("SELECT value FROM wal_probe WHERE id = ?").get("wal-row");
+    expect(() => backupDatabaseSync(db, d, 2)).toThrowError(expect.objectContaining({ code: "BACKUP_FAILED" }));
+    reader.exec("ROLLBACK");
+    reader.close();
+    db.close();
+    expect(listBackups(d)).toEqual([]);
+  });
+
+  it("does not list an interrupted temporary backup as a valid backup", () => {
+    const d = dir();
+    mkdirSync(join(d, "backups"), { recursive: true });
+    writeFileSync(join(d, "backups", ".harness-v1-pre-v2-20260101T000000000Z-deadbeef.sqlite.interrupted.tmp"), "partial");
+    expect(listBackups(d)).toEqual([]);
   });
 
   it("creates distinct intact snapshots even within one millisecond", () => {
