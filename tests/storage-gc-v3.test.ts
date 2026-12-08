@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
-import { chmod, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
+import { chmod, mkdir, mkdtemp, readdir, rename, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
@@ -249,10 +249,13 @@ it("spares a same-size replacement swapped in during the settle window", async (
   const swapped = (async () => {
     await new Promise((resolve) => setTimeout(resolve, 15));
     // A replacement with identical bytes length and preserved timestamps is
-    // still a different file: dev/ino identity must fail the recheck.
-    await rm(orphanPath);
-    await writeFile(orphanPath, Buffer.from("race-replacement"));
-    await utimes(orphanPath, before.atime, before.mtime);
+    // still a different file: dev/ino identity must fail the recheck. The
+    // replacement is staged under another name and renamed over the target so
+    // its inode provably differs — deleting first could reuse the same inode.
+    const staging = orphanPath + ".swap";
+    await writeFile(staging, Buffer.from("race-replacement"));
+    await utimes(staging, before.atime, before.mtime);
+    await rename(staging, orphanPath);
   })();
   const report = await collectStorageGarbage(store, { settleMs: 200, maturityMs: 0 });
   await swapped;
