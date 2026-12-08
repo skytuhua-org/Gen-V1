@@ -11,7 +11,7 @@ import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { Store, digest } from '../packages/storage/store.ts';
 import type { ArtifactRecord, DataRecord, HostCommand, Operation, RuntimeAdapter, RuntimeCallbacks, RunContext, Snapshot, StartRun, SurfaceSpec, ToolCall } from '../packages/contracts/index.ts';
 
-const HOST_LAUNCH_TOKEN = 'a'.repeat(64);
+export const HOST_LAUNCH_TOKEN = 'a'.repeat(64);
 export const HOST_URL = 'http://127.0.0.1:4337';
 export const HOST_PAGE_URL = HOST_URL + '/#launch=' + HOST_LAUNCH_TOKEN;
 export const FIXTURE_LABEL = 'Host contract fixture (no model inference)';
