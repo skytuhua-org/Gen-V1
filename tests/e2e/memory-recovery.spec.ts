@@ -3,7 +3,7 @@ import { AxeBuilder } from '@axe-core/playwright';
 import type { HostCommand, TaskMemory as Note } from '../../packages/contracts';
 import type { MemoryFixture, Setup } from './fixtures/memory-recovery';
 
-declare global { interface Window { memoryFixture: MemoryFixture } }
+declare global { interface Window { memoryFixture: MemoryFixture; memoryMotionEvents?: { animationName: string; className: string; key: string }[] } }
 const savedKey = 'memory-draft:thread-a:saved:decision', createKey = 'memory-draft:thread-a:create';
 const draft = { key: 'decision', content: 'Recovered exact draft.\nSecond line.', baseRevision: 2 };
 const note = (key = 'decision', revision = 3, threadId = 'thread-a'): Note => ({ id: `${threadId}:${key}`, threadId, key, content: 'Saved decision.', revision, author: 'user', updatedAt: '2026-11-07T00:00:00Z' });
@@ -80,56 +80,92 @@ test('Thread memory empty state fits a 320px layout without horizontal overflow 
   await expect(empty.getByRole('button', {name: 'Add note', exact: true})).toBeVisible();
 });
 
-for(const mode of ['normal','reduce','off'] as const)test(`Thread memory entry motion follows the ${mode} policy`,async({page})=>{
+for(const mode of ['normal','reduce','data-reduced','off'] as const)test(`Thread memory entry motion follows the ${mode} policy`,async({page})=>{
   await page.setViewportSize({width:480,height:700});
   await page.emulateMedia({reducedMotion:mode==='reduce'?'reduce':'no-preference'});
+  const reduced=mode==='reduce'||mode==='data-reduced';
   let attempts=0;
-  await mount(page,{notes:[]},async(route,command)=>{
+  await page.addInitScript(()=>{
+    window.memoryMotionEvents=[];
+    window.addEventListener('animationstart',event=>{
+      const animation=event as AnimationEvent,target=event.target;
+      if(!(target instanceof Element)||!target.matches('.memory-note')||!['memory-in','memory-fade'].includes(animation.animationName))return;
+      window.memoryMotionEvents?.push({animationName:animation.animationName,className:String(target.className),key:target.querySelector('header strong')?.textContent??'create'});
+    },true);
+  });
+  const initialNotes=[note(),...Array.from({length:11},(_,index)=>note(`existing-${index}`))];
+  await mount(page,{notes:initialNotes},async(route,command)=>{
     if(command.type==='memory.save'&&++attempts===1){
       await route.fulfill({status:503,json:{error:{code:'SYNTHETIC_SAVE',message:'Synthetic note could not be saved.'}}});
       return;
     }
     await route.fulfill({json:{commandId:command.id,seq:2,result:note('created',1)}});
   });
-  if(mode==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
-  await page.evaluate(()=>{
-    let entries=0;
-    window.addEventListener('animationstart',event=>{
-      if(event.animationName==='memory-in'&&event.target instanceof Element&&event.target.matches('.memory-note'))document.documentElement.dataset.noteEntries=String(++entries);
-    });
-  });
+  if(mode==='data-reduced'||mode==='off')await page.evaluate(value=>{document.documentElement.dataset.motion=value;},mode==='off'?'off':'reduced');
+  const noteEntries=()=>page.evaluate(()=>window.memoryMotionEvents??[]);
+  await page.waitForTimeout(220);
+  expect(await noteEntries()).toEqual([]);
+  await page.evaluate(saved=>window.memoryFixture.publish([saved]),note());
   const add=page.getByRole('button',{name:'Add memory note',exact:true});
   await add.click();
   const text=page.getByRole('textbox',{name:'Note content: new thread note',exact:true});
   const form=page.locator('.memory-note').filter({has:text});
-  await expect(form).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
+  const expectedName=mode==='off'?'none':reduced?'memory-fade':'memory-in';
+  await expect(form).toHaveCSS('animation-name',expectedName);
   if(mode==='normal'){
     await expect(form).toHaveCSS('animation-duration','0.18s');
-    await expect(page.locator('html')).toHaveAttribute('data-note-entries','1');
+    await expect(form).toHaveCSS('animation-timing-function','cubic-bezier(0.16, 1, 0.3, 1)');
   }
+  if(reduced){
+    await expect(form).toHaveCSS('animation-duration','0.08s');
+    await expect(form).toHaveCSS('animation-timing-function','linear');
+    await expect(form).toHaveCSS('transform','none');
+  }
+  await expect.poll(async()=>(await noteEntries()).length).toBe(mode==='off'?0:1);
+  if(mode!=='off')expect((await noteEntries())[0]).toMatchObject({animationName:expectedName,key:'create'});
+
   await page.getByRole('textbox',{name:'Note key',exact:true}).fill('created');
   await text.fill('Draft retained');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   const error=form.locator('.error-text').filter({hasText:'Synthetic note could not be saved.'});
-  await expect(error).toHaveCSS('animation-name',mode==='normal'?'memory-fade':'none');
+  await expect(error).toHaveCSS('animation-name',expectedName==='memory-in'?'memory-fade':expectedName);
   if(mode==='normal'){
     await expect(error).toHaveCSS('animation-duration','0.16s');
     await expect(error).toHaveCSS('transform','none');
-    await expect(page.locator('html')).toHaveAttribute('data-note-entries','1');
   }
+  if(reduced)await expect(error).toHaveCSS('animation-duration','0.08s');
+  expect((await noteEntries()).filter(entry=>entry.key==='created')).toEqual([]);
+
   await text.press('Escape');
   await expect(form).toHaveCount(0);
   const resume=page.getByRole('button',{name:'Resume unsaved note',exact:true});
-  await expect(resume).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
+  await expect(resume).toHaveCSS('animation-name',expectedName);
   await resume.click();
   await expect(form.locator('.error-text')).toHaveCount(0);
   await expect(form.locator('.memory-field-error')).toHaveCount(0);
+  await expect.poll(async()=>(await noteEntries()).filter(entry=>entry.key==='create').length).toBe(mode==='off'?0:2);
   await text.fill('Updated note');
   await page.getByRole('button',{name:'Add note',exact:true}).click();
   await expect.poll(()=>attempts).toBe(2);
   await page.evaluate(saved=>window.memoryFixture.publish([saved]),note('created',1));
   const row=page.locator('.memory-note').filter({has:page.getByRole('textbox',{name:'Note content: created',exact:true})});
-  await expect(row).toHaveCSS('animation-name',mode==='normal'?'memory-in':'none');
+  await expect(row).toBeVisible();
+  await expect.poll(async()=>(await noteEntries()).filter(entry=>entry.key==='created').length).toBe(mode==='off'?0:1);
+  if(mode!=='off')expect((await noteEntries()).find(entry=>entry.key==='created')).toMatchObject({animationName:expectedName});
+  expect((await noteEntries()).filter(entry=>entry.key==='create')).toHaveLength(mode==='off'?0:2);
+
+  await page.evaluate(saved=>window.memoryFixture.publish([saved]),note('created',1));
+  await page.evaluate(()=>window.memoryFixture.change('thread-b'));
+  await expect(row).toHaveCount(0);
+  await page.evaluate(()=>window.memoryFixture.change('thread-a'));
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(220);
+  expect((await noteEntries()).filter(entry=>entry.key==='created')).toHaveLength(mode==='off'?0:1);
+  await page.evaluate(()=>window.memoryFixture.show(false));
+  await page.evaluate(()=>window.memoryFixture.show(true));
+  await expect(row).toBeVisible();
+  await page.waitForTimeout(220);
+  expect((await noteEntries()).filter(entry=>entry.key==='created')).toHaveLength(mode==='off'?0:1);
   await row.getByRole('button',{name:'Forget created',exact:true}).click();
   await page.evaluate(()=>window.memoryFixture.publish([]));
   await expect(row).toHaveCount(0);

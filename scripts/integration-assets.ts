@@ -1,6 +1,6 @@
 import {execFile} from 'node:child_process';
 import {constants} from 'node:fs';
-import {copyFile,lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,mkdir,readFile,readdir,realpath,writeFile} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
@@ -116,7 +116,14 @@ export async function verifyIntegrationPayload(host:string,payload:IntegrationPa
   const actual=await walk(resolve(host,'.harness-integrations-python-deps'),'.harness-integrations-python-deps',false),expected=new Map(payload.pythonProjection.files.map(file=>[file.path,file]));
   if(actual.length!==expected.size||actual.some(file=>JSON.stringify(file)!==JSON.stringify(expected.get(file.path))))throw Error('Packaged canonical Python file set differs from its exact projection');
  }
- const lock=parseNodeLock(await ordinaryFile(resolve(host,'third-party/integrations/NODE_LOCK.json')));for(const file of lock.files)if(sha256(await dependencyFile(payloadPath(host,file.path)))!==file.sha256)throw Error('Packaged Node integration changed: '+file.path);
+ const lock=parseNodeLock(await ordinaryFile(resolve(host,'third-party/integrations/NODE_LOCK.json')));
+ for(const file of lock.files){
+  const path=payloadPath(host,file.path),data=await dependencyFile(path),actual=sha256(data);
+  if(actual!==file.sha256){
+   let location=path;try{location=await realpath(path);}catch{}
+   throw Error('Packaged Node integration changed: '+file.path+' expected sha256='+file.sha256+' bytes='+file.bytes+' actual sha256='+actual+' bytes='+data.length+' realpath='+location);
+  }
+ }
 }
 export async function verifyRelocatedIntegrations(host:string){
  const python=resolve(host,'hermes-python/python.exe'),entry=resolve(host,'packages/integrations/python-entry.py'),env={...process.env,PYTHON_MANAGER_AUTOMATIC_INSTALL:'false',PYTHONDONTWRITEBYTECODE:'1'};
