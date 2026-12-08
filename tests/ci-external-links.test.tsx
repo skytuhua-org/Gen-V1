@@ -1,6 +1,6 @@
 import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {type Browser} from '@playwright/test';
-import {safeExternalHttpsLinkLabel,safeExternalHttpsUrl} from '../apps/web/src/external-url.ts';
+import {safeExternalHttpsLinkLabel,safeExternalHttpsUrl} from '../apps/web/src/CiFailurePanel.tsx';
 import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.ts';
 
 const unsafe=['javascript:alert(1)','data:text/html,<script>alert(1)</script>','file:///etc/passwd','http://example.com/log','HtTp://example.com/log','https://user:pass@example.com/log','https://',' https://example.com/log ','https://example.com/white space'];

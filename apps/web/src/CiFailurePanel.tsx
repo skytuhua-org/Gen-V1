@@ -6,12 +6,26 @@ import {Fragment,useCallback,useEffect,useRef,useState} from 'react';
 import {ChevronRight,Wrench} from 'lucide-react';
 import {ApiError,authenticated,command,getShellSettings,read} from './api.ts';
 import {CiFailureReportV1,type CiFailedJob,type CiFailureReport,type CiStoredFailure,type CiStoredJob} from '../../../packages/contracts/ci-failures.ts';
-import {safeExternalHttpsLinkLabel,safeExternalHttpsUrl} from './external-url.ts';
 
 const get=(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>{const parsed=CiFailureReportV1.safeParse(value);if(!parsed.success)throw new Error('The CI failure response is invalid.');return parsed.data;});
 const message=(error:unknown)=>error instanceof Error?error.message:'The failure report could not be loaded.';
 const actionsJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/\d+\/job\/\d+$/;
 const isActionsCheckUrl=(repo:string,url:string|undefined)=>{const match=url?actionsJobUrl.exec(url):null;return !!match&&match[1].toLowerCase()===repo.toLowerCase();};
+
+/** Returns the exact validated external URL string, or undefined when it is not safe to render as a link. */
+export function safeExternalHttpsUrl(value:string|undefined|null):string|undefined{
+ if(!value||value.length>4096||value!==value.trim()||/[\u0000-\u0020\u007f]/.test(value))return undefined;
+ let parsed:URL;
+ try{parsed=new URL(value);}catch{return undefined;}
+ if(parsed.protocol.toLowerCase()!=='https:'||!parsed.hostname||parsed.username||parsed.password)return undefined;
+ return value;
+}
+
+/** Human-facing label for an already validated HTTPS URL. */
+export function safeExternalHttpsLinkLabel(value:string):'Open on GitHub'|'Open external details'{
+ const hostname=new URL(value).hostname.toLowerCase();
+ return hostname==='github.com'||hostname.endsWith('.github.com')?'Open on GitHub':'Open external details';
+}
 
 function ExternalGitHubLink({url,className}:{url:string|undefined;className?:string}){
  const safe=safeExternalHttpsUrl(url);
