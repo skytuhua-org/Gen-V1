@@ -99,7 +99,8 @@ function affectedState(rec: OsvRecord, ecosystem: string, name: string, version:
   for (const entry of rec.affected ?? []) {
     if (entry.package?.name !== name) continue;
     const eco = entry.package?.ecosystem;
-    if (eco !== OSV_ECOSYSTEM[ecosystem]) continue;
+    // Absent legacy ecosystem evidence is neutral; explicit contradictory evidence cannot match.
+    if (eco !== undefined && eco !== OSV_ECOSYSTEM[ecosystem]) continue;
     matched = true;
     if (Array.isArray(entry.versions) && entry.versions.includes(version)) affected = true;
     for (const range of entry.ranges ?? []) {

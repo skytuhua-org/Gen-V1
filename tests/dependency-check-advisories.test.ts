@@ -340,9 +340,9 @@ describe('normalizeFindings', () => {
     expect(n.findings[0].severity).toBe('critical');
   });
 
-  it('does not match affected package evidence with a missing or different ecosystem', () => {
+  it('does not match affected package evidence with a contradictory ecosystem', () => {
     const missing = {'OSV-NO-ECO': vuln('OSV-NO-ECO', {affected: [{package: {name: 'a'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}]}]}]})};
-    expect(normalizeFindings([occ('a', '1.0.0')], scanFor(missing)).findings).toEqual([]);
+    expect(normalizeFindings([occ('a', '1.0.0')], scanFor(missing)).findings).toHaveLength(1);
     const other = {'OSV-OTHER-ECO': vuln('OSV-OTHER-ECO', {affected: [{package: {ecosystem: 'PyPI', name: 'a'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}]}]}]})};
     expect(normalizeFindings([occ('a', '1.0.0')], scanFor(other)).findings).toEqual([]);
   });
