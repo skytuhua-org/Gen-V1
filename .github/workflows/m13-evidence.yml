@@ -1,0 +1,80 @@
+name: M13 evidence
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.sha }}
+  cancel-in-progress: false
+
+env:
+  GIT_CONFIG_COUNT: 1
+  GIT_CONFIG_KEY_0: core.longpaths
+  GIT_CONFIG_VALUE_0: true
+
+jobs:
+  isolated-container-worker:
+    name: M13 isolated container worker qualification
+    runs-on: windows-2022
+    timeout-minutes: 120
+    steps:
+      - name: Check out the exact branch head
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Verify exact source custody
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "${{ github.sha }}"
+          test -z "$(git status --porcelain)"
+          mkdir -p test-results/m13
+          printf '%s\n' "$(git rev-parse HEAD)" > test-results/m13/tested-sha.txt
+          printf '%s\n' "$(git rev-parse 'HEAD^{tree}')" > test-results/m13/tested-tree.txt
+
+      - name: Verify the container worker proof prerequisites
+        shell: pwsh
+        run: |
+          $missing = @()
+          $docker = if ($env:M03_DOCKER_PATH) { $env:M03_DOCKER_PATH } else { 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' }
+          if (-not (Test-Path $docker)) { $missing += "Docker CLI not present at '$docker' (set M03_DOCKER_PATH or install the approved Docker distribution)" }
+          $pipe = if ($env:M03_DOCKER_HOST) { $env:M03_DOCKER_HOST } else { 'npipe:////./pipe/docker_m03' }
+          $pipeName = $pipe -replace '^npipe:////./pipe/', ''
+          if (-not (Test-Path "\.\pipe\$pipeName")) { $missing += "Docker daemon pipe '$pipe' is not listening; prepare the runner per docs/implementation/v3/m13-isolated-worker-lane.md" }
+          $artifact = if ($env:M13_M03_PROOF) { $env:M13_M03_PROOF } else { 'docs/implementation/v3/m03-windows-container-proof.json' }
+          if (-not (Test-Path $artifact)) { $missing += "M03 platform proof artifact missing at '$artifact'" }
+          if ($missing.Count) { $missing | ForEach-Object { Write-Error $_ }; exit 1 }
+
+      - name: Install toolchain
+        uses: ./.github/actions/setup
+
+      - name: Build the worker entry
+        shell: bash
+        run: |
+          set -euo pipefail
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm run build
+
+      - name: Run the isolated container worker proof
+        shell: bash
+        env:
+          GIT_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          node --import tsx scripts/prove-isolated-container-worker.ts
+
+      - name: Preserve the proof artifact and receipts
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: m13-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 30
+          if-no-files-found: warn
+          path: |
+            docs/implementation/v3/m13-isolated-container-worker-proof.json
+            test-results/m13/**
