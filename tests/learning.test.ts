@@ -78,8 +78,8 @@ it('bounds cumulative host tool text without passing an oversized response to th
 it('counts only trusted applied changes and reported usage without forwarding private runtime events',async()=>{
  const x=await setup({tool:()=>({value:{staged:true},appliedChanges:0})});await x.coordinator.start(job());const input=x.runtime.inputs[0];
  await x.runtime.callbacks.onTool({name:'skill_manage',args:{}},input);x.tool.mockImplementationOnce(()=>({value:{changes:['saved']},appliedChanges:1}));await x.runtime.callbacks.onTool({name:'skill_manage',args:{}},input);
- x.runtime.event('usage',{usage:{inputTokens:12,outputTokens:4,cost:null,contextTokens:-5,private:'not recorded'}});x.runtime.event('session',{sessionPath:'PRIVATE profile'});x.runtime.event('assistant.message',{content:'PRIVATE review prose'});x.runtime.event('settled');
- await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',appliedChanges:1,usage:{inputTokens:12,outputTokens:4,cost:null}});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');expect(x.result.mock.calls[0][1].usage).not.toHaveProperty('contextTokens');
+ x.runtime.event('usage',{usage:{inputTokens:12,outputTokens:4,cacheReadTokens:8,cacheWriteTokens:2,cost:null,contextTokens:-5,private:'not recorded'}});x.runtime.event('session',{sessionPath:'PRIVATE profile'});x.runtime.event('assistant.message',{content:'PRIVATE review prose'});x.runtime.event('settled');
+ await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',appliedChanges:1,usage:{inputTokens:12,outputTokens:4,cacheReadTokens:8,cacheWriteTokens:2,cost:null}});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');expect(x.result.mock.calls[0][1].usage).not.toHaveProperty('contextTokens');
 });
 it('cancels generation on its deadline and closes the owned adapter',async()=>{
  vi.useFakeTimers();const x=await setup();await x.coordinator.start(job());await vi.advanceTimersByTimeAsync(60_000);

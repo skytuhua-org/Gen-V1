@@ -14,7 +14,7 @@ import { bindOptionalInferencePolicy, type OptionalInferenceSkip, type ReadOptio
 const identity = z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/);
 const accessSchema = z.strictObject({ profileId: identity, ...memoryScopeSchema.shape });
 const sourceLimit = PROJECT_MEMORY_LIMITS.sourceBytes;
-const tokenUsageSchema = z.strictObject({ inputTokens: z.number().int().nonnegative().nullable().optional(), outputTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().finite().nullable().optional() });
+const tokenUsageSchema = z.strictObject({ inputTokens: z.number().int().nonnegative().nullable().optional(), outputTokens: z.number().int().nonnegative().nullable().optional(), cacheReadTokens: z.number().int().nonnegative().nullable().optional(), cacheWriteTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().finite().nullable().optional() });
 const providerOutputSchema = z.strictObject({ refs: z.array(memoryRevisionRefSchema).max(PROJECT_MEMORY_LIMITS.items), usage: tokenUsageSchema.optional() });
 const fail = (message: string, code = 'INVALID_MEMORY_CONSOLIDATION'): never => { throw new HarnessError(code, message); };
 const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -52,6 +52,8 @@ export interface MemoryAuxiliaryUsage {
   outputBytes: number;
   inputTokens: number | null;
   outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
   cost: number | null;
 }
 export interface MemoryAuxiliaryRecord {
@@ -101,7 +103,7 @@ export interface MemoryConsolidationResult {
 interface Lease { id: string; token: string; expiresAt: number; inputDigest: string; watermark: number }
 interface Pending { token: string; cancelled: boolean; stopReason?: 'CANCELLED' | 'TIMEOUT'; controller: AbortController }
 const pendingByStore = new WeakMap<Store, Map<string, Pending>>();
-const emptyUsage = (): MemoryAuxiliaryUsage => ({ modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cost: null });
+const emptyUsage = (): MemoryAuxiliaryUsage => ({ modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null });
 const scope = ({ profileId, projectId, projectIdentity, accountId }: Pick<MemoryAccess, 'profileId' | 'projectId' | 'projectIdentity' | 'accountId'>) => ({ profileId, projectId, projectIdentity, accountId });
 
 function checkedSnapshot(raw: MemoryConsolidationSnapshot, wanted: MemoryAccess, now: number) {
@@ -200,7 +202,7 @@ export class MemoryConsolidator {
       usage.inputBytes = within(captured.refs, sourceLimit, 'Consolidation input');
       usage.outputBytes = within(raw, sourceLimit, 'Consolidation output');
       const output = verifiedOutput(raw, captured.refs);
-      usage.inputTokens = output.usage?.inputTokens ?? null; usage.outputTokens = output.usage?.outputTokens ?? null; usage.cost = output.usage?.cost ?? null;
+      usage.inputTokens = output.usage?.inputTokens ?? null; usage.outputTokens = output.usage?.outputTokens ?? null; usage.cacheReadTokens = output.usage?.cacheReadTokens ?? null; usage.cacheWriteTokens = output.usage?.cacheWriteTokens ?? null; usage.cost = output.usage?.cost ?? null;
       if (owner.cancelled) return { status: 'CANCELLED', usage: { ...usage } };
       const index: MemoryDerivedIndex = { id: indexId, ...scope(access), refs: output.refs, inputDigest: captured.inputDigest, outputDigest: digest(output.refs), watermark: captured.watermark, valid: true };
       let published = false;
@@ -253,7 +255,7 @@ export interface MemoryExtractionOptions {
   assertedBy: string;
   observedAt: string;
   /** Known upstream spend only. This validator itself never calls a model. */
-  usage?: { modelCalls: number; inputTokens?: number | null; outputTokens?: number | null; cost?: number | null };
+  usage?: { modelCalls: number; inputTokens?: number | null; outputTokens?: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null; cost?: number | null };
 }
 export interface MemoryExtractionResult {
   sourceRunId: string;
@@ -302,7 +304,7 @@ export function validateMemoryExtraction(rawCut: MemoryExtractionCut, candidates
   if ([...explicit].some(key => !sources.has(key))) return fail('Reusable preference evidence must belong to the approved cut.', 'INVALID_MEMORY_SOURCE');
   const result: MemoryExtractionResult = {
     sourceRunId: cut.sourceRunId, watermark: cut.watermark, items: [], unresolvedWork: [],
-    usage: { modelCalls: spend?.modelCalls ?? 0, inputBytes, outputBytes, inputTokens: spend?.inputTokens ?? null, outputTokens: spend?.outputTokens ?? null, cost: spend?.cost ?? null },
+    usage: { modelCalls: spend?.modelCalls ?? 0, inputBytes, outputBytes, inputTokens: spend?.inputTokens ?? null, outputTokens: spend?.outputTokens ?? null, cacheReadTokens: spend?.cacheReadTokens ?? null, cacheWriteTokens: spend?.cacheWriteTokens ?? null, cost: spend?.cost ?? null },
   };
   for (const value of parsed.data) {
     const keys = value.sourceRefs.map(ref => digest(ref));

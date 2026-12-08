@@ -145,7 +145,7 @@ export class ComposerPredictions {
  }
  private event(owner:Owner,event:RuntimeEvent):void {
   if(owner.closed||this.owner!==owner||!same(owner.context,event))return;
-  if(event.type==='usage'&&event.usage&&typeof event.usage==='object')for(const field of ['inputTokens','outputTokens','contextTokens','contextWindow','cost','sessionPercent','weeklyPercent'] as const){const value=(event.usage as Record<string,unknown>)[field];if(value===null||typeof value==='number'&&Number.isFinite(value)&&value>=0)owner.usage[field]=value;}
+  if(event.type==='usage'&&event.usage&&typeof event.usage==='object')for(const field of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','contextTokens','contextWindow','cost','sessionPercent','weeklyPercent'] as const){const value=(event.usage as Record<string,unknown>)[field];if(value===null||typeof value==='number'&&Number.isFinite(value)&&value>=0)owner.usage[field]=value;}
   if(event.type==='assistant.message'||event.type==='assistant.delta'){
    const value=event.type==='assistant.message'?event.content:event.delta;
    if(typeof value!=='string'){void this.close(owner,false).catch(()=>{});return;}

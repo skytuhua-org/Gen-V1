@@ -64,7 +64,7 @@ export class LearningCoordinator {
   if(owner.closed||this.owner!==owner||!same(owner.context,event))return;
   if(event.type==='usage'&&event.usage&&typeof event.usage==='object'){
    const usage=event.usage as Record<string,unknown>,recorded=owner.outcome.usage??={};
-   for(const key of ['inputTokens','outputTokens','contextTokens','contextWindow','cost','sessionPercent','weeklyPercent'] as const){const value=usage[key];if(value===null||typeof value==='number'&&Number.isFinite(value)&&value>=0)recorded[key]=value;}
+   for(const key of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','contextTokens','contextWindow','cost','sessionPercent','weeklyPercent'] as const){const value=usage[key];if(value===null||typeof value==='number'&&Number.isFinite(value)&&value>=0)recorded[key]=value;}
   }
   if(event.type==='error')void this.close(owner,'failed',true).catch(()=>{});
   if(event.type==='settled')void this.close(owner,event.aborted?'cancelled':'completed',Boolean(event.aborted)).catch(()=>{});
