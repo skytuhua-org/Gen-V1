@@ -9,7 +9,7 @@ import {accountProfileRoot,withAccountProfile} from './account-profile.ts';
 import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from './model-only.ts';
 
 type Provider='pi'|OfficialRuntimeProviderId;
-type Factories={pi:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean})=>RuntimeAdapter;official:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose})=>RuntimeAdapter};
+type Factories={pi:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean})=>RuntimeAdapter;official:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose})=>RuntimeAdapter};
 type Pair={root:string;pi?:RuntimeAdapter;official?:RuntimeAdapter};
 type Selection={provider:Provider;adapter:RuntimeAdapter;modelId:string;accountId:string|null};
 type Owner=Selection&{ctx:RunContext;closed:boolean;closing?:Promise<void>;lease?:AccountUseLease;outputBytes?:number;memoryCheckpoint?:StartRun['memoryCheckpoint']};
@@ -17,7 +17,7 @@ const key=(ctx:RunContext)=>JSON.stringify([ctx.threadId,ctx.runId,ctx.epoch]);
 const providerForModel=(modelId:string):Provider=>{const provider=modelId.split('/')[0];return isOfficialRuntimeProviderId(provider)?provider:'pi';};
 
 /** Routes execution; each adapter retains its own protocol, auth and session validation. */
-export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
+export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
  const modelOnly=options.modelOnly||options.purpose==='prediction'||options.purpose==='memory-extraction'||options.purpose==='context-auxiliary'||options.purpose==='composer-enhance';
  const root=resolve(options.dataDir),pairs=new Map<string|null,Pair>(),owners=new Map<string,Owner>(),adapters=new Set<RuntimeAdapter>(),probes=new Map<string,{adapter:RuntimeAdapter;lease:AccountUseLease}>(),retirements=new Map<RuntimeAdapter,Promise<boolean>>();
  let callbacks:RuntimeCallbacks|undefined,disposed=false,disposing:Promise<void>|undefined;
@@ -36,7 +36,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
  }
  function createAdapter(kind:'pi'|'official',dataDir:string):RuntimeAdapter {
   const adapterOptions=modelOnly?{dataDir,modelOnly:true,...(options.purpose&&(kind==='pi'||options.purpose!=='context-auxiliary')?{purpose:options.purpose}:{})}:{dataDir};
-  const adapter=kind==='pi'?factories.pi({...adapterOptions,...(options.projectSemanticInput===true?{projectSemanticInput:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})}):factories.official(adapterOptions);
+  const adapter=kind==='pi'?factories.pi({...adapterOptions,...(options.projectSemanticInput===true?{projectSemanticInput:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{}),...(options.progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{})}):factories.official(adapterOptions);
   const reportNativeUsage=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
    try{
     const {threadId,runId,epoch}=owner(ctx,adapter).ctx;

@@ -11,9 +11,11 @@ import { safeError } from "./sdk.ts";
 import {isSubscriptionProviderId} from '../contracts/connections.ts';
 import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
+import { applyPiToolExposure, createProgressiveHostResourceLoader, progressivePiToolOptions } from "./progressive-tools.ts";
+import type { PiCheckpointOptions } from "./memory-checkpoint.ts";
 import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean;deferredTools?:boolean;progressiveSchemaCandidate?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -60,19 +62,26 @@ async function initialize(command: Command) {
   bridge = new ToolBridge(context, send);
   checkpointBridge=new CheckpointBridge(context,send);
   const toolProfile = input.toolProfile === 'planning_child' || input.toolProfile === 'side' ? input.toolProfile : 'full';
-  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
+  const progressive = command.deferredTools === true && !command.modelOnly;
+  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
+  const customTools = progressive?applyPiToolExposure(baseTools,command.progressiveSchemaCandidate===true):baseTools;
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
+  if (shuttingDown) throw new Error("Pi run aborted during initialization.");
+  const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } });
+  const checkpoint:PiCheckpointOptions = {
+    requirement:input.memoryCheckpoint,binding:()=>({ctx:context!,sessionPath:session?.sessionFile??input.sessionPath??'',modelId:input.modelId,accountId:input.accountId??null}),
+    request:(request,signal)=>checkpointBridge!.call(request,signal),assertCurrent:assertInputAuthority,
+    onFailure:error=>normalizer?.emit('error',{code:error.code,message:error.message}),
+  };
+  const resourceLoader = progressive
+    ? await createProgressiveHostResourceLoader(sdk,paths.taskDir,paths.agentDir,settingsManager,input.memory,command.modelOnly,command.purpose,checkpoint,input.personalInstructions,toolProfile)
+    : createHostResourceLoader(sdk,input.memory,command.modelOnly,command.purpose,checkpoint,input.personalInstructions,toolProfile);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   const created = await sdk.createAgentSession({
     cwd: paths.taskDir, agentDir: paths.agentDir, modelRuntime: runtime, model,
     thinkingLevel:prediction||enhance?'off':thinkingForModel(model,input.thinkingLevel),
-    sessionManager, resourceLoader: createHostResourceLoader(sdk, input.memory,command.modelOnly,command.purpose,{
-      requirement:input.memoryCheckpoint,binding:()=>({ctx:context!,sessionPath:session?.sessionFile??input.sessionPath??'',modelId:input.modelId,accountId:input.accountId??null}),
-      request:(request,signal)=>checkpointBridge!.call(request,signal),assertCurrent:assertInputAuthority,
-      onFailure:error=>normalizer?.emit('error',{code:error.code,message:error.message}),
-    },input.personalInstructions,toolProfile),
-    settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } }),
-    tools: customTools.map(tool => tool.name), customTools,...(command.modelOnly?{noTools:'all' as const}:{}),
+    sessionManager, resourceLoader, settingsManager,
+    customTools,...(command.modelOnly?{noTools:'all' as const}:progressive?progressivePiToolOptions():{tools:customTools.map(tool=>tool.name)}),
   });
   session = created.session;
   if (command.modelOnly && command.projectSemanticInput === true) {
@@ -97,7 +106,7 @@ async function initialize(command: Command) {
   }
   if (shuttingDown) { session.dispose(); throw new Error("Pi run aborted during initialization."); }
   const allowed = new Set(customTools.map(tool => tool.name));
-  if (session.getActiveToolNames().some(name => !allowed.has(name))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
+  if (session.getActiveToolNames().some(name => !allowed.has(name) && !(progressive && name === 'tool_search'))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
   session.subscribe(event => {
     if (event.type === "message_start") projection?.observe(event.message);
     if (event.type === "agent_settled") { sessionPath(); usage(); }
