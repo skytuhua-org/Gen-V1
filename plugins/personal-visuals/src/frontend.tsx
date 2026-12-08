@@ -56,12 +56,13 @@ function VisualCanvas({
 	viewRef.current = view;
 	const fit = useCallback(() => {
 		const rect = viewportRef.current?.getBoundingClientRect();
-		if (rect && rect.width > 0 && rect.height > 0)
+		if (rect && rect.width > 0 && rect.height > 0) {
+			const narrow = rect.width < 700;
 			setView({
 				x: 16,
 				y: 16,
 				zoom: Math.max(
-					0.2,
+					narrow ? 0.6 : 0.2,
 					Math.min(
 						1.5,
 						(rect.width - 32) / layout.width,
@@ -69,6 +70,7 @@ function VisualCanvas({
 					),
 				),
 			});
+		}
 	}, [layout.width, layout.height]);
 	useLayoutEffect(() => {
 		autoFit.current = true;
