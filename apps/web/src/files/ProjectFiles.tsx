@@ -341,7 +341,9 @@ function ProjectFilesReader({
 		file.sha256.toLowerCase() !== selectedMatch.sha256.toLowerCase()
 	);
 	const line =
-		selectedMatch?.kind === "text" && !stale ? selectedMatch.line : undefined;
+		selectedMatch?.kind === "text" && !stale
+			? selectedMatch.line
+			: file?.binary || file?.text === null ? undefined : revealLine;
 	const attribution = file?.lineAttribution,
 		logicalLines = file?.text != null ? lineAttributionTextLineCount(file.text) : 0,
 		attributionEligible = attribution?.kind === "eligible" && attribution.lineCount === logicalLines,
@@ -462,10 +464,6 @@ function ProjectFilesReader({
 		onRevealHandled?.(reveal.id);
 	}, [reveal, active]);
 	if (folder.errorCode === "PROJECT_NOT_CONNECTED") return fallback;
-	const line =
-		selectedMatch?.kind === "text" && !stale
-			? selectedMatch.line
-			: file?.binary || file?.text === null ? undefined : revealLine;
 	const referenceTarget = revealLine !== undefined;
 	const logical = file?.text !== null && file?.text !== undefined ? parseSourceLines(file.text).length : 0;
 	const missing = !!line && line > logical;
