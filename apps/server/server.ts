@@ -349,9 +349,10 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request) => {
     if ((request.query.q !== undefined && typeof request.query.q !== 'string') || (request.query.threads !== undefined && typeof request.query.threads !== 'string')) throw new HarnessError('INVALID_INPUT', 'Search parameters must be single values');
+    if (request.query.threads === undefined) throw new HarnessError('INVALID_INPUT', 'Deep thread search requires an explicit threads scope');
     const query = (request.query.q ?? '').slice(0, 500).toLocaleLowerCase();
     if (!query) return { threadIds: [] };
-    const ids = (request.query.threads ?? '').slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)).slice(0, 200);
+    const ids = [...new Set(request.query.threads.slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)))].slice(0, 200);
     // Sequential per-thread scan: the same rows in the same input order as the
     // synchronous filter, but each large history now yields inside
     // messageContentIncludes so concurrent routes stay responsive.

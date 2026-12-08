@@ -60,13 +60,13 @@ it('sizes the slash palette for every footer block before the cap forces scrolli
   const height = (over: Partial<Parameters<typeof commandPaletteHeight>[0]>) => commandPaletteHeight({...base, options: 3, ...over});
   const bare = height({});
   expect(bare).toBe(3 * 42 + 26 + 16);
-  expect(height({unavailableSources: 2}) - bare).toBe(Math.min(76, 2 * 17 + 6));
+  expect(height({unavailableSources: 2}) - bare).toBe(Math.min(76, 2 * 17 + 19));
   expect(height({unavailableSources: 8}) - height({unavailableSources: 6})).toBe(0);
   expect(height({nextCursor: true}) - bare).toBe(30);
   expect(height({skillStatus: true}) - bare).toBe(29);
   expect(height({loading: true, skillStatus: true}) - bare).toBe(58);
   expect(height({loading: true, error: true}) - bare).toBe(58);
-  expect(commandPaletteHeight({...base, options: 0, unavailableSources: 2, nextCursor: true})).toBe(124);
+  expect(commandPaletteHeight({...base, options: 0, unavailableSources: 2, nextCursor: true})).toBe(137);
   expect(commandPaletteHeight({...base, options: 1, unavailableSources: 8})).toBeGreaterThanOrEqual(76 + 26 + 16 + 42);
   expect(commandPaletteHeight({...base, options: 0})).toBe(113);
   expect(commandPaletteHeight({...base, options: 50, skillStatus: true, unavailableSources: 8, nextCursor: true})).toBe(352);
@@ -134,6 +134,42 @@ describe('slash-command palette', () => {
       expect(metrics.height).toBeGreaterThan(170);
       expect(metrics.scrollable).toBeLessThanOrEqual(1);
       expect(metrics.clipped).toBeLessThanOrEqual(1);
+    } finally { await page.close(); }
+  });
+
+  it('carries the heading geometry and separation rules in the stylesheet', async () => {
+    const {readFileSync} = await import('node:fs');
+    const css = readFileSync('apps/web/src/composer-commands.css', 'utf8');
+    expect(css).toContain('.composer-command-unavailable-heading{font-size:10px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:var(--muted,#969696);padding:2px 0 1px}');
+    expect(css).toMatch(/\.composer-command-unavailable\{[^}]*border-top:1px solid var\(--border,#333\)/);
+  });
+
+  it('labels the unavailable skill-sources section with a separated heading', async () => {
+    const source = (id: string, label: string) => ({id, kind: 'personal', label, availability: {status: 'unavailable', reason: 'missing'}});
+    const catalog = {scope: {kind: 'personal'}, sources: [source('one', 'Missing one')], skills: [], inventoryRevision: 'a'.repeat(64), nextCursor: null};
+    const page = await openPage(catalog);
+    try {
+      const {readFileSync} = await import('node:fs');
+      await page.addStyleTag({content: readFileSync('apps/web/src/composer-commands.css', 'utf8')});
+      const area = page.locator('#ta');
+      await area.click();
+      await area.pressSequentially('/');
+      const popup = palette(page);
+      await popup.waitFor();
+      const section = popup.locator('.composer-command-unavailable');
+      await expect.poll(() => section.locator('.composer-command-unavailable-heading').textContent()).toBe('Skill sources unavailable');
+      const metrics = await section.evaluate(node => {
+        const heading = node.querySelector('.composer-command-unavailable-heading')!;
+        const cs = getComputedStyle(heading), row = getComputedStyle(node);
+        return {first: node.firstElementChild === heading, role: node.getAttribute('role'), label: node.getAttribute('aria-label'), padding: cs.padding, fontSize: cs.fontSize, transform: cs.textTransform, borderTop: row.borderTopWidth};
+      });
+      expect(metrics.first).toBe(true);
+      expect(metrics.role).toBe('status');
+      expect(metrics.label).toBe('Unavailable skill sources');
+      expect(metrics.padding).toBe('2px 0px 1px');
+      expect(metrics.fontSize).toBe('10px');
+      expect(metrics.transform).toBe('uppercase');
+      expect(metrics.borderTop).toBe('1px');
     } finally { await page.close(); }
   });
 
