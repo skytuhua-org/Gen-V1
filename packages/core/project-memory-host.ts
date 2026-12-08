@@ -2,6 +2,7 @@ import { HarnessError, type RuntimeAdapter, type RuntimeEvent, type RunContext, 
 import type { MemoryCheckpointRequestV1, MemoryCheckpointAckV1, MemoryCheckpointRequirementV1 } from '../contracts/memory-checkpoint.ts';
 import type { RequestPreparationV1 } from '../contracts/request-context.ts';
 import { PROJECT_MEMORY_LIMITS, memoryPreparedRequestSchema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryPreparedRequest, type MemoryRecallResult, type MemoryRecallV1, type MemoryScope } from '../contracts/project-memory.ts';
+import type { ProjectSummary } from '../contracts/workspace.ts';
 import { Store, digest } from '../storage/store.ts';
 import { ProjectMemory, type ProjectMemoryOptions } from './project-memory.ts';
 import { MemoryRequestSnapshots } from './memory-retrieval.ts';
@@ -43,6 +44,11 @@ const boundedQuery = (prompt: string) => {
   while (Buffer.byteLength(result) > 4096) result = result.slice(0, -1);
   return result;
 };
+const projectTerms = (store: Store, projectId: string): string[] => {
+  const project = store.get<ProjectSummary>('workspaceProject', projectId);
+  const repository = typeof project?.repository === 'string' ? project.repository.split('/').filter(Boolean).pop() : undefined;
+  return [...new Set([project?.name, repository].filter((value): value is string => typeof value === 'string' && value.length > 0))].slice(0, 32);
+};
 
 /** Production host custody. Requests retain references; only the memory store retains source text. */
 export class ProjectMemoryHost {
@@ -69,6 +75,7 @@ export class ProjectMemoryHost {
     const candidates = this.memory.accepted(access), tombstones = this.memory.tombstones(access);
     entry.access = structuredClone(access);
     entry.result = this.snapshots.prepare({access, requestId: entry.preparation.requestId, contextGeneration: entry.preparation.contextGeneration, query: entry.query,
+      projectTerms: projectTerms(this.store, access.projectId),
       candidates, tombstones, sourceAvailable: ref => this.memory.sourceAvailable(access, ref),
       budgetBytes: PROJECT_MEMORY_LIMITS.recallBytes - Buffer.byteLength(SUPPLEMENTAL_EVIDENCE_HEADER),
       deadlineMs: Math.max(0, Math.floor(PROJECT_MEMORY_LIMITS.foregroundMs - (performance.now() - started)))});

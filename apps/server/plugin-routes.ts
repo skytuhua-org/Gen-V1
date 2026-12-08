@@ -11,6 +11,10 @@ import {readBoundFile} from '../../packages/core/file-access.ts';
 const requestSchema=z.strictObject({operation:pluginOperationNameSchema,input:z.unknown()});
 const unavailable='This plug-in is unavailable. Your saved work is retained.';
 const PLUGIN_RUNTIME_ASSET_MAX_BYTES=8*1024*1024;
+/** Bound on pending frame-bootstrap proofs. Entries expire 60s after minting
+ * and are pruned at insertion and consume; the cap only refuses minting when
+ * that many unexpired frames are simultaneously mid-load. */
+export const FRAME_BOOTSTRAP_CAP=256;
 // The verified runtime resolves beside this module, never beside process.cwd().
 const assets=fileURLToPath(new URL('../..',import.meta.url));
 export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry|undefined,origin:string,theme?:()=>string,error?:string,admit:()=>boolean=()=>true,isolated?:IsolatedExtensionHost) {
@@ -68,9 +72,21 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
       if(surface&&!await registry.validateSurface(surface))return reply.code(403).send(unavailable);
       const session=typeof query.session==='string'&&/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/.test(query.session)?query.session:'';
       const asset=await registry.readAsset(manifest.id,manifest.frontendEntry);
-      const bootstrap=session?randomUUID():'',proof=bootstrap?`<meta name="gen-plugin-bootstrap" content="${bootstrap}">`:'';
-      if(bootstrap)frameBootstraps.set(bootstrap,{pluginId:manifest.id,session,expires:Date.now()+60_000});
-      const runtime=`<meta name="gen-plugin-id" content="${manifest.id}">${proof}<link rel="stylesheet" href="/plugin-runtime/runtime.css"><script src="/plugin-runtime/runtime.js"></script>`;
+      let bootstrap=session?randomUUID():'';
+      const proof=()=>bootstrap?`<meta name="gen-plugin-bootstrap" content="${bootstrap}">`:'';
+      if(bootstrap){
+        // Prune at insertion, not only on consume: abandoned frame loads never
+        // run the completion route, so without this the pending set grows
+        // unbounded. The cap refuses to mint rather than overwriting valid
+        // entries; a refused frame renders without proof and fails closed
+        // through the host's visible unavailable/recovery path, and the
+        // consume route stays one-time.
+        const now=Date.now();
+        for(const [key,value] of frameBootstraps)if(value.expires<now)frameBootstraps.delete(key);
+        if(frameBootstraps.size<FRAME_BOOTSTRAP_CAP)frameBootstraps.set(bootstrap,{pluginId:manifest.id,session,expires:now+60_000});
+        else bootstrap='';
+      }
+      const runtime=`<meta name="gen-plugin-id" content="${manifest.id}">${proof()}<link rel="stylesheet" href="/plugin-runtime/runtime.css"><script src="/plugin-runtime/runtime.js"></script>`;
       const html=Buffer.from(asset.bytes).toString('utf8'),head=/<head(?:\s[^>]*)?>/i.exec(html);
       return reply.header('Content-Security-Policy',`sandbox allow-scripts; default-src 'none'; script-src ${origin}; style-src ${origin} 'unsafe-inline'; font-src ${origin} data:; img-src ${origin} data:; connect-src 'none'; frame-src 'none'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`).header('Cache-Control','no-store').type('text/html; charset=utf-8').send(head?html.slice(0,head.index)+head[0]+runtime+html.slice(head.index+head[0].length):runtime+html);
     }catch{return reply.code(503).send(unavailable);}

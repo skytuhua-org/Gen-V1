@@ -39,7 +39,7 @@ test('live usage stays available as a direct details launcher without close or r
  await expect(usage).toBeVisible();expect(await usage.getAttribute('data-collapsed')).toBeNull();await expect(open).toBeVisible();await expect(open).toContainText('12,640 input tokens');expect(await open.getAttribute('aria-expanded')).toBeNull();
  await expect(usage.getByRole('button',{name:/^Move |^Resize |^Close Live usage$|^Detach |^Reset |^Inspect live usage$/})).toHaveCount(0);
  await open.click();await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(open).toBeFocused();
- await page.reload();await expect(usage).toBeVisible();expect(await usage.getAttribute('data-collapsed')).toBeNull();await expect(open).toBeVisible();
+ await page.reload();await expect(open).toBeVisible();expect(await usage.getAttribute('data-collapsed')).toBeNull();
 });
 
 test('both summaries fit a narrow viewport, retain keyboard access and leave Stop available',async({page})=>{
