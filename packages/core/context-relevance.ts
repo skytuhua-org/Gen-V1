@@ -10,6 +10,20 @@ type Segment = {
 };
 type Observation = { readonly candidateIds: readonly string[]; readonly estimatedSavingsBytes: number };
 
+export const rememberBounded = (seen: Set<string>, value: string, limit = 2048): boolean => {
+  if (seen.has(value)) {
+    seen.delete(value);
+    seen.add(value);
+    return false;
+  }
+  if (seen.size >= limit) {
+    const oldest = seen.values().next().value;
+    if (oldest !== undefined) seen.delete(oldest);
+  }
+  seen.add(value);
+  return true;
+};
+
 /**
  * One report per cut over host-supplied metadata only. This observer never
  * consumes an inference slot, opens content, or alters a request.
@@ -18,10 +32,9 @@ export function createRelevanceObserver() {
   const seen = new Set<string>();
   return {
     observe(input: { cutId: string; retainedTailStart: number; inspectionBudgetBytes: number; segments: readonly Segment[] }): Observation | null {
-      if (!input.cutId || input.cutId.length > 256 || seen.has(input.cutId) || seen.size >= 2048 ||
+      if (!input.cutId || input.cutId.length > 256 ||
         !Number.isSafeInteger(input.retainedTailStart) || !Number.isSafeInteger(input.inspectionBudgetBytes) ||
-        input.inspectionBudgetBytes < 0 || input.segments.length > 4096) return null;
-      seen.add(input.cutId);
+        input.inspectionBudgetBytes < 0 || input.segments.length > 4096 || !rememberBounded(seen, input.cutId)) return null;
       let remaining = input.inspectionBudgetBytes;
       const candidateIds: string[] = [], ids = new Set<string>();
       for (const segment of input.segments) {
@@ -75,10 +88,11 @@ export function createShadowRelevancePhase(options: {
   };
   return {
     run(cut: ShadowCut): Promise<ShadowResult> {
-      if (!approved() || cancelled || inFlight || !cut.cutId || cut.cutId.length > 256 || seen.has(cut.cutId))
+      if (!approved() || cancelled || inFlight || !cut.cutId || cut.cutId.length > 256)
         return Promise.resolve({ status: 'OBSERVER_UNAVAILABLE', observation: null });
       if (!Array.isArray(cut.segments) || cut.segments.length > 4096 ||
-        cut.segments.some(segment => typeof segment?.id !== 'string' || !segment.id || segment.id.length > 512))
+        cut.segments.some(segment => typeof segment?.id !== 'string' || !segment.id || segment.id.length > 512) ||
+        !rememberBounded(seen, cut.cutId))
         return Promise.resolve({ status: 'OBSERVER_UNAVAILABLE', observation: null });
       const captured = Object.freeze({
         cutId: cut.cutId, retainedTailStart: cut.retainedTailStart, inspectionBudgetBytes: cut.inspectionBudgetBytes,
@@ -87,7 +101,6 @@ export function createShadowRelevancePhase(options: {
           kind: segment.kind, completed: segment.completed, protected: segment.protected,
         }))),
       });
-      seen.add(cut.cutId);
       budget--;
       inFlight = true;
       return new Promise(resolve => {

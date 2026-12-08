@@ -261,8 +261,12 @@ export function createPrecomputeExperiment(options: {
   return {
     prepare(input: { binding: CompactionBindingV1; prefixDigest: string; sourceText?: string }): { status: 'STARTED' | 'ALREADY_RUNNING' | 'DISABLED' } {
       if (!options.enabled()) { discard(); return { status: 'DISABLED' }; }
-      if (slot || inFlight) return { status: 'ALREADY_RUNNING' };
       if (!input.prefixDigest || !Number.isSafeInteger(input.binding.generation) || input.binding.generation < 0) throw new Error('Invalid precompute prefix or binding');
+      if (inFlight) return { status: 'ALREADY_RUNNING' };
+      if (slot) {
+        if (sameBinding(slot.binding, input.binding) && slot.prefixDigest === input.prefixDigest) return { status: 'ALREADY_RUNNING' };
+        discard();
+      }
       const token = ++tokens;
       slot = { binding: { ...input.binding }, prefixDigest: input.prefixDigest, token, summaryRef: null };
       inFlight = true;
