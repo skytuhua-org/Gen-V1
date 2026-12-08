@@ -527,6 +527,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     await command('thread.mode',{mode},thread.id);await refresh();
   };
   const [publishReview,setPublishReview]=useState<{projectId:string;threadId:string}|null>(null);
+  const [publishTick,setPublishTick]=useState(0);
   const preparePR=async()=>{
     const projectId=thread?.projectId;
     if(projectId&&thread){
@@ -539,8 +540,8 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
   };
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
-    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)}/>}
-    {thread?.projectId&&<ThreadPullRequestCard projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}
+    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={()=>setPublishTick(value=>value+1)}/>}
+    {thread?.projectId&&<ThreadPullRequestCard key={publishTick} projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
     {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
     {error && <div className="composer-error" role="alert"><span>{error}</span><span className="composer-error-actions">{resumeRequired&&thread&&<button className="quiet" disabled={!modelId} onClick={resume}>Resume thread</button>}<button className="icon-button" aria-label="Dismiss composer error" onClick={dismissError}><X size={14} /></button></span></div>}
