@@ -175,6 +175,7 @@ export interface SecretRedactor {
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 const wrappedBase64Variants = (value: string, width: number) => {
+  if (value.length <= width) return [];
   const lines: string[] = [];
   for (let index = 0; index < value.length; index += width) lines.push(value.slice(index, index + width));
   const lf = lines.join('\n'), crlf = lines.join('\r\n');

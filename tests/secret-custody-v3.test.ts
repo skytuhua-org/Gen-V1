@@ -173,6 +173,11 @@ describe('structured secret redaction',()=>{
    }
   }
  });
+ it('does not treat a separator newline after unwrapped short base64 as part of the secret',()=>{
+  const secret='ghp_fixture/only+synthetic=20261117',base64=Buffer.from(secret,'utf8').toString('base64');
+  expect(base64.length).toBeLessThan(64);
+  expect(createSecretRedactor([secret]).redact(`Public prefix\n${base64}\nPublic suffix`).text).toBe('Public prefix\n[REDACTED]\nPublic suffix');
+ });
  it('declared secret field names redact structured values even when the value is unknown',()=>{
   const redactor=createSecretRedactor([], {fields:['api_key','access_token']});
   const {text}=redactor.redact('{"api_key":"unknown-but-sensitive","other":"visible"}');
