@@ -3,6 +3,7 @@ import {ArrowLeft,ArrowRight,ChevronDown,ChevronUp,LoaderCircle,RotateCcw,Search
 import type {DesktopBrowserBoundsResult,DesktopBrowserState,DesktopBrowserFindState,DesktopBrowserWidthPreset} from '../../../packages/desktop-contract';
 import {DesktopWindowActions,useDesktop} from './desktop-context';
 import {BrowserBookmarkControls} from './BrowserBookmarks';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {browserSlotRect} from './browser-slot-bounds';
 import {throttleLatest} from './coalesced-updates';
 function DesktopBrowserFindBar({find,run}:{find:DesktopBrowserFindState;run:(action:()=>Promise<unknown>)=>Promise<boolean>}){
@@ -44,7 +45,7 @@ export interface BrowserSlotSizing {
 export function DesktopBrowserToolbar({state,detached=false,sizing}:{state?:DesktopBrowserState;detached?:boolean;sizing?:BrowserSizingView}){
  const desktop=useDesktop(),[url,setUrl]=useState(state?.url??''),[error,setError]=useState('');useEffect(()=>setUrl(state?.url==='about:blank'?'':state?.url??''),[state?.url]);
  const actionSequence=useRef(0),fitButton=useRef<HTMLButtonElement>(null),lastAvailability=useRef(sizing?.availability);
- const run=(action:()=>Promise<unknown>)=>{const sequence=++actionSequence.current;return action().then(()=>{if(sequence===actionSequence.current)setError('');return sequence===actionSequence.current;},cause=>{if(sequence===actionSequence.current)setError(cause instanceof Error?cause.message:'Browser action failed.');return false;});};
+ const run=(action:()=>Promise<unknown>)=>{const sequence=++actionSequence.current;return action().then(()=>{if(sequence===actionSequence.current)setError('');return sequence===actionSequence.current;},cause=>{if(sequence===actionSequence.current)setError(errorMessage(cause, 'Browser action failed.'));return false;});};
  const find=state?.find;
  useEffect(()=>{if(!sizing)return;for(const option of [390,768] as const)if(lastAvailability.current?.[option]!==false&&sizing.availability?.[option]===false&&document.activeElement instanceof HTMLElement&&document.activeElement.dataset.preset===String(option))fitButton.current?.focus();lastAvailability.current=sizing.availability;},[sizing,sizing?.availability]);
  const reason=(option:DesktopBrowserWidthPreset)=>option!=='fit'&&sizing?.availability?.[option]===false?`${option} px needs ${option} px; available width is too small`:'';

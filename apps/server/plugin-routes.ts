@@ -5,10 +5,10 @@ import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
 import type {PluginRegistry} from '../../packages/plugins/host.ts';
 import type {IsolatedExtensionHost} from '../../packages/plugins/isolated-host.ts';
-import {pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
+import {pluginOperationNameSchema,pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
 import {readBoundFile} from '../../packages/core/file-access.ts';
 
-const requestSchema=z.strictObject({operation:z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/),input:z.unknown()});
+const requestSchema=z.strictObject({operation:pluginOperationNameSchema,input:z.unknown()});
 const unavailable='This plug-in is unavailable. Your saved work is retained.';
 const PLUGIN_RUNTIME_ASSET_MAX_BYTES=8*1024*1024;
 // The verified runtime resolves beside this module, never beside process.cwd().

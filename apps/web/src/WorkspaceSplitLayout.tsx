@@ -11,6 +11,7 @@ import {Select} from '../../../packages/ui-shell/Select';
 import {ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
 import {readMotionPolicy} from './motion-policy';
 import './workspace-split.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const GEN_THREAD_DRAG_TYPE='application/x-gen-thread';
 const GEN_VIEW_DRAG_TYPE='application/x-gen-workspace-view';
@@ -313,7 +314,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
    if(!onDropThread)throw Error('Conversation placement is unavailable in this workspace.');
    if(edge!=='center'&&!fitSplit(paneId,edge,outer,'thread'))throw Error('Make this area larger before splitting it.');
    void run(()=>onDropThread(threadId,paneId,edge,outer),false);
-  }catch(cause){pushError(cause instanceof Error?cause.message:'This view could not be placed.');}
+  }catch(cause){pushError(errorMessage(cause, 'This view could not be placed.'));}
  };
  const beginResize=(event:ReactPointerEvent<HTMLDivElement>,node:Extract<SplitWorkspaceNode,{kind:'split'}>,effectiveRatio=node.ratio)=>{
   if(event.button!==0||busy||resize.current||corner.current||floatGesture.current)return;event.preventDefault();const splitEl=event.currentTarget.parentElement,region=splitEl?.getBoundingClientRect();if(!region)return;const horizontal=node.axis==='horizontal',span=(horizontal?region.width:region.height)-6,{low,high}=splitBounds(layout,node,span);if(low>high)return;
