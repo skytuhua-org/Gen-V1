@@ -68,6 +68,10 @@ export const REQUIRED_RUNTIME_FILES=[
 'host/packages/core/windows-path-guard.ps1','host/packages/core/windows-path-guard.cs','host/packages/core/windows-service-worker.mjs','host/packages/core/windows-credential-lease.node',CONTROL_ADDON_RESOURCE,'host/packages/capabilities/sqlite-worker.mjs','host/dist/web/index.html'
 ] as const;
 
+export async function assertRequiredRuntimeFiles(resources:string):Promise<void>{
+ for(const file of REQUIRED_RUNTIME_FILES){if(!(await lstat(resolve(resources,file))).isFile())throw Error('Packaged runtime is incomplete: '+file);}
+}
+
 /** Called after Electron Builder has copied the native addon and assembled the app archive. */
 export async function writeControlDriverPackageTrust(resources:string,builtArtifactSha256:string){
  const artifact=resolve(resources,CONTROL_ADDON_RESOURCE),adapter=resolve(resources,'app.asar');

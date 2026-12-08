@@ -7,7 +7,7 @@ import {chmodSync,copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFi
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
-import {join} from 'node:path';
+import {dirname,join} from 'node:path';
 
 describe('desktop distribution custody',()=>{
  it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
@@ -233,6 +233,27 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
 });
 
 describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>{
+ it('stages and verifies required legal entries fail-closed (T04 negative custody)',async()=>{
+  const {assertRequiredRuntimeFiles}=await import('../scripts/desktop-assets.ts');
+  const dir=mkdtempSync(join(tmpdir(),'legal-stage-'));
+  try{
+   for(const file of REQUIRED_RUNTIME_FILES){
+    const target=join(dir,file);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,'staged');
+   }
+   await expect(assertRequiredRuntimeFiles(dir)).resolves.toBeUndefined();
+   rmSync(join(dir,'host/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+   writeFileSync(join(dir,'host/LICENSE'),'staged');
+   rmSync(join(dir,'host/third-party/vespin/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+   rmSync(join(dir,'node/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+  }finally{
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
  it('requires the seven legal/runtime entries',()=>{
   expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining([
    'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE',

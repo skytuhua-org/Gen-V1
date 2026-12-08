@@ -4,7 +4,7 @@ import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {sha256Hex} from './hashing.ts';
 import {build,type Configuration} from 'electron-builder';
-import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,REQUIRED_RUNTIME_FILES,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
+import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,assertRequiredRuntimeFiles,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
 import {collectHermesPayload,discoverHermesPython,stageHermesPayload,verifyHermesPayload,verifyRelocatedHermesPython} from './hermes-assets.ts';
 import {collectIntegrationPayload,stageIntegrationPayload,verifyIntegrationPayload,verifyRelocatedIntegrations} from './integration-assets.ts';
 import {collectGitTools,stageGitTools} from './git-assets.ts';
@@ -65,7 +65,7 @@ const config=desktopBuilderConfig(stage);config.directories.output=release;
 const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),config:{...config,afterPack:async(context:import('electron-builder').AfterPackContext)=>{
  const resources=resolve(context.appOutDir,'resources');
  await writeControlDriverPackageTrust(resources,controlAddonSha256);
- for(const file of REQUIRED_RUNTIME_FILES){if(!(await lstat(resolve(resources,file))).isFile())throw Error('Packaged runtime is incomplete: '+file);}
+ await assertRequiredRuntimeFiles(resources);
  const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyWindowsAppContainerPayload(packagedHost,appContainer);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
 }} as Configuration};
 const result=await build(options);
