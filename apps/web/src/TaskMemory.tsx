@@ -34,7 +34,7 @@ export function formatNoteAge(iso: string, now: number = Date.now()): string {
   const date = new Date(then);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
-export function MemoryNote({ note, threadId, fresh = false, expanded = true, onExpandedChange, confirmingDelete = false, onArmDelete, onDisarmDelete, onAdded, onForgotten, onDeleted, forgetRef, existingKeys, onEditExisting, contentRef }: { note: Note; threadId: string; fresh?: boolean; expanded?: boolean; onExpandedChange?: (value: boolean) => void; confirmingDelete?: boolean; onArmDelete?: () => void; onDisarmDelete?: () => void; onAdded?: (key: string) => void; onForgotten?: (key: string) => void; onDeleted?: (key: string) => void; forgetRef?: (node: HTMLButtonElement | null) => void; existingKeys?: ReadonlySet<string>; onEditExisting?: (key: string) => void; contentRef?: (node: HTMLTextAreaElement | null) => void }) {
+export function MemoryNote({ note, threadId, fresh = false, expanded = true, entering = false, onExpandedChange, confirmingDelete = false, onArmDelete, onDisarmDelete, onAdded, onForgotten, onDeleted, forgetRef, existingKeys, onEditExisting, contentRef }: { note: Note; threadId: string; fresh?: boolean; expanded?: boolean; entering?: boolean; onExpandedChange?: (value: boolean) => void; confirmingDelete?: boolean; onArmDelete?: () => void; onDisarmDelete?: () => void; onAdded?: (key: string) => void; onForgotten?: (key: string) => void; onDeleted?: (key: string) => void; forgetRef?: (node: HTMLButtonElement | null) => void; existingKeys?: ReadonlySet<string>; onEditExisting?: (key: string) => void; contentRef?: (node: HTMLTextAreaElement | null) => void }) {
   const [key, setKey] = useState(note.key), [content, setContent] = useState(note.content), [busy, setBusy] = useState(false), [busyAction, setBusyAction] = useState<null | 'save' | 'delete'>(null), [error, setError] = useState(''), [dirtyUi, setDirtyUi] = useState(false);
   const [keyError, setKeyError] = useState(''), [contentError, setContentError] = useState(''), [keyTaken, setKeyTaken] = useState(false);
   const [recovery, setRecovery] = useState<'pending' | 'failed' | 'ready'>('pending'), [attempt, setAttempt] = useState(0), [conflictOpen, setConflictOpen] = useState(false), [armUseSaved, setArmUseSaved] = useState(false);
@@ -185,7 +185,7 @@ export function MemoryNote({ note, threadId, fresh = false, expanded = true, onE
   const editExisting = () => { const target = key; onExpandedChange?.(false); onEditExisting?.(target); };
   const forgetCopy = dirtyUi ? `Forget “${note.key}” and discard unsaved changes?` : `Forget “${note.key}”?`;
   const forgetConfirmationLabel = dirtyUi ? `Confirm forget ${note.key} and discard unsaved changes` : `Confirm forget ${note.key}`;
-  return <form className="memory-note" onSubmit={event => { event.preventDefault(); submit(); }} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); return; } if (fresh && event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onExpandedChange?.(false); } }}>
+  return <form className={`memory-note${fresh || entering ? ' memory-note-enter' : ''}`} onSubmit={event => { event.preventDefault(); submit(); }} onKeyDown={event => { if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !event.nativeEvent.isComposing) { event.preventDefault(); submit(); return; } if (fresh && event.key === 'Escape' && !event.nativeEvent.isComposing) { event.preventDefault(); event.stopPropagation(); onExpandedChange?.(false); } }}>
     {fresh ? <><label>Note key<input ref={keyInput} aria-label="Note key" required pattern="[a-zA-Z0-9][a-zA-Z0-9_.\-]{0,63}" placeholder="e.g. date-format" value={key} disabled={blocked || inFlight.current === 'delete'} aria-invalid={visibleKeyError || showKeyTaken ? true : undefined} aria-describedby={`${keyLimitId}${visibleKeyError ? ` ${keyErrorId}` : ''}${showKeyTaken ? ` ${keyTakenId}` : ''}`} onChange={e => edit(e.target.value, content)} />{visibleKeyError && <p className="memory-field-error" role="alert" id={keyErrorId}>{visibleKeyError}</p>}<span className={`memory-count${key.length > 64 ? ' is-over' : ''}`} aria-hidden="true">{key.length}/64</span><span className="sr-only" id={keyLimitId}>Maximum 64 characters</span></label>{showKeyTaken && <NoteKeyTaken id={keyTakenId} noteKey={key} onEdit={editExisting} />}</> : <header><strong>{note.key}</strong><small>{note.author === 'agent' ? 'Agent note' : 'Your note'}{note.updatedAt && formatNoteAge(note.updatedAt) ? <> · <span title={note.updatedAt}>{formatNoteAge(note.updatedAt)}</span></> : null}</small></header>}
     <label><span className="memory-field-label">Note content</span><textarea ref={setContentInput} aria-label={fresh ? 'Note content: new thread note' : `Note content: ${note.key}`} required rows={3} disabled={blocked || inFlight.current === 'delete'} placeholder="A decision or constraint to remember…" value={content} aria-invalid={visibleContentError ? true : undefined} aria-describedby={visibleContentError ? `${contentLimitId} ${contentErrorId}` : contentLimitId} onChange={e => edit(key, e.target.value)} />{visibleContentError && <p className="memory-field-error" role="alert" id={contentErrorId}>{visibleContentError}</p>}<span className={`memory-count${contentBytes > 768 ? ' is-over' : ''}`} aria-hidden="true">{contentBytes}/768 bytes</span><span className="sr-only" id={contentLimitId}>Maximum 768 UTF-8 bytes</span></label>
     {fresh ? <div className="memory-recovery-slot">
@@ -203,6 +203,8 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
   const [confirmingDeleteKey, setConfirmingDeleteKey] = useState<string | null>(null);
   const [announced, setAnnounced] = useState('');
   const [focusRequest, setFocusRequest] = useState(0);
+  const [enteringKeys, setEnteringKeys] = useState<ReadonlySet<string>>(new Set());
+  const enteringTimers = useRef(new Map<string, ReturnType<typeof setTimeout>>());
   const view = useMemo(() => ({ threadId }), [threadId]), currentView = useRef<typeof view | null>(null);
   // A removed row may acknowledge later; only its committed thread view may hand off focus.
   useLayoutEffect(() => { currentView.current = view; return () => { if (currentView.current === view) currentView.current = null; }; }, [view]);
@@ -211,6 +213,30 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
   const forgetButtons = useRef(new Map<string, HTMLButtonElement>());
   const pendingFocus = useRef<{ thread: string; deletedKey: string; candidates: string[] } | null>(null);
   const setExpanded = useCallback((value: boolean) => { setAddingThread(value ? threadId : undefined); if (value) setAnnounced(''); if (!value) addButton.current?.focus(); }, [threadId]);
+  useEffect(() => {
+    const timers = enteringTimers.current;
+    return () => { for (const timer of timers.values()) clearTimeout(timer); timers.clear(); };
+  }, []);
+  useLayoutEffect(() => {
+    for (const timer of enteringTimers.current.values()) clearTimeout(timer);
+    enteringTimers.current.clear();
+    setEnteringKeys(current => current.size ? new Set() : current);
+  }, [threadId]);
+  const noteAdded = useCallback((key: string) => {
+    setAnnounced(`Note “${key}” added.`);
+    setEnteringKeys(current => new Set(current).add(key));
+    const existing = enteringTimers.current.get(key);
+    if (existing) clearTimeout(existing);
+    enteringTimers.current.set(key, setTimeout(() => {
+      enteringTimers.current.delete(key);
+      setEnteringKeys(current => {
+        if (!current.has(key)) return current;
+        const next = new Set(current);
+        next.delete(key);
+        return next;
+      });
+    }, 180));
+  }, []);
   const adding = Boolean(threadId && addingThread === threadId);
   const notes = (snapshot.memory ?? []).filter(note => note.threadId === threadId);
   const existingKeys = new Set(notes.map(note => note.key));
@@ -244,5 +270,5 @@ export function TaskMemory({ snapshot, threadId }: { snapshot: Snapshot; threadI
     return () => clearTimeout(timer);
   }, [confirmingDeleteKey, snapshot.memory, threadId]);
   const totalBytes = totalNoteBytes(notes);
-  return <section className="task-memory" aria-label="Thread memory"><span role="status" aria-live="polite" className="sr-only">{announced}</span><header><BookOpen size={16} /><h2>Thread memory</h2>{threadId && <span>{notes.length}/12 · <span title="Total storage used across this thread's notes (4096 bytes max)">{totalBytes}/4096 bytes</span></span>}<button ref={addButton} className="icon-button" aria-label="Add memory note" aria-expanded={adding} disabled={!threadId || notes.length >= 12} title={!threadId ? 'Choose a conversation first' : undefined} aria-describedby={!threadId ? 'memory-add-disabled-hint' : undefined} onClick={() => setExpanded(!adding)}><Plus size={15} /></button></header>{!threadId && <span className="sr-only" id="memory-add-disabled-hint">Choose a conversation first</span>}{(notes.length >= 12 || totalBytes >= 4096) && <p className="memory-limit-note">{totalBytes >= 4096 ? 'Thread notes are full. Remove or shorten a note to add another.' : '12 notes saved. Remove a note to add another.'}</p>}{!notes.length && !adding && <p className="muted">No saved notes.</p>}{threadId && notes.map(note => <MemoryNote key={`${threadId}:saved:${note.key}`} note={note} threadId={threadId} confirmingDelete={confirmingDeleteKey === note.key} onArmDelete={() => setConfirmingDeleteKey(note.key)} onDisarmDelete={() => setConfirmingDeleteKey(null)} onForgotten={key => setAnnounced(`Note “${key}” forgotten.`)} onDeleted={deleted} forgetRef={node => { if (node) forgetButtons.current.set(note.key, node); else forgetButtons.current.delete(note.key); }} contentRef={registerNote(note.key)} />)}{threadId && <MemoryNote key={`${threadId}:create`} fresh expanded={adding} existingKeys={existingKeys} onEditExisting={editExisting} onExpandedChange={setExpanded} onAdded={key => setAnnounced(`Note “${key}” added.`)} threadId={threadId} note={{ id: '', threadId, key: '', content: '', revision: 0, author: 'user', updatedAt: '' }} />}</section>;
+  return <section className="task-memory" aria-label="Thread memory"><span role="status" aria-live="polite" className="sr-only">{announced}</span><header><BookOpen size={16} /><h2>Thread memory</h2>{threadId && <span>{notes.length}/12 · <span title="Total storage used across this thread's notes (4096 bytes max)">{totalBytes}/4096 bytes</span></span>}<button ref={addButton} className="icon-button" aria-label="Add memory note" aria-expanded={adding} disabled={!threadId || notes.length >= 12} title={!threadId ? 'Choose a conversation first' : undefined} aria-describedby={!threadId ? 'memory-add-disabled-hint' : undefined} onClick={() => setExpanded(!adding)}><Plus size={15} /></button></header>{!threadId && <span className="sr-only" id="memory-add-disabled-hint">Choose a conversation first</span>}{(notes.length >= 12 || totalBytes >= 4096) && <p className="memory-limit-note">{totalBytes >= 4096 ? 'Thread notes are full. Remove or shorten a note to add another.' : '12 notes saved. Remove a note to add another.'}</p>}{!notes.length && !adding && <p className="muted">No saved notes.</p>}{threadId && notes.map(note => <MemoryNote key={`${threadId}:saved:${note.key}`} note={note} threadId={threadId} entering={enteringKeys.has(note.key)} confirmingDelete={confirmingDeleteKey === note.key} onArmDelete={() => setConfirmingDeleteKey(note.key)} onDisarmDelete={() => setConfirmingDeleteKey(null)} onForgotten={key => setAnnounced(`Note “${key}” forgotten.`)} onDeleted={deleted} forgetRef={node => { if (node) forgetButtons.current.set(note.key, node); else forgetButtons.current.delete(note.key); }} contentRef={registerNote(note.key)} />)}{threadId && <MemoryNote key={`${threadId}:create`} fresh expanded={adding} existingKeys={existingKeys} onEditExisting={editExisting} onExpandedChange={setExpanded} onAdded={noteAdded} threadId={threadId} note={{ id: '', threadId, key: '', content: '', revision: 0, author: 'user', updatedAt: '' }} />}</section>;
 }
