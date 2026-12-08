@@ -240,6 +240,23 @@ it("spares an aged digest-named file whose bytes do not hash to its name", async
   await readdir(blobRoot(store)).then((names) => expect(names).toContain(name));
 });
 
+it("spares an oversized digest-named file without buffering it whole", async () => {
+  const { store } = await fixture();
+  // A file beyond the journal blob bound is uncertain ownership. The
+  // ownership proof must stream with a byte cap rather than read the entire
+  // object into memory before the limit applies.
+  const name = "1".repeat(64);
+  await mkdir(blobRoot(store), { recursive: true });
+  const target = join(blobRoot(store), name);
+  await writeFile(target, Buffer.alloc(8 * 1024 * 1024 + 1, 7));
+  const old = new Date(Date.now() - 48 * 3600 * 1000);
+  await utimes(target, old, old);
+  const report = await gc(store);
+  expect(report.checkpointBlobs.collected).toBe(0);
+  expect(report.checkpointBlobs.skipped).toBe(1);
+  await readdir(blobRoot(store)).then((names) => expect(names).toContain(name));
+});
+
 it("spares a same-size replacement swapped in during the settle window", async () => {
   const { store } = await fixture();
   const orphanPath = await plantOrphan(blobRoot(store), Buffer.from("race-replacement"));

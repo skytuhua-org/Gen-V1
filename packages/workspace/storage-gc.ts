@@ -1,8 +1,9 @@
+import { createHash } from "node:crypto";
+import { createReadStream } from "node:fs";
 import { lstat, readdir, rm } from "node:fs/promises";
-import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../storage/store.ts";
-import { sha256hex, EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal.ts";
+import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal.ts";
 
 // #3700 (audit H14a,L-WS1) — production collection of expired checkpoint and
 // edit-journal blob data. Blob roots are content-addressed: a digest-named
@@ -22,6 +23,31 @@ import { sha256hex, EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal.ts";
 // file identity is unchanged between the passes. Objects whose bytes do not
 // hash to their own name are uncertain ownership and are skipped, never
 // deleted.
+
+/** Bounded streaming digest: reads at most maxBytes+1 bytes of the file and
+ *  resolves null when the file is unreadable or exceeds the bound, so callers
+ *  never buffer unbounded content before a size limit can apply. */
+function hashFileBounded(path: string, maxBytes: number): Promise<string | null> {
+  return new Promise((resolvePromise) => {
+    const hash = createHash("sha256");
+    let total = 0;
+    let settled = false;
+    const done = (value: string | null) => {
+      if (settled) return;
+      settled = true;
+      stream.destroy();
+      resolvePromise(value);
+    };
+    const stream = createReadStream(path);
+    stream.on("data", (chunk: Buffer) => {
+      total += chunk.byteLength;
+      if (total > maxBytes) return done(null);
+      hash.update(chunk);
+    });
+    stream.on("error", () => done(null));
+    stream.on("end", () => done(hash.digest("hex")));
+  });
+}
 
 const DIGEST_NAME = /^[0-9a-f]{64}$/;
 const STAGING_NAME = /^\.[0-9a-f]{64}\.[0-9a-f-]+\.tmp$/;
@@ -149,10 +175,13 @@ async function collectOne(root: string, candidate: Candidate, live: ReadonlySet<
   // Ownership proof: a digest-named object is collectible only when its bytes
   // still hash to its own name. Torn or tampered content is uncertain
   // ownership and is skipped, never deleted. Reads stay inside the journal
-  // blob bound; oversized content is likewise uncertain ownership.
+  // blob bound; oversized content is likewise uncertain ownership. The digest
+  // stream caps at the bound plus one byte rather than buffering the whole
+  // file, so an arbitrarily large object cannot spike memory or IO before the
+  // limit applies.
   if (!staging) {
-    const bytes = await readFile(target).catch(() => null);
-    if (!bytes || bytes.byteLength > EDIT_JOURNAL_BLOB_MAX_BYTES || sha256hex(bytes) !== candidate.name) return "skipped";
+    const digest = await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES);
+    if (!digest || digest !== candidate.name) return "skipped";
   }
   if (dryRun) return "collected";
   try {
