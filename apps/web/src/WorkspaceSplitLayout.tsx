@@ -140,8 +140,8 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   if(!rect||!size.width||!size.height)return;
   event.preventDefault();event.stopPropagation();
   if(busy||pending.current||floatGesture.current||resize.current||corner.current)return;
-  const step=event.shiftKey?32:8,dx=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0,dy=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
-  const next=clampChatRect({...rect,x:rect.x+dx,y:rect.y+dy},{width:size.width,height:size.height});
+  const viewport={width:size.width,height:size.height},step=event.shiftKey?32:8,dx=event.key==='ArrowLeft'?-step:event.key==='ArrowRight'?step:0,dy=event.key==='ArrowUp'?-step:event.key==='ArrowDown'?step:0;
+  const bounds=chatBounds(viewport),next=event.key==='Home'?clampChatRect({...rect,x:bounds.right-rect.width,y:bounds.bottom-rect.height},viewport):clampChatRect({...rect,x:rect.x+dx,y:rect.y+dy},viewport);
   if(next.x===rect.x&&next.y===rect.y)return;
   setFloatRects(current=>({...current,[viewId]:next}));
   announceFloatStatus(viewId,`Window position ${Math.round(next.x)} across, ${Math.round(next.y)} down.`);

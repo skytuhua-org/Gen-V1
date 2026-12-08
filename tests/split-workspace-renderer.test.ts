@@ -528,6 +528,8 @@ it('announces exact keyboard movement and resize geometry with a 24px resize tar
   await browserExpect(status).toHaveText('Window size 488 by 680 pixels.');
   await tab.keyboard.press('Shift+ArrowDown');
   await browserExpect(status).toHaveText('Window size 488 by 712 pixels.');
+  await grip.focus();await tab.keyboard.press('Home');
+  await browserExpect(status).toHaveText('Window position 932 across, 168 down.');
   await tab.waitForTimeout(1100);await browserExpect(status).toHaveText('');
  }finally{await tab.close();}
 });
