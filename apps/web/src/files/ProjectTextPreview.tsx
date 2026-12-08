@@ -1,3 +1,4 @@
+import { clamp } from "../../../../packages/ui-shell/format-utils";
 import {
 	useCallback,
 	useEffect,
@@ -29,9 +30,6 @@ export function parseSourceLines(text: string): SourceLine[] {
 	}
 	lines.push({ start: at, end: text.length });
 	return lines;
-}
-function clamp(value: number, low: number, high: number) {
-	return Math.max(low, Math.min(high, value));
 }
 /** Rows outside the host logical-line model, including the preview's phantom trailing row, are not attribution picks. */
 export function canPickLineAttributionRow(row: number, lineCount: number): boolean {

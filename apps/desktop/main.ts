@@ -4,7 +4,7 @@ import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {writeFile,mkdir,lstat} from 'node:fs/promises';
 import {mkdirSync,existsSync,writeSync} from 'node:fs';
 import {createRequire} from 'node:module';
-import {GITHUB_DEVICE_URL,githubDevicePopup} from './github-device-policy.ts';
+import {GITHUB_DEVICE_URL,githubDeviceAllowed} from './github-device-policy.ts';
 import {createDesktopUpdater,type DesktopUpdater,type DesktopUpdateDriver,type UpdateStatus} from './updater.ts';
 import {checkInstalledCompatibility} from '../../packages/plugins/installation.ts';
 import {bindBrowserNavigationFence,createControlBridge,loadWindowsWindowBridge,type BridgeBrowser} from './control-bridge.ts';
@@ -15,7 +15,7 @@ import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
 import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,externalLinkUrl,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
-import {createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,requestBackendShutdown,startupErrorDiagnostic,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
+import {createBackendRestartSupervisor,createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,startupErrorDiagnostic,terminateBackendProcess,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
 import {ensureMainDockedBrowser} from './docked-browser.ts';
 import {nativeBrowserBounds,nativeBrowserPreviewBounds} from './browser-bounds.ts';
@@ -59,7 +59,7 @@ app.setName('Gen V1');
 const profileRoot=testData?resolve(testData,'desktop-profile'):join(app.getPath('appData'),'GenerativeHarnessDesktop');mkdirSync(profileRoot,{recursive:true});mkdirSync(join(profileRoot,'session'),{recursive:true});app.setPath('userData',profileRoot);app.setPath('sessionData',join(profileRoot,'session'));
 app.commandLine.appendSwitch('disable-quic');app.commandLine.appendSwitch('disable-features','WebTransport,DirectSockets');
 const stateFile=join(app.getPath('userData'),'desktop-windows.json');
-let saved:SavedWindow[]=[],saveTimer:ReturnType<typeof setTimeout>|undefined,backend:ChildProcess|undefined,backendOrigin='',backendError:string|undefined,launchToken='',quitting=false,quitPending=false,restarting=false;
+let saved:SavedWindow[]=[],saveTimer:ReturnType<typeof setTimeout>|undefined,backend:ChildProcess|undefined,backendOrigin='',backendError:string|undefined,launchToken='',quitting=false,quitPending=false;
 let updater:DesktopUpdater|undefined,osSessionEnding=false,restartForUpdate=false;
 let updateStatus:UpdateStatus={state:'unavailable',message:'Install Gen to receive automatic updates.'};
 let appZoom=1,zoomSequence=0;
@@ -227,9 +227,46 @@ async function openSurface(raw:unknown,sourceBounds?:DesktopBounds,fromTray=fals
  const readyPromise=new Promise<DesktopWindowInfo>((resolve,reject)=>{resolveReady=resolve;rejectReady=reject;});void readyPromise.catch(()=>{});
  const record:WindowRecord={id,surface,window:native,url,ready:false,settled:false,visible:fromTray||previous?.visible!==false&&!(hiddenLaunch&&restoringLayout),trayRestorePending:fromTray,launchHidden:hiddenLaunch&&restoringLayout||undefined,normalBounds:createNormalBounds(bounds),placement:placement??captureDesktopPlacement(bounds,all),appliedBounds:bounds,monitorRescued:!!placement&&!all.some(display=>display.id===placement.displayId),resolveReady,rejectReady,readyPromise,readyTimer:setTimeout(()=>{if(record.ready)return;if(surface.kind==='main')startupDiagnostic('main-deadline');record.settled=true;record.rejectReady(Error('The detached window did not become ready. Your original view remains available.'));loseBrowserOwner(record);native.destroy();},20000)};
  windows.set(id,record);broadcast();
- native.webContents.setWindowOpenHandler(details=>githubDevicePopup(details,{surface,expectedUrl:url.split('#')[0]!,currentUrl:native.webContents.mainFrame.url.split('#')[0]!},()=>shell.openExternal(GITHUB_DEVICE_URL,{activate:true})));native.webContents.on('will-attach-webview',event=>event.preventDefault());
- native.webContents.on('will-navigate',(event,next)=>{if(next!==url)event.preventDefault();});native.webContents.on('will-redirect',(event,next)=>{if(next!==url)event.preventDefault();});
+ native.webContents.setWindowOpenHandler(()=>({action:'deny'}));native.webContents.on('will-attach-webview',event=>event.preventDefault());
+ let restoringLaunchDocument=false;
+ const restoreLaunchDocument=(next:string)=>{
+  if(restoringLaunchDocument||next!==record.url||next===url||quitting||native.isDestroyed())return;
+  restoringLaunchDocument=true;
+  // A new document needs the original launch fragment. Use the URL owned
+  // by this window and keep fragment navigation within the current document.
+  setImmediate(()=>{
+   // Starting another navigation inside Electron's commit handler can
+   // interfere with the previous navigation completing.
+   if(quitting||native.isDestroyed()||record.url!==next||native.webContents.getURL()!==next){restoringLaunchDocument=false;return;}
+   record.url=url;
+   void native.loadURL(url).catch(error=>{
+    restoringLaunchDocument=false;
+    if(native.isDestroyed())return;
+    if(record.url===url&&native.webContents.getURL()===next)record.url=next;
+    if(surface.kind==='main')startupDiagnostic('main-load-failed',startupErrorDiagnostic(error));
+   });
+  });
+ };
+ native.webContents.on('will-navigate',(event,next)=>{
+  // A reload of the current anchored document remains on the exact owned URL.
+  if(next!==url&&next!==record.url)event.preventDefault();
+ });
+ native.webContents.on('will-redirect',(event,next)=>{if(next!==url)event.preventDefault();});
  native.webContents.on('did-start-navigation',(_event,_next,inPlace,mainFrame)=>{if(surface.kind==='main'&&mainFrame&&!inPlace)openProjectDelivery.rendererNotReady();});
+ native.webContents.on('did-navigate-in-page',(_event,next,isMainFrame)=>{
+  if(!isMainFrame||next.split('#',1)[0]!==url.split('#',1)[0])return;
+  record.url=next;
+  if(restoringLaunchDocument&&next===url){
+   restoringLaunchDocument=false;
+   // Chromium can restore the fragment without creating a new document.
+   // Reload only after the canonical fragment has committed.
+   setImmediate(()=>{if(!quitting&&!native.isDestroyed()&&native.webContents.getURL()===url)native.webContents.reload();});
+  }
+ });
+ native.webContents.on('did-navigate',(_event,next)=>{
+  if(next===url){restoringLaunchDocument=false;record.url=url;}
+  else restoreLaunchDocument(next);
+ });
  native.webContents.on('will-frame-navigate',event=>{if(!event.isMainFrame&&!trustedDesktopSubframe(event.url,backendOrigin,`http://localhost:${widgetPort}`))event.preventDefault();});
  native.webContents.session.setPermissionRequestHandler((_contents,_permission,callback)=>callback(false));native.webContents.session.setPermissionCheckHandler(()=>false);secureSessionDownloads(native.webContents.session);
  if(surface.kind==='main'){const reset=()=>openProjectDelivery.rendererNotReady();native.webContents.on('did-navigate',reset);native.webContents.on('render-process-gone',reset);native.on('closed',reset);}
@@ -414,6 +451,10 @@ function registerIpc(){
   try{if(!await requestClose(record))throw Error('Save the window edits before attaching it');if(main.window.isDestroyed())throw Error('The main window closed before attachment. Your detached view is still available.');if(record.browser)moveBrowser(record.browser,main,true);const surface=record.surface;destroyWindow(record);broadcast(surface);}catch(error){cancelClose(record);throw error;}
  }));
  handle(channels.minimize,record=>record.window.minimize());
+ handle(channels.openGitHubDevice,(record,value)=>{
+  if(value!==undefined||!record.ready||quitting||quitPending||!githubDeviceAllowed(record.surface))throw Error('GitHub device action denied.');
+  return shell.openExternal(GITHUB_DEVICE_URL,{activate:true});
+ });
  handle(channels.loginItem,record=>{if(record.surface.kind!=='main')throw Error('This action is unavailable outside the workspace.');return loginItem.read();});
  handle(channels.setLoginItem,(record,value)=>{if(record.surface.kind!=='main')throw Error('This action is unavailable outside the workspace.');return loginItem.set(parseDesktopLoginItemChange(value));});
  handle(channels.openStartupApps,record=>{if(record.surface.kind!=='main')throw Error('This action is unavailable outside the workspace.');return loginItem.openStartupApps();});
@@ -468,17 +509,14 @@ function registerIpc(){
  });
  app.on('will-quit',()=>{quickAsk?.destroy();globalShortcut.unregisterAll();});
 }
+const backendRestarts=createBackendRestartSupervisor({
+ launch:startBackend,
+ report:message=>{backendError=message;broadcast();},
+ isShuttingDown:()=>quitting,
+});
 function scheduleBackendRestart(child:ChildProcess){
  if(quitting||backend!==child)return;
- backendError='The local backend stopped. Reconnecting…';broadcast();
- if(restarting)return;
- restarting=true;
- setTimeout(()=>{
-  void startBackend().catch(error=>{
-   if(quitting)return;
-   backendError='Backend restart failed: '+String(error instanceof Error?error.message:error).slice(0,500);broadcast();
-  }).finally(()=>{restarting=false;});
- },700);
+ backendRestarts.childStopped();
 }
 async function startBackend():Promise<void>{
  // An accepted quit owns backend shutdown even if a restart timer was already queued.
@@ -494,7 +532,11 @@ async function startBackend():Promise<void>{
  const stderr=createBackendStderrTail();child.stderr?.on('data',(bytes:Buffer)=>{stderr.write(bytes);output?.write('stderr',bytes);});child.stderr?.once('end',stderr.end);child.stdout?.on('data',(bytes:Buffer)=>output?.write('stdout',bytes));
  try{
  const value=await waitForBackendReady(child,token,backendPort,stderr.read,observeStartup);
- if(quitting||backend!==child)return;
+ if(quitting||backend!==child){
+  if(backend===child)backend=undefined;
+  try{await terminateBackendProcess(child,token);}catch{/* Startup cleanup is best effort; the retry remains bounded. */}
+  return;
+ }
  const oldRelay=workspaceRelay;workspaceRelay=undefined;
  await finishBackendStartup(child,oldRelay?.close(),stderr.read,()=>{
   if(quitting||backend!==child)return;
@@ -507,6 +549,15 @@ async function startBackend():Promise<void>{
   });
   backendError=undefined;broadcast();deliverOpenProject();
  },observation=>{if(!quitting)observeStartup(observation);});
+ }catch(error){
+  if(backend===child)backend=undefined;
+  try{await terminateBackendProcess(child,token);}catch{/* Startup cleanup is best effort; preserve the original startup failure. */}
+  if(child.pid&&(child.exitCode===null&&!child.signalCode)){
+   const failure=error instanceof Error?error:Error(String(error));
+   (failure as Error&{retryable?:boolean}).retryable=false;
+   throw failure;
+  }
+  throw error;
  }finally{try{if(output)startupDiagnostic('backend-output',null,output.read().streams);}catch{/* Emitting captured output is best effort. */}}
 }
 
@@ -599,18 +650,9 @@ async function stopBackend():Promise<boolean>{
  let clean=true;
  try{await workspaceRelay?.close();}catch{clean=false;}workspaceRelay=undefined;
  try{await signInFlows.close();}catch{clean=false;}
- const child=backend;if(!child||child.exitCode!==null||child.signalCode)return false;
- let acknowledged=false;const token=launchToken;
- const message=(value:unknown)=>{if(value&&typeof value==='object'&&(value as Record<string,unknown>).type==='harness.stopped'&&(value as Record<string,unknown>).token===token)acknowledged=true;};
- child.on('message',message);
- let timer:ReturnType<typeof setTimeout>|undefined;
- const stopped=new Promise<boolean>(resolve=>child.once('exit',code=>resolve(code===0)));
- try{
-  requestBackendShutdown(child,token,()=>{clean=false;});
-  const graceful=await Promise.race([stopped,new Promise<false>(resolve=>{timer=setTimeout(()=>resolve(false),11000);})]);
-  if(!graceful&&child.pid){if(process.platform==='win32'){await new Promise<void>(resolve=>{const kill=spawn(join(process.env.SystemRoot??'C:/Windows','System32/taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});kill.once('error',()=>resolve());kill.once('exit',()=>resolve());});}else child.kill('SIGKILL');}
-  return clean&&graceful&&acknowledged;
- }finally{clearTimeout(timer);child.removeListener('message',message);}
+ const child=backend;if(!child)return false;
+ const terminated=await terminateBackendProcess(child,launchToken);
+ return clean&&terminated;
 }
 function startUpdater(){
  if(!app.isPackaged||testData||!existsSync(join(dirname(app.getPath('exe')),'Uninstall Gen V1.exe')))return;
@@ -633,7 +675,7 @@ async function closeApplication(){
  savedStateFlushed=!layoutError;
  try{await backendRequest('harness.layout.save',{layout:captureLayout()});}catch{savedStateFlushed=false;}
  if(!activeWorkAtClose&&savedStateFlushed&&updater){try{if((await backendRequest('harness.update.prepare')).idle!==true)activeWorkAtClose=true;}catch{activeWorkAtClose=true;}}
- quitting=true;attentionPopups?.stop();attentionPopups=undefined;quickAsk?.stop();for(const record of [...windows.values()])destroyWindow(record);clearTimeout(saveTimer);
+ quitting=true;backendRestarts.shutdown();attentionPopups?.stop();attentionPopups=undefined;quickAsk?.stop();for(const record of [...windows.values()])destroyWindow(record);clearTimeout(saveTimer);
  try{await persistence.enqueue(async()=>{await mkdir(dirname(stateFile),{recursive:true});await writeFile(stateFile,JSON.stringify({version:1,startHiddenAtLogin,appZoom,windows:saved.slice(-24)}),{encoding:'utf8',mode:0o600});});}catch{savedStateFlushed=false;}
  const backendStoppedCleanly=await stopBackend();
  for(const browser of browsers.values())if(!browser.view.webContents.isDestroyed())browser.view.webContents.close({waitForBeforeUnload:false});

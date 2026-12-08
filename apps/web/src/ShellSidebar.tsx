@@ -49,6 +49,7 @@ import { useThreadMove } from './sidebar-thread-move';
 import { downloadThreadMarkdown } from './thread-export-api';
 import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
@@ -475,7 +476,7 @@ export function ShellSidebar({
             onSelect: async () => { const next = !item.presentation?.unread; if (await presentation(item, {unread: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`); }},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(errorMessage(cause, 'Thread presentation could not save.'), {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
