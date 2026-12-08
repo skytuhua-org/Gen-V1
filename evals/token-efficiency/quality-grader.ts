@@ -1,11 +1,11 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { z } from 'zod';
 import { criticalControls, qualityDimensions, qualityProtocolV1, type BlindQualityScore } from './quality.ts';
 import { canonicalJson } from './quality-evidence.ts';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const dimensionSchema = z.strictObject({
   correctness: z.number().int().min(0).max(40),
   completeness: z.number().int().min(0).max(25),

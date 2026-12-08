@@ -1,11 +1,11 @@
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {StringDecoder} from 'node:string_decoder';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {createReadStream} from 'node:fs';
 import {mkdir,readFile,writeFile,readdir,lstat,realpath,copyFile,unlink,rmdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {resolve,join,relative,isAbsolute,dirname,win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sha256File as hashFile,sha256Hex} from './hashing.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 import {SUBSCRIPTION_CONNECTIONS} from '../packages/contracts/connections.ts';
 import {verificationPorts,assertWrapperArguments} from './portable-verification.ts';
@@ -181,7 +181,6 @@ export function assertOwnedInstallEntries(entries:readonly RegistryEntry[],direc
  if(!installation||!uninstaller)throw Error('Owned install and uninstall entries are both required before cleanup.');
  return uninstaller;
 }
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 export async function packageContentManifest(directory:string,options:{installed?:boolean}={}):Promise<ContentManifest>{
  const root=await realpath(directory),files:ContentManifest['files']=[];let bytes=0,entries=0;
  async function walk(path:string,depth:number){
@@ -198,7 +197,7 @@ export async function packageContentManifest(directory:string,options:{installed
   }
  }
  await walk(root,0);files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
- return {files,bytes,sha256:createHash('sha256').update(JSON.stringify(files)).digest('hex')};
+ return {files,bytes,sha256:sha256Hex(JSON.stringify(files))};
 }
 export function assertMatchingContents(expected:ContentManifest,actual:ContentManifest){
  if(expected.files.length!==actual.files.length||expected.bytes!==actual.bytes||expected.sha256!==actual.sha256)throw Error('Installed and expected unpacked payload contents differ.');

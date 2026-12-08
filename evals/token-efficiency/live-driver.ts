@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
-import { createHash, scryptSync } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -553,7 +554,7 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 // masquerade as observed source.
 type ReadObservation = { path: string; content: string };
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
-  const sessionPath = join(dataDir, 'hermes', 'sessions', createHash('sha256').update(threadId).digest('hex') + '.json');
+  const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
   let session: { messages?: unknown[] };
   try { session = JSON.parse(await readFile(sessionPath, 'utf8')) as { messages?: unknown[] }; }
   catch { return []; }
@@ -833,7 +834,6 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   return total;
 }
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 // Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
 function accountScopeDigest(key: string): string {
   const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;

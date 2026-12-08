@@ -282,6 +282,44 @@ test('viewed marks propagate across open panels without erasing another panel’
  await expect(first.getByRole('checkbox',{name:'Mark b.txt as unviewed',exact:true})).toBeChecked();
 });
 
+test('reopened rows fade only for a new reopening in the mounted panel',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const row=panel.locator('.live-change-list li',{hasText:'a.txt'});
+ await panel.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(panel.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(row).toContainText('Changed since viewed');
+ await expect(row).toHaveClass(/viewed-reopened/);
+ expect(await row.evaluate(node=>getComputedStyle(node).animationName)).toBe('viewed-reopen-in');
+ state.revision='e'.repeat(64);
+ await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(row).not.toHaveClass(/viewed-reopened/);
+ await page.reload();
+ await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();
+ await expect(row).toContainText('Changed since viewed');
+ await expect(row).not.toHaveClass(/viewed-reopened/);
+});
+
+test('reduced motion suppresses even a newly reopened row fade',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const row=panel.locator('.live-change-list li',{hasText:'a.txt'});
+ await panel.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(panel.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+ await expect(row).toContainText('Changed since viewed');
+ await expect(row).toHaveClass(/viewed-reopened/);
+ expect(await row.evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
+});
+
 test('a stale panel cannot reopen or erase a mark written from a refreshed panel',async({page})=>{
  const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
  const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];

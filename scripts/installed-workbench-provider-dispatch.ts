@@ -1,7 +1,7 @@
 import {expect, type Page, type Request} from '@playwright/test';
-import {createHash} from 'node:crypto';
 import {lstat, mkdir, readFile, realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
+import {sha256Hex as sha256} from './hashing.ts';
 import {Store} from '../packages/storage/store.ts';
 import {registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import type {Message, Thread} from '../packages/contracts/index.ts';
@@ -89,7 +89,6 @@ function defaultFlags() {
   const flags = registeredCapabilityFlags();
   if (flags['ui.sourceWorkbenchV1'] || flags['memory.projectV1']) throw Error('Installed workbench verification requires production default-off flags in this process.');
 }
-const sha256 = (value: string) => createHash('sha256').update(value, 'utf8').digest('hex');
 const sourceContextKey = (threadId: string) => `source-context:${encodeURIComponent(threadId)}::`;
 
 function opencodeUserText(body: string): string {
@@ -179,7 +178,7 @@ export async function assertInstalledWorkbenchProfile(seed: InstalledWorkbenchSe
 async function screenshot(page: Page, directory: string, name: string) {
   const path = join(directory, name); await page.screenshot({path});
   const bytes = await readFile(path);
-  return {file: name, bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex'), viewport: await page.evaluate(() => ({width: innerWidth, height: innerHeight})), theme: await page.evaluate(() => document.documentElement.dataset.theme ?? document.body.dataset.theme ?? null)};
+  return {file: name, bytes: bytes.length, sha256: sha256(bytes), viewport: await page.evaluate(() => ({width: innerWidth, height: innerHeight})), theme: await page.evaluate(() => document.documentElement.dataset.theme ?? document.body.dataset.theme ?? null)};
 }
 
 /** IndexedDB reads in the owned renderer. Values are returned, never source bodies. */

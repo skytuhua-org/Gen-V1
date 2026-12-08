@@ -1,5 +1,5 @@
 import {execFile,type ChildProcess} from 'node:child_process';
-import {randomBytes,createHash} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
 import {sha256Hex} from '../core/hash.ts';
 import {createServer,type Server} from 'node:http';
 import {mkdir,writeFile,lstat,readdir,mkdtemp,rm} from 'node:fs/promises';
@@ -35,7 +35,7 @@ class ObservedStdioTransport extends StdioClientTransport {
 interface Session {id:IntegrationId;key:string;scope:IntegrationScope;generation:number;client:Client;transport:ObservedStdioTransport;starting:Promise<void>;ready:boolean;released?:boolean;bridge?:Server;controllers:Set<AbortController>;closing?:Promise<void>;redactor?:SecretRedactor}
 interface OwnedCommand {id:IntegrationId;scope?:IntegrationScope;child:ChildProcess;settled:Promise<unknown>}
 interface Context7Permit {operationId:string;binding:Context7ExecutionBinding;signal:AbortSignal;assertCurrent():void;resolveSecret():Promise<string>;selected(session:Session):void}
-const hash=(value:string)=>createHash('sha256').update(value).digest('hex').slice(0,24);
+const hash=(value:string)=>sha256Hex(value).slice(0,24);
 const promptfooTools=new Set(['run_evaluation','list_evaluations','get_evaluation_details']);
 const graphTools=new Set(['query_graph','get_node','get_neighbors','get_community','god_nodes','graph_stats','shortest_path']);
 // Evaluator calls time out after five minutes; only much older owned inputs are definitely abandoned.

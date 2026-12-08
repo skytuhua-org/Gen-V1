@@ -1,11 +1,10 @@
 import {spawn,spawnSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,isAbsolute,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
+import {sha256File as hashFile,sha256Hex} from './hashing.ts';
 import type {BridgeWindowIdentity,WindowsWindowBridge} from '../apps/desktop/control-bridge.ts';
 
 type Receipt=Record<string,unknown>;
@@ -31,7 +30,6 @@ static class M16WindowHelper {
 }
 `;
 
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 function assertPng(frame:{data:Buffer;width:number;height:number}){
  if(frame.width<=0||frame.height<=0||frame.data.length<33||!frame.data.subarray(0,8).equals(PNG))throw Error('Captured frame is not a positive PNG.');
  if(frame.data.readUInt32BE(16)!==frame.width||frame.data.readUInt32BE(20)!==frame.height)throw Error('Captured PNG dimensions differ from the frame record.');
@@ -45,7 +43,7 @@ async function waitFor<T>(label:string,read:()=>Promise<T|false>,timeoutMs=15000
  throw Error('Timed out waiting for '+label+(lastError instanceof Error?': '+lastError.message:'.'));
 }
 async function captureOutcome(bridge:WindowsWindowBridge,bindingId:string){
- try{const frame=await bridge.captureWindow(bindingId);assertPng(frame);return {status:'captured',bytes:frame.data.length,width:frame.width,height:frame.height,sha256:createHash('sha256').update(frame.data).digest('hex')};}
+ try{const frame=await bridge.captureWindow(bindingId);assertPng(frame);return {status:'captured',bytes:frame.data.length,width:frame.width,height:frame.height,sha256:sha256Hex(frame.data)};}
  catch(error){return {status:'refused',code:(error as {code?:string}).code??'ERROR',message:error instanceof Error?error.message.slice(0,180):'capture failed'};}
 }
 function killOwned(pid:number|undefined){

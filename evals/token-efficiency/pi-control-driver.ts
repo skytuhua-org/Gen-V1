@@ -1,4 +1,5 @@
-import { createHash, randomUUID, scryptSync } from 'node:crypto';
+import { randomUUID, scryptSync } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -49,7 +50,6 @@ type Row = {
 };
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 function accountScopeDigest(key: string): string {
   const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
   if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');

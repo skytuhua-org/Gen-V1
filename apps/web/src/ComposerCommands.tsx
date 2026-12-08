@@ -159,8 +159,8 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       return true;
     }
     if ((event.key === 'Enter' || event.key === 'Tab') && !event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
-      if (event.key === 'Enter' && error) {event.preventDefault(); setReload(value => value + 1); return true;}
       if (selected) {event.preventDefault(); void choose(selected); return true;}
+      if (event.key === 'Enter' && error && !selected) {event.preventDefault(); setReload(value => value + 1); return true;}
       if (event.key === 'Enter') {event.preventDefault(); if (!options.length) close(); return true;}
     }
     return false;
@@ -187,7 +187,7 @@ export function ComposerCommands({ref, input, draft, threadId, projectId, disabl
       {Boolean(unavailableSources.length) && <div role="status" aria-label="Unavailable skill sources" className="composer-command-unavailable">{unavailableSources.map(source => <div key={source.id}><span>{source.label}</span><span>{source.availability.status === 'unavailable' ? availabilityLabel[source.availability.reason] : ''}</span></div>)}</div>}
       {page?.nextCursor && <button type="button" className="composer-command-more" disabled={!canLoadMore} onPointerDown={event => event.preventDefault()} onClick={() => void loadMore()}>Load more skills</button>}
       <div className="composer-command-hint" aria-hidden="true">
-        {error ? <span>Enter Retry · Esc Close</span> : options.length ? <span>↑↓ PgUp PgDn Navigate · Enter Tab Select · {canLoadMore && 'End Load more · '}Esc Close</span> : <span>Esc Close</span>}
+        {error ? <span>{selected ? '↑↓ Navigate · Enter Tab Select · Esc Close' : 'Enter Retry · Esc Close'}</span> : options.length ? <span>↑↓ PgUp PgDn Navigate · Enter Tab Select · {canLoadMore && 'End Load more · '}Esc Close</span> : <span>Esc Close</span>}
       </div>
     </Popover>
     {!open && error && <div role="status" className="composer-command-error">{error}<button type="button" aria-label="Dismiss command error" onClick={() => setError('')}><X size={13}/></button></div>}

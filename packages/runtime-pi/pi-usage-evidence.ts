@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Json } from '../core/hash.ts';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 
@@ -50,7 +51,7 @@ function derivedPricing(selected: Model, raw: Raw): AttemptUsageInputV1['pricing
   if (uncached < 0) return null;
   const amount = (uncached * inputRate + cacheRead * cacheReadRate + cacheWrite * cacheWriteRate + output * outputRate) / 1_000_000;
   if (!Number.isFinite(amount) || amount < 0) return null;
-  const version = `pi-openai-cost-${createHash('sha256').update(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).digest('hex').slice(0, 16)}`;
+  const version = `pi-openai-cost-${sha256Json({ inputRate, outputRate, cacheReadRate, cacheWriteRate }).slice(0, 16)}`;
   return { amount, currency: 'USD', version };
 }
 

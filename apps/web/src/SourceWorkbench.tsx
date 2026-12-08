@@ -75,9 +75,11 @@ export function SourceWorkbenchProvider({owner,ownerEpoch='',active=true,snapsho
  const reloadInputs=async()=>{
   if(!owner||!isCurrent())return;
   const generation=++inputRead.current;
-  const pending=await pendingInputRecoveries(owner).catch(cause=>{report(cause);return [];});
-  try{const result=await api.inputs(owner,controller.current?.signal);if(isCurrent()&&generation===inputRead.current)setInputState({scope,inputs:result.inputs,pending,ready:true,error:''});}
-  catch(cause){if(isCurrent()&&generation===inputRead.current&&!controller.current?.signal.aborted)setInputState(previous=>({scope,inputs:previous?.scope===scope?previous.inputs:[],pending,ready:true,error:messageOf(cause)}));}
+  let recoveryError='';
+  const pending=await pendingInputRecoveries(owner).catch(cause=>{recoveryError=messageOf(cause);return [];});
+  if(!isCurrent()||generation!==inputRead.current)return;
+  try{const result=await api.inputs(owner,controller.current?.signal);if(isCurrent()&&generation===inputRead.current)setInputState({scope,inputs:result.inputs,pending,ready:true,error:recoveryError});}
+  catch(cause){if(isCurrent()&&generation===inputRead.current&&!controller.current?.signal.aborted)setInputState(previous=>({scope,inputs:previous?.scope===scope?previous.inputs:[],pending,ready:true,error:recoveryError||messageOf(cause)}));}
  };
  const persistView=(viewType:'SOURCES'|'EVIDENCE'|'RUN',selectedItem:string|null=null,scrollAnchor:WorkbenchViewV1['scrollAnchor']=null)=>{
   if(!owner||!isCurrent())return;

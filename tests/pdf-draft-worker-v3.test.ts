@@ -85,3 +85,30 @@ it("rejects all pending and replaces the worker after an unidentifiable response
   await expect(next).resolves.toEqual(draft);
   expect(FakeWorker.instances).toHaveLength(2);
 });
+
+
+it("terminates and replaces the shared worker after a request timeout", async () => {
+  vi.useFakeTimers();
+  const first = createPdfDraft(source, {});
+  const second = createPdfDraft(source, {});
+  const firstFailure = expect(first).rejects.toThrowError(/exceeded the preview time limit/);
+  const secondFailure = expect(second).rejects.toThrowError(/exceeded the preview time limit/);
+  vi.advanceTimersByTime(15_000);
+  await firstFailure; await secondFailure;
+  expect(FakeWorker.instances[0].terminated).toBe(true);
+  const next = createPdfDraft(source, {});
+  expect(FakeWorker.instances).toHaveLength(2);
+  FakeWorker.instances[1].respond(FakeWorker.instances[1].posted[0].message.id!, { draft });
+  await expect(next).resolves.toEqual(draft);
+});
+
+it("terminates and replaces the shared worker after a message error", async () => {
+  const failing = createPdfDraft(source, {});
+  FakeWorker.instances[0].onmessageerror?.();
+  await expect(failing).rejects.toThrowError("Invalid PDF draft worker response.");
+  expect(FakeWorker.instances[0].terminated).toBe(true);
+  const next = createPdfDraft(source, {});
+  expect(FakeWorker.instances).toHaveLength(2);
+  FakeWorker.instances[1].respond(FakeWorker.instances[1].posted[0].message.id!, { draft });
+  await expect(next).resolves.toEqual(draft);
+});

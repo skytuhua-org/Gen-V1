@@ -22,7 +22,7 @@ const verificationQaIntentSchema = z.strictObject({
   model: z.strictObject({modelId: id, accountId: id.nullable(), thinkingLevel: z.string().max(100).nullable()}),
 });
 export const verificationPrepareSchema = z.strictObject({
-  recipeId: z.string().min(1).max(100).optional(), baseRevision: z.number().int().min(0).optional(), profileId: id,
+  recipeId: z.string().min(1).max(100).optional(), baseRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER).optional(), profileId: id,
   phases: verificationRecipeV1Schema.shape.phases,
   sourceFiles: uniquePaths(512).refine(paths => paths.length > 0, 'Verification requires declared source inputs'), dependencyFiles: uniquePaths(64),
   readiness: readinessSchema.optional(), checklist: browserChecklistSchema.optional(), qa: verificationQaRequestSchema.optional(),
@@ -58,7 +58,7 @@ const verificationBindingMetadataSchema = z.strictObject({
 });
 /** Host-created approval metadata. This schema is never a model input. */
 export const verificationIntentSchema = z.strictObject({
-  version: z.literal(1), owner: toolOwnerSchema, executionId: id, baseRecipeRevision: z.number().int().min(0), priorDeclarationDigest: sha256HexSchema,
+  version: z.literal(1), owner: toolOwnerSchema, executionId: id, baseRecipeRevision: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER), priorDeclarationDigest: sha256HexSchema,
   recipe: verificationRecipeV1Schema, binding: verificationBindingMetadataSchema,
   sourceFiles: uniquePaths(512), dependencyFiles: uniquePaths(64), sourceCut: z.strictObject({codeDigest: sha256HexSchema, dependencyDigest: sha256HexSchema}),
   readiness: readinessSchema.nullable(), checklist: browserChecklistSchema.nullable(), requirements: z.array(verificationRequirementPlanSchema).min(1).max(128), qa: verificationQaIntentSchema.optional(), repair: verificationRepairIntentSchema.optional(),

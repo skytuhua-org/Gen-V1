@@ -206,7 +206,7 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     const decision = operationId ? document.querySelector<HTMLElement>(`[data-operation-id="${CSS.escape(operationId)}"]`) : null;
     if (decision) {
       pendingApproval.current = null; expandButton.current = null;
-      queueMicrotask(() => { if (decision.isConnected) { decision.scrollIntoView({ block: 'center', behavior: 'smooth' }); decision.querySelector<HTMLButtonElement>('button.primary')?.focus(); } });
+      queueMicrotask(() => { if (decision.isConnected) { decision.scrollIntoView({ block: 'center', behavior: readMotionPolicy() === 'full' ? 'smooth' : 'auto' }); decision.querySelector<HTMLButtonElement>('button.primary')?.focus(); } });
     } else if (expandButton.current) {
       const button = expandButton.current; expandButton.current = null;
       queueMicrotask(() => { if (button.isConnected) button.focus(); });
@@ -259,8 +259,8 @@ export function Artifact({ artifact: incoming, snapshot, theme, refresh, onDirty
     if (sourceClosing) return;
     setSourceOpen(false);
     setSourceClosing(true);
-    const motion = document.documentElement.getAttribute('data-motion');
-    const closeDelay = motion === 'off' ? 0 : motion === 'reduced' ? 1 : 100;
+    const policy = readMotionPolicy();
+    const closeDelay = policy === 'off' ? 0 : policy === 'reduced' ? 1 : 100;
     sourceCloseTimer.current = window.setTimeout(() => { setSourceClosing(false); sourceCloseTimer.current = null; }, closeDelay);
     requestAnimationFrame(() => { if (sourceTrigger.current?.isConnected) sourceTrigger.current.focus(); });
   };

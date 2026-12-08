@@ -197,6 +197,58 @@ describe('splice-controlled-segments', () => {
     expect(summary.complete).toBe(true);
   });
 
+  it('accepts segments differing only in driver argvDigest (execution selection is not measurement configuration)', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
+    const configA = manifest.options.config as Record<string, unknown>;
+    configA.arms = { candidate: { driver: { argvDigest: 'a'.repeat(64) } } };
+    configA.budget = { costOrAllowance: 10, taskTimeoutMs: 120000 };
+    configA.model = 'openai/gpt-6.1-terra';
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const s1 = path.join(root, 's1');
+    const s2 = path.join(root, 's2');
+    await writeSegment(s1, [row('slot-a-candidate')], manifest);
+    const chunked = JSON.parse(JSON.stringify(manifest));
+    chunked.digest = 'n'.repeat(64);
+    chunked.options.config.authorizationExpiresAt = '2026-12-08T05:00:00.000Z';
+    chunked.options.config.arms.candidate.driver.argvDigest = 'f'.repeat(64);
+    await writeSegment(s2, [row('slot-b-candidate')], chunked);
+    const summary = await spliceSegments({ segments: [s1, s2], manifest: manifestPath, out: path.join(root, 'out') });
+    expect(summary.complete).toBe(true);
+    expect(summary.exactSlots).toBe(2);
+  });
+
+  it('still refuses segments differing in a semantic budget field', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
+    (manifest.options.config as Record<string, unknown>).budget = { costOrAllowance: 10, taskTimeoutMs: 120000 };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const s1 = path.join(root, 's1');
+    const s2 = path.join(root, 's2');
+    await writeSegment(s1, [row('slot-a-candidate')], manifest);
+    const altered = JSON.parse(JSON.stringify(manifest));
+    altered.options.config.budget.costOrAllowance = 5;
+    await writeSegment(s2, [row('slot-b-candidate')], altered);
+    await expect(spliceSegments({ segments: [s1, s2], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/configuration differs/);
+  });
+
+  it('refuses segments whose arm driver argvDigest is missing or malformed', async () => {
+    const { root, manifest, manifestPath } = await setup(['slot-a-candidate']);
+    (manifest.options.config as Record<string, unknown>).arms = { candidate: { driver: { argvDigest: 'a'.repeat(64) } } };
+    await writeFile(manifestPath, JSON.stringify(manifest));
+    const s1 = path.join(root, 's1');
+    const missing = JSON.parse(JSON.stringify(manifest));
+    delete missing.options.config.arms.candidate.driver.argvDigest;
+    await writeSegment(s1, [row('slot-a-candidate')], missing);
+    await expect(spliceSegments({ segments: [s1], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/argvDigest missing or malformed/);
+    const s2 = path.join(root, 's2');
+    const malformed = JSON.parse(JSON.stringify(manifest));
+    malformed.options.config.arms.candidate.driver.argvDigest = 'not-a-digest';
+    await writeSegment(s2, [row('slot-a-candidate')], malformed);
+    await expect(spliceSegments({ segments: [s2], manifest: manifestPath, out: path.join(root, 'out') }))
+      .rejects.toThrow(/argvDigest missing or malformed/);
+  });
+
   it('refuses mixed harness commits (composition mixing is a hard error)', async () => {
     const { root, manifest, manifestPath } = await setup(['slot-a-candidate', 'slot-b-candidate']);
     const s1 = path.join(root, 's1');
