@@ -108,6 +108,17 @@ test('moves focus to the selected tab when the focused row action disappears', a
   await expect(panel.getByRole('tab', {name: 'Proposals', exact: true})).toBeFocused();
 });
 
+test('does not steal deliberate in-body focus when a remembered row action disappears', async ({page}) => {
+  await host(page); await open(page); const panel = modal(page); await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
+  const accept = panel.getByRole('button', {name: 'Accept proposal', exact: true}), source = panel.getByText('Source conversations (1)', {exact: true});
+  await accept.focus(); await expect(accept).toBeFocused();
+  await source.focus(); await expect(source).toBeFocused();
+  await accept.evaluate((button: HTMLButtonElement) => button.click());
+  await expect(panel).not.toContainText('Keep reports in CSV.');
+  await expect(panel.getByRole('tabpanel')).toHaveAttribute('aria-busy', 'false'); await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => requestAnimationFrame(resolve)))));
+  await expect(source).toBeFocused();
+});
+
 test('requires an explicit source selection before enabling the project', async ({page}) => {
   const fixture = await host(page, {enabled: false}); await open(page); const panel = modal(page);
   const enable = panel.getByRole('button', {name: 'Enable for this project', exact: true}); await expect(enable).toBeDisabled();

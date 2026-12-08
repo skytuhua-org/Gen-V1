@@ -129,16 +129,32 @@ function HumanStepCard({ step, work, onRespond, onDecline, onSettled }: { step: 
   </section>;
 }
 
+function outputStateLabel(output: OutputPage, work: Work): string {
+  if (output.exited) return `exited ${String(output.exitCode ?? 'unknown')}`;
+  switch (work.state) {
+    case 'RUNNING': return 'running';
+    case 'WAITING_HUMAN': return 'waiting for your response';
+    case 'BLOCKED': return 'blocked';
+    case 'QUEUED': case 'WAITING_EVENT': return 'waiting to run';
+    case 'SETTLED': return 'completed';
+    default: return 'outcome unknown';
+  }
+}
+
 function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; props: BackgroundWorkViewProps }) {
   const [output, setOutput] = useState<OutputPage | null>(null);
   const [outputError, setOutputError] = useState('');
+  const [outputRefreshing, setOutputRefreshing] = useState(false);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState('');
   const card = useRef<HTMLElement>(null), outputId = useId();
   const restore = () => restoreFocus(() => card.current);
-  const load = async (cursor: number) => {
+  const load = async (cursor: number, refresh = false) => {
+    if (refresh) setOutputRefreshing(true);
     setOutputError('');
-    try { setOutput(await props.loadOutput(work.workId, work.owner.threadId, cursor)); } catch (cause) { setOutputError(errorMessage(cause, 'Output could not load.')); }
+    try { setOutput(await props.loadOutput(work.workId, work.owner.threadId, cursor)); } catch (cause) { setOutputError(errorMessage(cause, 'Output could not load.')); } finally {
+      if (refresh) { setOutputRefreshing(false); restore(); }
+    }
   };
   const cancel = async () => {
     setBusy(true); setActionError('');
@@ -162,14 +178,14 @@ function WorkCard({ work, step, props }: { work: Work; step: Step | undefined; p
     {actionError && <p role="alert" className="error-text">{actionError}</p>}
     <div className="background-actions">
       <button type="button" className="quiet" aria-label={`Open child task for ${work.title}`} onClick={() => props.onOpenThread(work.owner.threadId)}>Open child task</button>
-      <button type="button" className="quiet" aria-label={`Output for ${work.title}`} aria-expanded={output !== null} aria-controls={output !== null ? outputId : undefined} onClick={() => output === null ? void load(0) : setOutput(null)}>Output</button>
       {['QUEUED', 'RUNNING', 'WAITING_EVENT', 'WAITING_HUMAN'].includes(work.state) && <button type="button" className="quiet" aria-label={`Cancel ${work.title}`} disabled={busy} onClick={() => void cancel()}>Cancel</button>}
+      <button type="button" className="quiet" aria-label={`Output for ${work.title}`} aria-expanded={output !== null} aria-controls={output !== null ? outputId : undefined} onClick={() => output === null ? void load(0) : setOutput(null)}>Output</button>
     </div>
     {output && <div className="background-output" id={outputId} role="region" aria-label={`Output for ${work.title}`}>
-      <pre>{output.output || '(no output yet)'}</pre>
+      <pre tabIndex={0}>{output.output || '(no output yet)'}</pre>
       <div className="background-actions">
-        <span className="background-muted">cursor {String(output.cursor)} · {output.exited ? `exited ${String(output.exitCode ?? 'unknown')}` : 'running'}</span>
-        <button type="button" className="quiet" onClick={() => void load(output.cursor)}>Refresh output</button>
+        <span className="background-muted" aria-live="polite" aria-atomic="true">cursor {String(output.cursor)} · {outputStateLabel(output, work)}</span>
+        <button type="button" className="quiet" aria-label={`${outputRefreshing ? 'Refreshing…' : 'Refresh output'} for ${work.title}`} disabled={outputRefreshing} onClick={() => void load(0, true)}>{outputRefreshing ? 'Refreshing…' : 'Refresh output'}</button>
       </div>
     </div>}
     {outputError && <p role="alert" className="error-text">{outputError}</p>}
