@@ -139,7 +139,7 @@ export function evaluateCompactionCosts(input: CompactionCostDecisionInput): {
     nativeCasAvailable: input.nativeCasAvailable === true });
   if (eligibility.status !== 'ELIGIBLE') return { recommendation: 'KEEP', alternatives, basis: null };
   let recommendation: 'KEEP' | CompactionApproach = 'KEEP';
-  let best = 0;
+  let bestNet = 0n;
   for (const approach of compactionApproaches) {
     const offer = input.alternatives[approach];
     if (!offer || offer.inferenceHorizon !== keep.inferenceHorizon ||
@@ -157,11 +157,11 @@ export function evaluateCompactionCosts(input: CompactionCostDecisionInput): {
       - BigInt(summaryCostUpperBound) - BigInt(cacheLossUpperBound) - BigInt(rereadAndRetryUpperBound);
     if (net <= 0n) {
       alternatives[approach] = { status: 'NO_POSITIVE_NET' };
-    } else if (net <= BigInt(Number.MAX_SAFE_INTEGER)) {
-      const minimumSavings = Number(net);
+    } else {
+      const minimumSavings = net > BigInt(Number.MAX_SAFE_INTEGER) ? Number.MAX_SAFE_INTEGER : Number(net);
       alternatives[approach] = { status: 'QUALIFIED', minimumSavings };
-      if (minimumSavings > best) {
-        best = minimumSavings;
+      if (net > bestNet) {
+        bestNet = net;
         recommendation = approach;
       }
     }
