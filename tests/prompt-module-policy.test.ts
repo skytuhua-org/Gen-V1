@@ -259,6 +259,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerFreshSession).toBeUndefined();
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  for (const tool of lane.hostTools ?? []) expect(tool.parameters).not.toHaveProperty('$schema');
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
@@ -343,6 +344,7 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
+  for (const tool of lane.hostTools ?? []) expect(tool.parameters).not.toHaveProperty('$schema');
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
