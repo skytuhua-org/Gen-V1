@@ -52,6 +52,10 @@ describe('markdown math recognition',()=>{
 
   it('gives complete inline code and link tokens precedence but still allows math in bold',()=>{
     expect(findInlineMath('`\\(x\\)`')).toEqual([]);
+    expect(findInlineMath('`` `$x$` ``')).toEqual([]);
+    expect(findInlineMath('``` `$x$` ```')).toEqual([]);
+    expect(findInlineMath('``$x$``')).toEqual([]);
+    expect(findInlineMath('``$x$')[0]?.tex).toBe('x');
     expect(findInlineMath('[\\(x\\)](https://example.com)')).toEqual([]);
     expect(findInlineMath('[\\(x\\)](#local)')).toEqual([]);
     expect(findInlineMath('[\\(x\\)](local:target)')).toEqual([]);

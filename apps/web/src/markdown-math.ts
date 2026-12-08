@@ -18,27 +18,32 @@ function escaping(text:string):Uint8Array{
 }
 
 type ScanResult={end:number;span?:MathSpan};
-function scanCandidate(text:string,start:number,open:string,close:string,mode:'inline'|'display',allowNewlines:boolean,escaped:Uint8Array):ScanResult{
+function scanCandidate(text:string,start:number,open:string,close:string,mode:'inline'|'display',allowNewlines:boolean):ScanResult{
   const bodyStart=start+open.length,singleDollar=open==='$',doubleDollar=open==='$$';
-  let depth=0,comment=false;
+  // Escape state inside the candidate is self-contained: backslashes before
+  // the opener do not escape body characters. Track it incrementally instead
+  // of indexing a whole-document escape map, so display candidates do not pay
+  // an O(document) scan for every short or malformed opener line.
+  let depth=0,comment=false,slashes=0;
   for(let index=bodyStart;index<text.length;index++){
-    const character=text[index]!;
+    const character=text[index]!,escaped=slashes%2===1;
     if(character==='\r'||character==='\n'){
       if(!allowNewlines)return {end:index+1};
-      comment=false;
+      comment=false;slashes=0;
       continue;
     }
+    if(character==='\\')slashes++;else if(!comment)slashes=0;
     if(comment)continue;
-    const closes=text.startsWith(close,index)&&!escaped[index]&&(!singleDollar||text[index-1]!=='$'&&text[index+1]!=='$'&&!/\d/.test(text[index+1]??''))&&(!doubleDollar||text[index-1]!=='$'&&text[index+2]!=='$');
+    const closes=text.startsWith(close,index)&&!escaped&&(!singleDollar||text[index-1]!=='$'&&text[index+1]!=='$'&&!/\d/.test(text[index+1]??''))&&(!doubleDollar||text[index-1]!=='$'&&text[index+2]!=='$');
     if(depth===0&&closes){
       const end=index+close.length,tex=text.slice(bodyStart,index);
       if(!tex.trim())return {end};
       if(mode==='inline'&&open[0]==='$'&&/^\s|\s$/.test(tex))return {end};
       return {end,span:{start,end,raw:text.slice(start,end),tex,mode}};
     }
-    if(character==='%'&&!escaped[index]){comment=true;continue;}
-    if(character==='{'&&!escaped[index]){depth++;continue;}
-    if(character==='}'&&!escaped[index]){
+    if(character==='%'&&!escaped){comment=true;continue;}
+    if(character==='{'&&!escaped){depth++;continue;}
+    if(character==='}'&&!escaped){
       if(depth===0)return {end:index+1};
       depth--;
     }
@@ -67,8 +72,16 @@ function fenceEnd(text:string,start:number):number{
 }
 
 function inlineCodeEnd(text:string,start:number):number{
-  const end=text.indexOf('`',start+1);
-  return end>start+1?end+1:start;
+  let opening=0;
+  while(text[start+opening]==='`')opening++;
+  for(let index=start+opening;index<text.length;){
+    if(text[index]!=='`'){index++;continue;}
+    let closing=0;
+    while(text[index+closing]==='`')closing++;
+    if(closing===opening)return index+closing;
+    index+=closing;
+  }
+  return start;
 }
 
 export function findInlineMath(text:string):readonly MathSpan[]{
@@ -96,7 +109,7 @@ export function findInlineMath(text:string):readonly MathSpan[]{
     }
     if(!open){index++;continue;}
     const close=open==='\\('?'\\)':open;
-    const result=scanCandidate(text,index,open,close,'inline',false,escaped);
+    const result=scanCandidate(text,index,open,close,'inline',false);
     if(result.span)spans.push(result.span);
     index=Math.max(result.end,index+1);
   }
@@ -139,22 +152,23 @@ function closeLines(source:string,lineStarts:readonly number[],firstLine:number,
   return positions;
 }
 
-function scanMultilineDisplay(source:string,start:number,open:string,close:string,openerLine:number,lineStarts:readonly number[],escaped:Uint8Array):{span:MathSpan;nextLine:number}|null{
+function scanMultilineDisplay(source:string,start:number,open:string,close:string,openerLine:number,lineStarts:readonly number[]):{span:MathSpan;nextLine:number}|null{
   const positions=closeLines(source,lineStarts,openerLine+1,close),bodyStart=start+open.length;
-  let depth=0,comment=false;
+  let depth=0,comment=false,slashes=0;
   for(let index=bodyStart;index<source.length;index++){
-    const character=source[index]!;
-    if(character==='\r'||character==='\n'){comment=false;continue;}
+    const character=source[index]!,escaped=slashes%2===1;
+    if(character==='\r'||character==='\n'){comment=false;slashes=0;continue;}
+    if(character==='\\')slashes++;else if(!comment)slashes=0;
     if(comment)continue;
     const closeLine=positions.get(index);
-    if(closeLine!==undefined&&depth===0&&!escaped[index]){
+    if(closeLine!==undefined&&depth===0&&!escaped){
       const end=index+close.length,tex=source.slice(bodyStart,index);
       if(!tex.trim())return null;
       return {span:{start,end,raw:source.slice(start,end),tex,mode:'display'},nextLine:closeLine+1};
     }
-    if(character==='%'&&!escaped[index]){comment=true;continue;}
-    if(character==='{'&&!escaped[index]){depth++;continue;}
-    if(character==='}'&&!escaped[index]){
+    if(character==='%'&&!escaped){comment=true;continue;}
+    if(character==='{'&&!escaped){depth++;continue;}
+    if(character==='}'&&!escaped){
       if(depth===0)return null;
       depth--;
     }
@@ -170,11 +184,11 @@ export function findDisplayMath(source:string,lineStarts:readonly number[],line:
   const start=current.start+indent;
   const open=source.startsWith('$$',start)?'$$':source.startsWith('\\[',start)?'\\[':'';
   if(!open||open==='$$'&&source[start+2]==='$')return null;
-  const close=open==='$$'?'$$':'\\]',escaped=escaping(source);
+  const close=open==='$$'?'$$':'\\]';
   const openerLength=current.start+indent+open.length;
   if(openerLength===current.end||/^[ \t]*$/.test(source.slice(openerLength,current.end)))
-    return scanMultilineDisplay(source,start,open,close,line,lineStarts,escaped);
-  const result=scanCandidate(source,start,open,close,'display',false,escaped);
+    return scanMultilineDisplay(source,start,open,close,line,lineStarts);
+  const result=scanCandidate(source,start,open,close,'display',false);
   if(!result.span||result.span.end>current.end||!wholeLineEnd(source,result.span.end,current.end))return null;
   return {span:result.span,nextLine:line+1};
 }
