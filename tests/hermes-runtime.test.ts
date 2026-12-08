@@ -154,11 +154,12 @@ async function fixture(extra:Partial<HermesRuntimeOptions>={},checkpointCapabili
  const dataDir=await mkdtemp(join(tmpdir(),'hermes-runtime-')),events:RuntimeEvent[]=[],sourceEvents:HermesEvent[]=[],sources:{options:ConstructorParameters<typeof HermesClient>[0];calls:{method:string;params:Record<string,unknown>}[];client:HermesSourceClient}[]=[],natives:{callbacks:RuntimeCallbacks;input:StartRun;runtime:RuntimeAdapter}[]=[];
  const accounts={get:()=>null,claimUse:vi.fn(()=>({id:'lease',nonce:'nonce'})),releaseUse:vi.fn()},catalog:RuntimeAdapter={configure(){},models:vi.fn(async()=>[]),start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:vi.fn(async()=>['old-receipt']),dispose:vi.fn(async()=>{})};
  const runtime=createHermesRuntime({dataDir,nativeCatalog:catalog,accounts,hostTools:[{name:'skills_list',description:'old',parameters:{}},{name:'host_task',description:'host',parameters:{type:'object'}}],onSourceEvent:event=>sourceEvents.push(event),...extra},{createClient(options){const entry={options,calls:[] as {method:string;params:Record<string,unknown>}[],client:{} as HermesSourceClient};entry.client={request:vi.fn(async(method:string,params:Record<string,unknown>={})=>{entry.calls.push({method,params});if(method==='hello')return{protocolVersion:1,engineClass:'run_agent.AIAgent',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',...(checkpointCapability===undefined?{}:{memoryCheckpoint:checkpointCapability}),...(contextCapability===undefined?{}:{contextCapture:contextCapability}),...(compactionCapability===undefined?{}:{compactionProtection:compactionCapability}),...(automaticCapability===undefined?{}:{automaticCompactionProtection:automaticCapability})} as never;if(method==='agent.start'||method==='agent.followUp'||method==='agent.cancel')return{accepted:true} as never;if(method==='agent.compact')return{compacted:true} as never;return{} as never;}),dispose:vi.fn(async()=>{})};sources.push(entry);return entry.client;},createNativeRuntime(value){expect(value).toMatchObject({dataDir,accounts,modelOnly:true});const entry={} as typeof natives[number];entry.runtime={configure:next=>{entry.callbacks=next;},models:async()=>[],start:vi.fn(async input=>{entry.input=input;}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};natives.push(entry);return entry.runtime;}});
- runtime.configure({onEvent:event=>events.push(event),onTool:vi.fn(async()=>({ok:true})),onBeforeInference:()=>{}});
+ const onTool=vi.fn(async()=>({ok:true}));
+ runtime.configure({onEvent:event=>events.push(event),onTool,onBeforeInference:()=>{}});
  const source=()=>sources.at(-1)!,start=()=>source().calls.filter(call=>call.method==='agent.start').at(-1)!.params;
  const event=(name:string,data:Record<string,unknown>={},phase='foreground')=>source().options.onEvent?.({event:name,ctx:{...(start().ctx as Record<string,unknown>),phase},data});
  const settle=async(data:Record<string,unknown>={})=>{event('foreground_settled',data);event('settled',data);await vi.waitFor(()=>expect(runtime.reviewBusy).toBe(false));};
- return{runtime,events,sourceEvents,sources,natives,catalog,accounts,source,start,event,settle,dataDir};
+ return{runtime,events,sourceEvents,sources,natives,catalog,accounts,source,start,event,settle,dataDir,onTool};
 }
 it('boots the shared source for library recovery, captures async settings and excludes legacy skill schemas',async()=>{
  const f=await fixture({settings:async()=>({config:{skills:{creation_nudge_interval:7}},skillPolicy:{enabled:true,allowWrites:false},systemPrompt:'captured system'})});try{
@@ -222,6 +223,20 @@ it('passes scoped coding lane controls to the owned source',async()=>{
   const input=run();
   await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
   expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('injects the sole granted resource only for admitted direct-lane repository tools',async()=>{
+ const grant:ResourceGrant={id:'project',threadId:'thread',path:'project-path',kind:'project',label:'project',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ const f=await fixture({settings:()=>({systemPrompt:'read-only repository lane',hostTools:[{name:'repository_read',description:'read',parameters:{type:'object'}}],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find the exact evidence.',answerLane:'readonly-repository'})});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const ctx=f.start().ctx as Record<string,unknown>;
+  await f.source().options.onHostCall!({id:'read-missing',name:'repository_read',args:{path:'src/a.ts'},ctx});
+  expect(f.onTool).toHaveBeenLastCalledWith({name:'repository_read',args:{path:'src/a.ts',resourceId:'project'}},expect.objectContaining({threadId:'thread',runId:'run'}));
+  await f.source().options.onHostCall!({id:'read-explicit',name:'repository_read',args:{path:'src/a.ts',resourceId:'other'},ctx});
+  expect(f.onTool).toHaveBeenLastCalledWith({name:'repository_read',args:{path:'src/a.ts',resourceId:'other'}},expect.objectContaining({threadId:'thread',runId:'run'}));
   await f.settle();
  }finally{await f.runtime.dispose();}
 });

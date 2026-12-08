@@ -257,11 +257,17 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('scoped-coding');
   expect(lane.plainAnswerFreshSession).toBeUndefined();
-  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
+  expect(lane.plainAnswerPrompt).toBe(task);
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
-  for (const tool of lane.hostTools ?? []) expect(tool.parameters).not.toHaveProperty('$schema');
-  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['resourceId', 'path']));
-  expect(lane.hostTools?.find(tool => tool.name === 'file_replace_prepare')?.parameters.required).toEqual(expect.arrayContaining(['resourceId', 'path', 'content', 'expectedSha256', 'changeSummary']));
+  for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters).not.toHaveProperty('$schema');
+    expect(tool.parameters.properties).not.toHaveProperty('resourceId');
+  }
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(['path']);
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.properties).not.toHaveProperty('resourceId');
+  expect(lane.hostTools?.find(tool => tool.name === 'file_replace_prepare')?.parameters.required).toEqual(expect.arrayContaining(['path', 'content', 'expectedSha256', 'changeSummary']));
+  expect(lane.hostTools?.find(tool => tool.name === 'file_replace_prepare')?.parameters.required).not.toContain('resourceId');
+  expect(lane.hostTools?.find(tool => tool.name === 'file_replace_prepare')?.parameters.properties).not.toHaveProperty('resourceId');
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
@@ -374,10 +380,14 @@ it('admits only an explicit first-turn read-only repository evidence request int
   const lane = await hermesSettings(store, repositoryInput, optedIn);
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
-  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
+  expect(lane.plainAnswerPrompt).toBe(task);
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  for (const tool of lane.hostTools ?? []) expect(tool.parameters).not.toHaveProperty('$schema');
-  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['resourceId', 'path']));
+  for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters).not.toHaveProperty('$schema');
+    expect(tool.parameters.properties).not.toHaveProperty('resourceId');
+  }
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(['path']);
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.properties).not.toHaveProperty('resourceId');
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });

@@ -77,6 +77,12 @@ const error=(code:string,message:string)=>new HarnessError(code,message);
 const stageActivity:Record<string,RuntimeUsage['activity']>={queued:'queued',acquired:'starting',runtimeReady:'starting',requestSent:'generating',settled:'cleanup'};
 const sourceNames=new Set(['skills_list','skill_view','skill_manage']);
 
+const directResourceTools=new Set(['repository_files','repository_search','repository_read','file_replace_prepare']);
+function directLaneArgs(owner:Owner,call:HermesHostCall):Record<string,unknown>{
+ if((owner.settings.answerLane!=='readonly-repository'&&owner.settings.answerLane!=='scoped-coding')||!directResourceTools.has(call.name)||owner.input.resources.length!==1||Object.hasOwn(call.args,'resourceId'))return call.args;
+ return {...call.args,resourceId:owner.input.resources[0].id};
+}
+
 function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunContext,modelId:string,accountId:string|null):NativeCompactionEnvelopeV1 {
  let captured:NativeCompactionEnvelopeV1;
  try{captured=structuredClone(value);nativeCompactionEnvelopeSchema.parse(captured);}catch{throw error('HERMES_COMPACTION_INVALID','The protected compaction envelope is invalid.');}
@@ -227,7 +233,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
   if(!owner.tools.has(call.name)||!callbacks)throw error('HERMES_TOOL_DENIED','This source tool is not available to its captured run.');
   const bounded=Boolean(owner.progressiveTools&&isBoundedContextRead(call.name));
   if(bounded){if((owner.contextReads??0)>=4)throw error('CONTEXT_READ_LIMIT','Wait for a context read to finish before requesting another.');owner.contextReads=(owner.contextReads??0)+1;}
-  try{const result=await callbacks.onTool({name:call.name,args:call.args},owner.input);if(active!==owner)throw error('HERMES_STALE_TOOL','This source call lost its owner.');return result;}
+  try{const result=await callbacks.onTool({name:call.name,args:directLaneArgs(owner,call)},owner.input);if(active!==owner)throw error('HERMES_STALE_TOOL','This source call lost its owner.');return result;}
   finally{if(bounded)owner.contextReads=(owner.contextReads??1)-1;}
  }
  async function ensureSource(captured:HermesSettings):Promise<HermesSourceClient>{
