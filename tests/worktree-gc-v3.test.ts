@@ -1,6 +1,6 @@
 import { afterEach, expect, it } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync, lstatSync, readdirSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync, lstatSync, readdirSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
@@ -251,6 +251,32 @@ it('tolerates a removal failure without losing the remaining worktrees or receip
   // The interrupted first worktree keeps its directory and branch; a later
   // retry with intact metadata can still collect it.
   expect(['failed', 'unverified']).toContain(byId.get('f1'.padEnd(8, 'f'))?.outcome);
+});
+
+it('restores the production guard marker and persists only allowlisted reasons on removal failure', async () => {
+  const { store, dataDir, root } = fixture();
+  seedThread(store, { id: 'thread-1' });
+  const { path, binding } = await makeWorktree(dataDir, root, 'g1'.padEnd(8, 'g'), 'thread-1');
+  writeFileSync(join(path, '.harness-directory-guard'), 'guard-pin-v1');
+  seedBinding(store, binding);
+  // A locked worktree passes the cleanliness probe but refuses removal, so the
+  // failure path runs against production-shaped state with a real marker.
+  git(['worktree', 'lock', path], path);
+
+  const report = await collectWorktreeGarbage(store, { git: 'git' });
+  expect(report.entries[0]?.outcome).toBe('failed');
+  // Compensating behavior: the preserved worktree keeps its exact guard state.
+  expect(readFileSync(join(path, '.harness-directory-guard'), 'utf8')).toBe('guard-pin-v1');
+  // The durable receipt carries only bounded allowlisted reason categories —
+  // never raw exception text embedding absolute paths or path separators.
+  const receipt = store.get('maintenanceWorktreeGc', 'latest') as { entries?: { reason?: string }[] } | null;
+  const reason = receipt?.entries?.[0]?.reason ?? '';
+  expect(reason.length).toBeGreaterThan(0);
+  expect(reason).toMatch(/^[A-Za-z0-9_-]+$/);
+  expect(reason).not.toContain(path);
+  expect(JSON.stringify(receipt)).not.toContain(String.fromCharCode(92));
+  expect(JSON.stringify(receipt)).not.toContain(dataDir);
+  git(['worktree', 'unlock', path], path);
 });
 
 it('bounds the batch limit constant for bounded rollout', () => {

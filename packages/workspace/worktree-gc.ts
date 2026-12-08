@@ -1,4 +1,4 @@
-import { lstat, readdir, rm } from "node:fs/promises";
+import { lstat, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../storage/store.ts";
 import type { Thread } from "../contracts/index.ts";
@@ -132,18 +132,33 @@ export async function collectWorktreeGarbage(store: Store, options: WorktreeGcOp
       // The host pin marker is host metadata, not user content; plain
       // worktree removal refuses untracked files, so the marker is retired
       // first. Everything else untracked or ignored already failed the probe.
-      await rm(join(binding.path, ".harness-directory-guard"), { force: true });
-      // Plain removal — never forced: Git re-checks cleanliness itself, so a
-      // worktree that gained changes after the status probe is still refused.
-      // The branch is deliberately never deleted; refs are recovery paths.
-      await nativeGit(executable, binding.commonDirectory, undefined, ["worktree", "remove", binding.path], new AbortController().signal);
-      const gone = await lstat(binding.path).catch(() => null);
-      if (gone) throw new HarnessError("WORKTREE_GC_INCOMPLETE", "Managed worktree directory survived removal.");
+      // The marker bytes are captured first so any removal failure restores
+      // the exact production guard state: a preserved worktree must never
+      // lose its path-guard protection because collection was attempted.
+      const markerPath = join(binding.path, ".harness-directory-guard");
+      const markerBytes = await readFile(markerPath).catch(() => null);
+      let markerRetired = false;
+      try {
+        await rm(markerPath, { force: true });
+        markerRetired = markerBytes !== null;
+        // Plain removal — never forced: Git re-checks cleanliness itself, so a
+        // worktree that gained changes after the status probe is still refused.
+        // The branch is deliberately never deleted; refs are recovery paths.
+        await nativeGit(executable, binding.commonDirectory, undefined, ["worktree", "remove", binding.path], new AbortController().signal);
+        const gone = await lstat(binding.path).catch(() => null);
+        if (gone) throw new HarnessError("WORKTREE_GC_INCOMPLETE", "Managed worktree directory survived removal.");
+      } catch (removalFailure) {
+        if (markerRetired && markerBytes !== null) await writeFile(markerPath, markerBytes).catch(() => null);
+        throw removalFailure;
+      }
       entry.outcome = "removed";
       report.removed++;
     } catch (error) {
       entry.outcome = entry.outcome === "removed" ? "removed" : "failed";
-      entry.reason = String(error instanceof Error ? error.message : error).slice(0, 200);
+      // Durable receipts persist only bounded allowlisted reason categories:
+      // raw exception text commonly embeds absolute paths or user-controlled
+      // filenames, which must never reach durable storage.
+      entry.reason = error instanceof HarnessError && /^[A-Z0-9_]{1,64}$/.test(error.code) ? error.code : "removal-failure";
       report.deferred++;
     }
   }
