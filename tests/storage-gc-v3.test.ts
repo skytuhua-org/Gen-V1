@@ -386,4 +386,3 @@ it("collects aged trash debris left by a crashed collector", async () => {
   const { lstat } = await import("node:fs/promises");
   await expect(lstat(debris)).rejects.toMatchObject({ code: "ENOENT" });
 });
-

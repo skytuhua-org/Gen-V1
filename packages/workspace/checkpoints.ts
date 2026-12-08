@@ -22,7 +22,6 @@ import {
   type RestorePlanV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { sha256hex } from "./edit-journal.ts";
-import { STORAGE_GC_MATURITY_MS } from "./storage-gc.ts";
 
 // M08 file checkpoints and restores. Checkpoints capture exact bytes of
 // approved text/code files through the path guard into a private blob store;
@@ -270,23 +269,6 @@ export function unifiedDiff(path: string, before: Buffer | null, after: Buffer |
   return { diff: diff === header ? null : diff, truncated };
 }
 
-async function readOpenBlob(file: Awaited<ReturnType<typeof open>>): Promise<Buffer> {
-  const info = await file.stat();
-  if (!info.isFile() || info.nlink !== 1) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob custody verification failed.");
-  if (info.size > CHECKPOINT_V1_LIMITS.fileBytes) throw new HarnessError("RESOURCE_LIMIT", "Resource exceeds its byte limit");
-  const bytes = Buffer.alloc(info.size + 1);
-  let length = 0;
-  while (length < bytes.length) {
-    const part = await file.read(bytes, length, bytes.length - length, length);
-    if (!part.bytesRead) break;
-    length += part.bytesRead;
-  }
-  const after = await file.stat();
-  if (length !== info.size || after.size !== info.size || after.nlink !== 1) {
-    throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
-  }
-  return bytes.subarray(0, length);
-}
 
 export class CheckpointService {
   constructor(private readonly store: Store) {}
@@ -301,70 +283,23 @@ export class CheckpointService {
     await mkdir(this.blobRoot, { recursive: true });
     let previousHash: string | undefined;
     try {
-      const info = await lstat(target);
+      await lstat(target);
       const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
       previousHash = await withPathGuard(guard, signal, async () => {
         const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
-        if (digest === ref && process.platform !== "win32") {
-          // POSIX fsync does not need write capability, so custody never drops there.
-          const file = await open(target, "r");
-          try { await file.sync(); } finally { await file.close(); }
-        }
         return digest;
       });
-      // Reuse verified bytes in place only when the object cannot be a
-      // collection candidate: the collector acts exclusively on objects whose
-      // maturity exceeds the shared bound, so a blob younger than that bound is
-      // never scanned and an in-place reuse cannot race anything. A mature
-      // object must not be reused in place — its scanned identity is exactly
-      // what a collection pass may already be acting on — so the write falls
-      // through to the verified atomic replacement below, which installs a
-      // fresh inode the collector's custody transfer attributes correctly in
-      // every interleaving.
-      const maturityMs = Number(info.mtimeMs) > 0 ? Date.now() - Number(info.mtimeMs) : 0;
-      const reusable = previousHash === ref && maturityMs < STORAGE_GC_MATURITY_MS;
-      if (reusable && process.platform !== "win32") {
-        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
-        return ref;
-      }
-      if (reusable) {
-        // Windows fsync needs write capability, which a read-only pin denies even
-        // to this same process. Release only our pin, verify and fsync the opened
-        // object without mutating it, then pin/revalidate the pathname before reuse.
-        // If another reader still pins the blob, the open fails closed instead of
-        // weakening that reader's custody or claiming durability prematurely.
-        let file: Awaited<ReturnType<typeof open>>;
-        try {
-          file = await open(target, "r+");
-        } catch (error) {
-          if (["EBUSY", "EPERM", "EROFS", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-            throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob is pinned by another reader; retry after the reader releases it.");
-          }
-          throw error;
-        }
-        let identity: { dev: bigint; ino: bigint };
-        try {
-          const before = await readOpenBlob(file);
-          if (sha256hex(before) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed before durability verification.");
-          const stat = await file.stat({ bigint: true });
-          identity = { dev: stat.dev, ino: stat.ino };
-          await file.sync();
-          const after = await readOpenBlob(file);
-          if (sha256hex(after) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
-        } finally {
-          await file.close();
-        }
-        previousHash = await withPathGuard(guard, signal, async () => {
-          const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
-          const stat = await lstat(target, { bigint: true });
-          if (digest !== ref || stat.dev !== identity.dev || stat.ino !== identity.ino) {
-            throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed after durability verification.");
-          }
-          return digest;
-        });
-        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
-        return ref;
-      }
+      // Never reuse the verified object in place, however young: an existing
+      // digest-named blob carries exactly the scanned identity a collection
+      // pass may already be acting on, and no maturity reading, refresh, or
+      // re-validation can prove custody because the collector's decision is
+      // not causally ordered with the writer's. Republish the same verified
+      // bytes as a fresh inode through the atomic replacement below instead —
+      // the collector's custody transfer only destroys the exact inode it
+      // scanned, so every interleaving either spares this write's inode or
+      // restores it, and a same-content write never depends on the survival
+      // of an object the writer does not own. This is the same protocol the
+      // edit journal blob writer uses.
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
