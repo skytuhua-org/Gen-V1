@@ -5,8 +5,8 @@ import '../../../apps/web/src/styles.css';
 
 type Mode = 'success' | 'reject' | 'stale';
 type Call = { type: string; id?: string; revision?: number; response?: unknown; modelId?: string; cursor?: number };
-declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; holdRespond?: Promise<void>; outputMode: 'success' | 'reject'; removedIntake?: BackgroundViewData['intake']['records'][number]; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
-window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success' };
+declare global { interface Window { backgroundWork: { calls: Call[]; respondMode: Mode; declineMode: Mode; approveMode: Mode; refreshMode: 'success' | 'error' | 'empty' | 'loading'; holdRefresh?: Promise<void>; holdRespond?: Promise<void>; outputMode: 'success' | 'reject' | 'empty'; outputExtra: string; holdOutput?: Promise<void>; resolveOutput?: () => void; removedIntake?: BackgroundViewData['intake']['records'][number]; setData?: (updater: (current: BackgroundViewData | null) => BackgroundViewData | null) => void } } }
+window.backgroundWork = { calls: [], respondMode: 'success', declineMode: 'success', approveMode: 'success', refreshMode: 'success', outputMode: 'success', outputExtra: '' };
 
 const owner = (threadId: string) => ({ threadId, runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null });
 const base = { lifetime: 'RUN' as const, outputRef: null, error: null, deadlineMs: 1_700_000_600_000, startedAtMs: 1_700_000_000_000, settledAtMs: null, createdAt: '2026-11-16T00:00:00Z', updatedAt: '2026-11-16T00:00:00Z', processIdentity: null };
@@ -14,6 +14,7 @@ const initial: BackgroundViewData = {
   sequence: 7,
   works: [
     { ...base, workId: 'w-queued', owner: owner('thread-a'), kind: 'MAINTENANCE', state: 'QUEUED', outcome: null, blockedReason: null, title: 'Nightly verification', command: null, startedAtMs: null },
+    { ...base, workId: 'w-event', owner: owner('thread-h'), kind: 'MAINTENANCE', state: 'WAITING_EVENT', outcome: null, blockedReason: null, title: 'Event-dependent cleanup', command: null, startedAtMs: null },
     { ...base, workId: 'w-running', owner: owner('thread-b'), kind: 'COMMAND', state: 'RUNNING', outcome: null, blockedReason: null, title: 'Owned command', command: { executable: '/usr/bin/node', argv: ['-e', 'console.log(1)'], cwd: '/tmp/project' }, processIdentity: { pid: 4242, creationToken: '9911' } },
     { ...base, workId: 'w-human', owner: owner('thread-c'), kind: 'EXTERNAL_TASK', state: 'WAITING_HUMAN', outcome: null, blockedReason: null, title: 'Blocked external step', command: null },
     { ...base, workId: 'w-credential', owner: owner('thread-f'), kind: 'EXTERNAL_TASK', state: 'WAITING_HUMAN', outcome: null, blockedReason: null, title: 'Credential step', command: null },
@@ -43,9 +44,10 @@ const initial: BackgroundViewData = {
       { intakeId: 'i-rejected', sourceInstallation: 'octocat', repositoryId: 1442565952, eventId: 'I_3', receivedAt: '2026-11-16T00:00:10Z', disposition: 'REJECTED', rejectionReason: 'WRONG_REPOSITORY', proposedTask: { title: 'Wrong repo', sourceUrl: 'https://github.com/other/repo/issues/1', issueNumber: 1 }, decision: null },
     ],
   },
-  closeSummary: { serviceSupervisorProven: false, runWorkStopsWithApp: true, uncertainWork: 1, activeWork: 4 },
+  closeSummary: { serviceSupervisorProven: false, runWorkStopsWithApp: true, uncertainWork: 1, activeWork: 5 },
 };
 const empty: BackgroundViewData = { ...initial, works: [], schedules: [], humanSteps: [], intake: { ...initial.intake, records: [] }, closeSummary: { serviceSupervisorProven: false, runWorkStopsWithApp: true, uncertainWork: 0, activeWork: 0 } };
+const transcript = Array.from({ length: 80 }, (_, index) => `transcript line ${String(index + 1)}`).join('\n');
 
 function Fixture() {
   const [data, setData] = useState<BackgroundViewData | null>(initial);
@@ -102,8 +104,18 @@ function Fixture() {
       onOpenThread={threadId => { window.backgroundWork.calls.push({ type: 'open', id: threadId }); }}
       loadOutput={async (workId, _threadId, cursor) => {
         window.backgroundWork.calls.push({ type: 'output', id: workId, cursor });
+        await window.backgroundWork.holdOutput;
         if (window.backgroundWork.outputMode === 'reject') throw new Error('Output could not load.');
-        return { workId, output: `line one\ncursor was ${String(cursor)}`, start: 0, cursor: cursor + 9, exited: false, exitCode: null, truncated: false } satisfies OutputPage;
+        const exited = ['w-ok', 'w-failed', 'w-cancelled'].includes(workId);
+        return {
+          workId,
+          output: window.backgroundWork.outputMode === 'empty' ? '' : `${transcript}\ncomplete window for ${workId}${window.backgroundWork.outputExtra}`,
+          start: 0,
+          cursor: 29,
+          exited,
+          exitCode: workId === 'w-ok' ? 0 : workId === 'w-failed' ? 2 : null,
+          truncated: false,
+        } satisfies OutputPage;
       }}
     />
   </div></main>;
