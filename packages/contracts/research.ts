@@ -12,7 +12,7 @@ export const researchAuthoritySchema = z.discriminatedUnion('kind', [
 type ResearchAuthority = z.infer<typeof researchAuthoritySchema>;
 export const researchContextSchema = z.strictObject({authority: researchAuthoritySchema, threadId: id, projectId: id.nullable()});
 export type ResearchContext = z.infer<typeof researchContextSchema>;
-export const researchPassageSchema = z.strictObject({sourceId: id, revision: z.number().int().positive(), sha256: researchHashSchema, start: z.number().int().nonnegative(), end: z.number().int().positive()}).refine(v => v.end > v.start && v.end - v.start <= RESEARCH_PASSAGE_BYTES, {message: 'Choose a bounded nonempty passage in UTF-8 bytes.'});
+export const researchPassageSchema = z.strictObject({sourceId: id, revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), sha256: researchHashSchema, start: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), end: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).refine(v => v.end > v.start && v.end - v.start <= RESEARCH_PASSAGE_BYTES, {message: 'Choose a bounded nonempty passage in UTF-8 bytes.'});
 /** Half-open offsets in the exact captured UTF-8 bytes, rather than JavaScript characters. */
 export type ResearchPassage = z.infer<typeof researchPassageSchema>;
 export const researchPageSchema = z.strictObject({kind: z.enum(['sources', 'documents']), limit: z.number().int().min(1).max(100).optional(), cursor: z.string().max(2048).optional()});
