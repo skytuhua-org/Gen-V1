@@ -56,7 +56,7 @@ describe('redactControlParameters', () => {
     const input = JSON.parse('{"__proto__":{"password":"hunter2"},"visible":"kept"}') as Record<string, unknown>;
     const output = redactControlParameters(input);
     expect(Object.hasOwn(output, '__proto__')).toBe(true);
-    expect((output['__proto__'] as Record<string, unknown>).password).toBe(CONTROL_PARAMETER_MASK);
+    expect(Object.getOwnPropertyDescriptor(output, '__proto__')?.value).toMatchObject({ password: CONTROL_PARAMETER_MASK });
     expect(Object.getPrototypeOf(output)).toBe(Object.prototype);
   });
 
@@ -115,15 +115,16 @@ describe('ControlRuntime durable parameter redaction', () => {
     const grant = runtime.grant(request.consentId, owner, target);
     const observation = await driver.observe(target);
     const github = 'ghp_' + 'b'.repeat(24);
+    const executable = {
+      x: 5,
+      y: 5,
+      note: `token ${github}`,
+      nested: { password: 'hunter2', values: ['visible', `Bearer ${'c'.repeat(24)}`] },
+    };
     const result = await runtime.action(owner.threadId, owner, {
       grantId: grant.grantId,
       action: 'CLICK',
-      parameters: {
-        x: 5,
-        y: 5,
-        note: `token ${github}`,
-        nested: { password: 'hunter2', values: ['visible', `Bearer ${'c'.repeat(24)}`] },
-      },
+      parameters: executable,
       observation,
     });
 
@@ -139,6 +140,6 @@ describe('ControlRuntime durable parameter redaction', () => {
     expect(stored?.redactedParameters).toEqual(expected);
     expect(JSON.stringify(stored)).not.toContain(github);
     expect(JSON.stringify(stored)).not.toContain('hunter2');
-    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ redactedParameters: expected }));
+    expect(dispatch).toHaveBeenCalledWith(expect.objectContaining({ redactedParameters: expected }), executable);
   });
 });

@@ -269,9 +269,10 @@ export class ControlRuntime {
     const state = this.consent.validateTarget(grant, observation.target, observation.target.origin);
     if (state !== 'ACTIVE') throw new HarnessError(state === 'NEEDS_NEW_PERMISSION' ? 'NEEDS_NEW_PERMISSION' : 'CAPABILITY_DENIED', 'The controlled target needs renewed consent.');
     const dispatcher = this.dispatcherFor(threadId, grant);
+    const redactedParameters = redactControlParameters(input.parameters ?? {});
     const item = dispatcher.enqueue({
       grant,
-      action: { action: kind, redactedParameters: redactControlParameters(input.parameters ?? {}) },
+      action: { action: kind, redactedParameters, executionParameters: input.parameters ?? {} },
       observation,
     });
     const settled = await item.settled!;
