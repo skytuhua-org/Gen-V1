@@ -356,6 +356,7 @@ test('intraline marks leave a truncated or malformed comparison untouched',async
  await page.goto('/file-checkpoints?state=truncated');await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
  await expect(page.locator('.file-checkpoints-review .unified-diff').first()).toContainText('const panelWidth = 360;');
  expect(await page.locator('.file-checkpoints-review .intraline-mark').count()).toBe(0);
+});
 
 for (const [state,copy] of [
   ['unbound-recorded','Recorded diffs appear here when a conversation is open.'],
