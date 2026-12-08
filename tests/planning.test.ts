@@ -106,6 +106,16 @@ it('persists real delegate threads and deduplicated transcripts without settling
  }finally{x.controller.abort();await pending;}
 });
 
+it('fails closed when stored child usage evidence is malformed', async () => {
+  const x = setup(), pending = x.coordinator.delegate(x.ctx, {commandId: 'usage-evidence', tasks: x.tasks()}, x.controller.signal);
+  await x.waitStarted();
+  try {
+    const job = x.coordinator.inspect(x.ctx.threadId)!.value.agents[0];
+    x.store.internal('fixture.corruptUsage', job.childThreadId!, () => x.store.put('usage', job.childThreadId!, job.childThreadId!, {id: job.childThreadId, value: {inputTokens: 'corrupt'}}));
+    expect(() => x.event(0, 'usage', {usage: {inputTokens: 1}})).toThrow(expect.objectContaining({code: 'PLANNING_STORE_INVALID'}));
+  } finally { x.event(0, 'settled'); await pending; }
+});
+
 it('pins auxiliary readers to the parent account before asynchronous runtime creation',async()=>{
  const x=setup(),accountId=crypto.randomUUID(),parent=x.store.get<Thread>('thread',x.ctx.threadId)!;
  x.store.internal('fixture.account',parent.id,()=>{x.store.put('account',accountId,null,{id:accountId,providerId:'openai',label:'Parent',enabled:true,createdAt:'now',updatedAt:'now'});x.store.put('thread',parent.id,parent.id,{...parent,accountId,modelId:'openai/model'});});
@@ -337,4 +347,28 @@ describe('durable plan and real auxiliary jobs', () => {
     await expect(recovered.delegate(x.ctx, args, x.controller.signal)).rejects.toMatchObject({ code: 'DELEGATION_INTERRUPTED' });
     await recovered.dispose(); x.controller.abort(); await x.coordinator.cancel(x.ctx); await promise;
   });
+
+  it('fails closed on malformed or custody-inconsistent durable plan records', () => {
+    const x = setup();
+    x.coordinator.updatePlan(x.ctx, { title: 'Validate durable state', steps: [] });
+    const valid = x.coordinator.inspect(x.ctx.threadId)!;
+    x.store.internal('fixture.corrupt.shape', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, { ...valid, value: { ...valid.value, steps: 'corrupt' } }));
+    expect(() => x.coordinator.inspect(x.ctx.threadId)).toThrow(expect.objectContaining({ code: 'PLAN_STORE_INVALID' }));
+    x.store.internal('fixture.restore', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, valid));
+    expect(x.coordinator.inspect(x.ctx.threadId)).toMatchObject({ id: valid.id });
+    x.store.internal('fixture.corrupt.custody', 'other-parent', () => x.store.put('data', valid.id, 'other-parent', valid));
+    expect(() => x.coordinator.inspect(x.ctx.threadId)).toThrow(expect.objectContaining({ code: 'PLAN_STORE_INVALID' }));
+    x.store.internal('fixture.restore.final', x.ctx.threadId, () => x.store.put('data', valid.id, x.ctx.threadId, valid));
+  });
+
+  it('fails closed on custody-inconsistent durable delegation batches before dedupe', async () => {
+    const x = setup(), args = { commandId: 'validated-batch', tasks: x.tasks() };
+    const pending = x.coordinator.delegate(x.ctx, args, x.controller.signal); await x.waitStarted();
+    const valid = x.store.get('planningBatch', args.commandId)!;
+    x.store.internal('fixture.corrupt.batch', 'other-parent', () => x.store.put('planningBatch', args.commandId, 'other-parent', valid));
+    await expect(x.coordinator.delegate(x.ctx, args, x.controller.signal)).rejects.toMatchObject({ code: 'PLAN_STORE_INVALID' });
+    x.store.internal('fixture.restore.batch', x.ctx.threadId, () => x.store.put('planningBatch', args.commandId, x.ctx.threadId, valid));
+    x.event(0, 'settled'); await pending;
+  });
+
 });

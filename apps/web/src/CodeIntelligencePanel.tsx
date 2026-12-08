@@ -1,20 +1,31 @@
-import {useCallback,useEffect,useState} from 'react';
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {z} from 'zod';
 import {authenticated,csrfToken,read} from './api';
-import type {CodeDiagnostic,DiagnosticObservationV1,EditPreviewV1,RenamePlanV1,RenameRecoveryResult} from '../../../packages/contracts/code-intelligence';
+import {
+ codeIntelligenceCapabilitySchema,codeIntelligenceProblemsResponseSchema,editPreviewsResponseSchema,navigationResultSchema,
+ renamePlanResponseSchema,renameRecoveryResultSchema,type CodeDiagnostic,type DiagnosticObservationV1,type EditPreviewV1,type RenamePlanV1,type RenameRecoveryResult,
+} from '../../../packages/contracts/code-intelligence';
 import type {Operation} from '../../../packages/contracts/index';
 
-type Capability={
- intelligence:boolean;rename:boolean;debugger:boolean;
- languageServers:Record<string,boolean>;executionBackend:string;debuggerBackend:boolean;
-};
-type ProblemRecord={
- id:string;relativePath:string;operationId:string|null;recordedAt:string;
- observation:DiagnosticObservationV1;introduced:CodeDiagnostic[];existing:CodeDiagnostic[];
-};
-type RenameReview={path:string;beforeDigest:string;hunks:{range:{start:{line:number;character:number};end:{line:number;character:number}};beforeText:string;afterText:string}[]}[];
-type NavigationResult={locations:{path:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[];truncated:boolean};
-const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
-const post=<T,>(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(read<T>);
+type Capability=z.infer<typeof codeIntelligenceCapabilitySchema>;
+type ProblemRecord=z.infer<typeof codeIntelligenceProblemsResponseSchema>['problems'][number];
+type RenameReview=z.infer<typeof renamePlanResponseSchema>['review'];
+type NavigationResult=z.infer<typeof navigationResultSchema>;
+const count=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const boundedId=z.string().min(1).max(256);
+const operationEvidenceSchema=z.strictObject({
+ id:boundedId,threadId:boundedId,revision:count,kind:z.string().min(1).max(200),description:z.string().max(4096),
+ args:z.record(z.string(),z.unknown()),resourceIds:z.array(boundedId).max(100),preconditions:z.record(z.string(),z.string().max(1024)),
+ status:z.enum(['prepared','running','succeeded','failed','cancelled','unknown']),approved:z.boolean(),result:z.unknown().optional(),error:z.string().max(4096).optional(),errorCode:z.string().max(200).optional(),createdAt:z.string().max(64),
+ foregroundTransfer:z.strictObject({
+  workId:boundedId,state:z.enum(['PENDING','CONTINUED','TERMINATED','SUPERSEDED','EXPIRED']),revision:count,offeredAt:z.string().max(64),decidedAt:z.string().max(64).optional(),deadlineMs:z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  command:z.strictObject({executable:z.string().max(4096),argv:z.array(z.string().max(4096)).max(128),cwd:z.string().max(4096)}),
+ }).optional(),
+});
+const invalid=()=>new Error('The code intelligence response is invalid.');
+const checked=<S extends z.ZodTypeAny>(schema:S,value:unknown):z.output<S>=>{const parsed=schema.safeParse(value);if(!parsed.success)throw invalid();return parsed.data;};
+const get=<S extends z.ZodTypeAny>(schema:S,url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>checked(schema,value));
+const post=<S extends z.ZodTypeAny>(schema:S,url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(read<unknown>).then(value=>checked(schema,value));
 const errorText=(error:unknown)=>error instanceof Error?error.message:'Code intelligence is unavailable.';
 const stateLabel=(state:DiagnosticObservationV1['state'])=>state==='CURRENT'?'Current':state==='STALE'?'Stale':'Unavailable';
 const diagLabel=(diagnostic:CodeDiagnostic)=>`${diagnostic.severity} · line ${diagnostic.range.start.line+1}, column ${diagnostic.range.start.character+1}`;
@@ -30,6 +41,7 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
  const[problems,setProblems]=useState<ProblemRecord[]>([]);
  const[previews,setPreviews]=useState<EditPreviewV1[]>([]);
  const[error,setError]=useState('');
+ const[actionError,setActionError]=useState('');
  const[recoveryId,setRecoveryId]=useState('');
  const[recovery,setRecovery]=useState<RenameRecoveryResult|null>(null);
  const[busy,setBusy]=useState(false);
@@ -42,21 +54,30 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
  const[preparedRename,setPreparedRename]=useState<Operation|null>(null);
  const[navigateKind,setNavigateKind]=useState<'definition'|'references'|'implementation'|'hover'>('definition');
  const[navigation,setNavigation]=useState<NavigationResult|null>(null);
- const suffix='?'+query.toString();
+ const suffix='?'+query.toString(),loadKey=base+suffix;
+ const loadFence=useRef({key:'',generation:0,inFlight:false});
  const load=useCallback(async(signal?:AbortSignal)=>{
+  const fence=loadFence.current;
+  if(fence.key!==loadKey){fence.key=loadKey;fence.generation++;fence.inFlight=false;}
+  if(fence.inFlight)return;
+  const generation=++fence.generation;fence.inFlight=true;
+  const current=()=>loadFence.current.key===loadKey&&loadFence.current.generation===generation&&!signal?.aborted;
   try{
-   const cap=await get<Capability>(base+'/intelligence/capability'+suffix,signal);
+   const cap=await get(codeIntelligenceCapabilitySchema,base+'/intelligence/capability'+suffix,signal);
+   if(!current())return;
    setCapability(cap);setError('');
    if(cap.intelligence){
     const [problemResult,previewResult]=await Promise.all([
-     get<{problems:ProblemRecord[]}>(base+'/intelligence/problems'+suffix,signal),
-     get<{previews:EditPreviewV1[]}>(base+'/previews'+suffix,signal),
+     get(codeIntelligenceProblemsResponseSchema,base+'/intelligence/problems'+suffix,signal),
+     get(editPreviewsResponseSchema,base+'/previews'+suffix,signal),
     ]);
+    if(!current())return;
     setProblems(problemResult.problems);setPreviews(previewResult.previews);
    }else{setProblems([]);setPreviews([]);}
-  }catch(cause){if(!signal?.aborted)setError(errorText(cause));}
- },[base,suffix]);
- useEffect(()=>{if(!active)return;const controller=new AbortController();void load(controller.signal);const timer=setInterval(()=>void load(),5000);return()=>{controller.abort();clearInterval(timer);};},[active,load]);
+  }catch(cause){if(current())setError(errorText(cause));}
+  finally{if(loadFence.current.key===loadKey&&loadFence.current.generation===generation)loadFence.current.inFlight=false;}
+ },[base,suffix,loadKey]);
+ useEffect(()=>{if(!active)return;const controller=new AbortController(),fence=loadFence.current;void load(controller.signal);const timer=setInterval(()=>void load(),5000);return()=>{fence.inFlight=false;fence.generation++;controller.abort();clearInterval(timer);};},[active,load]);
  if(!capability&&!error)return null;
  if(error)return <section className="code-intelligence-panel" aria-label="Code intelligence"><h3>Code intelligence</h3><p role="status" className="error-text">{error}</p></section>;
  if(!capability)return null;
@@ -66,37 +87,38 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
  const unavailable=problems.filter(record=>record.observation.state==='UNAVAILABLE');
  const serverMissing=Object.entries(capability.languageServers).filter(([,installed])=>!installed).map(([language])=>language);
  const recover=async()=>{
-  if(!recoveryId.trim())return;setBusy(true);setError('');
-  try{setRecovery(await post<RenameRecoveryResult>(base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'recover'}));}
-  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  if(!recoveryId.trim())return;setBusy(true);setActionError('');
+  try{setRecovery(await post(renameRecoveryResultSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'recover'}));}
+  catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const inspectJournal=async()=>{
-  if(!recoveryId.trim())return;setBusy(true);setError('');
-  try{setRecovery(await post<RenameRecoveryResult>(base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'inspect'}));}
-  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  if(!recoveryId.trim())return;setBusy(true);setActionError('');
+  try{setRecovery(await post(renameRecoveryResultSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,planId:recoveryId.trim(),command:'inspect'}));}
+  catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const planRename=async()=>{
-  setBusy(true);setError('');setRenamePlan(null);setRenameReview([]);setPreparedRename(null);
+  setBusy(true);setActionError('');setRenamePlan(null);setRenameReview([]);setPreparedRename(null);
   try{
    const language=/\.py$/i.test(renamePath)?'python':/\.(js|jsx|mjs|cjs)$/i.test(renamePath)?'javascript':'typescript';
-   const result=await post<{plan:RenamePlanV1;review:RenameReview}>(base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,language,path:renamePath.trim(),position:{line:Number(renameLine),character:Number(renameCharacter)},newName:renameNewName.trim(),command:'plan'});
+   const result=await post(renamePlanResponseSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,language,path:renamePath.trim(),position:{line:Number(renameLine),character:Number(renameCharacter)},newName:renameNewName.trim(),command:'plan'});
    setRenamePlan(result.plan);setRenameReview(result.review);setRecoveryId(result.plan.planId);
-  }catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  }catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const navigate=async()=>{
-  setBusy(true);setError('');setNavigation(null);
+  setBusy(true);setActionError('');setNavigation(null);
   try{
    const language=/\.py$/i.test(renamePath)?'python':/\.(js|jsx|mjs|cjs)$/i.test(renamePath)?'javascript':'typescript';
-   setNavigation(await post<NavigationResult>(base+'/intelligence/navigate',{threadId:query.get('threadId')??undefined,language,path:renamePath.trim(),position:{line:Number(renameLine),character:Number(renameCharacter)},kind:navigateKind}));
-  }catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+   setNavigation(await post(navigationResultSchema,base+'/intelligence/navigate',{threadId:query.get('threadId')??undefined,language,path:renamePath.trim(),position:{line:Number(renameLine),character:Number(renameCharacter)},kind:navigateKind}));
+  }catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  const prepareRename=async()=>{
-  if(!renamePlan)return;setBusy(true);setError('');
-  try{setPreparedRename(await post<Operation>(base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,plan:renamePlan,command:'prepare'}));}
-  catch(cause){setError(errorText(cause));}finally{setBusy(false);}
+  if(!renamePlan)return;setBusy(true);setActionError('');
+  try{setPreparedRename(await post(operationEvidenceSchema,base+'/intelligence/rename',{threadId:query.get('threadId')??undefined,plan:renamePlan,command:'prepare'}));}
+  catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  return <section className="code-intelligence-panel" aria-label="Code intelligence">
   <header><h3>Code intelligence</h3><button type="button" onClick={()=>void load()}>Refresh</button></header>
+  {actionError&&<p role="alert" className="error-text">{actionError}</p>}
   {serverMissing.length>0&&<p className="panel-note">Language server unavailable for {serverMissing.join(', ')}; diagnostics remain unsupported rather than using a fallback.</p>}
   {capability.executionBackend!=='available'&&<p className="panel-note">Approved execution backend unavailable ({capability.executionBackend}); live language-server and debugger execution are disabled.</p>}
   <section aria-label="Problems"><h4>Problems</h4>

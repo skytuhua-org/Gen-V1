@@ -1,4 +1,4 @@
-import {useState} from 'react';
+import {useEffect, useRef, useState} from 'react';
 import {createRoot} from 'react-dom/client';
 import {ThreadHoverCard} from '../../../apps/web/src/thread-hover/ThreadHoverCard';
 import {createThreadHoverCache} from '../../../apps/web/src/thread-hover/data';
@@ -37,18 +37,20 @@ const load = (scope: ThreadHoverScope, signal: AbortSignal) => new Promise<Threa
 function Fixture() {
   const params = new URLSearchParams(location.search), async = params.has('async');
   const [facts, setFacts] = useState(fixtureFacts('a')), [blocked, setBlocked] = useState(false), [menuOpen, setMenuOpen] = useState(false), [modal, setModal] = useState(params.has('modal'));
-  const [last, setLast] = useState('');
+  const [last, setLast] = useState(''), scrollHost = useRef<HTMLDivElement>(null);
+  useEffect(() => {if (scrollHost.current) scrollHost.current.scrollTop = 140;}, []);
   window.hoverFixture = {requests, setFacts, setBlocked, facts: fixtureFacts, lastOpen: window.hoverFixture?.lastOpen ?? null, setMenuOpen};
+  const thread = <ThreadHoverCard facts={async ? {scope: facts.scope, title: facts.title, project: facts.project} : facts}
+    cache={cache} loadFacts={async ? load : undefined} blocked={blocked || menuOpen} projectColors={{'["local","same-project"]': '#639BC2'}}
+    onOpenPR={(target, scope) => {
+      const source = async ? fixtureFacts(scope.threadId, scope.revision) : facts;
+      const exact = async ? target.id === source.pullRequests?.[0].target.id : target === source.pullRequests?.[0].target;
+      window.hoverFixture.lastOpen = {target, scope, exact}; setLast(JSON.stringify({target, scope, exact}));
+    }}>
+    {trigger => <button {...trigger} type="button" className="fixture-thread" draggable onClick={() => setLast('thread selected')}>Thread trigger</button>}
+  </ThreadHoverCard>;
   const content = <section className="fixture-owner">
-    <ThreadHoverCard facts={async ? {scope: facts.scope, title: facts.title, project: facts.project} : facts}
-      cache={cache} loadFacts={async ? load : undefined} blocked={blocked || menuOpen} projectColors={{'["local","same-project"]': '#639BC2'}}
-      onOpenPR={(target, scope) => {
-        const source = async ? fixtureFacts(scope.threadId, scope.revision) : facts;
-        const exact = async ? target.id === source.pullRequests?.[0].target.id : target === source.pullRequests?.[0].target;
-        window.hoverFixture.lastOpen = {target, scope, exact}; setLast(JSON.stringify({target, scope, exact}));
-      }}>
-      {trigger => <button {...trigger} type="button" className="fixture-thread" draggable onClick={() => setLast('thread selected')}>Thread trigger</button>}
-    </ThreadHoverCard>
+    {params.has('scrollHost') ? <div ref={scrollHost} className="fixture-thread-scroll-host"><div className="fixture-thread-scroll-spacer" aria-hidden="true"/>{thread}<div className="fixture-thread-scroll-spacer" aria-hidden="true"/></div> : thread}
     <button type="button" className="fixture-next" onClick={() => setMenuOpen(value => !value)}>Next control</button>
     {menuOpen && <div role="menu" aria-label="Parent-owned thread menu"><button role="menuitem" onClick={() => setMenuOpen(false)}>Close menu</button></div>}
   </section>;

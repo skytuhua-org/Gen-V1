@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
+import { isPlainJsonValue } from './json-evidence.ts';
 
 /** M14 contracts: branchable sessions and inert history imports.
  * A branch action never mutates source history, files, approvals, native
  * sessions or remote effects. ArchiveV1 is the only admitted import format;
  * imported content is inert historical data and grants no authority. */
 
-const branchIntentV1Schema = z.enum(['INSPECT', 'START_NEW_WITH_QUOTE', 'FORK_CONVERSATION']);
+export const branchIntentV1Schema = z.enum(['INSPECT', 'START_NEW_WITH_QUOTE', 'FORK_CONVERSATION']);
 export type BranchIntent = z.infer<typeof branchIntentV1Schema>;
 
 export const branchModelBindingV1Schema = z.strictObject({
@@ -70,7 +71,7 @@ export type HistoricalCursorV1 = z.infer<typeof historicalCursorV1Schema>;
 /** A fork's native ability is SUPPORTED only with tested adapter runtime
  * proof. UNPROVEN means no evaluated evidence either way — it is never
  * inferred from the UI timeline. */
-const forkCapabilitySchema = z.enum(['SUPPORTED', 'UNSUPPORTED', 'UNPROVEN']);
+export const forkCapabilitySchema = z.enum(['SUPPORTED', 'UNSUPPORTED', 'UNPROVEN']);
 export type ForkCapability = z.infer<typeof forkCapabilitySchema>;
 
 /** Adapter capability matrix entry. `receiptHistory` is input-delivery
@@ -124,7 +125,7 @@ export const archiveV1DocumentSchema = z.strictObject({
   sourceProduct: z.string().min(1).max(200),
   exportedAt: z.string().min(1).max(64),
   conversations: z.array(archiveV1ConversationSchema).min(1).max(ARCHIVE_V1_LIMITS.maxConversations),
-  provenance: z.record(z.string().min(1).max(200), z.unknown()).optional(),
+  provenance: z.record(z.string().min(1).max(200), z.unknown()).refine(isPlainJsonValue, 'Provenance must be exact JSON data').optional(),
   importWarnings: z.array(z.string().max(1000)).max(ARCHIVE_V1_LIMITS.maxImportWarnings).optional(),
 });
 export type ArchiveV1Document = z.infer<typeof archiveV1DocumentSchema>;
@@ -135,7 +136,7 @@ export type ArchiveV1Document = z.infer<typeof archiveV1DocumentSchema>;
 
 /** Historical text only. `system` and `tool` roles never become live policy,
  * pending tool calls, approvals or credentials. */
-const importedMessageV1Schema = z.strictObject({
+export const importedMessageV1Schema = z.strictObject({
   id: z.string().min(1).max(200),
   parentId: z.string().min(1).max(200).nullable(),
   role: archiveV1RoleSchema,
@@ -158,7 +159,7 @@ export const importedConversationV1Schema = z.strictObject({
   messages: z.array(importedMessageV1Schema),
   attachmentOmissions: z.number().int().nonnegative(),
   commitSequence: z.number().int().nonnegative(),
-  provenance: z.record(z.string().min(1).max(200), z.unknown()).optional(),
+  provenance: z.record(z.string().min(1).max(200), z.unknown()).refine(isPlainJsonValue, 'Provenance must be exact JSON data').optional(),
   importWarnings: z.array(z.string().max(1000)).max(ARCHIVE_V1_LIMITS.maxImportWarnings).optional(),
 });
 export type ImportedConversationV1 = z.infer<typeof importedConversationV1Schema>;
@@ -210,7 +211,7 @@ export type ImportIndexV1 = z.infer<typeof importIndexV1Schema>;
 /* Session capture — the immutable Inspect point.                      */
 /* ------------------------------------------------------------------ */
 
-const sessionCaptureMessageV1Schema = z.strictObject({
+export const sessionCaptureMessageV1Schema = z.strictObject({
   id: z.string().min(1).max(200),
   role: z.enum(['user', 'assistant', 'activity']),
   createdAt: z.string().min(1).max(64),

@@ -1,9 +1,10 @@
-import {afterEach,describe,expect,it} from 'vitest';
-import {createHash} from 'node:crypto';
-import {link,mkdtemp,rm,utimes,writeFile} from 'node:fs/promises';
+import {afterEach,describe,expect,it,vi} from 'vitest';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
+import fs,{link,mkdtemp,rm,truncate,utimes,writeFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {inlineJson} from '../packages/integrations/inline-json.ts';
+import {boundedIntegrationJson,inlineJson} from '../packages/integrations/inline-json.ts';
 import {Context7SecretReferences,observeContext7Executable} from '../packages/integrations/context7-secret-reference.ts';
 import {captureContext7Binding,withContext7Binding,type Context7LaunchDescriptor} from '../packages/integrations/context7-execution.ts';
 import {ordinaryFile,payloadPath,readManifest,verifyDefinition} from '../packages/integrations/manifest.ts';
@@ -12,7 +13,6 @@ const roots:string[]=[];
 afterEach(async()=>{for(const root of roots.splice(0))await rm(root,{recursive:true,force:true});});
 const dir=async()=>{const root=await mkdtemp(join(tmpdir(),'harness-context7-unit-'));roots.push(root);return root;};
 const file=async(root:string,name:string,body='bytes')=>{const path=join(root,name);await writeFile(path,body);return path;};
-const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
 
 describe('inlineJson',()=>{
  it('copies plain JSON values deeply',()=>{
@@ -36,6 +36,21 @@ describe('inlineJson',()=>{
   expect(()=>inlineJson(Array.from({length:10001},()=>0))).toThrow('exceeds its bound');
   const wide:{[k:string]:string}={};for(let i=0;i<9;i++)wide['k'+i]='x'.repeat(120*1024);
   expect(()=>inlineJson(wide)).toThrow('exceeds its bound');
+ });
+});
+
+describe('boundedIntegrationJson',()=>{
+ it('copies ordinary JSON data while allowing loader-looking strings as data',()=>{
+  const input={query:'file://ordinary text',nested:['package:ordinary text',1,null,true]};
+  const output=boundedIntegrationJson(input) as typeof input;
+  expect(output).toEqual(input);expect(output.nested).not.toBe(input.nested);
+ });
+ it('rejects non-JSON values, excessive structure and oversized payloads',()=>{
+  for(const value of [undefined,Number.NaN,Number.POSITIVE_INFINITY,()=>1,new Date(),new Map()])expect(()=>boundedIntegrationJson(value)).toThrow('inline JSON values');
+  let deep:unknown={v:1};for(let i=0;i<21;i++)deep=[deep];
+  expect(()=>boundedIntegrationJson(deep)).toThrow('exceeds its bound');
+  expect(()=>boundedIntegrationJson(Array.from({length:10001},()=>0))).toThrow('exceeds its bound');
+  expect(()=>boundedIntegrationJson(['x'.repeat(512*1024),'y'.repeat(512*1024)])).toThrow('exceeds its bound');
  });
 });
 
@@ -146,6 +161,28 @@ describe('integration manifest custody',()=>{
   await expect(ordinaryFile(linked)).rejects.toThrow(/ordinary files/);
   await expect(ordinaryFile(linked,undefined,true)).resolves.toEqual(Buffer.from('x'));
   expect((await ordinaryFile(normal)).toString()).toBe('stable');
+  const oversized=await file(root,'oversized.txt','x');await truncate(oversized,64*1024*1024+1);
+  await expect(ordinaryFile(oversized)).rejects.toThrow(/ordinary files/);
+  for(const mode of ['growth','final-size','short-read'] as const){
+   const originalOpen=fs.open;
+   const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+    const handle=await originalOpen(path,'r');
+    if(String(path)!==normal)return handle;
+    const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);let stats=0;
+    return {
+     stat:async()=>{stats++;const info=await stat();if(mode==='final-size'&&stats>1)return Object.assign(Object.create(Object.getPrototypeOf(info)),info,{size:info.size+1});return info;},
+     read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+      if(mode==='short-read'&&position===0)return{bytesRead:0,buffer};
+      if(mode==='growth'&&position===0){buffer.write('stable!',offset);return{bytesRead:7,buffer};}
+      return read(buffer,offset,length,position);
+     },
+     close,
+    } as never;
+   }) as never);
+   syncBuiltinESMExports();
+   try{await expect(ordinaryFile(normal)).rejects.toThrow(/changed while reading/);}
+   finally{opened.mockRestore();syncBuiltinESMExports();}
+  }
  });
  it('accepts the bundled manifest and rejects tampered allowlist entries',async()=>{
   const root=process.cwd();

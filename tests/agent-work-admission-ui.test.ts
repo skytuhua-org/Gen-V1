@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
-import {expect, type Browser, type Page} from '@playwright/test';
+import {describe, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import {expect} from '@playwright/test';
 
 type FixtureWindow = Window & typeof globalThis & {__sent: {id: string; payload: Record<string, any>}[]; __failList: boolean; __failCreate: boolean};
 
@@ -41,21 +41,25 @@ createRoot(document.getElementById('root')).render(<AgentWorkPanel threadId="thr
 `;
 
 describe('AgentWorkPanel admission UI', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
-  afterAll(async () => { await browser?.close(); }, 45000);
-  async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
-    return page;
-  }
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
+  const open = browserFixture.open;
 
   it('keeps empty and failed states visible instead of hiding the panel', async () => {
     const page = await open();
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 0', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
     await expect(page.getByText('No admitted agent work yet.')).toBeVisible();
+    const availability = page.locator('.agents-work-availability');
+    await expect(availability.locator('li')).toHaveText([
+      'Plan read — available',
+      'Research read — available',
+      'Code worktree — unavailable: no managed-worktree profile proof',
+      'QA — unavailable: no verification capability proof',
+    ]);
+    await expect(availability).toContainText('Global budget: 0 tokens / 0 ms reserved · 0 tokens / 0 ms charged · remaining uncapped');
+    await expect(availability).not.toContainText('roles:');
+    await expect(availability).not.toContainText('PLAN_READ');
+    await expect(page.getByText('Admit agent work')).toBeVisible();
     await page.evaluate(() => { (window as unknown as FixtureWindow).__failList = true; });
     await expect(page.getByRole('alert')).toContainText('synthetic list failure', {timeout: 8000});
     await expect(page.locator('.agents-work')).toBeVisible();

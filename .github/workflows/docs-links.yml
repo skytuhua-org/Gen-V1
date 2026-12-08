@@ -5,6 +5,7 @@ name: Docs links
 # also request external URLs and fail only on a missing host, 404 or 410.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     paths: ['**/*.md', scripts/check-doc-links.mjs, .github/workflows/docs-links.yml]
   push:
     branches: [main]
@@ -28,6 +29,7 @@ env:
 jobs:
   links:
     name: Markdown links
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     # Pure Node link checking (pwsh is preinstalled on ubuntu-latest), so this
     # stays off the smaller Windows hosted-runner pool the repo's CI jobs share.
     runs-on: ubuntu-latest

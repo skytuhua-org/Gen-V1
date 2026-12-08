@@ -2,6 +2,8 @@ import { createContext, createElement, useContext, useLayoutEffect, useRef, useS
 
 export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
+// Display-only preferences from the trusted snapshot for generated views.
+export const ArtifactDiffPrefs = createContext<{hideWhitespace:boolean;diffColors:'red-green'|'blue-orange'}>({hideWhitespace:false,diffColors:'red-green'});
 export const ArtifactActions = createContext<(actionId: string, payload?: unknown) => Promise<void>>(async () => {});
 const escapeKey = (key: string) => key.replace(/~/g, '~0').replace(/\//g, '~1');
 export const statePath = (key: unknown) => `/values/${escapeKey(String(key))}`;
@@ -11,7 +13,7 @@ export function mapActionPayload(props: Record<string, unknown>, values: unknown
   const state = record(values);
   return Object.fromEntries([...Object.entries(record(props.payload)), ...Object.entries(record(props.payloadFromState)).map(([name, key]) => [name, typeof key === 'string' && Object.hasOwn(state, key) ? state[key] : undefined])]);
 }
-export type ChoiceCapture = { instanceId: string; stateKey: string; label: string; valueLabel: string; userEditVersion: number };
+type ChoiceCapture = { instanceId: string; stateKey: string; label: string; valueLabel: string; userEditVersion: number };
 export type ChoiceRegistration = {
   instanceId: string; stateKey: string; fieldset: HTMLFieldSetElement;
   isEligible: () => boolean; isRequired: () => boolean; isValid: () => boolean;

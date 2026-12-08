@@ -6,6 +6,7 @@ import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../../packa
 import type {SplitWorkspaceLayout} from '../../packages/contracts/split-workspace';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
 import type {DesktopState, DesktopWindowInfo} from '../../packages/desktop-contract/index.ts';
+import {DEFAULT_PREFERENCES} from '../../packages/contracts/preferences.ts';
 
 declare global { interface Window {
   publishOwner: (owned?: boolean, threadId?: string) => void;
@@ -19,7 +20,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
   const snapshot = taskFixture({root: 'text', elements: {text: {type: 'Text', props: {text: 'Synthetic host fixture'}}}});
   snapshot.threads[0] = {...snapshot.threads[0], id: 'parent-a', title: 'Project investigation', projectId: 'project-a', projectName: 'Alpha', status: working ? 'working' : 'ready', runId: working ? 'run-a' : null};
   snapshot.activeThreadId = 'parent-a'; snapshot.artifacts = []; snapshot.userStates = []; snapshot.data = []; snapshot.messages = [];
-  snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {showUsageFooter: false, archiveConfirmation, unpinConfirmation: true}};
+  snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {...DEFAULT_PREFERENCES, showUsageFooter: false, archiveConfirmation, unpinConfirmation: true}};
   if (pinned) snapshot.threads[0].presentation = {pinned: true};
   const emptyDraft = {...snapshot.threads[0], id: 'empty-draft', title: sameThreadTitles ? snapshot.threads[0].title : 'Empty draft stays in navigation', status: 'ready' as const, runId: null};
   snapshot.threads.push(emptyDraft);
@@ -58,7 +59,7 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
       return route.fulfill({status: 503, json: {error: {code: 'UNAVAILABLE', message: 'Could not open the replacement workspace'}}});
     }
     if (input.type === 'workspace.canvas.select') envelope.state.activeCanvasId = input.payload.canvasId;
-    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, seq: 1, result: envelope}});
+    envelope.state.revision++; return route.fulfill({json: {commandId: input.id, eventSeq: 1, result: envelope}});
   });
   const dockReads={failMetadata:false};
   const dockLayouts=new Map<string,SplitWorkspaceLayout>(),dockCommands:unknown[]=[],profiles=new Map<string,{id:string;name:string;updatedAt:string;layout:SplitWorkspaceLayout}>();
@@ -70,10 +71,11 @@ async function fixture(page: Page, {native = false, delayed = false, unavailable
    if(command.type==='split-workspace.profile.save'){const profile={id:payload.profileId??'saved-'+profiles.size,name:payload.name,updatedAt:'2026-11-06T12:00:00.000Z',layout:structuredClone(current)};profiles.set(profile.id,profile);result={version:2,layout:current,profile:{id:profile.id,updatedAt:profile.updatedAt}};}
    else if(command.type==='split-workspace.profile.apply'){const next={...structuredClone(profiles.get(payload.profileId)!.layout),id,revision:current.revision+1};dockLayouts.set(id,next);result=next;}
    else{const next=applySplitWorkspaceCommand(current,command.type,payload);dockLayouts.set(id,next);result=next;}
-   return route.fulfill({json:{commandId:command.id,seq:1,result}});
+   return route.fulfill({json:{commandId:command.id,eventSeq:1,result}});
   });
   await page.route('**/api/shell-settings', route => route.fulfill({json: snapshot.settings}));
-  await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: 1, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project-a', name: 'Alpha'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
+  await page.route('**/api/environment', route => route.fulfill({json: {revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals'}}));
+  await page.route('**/api/shell/settings', route => route.fulfill({json: {sequence: snapshot.seq, settings: snapshot.settings, accounts: [], skills: [], skillProposals: [], learning: {supported: true, status: 'idle', lastReview: null}, projects: [{id: 'project-a', name: 'Alpha'}], resources: [], resourcePage: {total: 0, nextCursor: null}, counts: {threads: 2, archivedThreads: 0, artifacts: 0, resources: 0, uncertainOperations: 0}}}));
   await page.route('**/api/shell/archive?*', route => route.fulfill({json: {sequence: 1, total: 0, items: [], nextCursor: null}}));
   await page.route('**/api/shell/navigation?*', route => {const archived = new URL(route.request().url()).searchParams.get('archived') === 'true'; return route.fulfill({json: {sequence: 1, total: archived ? 0 : rows.length, items: archived ? [] : rows, nextCursor: null, order: 'created-desc', stats: {pinned: 0, working: 1, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0}}});});
   await page.route('**/api/shell/navigation/*', route => route.fulfill({json: rows.find(row => row.id === new URL(route.request().url()).pathname.split('/').at(-1))}));
@@ -187,7 +189,7 @@ test('compact Settings reserves sections while metadata loads and retains its se
   let release!: () => void;
   let gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/shell/settings', async route => {await gate; await route.fallback();});
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
   try {
     await expect(dialog.getByRole('status').filter({hasText: 'Opening settings'})).toBeVisible();
@@ -216,7 +218,7 @@ test('compact Settings metadata timeout moves focus to the dialog heading', asyn
   const gate = new Promise<void>(resolve => {release = resolve;});
   await page.route('**/api/shell/settings', async route => {await gate; await route.fallback();});
   try {
-    await page.getByRole('button', {name: 'Settings', exact: true}).click();
+    await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
     const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
     await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.", {timeout: 11_000});
     await expect(dialog.locator('h2', {hasText: 'Settings'})).toBeFocused();
@@ -227,7 +229,7 @@ test('compact Settings metadata timeout moves focus to the dialog heading', asyn
 test('Settings opens over the monitor with compact metadata and preserves the owner', async ({page}) => {
   const h = await fixture(page);
   await expect(page.getByRole('region', {name: 'Agent workspace', exact: true})).toBeVisible();
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
   await expect(dialog.getByRole('tablist', {name: 'Settings sections'})).toBeVisible();
   await dialog.getByRole('tab', {name: 'Appearance', exact: true}).click();
@@ -282,7 +284,7 @@ test('a native attention destination opens its exact conversation from the monit
 
 test('compact Settings Add resource opens the existing resource grant flow', async ({page}) => {
   await fixture(page);
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', {name: 'Settings', exact: true});
   await settings.getByRole('tab', {name: 'Projects & Working Copies', exact: true}).click();
   await settings.getByRole('button', {name: 'Add resource', exact: true}).click();
@@ -291,7 +293,7 @@ test('compact Settings Add resource opens the existing resource grant flow', asy
 
 for(const [kind,label] of [['file','File'],['database','SQLite database'],['export','Export folder']])test(`resource kind ${kind} uses the modal-owned shared selector and preserves exact grant`,async({page})=>{
  const h=await fixture(page,{working:false});await page.getByRole('button',{name:'Open conversation Project investigation',exact:true}).click();
- await page.getByRole('button',{name:'Settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Settings',exact:true});
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();const settings=page.getByRole('dialog',{name:'Settings',exact:true});
  await settings.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();await settings.getByRole('button',{name:'Add resource',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Add a resource',exact:true}),type=dialog.getByRole('combobox',{name:'Resource type',exact:true});
  await type.click();await expect(dialog.getByRole('listbox',{name:'Resource type',exact:true})).toBeVisible();
@@ -314,7 +316,7 @@ test('a finished resource grant does not close a reopened picker', async ({page}
   return route.fulfill({json:{commandId:input.id,seq:++h.snapshot.seq,result:{}}});
  });
  const openPicker=async()=>{
-  await page.getByRole('button',{name:'Settings',exact:true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings=page.getByRole('dialog',{name:'Settings',exact:true});
   await settings.getByRole('tab',{name:'Projects & Working Copies',exact:true}).click();
   await settings.getByRole('button',{name:'Add resource',exact:true}).click();
@@ -466,7 +468,7 @@ test('a rejected overlapping handoff preserves the accepted New thread intent', 
 
 test('Settings close waits for an accepted preference save before applying monitor confirmation', async ({page}) => {
   const h = await fixture(page, {working: false, archiveConfirmation: false});
-  await page.getByRole('button', {name: 'Settings', exact: true}).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', {name: 'Settings', exact: true});
   await dialog.getByRole('tab', {name: 'General', exact: true}).click();
   let release!: () => void, started = false;
@@ -571,10 +573,10 @@ test('PR hover opens the shared linked-pull-requests surface in Workspace, not a
   await page.route('**/api/projects/project-a/context*', route => route.fulfill({json: {project: {id: 'project-a', name: 'Alpha', authority: {kind: 'local'}, rootPath: 'C:/synthetic/alpha', createdAt: '2026-11-06T00:00:00.000Z'}, threadId: 'parent-a', workingCopy: {id: 'copy-a', path: 'C:/synthetic/alpha'}, threadRevision: 'rev-hover-1', machineName: 'Synthetic host', editor: {available: false, label: 'Editor'}, branch: 'feature/fixture', head: null, changes: {added: 1, removed: 0, files: 1}, lineage: [], scripts: [], capabilities: {git: true, terminal: false, pullRequests: true}}}));
   await page.route('**/api/projects/project-a/pull-requests/**', route => {
     const number = Number(new URL(route.request().url()).pathname.split('/').at(-1));
-    if (number === 7 || number === 8) return route.fulfill({json: {item: {number, title: number === 7 ? 'Review me' : 'Saved selection', headRefOid: 'a'.repeat(40), state: 'open', files: [], statusCheckRollup: []}, head: 'a'.repeat(40), revision: 'b'.repeat(64), canReview: false}});
-    return route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', state: 'open'}]}});
+    if (number === 7 || number === 8) return route.fulfill({json: {item: {number, title: number === 7 ? 'Review me' : 'Saved selection', headRefOid: 'a'.repeat(40), state: 'OPEN', files: [], statusCheckRollup: []}, head: 'a'.repeat(40), revision: 'b'.repeat(64), canReview: false}});
+    return route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', url: 'https://github.com/synthetic/alpha/pull/7', state: 'OPEN'}]}});
   });
-  await page.route('**/api/projects/project-a/pull-requests?*', route => route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', state: 'open'}]}}));
+  await page.route('**/api/projects/project-a/pull-requests?*', route => route.fulfill({json: {repo: 'synthetic/alpha', items: [{number: 7, title: 'Review me', url: 'https://github.com/synthetic/alpha/pull/7', state: 'OPEN'}]}}));
   await page.route('**/api/projects/project-a/git*', route => route.fulfill({json: {branch: 'feature/fixture', head: 'abcdef1234', revision: 'rev-1', files: [], gitWrite: false, stagedDiff: '', diff: ''}}));
   await page.locator('[data-thread-id="parent-a"] .thread-item').hover();
   const action = page.getByRole('button', {name: /Open PR #7/});
@@ -593,13 +595,13 @@ test('review: restored archived conversation becomes available in monitor naviga
  const composer = page.getByRole('textbox', {name:'Message to Project investigation', exact:true});
  await composer.fill('Keep the monitor draft through restore');
  let restored=false;
- const row={id:'restored-thread',title:'Restored canonical conversation',status:'ready' as const,runId:null,projectId:null,projectName:null,createdAt:'2026-11-06',updatedAt:'2026-11-06'};
- await page.route('**/api/shell/settings',route=>route.fulfill({json:{sequence:1,settings:{theme:'dark'},accounts:[],skills:[],skillProposals:[],learning:{supported:true,status:'idle',lastReview:null},projects:[],resources:[],resourcePage:{total:0,nextCursor:null},counts:{threads:3,archivedThreads:restored?0:1,artifacts:0,resources:0,uncertainOperations:0}}}));
+ const row={id:'restored-thread',title:'Restored canonical conversation',status:'ready' as const,runId:null,projectName:null,createdAt:'2026-11-06T00:00:00.000Z',updatedAt:'2026-11-06T00:00:00.000Z'};
+ await page.route('**/api/shell/settings',route=>route.fulfill({json:{sequence:1,settings:{theme:'dark',modelId:null},accounts:[],skills:[],skillProposals:[],learning:{supported:true,status:'idle',lastReview:null},projects:[],resources:[],resourcePage:{total:0,nextCursor:null},counts:{threads:3,archivedThreads:restored?0:1,artifacts:0,resources:0,uncertainOperations:0}}}));
  await page.route('**/api/shell/archive?*',route=>route.fulfill({json:{sequence:1,total:restored?0:1,items:restored?[]:[row],nextCursor:null}}));
  await page.route('**/api/shell/navigation?*',route=>route.fulfill({json:{sequence:2,total:restored?1:0,items:restored?[row]:[],nextCursor:null,order:'created-desc',stats:{pinned:0,working:0,waiting:0,settled:1,minOrder:0,maxOrder:0}}}));
  await page.route('**/api/shell/navigation/restored-thread', route=>route.fulfill({json:row}));
  await page.route('**/api/commands',async route=>{if(route.request().postDataJSON().type==='thread.restore'){restored=true;h.snapshot.threads.push({...h.snapshot.threads[0],...row,projectId:undefined});}await route.fallback();});
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await dialog.getByRole('tab',{name:'Data & Recovery',exact:true}).click();
  await dialog.getByRole('button',{name:'Restore thread',exact:true}).click();
@@ -879,14 +881,14 @@ test('monitor Settings code loads only on open and remains reusable after closin
  const opening=fixture(page),monitor=page.getByRole('region',{name:'Agent workspace',exact:true});
  try{
   await Promise.race([monitor.waitFor({state:'visible'}),firstChunk]);expect(chunks).toEqual([]);
-  const h=await opening,opener=page.getByRole('button',{name:'Settings',exact:true}),dialog=page.getByRole('dialog',{name:'Settings',exact:true});
-  await opener.click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
+  const h=await opening,opener=page.getByRole('button',{name:'App controls',exact:true}),dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+  await opener.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
   await expect(dialog.locator('.loading-state-skeleton .settings-navigation')).toBeVisible();
   await expect(dialog.locator('.loading-state-skeleton .settings-row')).toHaveCount(3);
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(dialog).toHaveCount(0);await expect(opener).toBeFocused();
-  await opener.click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
+  await opener.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog.getByRole('status').filter({hasText:'Opening settings'})).toBeVisible();expect(chunks).toEqual(['/src/CompactSettings.tsx']);
   release();await expect(dialog.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();
-  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await opener.click();await expect(dialog.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();
+  await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await opener.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(dialog.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();
   expect(chunks).toEqual(['/src/CompactSettings.tsx','/src/Settings.tsx']);expect(h.requests.some(path=>path.startsWith('/api/snapshot'))).toBe(false);
  }finally{release();await opening.catch(()=>{});}
 });
@@ -895,7 +897,7 @@ test('monitor Settings chunk failure remains manual without reloading the app',a
  let requests=0;
  await page.route('**/src/CompactSettings.tsx*',route=>{requests++;void route.abort('failed');});
  const h=await fixture(page);await expect(page.getByRole('region',{name:'Agent workspace',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await expect(dialog.getByRole('alert')).toContainText("Settings didn't load. Check your connection and try again.");
  await expect(dialog.getByRole('alert')).toContainText('If this keeps happening, reload the app.');
  await expect(dialog.locator('h2',{hasText:'Settings'})).toBeFocused();
@@ -1021,7 +1023,8 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
   await expect(input).toHaveValue(original);
   await expect(page.getByText('Chrome keeps that shortcut. Pick another.', {exact: true})).toBeVisible();
   expect(writes()).toHaveLength(0);
-  await page.keyboard.press('Alt+K');
+  await input.focus();
+  await page.keyboard.press('Alt+k');
   await expect(input).toHaveValue('Alt+K');
   await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {search: 'Alt+K'}}});
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -1041,7 +1044,7 @@ test('closing Settings returns focus to the invoker', async ({page}) => {
   await expect(search).toBeFocused();
 });
 
-test('closing Settings with a gone invoker falls back to the sidebar Settings button', async ({page}) => {
+test('closing Settings with a gone invoker falls back to the sidebar App controls button', async ({page}) => {
   await fixture(page);
   const search = page.getByRole('textbox', {name: 'Search threads'});
   await search.focus();
@@ -1051,7 +1054,7 @@ test('closing Settings with a gone invoker falls back to the sidebar Settings bu
   await page.evaluate(() => document.querySelector('input[aria-label="Search threads"]')?.remove());
   await page.keyboard.press('Escape');
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('button', {name: 'Settings', exact: true})).toBeFocused();
+  await expect(page.getByRole('button', {name: 'App controls', exact: true})).toBeFocused();
 });
 
 test('Workspace artifact picker is disabled with an explanatory empty state when no artifacts exist',async({page})=>{

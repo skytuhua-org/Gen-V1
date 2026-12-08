@@ -1,12 +1,8 @@
+import { createHash } from "node:crypto";
 import { afterEach, expect, it, vi } from "vitest";
-import { execFileSync } from "node:child_process";
-import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { tmpdir } from "node:os";
-import { Store } from "../packages/storage/store.ts";
-import { ProjectTools } from "../packages/workspace/tools.ts";
 import { GitHubTools } from "../packages/workspace/github.ts";
 import type { TerminalHost } from "../packages/workspace/terminal.ts";
+import { gitProjectFixture } from "./fixtures/git-project.ts";
 
 // #2039 T03 (M08-S12/U04/T06): source-bound check observations and bounded
 // retry/backoff for pull-request status. `github.details` persists a
@@ -19,10 +15,8 @@ vi.mock("../packages/core/file-access.ts", async original => ({
   withPathGuard: vi.fn(async (_paths, signal, action) => { signal.throwIfAborted(); return action([]); }),
 }));
 
-const cleanup: (() => Promise<void>)[] = [];
-afterEach(async () => {
+afterEach(() => {
   vi.restoreAllMocks();
-  for (const close of cleanup.splice(0).reverse()) await close();
 });
 
 const base = "a".repeat(40), headA = "f".repeat(40), headB = "e".repeat(40);
@@ -33,30 +27,13 @@ const detailsItem = (headOid: string, rollup: unknown[] = []) => ({
 });
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), "gen-prcheck-")), source = join(root, "source");
-  await mkdir(source);
-  const git = (...args: string[]) =>
-    execFileSync("git", ["-C", source, ...args], { encoding: "utf8", windowsHide: true }).trim();
-  git("init");
-  git("config", "user.name", "Fixture");
-  git("config", "user.email", "fixture@example.invalid");
-  git("config", "core.autocrlf", "false");
-  await writeFile(join(source, "one.txt"), "base\n");
-  git("add", ".");
-  git("commit", "-m", "Base");
-  git("remote", "add", "origin", "https://github.com/example/fixture.git");
-  const store = new Store(join(root, "data")), tools = new ProjectTools(store);
-  cleanup.push(async () => {
-    await tools.dispose();
-    store.close();
-    await rm(root, { recursive: true, force: true, maxRetries: 5 });
+  const { store, tools, projectId } = await gitProjectFixture("gen-prcheck-", {
+    files: { "one.txt": "base\n" },
+    commitMessage: "Base",
+    remote: true,
+    configureAutoCrlf: true,
+    connectId: "connect",
   });
-  const receipt = await tools.connect({
-    id: "connect",
-    type: "workspace.project.connect",
-    payload: { name: "Fixture", path: source },
-  });
-  const projectId = (receipt.result as { projects: { id: string }[] }).projects[0].id;
   const thread = {
     id: "main", title: "Main", projectId, projectName: "Fixture",
     createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
@@ -69,7 +46,7 @@ async function fixture() {
   vi.spyOn(tools, "gitStatus").mockResolvedValue({ head: headA, revision: 1, gitWrite: true } as never);
   vi.spyOn(tools, "git").mockResolvedValue("https://github.com/example/fixture.git\n" as never);
   const github = new GitHubTools(tools, {} as TerminalHost);
-  const provider = vi.fn(async (_path: string, _args: string[]) => JSON.stringify(detailsItem(headA)));
+  const provider = vi.fn(async (_path: string, args: string[]) => args.includes("POST") ? JSON.stringify({ id: 77 }) : JSON.stringify(detailsItem(headA)));
   (github as unknown as { run: typeof provider }).run = provider;
   return { github, tools, store, projectId, provider };
 }
@@ -144,6 +121,50 @@ it("allows one exact-head review after a fresh provider read while retaining rea
   });
   expect(provider.mock.calls.filter(([, args]) => args[0] === "pr" && args[1] === "view")).toHaveLength(2);
   expect(provider.mock.calls.filter(([, args]) => args.includes("POST"))).toHaveLength(1);
+}, 60000);
+
+it("rejects malformed provider detail shapes instead of persisting provider evidence", async () => {
+  const { github, projectId, provider, store } = await fixture();
+  provider.mockImplementation(async () => JSON.stringify({ ...detailsItem(headA), files: undefined }));
+  await expect(github.details(projectId, "main", 12)).rejects.toMatchObject({ code: "GITHUB_CLI_OUTPUT_INVALID" });
+  expect(store.all("prCheckObservation")).toHaveLength(0);
+}, 60000);
+
+it("processes large provider check rollups without inventing a review-blocking count cap", async () => {
+  const { github, projectId, provider, store } = await fixture();
+  const rollup = Array.from({ length: 1001 }, (_, index) => ({ __typename: "CheckRun", name: "check-" + index, status: "COMPLETED", conclusion: "SUCCESS" }));
+  const files = Array.from({ length: 1001 }, (_, index) => ({ path: "file-" + index + ".txt", additions: 1, deletions: 0 }));
+  provider.mockImplementation(async () => JSON.stringify({ ...detailsItem(headA, rollup), files }));
+  const result = await github.details(projectId, "main", 12);
+  expect(result.item.files).toHaveLength(1001);
+  expect(result.item.statusCheckRollup).toHaveLength(1001);
+  expect(result.checkObservation.checks).toHaveLength(1001);
+  const viewArgs = provider.mock.calls.find(([, args]) => args[0] === "pr" && args[1] === "view")?.[1];
+  expect(viewArgs?.join(" ")).toContain("files,statusCheckRollup");
+  expect(viewArgs?.join(" ")).not.toContain("reviews");
+  expect(store.all<{ checks: unknown[] }>("prCheckObservation")[0]?.checks).toHaveLength(1001);
+}, 60000);
+
+it("keeps renamed-repository URLs outside the exact repository trust boundary", async () => {
+  const { github, projectId, provider } = await fixture();
+  provider.mockImplementation(async () => JSON.stringify({
+    ...detailsItem(headA),
+    url: "https://github.com/example/renamed-fixture/pull/12",
+  }));
+  await expect(github.details(projectId, "main", 12)).rejects.toMatchObject({ code: "GITHUB_CLI_OUTPUT_INVALID" });
+}, 60000);
+
+it("ignores malformed durable observations rather than trusting them as stale evidence", async () => {
+  const { github, projectId, provider, store } = await fixture();
+  const observationId = createHash("sha256").update("example/fixture#12").digest("hex");
+  store.internal("fixture.bad-observation", null, () => store.put("prCheckObservation", observationId, null, {
+    version: 1, repo: "example/fixture", number: 12, headOid: headA, observedAt: new Date().toISOString(),
+    state: "passed", checks: [{ name: "unit", status: "green" }], attempt: 0,
+    nextEligibleAt: new Date(Date.now() + 60000).toISOString(), item: detailsItem(headA),
+  }));
+  const result = await github.details(projectId, "main", 12);
+  expect(provider).toHaveBeenCalledTimes(1);
+  expect(result.checkObservation).toMatchObject({ stale: false, headOid: headA });
 }, 60000);
 
 it("pending, unavailable and billing-blocked provider states are never PASS", async () => {

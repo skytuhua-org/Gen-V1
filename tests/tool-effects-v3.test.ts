@@ -3,12 +3,15 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 import { buildToolRegistry, ToolAuthority } from '../packages/core/tool-authority.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { recordingRuntime } from './fixtures/synthetic-runtime.ts';
 import { ToolEffectLedger, createToolEffectFlags, type ToolEffectFlag } from '../packages/core/tool-effects.ts';
+import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
+import { disableEffects } from '../packages/core/effect-recovery.ts';
 import type { ApprovalV1, ToolEffectRecord } from '../packages/contracts/tool-effects.ts';
-import type { Operation, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, ToolCall } from '../packages/contracts/index.ts';
+import type { Operation, RunContext, Thread, ToolCall } from '../packages/contracts/index.ts';
 import * as domain from '../packages/capabilities/index.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
@@ -34,12 +37,9 @@ async function ledgerFixture() {
 }
 
 async function serviceFixture(toolEffectFlags: Partial<Record<ToolEffectFlag, boolean>> = { 'audit.effectsV1': true, 'security.authorityV1': true }) {
-  const root = await mkdtemp(join(tmpdir(), 'harness-tool-effects-svc-'));
-  const store = new Store(join(root, 'state'));
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = { configure: value => { callbacks = value; }, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async (_input: StartRun) => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const { runtime, callbacks } = recordingRuntime();
   const authenticator = testEffectAuthenticator();
-  const service = new Service(store, runtime, { toolEffectFlags, toolEffectAuthenticator: authenticator });
+  const { store, service } = serviceTestFixture('harness-tool-effects-svc-', { runtime, serviceOptions: { toolEffectFlags, toolEffectAuthenticator: authenticator }, storePath: path => join(path, 'state'), removeRoot: true, cleanup: cleanups });
   const command = (type: string, threadId?: string, payload: Record<string, unknown> = {}) => service.command({ id: crypto.randomUUID(), type, payload, threadId });
   const first = (await command('thread.create')).result as Thread;
   const operation = (id: string) => {
@@ -47,8 +47,7 @@ async function serviceFixture(toolEffectFlags: Partial<Record<ToolEffectFlag, bo
     store.internal('fixture.operation', first.id, () => store.put('operation', id, first.id, op));
     return op;
   };
-  cleanups.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
-  return { service, store, command, first, operation, authenticator, get callbacks() { return callbacks; } };
+  return { service, store, command, first, operation, authenticator, get callbacks() { return callbacks(); } };
 }
 
 it('admits then persists DISPATCHED before invoking the executor, then settles', async () => {
@@ -210,6 +209,62 @@ it('honors the latest approval when an operation is approved again', async () =>
   expect(() => ledger.verifyOperationApproval(operation, thread())).not.toThrow();
 });
 
+it('does not let a malformed unrelated approval block a healthy operation grant', async () => {
+  const { store, ledger } = await ledgerFixture();
+  const operation: Operation = { id: 'op-healthy-approval', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: true, createdAt: '' };
+  const approval = ledger.issueApproval(operation, thread());
+  const unrelated: Operation = { ...operation, id: 'op-unrelated-approval' };
+  const corrupt = ledger.issueApproval(unrelated, thread());
+  store.internal('fixture.approvals', 'thread-1', () => {
+    store.put('approval', approval.approvalId, 'thread-1', approval);
+    store.put('approval', corrupt.approvalId, 'thread-1', { ...corrupt, remainingUses: 'one' });
+  });
+  expect(ledger.approvalFor(operation.id)?.approvalId).toBe(approval.approvalId);
+  expect(() => ledger.verifyOperationApproval(operation, thread())).not.toThrow();
+  expect(() => ledger.approvalFor(unrelated.id)).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
+});
+
+it('fails closed when effect, approval, or policy SQL custody contradicts its owner', async () => {
+  const { store, ledger, authority } = await ledgerFixture();
+  const effect = ledger.admit({
+    call: { name: 'repository_read', args: { invocationId: 'custody-effect', resourceId: 'r' } },
+    owner: { threadId: 'thread-1', runId: 'run-1', epoch: 1, projectId: null, workspaceId: null, accountBinding: null },
+    definition: authority.require('repository_read'),
+  });
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'toolEffect', effect.invocationId);
+  expect(() => ledger.get(effect.invocationId)).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+
+  const clean = await ledgerFixture();
+  const operation: Operation = { id: 'op-custody-approval', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: true, createdAt: '' };
+  const approval = clean.ledger.issueApproval(operation, thread());
+  clean.store.internal('fixture.approval', 'thread-1', () => clean.store.put('approval', approval.approvalId, 'thread-1', approval));
+  clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'approval', approval.approvalId);
+  expect(() => clean.ledger.verifyOperationApproval(operation, thread())).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
+
+  clean.store.internal('fixture.policy', null, () => clean.store.put('toolEffectAdmissionPolicy', 'global', 'foreign-thread', { version: 1, mode: 'AUDIT' }));
+  const policy = new EffectAdmissionPolicy(clean.store, createToolEffectFlags({ 'audit.effectsV1': true }));
+  expect(() => policy.assertEnabled()).toThrowError(expect.objectContaining({ code: 'EFFECT_ADMISSIONS_DISABLED' }));
+});
+
+it('does not let foreign-custody terminal effect residue block rollback of live effects', async () => {
+  const { store, ledger, authority } = await ledgerFixture();
+  const owner = { threadId: 'thread-1', runId: 'run-1', epoch: 1, projectId: null, workspaceId: null, accountBinding: null };
+  const live = ledger.admit({
+    call: { name: 'repository_read', args: { invocationId: 'rollback-live', resourceId: 'r' } },
+    owner,
+    definition: authority.require('repository_read'),
+  });
+  const terminal = ledger.admit({
+    call: { name: 'repository_read', args: { invocationId: 'rollback-terminal', resourceId: 'r' } },
+    owner,
+    definition: authority.require('repository_read'),
+  });
+  ledger.settle(terminal.invocationId, { value: true }, 'SUCCEEDED');
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'toolEffect', terminal.invocationId);
+  expect(disableEffects(store).marked).toEqual([live.invocationId]);
+  expect(ledger.get(live.invocationId)?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+});
+
 it('binds learning invocations to the thread\'s current owner after the run settles', async () => {
   const { ledger } = await ledgerFixture();
   const settled = thread({ runId: null });
@@ -288,4 +343,18 @@ it('rolls back approval consumption and operation admission after a real SQLite 
   expect(admitted?.state).toBe('DISPATCHED');
   expect(runningWrites).toBe(1);
   expect(store.get<ApprovalV1>('approval', approval.approvalId)?.remainingUses).toBe(0);
+});
+
+
+it('fails closed on malformed tool-effect and approval rows', async () => {
+  const { store, ledger } = await ledgerFixture();
+  await ledger.invoke({ call: { name: 'repository_read', args: { commandId: 'inv-corrupt', resourceId: 'r' } }, ctx, thread: thread(), role: 'run' }, async () => 1);
+  const effect = store.get<Record<string, unknown>>('toolEffect', 'inv-corrupt')!;
+  store.internal('fixture.corrupt-effect', 'thread-1', () => store.put('toolEffect', 'inv-corrupt', 'thread-1', { ...effect, state: 'BOGUS' }));
+  expect(() => ledger.get('inv-corrupt')).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+
+  const operation: Operation = { id: 'op-corrupt-approval', threadId: 'thread-1', revision: 1, kind: 'file.replace', description: 'x', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: true, createdAt: '' };
+  const approval = ledger.issueApproval(operation, thread());
+  store.internal('fixture.corrupt-approval', 'thread-1', () => store.put('approval', approval.approvalId, 'thread-1', { ...approval, remainingUses: 'one' }));
+  expect(() => ledger.approvalFor(operation.id)).toThrowError(expect.objectContaining({ code: 'APPROVAL_REQUIRED' }));
 });

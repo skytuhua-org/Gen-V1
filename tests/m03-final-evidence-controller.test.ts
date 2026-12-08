@@ -1,6 +1,7 @@
-import { createHash } from 'node:crypto';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { sha256Hex as sha256 } from '../packages/core/hash.ts';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { CommandEvidence } from '../packages/contracts/implementation-evidence.ts';
 import { gitBlobSha, REQUIRED_NATIVE_PROOF_CASE_IDS } from '../packages/core/windows-appcontainer-host-config.ts';
@@ -13,7 +14,6 @@ import {
 // Synthetic fixtures only: none of these bytes is M03 proof.
 const repo = resolve(import.meta.dirname, '..');
 const BASE = 'a'.repeat(40), OS = '10.0.20348', NODE = 'v24.22.2';
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const json = (value: unknown) => Buffer.from(JSON.stringify(value, null, 2));
 const LAUNCHER = 'dist/synthetic/gen-appcontainer-launcher.exe', LOCK = 'synthetic/M03-source-lock.json';
 const NATIVE = 'synthetic/native-proof.json', PACKAGED = 'synthetic/packaged-proof.json';
@@ -77,6 +77,19 @@ function inputsFor(files: Map<string, Buffer>, native: unknown, packaged: unknow
     packagedProof: { path: PACKAGED, sha256: sha256(files.get(PACKAGED)!) }, launcherPath: LAUNCHER, receipts, changedFiles: ['docs/implementation/v3/M03-verification-final-synthetic.json'], remainingGates: [] };
 }
 const complete = () => { const { files, native, packaged } = fixture(); return { files, inputs: inputsFor(files, native, packaged), native, packaged }; };
+
+describe('repository path containment', () => {
+  it('accepts in-root names with leading dots while rejecting traversal', () => {
+    const root = mkdtempSync(join(tmpdir(), 'm03-path-containment-'));
+    try {
+      mkdirSync(join(root, '..inside'), { recursive: true });
+      writeFileSync(join(root, '..inside', 'log'), 'evidence');
+      const io = repositoryIo(root);
+      expect(io.readBytes('..inside/log')?.toString('utf8')).toBe('evidence');
+      expect(io.readBytes('../outside')).toBeNull();
+    } finally { rmSync(root, { recursive: true, force: true }); }
+  });
+});
 const codes = (items: { code: string }[]) => items.map(item => item.code);
 const phaseStatus = (result: { phases: { id: string; status: string }[] }, id: string) => result.phases.find(phase => phase.id === id)?.status;
 

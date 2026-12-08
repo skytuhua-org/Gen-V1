@@ -73,7 +73,7 @@ describe('agent work API requests used by AgentWorkPanel', () => {
       calls.push({url, init});
       if (url === '/api/bootstrap') return Response.json({csrfToken: 'csrf'});
       if (url === '/api/commands') return Response.json({commandId: 'cmd-1', eventSeq: 1, result: {}});
-      return Response.json(url.includes('messages') ? {messages: []} : url.includes('plan') ? {extension: false, planId: 'p'} : {enabled: true, works: [], budget: {}, roles: {}});
+      return Response.json(url.includes('messages') ? {messages: []} : url.includes('inputs') ? {inputs: []} : url.includes('plan') ? {extension: false, planId: 'p'} : {enabled: true, works: [], budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: 1000, ms: 1000}}, roles: {}, resources: []});
     }));
   }
 

@@ -2,13 +2,14 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it, vi } from 'vitest';
-import { HarnessError, type RuntimeAdapter, type RuntimeCallbacks, type StartRun } from '../packages/contracts/index.ts';
+import { HarnessError, type StartRun } from '../packages/contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../packages/contracts/token-efficiency.ts';
 import { createHermesBroker } from '../packages/runtime-hermes/broker.ts';
 import { TaskAttemptEvidenceLog } from '../packages/runtime/request-metrics.ts';
 import { RequestBudget, RequestScheduler } from '../packages/runtime/request-scheduler.ts';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
+import { mockedRecordingRuntime } from './fixtures/synthetic-runtime.ts';
 
 const input: StartRun = {
   threadId: 'task-outer', runId: 'outer-run', epoch: 3, inputId: 'input',
@@ -22,19 +23,8 @@ const sample = {
 } as const;
 
 function native() {
-  let callbacks!: RuntimeCallbacks;
-  let owner!: StartRun;
-  const runtime: RuntimeAdapter = {
-    configure(value) { callbacks = value; },
-    models: async () => [],
-    start: vi.fn(async next => { owner = next; }),
-    followUp: async () => {},
-    cancel: async () => {},
-    compact: async () => {},
-    history: async () => [],
-    dispose: async () => {},
-  };
-  return { runtime, get callbacks() { return callbacks; }, get owner() { return owner; } };
+  const { runtime, starts, callbacks } = mockedRecordingRuntime({ models: [] });
+  return { runtime, get callbacks() { return callbacks(); }, get owner() { return starts[0]!; } };
 }
 
 it('joins each native attempt once to the outer broker request and retains opaque coverage', async () => {
@@ -65,6 +55,26 @@ it('joins each native attempt once to the outer broker request and retains opaqu
     expect(attempts[2]).toMatchObject({ attemptId: 'attempt-two', phase: 'retry', raw });
     expect(attempts[3]).toMatchObject({ attemptId: 'attempt-compaction', phase: 'compaction', raw });
     expect(attempts[4]).toMatchObject({ source: 'unavailable', dispatch: 'dispatch_uncertain', raw: { input: null, output: null } });
+  } finally { await broker.close(); }
+});
+
+it('suppresses broker fallback coverage after exact measured native attempts', async () => {
+  const run = native();
+  const attempts: AttemptUsageInputV1[] = [];
+  const broker = await createHermesBroker({ input, createRuntime: () => run.runtime, onAttemptUsage: attempt => attempts.push(attempt) });
+  try {
+    broker.expect({ sequence: 1, inputIds: ['input'], phase: 'foreground' });
+    const response = fetch(broker.url, {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + broker.key, 'content-type': 'application/json' },
+      body: JSON.stringify({ sessionId: 'fixture', modelId: input.modelId, prompt: 'exact' }),
+    });
+    await vi.waitFor(() => expect(run.runtime.start).toHaveBeenCalledOnce());
+    run.callbacks.onNativeAttemptUsage?.(run.owner, { ...sample, measurementCoverage: 'exact' });
+    run.callbacks.onEvent({ ...run.owner, type: 'settled' });
+    expect((await response).status).toBe(200);
+    expect(attempts).toHaveLength(1);
+    expect(attempts[0]).toMatchObject({ attemptScope: 'physical_attempt', measurementCoverage: 'exact' });
   } finally { await broker.close(); }
 });
 
@@ -125,8 +135,8 @@ it('retains an unknown charge after start fails and denies another optional disp
     expect((await respond(2)).status).toBe(400);
     expect(run.runtime.start).toHaveBeenCalledOnce();
     expect(attempts).toMatchObject([
-      { phase: 'background', dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', outcome: 'failed', raw: { input: null } },
-      { phase: 'background', dispatch: 'not_dispatched', outcome: 'failed' },
+      { phase: 'learning', dispatch: 'dispatch_uncertain', attemptScope: 'unresolved', outcome: 'failed', raw: { input: null } },
+      { phase: 'learning', dispatch: 'not_dispatched', outcome: 'failed' },
     ]);
   } finally { await broker.close(); }
 });
@@ -157,6 +167,74 @@ it('keeps the account permit after a native timeout until disposal is confirmed'
   } finally {
     confirmTeardown();
     await broker.close();
+  }
+});
+
+it('verifies whole-task coverage only when the independent dispatch census and receipts match', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-coverage-'));
+  const store = new Store(dir);
+  try {
+    const receipt: AttemptUsageInputV1 = {
+      ...sample, version: 1, taskKey: input.threadId, requestId: 'm11-request', parentAttemptId: null,
+      phase: 'learning',
+      owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch },
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'c'.repeat(64) },
+      reportedCurrency: null, pricing: null, estimate: null,
+    };
+    const observation = {
+      version: 1 as const, requestId: 'm11-request',
+      owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch, sequence: 1, inputIds: ['input'], phase: 'foreground' as const },
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null },
+      timings: { queued: 0, acquired: null, runtimeReady: null, requestSent: null, firstProviderDelta: null, firstPublicDelta: null, settled: null, teardownConfirmed: null },
+      usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+      usageConvention: 'unreported' as const, measurementSource: 'hermes-broker', outcome: 'completed' as const,
+    };
+    const log = new TaskAttemptEvidenceLog(store);
+    expect(log.record(input.threadId, receipt)).toBe('inserted');
+    expect(log.report(input.threadId)).toMatchObject({ wholeTaskCoverage: 'unverified', dispatchObservations: 0, unobservedAttempts: 1 });
+    store.internal('fixture.model_request', input.threadId, () => store.put('modelRequest', 'modelRequest:m11-request', input.threadId, { id: 'modelRequest:m11-request', value: observation }));
+    expect(log.report(input.threadId)).toMatchObject({ wholeTaskCoverage: 'complete', dispatchObservations: 1, uncoveredDispatches: 0, unobservedAttempts: 0 });
+    store.internal('fixture.model_request_unmatched', input.threadId, () => store.put('modelRequest', 'modelRequest:unmatched', input.threadId, { id: 'modelRequest:unmatched', value: { ...observation, requestId: 'unmatched' } }));
+    expect(log.report(input.threadId)).toMatchObject({ wholeTaskCoverage: 'incomplete', dispatchObservations: 2, uncoveredDispatches: 1, unobservedAttempts: 0 });
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+it('keeps whole-task coverage incomplete when a measured attempt remains unresolved', () => {
+  const dir = mkdtempSync(join(tmpdir(), 'gen-v1-task-unresolved-'));
+  const store = new Store(dir);
+  try {
+    const base = {
+      ...sample, version: 1 as const, taskKey: input.threadId, requestId: 'm11-request', parentAttemptId: null,
+      owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch },
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'd'.repeat(64) },
+      reportedCurrency: null, pricing: null, estimate: null,
+    };
+    const unresolved: AttemptUsageInputV1 = {
+      ...base, attemptId: 'learning-unresolved', phase: 'learning', attemptScope: 'unresolved', dispatch: 'dispatch_uncertain',
+      source: 'unavailable', format: 'unknown', raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null },
+    };
+    const observation = {
+      version: 1 as const, requestId: 'm11-request',
+      owner: { threadId: input.threadId, runId: input.runId, epoch: input.epoch, sequence: 1, inputIds: ['input'], phase: 'background' as const },
+      binding: { providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null },
+      timings: { queued: 0, acquired: null, runtimeReady: null, requestSent: null, firstProviderDelta: null, firstPublicDelta: null, settled: null, teardownConfirmed: null },
+      usage: { inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+      usageConvention: 'unreported' as const, measurementSource: 'hermes-broker', outcome: 'completed' as const,
+    };
+    const log = new TaskAttemptEvidenceLog(store);
+    expect(log.record(input.threadId, { ...base, attemptId: 'learning-physical', phase: 'learning' })).toBe('inserted');
+    expect(log.record(input.threadId, unresolved)).toBe('inserted');
+    store.internal('fixture.model_request', input.threadId, () => store.put('modelRequest', 'modelRequest:m11-request', input.threadId, { id: 'modelRequest:m11-request', value: observation }));
+    expect(log.report(input.threadId)).toMatchObject({
+      wholeTaskCoverage: 'incomplete', dispatchObservations: 1, uncoveredDispatches: 0, unobservedAttempts: 0, unresolvedAttempts: 1,
+      totals: { unknownAttemptCoverage: 1, logicalTokens: { completeTotal: null } },
+    });
+  } finally {
+    store.close();
+    rmSync(dir, { recursive: true, force: true });
   }
 });
 

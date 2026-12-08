@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import fs,{mkdtemp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -6,9 +6,9 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
+import {verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
 async function fixture(options:{manifest?:Record<string,unknown>;host?:string;frontend?:string}={}){
  const directory=await mkdtemp(join(tmpdir(),'gen-plugin-')),source=join(directory,'source'),root=join(directory,'plugins');await mkdir(source);await mkdir(join(source,'frontend'));await mkdir(join(source,'host'));
@@ -90,6 +90,53 @@ describe('trusted separately installed plug-ins',()=>{
 
 it('checks a newly installed plugin against an already loaded registry without activating it twice',async()=>{const f=await fixture();const registry=await loadInstalledPlugins(f.root,'0.6.3');await installPluginPackage(f.source,f.root,f.digest,'0.6.3');expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false});await registry.close();});
 it('counts a dispatch as busy while its package verification is still pending',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');const result=registry.dispatch(manifest.id,'echo',{},new AbortController().signal);expect(await registry.isBusy()).toBe(true);await result;await registry.close();});
+
+it('fails closed when trusted plug-in input or output is not exact serialized JSON evidence',async()=>{
+ const f=await fixture({host:`export default {async activate(){
+  const hidden={visible:1};Object.defineProperty(hidden,'secret',{value:2});
+  const custom=[1];custom.secret=2;
+  const sparse=[];sparse.length=2;
+  const symbol={visible:1};symbol[Symbol('secret')]=2;
+  const accessor={};Object.defineProperty(accessor,'value',{get(){return 1},enumerable:true});
+  const prototypeArray=Object.setPrototypeOf([1],{toJSON(){return {replaced:true}}});
+  return {operations:{echo:async input=>input,hiddenObject:async()=>hidden,customArray:async()=>custom,sparseArray:async()=>sparse,symbolObject:async()=>symbol,accessorObject:async()=>accessor,prototypeArray:async()=>prototypeArray},close:async()=>{}};
+ }};`});
+ let registry:PluginRegistry|undefined;
+ try{
+  await installPluginPackage(f.source,f.root,f.digest,'0.6.3');registry=await loadInstalledPlugins(f.root,'0.6.3');
+  const shared={value:1},validNullPrototype=Object.assign(Object.create(null),{shared,copy:shared});
+  await expect(registry.dispatch(manifest.id,'echo',validNullPrototype,new AbortController().signal)).resolves.toEqual({shared:{value:1},copy:{value:1}});
+  const hiddenInput={visible:1};Object.defineProperty(hiddenInput,'secret',{value:2});
+  await expect(registry.dispatch(manifest.id,'echo',hiddenInput,new AbortController().signal)).rejects.toThrow(/plain JSON values/i);
+  for(const operation of ['hiddenObject','customArray','sparseArray','symbolObject','accessorObject','prototypeArray'])
+   await expect(registry.dispatch(manifest.id,operation,null,new AbortController().signal)).rejects.toThrow('The plug-in operation could not complete.');
+ }finally{await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('rejects inventory opened-file size and EOF instability while preserving a valid package',async()=>{
+ const f=await fixture();
+ for(const mode of ['initial-size','final-size','short-read'] as const){
+  const g=await fixture(),originalOpen=fs.open;
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==join(g.source,'plugin-files.json'))return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);let stats=0;
+   return {
+    stat:async(...statArgs:unknown[])=>{stats++;const info=await stat(...statArgs as []);if(mode==='initial-size'||(mode==='final-size'&&stats>1))return Object.assign(Object.create(Object.getPrototypeOf(info)),info,{size:info.size+1});return info;},
+    read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+     if(mode==='short-read'&&position===0)return{bytesRead:0,buffer};
+     return read(buffer,offset,length,position);
+    },
+    close,
+   } as never;
+  }) as never);
+  syncBuiltinESMExports();
+  try{await expect(verifyPluginPackage(g.source,g.digest)).rejects.toThrow(/integrity/i);}
+  finally{opened.mockRestore();syncBuiltinESMExports();await rm(g.directory,{recursive:true,force:true});}
+ }
+ await expect(verifyPluginPackage(f.source,f.digest)).resolves.toMatchObject({manifest,digest:f.digest});
+ await rm(f.directory,{recursive:true,force:true});
+});
 
 it('verifies payload files twice during dispatch without reading them into whole-file buffers',async()=>{
  const f=await fixture({frontend:'<p>Company records</p>\n'.repeat(4000)});

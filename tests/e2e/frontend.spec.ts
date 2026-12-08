@@ -79,6 +79,7 @@ async function host(page: Page, initial = snapshot(), hasModels = true) {
       return route.fulfill({ json: workbench[2] ? { logicalOwner, inputs: [] } : { logicalOwner, enabled: false, sources: [], sourceCapabilities: [] } });
     }
     if (/^\/api\/threads\/[^/]+\/tool-programs$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { programs: [], kernels: [], available: { javascript: false, python: false, replay: false }, resetNotice: '' } });
+    if (/^\/api\/threads\/[^/]+\/verification$/.test(url.pathname) && route.request().method() === 'GET') return route.fulfill({ json: { seq: state.snapshot.seq, verification: { workflow: null, label: null, staleBanner: false, summary: { verified: 0, failed: 0, unverified: 0, blocked: 0, missing: [] }, rows: [], findings: { rows: [], omitted: 0 }, securityFindings: { items: [], truncated: false, invalid: 0 } } } });
     if (url.pathname !== '/api/commands') return route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND', message: 'Unknown test API route.' } } });
     const cmd = route.request().postDataJSON() as HostCommand;
     state.commands.push(cmd); state.csrf.push(route.request().headers()['x-harness-csrf'] ?? '');
@@ -161,7 +162,7 @@ test('the accepted Settings model reaches a new task composer and its next sent 
   await page.route('**/api/models*', route => route.fulfill({ json: { models: [{ id: 'test/first', name: 'First', provider: 'test' }, { id: 'test/second', name: 'Second', provider: 'test' }] } }));
   await page.goto('/');
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText('First');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Default model', exact: true }).click();
@@ -256,7 +257,7 @@ const emit = (page: Page, sequence: number) => page.evaluate(seq => (window as u
 function gate() { let release!: () => void; const promise = new Promise<void>(resolve => { release = resolve; }); return { promise, release }; }
 const readJournal = (page: Page, key: string) => page.evaluate(async key => { const path = '/src/journal.ts'; return (await import(path)).journalRead(key); }, key);
 const grantResourceDialog = async (page: Page) => {
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Projects & Working Copies', exact: true }).click();
   await settings.getByRole('button', { name: 'Add resource', exact: true }).click();
@@ -265,7 +266,7 @@ const grantResourceDialog = async (page: Page) => {
 
 test('settings inventory is searchable across all sections and unavailable capabilities cannot be enabled', async ({ page }) => {
   await host(page, populated()); await page.goto('/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   for (const label of ['General', 'Appearance', 'Chat & Composer', 'Models & Accounts', 'Projects & Working Copies', 'Source Control & Reviews', 'Skills & Integrations', 'Notifications & Usage', 'Keyboard Shortcuts', 'Data & Recovery', 'About & Licenses']) {
     await expect(settings.getByRole('tab', { name: label, exact: true })).toBeVisible();
@@ -285,7 +286,7 @@ test('accepted preferences survive reload and preserve the composer and structur
   await page.goto('/');
   await page.getByRole('textbox', { name: 'Review name' }).fill('Keep my local review');
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my next message');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
   await settings.getByRole('tab', { name: 'Appearance', exact: true }).click();
   await settings.getByRole('combobox', { name: 'Chat width', exact: true }).click();
@@ -459,7 +460,7 @@ test('appearance settings keeps one visible section heading at desktop and narro
   await page.setViewportSize({ width: 1440, height: 1000 });
   await host(page, populated());
   await page.goto('/');
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await dialog.getByRole('tab', { name: 'Appearance', exact: true }).click();
   const visibleAppearanceHeadings = () => page.evaluate(() => Array.from(document.querySelectorAll('.settings-content h1, .settings-content h2, .settings-content legend'))
@@ -490,7 +491,7 @@ test('capture shell and settings review batch', async ({ page }, testInfo) => {
   await page.getByRole('button', { name: 'Open artifact in workspace', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-workspace.png'), fullPage: true });
   await page.getByRole('button', { name: 'Hide workspace panel', exact: true }).click();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click();
   await page.screenshot({ path: testInfo.outputPath('shell-settings.png'), fullPage: true });
   await page.getByRole('button', { name: 'Close dialog', exact: true }).click();
@@ -1204,7 +1205,7 @@ test('widget initialization and theme changes receive matching root color tokens
     expect(tone.color).toBe(tone.neutral);expect(tone.width).toBe('2px');expect(tone.visible).toBe(true);
   };
   await checkFocus();
-  await page.getByRole('button', { name: 'Settings', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
+  await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
   await expect(frame.locator('#theme')).toHaveText('light|#fff');await checkFocus();expect(state.mounts).toBe(1);
 });
 
@@ -1256,7 +1257,7 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Keep my draft');
   await page.reload();
   await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toHaveValue('Keep my draft');
-  await page.getByRole('button', { name: 'Connect a model to get started' }).click();
+  await page.locator('.empty-workspace-setup li').filter({ hasText: 'Connect a model' }).getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
   await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
@@ -1457,7 +1458,7 @@ test('real submit, pending input and operation approval carry exact host identit
   await page.getByRole('textbox', { name: 'Message', exact: true }).fill('Inspect the actual project');
   await page.getByRole('textbox', { name: 'Message', exact: true }).press('Enter');
   await expect(page.getByText('Inspect the actual project', { exact: true })).toBeVisible();
-  expect(state.commands.find(item => item.type === 'message.send')?.payload).toEqual({ content: 'Inspect the actual project', modelId: 'test/model',thinkingLevel:null });
+  await expect.poll(() => state.commands.find(item => item.type === 'message.send')?.payload).toEqual({ content: 'Inspect the actual project', modelId: 'test/model',thinkingLevel:null });
 });
 
 test('arbitrary sandboxed widget checkpoints only through its current authenticated mount', async ({ page }) => {

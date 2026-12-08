@@ -30,7 +30,7 @@ async function fixture(page:Page,options:{empty?:boolean;stale?:boolean;proposal
   if(command.type==='skill.decide'){snapshot.skillProposals=[];if(p.approve){saved=detail(2);snapshot.skills=[saved.skill];}}
   snapshot.seq++;await route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:{status:'applied',changes:[saved.skill]}}});
  });
- const open=async()=>{await page.goto('/');const settings=page.getByRole('button',{name:'Settings',exact:true});await expect(settings).toBeAttached();const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.isVisible())await navigation.click();await settings.click();await expect(page.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();const section=page.getByRole('combobox',{name:'Settings section',exact:true});if(await section.isVisible()){await section.click();await page.getByRole('option',{name:'Skills & Integrations',exact:true}).click();}else await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();};
+ const open=async()=>{await page.goto('/');const controls=page.getByRole('button',{name:'App controls',exact:true});await expect(controls).toBeAttached();const navigation=page.getByRole('button',{name:'Open navigation',exact:true});if(await navigation.isVisible())await navigation.click();await controls.click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await expect(page.getByRole('searchbox',{name:'Search all settings',exact:true})).toBeVisible();const section=page.getByRole('combobox',{name:'Settings section',exact:true});if(await section.isVisible()){await section.click();await page.getByRole('option',{name:'Skills & Integrations',exact:true}).click();}else await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();};
  return{snapshot,host,open,historyControl,get saved(){return saved;},get reads(){return reads;}};
 }
 
@@ -120,16 +120,36 @@ test('pending legacy migration keeps saved instructions and supporting files rea
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();
  await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();
 });
+test('malformed skill detail responses fail closed instead of populating the editor',async({page})=>{
+ const x=await fixture(page);
+ await page.route('**/api/skills/verify-release*',route=>route.fulfill({json:{...detail(),content:null}}));
+ await x.open();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();
+ await expect(skillStatus(page,'The host returned an unexpected response.')).toBeVisible();
+ await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveCount(0);
+});
+
 test('inspect, edit, supporting files, flags and recoverable archive use current revisions',async({page})=>{
  const x=await fixture(page);await x.open();expect(x.reads).toBe(0);await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail().content);expect(x.reads).toBe(1);
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();
  await page.getByRole('textbox',{name:'Instructions for verify-release',exact:true}).fill('Read the exact receipt, then run its checks.');await page.getByRole('button',{name:'Save skill',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].revision).toBe(2);
  await page.getByRole('button',{name:'Disable verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].enabled).toBe(false);await page.getByRole('button',{name:'Protect verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].protected).toBe(true);
- await page.getByRole('button',{name:'Archive verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');await page.getByRole('button',{name:'Restore verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('active');
+ await page.getByRole('button',{name:'Archive verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');
+ const archiveNotice='This skill is archived. Restore it from the skill list before editing.';await expect(skillStatus(page,archiveNotice)).toHaveText(archiveNotice);
+ const archivedDescription=page.getByRole('textbox',{name:'Description for verify-release',exact:true}),archivedInstructions=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});
+ await expect(archivedDescription).toHaveJSProperty('readOnly',true);await expect(archivedDescription).toHaveJSProperty('disabled',false);await expect(archivedInstructions).toHaveJSProperty('readOnly',true);await expect(archivedInstructions).toHaveJSProperty('disabled',false);await expect(page.getByRole('button',{name:'Save skill',exact:true})).toBeDisabled();
+ await archivedInstructions.focus();await page.keyboard.insertText('typed into archived');await expect(archivedInstructions).toHaveValue('Read the exact receipt, then run its checks.');
+ await page.getByRole('button',{name:'Restore verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('active');await expect(skillStatus(page,archiveNotice)).toHaveCount(0);await expect(archivedInstructions).toHaveJSProperty('readOnly',false);
+});
+test('an archived recovered draft remains visible read-only and can be discarded explicitly',async({page})=>{
+ const x=await fixture(page);x.snapshot.skills[0].state='archived';x.saved.skill.state='archived';await x.open();await writeNewerSkillDraft(page);
+ await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const input=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});
+ await expect(input).toHaveValue('Newer recovered instructions.');await expect(input).toHaveJSProperty('readOnly',true);await expect(input).toHaveJSProperty('disabled',false);await expect(page.getByRole('button',{name:'Save skill',exact:true})).toBeDisabled();
+ const recoveredNotice='A recovered draft is shown read-only. Copy or discard it before restoring this skill.';await expect(skillStatus(page,recoveredNotice)).toHaveText(recoveredNotice);
+ const discard=page.getByRole('button',{name:'Discard draft',exact:true});await expect(discard).toBeEnabled();await discard.click();await expect(input).toHaveValue(detail().content);await expect(input).toHaveJSProperty('readOnly',true);await expect(discard).toHaveCount(0);await expect(skillStatus(page,recoveredNotice)).toHaveCount(0);
 });
 test('a conflicting skill edit survives refresh and reload until the user chooses a saved version',async({page})=>{
  const x=await fixture(page,{stale:true});await x.open();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const input=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});await input.fill('Keep my local review of the procedure.');await page.getByRole('button',{name:'Save skill',exact:true}).click();await expect(skillStatus(page,'Your draft is retained')).toContainText('Your draft is retained');await expect(input).toHaveValue('Keep my local review of the procedure.');
- await page.reload();await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(input).toHaveValue('Keep my local review of the procedure.');
+ await page.reload();await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(input).toHaveValue('Keep my local review of the procedure.');
  await page.getByRole('button',{name:'Review saved version',exact:true}).click();await expect(page.getByText(detail(2).content,{exact:true})).toBeVisible();await expect(input).toHaveValue('Keep my local review of the procedure.');await page.getByRole('button',{name:'Use saved version',exact:true}).click();await expect(input).toHaveValue(detail(2).content);
 });
 test('pending changes show the proposed text and require an explicit approval or rejection',async({page})=>{

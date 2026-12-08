@@ -1,29 +1,26 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {mkdtempSync, realpathSync, lstatSync, rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join, resolve, sep} from 'node:path';
-import {Service} from '../packages/core/service.ts';
 import {Store} from '../packages/storage/store.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
+import {Service} from '../packages/core/service.ts';
 import type {RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, Message} from '../packages/contracts/index.ts';
 import {buildServer} from '../apps/server/server.ts';
 import {AgentProjection} from '../packages/agent-projection/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {for (const close of cleanups.splice(0).reverse()) await close();});
 async function fixture(onFollow?: (input: StartRun, store: Store) => Promise<void>) {
-  const base = realpathSync(tmpdir()), directory = mkdtempSync(join(base, 'agent-input-')), store = new Store(directory);
-  let parent!: StartRun, child!: StartRun, childEvents!: RuntimeCallbacks;
+  let parent!: StartRun, child!: StartRun, childEvents!: RuntimeCallbacks, settled!: Promise<void>;
   const follows: StartRun[] = [], starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = {configure() {}, models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {parent = input;}, followUp: async input => {parent = input;}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-  const service = new Service(store, runtime, {planningRuntimeFactory: () => ({...runtime, configure(value) {childEvents = value;}, async start(input) {child = input; starts.push(input);}, async followUp(input) {follows.push(input); await onFollow?.(input, store);}})});
+  const runtime: RuntimeAdapter = testRuntimeAdapter({models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {parent = input;}, followUp: async input => {parent = input;}});
+  const {store, service} = serviceTestFixture('agent-input-', { runtime, serviceOptions: {planningRuntimeFactory: () => ({...runtime, configure(value) {childEvents = value;}, async start(input) {child = input; starts.push(input);}, async followUp(input) {follows.push(input); await onFollow?.(input, store);}})}, removeRoot: true, guardRoot: true, afterServiceDispose: () => settled, cleanup: cleanups });
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) => service.command({id, type, payload, threadId});
   const thread = (await send('thread.create')).result as Thread;
   await send('message.send', {content: 'Inspect supplied evidence', modelId: 'test/model'}, thread.id);
   const parentRun = {threadId: thread.id, runId: parent.runId, epoch: parent.epoch};
   const delegated = service.tool({name: 'task_delegate', args: {commandId: 'delegate-inputs', tasks: [{id: 'read', name: 'Reader', task: 'Read the evidence', prompt: 'Read and report.', requirements: []}]}}, parentRun);
   // Attach rejection custody before any teardown can reject the outstanding tool.
-  const settled = delegated.then(() => {}, () => {});
-  cleanups.push(async () => {await service.dispose(); await settled; store.close(); if (realpathSync(directory) !== resolve(directory) || !directory.startsWith(base + sep) || lstatSync(directory).isSymbolicLink()) throw Error('Unsafe fixture cleanup'); rmSync(directory, {recursive: true, force: true});});
+  settled = delegated.then(() => {}, () => {});
   await vi.waitFor(() => expect(starts).toHaveLength(1));
   const job = service.planning.inspect(thread.id)!.value.agents[0];
   const payload = (content = 'Check the second case too') => ({jobId: job.id, parentRun: {runId: parentRun.runId, epoch: parentRun.epoch}, childRun: {threadId: child.threadId, runId: child.runId, epoch: child.epoch}, content});
@@ -195,7 +192,7 @@ it('recovers persisted queued and processing tickets without resending or losing
   await f.send('run.stop', {}, f.id);
   // Restore the actual pre-crash durable records, without creating a runtime owner.
   f.store.internal('crash.fixture', f.id, () => {f.store.put('agentInput', 'recover-queued', f.id, queued); f.store.put('agentInput', 'recover-processing', f.id, processing);});
-  const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {throw Error('Must not restart');}, followUp: async () => {throw Error('Must not resend');}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const runtime: RuntimeAdapter = testRuntimeAdapter({start: async () => {throw Error('Must not restart');}, followUp: async () => {throw Error('Must not resend');}});
   const recovered = new Service(f.store, runtime);
   cleanups.push(async () => recovered.dispose());
   await recovered.recover();
@@ -265,4 +262,16 @@ it('allows a fresh completion after exact processing and ignores duplicate entry
   f.event('settled', {aborted: false});
   expect(f.store.get('agentInput', 'finished-current-turn')).toMatchObject({status: 'handled'});
   expect(f.service.planning.inspect(f.id)!.value.agents[0].status).toBe('completed');
+});
+
+it('fails closed on malformed durable agent input tickets before ticket reads', async () => {
+  const f = await fixture();
+  await f.send('agent.followUp', f.payload(), f.id, 'validated-input');
+  await vi.waitFor(() => expect(f.follows).toHaveLength(1));
+  f.event('input.processing', {inputIds: ['validated-input']});
+  f.event('assistant.message', {content: 'Validated answer', inputIds: ['validated-input']});
+  const valid = f.store.get('agentInput', 'validated-input')!;
+  f.store.internal('fixture.corrupt.input', f.id, () => f.store.put('agentInput', 'validated-input', f.id, {...valid, parentThreadId: 'other-parent'}));
+  expect(() => f.service.planning.inputTicket(f.id, 'validated-input')).toThrow(expect.objectContaining({code: 'PLAN_STORE_INVALID'}));
+  f.store.internal('fixture.restore.input', f.id, () => f.store.put('agentInput', 'validated-input', f.id, valid));
 });

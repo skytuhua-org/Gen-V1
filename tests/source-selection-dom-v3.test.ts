@@ -1,6 +1,6 @@
-import {afterAll,beforeAll,describe,expect,it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium,expect as pwExpect,type Browser} from '@playwright/test';
+import {describe,expect,it} from 'vitest';
+import {expect as pwExpect} from '@playwright/test';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 import {mapSelectedText} from '../apps/web/src/SourceSelectionActions';
 describe('M15 exact rendered selection mapping',()=>{
  it('uses UTF16 offsets across non-BMP text',()=>expect(mapSelectedText('A😀 selected text.','selected')).toEqual({start:4,end:12,text:'selected'}));
@@ -12,17 +12,9 @@ describe('M15 exact rendered selection mapping',()=>{
 const fixture=`import React from 'react';import {createRoot} from 'react-dom/client';import {SourceSelectionActions} from './apps/web/src/SourceSelectionActions.tsx';window.actions=[];createRoot(document.getElementById('root')).render(<SourceSelectionActions text="Visible selected text from an assistant." enabled onAction={(kind,selection)=>{window.actions.push(kind+':'+selection.text)}}><p id="source-text">Visible selected text from an assistant.</p></SourceSelectionActions>);`;
 
 describe('source selection keyboard affordances',()=>{
- let browser:Browser,script:string;
- beforeAll(async()=>{
-  script=(await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}})).outputFiles[0]!.text;
-  browser=await chromium.launch({headless:true,...(process.platform==='win32'?{channel:'msedge'}:{})});
- });
- afterAll(async()=>{await browser?.close();});
+ const browserFixture=bundledBrowserFixture(fixture);
  it('exposes the keyboard contract, hint, active-range marker and live announcements',async()=>{
-  const page=await browser.newPage();
-  try {
-   await page.setContent('<body><div id="root"></div></body>');
-   await page.addScriptTag({content:script});
+  const page=await browserFixture.open({html:'<body><div id="root"></div></body>'});
    const source=page.locator('.source-selection-text'),hint=page.locator('.source-selection-hint'),region=page.locator('.source-selection > [role="status"]');
    await pwExpect(source).toHaveAttribute('aria-keyshortcuts','shift+ArrowRight control+a shift+f10');
    const describedBy=await source.getAttribute('aria-describedby');
@@ -39,6 +31,5 @@ describe('source selection keyboard affordances',()=>{
    await page.keyboard.press('Escape');
    await pwExpect(source).not.toHaveAttribute('data-selection','active');
    await pwExpect(region).toHaveText('Selection cleared.');
-  } finally {await page.close();}
  });
 });

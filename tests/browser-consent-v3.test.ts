@@ -245,3 +245,35 @@ describe('M16 blocked-state mapping', () => {
     expect(calls).toEqual([]);
   });
 });
+
+
+describe('durable interactive control state validation', () => {
+  it('fails closed on malformed grant and consent rows', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    const stored = store.get<Record<string, unknown>>('interactiveGrant', grant.grantId)!;
+    store.internal('fixture.corrupt-grant', owner.threadId, () => store.put('interactiveGrant', grant.grantId, owner.threadId, { ...stored, revocationGeneration: 'zero' }));
+    expect(codeOf(() => host.activeGrant(owner.threadId))).toBe('CONTROL_STORE_INVALID');
+  });
+
+  it('fails closed when a consent key does not match its durable identity', () => {
+    const { store, host } = fixture();
+    const consent = host.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: ['CLICK'] });
+    const stored = store.get<Record<string, unknown>>('controlConsent', consent.consentId)!;
+    store.internal('fixture.corrupt-consent', owner.threadId, () => store.put('controlConsent', consent.consentId, owner.threadId, { ...stored, consentId: 'different-consent' }));
+    expect(codeOf(() => host.pendingConsent(owner.threadId))).toBe('CONTROL_STORE_INVALID');
+  });
+
+  it('fails closed when grant or consent SQL custody contradicts its owner', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'interactiveGrant', grant.grantId);
+    expect(codeOf(() => host.revoke(grant.grantId))).toBe('CONTROL_STORE_INVALID');
+
+    const clean = fixture();
+    clean.registry.register(registration());
+    const consent = clean.host.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: ['CLICK'] });
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'controlConsent', consent.consentId);
+    expect(codeOf(() => clean.host.grant(consent.consentId, owner, tab, device))).toBe('CONTROL_STORE_INVALID');
+  });
+});

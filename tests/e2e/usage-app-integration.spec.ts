@@ -22,9 +22,10 @@ async function expectLiveUsagePressed(scope:Page|Locator,page:Page,label:'Show l
  await page.keyboard.press('Escape');
 }
 async function clickLiveUsage(scope:Page|Locator,page:Page,label:'Show live usage'|'Hide live usage'){
- const direct=scope.getByRole('button',{name:label,exact:true});
+ const direct=scope.getByRole('button',{name:label,exact:true}),overflow=scope.getByRole('button',{name:'More composer actions',exact:true});
+ await expect.poll(async()=>await direct.isVisible()||await overflow.isVisible()).toBe(true);
  if(await direct.isVisible()){await direct.click();return;}
- await scope.getByRole('button',{name:'More composer actions',exact:true}).click();
+ await overflow.click();
  const item=page.getByRole('menuitem',{name:label,exact:true});
  await expect(item).toBeVisible();await item.click();
 }
@@ -46,13 +47,13 @@ async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'
   layout=applySplitWorkspaceCommand(layout,'pane.split',{paneId:'pane-main',newPaneId:'pane-other',splitId:'usage-split',axis:'horizontal',view:{id:'thread:other',kind:'thread',binding:{authority:{kind:'local'},threadId:'other'}}});
   await page.route('**/api/split-workspace?*',r=>r.fulfill({json:layout}));
   await page.route('**/api/split-workspace/profiles?*',r=>r.fulfill({json:[]}));
-  await page.route('**/api/split-workspace/commands',r=>{const c=r.request().postDataJSON();layout=applySplitWorkspaceCommand(layout,c.type,c.payload);return r.fulfill({json:{commandId:c.id,seq:1,result:layout}});});
+  await page.route('**/api/split-workspace/commands',r=>{const c=r.request().postDataJSON();layout=applySplitWorkspaceCommand(layout,c.type,c.payload);return r.fulfill({json:{commandId:c.id,eventSeq:1,result:layout}});});
  }
  await page.goto('/');await expect(page.locator('textarea[aria-label="Message"]').first()).toBeVisible({timeout:15000});return h;
 }
 test('actual App sidebar Usage opens canonical modal and retains the conversation draft',async({page})=>{
  const h=await host(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Preserve this draft');
- await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
  await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();await expect(modal(page)).toContainText('7');await expect(modal(page)).toContainText('Not reported');
  await expect(modal(page)).not.toContainText('Thread memory');await page.keyboard.press('Escape');await expect(draft).toHaveValue('Preserve this draft');
  expect(h.commands.filter(x=>x.type==='thread.create'||x.type==='message.send')).toHaveLength(0);
@@ -123,7 +124,7 @@ test('actual App context portal protects IME, retains its owner command, and nev
  await page.keyboard.press('Escape');await expect(opener).toBeFocused();
 });
 test('actual App captured usage scope does not switch to another thread on snapshots',async({page})=>{
- const h=await host(page);await page.getByRole('button',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
+ const h=await host(page);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
  h.snapshot.threads.push({...h.snapshot.threads[0],id:'other',title:'Other synthetic owner'});h.snapshot.usage.other={...h.snapshot.usage['task-thread'],inputTokens:999};h.snapshot.activeThreadId='other';await h.publish();
  await expect(modal(page)).toContainText('Source-bound task fixture');await expect(modal(page)).not.toContainText('999');
 });
@@ -133,7 +134,7 @@ test('canonical App migrates the old Usage route without a modal and leaves save
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.activeTab)).toBe('notes');
  expect(await page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.openTabs)).toContain('notes');
  await expect(page.getByRole('region',{name:'Thread memory',exact:true})).toHaveCount(1);
- await expect(page.getByRole('textbox',{name:'Note preserved',exact:true})).toHaveValue('Keep the existing source decision.');
+ await expect(page.getByRole('textbox',{name:'Note content: preserved',exact:true})).toHaveValue('Keep the existing source decision.');
  await page.getByRole('button',{name:'Close Memory tab',exact:true}).click();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.activeTab)).toBe('artifact');
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:shell-layout:v1')??'null')?.openTabs)).toEqual(['artifact']);
@@ -148,7 +149,7 @@ test('review: a closed remembered Usage tab must not open a blocking dialog on l
 });
 test('Usage opened after restored-route migration resolves its loaded conversation scope',async({page})=>{
  await page.addInitScript(()=>localStorage.setItem('harness:shell-layout:v1',JSON.stringify({activeTab:'usage',rightPanelOpen:true})));
- await host(page);await expect(modal(page)).toHaveCount(0);await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
+ await host(page);await expect(modal(page)).toHaveCount(0);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(modal(page)).toBeVisible();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
  await expect(modal(page)).toContainText('7');await expect(modal(page)).toContainText('Source-bound task fixture');
 });
 

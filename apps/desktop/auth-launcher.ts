@@ -1,6 +1,7 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import { networkProxySettingsFor } from '../../packages/core/network-proxy-settings.ts';
 import { networkProxyChildEnvFor } from '../../packages/core/network-proxy-env.ts';
+import { windowsSystemTool } from '../../packages/capabilities/windows-system-tools.ts';
 import {isAbsolute,basename,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {isConnectionProviderId,type ConnectionProviderId} from '../../packages/contracts/connections.ts';
@@ -63,8 +64,7 @@ function paths(options:DesktopSignInOptions){
  if(process.platform!=='win32')throw Error('Desktop subscription sign-in requires Windows');
  for(const path of [options.nodePath,options.hostRoot,options.dataDir])if(!isAbsolute(path)||/[\u0000-\u001f"]/.test(path))throw Error('Desktop sign-in paths are invalid');
  if(basename(options.nodePath).toLowerCase()!=='node.exe')throw Error('The bundled Node executable is required for sign-in');
- const systemRoot=resolve(process.env.SystemRoot??'C:/Windows');
- return {executable:join(systemRoot,'System32/WindowsPowerShell/v1.0/powershell.exe'),taskkill:join(systemRoot,'System32/taskkill.exe'),arguments:desktopSignInArguments(resolve(options.hostRoot),resolve(options.dataDir),options.provider,options.accountId).map(quoteWindowsArgument).join(' ')};
+ return {executable:windowsSystemTool('WindowsPowerShell','v1.0','powershell.exe'),taskkill:windowsSystemTool('taskkill.exe'),arguments:desktopSignInArguments(resolve(options.hostRoot),resolve(options.dataDir),options.provider,options.accountId).map(quoteWindowsArgument).join(' ')};
 }
 
 export async function launchDesktopSignIn(options:DesktopSignInOptions):Promise<DesktopSignInHandle>{

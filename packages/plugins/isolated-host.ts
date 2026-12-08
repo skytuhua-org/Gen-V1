@@ -6,8 +6,9 @@ import {digestFileSha256,hasCurrentPlatformProof,selectBackend,type ExecutionBac
 import type {InteractiveBackendProcess,InteractiveExecutionBackend} from '../core/windows-container-backend.ts';
 import {processEnvironment} from '../capabilities/process.ts';
 import {canonical,inside} from '../core/security.ts';
+import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 import {
- WORKER_DRAIN_SETTLE_MS,WORKER_FRAME_MAX_BYTES,WORKER_HANDSHAKE_DEADLINE_MS,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,WORKER_SHUTDOWN_GRACE_MS,
+ WORKER_DRAIN_SETTLE_MS,WORKER_FRAME_MAX_BYTES,WORKER_HANDSHAKE_DEADLINE_MS,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,WORKER_REQUEST_DEADLINE_MS,WORKER_RETIRED_REQUEST_BOUND,WORKER_SHUTDOWN_GRACE_MS,
  workerErrorPayloadSchema,workerFrameV1Schema,workerHelloPayloadSchema,workerReadyPayloadSchema,workerResponsePayloadSchema,
  pluginLeaseV1Schema,pluginManifestV2Schema,
  type ExtensionViewV1,type PluginLeaseState,type PluginLeaseV1,type PluginManifestV2,type WorkerFrameV1,type WorkerReadyPayload,
@@ -143,7 +144,7 @@ class PipeWorkerTransport implements WorkerTransport{
   if(this.exitInfo)return true;
   try{
    if(this.child.pid){
-    if(process.platform==='win32')spawnSync('taskkill',['/pid',String(this.child.pid),'/T','/F'],{stdio:'ignore'});
+    if(process.platform==='win32')spawnSync(windowsSystemTool('taskkill.exe'),['/pid',String(this.child.pid),'/T','/F'],{stdio:'ignore'});
     else process.kill(-this.child.pid,'SIGKILL');
    }else this.child.kill('SIGKILL');
   }catch{try{this.child.kill('SIGKILL');}catch{/* already gone */}}
@@ -168,7 +169,8 @@ export interface SpawnWorkerOptions{
 export function createSpawnWorkerLauncher(options:SpawnWorkerOptions):WorkerLauncher{
  return{async launch(spec){
   const args=[...(options.importLoader?['--import',options.importLoader]:[]),options.entryPath,spec.packageDir,spec.dataDir,options.genVersion];
-  const child=spawn(options.execPath??process.execPath,args,{cwd:spec.dataDir,env:spec.env,stdio:['pipe','pipe','pipe'],detached:process.platform!=='win32',windowsHide:true});
+  // Discard private diagnostics without buffering or forwarding them in the host.
+  const child=spawn(options.execPath??process.execPath,args,{cwd:spec.dataDir,env:spec.env,stdio:['pipe','pipe','ignore'],detached:process.platform!=='win32',windowsHide:true});
   return new PipeWorkerTransport(child);
  }};
 }
@@ -254,7 +256,7 @@ export function createBackendWorkerLauncher(options:BackendWorkerOptions):Worker
 /* IsolatedWorkerSession — one authenticated generation on one transport.*/
 /* ------------------------------------------------------------------ */
 
-interface PendingCall{operation:string;startedAt:string;signal?:AbortSignal;abort?:()=>void;resolve:(value:unknown)=>void;reject:(error:unknown)=>void}
+interface PendingCall{operation:string;startedAt:string;signal?:AbortSignal;abort?:()=>void;timer?:NodeJS.Timeout;resolve:(value:unknown)=>void;reject:(error:unknown)=>void}
 const GENERATION_ZERO=0;
 
 /** One termination per owned transport: every layer (handshake failure,
@@ -275,6 +277,11 @@ function terminateOnce(transport:WorkerTransport):Promise<boolean>{
  * worker exit closes it permanently and rejects every pending call. */
 export class IsolatedWorkerSession{
  private readonly pending=new Map<number,PendingCall>();
+ /** Insertion-ordered bounded memory of request ids retired locally by an
+  * abort or the request deadline. A late reply to one is exactly-once
+  * terminal already, so it is dropped instead of ending unrelated requests
+  * as an unknown-id violation; eviction past the bound re-raises it. */
+ private readonly retired=new Set<number>();
  private nextRequestId=1;
  private open=true;
  private handshakeDone=false;
@@ -283,13 +290,13 @@ export class IsolatedWorkerSession{
  private readonly waiters=new Set<()=>void>();
  /** Host notification hook: fired when the session can no longer dispatch. */
  onClosed:((reason:'violation'|'exit')=>void)|undefined;
- private constructor(readonly generation:number,readonly pluginId:string,private readonly transport:WorkerTransport){}
+ private constructor(readonly generation:number,readonly pluginId:string,private readonly transport:WorkerTransport,private readonly requestDeadlineMs=WORKER_REQUEST_DEADLINE_MS){}
 
  /** HELLO -> READY on the private pipes: matching protocol, generation,
   * plugin/package digest and echoed nonce inside the handshake deadline. */
- static async connect(transport:WorkerTransport,hello:{pluginId:string;packageDigest:string;dataNamespace:string;generation:number},deadlineMs=WORKER_HANDSHAKE_DEADLINE_MS):Promise<{session:IsolatedWorkerSession;ready:WorkerReadyPayload}>{
+ static async connect(transport:WorkerTransport,hello:{pluginId:string;packageDigest:string;dataNamespace:string;generation:number},deadlineMs=WORKER_HANDSHAKE_DEADLINE_MS,requestDeadlineMs=WORKER_REQUEST_DEADLINE_MS):Promise<{session:IsolatedWorkerSession;ready:WorkerReadyPayload}>{
   const nonce=randomBytes(16).toString('hex');
-  const session=new IsolatedWorkerSession(hello.generation,hello.pluginId,transport);
+  const session=new IsolatedWorkerSession(hello.generation,hello.pluginId,transport,requestDeadlineMs);
   const ready=await new Promise<WorkerReadyPayload>((resolve,reject)=>{
    const timer=setTimeout(()=>finish(()=>reject(sessionError('HANDSHAKE_FAILED','The isolated extension did not complete its handshake in time.'))),deadlineMs);
    let settled=false;
@@ -321,7 +328,14 @@ export class IsolatedWorkerSession{
    switch(frame.kind){
     case 'RESPONSE':{
      const call=this.pending.get(frame.requestId);
-     if(!call){this.violate(sessionError('PROTOCOL_VIOLATION','The isolated extension replied with an unknown or duplicate request id.'));return;}
+     if(!call){
+      // Exactly-once terminal: an abort or deadline already ended this call
+      // locally; its late reply is dropped, never re-dispatched. Genuinely
+      // unknown or duplicate ids still fault the session.
+      if(this.retired.has(frame.requestId))return;
+      this.violate(sessionError('PROTOCOL_VIOLATION','The isolated extension replied with an unknown or duplicate request id.'));
+      return;
+     }
      this.pending.delete(frame.requestId);this.settleCall(call);
      const parsed=workerResponsePayloadSchema.safeParse(frame.payload);
      if(!parsed.success){call.reject(sessionError('PROTOCOL_VIOLATION','The isolated extension returned a malformed response.'));return;}
@@ -329,6 +343,7 @@ export class IsolatedWorkerSession{
      return;
     }
     case 'ERROR':{
+     if(frame.requestId!==GENERATION_ZERO&&!this.pending.has(frame.requestId)&&this.retired.has(frame.requestId))return;
      const call=frame.requestId===GENERATION_ZERO?undefined:this.pending.get(frame.requestId);
      if(call){
       this.pending.delete(frame.requestId);this.settleCall(call);
@@ -346,7 +361,11 @@ export class IsolatedWorkerSession{
   });
   this.transport.onExit(exit=>{this.exited=exit;this.closedByWorker();});
  }
- private settleCall(call:PendingCall):void{if(call.signal&&call.abort)call.signal.removeEventListener('abort',call.abort);for(const waiter of this.waiters)waiter();}
+ private settleCall(call:PendingCall):void{if(call.timer)clearTimeout(call.timer);if(call.signal&&call.abort)call.signal.removeEventListener('abort',call.abort);for(const waiter of this.waiters)waiter();}
+ private retire(requestId:number):void{
+  this.retired.add(requestId);
+  if(this.retired.size>WORKER_RETIRED_REQUEST_BOUND)this.retired.delete(this.retired.values().next().value!);
+ }
  private violate(error:unknown):void{
   if(!this.open)return;this.open=false;
   for(const call of this.pending.values()){this.settleCall(call);call.reject(error);}this.pending.clear();
@@ -381,13 +400,21 @@ export class IsolatedWorkerSession{
   const body=cloneJson(input,256*1024);
   const result=new Promise<unknown>((resolve,reject)=>{
    const call:PendingCall={operation,startedAt:new Date().toISOString(),signal,resolve,reject};
+   const cancelBestEffort=()=>{try{if(this.open)this.transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId,generation:this.generation,kind:'CANCEL',payload:{requestId}});}catch{/* best effort */}};
    if(signal){
-    const abort=()=>{if(this.pending.delete(requestId)){this.settleCall(call);try{if(this.open)this.transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId,generation:this.generation,kind:'CANCEL',payload:{requestId}});}catch{/* best effort */}reject(sessionError('CANCELLED','The plug-in request was aborted.'));}};
+    const abort=()=>{if(this.pending.delete(requestId)){this.settleCall(call);this.retire(requestId);cancelBestEffort();reject(sessionError('CANCELLED','The plug-in request was aborted.'));}};
     call.abort=abort;signal.addEventListener('abort',abort,{once:true});
    }
+   // An operation that never settles must not hold its in-flight slot or
+   // listener forever: the deadline retires it exactly once, cancels
+   // best-effort and rejects; the worker's late reply is then dropped.
+   call.timer=setTimeout(()=>{
+    if(this.pending.delete(requestId)){this.settleCall(call);this.retire(requestId);cancelBestEffort();reject(sessionError('REQUEST_DEADLINE','The isolated extension operation did not complete in time.'));}
+   },this.requestDeadlineMs);
+   call.timer.unref?.();
    this.pending.set(requestId,call);
   });
-  try{this.transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId,generation:this.generation,kind:'REQUEST',payload:{operation,input:body}});}catch(cause){this.pending.delete(requestId);throw cause;}
+  try{this.transport.send({protocolVersion:WORKER_PROTOCOL_VERSION,requestId,generation:this.generation,kind:'REQUEST',payload:{operation,input:body}});}catch(cause){const failed=this.pending.get(requestId);if(failed)this.settleCall(failed);this.pending.delete(requestId);throw cause;}
   return result;
  }
 
@@ -491,6 +518,9 @@ export interface IsolatedHostOptions{
  drainSettleMs?:number;
  shutdownGraceMs?:number;
  handshakeDeadlineMs?:number;
+ /** Per-operation deadline for worker requests; defaults to
+  * WORKER_REQUEST_DEADLINE_MS. */
+ requestDeadlineMs?:number;
 }
 
 /** Outcome of an update attempt: `UPDATED` with the new generation's lease;
@@ -519,10 +549,12 @@ export class IsolatedExtensionHost{
  private readonly drainSettleMs:number;
  private readonly shutdownGraceMs:number;
  private readonly handshakeDeadlineMs:number;
+ private readonly requestDeadlineMs:number;
  constructor(private readonly options:IsolatedHostOptions){
   this.drainSettleMs=options.drainSettleMs??WORKER_DRAIN_SETTLE_MS;
   this.shutdownGraceMs=options.shutdownGraceMs??WORKER_SHUTDOWN_GRACE_MS;
   this.handshakeDeadlineMs=options.handshakeDeadlineMs??WORKER_HANDSHAKE_DEADLINE_MS;
+  this.requestDeadlineMs=options.requestDeadlineMs??WORKER_REQUEST_DEADLINE_MS;
  }
 
  private nextGeneration(pluginId:string):number{const generation=(this.generations.get(pluginId)??0)+1;this.generations.set(pluginId,generation);return generation;}
@@ -595,7 +627,7 @@ export class IsolatedExtensionHost{
    // the late worker is cleaned up by the single owner below and never
    // connected or published.
    if(revoked())throw new HarnessError('INVALID_STATE','The isolated extension lease was revoked during activation.');
-   const {session,ready}=await IsolatedWorkerSession.connect(transport,{pluginId:record.manifest.pluginId,packageDigest:record.manifest.packageDigest,dataNamespace:record.manifest.dataNamespace,generation},this.handshakeDeadlineMs);
+   const {session,ready}=await IsolatedWorkerSession.connect(transport,{pluginId:record.manifest.pluginId,packageDigest:record.manifest.packageDigest,dataNamespace:record.manifest.dataNamespace,generation},this.handshakeDeadlineMs,this.requestDeadlineMs);
    owned=session;
    // A worker claim is never permission: only operations the manifest
    // declared may register; anything else is a protocol violation.

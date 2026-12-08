@@ -1,14 +1,15 @@
 import { EventEmitter } from 'node:events';
-import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { SpawnOptions } from 'node:child_process';
 import { afterEach, expect, it, vi } from 'vitest';
 import { DESKTOP_CHANNELS as channels } from '../packages/desktop-contract/index.ts';
+import { LOGIN_ITEM_ARG } from '../apps/desktop/login-item.ts';
 import { deferred } from './fixtures/deferred.ts';
 
 const desktop = vi.hoisted(() => ({
-  appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
+  shortcut: vi.fn(), appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
   spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(),
 }));
 vi.mock('node:child_process', async original => ({
@@ -23,6 +24,7 @@ vi.mock('../apps/desktop/attention-popups.ts', () => ({
 class FixtureWindow extends EventEmitter {
   private static nextId = 0;
   private destroyed = false;
+  private visible = false;
   readonly initialBounds: { x: number; y: number; width: number; height: number };
   private bounds: FixtureWindow['initialBounds'];
   constructor(options: { x: number; y: number; width: number; height: number }) {
@@ -40,6 +42,7 @@ class FixtureWindow extends EventEmitter {
       if (channel === channels.closeRequest && typeof value === 'string') this.closeRequest.resolve(value);
     },
     setWindowOpenHandler() {},
+    getZoomFactor: () => 1, setZoomFactor() {},
     session: Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }),
   });
   async loadURL(url: string) {
@@ -48,6 +51,8 @@ class FixtureWindow extends EventEmitter {
   }
   isDestroyed() { return this.destroyed; }
   isMinimized() { return false; }
+  restore() {}
+  showInactive() { this.visible = true; }
   isMaximized() { return false; }
   isFullScreen() { return false; }
   isAlwaysOnTop() { return false; }
@@ -59,7 +64,13 @@ class FixtureWindow extends EventEmitter {
     this.emit('move');
   }
   getContentSize() { return [900, 700]; }
-  show() {}
+  setAlwaysOnTop() {}
+  setBounds(bounds: FixtureWindow['initialBounds']) { this.bounds = bounds; }
+  static getFocusedWindow() { return null; }
+  focus() {}
+  isVisible() { return this.visible; }
+  show() { this.visible = true; }
+  hide() { this.visible = false; }
   destroy() { this.destroyed = true; this.emit('closed'); }
 }
 
@@ -87,7 +98,8 @@ vi.mock('electron', () => {
       on: desktop.appOn, whenReady: async () => {}, exit: desktop.appExit,
     },
     BrowserWindow: FixtureWindow, ipcMain: { handle: desktop.handle }, powerMonitor: { on() {} },
-    screen: { getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
+    globalShortcut: { register: desktop.shortcut, unregister() {} },
+    screen: { getDisplayNearestPoint: () => display, getCursorScreenPoint: () => ({x: 0, y: 0}), getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
     Menu: { setApplicationMenu() {}, buildFromTemplate() {} },
     nativeImage: { createFromDataURL: () => ({ addRepresentation() {} }) },
     Tray: class { on() {} setToolTip() {} setContextMenu() {} destroy() {} },
@@ -226,6 +238,62 @@ function persistenceWindow() {
   return new Promise(resolve => setTimeout(resolve, 250));
 }
 
+it('disposes a failed quick-ask generation and reuses a successful retry', async () => {
+  const fixture = await launch();
+  desktop.shortcut.mockReturnValue(true);
+  await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
+  const trigger = desktop.shortcut.mock.calls[0]![1] as () => void;
+  const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+  try {
+    const failed = deferred<FixtureWindow>();
+    desktop.loaded.mockImplementationOnce((window: FixtureWindow) => {
+      failed.resolve(window);
+      throw Error('synthetic main-frame failure');
+    });
+    trigger();
+    const first = await failed.promise;
+    await flushMicrotasks();
+    expect(first.isDestroyed()).toBe(true);
+
+    trigger();
+    const stalled = fixture.windows.at(-1)!;
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(stalled.isDestroyed()).toBe(true);
+
+    trigger();
+    const closed = fixture.windows.at(-1)!;
+    const preventDefault = vi.fn();
+    closed.emit('close', { preventDefault });
+    expect(preventDefault).not.toHaveBeenCalled();
+    closed.destroy();
+    await flushMicrotasks();
+
+    trigger();
+    const abandoned = fixture.windows.at(-1)!;
+    await fixture.invoke(channels.quickAskConfig, { enabled: false, shortcut: 'Alt+Space' });
+    expect(abandoned.isDestroyed()).toBe(true);
+    await expect(fixture.invoke(channels.ready, undefined, abandoned)).rejects.toThrow();
+    expect(abandoned.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(0);
+    await fixture.invoke(channels.quickAskConfig, { enabled: true, shortcut: 'Alt+Space' });
+    trigger();
+    const healthy = fixture.windows.at(-1)!;
+    expect(healthy).not.toBe(closed);
+    expect(healthy.isVisible()).toBe(false);
+    await fixture.invoke(channels.ready, undefined, healthy);
+    await flushMicrotasks();
+    expect(healthy.isVisible()).toBe(true);
+    expect(healthy.messages.filter(message => message.channel === channels.quickAskOpen)).toHaveLength(1);
+    healthy.emit('close', { preventDefault });
+    expect(preventDefault).toHaveBeenCalledOnce();
+    expect(healthy.isVisible()).toBe(false);
+    trigger();
+    await flushMicrotasks();
+    expect(fixture.windows.at(-1)).toBe(healthy);
+    expect(healthy.isVisible()).toBe(true);
+    expect(healthy.isDestroyed()).toBe(false);
+  } finally { warn.mockRestore(); }
+});
+
 it('resumes host layout persistence after a transient save failure', async () => {
   const fixture = await launch();
   vi.useRealTimers();
@@ -263,6 +331,35 @@ it('resumes host layout persistence after a transient save failure', async () =>
   vi.clearAllMocks();
   const reopened = await launch(reopenedLayout, reusedDirectory);
   expect(reopened.window.initialBounds.x).toBe(64);
+});
+
+it('preserves prior window visibility in the host layout after a hidden login launch', async () => {
+  const hiddenDirectory = await mkdtemp(join(tmpdir(), 'gen-hidden-login-'));
+  await writeFile(join(hiddenDirectory, 'desktop-windows.json'), JSON.stringify({
+    version: 1,
+    startHiddenAtLogin: true,
+    windows: [{ surface: { kind: 'main' }, bounds: { x: 32, y: 32, width: 800, height: 600 }, open: true, visible: true }],
+  }), 'utf8');
+  const argv = process.argv;
+  process.argv = [...argv, LOGIN_ITEM_ARG];
+  try {
+    const fixture = await launch(undefined, hiddenDirectory);
+    vi.useRealTimers();
+    const sidecar = fixture.sidecars[0]!;
+    await eventually(() => expect(sidecar.layoutSaves.length).toBeGreaterThan(0));
+    const layout = sidecar.layoutSaves.at(-1) as { windows: { visible?: boolean }[] };
+    expect(layout.windows[0]?.visible).toBe(true);
+
+    const list = await fixture.invoke(channels.list) as { id: string }[];
+    const savesBeforeHide = sidecar.layoutSaves.length;
+    await fixture.invoke(channels.control, { windowId: list[0]!.id, type: 'visibility', visible: true });
+    await fixture.invoke(channels.control, { windowId: list[0]!.id, type: 'visibility', visible: false });
+    await eventually(() => expect(sidecar.layoutSaves.length).toBeGreaterThan(savesBeforeHide));
+    const hiddenLayout = sidecar.layoutSaves.at(-1) as { windows: { visible?: boolean }[] };
+    expect(hiddenLayout.windows[0]?.visible).toBe(false);
+  } finally {
+    process.argv = argv;
+  }
 });
 
 it('stops auxiliary attention popups when the last workspace window closes', async () => {
@@ -454,4 +551,81 @@ it('keeps windows open after a veto and rejects stale approvals on a later retry
     await answerClose(fixture, window, true, requests[1]);
   }
   await finishQuit(fixture);
+});
+
+
+it('restores only workspace windows from the tray and keeps the Quick Ask shortcut independent', async () => {
+  const templates = vi.spyOn((await import('electron')).Menu, 'buildFromTemplate');
+  const fixture = await launch();
+  const main = fixture.window;
+  const usage = await fixture.openUsageWindow('tray-fixture');
+  const items = templates.mock.calls.flatMap(([items]) => items);
+  const restoreWorkspace = items.find(item => item.label === 'Restore Workspace')!.click as () => void;
+  desktop.shortcut.mockReturnValue(true);
+  await fixture.invoke(channels.quickAskConfig, {enabled: true, shortcut: 'Alt+Space'});
+  const toggle = desktop.shortcut.mock.calls[0]![1] as () => void;
+  toggle();
+  const quickAsk = fixture.windows.at(-1)!;
+  await fixture.invoke(channels.ready, undefined, quickAsk);
+  await flushMicrotasks();
+  expect(quickAsk.isVisible()).toBe(true);
+
+  const minimized = new Set<FixtureWindow>();
+  for (const window of [main, usage]) {
+    vi.spyOn(window, 'isMinimized').mockImplementation(() => minimized.has(window));
+    vi.spyOn(window, 'restore').mockImplementation(() => { minimized.delete(window); });
+    const showInactive = window.showInactive.bind(window);
+    vi.spyOn(window, 'showInactive').mockImplementation(() => { minimized.delete(window); showInactive(); });
+    const show = window.show.bind(window);
+    vi.spyOn(window, 'show').mockImplementation(() => { quickAsk.emit('blur'); show(); });
+  }
+  const focus = vi.spyOn(main, 'focus');
+  const askShow = vi.spyOn(quickAsk, 'show');
+  const askFocus = vi.spyOn(quickAsk, 'focus');
+  for (const quickVisible of [true, false]) {
+    for (const window of [main, usage]) { minimized.add(window); window.hide(); }
+    restoreWorkspace();
+    await flushMicrotasks();
+    expect([main.isVisible(), usage.isVisible()]).toEqual([true, true]);
+    expect(minimized.size).toBe(0);
+    expect(quickAsk.isVisible()).toBe(quickVisible);
+    expect(askShow).not.toHaveBeenCalled();
+    expect(askFocus).not.toHaveBeenCalled();
+    if (quickVisible) {
+      expect(focus).not.toHaveBeenCalled();
+      toggle();
+      await flushMicrotasks();
+      expect(quickAsk.isVisible()).toBe(false);
+    } else expect(focus).toHaveBeenCalledOnce();
+  }
+
+  toggle();
+  await flushMicrotasks();
+  expect(quickAsk.isVisible()).toBe(true);
+  expect(askFocus).toHaveBeenCalledOnce();
+  expect(fixture.windows.at(-1)).toBe(quickAsk);
+
+  const pendingUsage = fixture.invoke(channels.detach, {kind: 'usage', threadId: 'pending-tray-fixture'});
+  await flushMicrotasks();
+  const loading = fixture.windows.at(-1)!;
+  const loadingShow = vi.spyOn(loading, 'show');
+  restoreWorkspace();
+  await flushMicrotasks();
+  await fixture.invoke(channels.ready, undefined, loading);
+  await pendingUsage;
+  expect(loadingShow).not.toHaveBeenCalled();
+  expect(loading.isVisible()).toBe(true);
+  expect(quickAsk.isVisible()).toBe(true);
+
+  main.destroy();
+  restoreWorkspace();
+  await flushMicrotasks();
+  const recreated = fixture.windows.at(-1)!;
+  expect(recreated).not.toBe(quickAsk);
+  const initialShow = vi.spyOn(recreated, 'show');
+  await fixture.invoke(channels.ready, undefined, recreated);
+  await flushMicrotasks();
+  expect(initialShow).not.toHaveBeenCalled();
+  expect(recreated.isVisible()).toBe(true);
+  expect(quickAsk.isVisible()).toBe(true);
 });

@@ -1,13 +1,14 @@
-import { createHash } from "node:crypto";
+import { sha256Hex } from "../core/hash.ts";
 import { mkdir, open, realpath, stat } from "node:fs/promises";
 import { dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { HarnessError, type StartRun } from "../contracts/index.ts";
 import { loadSdk } from "./sdk.ts";
 import type { ModelPurpose } from "../runtime/model-only.ts";
+import { z } from "zod";
 
 export function taskPaths(dataDir: string, threadId: string) {
   const agentDir = resolve(dataDir, "pi");
-  const taskDir = join(agentDir, "tasks", createHash("sha256").update(threadId).digest("hex"));
+  const taskDir = join(agentDir, "tasks", sha256Hex(threadId));
   return { agentDir, taskDir, sessionsDir: join(taskDir, "sessions"), authPath: join(agentDir, "auth.json") };
 }
 
@@ -18,6 +19,7 @@ function within(root: string, path: string) {
 
 const SESSION_HEADER_BYTES = 64 * 1024;
 const invalidHeader = () => new HarnessError("PI_SESSION_INVALID", "The selected Pi session has an invalid session header.");
+const sessionHeaderSchema = z.looseObject({ type: z.literal("session"), id: z.string().min(1).max(500), version: z.number().int().positive() });
 
 // Resume only needs the first JSONL record. Transcript size must not determine
 // the memory cost of this validation.
@@ -54,8 +56,7 @@ export async function validateSessionPath(dataDir: string, sessionPath: string, 
   if (!within(realRoot, realFile) || !info.isFile()) throw new HarnessError("PI_SESSION_MISMATCH", "Pi session is outside task storage.");
   const first = await readSessionHeader(realFile);
   try {
-    const header = JSON.parse(first);
-    if (header.type !== "session" || typeof header.id !== "string" || typeof header.version !== "number") throw new Error();
+    if (!sessionHeaderSchema.safeParse(JSON.parse(first)).success) throw new Error();
   } catch { throw invalidHeader(); }
   return realFile;
 }
@@ -63,8 +64,9 @@ export async function validateSessionPath(dataDir: string, sessionPath: string, 
 export async function openTaskSession(dataDir: string, input: Pick<StartRun, "threadId" | "sessionPath">, purpose?: ModelPurpose) {
   const sdk = await loadSdk();
   const paths = taskPaths(dataDir, input.threadId);
-  if (purpose === 'memory-extraction') {
-    if (input.sessionPath !== null) throw new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED', 'Memory extraction cannot resume or persist a native conversation.');
+  if (purpose === 'memory-extraction' || purpose === 'composer-enhance') {
+    const code = purpose === 'memory-extraction' ? 'MEMORY_EXTRACTION_SESSION_UNSUPPORTED' : 'ENHANCE_SESSION_UNSUPPORTED';
+    if (input.sessionPath !== null) throw new HarnessError(code, 'This isolated purpose cannot resume or persist a native conversation.');
     return sdk.SessionManager.inMemory(paths.taskDir);
   }
   await mkdir(paths.sessionsDir, { recursive: true, mode: 0o700 });

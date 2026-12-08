@@ -1,4 +1,5 @@
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { Store, digest } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { type Thread } from "../contracts/index.ts";
@@ -11,6 +12,7 @@ import { createHostRelevanceObserver } from './context-relevance-host.ts';
 import { createRepositoryMapReader } from './repository-map-host.ts';
 import { modelProvider } from './accounts.ts';
 import { projectToolResult, type ToolResultProjectionInput } from './tool-result-projection.ts';
+import { storedExecutionArchiveMarker, storedExecutionThread } from './execution-context-state.ts';
 
 export type ModelResultSelection = ToolResultProjectionInput['selection'];
 const MODEL_RESULT_MAX_BYTES = 8 * 1024;
@@ -59,8 +61,8 @@ export class ServiceContextResults {
 			// Limit both the query and its projection. If history overflows this
 			// window, unknown older work is protected rather than scanned or assumed settled.
 			const unresolved = (kind: string, pending: readonly string[]) => {
-				const rows = this.host.store.db.prepare("SELECT json_extract(body,'$.status') AS status FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT 129").all(kind, thread.id) as { status: unknown }[];
-				return rows.length > 128 || rows.some(row => typeof row.status !== 'string' || pending.includes(row.status));
+				const rows = this.host.store.db.prepare("SELECT CASE WHEN json_valid(body)=1 THEN json_extract(body,'$.status') END AS status, json_valid(body) AS valid FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT 129").all(kind, thread.id) as { status: unknown; valid: number }[];
+				return rows.length > 128 || rows.some(row => row.valid !== 1 || typeof row.status !== 'string' || pending.includes(row.status));
 			};
 			const protect = unresolved('request', ['pending']) || unresolved('operation', ['prepared', 'running', 'unknown']);
 			return this.observer.observe(owner, sequence, protect);
@@ -82,8 +84,8 @@ export class ServiceContextResults {
 				const proof = this.authorities.get(invocation);
 				if (!proof || proof.expiresAtMs <= Date.now()) { this.authorities.delete(invocation); return false; }
 				const current = () => {
-					const thread = this.host.store.get<Thread>('thread', owner.threadId);
-					if (this.host.isClosed() || !this.enabled() || !thread?.runId || !['working', 'awaiting_input'].includes(thread.status) || thread.kind === 'delegate' || thread.sideParentId || this.host.store.get('archivedThread', thread.id)) return false;
+					const thread = storedExecutionThread(this.host.store, owner.threadId);
+					if (this.host.isClosed() || !this.enabled() || !thread?.runId || !['working', 'awaiting_input'].includes(thread.status) || thread.kind === 'delegate' || thread.sideParentId || storedExecutionArchiveMarker(this.host.store, thread.id)) return false;
 					const binding = this.owner(thread);
 					return invocation.startsWith(this.invocation(thread) + ':') && binding.workspaceId === owner.workspaceId && binding.accountId === owner.accountId;
 				};
@@ -106,19 +108,19 @@ export class ServiceContextResults {
 	 * legacy access. */
 	async publishOutput(input: BackgroundOutputPublicationV1): Promise<ToolResultHandleV1 | null> {
 		if (this.host.isClosed() || !this.enabled()) return null;
-		const thread = this.host.store.get<Thread>("thread", input.owner.threadId);
-		if (!thread || this.host.store.get("archivedThread", input.owner.threadId)) return null;
+		const thread = storedExecutionThread(this.host.store, input.owner.threadId);
+		if (!thread || storedExecutionArchiveMarker(this.host.store, input.owner.threadId)) return null;
 		const owner: ContextResultOwnerV1 = { threadId: input.owner.threadId, workspaceId: JSON.stringify([input.owner.workspaceId ?? null, input.owner.projectId ?? null]), accountId: input.owner.accountBinding };
 		const now = Date.now(), expiresAtMs = now + BACKGROUND_SCHEDULER_LIMITS.outputHandleTtlMs;
 		for (const [id, proof] of this.authorities) if (proof.expiresAtMs <= now) this.authorities.delete(id);
 		if (this.authorities.size >= MAX_TRACKED_RESULTS) return null;
 		const invocationId = this.invocation(thread) + ":" + randomUUID();
 		const record: ToolResultHandleV1 = { handle: randomUUID(), owner, sourceInvocationId: invocationId,
-			digest: createHash("sha256").update(input.bytes).digest("hex"), bytes: input.bytes.length,
+			digest: sha256Hex(input.bytes), bytes: input.bytes.length,
 			mediaType: "text/plain", expiresAtMs, operation: "read-result-range" };
 		this.authorities.set(invocationId, { expiresAtMs, authorized: async () => {
-			const current = this.host.store.get<Thread>("thread", input.owner.threadId);
-			if (!current || this.host.isClosed() || this.host.store.get("archivedThread", input.owner.threadId)) return false;
+			const current = storedExecutionThread(this.host.store, input.owner.threadId);
+			if (!current || this.host.isClosed() || storedExecutionArchiveMarker(this.host.store, input.owner.threadId)) return false;
 			const binding = this.owner(current);
 			return binding.workspaceId === owner.workspaceId && binding.accountId === owner.accountId;
 		} });
@@ -161,7 +163,7 @@ export class ServiceContextResults {
 					encoded, revision: null, selection, maxBytes: MODEL_RESULT_MAX_BYTES,
 					reference: {
 						handle: result.handle, sourceInvocationId: invocationId,
-						digest: createHash('sha256').update(encoded.bytes).digest('hex'),
+						digest: sha256Hex(encoded.bytes),
 						bytes: encoded.bytes.length, mediaType: encoded.mediaType,
 					},
 				});

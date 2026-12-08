@@ -41,7 +41,7 @@ test('Git history unavailable states are informational while real failures keep 
  await page.route('**/api/projects/project-one/git/history**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/commit'))return route.fulfill({status:400,json:{error:failure}});
-  if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(failure.code==='LIST_OK')return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
   return route.fulfill({status:400,json:{error:failure}});
  });
  await page.goto('/file-checkpoints');await page.getByRole('tab',{name:'Git history',exact:true}).click();
@@ -327,4 +327,33 @@ test('unavailable checkpoint History stays keyboard reachable and explains the r
  });
  expect(wrap.rows).toBeGreaterThan(1);
  expect(wrap.overflow).toBe(true);
+});
+test('intraline marks emphasize changed runs in Recorded and History without changing text (#1582)',async({page},testInfo)=>{
+ await page.goto('/file-checkpoints?ws=1&prefs=ws');await flushFrames(page);
+ // Recorded tab: paired lines mark only the changed digits.
+ await page.getByRole('tab',{name:'Recorded',exact:true}).click();
+ const pair=page.locator('.workspace-diff').first();
+ await expect(pair.locator('.intraline-mark-removed')).toHaveText('36');
+ await expect(pair.locator('.intraline-mark-added')).toHaveText('42');
+ // Whitespace-only rows stay hidden; the changed row keeps its marks.
+ const ws=page.locator('.workspace-diff').nth(1);
+ await expect(ws.locator('section').first().locator('pre')).toHaveText('beta');
+ await expect(ws.locator('section').last().locator('pre')).toContainText('beta changed');
+ // Marks are plain spans: not focusable, no tooltip.
+ expect(await page.locator('.intraline-mark[tabindex],.intraline-mark[title]').count()).toBe(0);
+ // History tab: unified rows keep identical textContent with marks inside.
+ await page.getByRole('tab',{name:'History',exact:true}).click();
+ await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
+ const diff=page.locator('.file-checkpoints-review .unified-diff').first();
+ await expect(diff).toContainText('const panelWidth = 360;');
+ await expect(diff.locator('.intraline-mark-removed').first()).toHaveText('36');
+ await expect(diff.locator('.intraline-mark-added').first()).toHaveText('42');
+ const text=await diff.evaluate(el=>el.textContent);
+ expect(text).toContain('-const panelWidth = 360;');expect(text).toContain('+const panelWidth = 420;');
+ await page.screenshot({path:testInfo.outputPath('intraline-marks.png'),fullPage:true});
+});
+test('intraline marks leave a truncated or malformed comparison untouched',async({page})=>{
+ await page.goto('/file-checkpoints?state=truncated');await page.getByRole('button',{name:'Review Before updating workspace layout',exact:true}).click();
+ await expect(page.locator('.file-checkpoints-review .unified-diff').first()).toContainText('const panelWidth = 360;');
+ expect(await page.locator('.file-checkpoints-review .intraline-mark').count()).toBe(0);
 });

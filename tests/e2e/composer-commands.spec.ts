@@ -94,7 +94,7 @@ test('empty command results explain that Enter dismisses before normal send resu
  await expect(f.input).toHaveValue('');
 });
 
-test('End loads the next page of unavailable skills and Enter retries a catalog error', async ({page}) => {
+test('End loads the next page of unavailable skills and catalog-error Enter selects or retries by selection state', async ({page}) => {
   const f = await fixture(page);
   await f.input.fill('/skill:');
   const menu = page.getByRole('listbox', {name: 'Commands and skills'});
@@ -106,19 +106,36 @@ test('End loads the next page of unavailable skills and Enter retries a catalog 
   expect(f.reads.filter(query => query.includes('cursor=page-two'))).toHaveLength(1);
   await expect(page.getByText('End Load more', {exact: false})).toHaveCount(0);
 
-  let attempts = 0;
+  const failOnce = new Set(['model', 'plan', 'zzz']), attempts = new Map<string, number>();
   await page.route('**/api/skill-catalog?*', route => {
-    attempts++;
-    return attempts === 1
+    const query = new URL(route.request().url()).searchParams.get('query')?.toLowerCase() ?? '';
+    attempts.set(query, (attempts.get(query) ?? 0) + 1);
+    return failOnce.delete(query)
       ? route.fulfill({status: 503, json: {error: {message: 'Synthetic catalog failure'}}})
       : route.fallback();
   });
   await f.input.fill('/model');
+  await expect(page.getByText('↑↓ Navigate · Enter Tab Select · Esc Close', {exact: true})).toBeVisible();
+  await expect(page.getByRole('button', {name: 'Reload', exact: true})).toBeVisible();
+  await f.input.press('Enter');
+  await expect(page.getByRole('searchbox', {name: 'Search models'})).toBeVisible();
+  expect(attempts.get('model')).toBe(1);
+
+  await page.getByRole('searchbox', {name: 'Search models'}).press('Escape'); await f.input.focus();
+  await f.input.fill('/plan');
+  await expect(page.getByText('↑↓ Navigate · Enter Tab Select · Esc Close', {exact: true})).toBeVisible();
+  await f.input.press('Tab');
+  await expect.poll(() => f.commands.filter(command => command.type === 'thread.mode').map(command => command.payload)).toEqual([{mode: 'plan'}]);
+
+  await f.input.fill('/zzz');
+  await expect(menu.getByRole('option')).toHaveCount(0);
   await expect(page.getByText('Enter Retry · Esc Close', {exact: true})).toBeVisible();
   await f.input.press('Enter');
-  await expect.poll(() => attempts).toBe(2);
-  await expect(page.getByRole('button', {name: 'Reload', exact: true})).toHaveCount(0);
-  await expect(f.input).toHaveValue('/model');
+  await expect.poll(() => attempts.get('zzz') ?? 0).toBe(2);
+  await expect(menu).toBeVisible();
+  await expect(page.getByText('No commands or skills found', {exact: true})).toBeVisible();
+  await f.input.press('Enter');
+  await expect(menu).toHaveCount(0);
 });
 
 test('keyboard model selection opens the existing picker, while hover and Escape never commit commands', async ({page}) => {
@@ -136,13 +153,14 @@ test('URLs, filesystem paths and composing Enter do not accidentally activate co
   expect(f.commands.filter(command => ['thread.mode', 'message.send'].includes(command.type))).toHaveLength(0);
   await f.input.dispatchEvent('compositionend');
 });
-test('plan and default use canonical mode commands, while Escape reopens only for a retyped token', async ({page}) => {
+test('plan and build use canonical mode commands, while Escape reopens only for a retyped token', async ({page}) => {
   const f = await fixture(page); await f.input.fill('/plan'); const menu = page.getByRole('listbox', {name: 'Commands and skills'}); await expect(menu).toBeVisible();
   await f.input.press('Escape'); await f.input.press('Backspace'); await expect(menu).toHaveCount(0);
   for (let index = 0; index < 4; index++) await f.input.press('Backspace');
   await f.input.pressSequentially('/plan'); await expect(menu).toBeVisible();
   await f.input.press('Enter'); await expect.poll(() => f.commands.filter(command => command.type === 'thread.mode').map(command => command.payload)).toEqual([{mode: 'plan'}]);
-  await f.input.fill('/default'); await expect(page.getByRole('listbox', {name: 'Commands and skills'})).toBeVisible(); await f.input.press('Enter');
+  await f.input.fill('/default'); await expect(menu).toBeVisible(); await expect(page.getByText('No commands or skills found', {exact: true})).toBeVisible(); await expect(menu.getByRole('option')).toHaveCount(0);
+  await f.input.fill('/build'); await expect(menu.getByRole('option', {name: '/build Switch to Build'})).toBeVisible(); await f.input.press('Enter');
   await expect.poll(() => f.commands.filter(command => command.type === 'thread.mode').map(command => command.payload)).toEqual([{mode: 'plan'}, {mode: 'build'}]);
   expect(f.commands.filter(command => command.type === 'message.send')).toHaveLength(0);
 });
@@ -190,7 +208,9 @@ test('runtime skill rejection keeps the draft and chips for correction', async (
 test('a retained Personal skill is not consumed by a side-question send',async({page})=>{
   await retainSkill(page, '/btw Explain the next step'); const f=await fixture(page); await f.input.press('Enter');
   await expect(page.getByRole('status', {name: 'Selected skills unavailable'})).toHaveCount(0);
-  expect(f.commands.filter(command=>command.type==='message.send')).toHaveLength(0);
+  await expect(page.getByRole('alert').filter({hasText: 'Selected skills apply only to the main conversation. Remove them before sending a side question.'})).toBeVisible();
+  expect(f.commands.filter(command=>['message.send','thread.create'].includes(command.type))).toHaveLength(0);
+  await expect(f.input).toHaveValue('/btw Explain the next step');
   await expect(page.getByRole('group',{name:'Selected skills'})).toContainText('Procedure 03');
 });
 test('a retained retry keeps its original identity after removal, reload and a later side-question draft', async ({page}) => {

@@ -27,11 +27,12 @@ async function fixture(page: Page) {
   return { host, writes, reads: () => reads, set(value: unknown) { metadata = value; }, fail(value: boolean) { failure = value; },
     async open() {
       await page.goto('/');
-      const settings = page.getByRole('button', { name: 'Settings', exact: true });
-      await expect(settings).toBeAttached();
+      const controls = page.getByRole('button', { name: 'App controls', exact: true });
+      await expect(controls).toBeAttached();
       const navigation = page.getByRole('button', { name: 'Open navigation', exact: true });
       if (await navigation.isVisible()) await navigation.click();
-      await settings.click();
+      await controls.click();
+      await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
       await expect(page.getByRole('searchbox', { name: 'Search all settings', exact: true })).toBeVisible();
       const section = page.getByRole('combobox', { name: 'Settings section', exact: true });
       if (await section.isVisible()) { await section.click(); await page.getByRole('option', { name: 'Skills & Integrations', exact: true }).click(); }

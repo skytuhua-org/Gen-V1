@@ -3,6 +3,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import type {MemoryScope, MemoryItemV1, ProjectMemoryView} from '../packages/contracts/project-memory';
 import type {Snapshot, Thread} from '../packages/contracts';
+import type {ProjectContext} from '../packages/contracts/workspace';
 
 const scope: MemoryScope = {projectId: 'project-a', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: 'account-a', bindingDigest: 'b'.repeat(64)};
 const item: MemoryItemV1 = {id: 'memory-a', projectIdentity: scope.projectIdentity, scope: 'PROJECT', kind: 'CONSTRAINT', text: 'Use UTC for exported dates.', revision: 2, state: 'ACCEPTED', sourceRefs: [{ownerThreadId: 'thread-a', sourceKind: 'MESSAGE', sourceId: 'message-a', sourceRevision: '1', capturedSeq: 4, digest: 'c'.repeat(64), observedStatus: 'REPORTED'}], assertedBy: {kind: 'USER', id: 'local-user'}, observedAt: '2026-11-15T00:00:00Z', expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: null};
@@ -26,6 +27,50 @@ it('makes project memory reachable from an owning main project context without m
   const snapshot = {threads: [thread], data: [], messages: [], artifacts: [], operations: [], requests: []} as unknown as Snapshot;
   expect(renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot}))).toContain('Project memory');
   expect(fetch).not.toHaveBeenCalled();
+});
+
+const memoryThread = () => ({id: 'thread-a', title: 'Project conversation', projectId: 'project-a', kind: 'main', accountId: 'account-a'} as Thread);
+const memorySnapshot = (thread: Thread) => ({threads: [thread], data: [], messages: [], artifacts: [], operations: [], requests: []} as unknown as Snapshot);
+const launcherDisabled = (markup: string) => /<button[^>]*disabled[^>]*>Project memory<\/button>/.test(markup);
+
+it.each([
+  ['missing root path', {id: 'project-a', authority: {kind: 'local'}}, true],
+  ['an empty root path', {id: 'project-a', authority: {kind: 'local'}, rootPath: ''}, true],
+  ['a connected root path', {id: 'project-a', authority: {kind: 'local'}, rootPath: '/connected'}, false],
+  ['plug-in authority', {id: 'project-a', authority: {kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a'}, rootPath: '/not-local'}, true],
+] as const)('keeps the memory launcher disabled for an envelope project with %s', async (_label, project, disabled) => {
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+  const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
+  const thread = memoryThread();
+  const markup = renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot: memorySnapshot(thread), workspaceProjects: [project]}));
+  expect(markup).toContain('Project memory');
+  expect(launcherDisabled(markup)).toBe(disabled);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('uses the same-thread context root only when no matching envelope project exists', async () => {
+  const context = (projectId: string, threadId: string, rootPath?: string): ProjectContext => ({project: {id: projectId, name: 'Project A', authority: {kind: 'local'}, ...(rootPath === undefined ? {} : {rootPath}), createdAt: '2026-11-15T00:00:00Z'}, threadId, machineName: 'Fixture', editor: {available: false, label: 'Editor'}, branch: null, head: null, changes: {added: null, removed: null, files: null}, lineage: [], scripts: [], capabilities: {git: false, terminal: false, pullRequests: false}});
+  for (const [value, disabled] of [[context('project-a', 'thread-a', '/connected'), false], [context('project-a', 'thread-a'), true], [context('project-a', 'other-thread', '/connected'), true], [context('other-project', 'thread-a', '/connected'), true]] as const) {
+    vi.resetModules();
+    vi.doMock('../apps/web/src/project-api', async importOriginal => ({...await importOriginal(), useProjectContext: () => ({context: value, loading: false, error: '', action: async () => undefined, refresh: () => undefined})}));
+    const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
+    const thread = memoryThread();
+    expect(launcherDisabled(renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot: memorySnapshot(thread), workspaceProjects: []})))).toBe(disabled);
+    vi.doUnmock('../apps/web/src/project-api');
+  }
+});
+
+it.each([undefined, 'project-a'])('shows overview inside the project picker only for a selected project: %s', async selectedProjectId => {
+  const {ProjectPicker} = await import('../apps/web/src/ProjectPicker');
+  const markup = renderToStaticMarkup(createElement(ProjectPicker, {open:true, authority:{kind:'local'}, projects:[], selectedProjectId, colors:{}, overview:createElement('p', null, 'Existing project content'), onClose:()=>{}, onSelect:()=>{}, onAddProject:()=>{}, onColorChange:()=>{}}));
+  expect(markup.includes('aria-label="Project overview"')).toBe(Boolean(selectedProjectId));
+  expect(markup.includes('Existing project content')).toBe(Boolean(selectedProjectId));
+  expect(markup).toContain('aria-label="Search projects"');
+  expect(markup).toContain('aria-label="Projects"');
+  expect(markup.includes('>Current project</h3>')).toBe(Boolean(selectedProjectId));
+  expect(markup).toContain('>Switch project</h3>');
+  expect(markup).not.toContain('>Cancel</button>');
+  expect(markup).toContain('Change color');
 });
 
 it.each(['projectId', 'threadId', 'accountId'] as const)('rejects a view returned for a different %s', async field => {

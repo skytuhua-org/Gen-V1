@@ -1,5 +1,5 @@
-import { closeSync, constants, fstatSync, lstatSync, openSync, readFileSync, readSync, statSync } from 'node:fs';
-import { createHash } from 'node:crypto';
+import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, statSync } from 'node:fs';
+import { sha256Hex } from '../core/hash.ts';
 import { createRequire } from 'node:module';
 import { dirname, isAbsolute, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -9,6 +9,7 @@ import { acquireLinuxCredentialReadBarrier } from '../core/linux-path-guard.ts';
 import { acquireWindowsCredentialReadBarrier } from '../core/windows-credential-lease.ts';
 import { SUBSCRIPTION_OAUTH_PROVIDER_IDS, isSubscriptionProviderId } from '../contracts/connections.ts';
 import { isPlanCredential, isPlanProvider } from './plan-keys.ts';
+import { readFileSyncBounded } from '../core/file-access.ts';
 
 export const OPENAI_EVALUATION_CONNECTION_KIND = 'openai-api-evaluation-v1';
 /** Explicit eval-only OpenAI API-key record. The normal login path never writes this marker. */
@@ -83,14 +84,16 @@ function storageModuleUrl(): string {
     let metadata: string;
     try { metadata = require.resolve(join(directory, name, 'package.json')); }
     catch (error) { if ((error as NodeJS.ErrnoException).code === 'MODULE_NOT_FOUND') continue; throw error; }
-    const info: unknown = JSON.parse(readFileSync(metadata, 'utf8'));
-    if (!isRecord(info) || info.name !== name || info.version !== '1.4.0') throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.4.0. Complete pnpm install and restart.');
+    let info: unknown;
+    try { info = JSON.parse(readFileSyncBounded(metadata, 64 * 1024).toString('utf8')); }
+    catch { throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.8.0. Complete pnpm install and restart.'); }
+    if (!isRecord(info) || info.name !== name || info.version !== '1.8.0') throw new HarnessError('PI_UNAVAILABLE', 'Literal credential storage requires the pinned Pi SDK 1.8.0. Complete pnpm install and restart.');
     return pathToFileURL(require.resolve(join(dirname(metadata), 'dist/core/auth-storage.js'))).href;
   }
-  throw new HarnessError('PI_UNAVAILABLE', 'Pi SDK 1.4.0 credential storage is unavailable. Complete pnpm install and restart.');
+  throw new HarnessError('PI_UNAVAILABLE', 'Pi SDK 1.8.0 credential storage is unavailable. Complete pnpm install and restart.');
 }
 function nativeStorage() {
-  // This private backend is pinned with Pi 1.4.0. Resolve through its installed import entry,
+  // This private backend is pinned with Pi 1.8.0. Resolve through its installed import entry,
   // without importing an independently resolved transitive pi-ai version or replacing SDK methods.
   storageModule ??= import(storageModuleUrl()) as Promise<NativeStorageModule>;
   return storageModule;
@@ -139,7 +142,6 @@ export async function acquireLiteralCredentialLease(authPath: string, options: {
       || named.isSymbolicLink() || named.dev !== after.dev || named.ino !== after.ino) throw unavailable();
     return buffer.subarray(0, size);
   };
-  const digest = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
   const release = () => {
     if (!releasePromise) {
       // Publish the promise before abort listeners can reenter release().
@@ -160,7 +162,7 @@ export async function acquireLiteralCredentialLease(authPath: string, options: {
     if (invalid || options.signal.aborted) {invalidate(); throw unavailable();}
     try {
       barrier.assertCurrent();
-      if (digest(content()) !== original) throw unavailable();
+      if (sha256Hex(content()) !== original) throw unavailable();
       barrier.assertCurrent();
     } catch {invalidate(); throw unavailable();}
   };
@@ -168,7 +170,7 @@ export async function acquireLiteralCredentialLease(authPath: string, options: {
     barrier.assertCurrent();
     // Nonblocking open refuses FIFO/device traps before the ordinary-file check.
     if (process.platform === 'linux') authFd = openSync(authPath, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
-    const bytes = content(); snapshot = parseData(bytes.toString('utf8')); original = digest(bytes);
+    const bytes = content(); snapshot = parseData(bytes.toString('utf8')); original = sha256Hex(bytes);
     barrier.signal.addEventListener('abort', invalidate, {once: true});
     assertCurrent();
     return Object.freeze({expiresAt: barrier.expiresAt, signal: revoked.signal, settled, assertCurrent,

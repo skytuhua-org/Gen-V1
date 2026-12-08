@@ -1,6 +1,7 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
-import { constants, lstat, mkdir, open, readFile, rename, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { sha256Hex as sha } from "./hash.ts";
+import { constants, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
 import { HarnessError } from "../contracts/index.ts";
@@ -10,11 +11,13 @@ import {
   renamePlanIdSchema,
   renamePlanV1Schema,
   renameRecoveryResultSchema,
+  renameJournalSchema,
   type CodeDiagnostic,
   type CodePosition,
   type CodeRange,
   type DiagnosticObservationV1,
   type RangeEncoding,
+  type RenameJournal,
   type RenamePlanV1,
   type RenameRecoveryEntry,
   type RenameRecoveryResult,
@@ -24,8 +27,6 @@ import { readBoundFile, replaceOwnedFile } from "./file-access.ts";
 import { inside, canonical } from "./security.ts";
 import { hostFlagEnabled, type RegisteredHostFlag } from "./host-flags.ts";
 
-const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
-
 function renameJournalDir(journalRoot: string, planId: string): string {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))
     throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
@@ -34,6 +35,29 @@ function renameJournalDir(journalRoot: string, planId: string): string {
   if (!journalDir.startsWith(renameRoot + sep))
     throw new HarnessError("CAPABILITY_DENIED", "The rename journal path escapes its recovery root.");
   return journalDir;
+}
+
+function invalidRenameJournal(): never {
+  throw new HarnessError("RENAME_JOURNAL_INVALID", "The rename recovery journal is invalid.");
+}
+
+const RENAME_JOURNAL_MAX_BYTES = 4 * 1024 * 1024;
+export async function readRenameJournal(journalDir: string, planId: string): Promise<RenameJournal> {
+  const path = join(journalDir, "journal.json");
+  let body: string;
+  try {
+    const info = await lstat(path);
+    if (!info.isFile() || info.isSymbolicLink()) invalidRenameJournal();
+    body = (await readBoundFile(path, RENAME_JOURNAL_MAX_BYTES)).toString("utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan.");
+    invalidRenameJournal();
+  }
+  let raw: unknown;
+  try { raw = JSON.parse(body); } catch { invalidRenameJournal(); }
+  const journal = renameJournalSchema.safeParse(raw);
+  if (!journal.success || journal.data.planId !== planId || journal.data.entries.some(record => !inside(journalDir, record.backup))) invalidRenameJournal();
+  return journal.data;
 }
 
 /** Write-temp-fsync-rename so a torn write never occupies the final path.
@@ -93,11 +117,6 @@ export interface LspDiagnostic {
   code?: string | number;
   message: string;
   source?: string;
-}
-
-interface LspLocation {
-  uri: string;
-  range: CodeRange;
 }
 
 interface LspTextEdit extends TextEdit {}
@@ -192,6 +211,83 @@ function splitLines(text: string): string[] {
   return segments;
 }
 const stripEol = (segment: string) => segment.replace(/\r\n|\r|\n$/, "");
+
+function invalidAdapterOutput(detail: string): never {
+  throw new HarnessError("LANGUAGE_SERVER_OUTPUT_INVALID", `The language server returned invalid evidence: ${detail}.`);
+}
+
+function adapterRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function checkedAdapterPosition(value: unknown): CodePosition {
+  const record = adapterRecord(value);
+  if (!record || !Number.isInteger(record.line) || (record.line as number) < 0 || !Number.isInteger(record.character) || (record.character as number) < 0)
+    invalidAdapterOutput("a position must use nonnegative integer line and character fields");
+  return { line: record.line as number, character: record.character as number };
+}
+
+function checkedAdapterRange(value: unknown): CodeRange {
+  const record = adapterRecord(value);
+  if (!record) invalidAdapterOutput("a range must be an object");
+  const range = { start: checkedAdapterPosition(record!.start), end: checkedAdapterPosition(record!.end) };
+  if (range.start.line > range.end.line || range.start.line === range.end.line && range.start.character > range.end.character)
+    invalidAdapterOutput("a range starts after it ends");
+  return range;
+}
+
+function checkedAdapterDiagnostic(value: unknown): LspDiagnostic {
+  const record = adapterRecord(value);
+  if (!record) invalidAdapterOutput("a diagnostic must be an object");
+  const range = checkedAdapterRange(record.range);
+  if (typeof record.message !== "string") invalidAdapterOutput("a diagnostic message must be a string");
+  if (record.severity !== undefined && (typeof record.severity !== "number" || !Number.isFinite(record.severity)))
+    invalidAdapterOutput("a diagnostic severity must be numeric");
+  if (record.code !== undefined && typeof record.code !== "string" && typeof record.code !== "number")
+    invalidAdapterOutput("a diagnostic code must be a string or number");
+  if (record.source !== undefined && typeof record.source !== "string")
+    invalidAdapterOutput("a diagnostic source must be a string");
+  return {
+    range,
+    ...(record.severity !== undefined ? { severity: record.severity as number } : {}),
+    ...(record.code !== undefined ? { code: record.code as string | number } : {}),
+    message: record.message,
+    ...(record.source !== undefined ? { source: record.source as string } : {}),
+  };
+}
+
+function checkedAdapterTextEdit(value: unknown): TextEdit {
+  const record = adapterRecord(value);
+  if (!record) invalidAdapterOutput("a text edit must be an object");
+  const range = checkedAdapterRange(record.range);
+  if (typeof record.newText !== "string" || record.newText.length > 4 * 1024 * 1024)
+    invalidAdapterOutput("a text edit must carry bounded replacement text");
+  return { range, newText: record.newText };
+}
+
+function assertAdapterPositionInLines(position: CodePosition, lines: readonly string[], encoding: RangeEncoding): void {
+  if (position.line >= lines.length) invalidAdapterOutput("a position line exceeds the synced document");
+  const line = stripEol(lines[position.line] ?? "");
+  if (position.character > encodedLength(line, encoding)) invalidAdapterOutput("a position character exceeds its synced document line");
+}
+
+const comparePositions = (left: CodePosition, right: CodePosition) => left.line - right.line || left.character - right.character;
+
+function validateAdapterEditOrdering(edits: readonly TextEdit[]): void {
+  const insertions = new Set<string>();
+  for (const edit of edits) {
+    if (comparePositions(edit.range.start, edit.range.end) !== 0) continue;
+    const point = `${edit.range.start.line}:${edit.range.start.character}`;
+    if (insertions.has(point)) invalidAdapterOutput("multiple insertions at one position are ambiguous");
+    insertions.add(point);
+  }
+  const ordered = [...edits].sort((left, right) => comparePositions(left.range.start, right.range.start));
+  for (let index = 1; index < ordered.length; index++) {
+    const previous = ordered[index - 1]!, current = ordered[index]!;
+    if (comparePositions(current.range.start, previous.range.end) < 0)
+      invalidAdapterOutput("text edits overlap");
+  }
+}
 
 /** Extract the exact source text covered by an edit range. */
 export function extractTextEdit(content: string, range: CodeRange, encoding: RangeEncoding): string {
@@ -565,7 +661,8 @@ export class CodeIntelligence {
         // it STALE instead of CURRENT and leave the newer baseline in place.
         const superseded = (entry.documents.get(document.uri)?.version ?? document.version) > document.version;
         const lines = splitLines(input.text);
-        const diagnostics = raw.slice(0, CODE_INTELLIGENCE_LIMITS.diagnostics).map(item => this.normalize(item, input.path, lines, entry.adapter.encoding));
+        if (!Array.isArray(raw)) invalidAdapterOutput("diagnostic evidence must be an array");
+        const diagnostics = raw.slice(0, CODE_INTELLIGENCE_LIMITS.diagnostics).map(item => this.normalize(checkedAdapterDiagnostic(item), input.path, lines, entry.adapter.encoding));
         const baselineKey = `${entry.key}\0${input.workspaceIdentity}\0${input.path}`;
         const baseline = this.baselines.get(baselineKey);
         const baselineStatus = baseline && baseline.seq === entry.seq && input.beforeDigest !== null && baseline.digest === input.beforeDigest ? "AVAILABLE" : "UNAVAILABLE";
@@ -598,10 +695,13 @@ export class CodeIntelligence {
    * stored in canonical UTF-16 units against the synced text. */
   private normalize(item: LspDiagnostic, path: string, lines: readonly string[], encoding: RangeEncoding): CodeDiagnostic {
     const line = (index: number) => stripEol(lines[index] ?? "");
-    const convert = (position: CodePosition): CodePosition => ({
-      line: position.line,
-      character: toUtf16Offset(line(position.line), position.character, encoding),
-    });
+    const convert = (position: CodePosition): CodePosition => {
+      assertAdapterPositionInLines(position, lines, encoding);
+      return {
+        line: position.line,
+        character: toUtf16Offset(line(position.line), position.character, encoding),
+      };
+    };
     return {
       path,
       range: { start: convert(item.range.start), end: convert(item.range.end) },
@@ -686,8 +786,12 @@ export class CodeIntelligence {
     const locations: { path: string; range: CodeRange }[] = [];
     let truncated = false;
     for (const item of items) {
-      const uri = (item as LspLocation).uri, range = (item as LspLocation).range;
-      if (!uri || !range) continue;
+      const record = adapterRecord(item);
+      if (!record) invalidAdapterOutput("navigation location evidence must be an object");
+      const uri = record.uri, rawRange = record.range;
+      if (uri === undefined || rawRange === undefined) invalidAdapterOutput("navigation location evidence is not a supported location");
+      if (typeof uri !== "string") invalidAdapterOutput("a navigation URI must be a string");
+      const range = checkedAdapterRange(rawRange);
       let path: string;
       try { path = await canonical(fileURLToPath(uri)); }
       catch { continue; }
@@ -739,29 +843,50 @@ export class CodeIntelligence {
     const lineAt = (text: string, line: number) => stripEol(splitLines(text)[line] ?? "");
     const serverPosition = { line: input.position.line, character: fromUtf16Offset(lineAt(input.text, input.position.line), input.position.character, encoding) };
     const edit = await entry.adapter.rename(document, serverPosition, input.newName, input.signal);
+    if (!adapterRecord(edit)) invalidAdapterOutput("rename evidence must be an object");
+    if (edit.changes !== undefined && !adapterRecord(edit.changes)) invalidAdapterOutput("rename changes must use URI object evidence");
+    if (edit.documentChanges !== undefined && !Array.isArray(edit.documentChanges)) invalidAdapterOutput("rename document changes must be an array");
     // Resource operations (create/delete/move/rename-file) are not supported.
     if (Array.isArray(edit.documentChanges) && edit.documentChanges.some(change => {
-      const kinds = (change as { kind?: string }).kind;
+      const record = adapterRecord(change);
+      if (!record) invalidAdapterOutput("a document change must be an object");
+      const kinds = record!.kind;
       return kinds === "create" || kinds === "rename" || kinds === "delete";
     })) throw new HarnessError("CAPABILITY_DENIED", "The rename requires file resource operations, which this plan does not support.");
     const edits: { path: string; edits: TextEdit[] }[] = [];
-    const collect = (uri: string, list: LspTextEdit[]) => {
+    const collect = (uri: unknown, list: unknown) => {
+      if (typeof uri !== "string") invalidAdapterOutput("a rename target URI must be a string");
+      if (!Array.isArray(list)) invalidAdapterOutput("rename edits for a target must be an array");
       let path: string;
       try { path = resolve(fileURLToPath(uri)); } catch { throw new HarnessError("CAPABILITY_DENIED", "The rename targets an unreadable file URI."); }
       if (!input.grantedRoots.some(root => inside(root, path)))
         throw new HarnessError("CAPABILITY_DENIED", "The rename targets a file outside the granted roots.");
-      edits.push({ path, edits: list });
+      edits.push({ path, edits: list.map(checkedAdapterTextEdit) });
     };
     if (edit.changes) for (const [uri, list] of Object.entries(edit.changes)) collect(uri, list);
     if (Array.isArray(edit.documentChanges)) {
       for (const change of edit.documentChanges) {
-        const doc = (change as { textDocument?: { uri?: string }; edits?: LspTextEdit[] });
-        if (!doc.textDocument?.uri || !Array.isArray(doc.edits))
+        const doc = adapterRecord(change);
+        if (!doc) invalidAdapterOutput("a document change must be an object");
+        const textDocument = adapterRecord(doc!.textDocument);
+        if (!textDocument || !Array.isArray(doc!.edits))
           throw new HarnessError("CAPABILITY_DENIED", "The rename returned an unsupported change shape.");
-        collect(doc.textDocument.uri, doc.edits);
+        collect(textDocument.uri, doc!.edits);
       }
     }
     if (edits.length > CODE_INTELLIGENCE_LIMITS.renameFiles) throw new HarnessError("RESOURCE_LIMIT", "The rename exceeds the file bound.");
+    const targetIdentities = new Set<string>();
+    for (const target of edits) {
+      let identity: string;
+      try { identity = await canonical(target.path); }
+      catch (error) {
+        if (error instanceof HarnessError && error.code === "INVALID_RESOURCE")
+          throw new HarnessError("CAPABILITY_DENIED", "The rename targets a missing or unreadable file.");
+        throw error;
+      }
+      if (targetIdentities.has(identity)) invalidAdapterOutput("rename evidence repeats a target file");
+      targetIdentities.add(identity);
+    }
     const expectedBeforeDigests: { path: string; digest: string }[] = [];
     const sourceVersions: RenamePlanV1["sourceVersions"] = [];
     for (const target of edits) {
@@ -770,10 +895,15 @@ export class CodeIntelligence {
       if (target.path === resolve(input.path) && sha(bytes) !== input.afterDigest)
         throw new HarnessError("PRECONDITION_FAILED", "The document on disk differs from the synced text; sync the document before renaming.");
       // Convert server ranges (adapter encoding) into canonical UTF16 ranges.
-      const convert = (position: CodePosition): CodePosition => ({
-        line: position.line, character: toUtf16Offset(lineAt(text, position.line), position.character, encoding),
-      });
+      const lines = splitLines(text);
+      const convert = (position: CodePosition): CodePosition => {
+        assertAdapterPositionInLines(position, lines, encoding);
+        return {
+          line: position.line, character: toUtf16Offset(lineAt(text, position.line), position.character, encoding),
+        };
+      };
       target.edits = target.edits.map(item => ({ range: { start: convert(item.range.start), end: convert(item.range.end) }, newText: item.newText }));
+      validateAdapterEditOrdering(target.edits);
       expectedBeforeDigests.push({ path: target.path, digest: sha(bytes) });
       const doc = entry.documents.get(pathToFileURL(target.path).href);
       sourceVersions.push({ path: target.path, documentVersion: doc?.version ?? 0, digest: sha(bytes) });
@@ -823,7 +953,7 @@ export class CodeIntelligence {
       // Durable journal + backups BEFORE the first change.
       const journalDir = renameJournalDir(input.journalRoot, plan.planId);
       await mkdir(journalDir, { recursive: true });
-      const journal: { planId: string; workspaceIdentity: string; entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[]; resolved: boolean } = {
+      const journal: RenameJournal = {
         planId: plan.planId, workspaceIdentity: plan.workspaceIdentity, entries: [], resolved: false,
       };
       const flush = () => writeDurable(join(journalDir, "journal.json"), JSON.stringify(journal));
@@ -892,11 +1022,7 @@ export class CodeIntelligence {
     if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planIdText))
       throw new HarnessError("INVALID_INPUT", "A rename plan ID must be a UUID v4.");
     const journalDir = renameJournalDir(input.journalRoot, planIdText);
-    const journal = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")
-      .catch(() => { throw new HarnessError("NOT_FOUND", "No rename journal exists for this plan."); })) as {
-      planId: string; resolved: boolean; workspaceIdentity?: string;
-      entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[];
-    };
+    const journal = await readRenameJournal(journalDir, planIdText);
     // Recovery never writes outside the current project's granted roots.
     for (const record of journal.entries)
       if (!input.grantedRoots.some(root => inside(root, record.path)))
@@ -914,7 +1040,7 @@ export class CodeIntelligence {
     return this.underLock(journal.workspaceIdentity ?? planIdText, async () => {
       // The journal may have been resolved while this call waited on the
       // lock; reconcile the durable record, not a stale snapshot.
-      const live = JSON.parse(await readFile(join(journalDir, "journal.json"), "utf8")) as typeof journal;
+      const live = await readRenameJournal(journalDir, planIdText);
       // The durable record read under the lock is what recovery acts on; its
       // targets must re-pass the granted-roots check the unlocked read ran.
       for (const record of live.entries)

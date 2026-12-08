@@ -65,6 +65,24 @@ export function ThreadHoverCard<Target>({facts, loadFacts, cache: suppliedCache,
     // Scope identity, rather than a parent's newly allocated facts object, owns reads.
   }, [controller, visible, scopeKey]);
   useEffect(() => {
+    if (!visible) return;
+    const element = anchor.current;
+    if (!element) return;
+    const observer = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (entry.target !== element) continue;
+        const visibleArea = entry.intersectionRect.width * entry.intersectionRect.height;
+        if (visibleArea === 0) {
+          const active = element.ownerDocument.activeElement;
+          if (active && content.current?.contains(active)) element.focus();
+          interaction.dismiss();
+        }
+      }
+    }, {root: null, rootMargin: '0px', threshold: [0]});
+    observer.observe(element);
+    return () => observer.disconnect();
+  }, [visible, interaction]);
+  useEffect(() => {
     if (visible) {setPresent(true); return;}
     const timer = setTimeout(() => setPresent(false), 120);
     return () => clearTimeout(timer);

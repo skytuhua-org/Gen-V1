@@ -1,5 +1,6 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
 import { z } from 'zod';
+import { sha256Hex as sha256 } from './hash.ts';
 import { HarnessError, type ResourceGrant } from '../contracts/index.ts';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
@@ -22,7 +23,15 @@ const recordSchema = z.strictObject({
   grants: grantsSchema, createdAt: z.number().int().nonnegative(), base64: z.string(),
 });
 type PrivateRecord = z.infer<typeof recordSchema>;
+const recordMetadataSchema = recordSchema.omit({ base64: true });
+type PrivateRecordMetadata = z.infer<typeof recordMetadataSchema>;
 interface AccessRecord { version: 1; owner: ToolOwner; resultRef: string; programId: string }
+const accessRecordSchema = z.strictObject({ version: z.literal(1), owner: toolOwnerSchema, resultRef: privateToolResultRefSchema, programId: id });
+const resourceGrantSchema = z.strictObject({
+  id: z.string().min(1), threadId: z.string().min(1), kind: z.enum(['project', 'file', 'database', 'export', 'attachment']),
+  path: z.string(), label: z.string(), writable: z.boolean(), createdAt: z.string(),
+  identity: z.strictObject({ dev: z.string(), ino: z.string() }).optional(),
+});
 export interface PrivateToolResultHooks {
   currentOwner(threadId: string): ToolOwner;
   /** Authenticated UI history only: verify the captured thread/account/project/workspace
@@ -35,7 +44,6 @@ const denied = () => new HarnessError('RESULT_ACCESS_DENIED', 'This private resu
 const invalid = () => new HarnessError('INVALID_RESULT', 'Use a bounded lossless JSON result or valid UTF-8 text.');
 const integrity = () => new HarnessError('RESULT_INTEGRITY', 'The retained private result failed its integrity check.');
 const active = (signal?: AbortSignal) => { if (signal?.aborted) throw new HarnessError('RESULT_CANCELLED', 'Private result access was cancelled.'); };
-const sha256 = (bytes: Uint8Array) => createHash('sha256').update(bytes).digest('hex');
 const utf8 = (bytes: Uint8Array) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 
 function assertJson(value: unknown, ancestors = new Set<object>(), depth = 0, budget = { nodes: 0 }): void {
@@ -77,14 +85,64 @@ export class PrivateToolResults {
       Object.entries(this.limits).some(([key, value]) => !Number.isSafeInteger(value) || value < 1 || value > TOOL_RESULT_LIMITS[key as keyof ToolResultLimits]))
       throw new HarnessError('INVALID_RESULT_LIMIT', 'Private result limits may only reduce the host maximum.');
   }
+  private parseStoredJson(body: string, failure: () => HarnessError = integrity): unknown {
+    try { return JSON.parse(body); }
+    catch { throw failure(); }
+  }
+  private storedValue(kind: string, key: string, failure: () => HarnessError): { threadId: string | null; value: unknown } | null {
+    const row = this.store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, key) as { threadId: string | null; body: string } | undefined;
+    return row === undefined ? null : { threadId: row.threadId, value: this.parseStoredJson(row.body, failure) };
+  }
+  private checkedResultRecord(value: unknown, resultRef: string, rowThreadId: string | null): PrivateRecord {
+    const parsed = recordSchema.safeParse(value);
+    if (!parsed.success || parsed.data.resultRef !== resultRef || parsed.data.ownerDigest !== digest(parsed.data.owner) || rowThreadId !== parsed.data.owner.threadId) throw integrity();
+    return parsed.data;
+  }
+  private resultRecord(resultRef: string): PrivateRecord | null {
+    const row = this.storedValue(KIND, resultRef, integrity);
+    return row === null ? null : this.checkedResultRecord(row.value, resultRef, row.threadId);
+  }
+  private resultRows(threadId: string): PrivateRecordMetadata[] {
+    // Byte accounting must validate the retained metadata without copying every
+    // immutable payload out of SQLite inside the settlement write transaction.
+    const paths = ['$.version', '$.resultRef', '$.revision', '$.owner', '$.ownerDigest', '$.programId', '$.invocationId', '$.sha256', '$.bytes', '$.status', '$.contentType', '$.grants', '$.createdAt'];
+    let rows: { id: string; custody: string | null; metadataJson: string | null; base64Type: string | null; invocationType: string | null }[];
+    try {
+      // Byte accounting must stay on the (kind, thread_id) index. SQL custody
+      // is the authority boundary; rows outside it carry no positive authority
+      // for this owner and fail closed on direct access.
+      rows = this.store.db.prepare(`SELECT id, thread_id AS custody, CASE WHEN json_valid(body)=1 THEN json_extract(body,${paths.map(() => '?').join(',')}) END AS metadataJson, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.base64') END AS base64Type, CASE WHEN json_valid(body)=1 THEN json_type(body,'$.invocationId') END AS invocationType FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid`).all(...paths, KIND, threadId) as typeof rows;
+    } catch { throw integrity(); }
+    return rows.map(row => {
+      if (row.metadataJson === null || row.base64Type !== 'text') throw integrity();
+      const values = this.parseStoredJson(row.metadataJson);
+      if (!Array.isArray(values) || values.length !== paths.length) throw integrity();
+      const parsed = recordMetadataSchema.safeParse({
+        version: values[0], resultRef: values[1], revision: values[2], owner: values[3], ownerDigest: values[4], programId: values[5],
+        ...(row.invocationType === null ? {} : { invocationId: values[6] }), sha256: values[7], bytes: values[8], status: values[9], contentType: values[10], grants: values[11], createdAt: values[12],
+      });
+      if (!parsed.success || parsed.data.resultRef !== row.id || parsed.data.ownerDigest !== digest(parsed.data.owner) || parsed.data.owner.threadId !== threadId || row.custody !== threadId) throw integrity();
+      return parsed.data;
+    });
+  }
+  private accessRecord(key: string): AccessRecord | null {
+    const row = this.storedValue(ACCESS_KIND, key, denied);
+    if (row === null) return null;
+    const parsed = accessRecordSchema.safeParse(row.value);
+    if (!parsed.success || row.threadId !== parsed.data.owner.threadId || digest({ owner: parsed.data.owner, resultRef: parsed.data.resultRef, programId: parsed.data.programId }) !== key) throw denied();
+    return parsed.data;
+  }
   private assertOwner(owner: ToolOwner): void {
     let current: ToolOwner;
     try { current = this.hooks.currentOwner(owner.threadId); } catch { throw denied(); }
     if (!sameToolOwner(owner, current)) throw denied();
   }
   private grantRecord(owner: ToolOwner, witness: ToolResultGrantV1): ResourceGrant {
-    const grant = this.store.get<ResourceGrant>('resource', witness.resourceId);
-    if (!grant || grant.threadId !== owner.threadId || digest(grant) !== witness.grantDigest) throw denied();
+    const row = this.storedValue('resource', witness.resourceId, denied);
+    const parsed = resourceGrantSchema.safeParse(row?.value);
+    if (!parsed.success || parsed.data.id !== witness.resourceId || row?.threadId !== parsed.data.threadId) throw denied();
+    const grant: ResourceGrant = parsed.data;
+    if (grant.threadId !== owner.threadId || digest(grant) !== witness.grantDigest) throw denied();
     return grant;
   }
   private witnesses(owner: ToolOwner, grants: readonly ToolResultGrantV1[]): ToolResultGrantV1[] {
@@ -112,8 +170,10 @@ export class PrivateToolResults {
       const key = parsed.data.resourceId + '\0' + (parsed.data.path ?? '');
       if (found.has(key)) continue;
       found.add(key);
-      const grant = this.store.get<ResourceGrant>('resource', parsed.data.resourceId);
-      if (!grant || grant.threadId !== owner.threadId) throw denied();
+      const row = this.storedValue('resource', parsed.data.resourceId, denied);
+      const grantParsed = resourceGrantSchema.safeParse(row?.value);
+      if (!grantParsed.success || grantParsed.data.id !== parsed.data.resourceId || grantParsed.data.threadId !== owner.threadId || row?.threadId !== owner.threadId) throw denied();
+      const grant: ResourceGrant = grantParsed.data;
       witnesses.push({ ...parsed.data, grantDigest: digest(grant) });
     }
     witnesses.sort((a, b) => (a.resourceId + '\0' + (a.path ?? '')).localeCompare(b.resourceId + '\0' + (b.path ?? '')));
@@ -170,7 +230,7 @@ export class PrivateToolResults {
     const record = this.prepared.get(prepared);
     if (!record) throw invalid();
     this.syncGrants(record.owner, record.grants);
-    const existing = this.store.get<PrivateRecord>(KIND, record.resultRef);
+    const existing = this.resultRecord(record.resultRef);
     if (existing) {
       this.bytes(existing);
       if (digest({ ...existing, createdAt: 0 }) !== digest({ ...record, createdAt: 0 })) throw new HarnessError('RESULT_CONFLICT', 'This private result identity already has a different immutable outcome.');
@@ -178,7 +238,11 @@ export class PrivateToolResults {
       this.store.put(KIND, record.resultRef, record.owner.threadId, existing);
       return record.resultRef;
     }
-    const totals = this.store.db.prepare("SELECT COALESCE(SUM(json_extract(body,'$.bytes')),0) AS threadBytes, COALESCE(SUM(CASE WHEN json_extract(body,'$.programId')=? AND json_extract(body,'$.ownerDigest')=? THEN json_extract(body,'$.bytes') ELSE 0 END),0) AS programBytes FROM entities WHERE kind=? AND thread_id=?").get(record.programId, record.ownerDigest, KIND, record.owner.threadId) as { threadBytes: number; programBytes: number };
+    const storedRows = this.resultRows(record.owner.threadId);
+    const totals = {
+      threadBytes: storedRows.reduce((total, row) => total + row.bytes, 0),
+      programBytes: storedRows.filter(row => row.programId === record.programId && row.ownerDigest === record.ownerDigest).reduce((total, row) => total + row.bytes, 0),
+    };
     if (totals.programBytes + record.bytes > this.limits.maxProgramBytes || totals.threadBytes + record.bytes > this.limits.maxThreadBytes)
       throw new HarnessError('RESULT_STORE_LIMIT', 'The retained private result byte budget is exhausted.');
     this.store.put(KIND, record.resultRef, record.owner.threadId, record);
@@ -206,7 +270,7 @@ export class PrivateToolResults {
   recoveryMetadata(owner: ToolOwner, ref: string, binding: { programId: string; invocationId?: string }): ToolResultMetadataV1 {
     if (!toolOwnerSchema.safeParse(owner).success || !privateToolResultRefSchema.safeParse(ref).success ||
       !id.safeParse(binding.programId).success || binding.invocationId !== undefined && !id.safeParse(binding.invocationId).success) throw denied();
-    const record = this.store.get<PrivateRecord>(KIND, ref);
+    const record = this.resultRecord(ref);
     if (!record || record.resultRef !== ref || !sameToolOwner(owner, record.owner) ||
       record.programId !== binding.programId || record.invocationId !== binding.invocationId) throw denied();
     const bytes = this.bytes(record);
@@ -221,19 +285,19 @@ export class PrivateToolResults {
   private audience(owner: ToolOwner, record: PrivateRecord, programId?: string): void {
     if (programId === undefined || programId === record.programId) return;
     if (!id.safeParse(programId).success) throw denied();
-    const access = this.store.get<AccessRecord>(ACCESS_KIND, digest({ owner, resultRef: record.resultRef, programId }));
+    const access = this.accessRecord(digest({ owner, resultRef: record.resultRef, programId }));
     if (!access || access.version !== 1 || access.resultRef !== record.resultRef || access.programId !== programId || !sameToolOwner(owner, access.owner)) throw denied();
   }
   private async load(owner: ToolOwner, ref: string, options: ToolResultReadOptions): Promise<{ record: PrivateRecord; bytes: Buffer }> {
     active(options.signal); this.assertOwner(owner);
     if (!privateToolResultRefSchema.safeParse(ref).success) throw denied();
-    const record = this.store.get<PrivateRecord>(KIND, ref);
+    const record = this.resultRecord(ref);
     if (!record || !sameToolOwner(owner, record.owner)) throw denied();
     this.audience(owner, record, options.programId);
     const bytes = this.bytes(record);
     await this.revalidateGrants(owner, record.grants, options.signal);
     this.assertOwner(owner); active(options.signal); this.audience(owner, record, options.programId);
-    const current = this.store.get<PrivateRecord>(KIND, ref);
+    const current = this.resultRecord(ref);
     if (!current || digest(current) !== digest(record)) throw integrity();
     return { record, bytes };
   }
@@ -245,7 +309,7 @@ export class PrivateToolResults {
   private async loadRetained(owner: ToolOwner, ref: string, signal?: AbortSignal): Promise<{ record: PrivateRecord; bytes: Buffer }> {
     active(signal);
     if (!privateToolResultRefSchema.safeParse(ref).success) throw denied();
-    const record = this.store.get<PrivateRecord>(KIND, ref);
+    const record = this.resultRecord(ref);
     if (!record || !sameToolOwner(owner, record.owner)) throw denied();
     await this.retainedOwner(owner); active(signal);
     const bytes = this.bytes(record), witnesses = this.witnesses(owner, record.grants);
@@ -256,7 +320,7 @@ export class PrivateToolResults {
       active(signal); await this.retainedOwner(owner); this.grantRecord(owner, witness);
     }
     await this.retainedOwner(owner); active(signal); this.witnesses(owner, record.grants);
-    const current = this.store.get<PrivateRecord>(KIND, ref);
+    const current = this.resultRecord(ref);
     if (!current || digest(current) !== digest(record)) throw integrity();
     return { record, bytes };
   }

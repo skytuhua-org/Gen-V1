@@ -44,18 +44,25 @@ async function fixture(leakDescription = false) {
   await mkdir(join(bundle, 'node_modules/m03-owned-mcp-fixture'), { recursive: true });
   await writeFile(join(bundle, 'node_modules/m03-owned-mcp-fixture/package.json'),
     JSON.stringify({ name: 'm03-owned-mcp-fixture', version: '1.0.0' }));
+  const licenseText = 'owned fixture license\n', licenseBytes = Buffer.byteLength(licenseText), licenseSha256 = createHash('sha256').update(licenseText).digest('hex');
+  for (const id of integrationIds) {
+    await mkdir(join(bundle, 'third-party/integrations', id), { recursive: true });
+    await writeFile(join(bundle, 'third-party/integrations', id, 'LICENSE'), licenseText);
+  }
   const definitions = integrationIds.map(id => ({
     id, name: id, version: 'owned-fixture', license: ['UNLICENSED'],
     upstream: { repository: 'https://example.invalid/owned-fixture', pin: 'owned-fixture' },
-    files: id === 'context7' ? [{ path: entry, bytes: Buffer.byteLength(script),
-      sha256: createHash('sha256').update(script).digest('hex'), source: 'owned-test-fixture' }] : [],
+    files: [{ path: `third-party/integrations/${id}/LICENSE`, bytes: licenseBytes, sha256: licenseSha256, source: 'owned-test-fixture' },
+      ...(id === 'context7' ? [{ path: entry, bytes: Buffer.byteLength(script),
+        sha256: createHash('sha256').update(script).digest('hex'), source: 'owned-test-fixture' }] : [])],
     skills: [], capabilities: { skills: [], mcp: id === 'context7', hooks: [], commands: [] },
     ...(id === 'context7' ? { runtime: { kind: 'node', entry, args: [],
       package: 'm03-owned-mcp-fixture', version: '1.0.0' } } : {}),
   }));
+  const bytes = definitions.reduce((sum, item) => sum + item.files.reduce((total, file) => total + file.bytes, 0), 0);
   await writeFile(join(bundle, 'third-party/integrations/manifest.json'),
     JSON.stringify({ version: 1, createdAt: new Date().toISOString(),
-      integrations: definitions, bytes: Buffer.byteLength(script) }));
+      integrations: definitions, bytes }));
   const store = new Store(join(root, 'state'));
   cleanups.push(async () => store.close());
   const stamp = new Date().toISOString();

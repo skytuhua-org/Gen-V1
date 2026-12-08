@@ -39,6 +39,8 @@ interface Window {
 	oldReject(): void;
 	selectProject(id: string): void;
 	mount(): void;
+	outerClose(): void;
+	innerClose(): void;
 	dispose(): void;
 	hideDocument(): void;
 	hideWindow(): void;
@@ -68,6 +70,7 @@ interface Window {
 	__genWidgetLeaseHeartbeatMs: number;
 	productionReady: boolean;
 	deferEditorChoice: boolean;
+	commandFault?: string;
 	delayReads: boolean;
 	emptyMain: boolean;
 	failReads: boolean;

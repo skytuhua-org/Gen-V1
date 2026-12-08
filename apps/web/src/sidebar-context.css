@@ -122,6 +122,17 @@
   font-size: 12px;
 }
 
+.sidebar .thread-group-project-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  min-width: 0;
+}
+
+.sidebar .thread-group-monogram {
+  flex: 0 0 auto;
+}
+
 .sidebar .thread-group h2 > button {
   width: 100%;
   display: flex;
@@ -168,6 +179,7 @@
   border: 1px solid transparent;
   margin-bottom: 3px;
   background: transparent;
+  transition: background-color var(--ui-motion-hover) var(--ui-ease-move);
 }
 
 .app-shell .sidebar .sidebar-thread-row:hover:not(.active),
@@ -348,6 +360,11 @@
   color: var(--text);
 }
 
+
+.sidebar-app-actions{position:relative;display:flex;margin-left:auto}
+.sidebar-app-actions .ui-action-trigger{width:28px;min-height:28px;height:28px;padding:4px;justify-content:center}
+.sidebar-update-dot{position:absolute;top:3px;right:3px;width:6px;height:6px;border-radius:50%;background:var(--accent);pointer-events:none}
+.sidebar .brand-row .sidebar-close{margin-left:0}
 
 .app-shell .sidebar .sidebar-thread-row .thread-item-title,
 .sidebar .sidebar-thread-row .thread-item-title {
@@ -614,39 +631,39 @@
   background: var(--hover);
 }
 
-.sidebar .sidebar-footer {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
-  flex: 0 0 auto;
-  margin-top: 6px;
-  padding: 7px 2px;
+/* --- Row removal: ghosts stay mounted at their old slot until ui-item-out ends (resource-chip pattern) --- */
+
+.sidebar .sidebar-thread-row[data-leaving] {
+  pointer-events: none;
+  animation: ui-item-out var(--ui-motion-remove) var(--ui-ease-move) both;
 }
 
-.sidebar .sidebar-footer > button {
-  display: grid;
-  grid-template-rows: auto auto;
-  justify-items: center;
-  gap: 3px;
-  min-width: 32px;
-  min-height: 32px;
-  padding: 6px 2px 5px;
-  border-radius: 7px;
-  color: var(--muted);
+.sidebar .sidebar-thread-row[data-leaving] .thread-item {
+  animation: none;
 }
 
-.sidebar .sidebar-footer > button:hover:not(:disabled):not([aria-disabled="true"]),
-.sidebar .sidebar-footer > button:focus-visible {
-  color: var(--text);
-  background: var(--hover);
+/* Group expand: children replay the row entrance while the region opens.
+   Clearing the animation while collapsed lets it restart on each open. */
+.task-motion-region.thread-group-content[data-motion-phase='closed'] .thread-item,
+.task-motion-region.thread-group-content[data-motion-phase='closing'] .thread-item {
+  animation: none;
 }
 
-.sidebar .sidebar-footer > button:disabled,
-.sidebar .sidebar-footer > button[aria-disabled="true"] {
-  opacity: 0.45;
-  cursor: not-allowed;
+.task-motion-region.thread-group-content[data-motion-phase='opening'] .thread-item {
+  animation: ui-item-in var(--ui-motion-insert) var(--ui-ease-enter);
 }
 
+@media (prefers-reduced-motion: reduce) {
+  .sidebar .sidebar-thread-row[data-leaving] {
+    animation-name: ui-popover-fade;
+    animation-direction: reverse;
+    animation-duration: var(--ui-motion-press);
+  }
+  .task-motion-region.thread-group-content[data-motion-phase='opening'] .thread-item {
+    animation-name: ui-popover-fade;
+    animation-duration: var(--ui-motion-press);
+  }
+}
 /* --- Row actions: quiet at rest, revealed on hover/focus/touch, aligned to the metadata line --- */
 
 .sidebar .thread-list {
@@ -773,15 +790,6 @@
   cursor: default;
 }
 
-.sidebar .sidebar-footer > button > span {
-  max-width: 100%;
-  font-size: 9px;
-  line-height: 1.2;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .sidebar .thread-item-status-label {
   font-size: 11px;
   white-space: nowrap;
@@ -792,4 +800,16 @@
   color: var(--muted);
   margin-left: auto;
   padding-left: 12px;
+}
+.sidebar .thread-completion-muted-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  margin-left: 6px;
+  vertical-align: middle;
+  color: var(--muted);
+}
+
+.sidebar .sidebar-settled-row .thread-completion-muted-icon {
+  margin-left: 0;
 }

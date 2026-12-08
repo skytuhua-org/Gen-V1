@@ -1,21 +1,14 @@
-import { afterEach, expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
+import { expect, it, describe as describeUi, beforeAll as beforeAllUi, afterAll as afterAllUi } from 'vitest';
 import { build as buildUi } from 'esbuild';
 import { chromium as chromiumUi, expect as expectUi, type Browser as UiBrowser, type Page as UiPage } from '@playwright/test';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store';
-import { Service } from '../packages/core/service';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import { newTestPage as newUiTestPage } from './fixtures/bundled-browser.ts';
 import type { RuntimeAdapter, StartRun, Thread } from '../packages/contracts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 async function fixture() {
-  const dir = mkdtempSync(join(tmpdir(), 'harness-memory-'));
-  const store = new Store(dir); const starts: StartRun[] = [];
+  const starts: StartRun[] = [];
   const runtime: RuntimeAdapter = { configure() {}, models: async () => [{ id: 'test/model', provider: 'test', name: 'Test' }], start: async input => { starts.push(input); }, followUp: async input => { starts.push(input); }, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  cleanups.push(async () => { await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
+  const { store, service } = serviceTestFixture('harness-memory-', { runtime, removeRoot: true });
   const command = async (type: string, payload: Record<string, unknown>, threadId?: string, id: string = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
   const thread = (await command('thread.create', { title: 'Notes' })).result as Thread;
   return { store, service, starts, command, threadId: thread.id };
@@ -94,13 +87,17 @@ describeUi('MemoryNote age ticking', () => {
   });
   afterAllUi(async () => { await browser?.close(); }, 45000);
   async function open(): Promise<UiPage> {
-    const page = await browser.newPage();
+    const page = await newUiTestPage(browser);
     await page.setContent('<div id="root"></div>');
     // setContent is not a navigation, so addInitScript never runs; install the
     // minute-compressing interval wrapper inline before the bundle evaluates.
     await page.evaluate(() => {
       const w = window as unknown as { __ticks: { set: number; cleared: number }; setInterval: typeof setInterval; clearInterval: typeof clearInterval };
       w.__ticks = { set: 0, cleared: 0 };
+      const clockStart = Date.now();
+      let clockOffset = 0;
+      (window as unknown as { __advanceTime: (ms: number) => void }).__advanceTime = (ms: number) => { clockOffset += ms; };
+      Object.defineProperty(Date, 'now', { value: () => clockStart + clockOffset });
       const originalSet = window.setInterval.bind(window), originalClear = window.clearInterval.bind(window);
       w.setInterval = ((handler: TimerHandler, timeout?: number, ...args: unknown[]) => {
         w.__ticks.set++;
@@ -115,8 +112,8 @@ describeUi('MemoryNote age ticking', () => {
     const page = await open();
     const age = page.locator('.memory-note header small span');
     await expectUi(age).toHaveText('just now');
+    await page.evaluate(() => (window as unknown as { __advanceTime: (ms: number) => void }).__advanceTime(4000));
     await expectUi(age).toHaveText('1m ago', {timeout: 8000});
-    await page.close();
   });
   it('clears the per-note minute interval when the note unmounts', async () => {
     const page = await open();
@@ -128,7 +125,6 @@ describeUi('MemoryNote age ticking', () => {
       w.__root.render(null);
     });
     await expectUi.poll(async () => (await page.evaluate(() => (window as unknown as { __ticks: { cleared: number } }).__ticks.cleared))).toBeGreaterThan(before.cleared);
-    await page.close();
   });
 });
 
@@ -167,7 +163,7 @@ describeUi('TaskMemory structural announcements', () => {
   });
   afterAllUi(async () => { await browser?.close(); }, 45000);
   async function open(): Promise<UiPage> {
-    const page = await browser.newPage();
+    const page = await newUiTestPage(browser);
     // about:blank is an opaque origin without IndexedDB, which would leave draft
     // recovery permanently blocked; a routed http origin gives a real journal.
     await page.route('http://memory.fixture/', route => route.fulfill({body: '<div id="root"></div>', contentType: 'text/html'}));
@@ -181,17 +177,15 @@ describeUi('TaskMemory structural announcements', () => {
     await expectUi(region(page)).toHaveText('');
     await page.getByRole('button', {name: 'Add memory note'}).click();
     await page.getByLabel('Note key').fill('qaadd');
-    await page.getByLabel('New thread note').fill('A fresh note.');
+    await page.getByLabel('Note content: new thread note').fill('A fresh note.');
     await page.getByRole('button', {name: 'Add note'}).click();
     await expectUi(region(page)).toHaveText('Note “qaadd” added.', {timeout: 5000});
-    await page.close();
   });
   it('announces "forgotten" through the same region after a saved note is deleted', async () => {
     const page = await open();
     await page.getByRole('button', {name: 'Forget qa-note-1'}).click();
     await page.getByRole('button', {name: 'Confirm forget qa-note-1'}).click();
     await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
-    await page.close();
   });
   it('clears the announcement when a subsequent add starts', async () => {
     const page = await open();
@@ -200,6 +194,5 @@ describeUi('TaskMemory structural announcements', () => {
     await expectUi(region(page)).toHaveText('Note “qa-note-1” forgotten.', {timeout: 5000});
     await page.getByRole('button', {name: 'Add memory note'}).click();
     await expectUi(region(page)).toHaveText('');
-    await page.close();
   });
 });

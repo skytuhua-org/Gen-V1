@@ -1,11 +1,11 @@
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
 import {StringDecoder} from 'node:string_decoder';
 import {spawn,type ChildProcess} from 'node:child_process';
-import {createReadStream} from 'node:fs';
 import {mkdir,readFile,writeFile,readdir,lstat,realpath,copyFile,unlink,rmdir} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
 import {resolve,join,relative,isAbsolute,dirname,win32} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sha256File as hashFile,sha256Hex} from './hashing.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 import {SUBSCRIPTION_CONNECTIONS} from '../packages/contracts/connections.ts';
 import {verificationPorts,assertWrapperArguments} from './portable-verification.ts';
@@ -181,7 +181,6 @@ export function assertOwnedInstallEntries(entries:readonly RegistryEntry[],direc
  if(!installation||!uninstaller)throw Error('Owned install and uninstall entries are both required before cleanup.');
  return uninstaller;
 }
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 export async function packageContentManifest(directory:string,options:{installed?:boolean}={}):Promise<ContentManifest>{
  const root=await realpath(directory),files:ContentManifest['files']=[];let bytes=0,entries=0;
  async function walk(path:string,depth:number){
@@ -198,7 +197,7 @@ export async function packageContentManifest(directory:string,options:{installed
   }
  }
  await walk(root,0);files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
- return {files,bytes,sha256:createHash('sha256').update(JSON.stringify(files)).digest('hex')};
+ return {files,bytes,sha256:sha256Hex(JSON.stringify(files))};
 }
 export function assertMatchingContents(expected:ContentManifest,actual:ContentManifest){
  if(expected.files.length!==actual.files.length||expected.bytes!==actual.bytes||expected.sha256!==actual.sha256)throw Error('Installed and expected unpacked payload contents differ.');
@@ -537,7 +536,7 @@ async function launchInstalled(executable:string,directory:string,iteration:numb
    await message.fill('Keep this installed-app draft.');
    await expect.poll(()=>page.evaluate(()=>new Promise<unknown>((accept,reject)=>{const opened=indexedDB.open('generative-harness-journal',1);opened.onerror=()=>reject(opened.error);opened.onsuccess=()=>{const db=opened.result,read=db.transaction('entries').objectStore('entries').get('draft:new');read.onsuccess=()=>{accept(read.result?.value);db.close();};read.onerror=()=>{reject(read.error);db.close();};};}))).toBe('Keep this installed-app draft.');
    }
-   await page.getByRole('button',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
+   await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
    const providers=page.getByRole('navigation',{name:'Subscription providers',exact:true});
    for(const connection of SUBSCRIPTION_CONNECTIONS.filter(item=>item.status==='available')){await providers.getByRole('radio',{name:connection.label,exact:true}).click();const row=page.locator(`.connection-row[data-provider="${connection.id}"]`),button=row.getByRole('button',{name:/^Connect /}).first();await assertInstalledConnectionReady(connection.id,async()=>(await button.isEnabled())?'enabled':`disabled:${await row.locator('.connection-account-auth').getAttribute('data-state')??'missing'}`);}
    await page.screenshot({path:join(directory,'installed-settings.png')});await providers.getByRole('radio',{name:'Gemini',exact:true}).click();await page.locator('.connection-row[data-provider="gemini-cli"]').scrollIntoViewIfNeeded();await page.screenshot({path:join(directory,'installed-official-connections.png')});

@@ -1,19 +1,13 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {readFile, realpath, rm, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sha256File as hashFile} from './hashing.ts';
 import {packageContentManifest, verifyInstalledDesktop, type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
 import {seedInstalledWorkbenchProfile, verifyInstalledWorkbenchUI, observeInstalledWorkbenchStorage, hostedOpenAIWorkbenchProvider, HOSTED_OPENAI_WORKBENCH_SCENARIO, type InstalledWorkbenchObservation, type InstalledWorkbenchSeed} from './installed-workbench-provider-dispatch.ts';
 import {startHostedOpenAIProviderFixture} from './owned-openai-hosted-fixture.ts';
 import {subscriptionModels} from '../packages/runtime-pi/models.ts';
 
-async function hashFile(path: string) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('hex');
-}
 const parseBody = (body: string) => {
   try { return JSON.parse(body); }
   catch { return {unparsedUtf8Bytes: Buffer.byteLength(body)}; }

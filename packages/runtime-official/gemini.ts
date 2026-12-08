@@ -1,11 +1,11 @@
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { readFile, writeFile } from 'node:fs/promises';
+import { writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
-import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
+import { hostSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
 import {modelOnlySystemPrompt,MODEL_ONLY_MAX_WIRE_BYTES,PREDICTION_MAX_OUTPUT_BYTES} from '../runtime/model-only.ts';
 import { AcpConnection } from './acp.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
@@ -13,12 +13,13 @@ import { bounded, finite, type DriverContext, type HistoryReceipt, type Official
 import { saveManifest, secureDirectory, type ManifestState } from './manifest.ts';
 import { createHostMcp } from './mcp.ts';
 import { leadingReceipts } from './receipts.ts';
+import { readBoundFile } from '../core/file-access.ts';
 
 const BUILTIN_TOOLS = ['list_directory', 'read_file', 'read_many_files', 'glob', 'grep_search', 'run_shell_command', 'write_file', 'replace', 'web_fetch', 'google_web_search', 'write_todos', 'activate_skill', 'ask_user', 'get_internal_docs', 'invoke_agent', 'enter_plan_mode', 'exit_plan_mode', 'update_topic', 'complete_task', 'read_mcp_resource', 'list_mcp_resources', 'list_background_processes', 'read_background_output', 'tracker_create_task', 'tracker_update_task', 'tracker_get_task', 'tracker_list_tasks', 'tracker_add_dependency', 'tracker_visualize', 'take_snapshot'];
 
 async function assertGoogleLogin(dataDir: string): Promise<void> {
   let settings: { security?: { auth?: { selectedType?: unknown } } } | undefined;
-  try { settings = JSON.parse(await readFile(join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini', 'settings.json'), 'utf8')); }
+  try { settings = JSON.parse((await readBoundFile(join(officialRuntimeHome(dataDir, 'gemini-cli'), '.gemini', 'settings.json'), 64 * 1024)).toString('utf8')); }
   catch { /* Authentication metadata only; never read oauth_creds.json. */ }
   if (settings?.security?.auth?.selectedType !== 'oauth-personal') throw new HarnessError('OFFICIAL_SUBSCRIPTION_REQUIRED', 'This connection requires your own Google account signed in directly through the official Gemini CLI. API-key, Vertex, gateway, and unknown authentication contexts are not accepted here.');
 }
@@ -100,7 +101,7 @@ export async function openGemini(context: GeminiUsageContext, spawnProcess: type
     telemetry: { enabled: false },
     advanced: { autoConfigureMemory: false },
   };
-  await Promise.all([writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 }), writeFile(promptPath, context.modelOnly?modelOnlySystemPrompt(context.purpose):hostSystemPrompt(context.memory), { mode: 0o600 })]);
+  await Promise.all([writeFile(settingsPath, JSON.stringify(settings), { mode: 0o600 }), writeFile(promptPath, context.modelOnly?modelOnlySystemPrompt(context.purpose):withPersonalInstructions(hostSystemPrompt(context.memory),context.personalInstructions), { mode: 0o600 })]);
   if (!context.current()) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.');
   const command = officialRuntimeCommand('gemini-cli');
   const child = spawnProcess(command.file, [...command.args, '--acp', '--extensions', '__harness_no_extensions__', '--allowed-mcp-server-names', 'host'], {

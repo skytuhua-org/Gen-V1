@@ -1,7 +1,8 @@
-import { createHash } from 'node:crypto';
-import { readFile, readdir, realpath, stat } from 'node:fs/promises';
+import { sha256Hex } from '../core/hash.ts';
+import { readdir, realpath, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
+import { readBoundFile } from '../core/file-access.ts';
 import { officialRuntimeHome } from './environment.ts';
 import type { HistoryReceipt } from './internal.ts';
 import { within, type ManifestState } from './manifest.ts';
@@ -14,7 +15,7 @@ async function boundedFile(root: string, path: string, maximum: number): Promise
   if (!within(await realpath(root), actual)) throw mismatch();
   const info = await stat(actual);
   if (!info.isFile() || info.size > maximum) throw new HarnessError('OFFICIAL_HISTORY_LIMIT', 'Official Gemini history exceeds the bounded reader limit. Input delivery remains unresolved.');
-  return readFile(actual, 'utf8');
+  return (await readBoundFile(actual, maximum)).toString('utf8');
 }
 
 /** Published 0.66 storage: projects.json maps normalized cwd to a .project_root-bound slug. */
@@ -50,7 +51,7 @@ export async function findGeminiNativeSession(dataDir: string, manifest: Manifes
     try { header = JSON.parse(text.slice(0, text.indexOf('\n') < 0 ? undefined : text.indexOf('\n'))); } catch { throw mismatch(); }
     if (header === null || typeof header !== 'object' || !('sessionId' in header) || typeof header.sessionId !== 'string') throw mismatch();
     if (header.sessionId !== manifest.value.sessionId) continue;
-    if (!('projectHash' in header) || header.projectHash !== createHash('sha256').update(taskDir).digest('hex')) throw mismatch();
+    if (!('projectHash' in header) || header.projectHash !== sha256Hex(taskDir)) throw mismatch();
     if (selected) throw mismatch(); // A copied transcript can contain a different set of receipts.
     selected = { path, text };
   }

@@ -1,10 +1,11 @@
 import {z} from 'zod';
 import {randomUUID} from 'node:crypto';
-import {HarnessError,type HostCommand,type Thread} from '../contracts/index.ts';
+import {HarnessError,type HostCommand} from '../contracts/index.ts';
 import {SPLIT_WORKSPACE_LIMITS,splitWorkspaceIdSchema,splitWorkspaceLayoutSchema,splitProfileSaveResultSchema,type SplitWorkspaceLayout} from '../contracts/split-workspace.ts';
 import {panelBindingSchema,surfaceRefSchema,type SurfaceRef} from '../contracts/workspace.ts';
 import {Store,digest} from '../storage/store.ts';
 import {applySplitWorkspaceCommand,createSplitWorkspaceLayout} from './split-workspace-layout.ts';
+import { checkedWorkspaceState, invalidWorkspaceState, storedWorkspaceArtifact, storedWorkspaceRows, storedWorkspaceThread, storedWorkspaceValue } from './workspace-authority-state.ts';
 
 interface History {undo:SplitWorkspaceLayout[];redo:SplitWorkspaceLayout[];lastWorking?:SplitWorkspaceLayout}
 const historySchema=z.strictObject({undo:z.array(splitWorkspaceLayoutSchema).max(SPLIT_WORKSPACE_LIMITS.history),redo:z.array(splitWorkspaceLayoutSchema).max(SPLIT_WORKSPACE_LIMITS.history),lastWorking:splitWorkspaceLayoutSchema.optional()});
@@ -13,47 +14,73 @@ const profileSchema=z.strictObject({version:z.literal(1),id:splitWorkspaceIdSche
 export interface SplitWorkspaceProfileSummary {id:string;name:string;updatedAt:string}
 // Metadata doubles as the chooser's version fence, including for writes in one clock tick.
 const profileUpdatedAt=(previous?:string)=>new Date(Math.max(Date.now(),previous?Date.parse(previous)+1:0)).toISOString();
+
+function nullCustody(row: { threadId: string | null }): void {
+ if (row.threadId !== null) invalidWorkspaceState();
+}
+function storedLayout(store: Store, id: string): SplitWorkspaceLayout | null {
+ const row = storedWorkspaceValue(store, 'splitWorkspaceLayout', id);
+ if (!row) return null;
+ nullCustody(row);
+ const layout = checkedWorkspaceState(splitWorkspaceLayoutSchema, row.value);
+ if (layout.id !== id) invalidWorkspaceState();
+ return layout;
+}
+function storedHistory(store: Store, id: string): History | null {
+ const row = storedWorkspaceValue(store, 'splitWorkspaceHistory', id);
+ if (!row) return null;
+ nullCustody(row);
+ return checkedWorkspaceState(historySchema, row.value);
+}
+function checkedProfile(row: { id: string; threadId: string | null; value: unknown }) {
+ nullCustody(row);
+ const profile = checkedWorkspaceState(profileSchema, row.value);
+ if (profile.id !== row.id) invalidWorkspaceState();
+ return profile;
+}
 /** Personal layout repository. Plug-in surfaces use their own verified host and journal. */
 export class SplitWorkspaceRepository {
  constructor(readonly store:Store){}
  read(workspaceId='workspace'):SplitWorkspaceLayout{
-  const id=splitWorkspaceIdSchema.parse(workspaceId),state=splitWorkspaceLayoutSchema.parse(this.store.get('splitWorkspaceLayout',id)??createSplitWorkspaceLayout(id)),history=this.history(id);
+  const id=splitWorkspaceIdSchema.parse(workspaceId),state=storedLayout(this.store,id)??createSplitWorkspaceLayout(id),history=this.history(id);
   return{...state,undoDepth:history.undo.length,redoDepth:history.redo.length};
  }
  readProfiles(workspaceId='workspace'):SplitWorkspaceProfileSummary[]{
   const id=splitWorkspaceIdSchema.parse(workspaceId);
-  return this.store.all<unknown>('splitWorkspaceProfile').filter((value):value is {workspaceId:string}=>Boolean(value&&typeof value==='object'&&(value as {workspaceId?:unknown}).workspaceId===id)).map(value=>profileSchema.parse(value)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.id.localeCompare(b.id)).map(({id,name,updatedAt})=>({id,name,updatedAt}));
+  return storedWorkspaceRows(this.store, 'splitWorkspaceProfile')
+   .filter(row => Boolean(row.value && typeof row.value === 'object' && (row.value as {workspaceId?:unknown}).workspaceId === id))
+   .map(row => checkedProfile(row)).sort((a,b)=>b.updatedAt.localeCompare(a.updatedAt)||a.id.localeCompare(b.id)).map(({id,name,updatedAt})=>({id,name,updatedAt}));
  }
  private profile(profileId:unknown,workspaceId:string){
-  const id=splitWorkspaceIdSchema.parse(profileId),raw=this.store.get<{workspaceId?:unknown}>('splitWorkspaceProfile',id);
-  if(!raw||raw.workspaceId!==workspaceId)throw new HarnessError('NOT_FOUND','The saved layout is no longer available in this workspace.');
-  return profileSchema.parse(raw);
+  const id=splitWorkspaceIdSchema.parse(profileId),raw=storedWorkspaceValue(this.store,'splitWorkspaceProfile',id);
+  if(!raw||!raw.value||typeof raw.value!=='object'||(raw.value as {workspaceId?:unknown}).workspaceId!==workspaceId)throw new HarnessError('NOT_FOUND','The saved layout is no longer available in this workspace.');
+  return checkedProfile({id,threadId:raw.threadId,value:raw.value});
  }
- private history(id:string):History{return historySchema.parse(this.store.get('splitWorkspaceHistory',id)??{undo:[],redo:[]});}
+ private history(id:string):History{return storedHistory(this.store,id)??{undo:[],redo:[]};}
  private authorize(view:SurfaceRef){
   if(view.binding.authority.kind!=='local')throw new HarnessError('FORBIDDEN','Plug-in layout authority belongs to its verified private host.');
   if(view.binding.liveProject)throw new HarnessError('FORBIDDEN','Split views require an explicit frozen owner binding.');
-  if(view.binding.threadId){const thread=this.store.get<Thread>('thread',view.binding.threadId);if(!thread)throw new HarnessError('NOT_FOUND','The owning conversation is unavailable.');if(view.binding.projectId!==undefined&&thread.projectId!==view.binding.projectId)throw new HarnessError('WORKSPACE_CHANGED','The conversation project binding changed.');}
-  if(view.kind==='artifact'){const artifact=this.store.get<{threadId:string}>('artifact',view.binding.artifactId!);if(!artifact||artifact.threadId!==view.binding.threadId)throw new HarnessError('FORBIDDEN','The artifact does not belong to the bound conversation.');}
+  if(view.binding.threadId){const thread=storedWorkspaceThread(this.store,view.binding.threadId);if(!thread)throw new HarnessError('NOT_FOUND','The owning conversation is unavailable.');if(view.binding.projectId!==undefined&&thread.projectId!==view.binding.projectId)throw new HarnessError('WORKSPACE_CHANGED','The conversation project binding changed.');}
+  if(view.kind==='artifact'){const artifact=storedWorkspaceArtifact(this.store,view.binding.artifactId!);if(!artifact||artifact.threadId!==view.binding.threadId)throw new HarnessError('FORBIDDEN','The artifact does not belong to the bound conversation.');}
  }
  command(command:HostCommand){
   if(!command.type.startsWith('split-workspace.'))throw new HarnessError('INVALID_INPUT','Choose a split workspace operation.');
   return this.store.command(command,()=>{
-   const workspaceId=splitWorkspaceIdSchema.parse(command.payload.workspaceId),revision=z.number().int().nonnegative().parse(command.payload.baseRevision),state=this.read(workspaceId),history=this.history(workspaceId),type=command.type.slice('split-workspace.'.length);
+   const workspaceId=splitWorkspaceIdSchema.parse(command.payload.workspaceId),revision=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).parse(command.payload.baseRevision),state=this.read(workspaceId),history=this.history(workspaceId),type=command.type.slice('split-workspace.'.length);
    const resultVersion=type==='profile.save'&&command.payload.resultVersion!==undefined?z.literal(2).parse(command.payload.resultVersion):undefined;
    let savedProfile:{id:string;updatedAt:string}|undefined;
    if(revision!==state.revision)throw new HarnessError('WORKSPACE_CHANGED','The layout revision changed. Refresh before applying this operation.');
    const added=command.payload.view===undefined?[]:[surfaceRefSchema.parse(command.payload.view)];if(type==='layout.seed')added.push(...z.array(surfaceRefSchema).max(100).parse(command.payload.views));for(const view of added)this.authorize(view);
    let next:SplitWorkspaceLayout;const presentationOnly=type==='pane.focus'||type==='view.activate'||type==='profile.save'||type==='profile.rename'||type==='profile.remove'||type==='thread.reconcile';
    if(type==='thread.reconcile'){
-    const input=z.strictObject({workspaceId:splitWorkspaceIdSchema,baseRevision:z.number().int().nonnegative(),viewId:splitWorkspaceIdSchema,expectedBinding:panelBindingSchema,projectId:splitWorkspaceIdSchema.nullable()}).parse(command.payload),target=state.views[input.viewId];
+    const input=z.strictObject({workspaceId:splitWorkspaceIdSchema,baseRevision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),viewId:splitWorkspaceIdSchema,expectedBinding:panelBindingSchema,projectId:splitWorkspaceIdSchema.nullable()}).parse(command.payload),target=state.views[input.viewId];
     if(!target||target.kind!=='thread'||target.binding.authority.kind!=='local'||!target.binding.threadId)throw new HarnessError('FORBIDDEN','Only an existing local conversation view can be reconciled.');
     if(digest(target.binding)!==digest(input.expectedBinding))throw new HarnessError('WORKSPACE_CHANGED','The captured conversation owner binding changed.');
-    const threadId=target.binding.threadId,thread=this.store.get<Thread>('thread',threadId);if(!thread)throw new HarnessError('NOT_FOUND','The owning conversation is unavailable.');
+    const threadId=target.binding.threadId,thread=storedWorkspaceThread(this.store,threadId);if(!thread)throw new HarnessError('NOT_FOUND','The owning conversation is unavailable.');
     const projectId=thread.projectId??null;if(projectId!==input.projectId)throw new HarnessError('WORKSPACE_CHANGED','The canonical conversation project changed. Refresh before reconciling its view.');
     const reconcile=(source:SplitWorkspaceLayout)=>{const result=structuredClone(source);for(const view of Object.values(result.views)){if(view.kind!=='thread'||view.binding.authority.kind!=='local'||view.binding.threadId!==threadId)continue;if(projectId===null)delete view.binding.projectId;else view.binding.projectId=projectId;}return splitWorkspaceLayoutSchema.parse(result);};
     next={...reconcile(state),revision:state.revision+1};this.authorize(next.views[input.viewId]!);history.undo=history.undo.map(reconcile);history.redo=history.redo.map(reconcile);if(history.lastWorking)history.lastWorking=reconcile(history.lastWorking);
-    for(const raw of this.store.all<unknown>('splitWorkspaceProfile')){if(!raw||typeof raw!=='object'||(raw as {workspaceId?:unknown}).workspaceId!==workspaceId)continue;const saved=profileSchema.parse(raw),layout=reconcile(saved.layout);if(digest(layout)!==digest(saved.layout))this.store.put('splitWorkspaceProfile',saved.id,null,profileSchema.parse({...saved,layout,updatedAt:profileUpdatedAt(saved.updatedAt)}));}
+    for(const row of storedWorkspaceRows(this.store,'splitWorkspaceProfile')){if(!row.value||typeof row.value!=='object'||(row.value as {workspaceId?:unknown}).workspaceId!==workspaceId)continue;const saved=checkedProfile(row),layout=reconcile(saved.layout);if(digest(layout)!==digest(saved.layout))this.store.put('splitWorkspaceProfile',saved.id,null,profileSchema.parse({...saved,layout,updatedAt:profileUpdatedAt(saved.updatedAt)}));}
    }else if(type==='profile.save'){
     const name=profileNameSchema.parse(command.payload.name),existing=command.payload.profileId===undefined?undefined:this.profile(command.payload.profileId,workspaceId);
     if(!existing&&this.readProfiles(workspaceId).length>=50)throw new HarnessError('LAYOUT_LIMIT','Keep at most fifty saved layouts per workspace.');

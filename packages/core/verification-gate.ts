@@ -1,13 +1,16 @@
 import { randomUUID } from 'node:crypto';
+import { z } from 'zod';
 import { HarnessError, type Thread } from '../contracts/index.ts';
+import { Sha256Hex } from '../contracts/hashing.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import { verificationArtifactAttestationSchema, type VerificationArtifactAttestation } from '../contracts/verification-artifacts.ts';
 import {
   type AssessedRequirement, type CheckObservationV1, type CompletionLabel,
   type DeliverableAssessmentV1, type ObservationFreshness, type SecurityFindingV1,
-  deliverableAssessmentV1Schema, securityFindingV1Schema, type VisualObservationV1,
+  deliverableAssessmentV1Schema, securityFindingV1Schema, checkObservationV1Schema, visualObservationV1Schema, type VisualObservationV1,
 } from '../contracts/verification.ts';
 import { digest, type Store } from '../storage/store.ts';
+import {checkedVerificationState, invalidVerificationState, verificationStateRow as verificationRow, verificationStateRows as verificationRows} from './verification-state.ts';
 
 /** M06 verification gate: the additive completion read model, the bounded
  * test-fix-retest loop, the read-only QA delegation role and the security
@@ -109,6 +112,47 @@ export interface RepairState {
   stopped: RepairStopReason | null;
 }
 
+const repairStateSchema = z.strictObject({
+  recipeId: z.string().min(1),
+  requirementIds: z.array(z.string().min(1)),
+  attempts: z.array(z.strictObject({
+    attempt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    requirementIds: z.array(z.string().min(1)),
+    failureDigest: Sha256Hex,
+    outcome: z.enum(['PASS', 'FAIL', 'BLOCKED', 'CANCELLED']),
+    recordedAt: z.string().datetime(),
+  })).max(MAX_REPAIR_ATTEMPTS),
+  stopped: z.enum(['VERIFIED', 'UNCHANGED_FAILURE', 'BUDGET', 'REVOKED', 'CONFLICT', 'BLOCKED', 'CANCELLED']).nullable(),
+}).refine(state => state.attempts.every((attempt, index) => attempt.attempt === index + 1 && digest([...attempt.requirementIds].sort()) === digest([...state.requirementIds].sort())));
+
+function storedRepairState(store: Store, key: string, owner: ToolOwner, recipeId: string): RepairState | null {
+  const row = verificationRow(store, 'repair', key);
+  if (!row) return null;
+  const state = checkedVerificationState(repairStateSchema, row.value) as RepairState;
+  if (row.threadId !== owner.threadId || state.recipeId !== recipeId) invalidVerificationState();
+  return state;
+}
+function storedObservation(store: Store, kind: 'checkObservation' | 'visualObservation', checkId: string): CheckObservationV1 | VisualObservationV1 | null {
+  const row = verificationRow(store, kind, checkId);
+  if (!row) return null;
+  const observation = checkedVerificationState(kind === 'visualObservation' ? visualObservationV1Schema : checkObservationV1Schema, row.value) as CheckObservationV1 | VisualObservationV1;
+  if (observation.checkId !== checkId || row.threadId !== observation.owner.threadId) invalidVerificationState();
+  return observation;
+}
+function checkedSecurityFinding(value: unknown, id: string, rowThreadId: string | null): SecurityFindingV1 {
+  const finding = checkedVerificationState(securityFindingV1Schema, value);
+  const expected = `finding-${digest({ owner: rowThreadId, source: finding.source, findingId: finding.findingId }).slice(0, 24)}`;
+  if (!rowThreadId || id !== expected) invalidVerificationState();
+  return finding;
+}
+function storedSecurityFinding(store: Store, id: string): SecurityFindingV1 | null {
+  const row = verificationRow(store, 'securityFinding', id);
+  return row ? checkedSecurityFinding(row.value, id, row.threadId) : null;
+}
+function storedSecurityFindings(store: Store, threadId?: string): SecurityFindingV1[] {
+  return verificationRows(store, 'securityFinding', threadId).map(row => checkedSecurityFinding(row.value, row.id, row.threadId));
+}
+
 /** Stable check identity excludes per-execution IDs and source edits. */
 export function verificationFailureIdentity(observed: CheckObservationV1 | VisualObservationV1, detail?: string): string {
   return digest({
@@ -125,7 +169,7 @@ export class BoundedRepairLoop {
   private state: RepairState;
   constructor(private readonly store: Store, private readonly owner: ToolOwner, recipeId: string, requirementIds: readonly string[]) {
     const key = `repair-${owner.threadId}-${recipeId}`;
-    this.state = store.get<RepairState>('repair', key) ?? { recipeId, requirementIds: [...requirementIds], attempts: [], stopped: null };
+    this.state = storedRepairState(store, key, owner, recipeId) ?? { recipeId, requirementIds: [...requirementIds], attempts: [], stopped: null };
     this.key = key;
     if (digest([...requirementIds].sort()) !== digest([...this.state.requirementIds].sort()))
       throw new HarnessError('REPAIR_SCOPE', 'A repair must keep the same requirement IDs');
@@ -146,7 +190,9 @@ export class BoundedRepairLoop {
   nextDecision(): { allowed: boolean; reason: RepairStopReason | null } {
     // Controllers may overlap or be reconstructed. Read the latest durable
     // attempt history before enforcing a budget or appending another attempt.
-    this.state = this.store.get<RepairState>('repair', this.key) ?? this.state;
+    const stored = storedRepairState(this.store, this.key, this.owner, this.state.recipeId);
+    if (!stored) invalidVerificationState();
+    this.state = stored;
     if (this.state.stopped) return { allowed: false, reason: this.state.stopped };
     if (this.state.attempts.length >= MAX_REPAIR_ATTEMPTS) { this.state.stopped = 'BUDGET'; this.persist(); return { allowed: false, reason: 'BUDGET' }; }
     const failures = this.state.attempts.filter(a => a.outcome === 'FAIL').map(a => a.failureDigest);
@@ -163,8 +209,8 @@ export class BoundedRepairLoop {
       attempt: this.state.attempts.length + 1,
       requirementIds: [...input.requirementIds],
       failureDigest: digest(input.failures.map(failure => {
-        const observed = this.store.get<CheckObservationV1>('checkObservation', failure.checkId) ??
-          this.store.get<VisualObservationV1>('visualObservation', failure.checkId);
+        const observed = storedObservation(this.store, 'checkObservation', failure.checkId) ??
+          storedObservation(this.store, 'visualObservation', failure.checkId);
         if (!observed) return digest({ checkId: failure.checkId, outcome: failure.outcome, detail: failure.detail ?? '' });
         if (digest(observed.owner) !== digest(this.owner))
           throw new HarnessError('REPAIR_SCOPE', 'Repair evidence belongs to another owner binding');
@@ -215,13 +261,13 @@ export class SecurityFindingLedger {
     return this.write(parsed, id, threadId);
   }
   private write(parsed: SecurityFindingV1, id: string, threadId: string): SecurityFindingV1 {
-    const prior = this.store.get<SecurityFindingV1>('securityFinding', id);
+    const prior = storedSecurityFinding(this.store, id);
     const merged = prior ? { ...parsed, updatedAt: now() } : parsed;
     this.store.put('securityFinding', id, threadId, merged);
     return merged;
   }
   all(threadId?: string): SecurityFindingV1[] {
-    return this.store.all<SecurityFindingV1>('securityFinding', threadId);
+    return storedSecurityFindings(this.store, threadId);
   }
 }
 
@@ -229,7 +275,7 @@ export class SecurityFindingLedger {
 /* Completion projection — additive; it never replaces thread status.   */
 /* ------------------------------------------------------------------ */
 
-export interface RequirementSpec {
+interface RequirementSpec {
   id: string;
   /** Check IDs or observation kinds this requirement accepts as evidence. */
   checkRefs: string[];

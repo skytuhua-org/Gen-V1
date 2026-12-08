@@ -3,7 +3,6 @@ import Fastify from 'fastify';
 import {mkdtemp,mkdir,readFile,rm,writeFile,lstat,readdir} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {execFileSync} from 'node:child_process';
 import {ZodError} from 'zod';
 import {Store} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
@@ -15,6 +14,7 @@ import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
 import {CheckpointService} from '../packages/workspace/checkpoints.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
+import {gitProjectFixture} from './fixtures/git-project.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.manualEditV1',undefined);__setCapabilityFlagForTests('workspace.checkpointsV1',undefined);for(const close of cleanup.splice(0).reverse())await close();});
@@ -26,15 +26,7 @@ const threadRecord=(id:string,projectId:string,kind:'main'|'side'|'delegate'='ma
 // working copy. On hosts without the path-guard backend these cases fail with
 // CAPABILITY_DENIED from the guard itself, the same gate the M08 suites hit.
 async function hostFixture(){
- const root=await mkdtemp(join(tmpdir(),'gen-manual-edit-')),path=join(root,'repo');
- await mkdir(path);
- const store=new Store(join(root,'data')),tools=new ProjectTools(store);
- cleanup.push(async()=>{await tools.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
- const git=(...args:string[])=>execFileSync('git',['-C',path,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
- await writeFile(join(path,'one.txt'),'first\n');git('add','.');git('commit','-m','Initial');
- const project=await tools.connect({id:'connect',type:'workspace.project.connect',payload:{name:'Fixture',path}});
- const projectId=(project.result as {projects:{id:string}[]}).projects[0]!.id;
+ const {root,store,tools,projectId}=await gitProjectFixture('gen-manual-edit-',{directory:'repo',files:{'one.txt':'first\n'},connectId:'connect'});
  const thread=threadRecord('main',projectId);
  store.internal('fixture',null,()=>store.put('thread',thread.id,thread.id,thread));
  await tools.prepareWorkspace(thread);
@@ -54,10 +46,10 @@ async function routeFixture(overrides:Partial<ProjectTools>={}){
  return{app,store,projects};
 }
 
-it('flag off: file() response has no edit key and the baseline shape is unchanged',async()=>{
+it('flag off: file() includes attribution and omits edit metadata',async()=>{
  const{tools,projectId}=await hostFixture();
  const result=await tools.file(projectId,'main','one.txt');
- expect(result).toEqual({text:'first\n',binary:false,sha256:expect.stringMatching(/^[a-f0-9]{64}$/),bindingId:expect.stringMatching(/^[a-f0-9]{64}$/)});
+ expect(result).toEqual({text:'first\n',binary:false,sha256:expect.stringMatching(/^[a-f0-9]{64}$/),bindingId:expect.stringMatching(/^[a-f0-9]{64}$/),lineAttribution:expect.objectContaining({kind:expect.stringMatching(/^(eligible|unavailable)$/)})});
  expect('edit' in result).toBe(false);
 });
 

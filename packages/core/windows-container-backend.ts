@@ -1,12 +1,14 @@
 import {spawn,type ChildProcess} from 'node:child_process';
-import {copyFile,lstat,mkdir,readdir,readFile,rm,stat,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,mkdir,readdir,rm,stat,writeFile} from 'node:fs/promises';
 import {createHash,randomUUID} from 'node:crypto';
+import {z} from 'zod';
 import {basename,join,resolve,win32} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
 import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
+import {windowsSystemTool} from '../capabilities/windows-system-tools.ts';
 
 /** Windows Docker container execution backend. This is a separately named
  * container boundary, not native restricted-token proof. The backend never
@@ -130,7 +132,7 @@ export async function runBackendCommand(file:string,args:readonly string[],optio
         if(options.terminateTree){
           try{options.terminateTree(child.pid);}catch{child.kill();}
         }else{
-          killer=spawn('taskkill',['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
+          killer=spawn(windowsSystemTool('taskkill.exe'),['/pid',String(child.pid),'/t','/f'],{windowsHide:true,stdio:'ignore'});
           killer.on('error',()=>{child.kill();});
           killer.on('close',()=>{child.kill();});
         }
@@ -205,14 +207,22 @@ async function assertSingleLinkMounts(mounts:readonly MountSpec[]):Promise<void>
   }
 }
 
+const dockerServerEvidenceSchema=z.looseObject({Version:z.string().min(1).max(200).optional(),Os:z.string().min(1).max(64).optional()});
+/** Validate the two Docker server evidence fields consumed by backend admission. */
+export function parseDockerServerEvidence(value:unknown):{serverVersion:string|null;osType:string|null}{
+ const parsed=dockerServerEvidenceSchema.safeParse(value);
+ if(!parsed.success)return{serverVersion:null,osType:null};
+ return{serverVersion:parsed.data.Version??null,osType:parsed.data.Os??null};
+}
+
 export async function probeWindowsDockerBackend(options:Pick<WindowsContainerBackendOptions,'dockerPath'|'dockerHost'|'imageReference'|'runner'>):Promise<{installed:boolean;serverVersion:string|null;osType:string|null;imageId:string|null;daemonId:string|null;dockerCliSha256:string}>{
   const runner=options.runner??runBackendCommand;
   const dockerHost=dockerPipeHost(options.dockerHost);assertImageReference(options.imageReference);
-  const dockerCliSha256=digestBytes(await readFile(options.dockerPath));
+  const dockerCliSha256=await fileSha256(options.dockerPath);
   const version=await runner(options.dockerPath,['-H',dockerHost,'version','--format','{{json .Server}}'],{limitBytes:MAX_COMMAND_BYTES});
   if(version.exitCode!==0||version.truncated||version.terminationConfirmed!==true)return{installed:false,serverVersion:null,osType:null,imageId:null,daemonId:null,dockerCliSha256};
   let serverVersion:string|null=null,osType:string|null=null;
-  try{const parsed=JSON.parse(text(version.stdout)) as {Version?:unknown;Os?:unknown};serverVersion=typeof parsed.Version==='string'?parsed.Version:null;osType=typeof parsed.Os==='string'?parsed.Os:null;}catch{/* unavailable */}
+  try{({serverVersion,osType}=parseDockerServerEvidence(JSON.parse(text(version.stdout))));}catch{/* unavailable */}
   const image=await runner(options.dockerPath,['-H',dockerHost,'image','inspect',options.imageReference,'--format','{{.Id}}'],{limitBytes:MAX_COMMAND_BYTES});
   const info=await runner(options.dockerPath,['-H',dockerHost,'info','--format','{{.ID}}'],{limitBytes:MAX_COMMAND_BYTES});
   const complete=!image.truncated&&!info.truncated&&image.terminationConfirmed===true&&info.terminationConfirmed===true;

@@ -27,6 +27,24 @@ it('forgets immediately, invalidates derived references and rejects source repla
   expect(() => f.memory.source(f.access, item.id, item.revision, f.ref.digest)).toThrow();
 });
 
+it('rejects malformed derived indexes before forget provenance decisions', async () => {
+  const f = await fixture(), item = f.accept('Memory with corrupt derived provenance');
+  f.store.internal('derive-corrupt', null, () => f.store.put('projectMemoryDerived', 'corrupt-index', null, { id: 'corrupt-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: item.id, revision: String(item.revision) }], valid: true }));
+  expect(() => f.memory.forgetPreview(f.access, item.id, item.revision)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY' }));
+});
+
+it('isolates visibly unrelated malformed derived indexes from forget provenance decisions', async () => {
+  const f = await fixture(), item = f.accept('Memory isolated from unrelated corruption');
+  f.store.internal('derive-unrelated-corrupt', 'other-thread', () => f.store.put('projectMemoryDerived', 'unrelated-corrupt-index', 'other-thread', { id: 'unrelated-corrupt-index', projectIdentity: 'other-project', accountId: 'other-account', refs: [{ itemId: item.id, revision: 'invalid' }], valid: true }));
+  expect(f.memory.forgetPreview(f.access, item.id, item.revision).affectedDerivedArtifacts).toEqual([]);
+});
+
+it('rejects derived-index custody mismatches before forget provenance decisions', async () => {
+  const f = await fixture(), item = f.accept('Memory with miscustodied derived provenance');
+  f.store.internal('derive-miscustodied', 'thread', () => f.store.put('projectMemoryDerived', 'miscustodied-index', 'thread', { id: 'miscustodied-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: item.id, revision: item.revision }], valid: true }));
+  expect(() => f.memory.forgetPreview(f.access, item.id, item.revision)).toThrow(expect.objectContaining({ code: 'INVALID_MEMORY' }));
+});
+
 it('invalidates derived references to every claim whose shared source becomes excluded', async () => {
   const f = await fixture(), forgotten = f.accept('Forget this source-linked decision'), related = f.accept('Related claim from the same source');
   f.store.internal('derive-shared-source', null, () => f.store.put('projectMemoryDerived', 'related-index', null, { id: 'related-index', projectIdentity: f.access.projectIdentity, accountId: f.access.accountId, refs: [{ itemId: related.id, revision: related.revision }], valid: true }));
@@ -134,6 +152,32 @@ it('repairs a missing local deletion mirror without replaying forgotten memory',
   expect(memory.read(access).tombstones[0].sourceExclusions.map(ref => ref.digest)).toContain(f.ref.digest);
   expect(readFileSync(mirror, 'utf8')).toBe(expected);
   expect(readdirSync(dataDir).some(name => name.startsWith('project-memory-deletions.jsonl.damaged-'))).toBe(false);
+});
+
+it('streams valid deletion ledger lines across read chunks', async () => {
+  const f = await fixture(), item = f.accept('Ledger entry spanning buffered chunks');
+  f.act({ action: 'forget', itemId: item.id, baseRevision: item.revision });
+  const mirror = join(f.store.dataDir, 'project-memory-deletions.jsonl');
+  const entry = JSON.parse(readFileSync(projectMemoryDeletionLedgerPath(f.store.dataDir), 'utf8').trim().split('\n').at(-1)!);
+  const ref = entry.tombstone.sourceExclusions[0];
+  entry.tombstone.sourceExclusions = Array.from({ length: 180 }, () => ({ ...ref, sourceId: `source-${'x'.repeat(1000)}` }));
+  writeFileSync(mirror, `${JSON.stringify(entry)}\n`, { mode: 0o600 });
+  f.store.close(); f.store = new Store(f.store.dataDir);
+  const memory = new ProjectMemory(f.store, { enabled: () => true }), access = await memory.access('project', 'thread');
+  expect(memory.accepted(access)).toEqual([]);
+  expect(memory.read(access).tombstones.map(tombstone => tombstone.itemId)).toContain(item.id);
+});
+
+it('quarantines an overlong deletion mirror line without materializing it as one record', async () => {
+  const f = await fixture(), item = f.accept('Fence survives an overlong mirror line');
+  f.act({ action: 'forget', itemId: item.id, baseRevision: item.revision });
+  const mirror = join(f.store.dataDir, 'project-memory-deletions.jsonl');
+  writeFileSync(mirror, 'x'.repeat(3 * 1024 * 1024), { mode: 0o600 });
+  f.store.close(); f.store = new Store(f.store.dataDir);
+  const memory = new ProjectMemory(f.store, { enabled: () => true }), access = await memory.access('project', 'thread');
+  expect(memory.accepted(access)).toEqual([]);
+  expect(memory.read(access).tombstones.map(tombstone => tombstone.itemId)).toContain(item.id);
+  expect(readdirSync(f.store.dataDir).some(name => name.startsWith('project-memory-deletions.jsonl.damaged-'))).toBe(true);
 });
 
 it('fails closed when the authoritative deletion fence is corrupt even if the profile mirror is valid', async () => {

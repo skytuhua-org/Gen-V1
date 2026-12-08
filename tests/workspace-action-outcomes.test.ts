@@ -9,6 +9,8 @@ import { ProjectTools, type WorkspaceBinding } from '../packages/workspace/tools
 import { GitHubTools } from '../packages/workspace/github.ts';
 import type { TerminalHost } from '../packages/workspace/terminal.ts';
 import { WorkspaceActionOutcomes } from '../packages/workspace/action-outcomes.ts';
+import { SecretScanHost } from '../packages/workspace/secret-scan-host.ts';
+import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   workspaceActionPayloadSchemas,
   createdPullRequestResultSchema,
@@ -203,7 +205,7 @@ function remote(f: Awaited<ReturnType<typeof fixture>>, post: (body: unknown) =>
     if (args.includes('POST')) return JSON.stringify(await post(JSON.parse(await readFile(args[args.indexOf('--input') + 1]!, 'utf8'))));
     if (args[0] === 'pr' && args[1] === 'view') {
       const status = await f.projects.gitStatus(f.projectId, f.thread.id);
-      return JSON.stringify({ number: 12, headRefOid: status.head, headRefName: status.branch });
+      return JSON.stringify({ number: 12, title: 'Change', url: 'https://github.com/example/fixture/pull/12', state: 'OPEN', headRefOid: status.head, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
     }
     throw Error('Unexpected external CLI call');
   });
@@ -498,7 +500,7 @@ it('pins profile access while GitHubTools is awaiting remote validation', async 
       writeFile(credential, JSON.stringify({ version: 1, token: 'synthetic-switched-token', login: 'switched' })),
     ).rejects.toThrow();
     const status = await f.projects.gitStatus(f.projectId, f.thread.id);
-    return JSON.stringify({ number: 12, headRefOid: status.head, headRefName: status.branch });
+    return JSON.stringify({ number: 12, title: 'Change', url: 'https://github.com/example/fixture/pull/12', state: 'OPEN', headRefOid: status.head, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
   });
   (f.github as unknown as { run: typeof run }).run = run;
   expect((await f.outcomes.execute(f.projectId, input)).state).toBe('confirmed');
@@ -577,3 +579,75 @@ it('surfaces a fetch auth refusal with its real code after rolling the started m
  vi.spyOn(f.github,'fetch').mockImplementation(async(_p,_t,beforeWrite)=>{beforeWrite?.();return{branch:'main',head:fetchOp.operation.action.head,revision:fetchOp.operation.action.revision,remote:null,upstream:null,ahead:null,behind:null,state:'no-remote',lastFetchedAt:null,blockers:['NO_REMOTE']};});
  expect((await f.outcomes.execute(f.projectId,{...fetchOp.input,id:randomUUID()})).state).toBe('confirmed');
 },outcomeTestTimeoutMs);
+
+it('limits a discard payload to exactly one path', () => {
+  const base = { expectedHead: 'a'.repeat(40), revision: 'b'.repeat(64) };
+  expect(workspaceActionPayloadSchemas.discard.safeParse({ ...base, paths: ['one.txt'] }).success).toBe(true);
+  for (const paths of [[], ['one.txt', 'two.txt']]) expect(workspaceActionPayloadSchemas.discard.safeParse({ ...base, paths }).success).toBe(false);
+});
+it('discards a tracked change once and replays the command without a second write', async () => {
+  const f = await fixture(), trashed: string[] = [];
+  f.projects.options.trash = async target => { trashed.push(target); await rm(target, { force: true }); };
+  await writeFile(join(f.binding.path, 'one.txt'), 'private local change\n');
+  const discard = await f.operation('discard');
+  expect((await f.outcomes.execute(f.projectId, discard.input)).state).toBe('confirmed');
+  expect(await readFile(join(f.binding.path, 'one.txt'), 'utf8')).toBe('first\n');
+  expect(trashed).toHaveLength(0);
+  expect((await f.outcomes.execute(f.projectId, discard.input)).state).toBe('confirmed');
+  expect(await readFile(join(f.binding.path, 'one.txt'), 'utf8')).toBe('first\n');
+}, 60000);
+it('sends an untracked file to the configured bin and skips an absent working copy', async () => {
+  const f = await fixture(), trashed: string[] = [];
+  f.projects.options.trash = async target => { trashed.push(target); await rm(target, { force: true }); };
+  await writeFile(join(f.binding.path, 'scratch.txt'), 'scratch\n');
+  const discard = await f.operation('discard');
+  discard.input = { ...discard.input, payload: { paths: ['scratch.txt'], expectedHead: discard.status.head, revision: discard.status.revision } };
+  expect((await f.outcomes.execute(f.projectId, discard.input)).state).toBe('confirmed');
+  expect(trashed.length).toBe(1);
+  expect(trashed[0]).toBe(join(f.binding.path, 'scratch.txt'));
+  // A file deleted between status and discard is a fresh REVISION_CHANGED, not a bin call.
+  await writeFile(join(f.binding.path, 'one.txt'), 'changed\n');
+  const stale = await f.operation('discard');
+  stale.input = { ...stale.input, payload: { paths: ['gone.txt'], expectedHead: stale.status.head, revision: stale.status.revision } };
+  const result = await f.outcomes.execute(f.projectId, stale.input);
+  expect(result.state).toBe('uncertain');
+  expect(trashed.length).toBe(1);
+}, 60000);
+
+it('commit secret-scan refusal is not-applied with masked details, writes nothing, and an approval retry proceeds', async () => {
+  __setCapabilityFlagForTests('workspace.secretScanV1', true);
+  try {
+    const POOL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const token = 'gh' + 'p_' + Array.from({ length: 36 }, (_, i) => POOL[(i * 37) % POOL.length]).join('');
+    const f = await fixture();
+    const headBefore = (await f.projects.gitStatus(f.projectId, f.thread.id)).head;
+    await writeFile(join(f.binding.path, 'one.txt'), `token = "${token}"
+`);
+    const stage = await f.operation();
+    expect((await f.outcomes.execute(f.projectId, stage.input)).state).toBe('confirmed');
+    const commit = await f.operation('commit');
+    const refused = await f.outcomes.execute(f.projectId, commit.input);
+    // The scan provably fires before any git write: not-applied, never uncertain.
+    expect(refused.state).toBe('not-applied');
+    if (refused.state !== 'not-applied') throw Error('unreachable');
+    expect(refused.reason?.code).toBe('SECRET_DETECTED');
+    expect((refused.reason?.details as { scanId?: string })?.scanId).toBeTruthy();
+    // Masked evidence only: the raw token never reaches the outcome or the scan record.
+    expect(JSON.stringify(refused)).not.toContain(token);
+    // No commit was created and the operation can be retried through the intended flow.
+    expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).toBe(headBefore);
+    const scanId = (refused.reason?.details as { scanId: string }).scanId;
+    const scanRecord = f.store.get<{ result: { findings: { fingerprint: string }[] } }>('workspaceSecretScan', scanId);
+    expect(scanRecord).toBeTruthy();
+    expect(JSON.stringify(scanRecord)).not.toContain(token);
+    const host = new SecretScanHost(f.store);
+    const approval = host.approve({ projectId: f.projectId, threadId: f.thread.id, scanId, fingerprints: scanRecord!.result.findings.map((finding) => finding.fingerprint), acknowledgedHigh: true });
+    // The retry is a fresh reviewed intent carrying the approval; reusing the refused command id with different content is correctly refused as a duplicate.
+    const retry = { id: randomUUID(), type: 'commit' as const, payload: { ...commit.input.payload, secretApprovalId: approval.approvalId }, threadId: f.thread.id };
+    const approved = await f.outcomes.execute(f.projectId, retry);
+    expect(approved.state).toBe('confirmed');
+    expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).not.toBe(headBefore);
+  } finally {
+    __setCapabilityFlagForTests('workspace.secretScanV1', undefined);
+  }
+}, outcomeTestTimeoutMs);

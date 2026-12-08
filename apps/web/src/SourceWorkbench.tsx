@@ -74,9 +74,11 @@ export function SourceWorkbenchProvider({owner,ownerEpoch='',active=true,snapsho
  const reloadInputs=async()=>{
   if(!owner||!isCurrent())return;
   const generation=++inputRead.current;
-  const pending=await pendingInputRecoveries(owner).catch(cause=>{report(cause);return [];});
-  try{const result=await api.inputs(owner,controller.current?.signal);if(isCurrent()&&generation===inputRead.current)setInputState({scope,inputs:result.inputs,pending,ready:true,error:''});}
-  catch(cause){if(isCurrent()&&generation===inputRead.current&&!controller.current?.signal.aborted)setInputState(previous=>({scope,inputs:previous?.scope===scope?previous.inputs:[],pending,ready:true,error:messageOf(cause)}));}
+  let recoveryError='';
+  const pending=await pendingInputRecoveries(owner).catch(cause=>{recoveryError=messageOf(cause);return [];});
+  if(!isCurrent()||generation!==inputRead.current)return;
+  try{const result=await api.inputs(owner,controller.current?.signal);if(isCurrent()&&generation===inputRead.current)setInputState({scope,inputs:result.inputs,pending,ready:true,error:recoveryError});}
+  catch(cause){if(isCurrent()&&generation===inputRead.current&&!controller.current?.signal.aborted)setInputState(previous=>({scope,inputs:previous?.scope===scope?previous.inputs:[],pending,ready:true,error:recoveryError||messageOf(cause)}));}
  };
  const persistView=(viewType:'SOURCES'|'EVIDENCE'|'RUN',selectedItem:string|null=null,scrollAnchor:WorkbenchViewV1['scrollAnchor']=null)=>{
   if(!owner||!isCurrent())return;
@@ -170,7 +172,7 @@ export function WorkbenchComposer({title,working=false,disabled=false}:{title:st
   {(context.error||localError)&&<p role="alert">{localError||context.error}</p>}
   <div className="workbench-source-chips">{context.draft?.sourceRefs.map(ref=>{const source=context.sources[ref.captureId],state=source?.state,label=source?.label??ref.source.sourceId;return <article key={ref.captureId} className="workbench-source-chip" aria-label={`Selected source ${label}`}>
    <header><span>{label} · {ref.source.kind}</span><button type="button" aria-label={`Open source ${label}`} disabled={disabled} onClick={()=>run(()=>context.open(ref))}>Open source</button><button type="button" aria-label={`Remove source ${label}`} disabled={disabled} onClick={()=>run(()=>context.remove(ref))}>Remove source</button></header>
-   <small title={`Revision ${ref.source.sourceRevision} · Captured ${ref.source.capturedAt}`}>Revision {shortRevision(ref.source.sourceRevision)} · {sourceRange(ref)} · Captured {formatCaptured(ref.source.capturedAt)}</small>
+   <small title={`Revision ${ref.source.sourceRevision} · Captured ${ref.source.capturedAt}`}>Revision {shortRevision(ref.source.sourceRevision)} · {sourceRange(ref)} · Captured {formatCaptured(ref.source.capturedAt)}{source?` · Preview ${source.previewBytes} UTF-8 bytes`:''}</small>
    {source&&<pre>{source.preview}{source.previewTruncated?'\nPreview truncated. Open source for the complete capture.':''}</pre>}
    {state&&state!=='CURRENT'&&<div role="status">{state==='STALE'?'The source has changed.':'The original source is unavailable.'} {ref.keepCaptured?'Using the retained capture.':'Refresh or explicitly keep the retained capture before sending.'}<div className="workbench-source-actions"><button type="button" aria-label={`Refresh source ${label}`} disabled={disabled||!context.enabled} onClick={()=>run(()=>context.refresh(ref))}>Refresh source</button><button type="button" aria-label={`Keep captured source ${label}`} disabled={disabled||ref.keepCaptured} onClick={()=>run(()=>context.keep(ref))}>Keep captured source</button></div></div>}
   </article>;})}</div>

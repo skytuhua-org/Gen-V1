@@ -1,20 +1,14 @@
-import { afterEach, expect, it } from 'vitest';
-import { mkdtemp, mkdir, writeFile, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import type { ResourceGrant, RuntimeAdapter, Thread } from '../packages/contracts/index.ts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
 
 async function fixture() {
-  const root = await mkdtemp(join(tmpdir(), 'harness-grant-update-')), store = new Store(root);
-  const service = new Service(store, runtime);
-  cleanups.push(async () => { await service.dispose(); store.close(); await rm(root, { recursive: true, force: true }); });
+  const { root, service } = serviceTestFixture('harness-grant-update-', { runtime, removeRoot: true });
   const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
   await mkdir(join(root, 'resources'), { recursive: true });
   const path = join(root, 'resources', 'doc.txt');
@@ -43,6 +37,23 @@ it('rejects updates without a boolean writable flag, for unknown grants and for 
   const other = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
   await expect(service.command({ id: randomUUID(), type: 'resource.update', threadId: other.id, payload: { resourceId: grant.id, writable: true } })).rejects.toMatchObject({ code: 'CAPABILITY_DENIED' });
   expect((service as never as { store: { get<T>(kind: string, id: string): T | undefined } }).store.get<ResourceGrant>('resource', grant.id)?.writable).toBe(false);
+});
+
+
+it.each(['resource.update', 'resource.revoke'] as const)('fails closed on malformed resource evidence before %s', async commandType => {
+  const { service, thread, grant } = await fixture();
+  const store = (service as never as { store: { internal(command: string, threadId: string, work: () => void): void; put(kind: string, id: string, threadId: string, value: unknown): void } }).store;
+  store.internal('fixture.corrupt-resource', thread.id, () => store.put('resource', grant.id, thread.id, { ...grant, path: null }));
+  const payload = commandType === 'resource.update' ? { resourceId: grant.id, writable: true } : { resourceId: grant.id };
+  await expect(service.command({ id: randomUUID(), type: commandType, threadId: thread.id, payload })).rejects.toMatchObject({ code: 'TOOL_AUTHORITY_STORE_INVALID' });
+});
+
+it('fails closed on mismatched resource SQL custody before update', async () => {
+  const { service, thread, grant } = await fixture();
+  const other = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
+  const store = (service as never as { store: { internal(command: string, threadId: string, work: () => void): void; put(kind: string, id: string, threadId: string, value: unknown): void } }).store;
+  store.internal('fixture.corrupt-resource-custody', thread.id, () => store.put('resource', grant.id, other.id, grant));
+  await expect(service.command({ id: randomUUID(), type: 'resource.update', threadId: thread.id, payload: { resourceId: grant.id, writable: true } })).rejects.toMatchObject({ code: 'TOOL_AUTHORITY_STORE_INVALID' });
 });
 
 it('revoke removes an owned grant and rejects other threads', async () => {

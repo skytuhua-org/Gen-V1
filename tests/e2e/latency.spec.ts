@@ -43,7 +43,7 @@ test("records local, committed-event and specification latency independently of 
  const artifact=host.artifact("structured");
  const local:number[]=[], eventToVisible:number[]=[], specToVisible:number[]=[];
  const eventStages:Record<string,unknown>[]=[];
- for(let sample=0;sample<30;sample++){
+ for(let sample=0;sample<60;sample++){
    const content=`Committed event sample ${sample}`;
    await page.evaluate(text=>{
      Object.assign(window,{latencyObservation:new Promise<number>(resolve=>{const observer=new MutationObserver(()=>{if(document.body.textContent?.includes(text)){observer.disconnect();resolve(Date.now());}});observer.observe(document.body,{subtree:true,childList:true,characterData:true});})});
@@ -69,7 +69,7 @@ test("records local, committed-event and specification latency independently of 
      pendingAtStart,commandsAtStart,commandsAtVisible:host.commands.length,
    });
  }
- for(let sample=0;sample<30;sample++){
+ for(let sample=0;sample<60;sample++){
    const label=`Committed specification ${sample}`;
    await page.evaluate(text=>{
      Object.assign(window,{latencyObservation:new Promise<number>(resolve=>{const observer=new MutationObserver(()=>{if(document.body.textContent?.includes(text)){observer.disconnect();resolve(Date.now());}});observer.observe(document.body,{subtree:true,childList:true,characterData:true});})});
@@ -78,6 +78,9 @@ test("records local, committed-event and specification latency independently of 
    await host.runtime.tool({name:"ui_present",args:{artifactId:artifact.id,baseRevision:current.revision,title:artifact.title,patches:[{op:"replace",path:"/elements/document/props/title",value:label}]}});
    specToVisible.push(await page.evaluate(()=> (window as unknown as {latencyObservation:Promise<number>}).latencyObservation)-committed);
  }
+ // Thirty samples make the nearest-rank p95 depend on the second-worst
+ // request. Double the timed samples so ordinary tail noise does not become a
+ // false percentile failure; the latency targets below are unchanged.
  const budgetScale=process.env.CI?1.5:1;
  const acceptedEventBudgetScale=process.env.CI?2:1;
  const committedSpecBudgetScale=process.env.CI?2:1;

@@ -12,7 +12,7 @@ test('failed handoffs have one dismissible shell presenter and keep drafts and c
  const fixture=await serveTaskFixture(page,snapshot),envelope={state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}},projects:[]};
  const workspaceCommands:HostCommand[]=[];
  await page.route('**/api/workspace',route=>route.fulfill({json:envelope}));
- await page.route('**/api/workspace/commands',route=>{workspaceCommands.push(route.request().postDataJSON());return route.fulfill({json:{result:envelope}});});
+ await page.route('**/api/workspace/commands',route=>{const command=route.request().postDataJSON();workspaceCommands.push(command);return route.fulfill({json:{commandId:command.id,eventSeq:1,result:envelope}});});
  await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await expect(draft).toBeEnabled();await draft.fill('Keep this draft after a failed handoff');
  await page.evaluate(async message=>{const path='/src/editor-handoff.ts',module=await import(/* @vite-ignore */ path);(window as Window & {releaseSyntheticGuard?:()=>void}).releaseSyntheticGuard=module.registerEditorHandoff('synthetic-unsaved',async()=>{throw Error(message);});},message);
  await page.getByRole('button',{name:'New thread',exact:true}).click();const alerts=page.getByRole('alert').filter({hasText:message});await expect(alerts).toHaveCount(1);
@@ -36,7 +36,19 @@ test('the shell error remains visible while a plug-in workspace owns the main su
  await page.getByRole('button',{name:'New thread',exact:true}).click();const error=page.getByRole('alert').filter({hasText:'Source edits must be confirmed before leaving.'});await expect(error).toBeVisible();await expect(error).toHaveCount(1);await expect(iframe).toBeVisible();
  await error.getByRole('button',{name:'Dismiss Source edits must be confirmed before leaving.',exact:true}).click();await expect(error).toHaveCount(0);await expect(iframe).toBeVisible();expect(host.commands.filter(command=>command.type==='thread.create')).toHaveLength(0);
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeHidden();
- await page.getByRole('button',{name:'Usage',exact:true}).click();await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
  await expect(iframe).toBeVisible();await page.keyboard.press('Escape');await expect(iframe).toBeVisible();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeHidden();
+});
+
+
+test('a render crash stays inside its artifact boundary with bounded shell diagnostics',async({page})=>{
+ const spec={root:'broken',elements:{broken:null}} as unknown as Parameters<typeof taskFixture>[0];
+ const snapshot=taskFixture(spec);await serveTaskFixture(page,snapshot);const consoleMessages:string[]=[];page.on('console',message=>consoleMessages.push(message.text()));
+ await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await expect(draft).toBeEnabled();
+ await expect(page.locator('.notice').filter({hasText:'This artifact could not be displayed.'})).toBeVisible();
+ await expect(page.getByText('Surface error',{exact:true})).toBeVisible();
+ await draft.fill('Composer state survives artifact crashes');await expect(draft).toHaveValue('Composer state survives artifact crashes');
+ const diagnostic=consoleMessages.find(message=>message.startsWith('[surface-boundary]'));
+ expect(diagnostic).toBeDefined();expect(diagnostic!.length).toBeLessThan(1600);expect(diagnostic).toContain('Component stack:');
 });

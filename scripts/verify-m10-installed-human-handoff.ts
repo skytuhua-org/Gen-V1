@@ -1,9 +1,8 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {mkdir,readFile,realpath,writeFile} from 'node:fs/promises';
 import {isAbsolute,join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sha256File as hashFile,sha256Hex} from './hashing.ts';
 import {expect,type Page} from '@playwright/test';
 import {Store} from '../packages/storage/store.ts';
 import {backgroundWorkV1Schema,humanStepV1Schema} from '../packages/contracts/background-work.ts';
@@ -18,8 +17,6 @@ const ANSWER_REQUEST='installed-m10-human-answer-request';
 const DECLINE_REQUEST='installed-m10-human-decline-request';
 const RESPONSE_SCHEMA={type:'object',properties:{answer:{type:'string',title:'Answer'}},required:['answer']};
 
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
-const sha256Text=(value:string)=>createHash('sha256').update(value).digest('hex');
 function sourceSha(cwd=process.cwd()){
  const head=execFileSync('git',['rev-parse','HEAD'],{cwd,encoding:'utf8'}).trim();
  if(!/^[0-9a-f]{40}$/.test(head))throw Error('The checked-out source identity is malformed.');
@@ -31,7 +28,7 @@ async function localBinding(setupInput:string,unpackedInput:string):Promise<Inst
  const [setup,unpacked]=await Promise.all([realpath(setupInput),realpath(unpackedInput)]);
  const [installerSha256,expected]=await Promise.all([hashFile(setup),packageContentManifest(unpacked)]);
  const head=sourceSha();
- return {reference:'urn:sha256:'+sha256Text(JSON.stringify({scope:'m10-installed-human-local-owned-build',sourceSha:head,installerSha256,payloadSha256:expected.sha256})),sourceSha:head,installerSha256,payloadSha256:expected.sha256};
+ return {reference:'urn:sha256:'+sha256Hex(JSON.stringify({scope:'m10-installed-human-local-owned-build',sourceSha:head,installerSha256,payloadSha256:expected.sha256})),sourceSha:head,installerSha256,payloadSha256:expected.sha256};
 }
 
 export async function seedInstalledHumanProfile(directory:string){
@@ -67,7 +64,7 @@ async function openBackgroundDrawer(page:Page){
 const card=(page:Page,workId:string)=>page.locator(`.background-card[data-work-id="${workId}"]`);
 async function screenshot(page:Page,directory:string,name:string){
  const path=join(directory,name);await page.screenshot({path});const bytes=await readFile(path);
- return {file:name,bytes:bytes.length,sha256:createHash('sha256').update(bytes).digest('hex')};
+ return {file:name,bytes:bytes.length,sha256:sha256Hex(bytes)};
 }
 async function backgroundSnapshot(page:Page){
  return page.evaluate(async()=>{const response=await fetch('/api/background',{credentials:'same-origin',cache:'no-store'});if(!response.ok)throw Error('Background read failed');return response.json();});

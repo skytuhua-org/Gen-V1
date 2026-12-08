@@ -1,10 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is unavailable in tests'); } }));
-import { mkdirSync, mkdtempSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { mkdirSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
 import { saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
 import { ProjectTools } from '../packages/workspace/tools.ts';
@@ -13,6 +10,8 @@ import { FILE_POLICY_DENIED } from '../packages/contracts/agent-file-policy.ts';
 import { withPathGuard, withResourceGrant } from '../packages/core/file-access.ts';
 import { resolveGrant } from '../packages/core/security.ts';
 import type { ResourceGrant, RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 vi.mock('../packages/core/file-access.ts', async original => ({
 	...await original<typeof import('../packages/core/file-access.ts')>(),
@@ -25,17 +24,14 @@ vi.mock('../packages/core/file-access.ts', async original => ({
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
-const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 async function fixture() {
-	const root = mkdtempSync(join(tmpdir(), 'harness-file-policy-revision-'));
+	const { root, store, service } = serviceTestFixture('harness-file-policy-revision-', { runtime, storePath: root => join(root, 'data'), removeRoot: true, cleanup });
 	const project = join(root, 'project');
 	mkdirSync(join(project, 'src'), { recursive: true });
 	writeFileSync(join(project, 'src', 'app.ts'), 'needle');
 	writeFileSync(join(project, 'AGENTS.md'), 'Follow the repo rules.\n');
-	const store = new Store(join(root, 'data'));
-	const service = new Service(store, runtime);
-	cleanup.push(async () => { await service.dispose(); store.close(); rmSync(root, { recursive: true, force: true }); });
 	return { root, project, store, service };
 }
 

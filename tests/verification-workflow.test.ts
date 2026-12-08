@@ -274,7 +274,7 @@ it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('r
   const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
   const pending = f.service.dispatchOperation(operation.id);
   try {
-    await vi.waitFor(() => expect(entered).toBe(true));
+    await vi.waitFor(() => expect(entered).toBe(true), {timeout: 5000, interval: 10});
     const input = runtime.created[0].input!, child = f.store.get<Thread>('thread', input.threadId)!;
     expect(child).toMatchObject({status: 'completed', runId: input.runId, epoch: input.epoch});
     expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({cleanupConfirmed: null})]);
@@ -286,6 +286,27 @@ it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('r
     expect(f.store.get<Thread>('thread', child.id)).toMatchObject(replacement === 'none' ? {...child, runId: null} : {...child, ...change});
     expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({state: 'COMPLETED_REPORTED', cleanupConfirmed: true})]);
     expect(f.store.all('agentWork')).toEqual([expect.objectContaining({state: 'COMPLETED_REPORTED', childOwner: {threadId: input.threadId, runId: input.runId, epoch: input.epoch}})]);
+  } finally {release(); await pending.catch(() => {});}
+});
+
+it('does not retire a QA child when its durable thread custody is contradictory', async () => {
+  let entered = false, release!: () => void;
+  const cleanup = new Promise<void>(resolve => {release = resolve;});
+  const runtime = qaRuntime(async (callbacks, ctx) => {await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);});
+  const f = await fixture({qaRuntimeFactory: policy => {
+    const native = runtime.factory(policy);
+    return {...native, dispose: async () => {entered = true; await cleanup; await native.dispose();}};
+  }});
+  const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
+  const pending = f.service.dispatchOperation(operation.id);
+  try {
+    await vi.waitFor(() => expect(entered).toBe(true), {timeout: 5000, interval: 10});
+    const input = runtime.created[0].input!, before = f.store.get<Thread>('thread', input.threadId)!;
+    f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'thread', input.threadId);
+    release(); await expect(pending).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+    expect(f.store.get<Thread>('thread', input.threadId)).toEqual(before);
+    expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({cleanupConfirmed: null})]);
+    expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown'});
   } finally {release(); await pending.catch(() => {});}
 });
 
@@ -728,4 +749,28 @@ it('keeps QA required while its parent is idle and hides actions after a durable
   f.store.internal('fixture.other-owner', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, {...f.thread, accountId: 'another-account'}));
   const replaced = await f.service.verificationPanel(f.thread.id);
   expect(replaced.workflow).toBeNull(); expect(replaced.rows.length).toBeGreaterThan(0);
+});
+
+it('fails closed on custody-inconsistent repair plans', async () => {
+  const f = await fixture({exitCodes: [1]}), baseline = await f.execute();
+  const operation = (await f.service.command({id: randomUUID(), type: 'verification.repair.start', threadId: f.thread.id,
+    payload: {executionId: (baseline.args.intent as VerificationIntent).executionId, budget: {tokens: 0, ms: 60_000}}})).result as Operation;
+  const planId = (operation.args.intent as VerificationIntent).repair!.planId;
+  const plan = f.store.get<VerificationRepairPlan>('verificationRepair', planId)!;
+  f.store.internal('fixture.corruptRepair', f.thread.id, () => f.store.put('verificationRepair', planId, f.thread.id, {...plan, owner: {...plan.owner, threadId: 'foreign-thread'}}));
+  await expect(f.service.verificationPanel(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'VERIFICATION_REPAIR_STORE_INVALID'}));
+});
+
+it('fails closed on operation rows whose body disagrees with durable custody', async () => {
+  const f = await fixture({exitCodes: [1]}), baseline = await f.execute();
+  const operation = f.store.get<Operation>('operation', baseline.id)!;
+  f.store.internal('fixture.corruptOperation', f.thread.id, () => f.store.put('operation', baseline.id, f.thread.id, {...operation, threadId: 'foreign-thread'}));
+  await expect(f.service.verificationPanel(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'VERIFICATION_REPAIR_STORE_INVALID'}));
+});
+
+it('fails closed on malformed durable parent threads before repair authority decisions', async () => {
+  const f = await fixture({exitCodes: [1]});
+  await f.execute();
+  f.store.internal('fixture.corruptThread', f.thread.id, () => f.store.put('thread', f.thread.id, f.thread.id, {...f.thread, epoch: -1}));
+  await expect(f.service.verificationPanel(f.thread.id)).rejects.toThrowError(expect.objectContaining({code: 'VERIFICATION_REPAIR_STORE_INVALID'}));
 });

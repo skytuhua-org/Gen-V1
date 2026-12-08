@@ -29,6 +29,7 @@ async function host(page:Page,legacyTitle?:string){
   if(path.startsWith('/api/projects/capture-project/')){
    expect(url.searchParams.get('threadId')).toBe('one');
    if(path.endsWith('/checkpoints/capability'))return route.fulfill({json:{available:false,restore:false}});
+   if(path.endsWith('/dependency-check/capability'))return route.fulfill({json:{available:false}});
    if(path.endsWith('/context'))return route.fulfill({json:{...projectContext,threadId:'one',workingCopy}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
@@ -44,6 +45,8 @@ async function host(page:Page,legacyTitle?:string){
   if(path==='/api/commands')commands.push(route.request().postDataJSON());
   const workbenchMatch=path.match(/^\/api\/workbench\/threads\/([^/]+)(\/inputs)?$/);
   if(workbenchMatch)return route.fulfill({json:workbenchMatch[2]?{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},inputs:[]}:{logicalOwner:{threadId:workbenchMatch[1],projectId:'capture-project',workspaceId:workingCopy.id},enabled:false,sources:[],sourceCapabilities:[]}});
+  const verificationRead=route.request().method()==='GET'&&/^\/api\/threads\/[^/]+\/verification$/.test(path);
+  if(verificationRead)return route.fulfill({json:{seq:snapshot.seq,verification:{workflow:null,label:null,staleBanner:false,summary:{verified:0,failed:0,unverified:0,blocked:0,missing:[]},rows:[],findings:{rows:[],omitted:0},securityFindings:{items:[],truncated:false,invalid:0}}}});
   const allowed=['/api/bootstrap','/api/snapshot','/api/shell-settings','/api/models','/api/workspace','/api/shell/navigation','/api/shell/settings','/api/shell/archive','/api/shell/resources','/api/plugins','/api/skills/available','/api/environment','/api/integrations','/api/commands','/api/split-workspace/profiles'];
   const programView=route.request().method()==='GET'&&!url.search&&snapshot.threads.some(thread=>path===`/api/threads/${encodeURIComponent(thread.id)}/tool-programs`);
   if(programView||allowed.includes(path)||/^\/api\/shell\/navigation\/[^/]+$/.test(path)||/^\/api\/session-branches\/[^/]+$/.test(path))return shellRoute(route,snapshot,false);
@@ -83,7 +86,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await page.getByRole('tab',{name:'Recorded',exact:true}).click();await expect(page.locator('.workspace-diffs')).toContainText('Recorded comparison');
  await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
- await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
+ await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note content: decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
  await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
  await panel(page,'Memory');await expect(note).toHaveValue('Retain this unsaved owner note.');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
@@ -147,8 +150,9 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
   h.snapshot.settings.preferences=mergePreferences(getPreferences(h.snapshot.settings),preferences);
   return route.fulfill({json:{commandId:command.id,eventSeq:++h.snapshot.seq,result:{}}});
  });
- const opener=page.getByRole('button',{name:'Settings',exact:true});
+ const opener=page.getByRole('button',{name:'App controls',exact:true});
  await opener.click();
+ await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await dialog.getByRole('tab',{name:'Keyboard Shortcuts',exact:true}).click();
  const capture=dialog.getByRole('textbox',{name:'Toggle sidebar shortcut',exact:true});
@@ -165,9 +169,9 @@ test('Settings Escape cancels shortcut capture and only records it for Stop',asy
  await expect(capture).toHaveValue(original);
  await expect(row).toContainText('Add a modifier: shortcuts must use Ctrl, Alt or Shift.');
  expect(h.commands.filter(command=>command.type==='settings.update')).toHaveLength(0);
- await page.keyboard.press('F12');
- await expect(capture).toHaveValue('F12');
- expect(h.commands.at(-1)).toMatchObject({type:'settings.update',payload:{preferences:{keybindings:{toggleSidebar:'F12'}}}});
+ await page.keyboard.press('F2');
+ await expect(capture).toHaveValue('F2');
+ expect(h.commands.at(-1)).toMatchObject({type:'settings.update',payload:{preferences:{keybindings:{toggleSidebar:'F2'}}}});
  await row.getByRole('button',{name:`Reset Toggle sidebar to ${original}`,exact:true}).click();
  await expect(capture).toHaveValue(original);
  await capture.focus();
@@ -241,7 +245,10 @@ test('legacy thread title is a single line in navigation, the conversation and R
  await expect(row).toHaveAttribute('aria-label',new RegExp('^'+title));
  const header=page.locator('.chat-view-header:visible').first();
  await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
- await expect(header.locator('.breadcrumb strong')).toHaveCount(0);
+ const strong=header.locator('.breadcrumb strong');
+ await expect(strong).toHaveCount(1);
+ await expect(strong).toHaveAttribute('title',title);
+ expect(await strong.evaluate(node=>{const range=document.createRange();range.selectNodeContents(node);return new Set([...range.getClientRects()].map(rect=>rect.top)).size;})).toBe(1);
  await expect(page.locator('.split-tab-strip [role=tab]').first()).toHaveAttribute('title',title);
  const options=page.getByRole('button',{name:'Options for '+title,exact:true});
  await page.locator('.sidebar-thread-row',{has:options}).hover();
@@ -255,21 +262,35 @@ test('project breadcrumb stays visible at actual embedded split pane widths',asy
  await page.emulateMedia({reducedMotion:'reduce'});
  const title='Conversation title with enough words to exceed the available pane width';
  await host(page,title);
- const surface=page.locator('.chat-view-surface:visible').first();
- const header=surface.locator('.chat-view-header');
+ // Consolidated single-thread panes portal the conversation header into the pane
+ // header row, whose inline-size container owns the responsive metadata rule; the
+ // sweep resizes the workspace and derives the metadata expectation from the
+ // measured container width instead of the retired surface-width thresholds.
+ const workspace=page.locator('.split-root-workarea .split-workspace').first();
+ const header=page.locator('.split-thread-header>.chat-view-header');
+ await expect(header).toBeVisible();
+ const container=page.locator('.split-thread-header');
  const breadcrumb=header.locator('.breadcrumb');
  const project=breadcrumb.locator('.breadcrumb-project');
  const meta=header.locator('.conversation-metadata');
- await expect(breadcrumb.locator('strong')).toHaveCount(0);
- for(const [width,showMeta] of [[700,true],[520,true],[500,true],[440,true],[400,false],[360,false],[345,false]] as const){
-  await surface.evaluate((element,width)=>{(element as HTMLElement).style.width=width+'px';},width);
-  await expect.poll(()=>surface.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
-  await expect(project).toBeVisible();
+ const strong=breadcrumb.locator('strong');
+ await expect(strong).toHaveCount(1);
+ for(const width of [900,760,600,460] as const){
+  await workspace.evaluate((element,width)=>{Object.assign((element as HTMLElement).style,{width:width+'px',minWidth:width+'px',maxWidth:width+'px',marginLeft:'auto'});},width);
+  await expect.poll(()=>workspace.evaluate(element=>element.getBoundingClientRect().width)).toBe(width);
   await expect(project).toContainText('Audit project');
-  if(showMeta)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
-  const bounds=await project.boundingBox();
-  expect(bounds!.width).toBeGreaterThan(0);
-  expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
+  const containerWidth=await container.evaluate(element=>element.getBoundingClientRect().width);
+  if(containerWidth>=640)await expect(meta).toBeVisible();else await expect(meta).toBeHidden();
+  await expect(strong).toBeVisible();
+  // Below the wide tiers the project label yields the crowded shared row first —
+  // the same yield-first contract main applies below its own 520px threshold —
+  // while the strong title keeps the conversation identity visible.
+  if(width>=760){
+   await expect(project).toBeVisible();
+   const bounds=await project.boundingBox();
+   expect(bounds!.width).toBeGreaterThan(0);
+   expect(await project.locator('span').first().evaluate(element=>getComputedStyle(element).textOverflow)).toBe('ellipsis');
+  }
   await expect(header).toHaveAttribute('aria-label','Audit project / '+title);
   await expect(project).toHaveAttribute('title','Audit project');
  }
@@ -304,4 +325,64 @@ test('fixture blocks foreign canonical workspace requests',async({page})=>{
  const h=await host(page),url='https://outside.invalid/api/split-workspace?workspaceId=workspace';
  expect(await page.evaluate(url=>fetch(url).then(()=>true,()=>false),url)).toBe(false);
  expect(h.unexpected).toEqual(['https://outside.invalid/api/split-workspace']);
+});
+
+test('live Current patch styles unified lines and announces the staged selection', async ({page}, info) => {
+ await page.setViewportSize({width:390,height:850});
+ await host(page);
+ const diff=['--- a/capture.txt','+++ b/capture.txt','@@ -1 +1 @@','-Original line','+Replacement line with enough text to scroll at a narrow viewport width.'].join('\n');
+ await page.route('**/api/projects/capture-project/git?*',route=>route.fulfill({json:{
+  head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[],diff,stagedDiff:'',gitWrite:false,truncated:false,
+ }}));
+ await composerAction(page,'Inspect changes');
+ const patch=page.locator('.live-diff');
+ await expect(patch.locator('[data-kind=hunk]')).toHaveText('@@ -1 +1 @@');
+ await expect(patch.locator('[data-kind=remove]')).toHaveText('-Original line');
+ const added=patch.locator('[data-kind=add]');
+ await expect(added).toContainText('+Replacement line');
+ await expect(patch.locator('[data-kind=header]')).toHaveCount(2);
+ expect(await patch.evaluate(node=>node.scrollWidth>node.clientWidth)).toBe(true);
+ const original=await added.evaluate(node=>getComputedStyle(node).backgroundColor);
+ await page.evaluate(()=>document.documentElement.classList.add('diff-colors-blue-orange'));
+ await expect.poll(()=>added.evaluate(node=>getComputedStyle(node).backgroundColor)).not.toBe(original);
+ await page.screenshot({path:info.outputPath('live-current-diff.png')});
+ const staged=page.getByRole('checkbox',{name:'Show staged changes',exact:true});
+ await staged.check();
+ await expect(page.locator('.live-diff-announcement')).toHaveText('Staged diff. No tracked changes in this view.');
+ await expect(patch).toHaveCount(0);
+ await expect(page.locator('.live-review .file-checkpoints-note')).toHaveText('No tracked changes in this view.');
+ await staged.uncheck();
+ await expect(page.locator('.live-diff-announcement')).toHaveText(/Unstaged diff/);
+ await expect(patch).toBeVisible();
+ await expect(staged).toBeFocused();
+});
+
+test('live Current file rows show readable status, known counts and blocked action reasons', async ({page},info) => {
+ await page.setViewportSize({width:320,height:860});
+ await host(page);
+ let files=[{path:'new.txt',oldPath:'old.txt',index:'R',worktree:'M',removed:2,staged:true}];
+ await page.route('**/api/projects/capture-project/git?*',route=>route.fulfill({json:{
+  head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files,diff:'',stagedDiff:'',gitWrite:false,truncated:false,
+ }}));
+ await composerAction(page,'Inspect changes');
+ const list=page.locator('.live-change-list');
+ const status=list.getByText('Renamed',{exact:true});
+ await expect(status).toHaveAttribute('title','RM');
+ await expect(list).toContainText('old.txt → new.txt');
+ await expect(list).toContainText('−2');
+ await expect(list).not.toContainText('?');
+ await expect(list.getByRole('button',{name:'Unstage',exact:true})).toBeDisabled();
+ await expect(list.getByRole('button',{name:'Unstage',exact:true})).toHaveAttribute('title','Git writes are disabled for this project');
+ const current=page.locator('.live-review');
+ await expect(current.locator('.review-revision')).toContainText('1 changed file');
+ await expect(current.getByRole('checkbox',{name:'Show staged changes'})).toBeVisible();
+ expect(await list.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+ await page.screenshot({path:info.outputPath('live-change-file-list.png')});
+
+ files=[];
+ const refresh=current.getByRole('button',{name:'Refresh',exact:true});
+ await expect(refresh).toHaveAttribute('title','Refresh the changed-file list');
+ await refresh.click();
+ await expect(current.locator('.review-revision')).toContainText('no changed files');
+ await expect(list.locator('li')).toHaveCount(0);
 });

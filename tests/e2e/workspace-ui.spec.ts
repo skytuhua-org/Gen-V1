@@ -61,7 +61,7 @@ async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:st
  const host=await serveTaskFixture(page,snapshot);
  const envelope:WorkspaceEnvelope={projects:[],state:{version:1,revision:0,activeCanvasId:'canvas',canvases:[{version:1,id:'canvas',name:'Acceptance',preset,viewport:{x:0,y:0,zoom:1},panels,filter:'active',projectIds:[]}],profiles:[],disabledKinds:[],integrations:{}}};
  await page.route('**/api/workspace',route=>route.fulfill({json:envelope}));
- await page.route('**/api/workspace/commands',async route=>{const command=route.request().postDataJSON();const rejection=beforeCommand?.(command.type,envelope);if(rejection)return route.fulfill({status:409,json:{error:rejection}});if(command.payload.baseRevision!==undefined&&command.payload.baseRevision!==envelope.state.revision)return route.fulfill({status:400,json:{error:{code:'WORKSPACE_CHANGED',message:'The workspace revision changed.'}}});if(command.type==='workspace.canvas.viewport'){const {x,y,zoom}=command.payload;Object.assign(envelope.state.canvases[0].viewport,{x,y,zoom});}if(command.type==='workspace.canvas.select')envelope.state.activeCanvasId=command.payload.canvasId;if(command.type==='workspace.panel.add')panels.push({...command.payload.panel,canvasId:command.payload.canvasId,placement:'canvas',visible:true,collapsed:false,bounds:command.payload.bounds,order:panels.length,alwaysOnTop:false});if(command.type==='workspace.panel.update')Object.assign(panels.find(panel=>panel.id===command.payload.panelId)!,command.payload.patch);envelope.state.revision++;await route.fulfill({json:{commandId:command.id,seq:snapshot.seq,result:envelope}});});
+ await page.route('**/api/workspace/commands',async route=>{const command=route.request().postDataJSON();const rejection=beforeCommand?.(command.type,envelope);if(rejection)return route.fulfill({status:409,json:{error:rejection}});if(command.payload.baseRevision!==undefined&&command.payload.baseRevision!==envelope.state.revision)return route.fulfill({status:400,json:{error:{code:'WORKSPACE_CHANGED',message:'The workspace revision changed.'}}});if(command.type==='workspace.canvas.viewport'){const {x,y,zoom}=command.payload;Object.assign(envelope.state.canvases[0].viewport,{x,y,zoom});}if(command.type==='workspace.canvas.select')envelope.state.activeCanvasId=command.payload.canvasId;if(command.type==='workspace.panel.add')panels.push({...command.payload.panel,canvasId:command.payload.canvasId,placement:'canvas',visible:true,collapsed:false,bounds:command.payload.bounds,order:panels.length,alwaysOnTop:false});if(command.type==='workspace.panel.update')Object.assign(panels.find(panel=>panel.id===command.payload.panelId)!,command.payload.patch);envelope.state.revision++;await route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:envelope}});});
  await page.route('**/workspace-app-check',route=>route.fulfill({contentType:'text/html',body:`<html><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${fixtureModule}');</script></body></html>`}));
  const bootstrapped=page.waitForResponse(response=>new URL(response.url()).pathname==='/api/bootstrap'&&response.ok());
  await page.goto('/workspace-app-check');await bootstrapped;
@@ -70,6 +70,64 @@ async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:st
  else await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();
  return {...host,envelope};
 }
+
+test('Project overview is inside the composer project picker',async({page})=>{
+ await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='selected-project';});
+ const trigger=page.getByRole('button',{name:'Select project',exact:true}),dialog=page.getByRole('dialog',{name:'Select project',exact:true});
+ await expect(page.locator('.summary-overview')).toHaveCount(0);await expect(dialog).toBeHidden();
+ await expect(page.getByRole('button',{name:'Project overview',exact:true})).toHaveCount(0);
+ await trigger.press('Enter');await expect(dialog).toBeVisible();await expect(dialog.getByRole('combobox',{name:'Search projects'})).toBeFocused();
+ const overview=dialog.getByRole('region',{name:'Project overview',exact:true});await expect(overview).toBeVisible();
+ expect((await overview.boundingBox())!.y).toBeLessThan((await dialog.getByRole('listbox',{name:'Projects',exact:true}).boundingBox())!.y);
+ await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(trigger).toBeFocused();
+ await trigger.click();await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(dialog).toBeHidden();await expect(trigger).toBeFocused();
+});
+test('picker remains unchanged without a project',async({page})=>{
+ await fixture(page,[],undefined,'workspace');
+ await page.getByRole('button',{name:'Select project',exact:true}).click();
+ const picker=page.getByRole('dialog',{name:'Select project',exact:true});
+ await expect(picker.getByRole('region',{name:'Project overview',exact:true})).toHaveCount(0);
+ await expect(picker.getByRole('option',{name:'No project',exact:true})).toBeVisible();await expect(picker.getByRole('button',{name:'Add project',exact:true})).toBeEnabled();
+});
+test('overview exposes context read errors for its bound project',async({page})=>{
+ await fixture(page,[],undefined,'workspace',snapshot=>{
+  snapshot.threads[0].projectId='unreachable-project';
+  snapshot.threads[0].sessionPath=null;
+ });
+ await page.route('**/api/projects/*/context*',route=>route.fulfill({status:500,json:{error:{code:'INTERNAL',message:'Synthetic context read failed'}}}));
+ await page.reload();
+ await page.getByRole('button',{name:'Select project',exact:true}).click();
+ await expect(page.getByRole('region',{name:'Project overview',exact:true})).toContainText('Synthetic context read failed');
+ await expect(page.getByRole('combobox',{name:'Search projects'})).toBeFocused();await expect(page.getByRole('option',{name:'No project',exact:true})).toBeEnabled();
+ await page.getByRole('region',{name:'Project overview',exact:true}).getByRole('button',{name:'Connect this project to a local folder',exact:true}).click();
+ await page.getByRole('dialog',{name:'Connect project',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeVisible();await expect(page.getByRole('combobox',{name:'Search projects'})).toBeFocused();
+ await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+});
+
+test('picker context follows the composer owner rather than the selected main thread',async({page})=>{
+ const host=await fixture(page,[panel('main-panel','task-thread',24),panel('side-panel','side',528)],undefined,'custom',snapshot=>{snapshot.threads.forEach(thread=>{thread.projectId='shared-project';});});
+ delete host.snapshot.threads.find(value=>value.id==='side')!.sideParentId;
+ host.snapshot.data.push({...host.snapshot.data[0],id:planDataId('side'),threadId:'side',value:{version:1,title:'Other owner plan',steps:[],agents:[]}});await page.reload();
+ let requested='';await page.route('**/api/projects/*/context*',async route=>{requested=new URL(route.request().url()).searchParams.get('threadId')??'';await route.fulfill({json:{project:{id:'shared-project',name:'Shared project',rootPath:'C:/fixture',authority:{kind:'local'},createdAt:'2026-11-02T00:00:00Z'},threadId:requested,machineName:'Context for '+requested,editor:{available:false,label:'Editor'},branch:'side-branch',head:null,revision:'one',changes:{added:0,removed:0,files:0},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:false}}});});
+ await page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:'Select project',exact:true}).click();
+ const overview=page.getByRole('region',{name:'Project overview',exact:true});await expect(overview.getByRole('button',{name:'side-branch',exact:true})).toBeEnabled();expect(requested).toBe('side');
+ await expect(overview.getByText('Project tools',{exact:true})).toHaveCount(0);await expect(overview).toContainText('Context for side');
+ await page.keyboard.press('Escape');await expect(page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:'Select project',exact:true}).click();
+ await overview.getByRole('button',{name:'Open full plan',exact:true}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeHidden();
+ await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(value=>value.kind==='plan').map(value=>value.binding.threadId)).toEqual(['side']);
+});
+test('workspace controls live in the brand menu instead of a footer',async({page})=>{
+ await fixture(page,[],undefined,'workspace');
+ await expect(page.locator('.sidebar-footer')).toHaveCount(0);
+ const controls=page.locator('.brand-row').getByRole('button',{name:'App controls',exact:true});
+ await controls.click();await expect(page.getByRole('menuitem',{name:'Settings',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Pull requests',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Usage',exact:true})).toBeVisible();
+ await expect(page.getByRole('menuitem',{name:'Check for updates',exact:true})).toBeDisabled();
+ await page.keyboard.press('Escape');await expect(controls).toBeFocused();
+});
 
 test('primary Workspace keeps tools fixed and preserves its anchored draft through close reopen and reload',async({page})=>{
  const host=await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='project';snapshot.threads[0].projectName='Fixture project';});const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the primary draft');
@@ -91,7 +149,7 @@ test('primary Workspace keeps tools fixed and preserves its anchored draft throu
 
 test('retained navigation directs tools to the main workspace without creating detached owners',async({page})=>{
  await page.addInitScript(()=>sessionStorage.setItem('workspace-test-surface',JSON.stringify({kind:'navigation'})));await nativeBridge(page);await fixture(page,[],undefined,'workspace');
- for(const label of ['Pull requests','Usage']){await page.getByRole('button',{name:label,exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Open this tool in the main workspace.'})).toBeVisible();}
+ for(const label of ['Pull requests','Usage']){await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:label,exact:true}).click();await expect(page.getByRole('status').filter({hasText:'Open this tool in the main workspace.'})).toBeVisible();}
  expect(await page.evaluate(()=>(window as any).__workspaceNativeCalls.filter((value:any)=>value[0]==='detach'))).toEqual([]);
 });
 
@@ -203,12 +261,12 @@ test('Git history file diff failure alerts and retries the patch read (#2769)',a
  await page.route('**/api/projects/project/git**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
-  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
-  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
   if(path.endsWith('/git/history/file')){
    fileAttempts++;
    if(fileAttempts===1)return route.fulfill({status:500,json:{error:{code:'HTTP_ERROR',message:'Synthetic patch failure'}}});
-   return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+   return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
   }
   return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
  });
@@ -339,9 +397,9 @@ test('canvas project selection targets its owner and cancellation restores indep
  const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),owner=page.locator('[data-panel-id="other-main"]'),second=owner.getByRole('textbox',{name:'Message',exact:true}),opener=owner.getByRole('button',{name:'Select project',exact:true});
  await first.fill('Selected draft');await second.fill('Other owner draft');await opener.click();
  const dialog=page.getByRole('dialog',{name:'Select project',exact:true});await expect(dialog).toBeVisible();
- await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(opener).toBeFocused();
+ await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(opener).toBeFocused();
  let submitted:Record<string,any>|undefined;
- await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;return route.fulfill({json:{commandId:input.id,seq:host.snapshot.seq,result:host.envelope}});});
+ await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;return route.fulfill({json:{commandId:input.id,eventSeq:host.snapshot.seq,result:host.envelope}});});
  await opener.click();await dialog.getByRole('option',{name:'Other local project',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(submitted?.payload).toMatchObject({threadId:'other-main',name:'Other local project',path:'C:/Fixture/Owner'});
  expect(host.commands.some(command=>command.type==='resource.grant')).toBe(false);
@@ -362,7 +420,7 @@ test('canvas Connect project captures its owner across selection updates and pre
  // A host update can change the outer fallback selection while this modal remains open.
  host.snapshot.activeThreadId='side';await host.publish();
  let submitted:Record<string,any>|undefined;
- await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;const project={id:'chosen-project',name:input.payload.name,rootPath:input.payload.path,authority:{kind:'local' as const},createdAt:stamp};if(!host.envelope.projects.some(item=>item.id===project.id))host.envelope.projects.push(project);host.envelope.state.revision++;const owner=host.snapshot.threads.find(thread=>thread.id===input.payload.threadId);if(owner){owner.projectId=project.id;owner.projectName=project.name;}return route.fulfill({json:{commandId:input.id,seq:host.snapshot.seq,result:{...host.envelope,connectedProjectId:project.id}}});});
+ await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;const project={id:'chosen-project',name:input.payload.name,rootPath:input.payload.path,authority:{kind:'local' as const},createdAt:stamp};if(!host.envelope.projects.some(item=>item.id===project.id))host.envelope.projects.push(project);host.envelope.state.revision++;const owner=host.snapshot.threads.find(thread=>thread.id===input.payload.threadId);if(owner){owner.projectId=project.id;owner.projectName=project.name;}return route.fulfill({json:{commandId:input.id,eventSeq:host.snapshot.seq,result:{...host.envelope,connectedProjectId:project.id}}});});
  await dialog.getByRole('button',{name:'Connect project',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(submitted?.payload).toMatchObject({name:'Chosen project',path:'C:/Fixture/Chosen',threadId:'other-main'});
  await expect(second).toBeFocused();await expect(first).toHaveValue('Selected main draft');await expect(second).toHaveValue('Owning main draft');
@@ -392,7 +450,7 @@ test('closing Settings cancels its pending catalog read and leaves the current w
  await expect.poll(async()=>(await reads()).filter(read=>read.url.includes('threadId=task-thread')).length).toBe(1);
  await expect.poll(async()=>(await reads()).filter(read=>read.url==='/api/models').length).toBe(1);
  const retainedCatalog=(await reads()).find(read=>read.url==='/api/models')!.id;
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  await expect(page.getByRole('dialog',{name:'Settings',exact:true})).toBeVisible();
  await expect.poll(async()=>(await reads()).filter(read=>read.url==='/api/models?refresh=1').length).toBe(1);
  const settingsCatalog=(await reads()).find(read=>read.url==='/api/models?refresh=1'&&read.id!==retainedCatalog)!.id;
@@ -478,20 +536,23 @@ test('workspace surface tabs close by button, middle-click and Delete with a sta
   await expect(panel.getByRole('tab', { name: 'Artifact', exact: true })).toHaveAttribute('aria-selected', 'true');
 });
 
-test('closing the only restored surface selects Artifact and keeps focus in the tab strip', async ({ page }) => {
+test('closing the only restored surface closes the panel, restores focus, and retains the Artifact fallback', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('harness:shell-layout:v1', JSON.stringify({
     rightPanelOpen: true, openTabs: ['diff'], activeTab: 'diff'
   })));
   await fixture(page, [], undefined, 'workspace');
   const panel = page.getByRole('region', { name: 'Workspace panel', exact: true });
+  const opener = page.getByRole('button', { name: 'Open workspace panel', exact: true });
+  const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
   const diff = panel.getByRole('tab', { name: 'Diff', exact: true });
   await expect(panel.getByRole('tab')).toHaveCount(1);
   await diff.focus();
   await page.keyboard.press('Delete');
-  const artifact = panel.getByRole('tab', { name: 'Artifact', exact: true });
+  await expect(opener).toBeFocused();
+  await expect(panel).toHaveCount(0);
+  await opener.press('Enter');
   await expect(panel.getByRole('tab')).toHaveCount(1);
   await expect(artifact).toHaveAttribute('aria-selected', 'true');
-  await expect(artifact).toBeFocused();
 
   for (const name of ['Files', 'Plan', 'Memory']) {
     await panel.getByRole('button', { name: 'Add surface', exact: true }).click();
@@ -503,9 +564,11 @@ test('closing the only restored surface selects Artifact and keeps focus in the 
   await expect(plan).toBeFocused();
   await panel.getByRole('button', { name: 'Close Files tab', exact: true }).click();
   await expect(plan).toHaveAttribute('aria-selected', 'true');
+  await expect(plan).toBeFocused();
   await panel.getByRole('button', { name: 'Close Plan tab', exact: true }).click();
   await expect(artifact).toHaveAttribute('aria-selected', 'true');
   await expect(artifact).toBeFocused();
+  await expect(panel.getByRole('tab')).toHaveCount(1);
 });
 
 test('Git history changed-file rows expose a rotating disclosure affordance (#2771)',async({page})=>{
@@ -517,9 +580,9 @@ test('Git history changed-file rows expose a rotating disclosure affordance (#27
  await page.route('**/api/projects/project/git**',route=>{
   const path=new URL(route.request().url()).pathname;
   if(path.endsWith('/git'))return route.fulfill({json:{projectId:'project',threadId:'task-thread',workingCopyId:'work-one',head:'a'.repeat(40),revision:'rev-one',branch:'main',gitWrite:false,files:[],diff:'',stagedDiff:''}});
-  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'snapshot-one',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
-  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'comparison-one',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
-  if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'comparison-one',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
+  if(path.endsWith('/git/history'))return route.fulfill({json:{snapshotId:'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',branch:'main',headOid:'a'.repeat(40),upstreamRef:null,commits:[{oid:'a'.repeat(40),subject:'Fixture commit',author:'Fixture author',authoredAt:'2026-11-10T18:42:00Z',filesChanged:1,pushState:'unknown'}],nextCursor:null}});
+  if(path.endsWith('/git/history/commit'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',oid:'a'.repeat(40),parentOid:null,basis:'root',files:[file],filesTruncated:false}});
+  if(path.endsWith('/git/history/file'))return route.fulfill({json:{comparisonId:'cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc',file,state:'text',text:'--- a/src/fixture.ts\n+++ b/src/fixture.ts\n@@ -1 +1 @@\n-old\n+new'}});
   return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Unexpected fixture route'}}});
  });
  const shell=page.locator('[data-panel-id="diff-panel"]');

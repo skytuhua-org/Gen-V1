@@ -68,8 +68,8 @@
 .app-shell :is(.thread-item-meta,.artifact-state,.save-state,.badge,.composer-caption,.composer-caption button,.model-picker select,.pill,.resource-chip,.artifact-source>p,.artifact-source>div,.surface-tabs button,th,.code-block pre,.diff) { font-size:12px; }
 .app-shell[data-chat-width=comfortable] { --narrative-width:680px; }
 .app-shell[data-chat-width=full] { --narrative-width:100%; }
-.app-shell[data-contrast=high] { --muted:#494950; --border:#a2a2aa; --composer-focus-border:var(--control-border); }
-:root[data-theme=dark] .app-shell[data-contrast=high] { --muted:#c8c8ce; --border:#696973; }
+.app-shell[data-contrast=high], .quick-ask[data-contrast=high] { --muted:#494950; --border:#a2a2aa; --composer-focus-border:var(--control-border); }
+:root[data-theme=dark] .app-shell[data-contrast=high], :root[data-theme=dark] .quick-ask[data-contrast=high] { --muted:#c8c8ce; --border:#696973; }
 /* Desktop geometry changes once; the clipped copy owns pointer feedback. */
 .app-shell .sidebar { width:var(--sidebar-width); flex-basis:var(--sidebar-width); }
 .sidebar-collapse-overlay { display:none; }
@@ -304,6 +304,18 @@
 .project-overview-popover { width:min(320px,calc(100vw - 24px)); height:auto !important; max-height:var(--popover-max-height,min(420px,74dvh)); overflow:auto; border:1px solid var(--border); border-radius:12px; background:var(--surface); box-shadow:var(--elevation); }
 .project-overview-popover .project-context-machine strong { white-space:normal; overflow-wrap:anywhere; }
 .workspace-tools[hidden] { display:none!important; }
+.zoom-indicator { -webkit-app-region:no-drag; position:fixed; top:12px; left:50%; transform:translateX(-50%); z-index:56; display:inline-flex; align-items:center; gap:4px; height:32px; padding:0 4px 0 12px; border:1px solid var(--border); background:var(--surface); color:var(--text); box-shadow:var(--elevation); border-radius:999px; font-size:12px; font-variant-numeric:tabular-nums; animation:zoom-indicator-in var(--ui-motion-toast-enter) var(--ui-ease-enter) both; }
+.zoom-indicator[data-leaving] { animation:zoom-indicator-out var(--ui-motion-toast-exit) var(--ui-ease-move) both; }
+.zoom-indicator-label { color:var(--muted); }
+.zoom-indicator-value { font-weight:600; min-width:4ch; text-align:right; animation:zoom-indicator-value var(--ui-motion-hover) var(--ui-ease-move); }
+.zoom-indicator-divider { width:1px; height:16px; background:var(--border); margin:0 4px; }
+.zoom-indicator .icon-button { width:24px; height:24px; border-radius:999px; }
+.zoom-indicator-reset { height:24px; padding:0 8px; border-radius:999px; }
+@keyframes zoom-indicator-in { from { opacity:0; transform:translate(-50%,-6px) scale(.98); } }
+@keyframes zoom-indicator-out { to { opacity:0; transform:translate(-50%,-6px); } }
+@keyframes zoom-indicator-value { from { opacity:.55; } }
+:root:is([data-motion="reduced"],[data-motion="off"]) .zoom-indicator,:root:is([data-motion="reduced"],[data-motion="off"]) .zoom-indicator-value { animation:none; }
+@media(prefers-reduced-motion:reduce) { .zoom-indicator,.zoom-indicator-value { animation:none; } }
 .verification-panel { min-width:0; max-width:100%; margin:8px 12px; border:1px solid var(--border); border-radius:10px; background:var(--surface); padding:10px 12px; font-size:12px; }
 .canvas-thread > .verification-panel { flex:0 1 auto; min-height:0; max-height:50%; overflow-y:auto; overscroll-behavior:contain; }
 .verification-panel > header { display:flex; flex-wrap:wrap; align-items:center; gap:8px 10px; margin-bottom:8px; overflow-wrap:anywhere; }
@@ -311,9 +323,9 @@
 .verification-outcome { padding:1px 8px; border-radius:999px; border:1px solid var(--border); }
 .verification-outcome.pass { color:var(--success,#4caf7d); }
 .verification-outcome.fail { color:var(--danger,#e05d5d); }
-.verification-outcome.stale { color:var(--warning,#d9a13b); text-decoration:line-through; }
+.verification-outcome.stale { color:var(--warning-fg); text-decoration:line-through; }
 .verification-outcome.other { color:var(--muted); }
-.verification-stale-banner { color:var(--warning,#d9a13b); }
+.verification-stale-banner { color:var(--warning-fg); }
 .verification-missing { color:var(--muted); margin:0 0 8px; overflow-wrap:anywhere; }
 .verification-table-scroll { max-width:100%; min-width:0; overflow-x:auto; border-radius:4px; }
 .verification-table-scroll:focus-visible { outline-offset:-2px; }

@@ -1,7 +1,3 @@
-import {defineConfig} from 'vite';
-import {realpathSync} from 'node:fs';
-import {resolve} from 'node:path';
-import isolated from './vite.config';
+import {e2eViteConfig} from './vite.config';
 
-const root=resolve(import.meta.dirname,'../..');
-export default defineConfig({...isolated,root,cacheDir:resolve(root,'.harness-browser-action/node_modules/.vite'),server:{...isolated.server,port:5812,strictPort:true,fs:{allow:[root,realpathSync(resolve(root,'node_modules'))]}}});
+export default e2eViteConfig({harnessCache:'browser-action',port:5812,useRepoRoot:true});

@@ -1,13 +1,15 @@
 import {randomUUID} from 'node:crypto';
 import {HarnessError, type Operation, type Thread} from '../contracts/index.ts';
-import type {ApprovalV1, ToolEffectRecord, ToolOwner} from '../contracts/tool-effects.ts';
-import type {CheckObservationV1, VisualObservationV1} from '../contracts/verification.ts';
+import {z} from 'zod';
+import {approvalSchema, toolEffectSchema, toolOwnerSchema, type ApprovalV1, type ToolEffectRecord, type ToolOwner} from '../contracts/tool-effects.ts';
+import {checkObservationV1Schema, visualObservationV1Schema, type CheckObservationV1, type VisualObservationV1} from '../contracts/verification.ts';
 import {verificationIntentSchema, type VerificationIntent, type VerificationPrepareInput} from '../contracts/verification-workflow.ts';
 import {verificationRepairNextSchema, verificationRepairPlanSchema, verificationRepairStartSchema, type VerificationRepairPlan, type VerificationRepairStop, type VerificationWorkflowView} from '../contracts/verification-repair.ts';
 import {digest, type Store} from '../storage/store.ts';
 import {assertVerificationSourceRoot, sourceDigestSync, type RecipeExecutionResult} from './project-verification.ts';
 import {observationMatchesThreadOwner, verificationFailureIdentity} from './verification-gate.ts';
 import {ownerFor, type ToolEffectLedger} from './tool-effects.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 import type {ManagedVerificationRecord, VerificationWorkflow} from './verification-workflow.ts';
 
 const now = () => new Date().toISOString();
@@ -26,6 +28,125 @@ function errorStop(error: unknown): VerificationRepairStop {
 }
 export interface PreparedRepair {readonly plan: VerificationRepairPlan; readonly input: VerificationPrepareInput; readonly initial: boolean; readonly expectedExecutionId: string}
 
+/* Durable verification-repair rows control bounded retry custody, budget
+ * accounting and recovery. Validate interpreted shape plus exact storage
+ * key/custody before those decisions. */
+function invalidVerificationRepairState(): never {
+  throw new HarnessError('VERIFICATION_REPAIR_STORE_INVALID', 'Durable verification repair state is invalid.');
+}
+function checkedVerificationRepairState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidVerificationRepairState();
+  return parsed.data;
+}
+function verificationRepairJson(body: string): unknown {
+  try { return JSON.parse(body); } catch { invalidVerificationRepairState(); }
+}
+function verificationRepairRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
+  return row === undefined ? null : {threadId: row.threadId, value: verificationRepairJson(row.body)};
+}
+function verificationRepairRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
+  const rows = (threadId === undefined
+    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
+    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
+  return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationRepairJson(row.body)}));
+}
+const verificationRepairThreadSchema = z.looseObject({
+  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), modelId: z.string().nullable(), accountId: z.string().nullable().optional(),
+  projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
+});
+const verificationOperationSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), kind: z.string().min(1),
+  args: z.record(z.string(), z.unknown()), status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), approved: z.boolean(),
+});
+const verificationManagedRowSchema = z.strictObject({
+  operationId: z.string().min(1), intent: verificationIntentSchema,
+  status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']), outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),
+});
+const verificationQaLifecycleSchema = z.looseObject({
+  version: z.literal(1), workId: z.string().min(1), operationId: z.string().min(1), executionId: z.string().min(1), owner: toolOwnerSchema,
+  budget: z.unknown(), observedTokens: z.number().int().nonnegative().nullable().optional(),
+});
+const repairCurrentSchema = z.strictObject({planId: z.string().min(1).max(160)});
+function storedVerificationThread(store: Store, threadId: string): Thread | null {
+  const row = verificationRepairRow(store, 'thread', threadId);
+  if (!row) return null;
+  const thread = checkedVerificationRepairState(verificationRepairThreadSchema, row.value) as unknown as Thread;
+  if (thread.id !== threadId || row.threadId !== threadId) invalidVerificationRepairState();
+  return thread;
+}
+function storedVerificationOperation(store: Store, operationId: string): Operation | null {
+  const row = verificationRepairRow(store, 'operation', operationId);
+  if (!row) return null;
+  const operation = checkedVerificationRepairState(verificationOperationSchema, row.value) as unknown as Operation;
+  if (operation.id !== operationId || row.threadId !== operation.threadId) invalidVerificationRepairState();
+  return operation;
+}
+function storedVerificationOperations(store: Store, threadId: string): Operation[] {
+  return verificationRepairRows(store, 'operation', threadId).map(row => {
+    const operation = checkedVerificationRepairState(verificationOperationSchema, row.value) as unknown as Operation;
+    if (operation.id !== row.id || row.threadId !== operation.threadId) invalidVerificationRepairState();
+    return operation;
+  });
+}
+function storedManagedVerification(store: Store, threadId: string): ManagedVerificationRecord | null {
+  const row = verificationRepairRow(store, 'verificationManaged', threadId);
+  if (!row) return null;
+  const managed = checkedVerificationRepairState(verificationManagedRowSchema, row.value) as ManagedVerificationRecord;
+  if (row.threadId !== threadId) invalidVerificationRepairState();
+  return managed;
+}
+function checkedRepairPlan(value: unknown, rowId: string, rowThreadId: string | null): VerificationRepairPlan {
+  const plan = checkedVerificationRepairState(verificationRepairPlanSchema, value);
+  if (plan.planId !== rowId || rowThreadId !== plan.owner.threadId) invalidVerificationRepairState();
+  return plan;
+}
+function storedRepairPlan(store: Store, planId: string): VerificationRepairPlan | null {
+  const row = verificationRepairRow(store, 'verificationRepair', planId);
+  return row ? checkedRepairPlan(row.value, planId, row.threadId) : null;
+}
+function storedRepairPlans(store: Store, threadId?: string): VerificationRepairPlan[] {
+  return verificationRepairRows(store, 'verificationRepair', threadId).map(row => checkedRepairPlan(row.value, row.id, row.threadId));
+}
+function storedQaLifecycle(store: Store, workId: string): z.infer<typeof verificationQaLifecycleSchema> | null {
+  const row = verificationRepairRow(store, 'verificationQaLifecycle', workId);
+  if (!row) return null;
+  const receipt = checkedVerificationRepairState(verificationQaLifecycleSchema, row.value);
+  if (receipt.workId !== workId || row.threadId !== receipt.owner.threadId) invalidVerificationRepairState();
+  return receipt;
+}
+function storedToolEffect(store: Store, effectId: string): ToolEffectRecord | null {
+  const row = verificationRepairRow(store, 'toolEffect', effectId);
+  if (!row) return null;
+  const effectSchema = toolEffectSchema.extend({threadId: z.string(), transitions: z.array(z.unknown()), outcome: z.strictObject({value: z.unknown().optional(), error: z.string().optional()}).optional()});
+  const effect = checkedVerificationRepairState(effectSchema, row.value) as ToolEffectRecord;
+  if (effect.invocationId !== effectId || row.threadId !== effect.owner.threadId) invalidVerificationRepairState();
+  return effect;
+}
+function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
+  const row = verificationRepairRow(store, 'approval', approvalId);
+  if (!row) return null;
+  const approval = checkedVerificationRepairState(approvalSchema, row.value) as ApprovalV1;
+  if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidVerificationRepairState();
+  return approval;
+}
+function storedObservations<T extends CheckObservationV1 | VisualObservationV1>(store: Store, kind: 'checkObservation' | 'visualObservation', threadId: string): T[] {
+  const schema = kind === 'checkObservation' ? checkObservationV1Schema : visualObservationV1Schema;
+  return verificationRepairRows(store, kind, threadId).map(row => {
+    const observation = checkedVerificationRepairState(schema, row.value) as T;
+    if (row.threadId !== threadId || observation.owner.threadId !== threadId) invalidVerificationRepairState();
+    return observation;
+  });
+}
+function storedRepairCurrent(store: Store, threadId: string): void {
+  const row = verificationRepairRow(store, 'verificationRepairCurrent', threadId);
+  if (!row) return;
+  const current = checkedVerificationRepairState(repairCurrentSchema, row.value);
+  if (row.threadId !== threadId) invalidVerificationRepairState();
+  void current;
+}
+
 /** A plan can prepare another reviewable operation, never approve an edit or
  * reuse a consumed executor. All writes run in the caller's host transaction. */
 export class VerificationRepair {
@@ -33,22 +154,24 @@ export class VerificationRepair {
   private readonly running = new Map<string, AbortController>();
   constructor(private readonly store: Store, private readonly workflow: VerificationWorkflow, private readonly operationEffects?: Pick<ToolEffectLedger, 'matchesRecoveredOperationDispatch'>) {}
   private load(planId: string, threadId: string): VerificationRepairPlan {
-    const plan = verificationRepairPlanSchema.parse(this.store.get('verificationRepair', planId));
+    storedRepairCurrent(this.store, threadId);
+    const plan = storedRepairPlan(this.store, planId);
+    if (!plan) throw denied('APPROVAL_REQUIRED', 'The repair plan is unavailable.');
     if (plan.owner.threadId !== threadId) throw denied('APPROVAL_REQUIRED', 'The repair belongs to another task.');
     return plan;
   }
   private current(owner: ToolOwner): Thread {
-    const thread = this.store.get<Thread>('thread', owner.threadId);
+    const thread = storedVerificationThread(this.store, owner.threadId);
     if (!thread || digest(ownerFor(thread)) !== digest(owner)) throw denied('APPROVAL_REQUIRED', 'The repair parent owner changed.');
     return thread;
   }
   private observations(intent: VerificationIntent) {
-    return [...this.store.all<CheckObservationV1>('checkObservation', intent.owner.threadId), ...this.store.all<VisualObservationV1>('visualObservation', intent.owner.threadId)]
+    return [...storedObservations<CheckObservationV1>(this.store, 'checkObservation', intent.owner.threadId), ...storedObservations<VisualObservationV1>(this.store, 'visualObservation', intent.owner.threadId)]
       .filter(value => value.executionId === intent.executionId && digest(value.owner) === digest(intent.owner) && value.observationKind !== 'review-advisory');
   }
   private observedTokens(operation: Operation, intent: VerificationIntent): number | null {
     if (!intent.qa) return null;
-    const receipt = this.store.get<{version: number; workId: string; operationId: string; executionId: string; owner: unknown; budget: unknown; observedTokens: unknown}>('verificationQaLifecycle', intent.qa.admission.workId);
+    const receipt = storedQaLifecycle(this.store, intent.qa.admission.workId);
     if (!receipt || receipt.version !== 1 || receipt.workId !== intent.qa.admission.workId || receipt.operationId !== operation.id || receipt.executionId !== intent.executionId || digest(receipt.owner ?? null) !== digest(intent.owner) || digest(receipt.budget ?? null) !== digest(intent.qa.admission.budget)) return null;
     return typeof receipt.observedTokens === 'number' && Number.isSafeInteger(receipt.observedTokens) && receipt.observedTokens >= 0 ? receipt.observedTokens : null;
   }
@@ -61,14 +184,14 @@ export class VerificationRepair {
   }
 
   private isExecutedFailure(thread: Thread, managed: ManagedVerificationRecord, intent: VerificationIntent): boolean {
-    const operation = this.store.get<Operation>('operation', managed.operationId), effect = operation && this.store.get<ToolEffectRecord>('toolEffect', `operation:${operation.id}@${operation.revision}`);
-    const approval = effect?.approvalId ? this.store.get<ApprovalV1>('approval', effect.approvalId) : null;
+    const operation = storedVerificationOperation(this.store, managed.operationId), effect = operation && storedToolEffect(this.store, `operation:${operation.id}@${operation.revision}`);
+    const approval = effect?.approvalId ? storedApproval(this.store, effect.approvalId) : null;
     return Boolean(managed.status === 'failed' && managed.outcome === 'FAIL' && operation?.approved && operation.status === 'failed' && digest(operation.args) === digest({intent}) &&
       effect?.state === 'FAILED' && digest(effect.owner) === digest(intent.owner) && approval && approval.remainingUses === 0 && digest(approval.owner) === digest(intent.owner) &&
       this.operationEffects?.matchesRecoveredOperationDispatch(effect, operation, thread) && this.observations(intent).some(value => value.outcome === 'FAIL'));
   }
   view(threadId: string, qaAvailable: boolean): VerificationWorkflowView | null {
-    const thread = this.store.get<Thread>('thread', threadId), managed = this.store.get<ManagedVerificationRecord>('verificationManaged', threadId);
+    const thread = storedVerificationThread(this.store, threadId), managed = storedManagedVerification(this.store, threadId);
     if (!thread || !managed) return null;
     const parsed = verificationIntentSchema.safeParse(managed.intent);
     if (!parsed.success || !observationMatchesThreadOwner(parsed.data, thread)) return null;
@@ -78,10 +201,10 @@ export class VerificationRepair {
       this.workflow.rerunInput(owner, {executionId: intent.executionId});
       if (intent.qa && !qaAvailable) throw denied('QA_UNAVAILABLE', 'This host has no enabled restricted QA runtime.');
       if (intent.qa && (!owner.runId || !thread.modelId)) throw denied('QA_UNAVAILABLE', 'Resume this task before preparing checks that include QA. The approved QA review remains required.');
-      if (this.store.all<Operation>('operation', threadId).some(operation => operation.kind === 'verification.run' && ['prepared', 'running', 'unknown'].includes(operation.status)))
+      if (storedVerificationOperations(this.store, threadId).some(operation => operation.kind === 'verification.run' && ['prepared', 'running', 'unknown'].includes(operation.status)))
         throw denied('VERIFICATION_BUSY', 'Resolve the outstanding verification operation before preparing another.');
-    } catch (error) {unavailableReason = error instanceof Error ? error.message.slice(0, 500) : 'Verification preparation is unavailable.';}
-    const plan = this.store.all<VerificationRepairPlan>('verificationRepair', threadId).find(value => value.recipeId === intent.recipe.recipeId && observationMatchesThreadOwner(value, thread));
+    } catch (error) {if (error instanceof HarnessError && error.code === 'VERIFICATION_REPAIR_STORE_INVALID') throw error; unavailableReason = error instanceof Error ? error.message.slice(0, 500) : 'Verification preparation is unavailable.';}
+    const plan = storedRepairPlans(this.store, threadId).find(value => value.recipeId === intent.recipe.recipeId && observationMatchesThreadOwner(value, thread));
     let repair: VerificationWorkflowView['repair'] = null;
     if (plan) {
       const stopped = this.stopped(plan), running = plan.attempts.some(attempt => attempt.outcome === 'RUNNING');
@@ -94,7 +217,7 @@ export class VerificationRepair {
         remainingTokens: Math.max(0, plan.budget.tokens - plan.chargedTokens - reservedTokens), reservedTokens, remainingMs: Math.max(0, Date.parse(plan.deadline) - Date.now()), deadline: plan.deadline,
         stopped, stopDetail: plan.stopDetail ?? (stopped === 'BUDGET' ? 'The repair deadline, token allocation or attempt limit is exhausted.' : null), unavailableReason: reason,
         canContinue: !stopped && !plan.pendingOperationId && !reason,
-        canStop: !plan.stopped && thread.mode !== 'plan' && thread.kind !== 'delegate' && thread.kind !== 'side' && !thread.sideParentId && !this.store.get('archivedThread', threadId)};
+        canStop: !plan.stopped && thread.mode !== 'plan' && thread.kind !== 'delegate' && thread.kind !== 'side' && !thread.sideParentId && !storedExecutionArchiveMarker(this.store, threadId)};
     }
     return {ownerKey: digest(owner), executionId: intent.executionId, recipeId: intent.recipe.recipeId, qa: Boolean(intent.qa),
       canRerun: !unavailableReason, canStartRepair: !unavailableReason && !plan && this.isExecutedFailure(thread, managed, intent), unavailableReason,
@@ -105,10 +228,10 @@ export class VerificationRepair {
     if (kind === 'start') {
       const request = verificationRepairStartSchema.parse(raw); executionId = request.executionId;
       this.workflow.rerunInput(owner, {executionId});
-      const managed = this.store.get<ManagedVerificationRecord>('verificationManaged', owner.threadId)!, intent = verificationIntentSchema.parse(managed.intent);
+      const managed = storedManagedVerification(this.store, owner.threadId)!, intent = verificationIntentSchema.parse(managed.intent);
       if (!this.isExecutedFailure(thread, managed, intent))
         throw denied('REPAIR_REQUIRES_FAILURE', 'Start repair from the current settled executed failure.');
-      if (this.store.all<VerificationRepairPlan>('verificationRepair', owner.threadId).some(value => value.recipeId === intent.recipe.recipeId && observationMatchesThreadOwner(value, thread))) throw denied('REPAIR_STOPPED', 'This recipe already has a bounded repair plan. Its history and budget cannot be reset.');
+      if (storedRepairPlans(this.store, owner.threadId).some(value => value.recipeId === intent.recipe.recipeId && observationMatchesThreadOwner(value, thread))) throw denied('REPAIR_STOPPED', 'This recipe already has a bounded repair plan. Its history and budget cannot be reset.');
       const createdAt = now();
       plan = {version: 1, planId: `repair-${randomUUID()}`, owner, recipeId: intent.recipe.recipeId, scopeDigest: scopeOf(intent), baselineExecutionId: executionId,
         baselineFailureDigest: failureDigest(this.observations(intent)), budget: request.budget, deadline: new Date(Date.now() + request.budget.ms).toISOString(), revision: 1,
@@ -121,7 +244,7 @@ export class VerificationRepair {
       if (plan.pendingOperationId) throw denied('VERIFICATION_BUSY', 'Resolve the pending repair operation first.');
       executionId = plan.attempts.at(-1)?.executionId ?? plan.baselineExecutionId;
     }
-    const input = this.workflow.rerunInput(owner, {executionId}), current = this.store.get<ManagedVerificationRecord>('verificationManaged', owner.threadId)!;
+    const input = this.workflow.rerunInput(owner, {executionId}), current = storedManagedVerification(this.store, owner.threadId)!;
     if (scopeOf(current.intent) !== plan.scopeDigest) throw denied('REPAIR_SCOPE', 'The repair must keep its exact approved recipe and requirement selectors.');
     const remainingMs = Date.parse(plan.deadline) - Date.now(), remainingTokens = plan.budget.tokens - plan.chargedTokens;
     if (remainingMs < 1000 || input.qa && remainingTokens < 1) throw denied('REPAIR_BUDGET', 'The remaining repair budget cannot admit another attempt.');
@@ -130,12 +253,12 @@ export class VerificationRepair {
   }
   private assertCandidate(candidate: PreparedRepair): void {
     if (!this.candidates.has(candidate)) throw denied('APPROVAL_REQUIRED', 'Repair preparation has no host custody.');
-    const {plan} = candidate, thread = this.store.get<Thread>('thread', plan.owner.threadId);
+    const {plan} = candidate, thread = storedVerificationThread(this.store, plan.owner.threadId);
     if (!thread || !observationMatchesThreadOwner(plan, thread)) throw denied('REPAIR_SCOPE', 'The repair owner changed before preparation committed.');
     if (candidate.initial) {
-      if (this.store.all<VerificationRepairPlan>('verificationRepair', plan.owner.threadId).some(value => value.recipeId === plan.recipeId && observationMatchesThreadOwner(value, thread))) throw denied('REPAIR_STOPPED', 'This recipe already has a repair plan.');
+      if (storedRepairPlans(this.store, plan.owner.threadId).some(value => value.recipeId === plan.recipeId && observationMatchesThreadOwner(value, thread))) throw denied('REPAIR_STOPPED', 'This recipe already has a repair plan.');
     } else if (digest(this.load(plan.planId, plan.owner.threadId)) !== digest(plan)) throw denied('STALE_REVISION', 'The repair changed during preparation.');
-    const managed = this.store.get<ManagedVerificationRecord>('verificationManaged', plan.owner.threadId);
+    const managed = storedManagedVerification(this.store, plan.owner.threadId);
     if (managed?.intent.executionId !== candidate.expectedExecutionId || scopeOf(managed.intent) !== plan.scopeDigest) throw denied('REPAIR_SCOPE', 'Another verification replaced the repair source execution.');
     if (this.stopped(plan)) throw denied('REPAIR_BUDGET', 'The repair budget is exhausted.');
   }
@@ -155,7 +278,7 @@ export class VerificationRepair {
     if (!observationMatchesThreadOwner(plan, thread) || plan.pendingOperationId !== operation.id || plan.revision !== intent.repair.planRevision || plan.attempts.length + 1 !== intent.repair.attempt || scopeOf(intent) !== plan.scopeDigest || digest(intent.repair) !== digest({planId: plan.planId, planRevision: plan.revision, attempt: plan.attempts.length + 1, scopeDigest: plan.scopeDigest, deadline: plan.deadline, budget: plan.budget})) throw denied('REPAIR_SCOPE', 'The exact repair approval no longer matches its plan.');
     if (this.stopped(plan)) throw denied('REPAIR_BUDGET', 'The repair plan has stopped or exhausted its budget.');
     if (intent.qa && (intent.qa.admission.budget.tokens === null || intent.qa.admission.budget.tokens > plan.budget.tokens - plan.chargedTokens || intent.qa.admission.budget.ms === null || intent.qa.admission.budget.ms > plan.budget.ms)) throw denied('REPAIR_BUDGET', 'The approved QA request exceeds the remaining repair allocation.');
-    const prior = this.store.get<ManagedVerificationRecord>('verificationManaged', operation.threadId);
+    const prior = storedManagedVerification(this.store, operation.threadId);
     if (prior?.intent.executionId !== (plan.attempts.at(-1)?.executionId ?? plan.baselineExecutionId)) throw denied('REPAIR_SCOPE', 'Another verification replaced the repair execution.');
   }
   admit(operation: Operation, intent: VerificationIntent): void {
@@ -209,12 +332,12 @@ export class VerificationRepair {
   failed(operation: Operation, error: unknown): void {const parsed = verificationIntentSchema.safeParse(operation.args.intent); if (parsed.success) this.finish(operation, parsed.data, undefined, error);}
   rejected(operation: Operation): void {this.failed(operation, denied('CANCELLED_RUN', 'The user declined the repair operation.'));}
   stop(threadId: string, raw: unknown): VerificationRepairPlan {
-    const request = verificationRepairNextSchema.parse(raw), plan = this.load(request.planId, threadId), thread = this.store.get<Thread>('thread', threadId);
+    const request = verificationRepairNextSchema.parse(raw), plan = this.load(request.planId, threadId), thread = storedVerificationThread(this.store, threadId);
     if (plan.revision !== request.revision) throw denied('STALE_REVISION', 'The repair changed before Stop.');
     if (!observationMatchesThreadOwner(plan, thread)) throw denied('APPROVAL_REQUIRED', 'The repair belongs to a different current owner.');
     if (plan.stopped) return plan;
     const next = {...plan, stopped: 'CANCELLED' as const, stopDetail: 'The user stopped this repair plan.', revision: plan.revision + 1, updatedAt: now()};
-    if (plan.pendingOperationId) {const operation = this.store.get<Operation>('operation', plan.pendingOperationId); if (operation?.status === 'prepared') this.store.put('operation', operation.id, threadId, {...operation, status: 'cancelled', approved: false});}
+    if (plan.pendingOperationId) {const operation = storedVerificationOperation(this.store, plan.pendingOperationId); if (operation?.status === 'prepared') this.store.put('operation', operation.id, threadId, {...operation, status: 'cancelled', approved: false});}
     this.save(next); return next;
   }
   cancelOwned(planId: string): void {this.running.get(planId)?.abort(denied('CANCELLED_RUN', 'The user stopped this repair plan.'));}
@@ -226,15 +349,15 @@ export class VerificationRepair {
   }
   recover(): void {
     for (const controller of this.running.values()) controller.abort(denied('CANCELLED_RUN', 'Repair host custody was lost.'));
-    const pending = this.store.all<VerificationRepairPlan>('verificationRepair').filter(plan => plan.pendingOperationId || plan.attempts.some(attempt => attempt.outcome === 'RUNNING'));
+    const pending = storedRepairPlans(this.store).filter(plan => plan.pendingOperationId || plan.attempts.some(attempt => attempt.outcome === 'RUNNING'));
     if (!pending.length) return;
-    this.store.internal('verification.repair.recovered', null, () => {for (const raw of pending) {const plan = verificationRepairPlanSchema.parse(raw), operation = plan.pendingOperationId ? this.store.get<Operation>('operation', plan.pendingOperationId) : null;
+    this.store.internal('verification.repair.recovered', null, () => {for (const raw of pending) {const plan = verificationRepairPlanSchema.parse(raw), operation = plan.pendingOperationId ? storedVerificationOperation(this.store, plan.pendingOperationId) : null;
       if (operation?.status === 'prepared') this.store.put('operation', operation.id, operation.threadId, {...operation, status: 'cancelled', approved: false});
       let chargedTokens = plan.chargedTokens, lost = false;
       const attempts = plan.attempts.map(attempt => {
         if (attempt.outcome !== 'RUNNING') return attempt;
         lost = true;
-        const ownedOperation = this.store.get<Operation>('operation', attempt.operationId), parsed = verificationIntentSchema.safeParse(ownedOperation?.args.intent);
+        const ownedOperation = storedVerificationOperation(this.store, attempt.operationId), parsed = verificationIntentSchema.safeParse(ownedOperation?.args.intent);
         const intent = parsed.success ? parsed.data : null;
         const observedTokens = ownedOperation?.threadId === plan.owner.threadId && intent?.repair?.planId === plan.planId && intent.repair.attempt === attempt.attempt && intent.repair.scopeDigest === plan.scopeDigest && intent.executionId === attempt.executionId && digest(intent.owner) === digest(attempt.owner) ? this.observedTokens(ownedOperation, intent) : null;
         chargedTokens += Math.max(attempt.reservedTokens, observedTokens ?? 0);

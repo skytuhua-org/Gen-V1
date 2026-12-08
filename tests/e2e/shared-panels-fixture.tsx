@@ -18,6 +18,7 @@ import '../../apps/web/src/appearance.css';
 const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Fixture'}}}});
 snapshot.artifacts=[];
 if(new URLSearchParams(location.search).has('project'))snapshot.threads.find(thread=>thread.id==='task-thread')!.projectId='project-one';
+if(new URLSearchParams(location.search).has('run-active')){const thread=snapshot.threads.find(thread=>thread.id==='task-thread')!;thread.status='working';thread.runId='run-1';}
 if(new URLSearchParams(location.search).has('unstarted'))snapshot.threads.find(thread=>thread.id==='task-thread')!.sessionPath=null;
 const w=window as unknown as {__saved?:string[];__refuseSave?:boolean;__reject?:boolean;__opened?:string[]};
 function WebEditor({name}:{name:string}){
@@ -42,4 +43,6 @@ function Fixture(){
   <WorkspacePanel snapshot={snapshot} threadId="task-thread" preferences={DEFAULT_PREFERENCES} layout={layout} close={()=>{}} setWidth={()=>{}} refresh={async()=>{setRefreshes(value=>value+1);}} onConnect={()=>setConnectCalls(value=>value+1)}/>
  </WorkspaceProvider>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+const rootHost=document.getElementById('root')! as HTMLElement&{__genRoot?:ReturnType<typeof createRoot>};
+if(!rootHost.__genRoot)rootHost.__genRoot=createRoot(rootHost);
+rootHost.__genRoot.render(<Fixture/>);

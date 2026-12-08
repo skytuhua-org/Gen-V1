@@ -3,15 +3,15 @@ import { mkdtemp, realpath, rm, writeFile, readFile, mkdir, lstat, symlink } fro
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
 import { Service } from '../packages/core/service.ts';
-import type { Operation, RuntimeAdapter } from '../packages/contracts/index.ts';
+import { HarnessError, type Operation, type RuntimeAdapter } from '../packages/contracts/index.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
 import type { LanguageServerAdapter, LspDiagnostic, LspDocument } from '../packages/core/code-intelligence.ts';
 
-const sha=(value:string|Buffer)=>createHash('sha256').update(value).digest('hex');
 const runtime:RuntimeAdapter={configure:()=>{},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
 class FakeAdapter implements LanguageServerAdapter{
  readonly serverIdentity='integration-fake';encoding:'UTF8'|'UTF16'|'UTF32'='UTF16';diagnostics:LspDiagnostic[]=[];locations:{uri:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[]=[];
@@ -27,6 +27,7 @@ async function fixture(){
  await writeFile(join(bin,process.platform==='win32'?'typescript-language-server.cmd':'typescript-language-server'),process.platform==='win32'?'@echo off\n':'#!/bin/sh\nexit 0\n',{mode:0o755});
  process.env.PATH=bin+(process.platform==='win32'?';':':')+(originalPath??'');
  const app=Fastify(),store=new Store(join(dir,'store')),service=new Service(store,runtime);
+ app.setErrorHandler((error,_request,reply)=>{const known=error instanceof HarnessError;reply.code(known?400:500).send({error:{code:known?error.code:'HOST_ERROR',message:known?error.message:'The host could not complete this request'}})});
  const root=await realpath(dir),info=await lstat(root,{bigint:true}),stamp=new Date().toISOString(),identity={dev:String(info.dev),ino:String(info.ino)};
  store.internal('fixture.seed',null,()=>{
   store.put('workspaceProject','project-1',null,{id:'project-1',name:'p',rootPath:root,authority:{kind:'local'},createdAt:stamp});
@@ -55,6 +56,29 @@ it('persists revision-bound diagnostics and separates introduced from baseline-e
  expect(listed.problems[0].existing.map((d:{message:string})=>d.message)).toEqual(['existing warning']);
 });
 
+
+it('rejects malformed durable diagnostic evidence before serving Problems',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts'),text='const alpha = 1;\n';
+ adapter.diagnostics=[{range:{start:{line:0,character:6},end:{line:0,character:11}},severity:2,message:'existing warning'}];
+ const created=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/diagnostics',payload:{threadId:'thread-a',language:'typescript',path,text,wait:'delayed'}});
+ expect(created.statusCode).toBe(200);
+ for(let attempt=0;attempt<40&&!f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all().length;attempt++)await wait(25);
+ const rows=f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all() as {id:string}[];
+ expect(rows).toHaveLength(1);
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id}),'codeIntelligenceObservation',rows[0]!.id);
+ const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(listed.statusCode).toBe(400);
+ expect(listed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:1,id:rows[0]!.id,projectId:null}),'codeIntelligenceObservation',rows[0]!.id);
+ const unattributed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(unattributed.statusCode).toBe(400);
+ expect(unattributed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id,projectId:'project-unrelated'}),'codeIntelligenceObservation',rows[0]!.id);
+ const isolated=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(isolated.statusCode).toBe(200);
+ expect(isolated.json().problems).toEqual([]);
+});
+
 it('a completed approved file write feeds the same Problems reader without blocking the write',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),before='const alpha = 1;\n',after='const alpha = missing;\n';
  await writeFile(path,after);
@@ -68,6 +92,16 @@ it('a completed approved file write feeds the same Problems reader without block
  expect(rows[0].observation.afterDigest).toBe(sha(after));
  expect(rows[0].observation.editInvocationId).toBe(operation.id);
  expect(rows[0].existing.map((d:{message:string})=>d.message)).toEqual(['write error']);
+});
+
+
+it('contains malformed durable grant evidence during asynchronous preview preparation',async()=>{
+ const f=await fixture(),before='const alpha = 1;\n',after='const alpha = 2;\n';
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:'grant-malformed',path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:['grant-malformed'],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ f.service.store.internal('fixture.malformed-grant','thread-a',()=>{f.service.store.put('resource','grant-malformed','thread-a',{id:'grant-malformed',threadId:'thread-a',kind:'file',path:join(f.root,'a.ts'),writable:true,createdAt:new Date().toISOString()});return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ await wait(50);
+ expect(f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligencePreviewOperation'").all()).toEqual([]);
 });
 
 it('a prepared guarded file replacement appears as an inert preview and settles only through its completed write',async()=>{
@@ -123,7 +157,12 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  expect(await readFile(path,'utf8')).toBe(before);
  await f.service.command({id:randomUUID(),type:'operation.approve',threadId:'thread-a',payload:{operationId:operation.id,revision:operation.revision}});
  let current:Operation|null|undefined;
- for(let i=0;i<400;i++){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;await wait(25)}
+ // Execution latency is environment-dependent: under the coverage-instrumented
+ // single-worker shard, module loading and event-loop starvation can stretch
+ // real time well beyond the nominal poll interval, so wait on a generous
+ // wall-clock deadline instead of a fixed iteration count.
+ const settleDeadline=Date.now()+30000;
+ for(;;){current=f.service.store.get<Operation>('operation',operation.id);if(current&&['succeeded','failed','unknown'].includes(current.status))break;if(Date.now()>=settleDeadline)break;await wait(25)}
  expect(current?.status,current?.error ?? '').toBe('succeeded');
  expect((current?.result as {state?:string}|undefined)?.state).toBe('APPLIED');
  expect(await readFile(path,'utf8')).toBe('const beta = 1;\n');
@@ -151,6 +190,29 @@ it('a reviewed rename prepares one ordinary operation approval and approval appl
  const finalReceipt=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
  expect(finalReceipt.json().state).toBe('APPLIED');
  expect(finalReceipt.json().entries).toEqual([{path,disposition:'Unchanged'}]);
+ const originalBackup=journal.entries[0].backup;
+ journal.planId=randomUUID();await writeFile(journalPath,JSON.stringify(journal));
+ const invalidIdentity=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(invalidIdentity.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ journal.planId=plan.planId;journal.entries[0].backup=join(f.dir,'outside-backup');await writeFile(journalPath,JSON.stringify(journal));
+ const invalidBackup=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(invalidBackup.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ journal.entries[0].backup=originalBackup;journal.entries[0].postimage=7;await writeFile(journalPath,JSON.stringify(journal));
+ const invalidShape=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(invalidShape.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ await writeFile(journalPath,'{"planId":');
+ const malformedJson=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(malformedJson.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ journal.entries[0].postimage=null;
+ await writeFile(journalPath,JSON.stringify(journal)+' '.repeat(4*1024*1024));
+ const oversized=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(oversized.json().error.code).toBe('RENAME_JOURNAL_INVALID');
+ await rm(journalPath);
+ const outsideJournal=join(f.dir,'outside-journal.json');
+ await writeFile(outsideJournal,JSON.stringify(journal));
+ await symlink(outsideJournal,journalPath);
+ const symlinked=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',planId:plan.planId,command:'inspect'}});
+ expect(symlinked.json().error.code).toBe('RENAME_JOURNAL_INVALID');
  const controlled=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/rename',payload:{threadId:'thread-a',language:'typescript',path:'a.ts',position:{line:0,character:6},newName:'gamma',command:'plan'}});
  expect(controlled.statusCode).not.toBe(200);
 });

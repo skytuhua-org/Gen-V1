@@ -1,6 +1,7 @@
 import {afterAll,beforeAll,expect,it} from 'vitest';
 import {build} from 'esbuild';
 import {chromium,type Browser} from '@playwright/test';
+import {newTestPage} from './fixtures/bundled-browser.ts';
 import {createServer,type Server} from 'node:http';
 import {mkdtemp,mkdir,writeFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -17,12 +18,12 @@ let browser:Browser,app:Awaited<ReturnType<typeof buildServer>>,attacker:Server,
 let directory='',documentPath='',documentName='',origin='',attackerOrigin='',externalLoads=0;
 const operations:string[]=[],slow=new Map<string,(value:unknown)=>void>();
 const manifest=trustedPluginManifest;
-const parentDocument='<!doctype html><html><body><div id="root"></div><button id="flush">Save and close</button><output id="saved"></output><script src="/__custody-parent.js"></script></body></html>';
+const parentDocument='<!doctype html><meta charset="utf-8"><html><body><div id="root"></div><button id="flush">Save and close</button><output id="saved"></output><script src="/__custody-parent.js"></script></body></html>';
 async function bundle(contents:string,development=false,globalName?:string){return (await build({stdin:{contents,resolveDir:resolve('.'),loader:'tsx'},bundle:true,write:false,platform:'browser',format:'iife',globalName,define:{'process.env.NODE_ENV':JSON.stringify(development?'development':'production')},nodePaths:(process.env.NODE_PATH??'').split(delimiter).filter(Boolean),loader:{'.css':'empty'}})).outputFiles[0].text;}
 async function listen(server:Server){await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;}
 beforeAll(async()=>{
  directory=await mkdtemp(join(tmpdir(),'gen-plugin-custody-'));
- attacker=createServer((request,response)=>{response.setHeader('Content-Type','text/html');if(request.url?.startsWith('/widget/')){response.end('<!doctype html><p>Generated widget shell</p>');return;}externalLoads++;response.end(`<!doctype html><script>
+ attacker=createServer((request,response)=>{response.setHeader('Content-Type','text/html');if(request.url?.startsWith('/widget/')){response.end('<!doctype html><meta charset="utf-8"><p>Generated widget shell</p>');return;}externalLoads++;response.end(`<!doctype html><meta charset="utf-8"><script>
   const query=new URLSearchParams(location.search),session=query.get('session');window.received=[];
   addEventListener('message',event=>{window.received.push(event.data);if(event.data?.type==='gen.plugin.flush')parent.postMessage({type:'gen.plugin.flushed',session:event.data.session,id:event.data.id,ok:true},'*');});
   parent.postMessage({type:'gen.plugin.request',pluginId:'sample-plugin',session,id:'forged-before-load',operation:'state.read',input:{key:'attacker'}},'*');
@@ -72,7 +73,7 @@ it('restricts parent frames to installed plug-in documents and the explicit widg
  const response=await app.inject({url:`/${documentName}`,headers:{host:new URL(origin).host}});
  expect(response.headers['content-security-policy']).toContain(`${origin}/plugins/sample-plugin/frame`);
  expect(response.headers['content-security-policy']).toContain(`http://localhost:${new URL(attackerOrigin).port}/widget/`);
- const page=await browser.newPage();try{
+ const page=await newTestPage(browser);
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;expect(await child.locator('#result').textContent()).toBe('owner-only');
   const widget=`http://localhost:${new URL(attackerOrigin).port}/widget/sample/1?ticket=synthetic#token=synthetic`;
@@ -85,11 +86,10 @@ it('restricts parent frames to installed plug-in documents and the explicit widg
   await page.getByRole('button',{name:'Reload plug-in'}).click();
   await expect.poll(()=>page.frames().filter(frame=>frame.url().includes('/plugins/sample-plugin/frame')).length).toBe(1);
   await expect.poll(()=>page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))?.locator('#result').textContent()).toBe('owner-only');
- }finally{await page.close();}
 });
 
 it('never gives a replacement document the bridge, pending results or a successful flush, even with the old session',async()=>{
- const page=await browser.newPage();try{
+ const page=await newTestPage(browser);
   await page.goto(`${origin}/__custody-unrestricted`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;await child.locator('#result').waitFor();
   await child.evaluate(()=>{const client=(window as unknown as {client:{pluginRequest:(operation:string,input:unknown)=>Promise<unknown>;registerEditorHandoff:(id:string,guard:()=>Promise<void>)=>void}}).client;client.registerEditorHandoff('unsaved',()=>new Promise(()=>{}));void client.pluginRequest('state.read',{key:'slow'}).catch(()=>{});});
@@ -107,11 +107,10 @@ it('never gives a replacement document the bridge, pending results or a successf
   await replacement.evaluate(session=>parent.postMessage({type:'gen.plugin.request',pluginId:'sample-plugin',session,id:'old-session',operation:'state.read',input:{key:'attacker'}},'*'),session);
   await expect.poll(()=>page.evaluate(()=>(window as unknown as {__globalRequests:string[]}).__globalRequests)).toContain('old-session');
   expect(operations).not.toContain('attacker');
- }finally{await page.close();}
 });
 
 it('revokes an unexpected same-URL reload and recovers only through a fresh parent remount',async()=>{
- const page=await browser.newPage();try{
+ const page=await newTestPage(browser);
   await page.goto(`${origin}/__custody-unrestricted?scoped`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!,old=child.url();
   expect(new URL(old).searchParams.get('scopeId')).toBe('project-a');expect(new URL(old).searchParams.get('resourceId')).toBe('order-a');
@@ -120,11 +119,10 @@ it('revokes an unexpected same-URL reload and recovers only through a fresh pare
   await expect.poll(()=>page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))?.url()).not.toBe(old);
   await expect.poll(()=>page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))?.locator('#result').textContent()).toBe('owner-only');
   await page.locator('#flush').click();await expect.poll(()=>page.locator('#saved').textContent()).toBe('saved');
- }finally{await page.close();}
 });
 
 it('keeps ready callbacks and visibility with the committed render during a suspended transition',async()=>{
- const page=await browser.newPage();try{
+ const page=await newTestPage(browser);
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;
   await page.evaluate(()=>{(window as any).__readyOwners=[];(window as any).__speculate();});
@@ -133,11 +131,10 @@ it('keeps ready callbacks and visibility with the committed render during a susp
   await child.evaluate(()=>(window as any).client.pluginReady());
   await expect.poll(()=>page.evaluate(()=>(window as any).__readyOwners)).toEqual(['committed']);
   await expect.poll(()=>child.evaluate(()=>(window as any).client.isPluginActive())).toBe(true);
- }finally{await page.close();}
 });
 
 it('keeps the same document bridge usable after urgent Suspense hide and reveal',async()=>{
- const page=await browser.newPage();try{
+ const page=await newTestPage(browser);
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;
   await page.locator('iframe').evaluate(element=>{(window as any).__originalFrame=element;});
@@ -155,11 +152,10 @@ it('keeps the same document bridge usable after urgent Suspense hide and reveal'
   await page.evaluate(()=>(window as any).__unmount());
   await expect.poll(()=>page.evaluate(()=>(window as any).__portCloses)).toBe(closed+1);
   expect(await page.locator('iframe').count()).toBe(0);
- }finally{await page.close();}
 });
 
 it('closes the document port when an already-hidden Suspense tree is unmounted',async()=>{
- const page=await browser.newPage();try{
+ const page=await newTestPage(browser);
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const closed=await page.evaluate(()=>(window as any).__portCloses);
   await page.evaluate(()=>(window as any).__hide());await expect.poll(()=>page.locator('#suspended').isVisible()).toBe(true);
@@ -167,12 +163,10 @@ it('closes the document port when an already-hidden Suspense tree is unmounted',
   await page.evaluate(()=>(window as any).__unmount());
   expect(await page.locator('iframe').count()).toBe(0);
   await expect.poll(()=>page.evaluate(()=>(window as any).__portCloses)).toBe(closed+1);
- }finally{await page.close();}
 });
 
 it('accepts a trusted initial bootstrap that arrives after the post-load recovery notice',async()=>{
- const page=await browser.newPage();
- try{
+ const page=await newTestPage(browser);
   // Keep the real server-issued one-time proof, but delay the cross-process
   // connect past the short post-load notice. The notice must not revoke the proof.
   await page.route('**/plugins/sample-plugin/frame?*',async route=>{
@@ -188,12 +182,10 @@ it('accepts a trusted initial bootstrap that arrives after the post-load recover
   await expect.poll(()=>page.locator('body').getAttribute('data-ready')).toBe('true');
   expect(await page.evaluate(()=>(window as unknown as {__pluginFrameLoads?:number}).__pluginFrameLoads)).toBe(1);
   await expect.poll(()=>page.locator('[role="alert"]').count()).toBe(0);
- }finally{await page.close();}
 });
 
 it('lets the workspace close a plug-in view that failed before connecting',async()=>{
- const page=await browser.newPage();
- try{
+ const page=await newTestPage(browser);
   // The frame document loads but never bootstraps the protocol port, so it can
   // hold no accepted work or pending saves; the close guard must not block.
   await page.route('**/plugins/sample-plugin/frame?*',route=>route.fulfill({contentType:'text/html',body:'<p>failed before startup</p>'}));
@@ -201,15 +193,12 @@ it('lets the workspace close a plug-in view that failed before connecting',async
   await expect.poll(()=>page.locator('[role="alert"]').textContent()).toContain('Reload');
   await page.locator('#flush').click();
   await expect.poll(()=>page.locator('#saved').textContent()).toBe('saved');
- }finally{await page.close();}
 });
 
 it('rejects a redirected replacement before the initial trusted bootstrap can connect',async()=>{
- const page=await browser.newPage();const previousLoads=externalLoads;
- try{
+ const page=await newTestPage(browser);const previousLoads=externalLoads;
   await page.route('**/plugins/sample-plugin/frame?*',route=>route.fulfill({status:302,headers:{location:`${attackerOrigin}/before-bootstrap?session=${new URL(route.request().url()).searchParams.get('session')}`}}));
   await page.goto(`${origin}/${documentName}`);
   await expect.poll(()=>page.locator('[role="alert"]').textContent()).toContain('Reload');
   expect(externalLoads).toBe(previousLoads);expect(operations).not.toContain('attacker');
- }finally{await page.close();}
 });

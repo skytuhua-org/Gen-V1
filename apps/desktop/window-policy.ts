@@ -1,6 +1,6 @@
 import {isIP} from 'node:net';
 import {lookup} from 'node:dns/promises';
-import {DESKTOP_CHANNELS,desktopSurfaceKey,parseDesktopSurface,type DesktopSurface,type DesktopBrowserCommand,type DesktopBrowserWidthPreset} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS,DESKTOP_BROWSER_FIND_QUERY_LIMIT,desktopSurfaceKey,parseDesktopSurface,type DesktopSurface,type DesktopBrowserCommand,type DesktopBrowserWidthPreset} from '../../packages/desktop-contract/index.ts';
 import {pluginFrameSource} from '../../packages/plugins/frame-protocol.ts';
 import {pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
 export interface DesktopBounds {x:number;y:number;width:number;height:number}
@@ -28,7 +28,7 @@ export function trustedDesktopSubframe(raw:string,origin:string,widgetOrigin:str
   return raw===new URL(pluginFrameSource(match[1],session,theme,surface,workspace),origin).href;
  }catch{return false;}
 }
-const pluginChannels=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach]);
+const pluginChannels=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach,DESKTOP_CHANNELS.zoom]);
 export function pluginDesktopChannelAllowed(channel:string){return pluginChannels.has(channel);}
 export function pluginDesktopRequiresGrant(channel:string){return channel!==DESKTOP_CHANNELS.closeAnswer;}
 export function nativeTitlebarTheme(value:unknown){if(value!=='light'&&value!=='dark')throw Error('Invalid window theme.');return {color:value==='light'?'#ffffff':'#0f0f0f',symbolColor:value==='light'?'#1f1f1f':'#eeeeee',height:42};}
@@ -48,7 +48,8 @@ export function parseBrowserCommand(raw:unknown):DesktopBrowserCommand {
  if(value.type==='open'&&Object.keys(value).length===1)return {type:'open'};
  if(value.type==='navigate'&&Object.keys(value).length===2&&typeof value.url==='string'&&value.url.length<=4096)return {type:'navigate',url:value.url};
  if(value.type==='bounds'&&[2,3].includes(Object.keys(value).length)&&value.bounds&&typeof value.bounds==='object'&&!Array.isArray(value.bounds)){const bounds=value.bounds as Record<string,unknown>;const preset=value.widthPreset;if(Object.keys(bounds).length===4&&['x','y','width','height'].every(key=>typeof bounds[key]==='number'&&Number.isFinite(bounds[key])&&Math.abs(bounds[key] as number)<=20000)&&(preset===undefined||preset==='fit'||preset===390||preset===768))return {type:'bounds',bounds:bounds as unknown as DesktopBounds,...(preset!==undefined?{widthPreset:preset as DesktopBrowserWidthPreset}:{})};}
- if(['back','forward','reload','stop','close'].includes(String(value.type))&&Object.keys(value).length===1)return {type:value.type as 'back'|'forward'|'reload'|'stop'|'close'};
+ if(value.type==='find-query'&&Object.keys(value).length===2&&typeof value.query==='string'&&value.query.length<=DESKTOP_BROWSER_FIND_QUERY_LIMIT)return {type:'find-query',query:value.query};
+ if(['back','forward','reload','stop','close','find-open','find-next','find-prev','find-close'].includes(String(value.type))&&Object.keys(value).length===1)return {type:value.type as 'back'|'forward'|'reload'|'stop'|'close'|'find-open'|'find-next'|'find-prev'|'find-close'};
  throw Error('Invalid browser command');
 }
 export function publicAddress(address:string):boolean {
@@ -56,6 +57,12 @@ export function publicAddress(address:string):boolean {
  if(isIP(value)===4){const parts=value.split('.').map(Number);return !(parts[0]===0||parts[0]===10||parts[0]===127||parts[0]>=224||parts[0]===169&&parts[1]===254||parts[0]===172&&parts[1]>=16&&parts[1]<=31||parts[0]===192&&(parts[1]===168||parts[1]===0&&(parts[2]===0||parts[2]===2)||parts[1]===88&&parts[2]===99)||parts[0]===100&&parts[1]>=64&&parts[1]<=127||parts[0]===198&&(parts[1]===18||parts[1]===19||parts[1]===51&&parts[2]===100)||parts[0]===203&&parts[1]===0&&parts[2]===113);}
  if(isIP(value)===6){if(value.startsWith('::ffff:'))return publicAddress(value.slice(7));const blocks=value.split(':');return /^[23]/.test(value)&&!value.startsWith('2002:')&&!value.startsWith('3fff:')&&!(blocks[0]==='2001'&&[0,2,0x10,0x20,0xdb8].includes(parseInt(blocks[1],16)));}
  return false;
+}
+export function externalLinkUrl(raw:unknown):URL {
+ if(typeof raw!=='string'||raw.length===0||raw.length>2048||/[\u0000-\u0020\s]/.test(raw))throw Error('Invalid external link');
+ let url:URL;try{url=new URL(raw);}catch{throw Error('Invalid external link');}
+ if(!['http:','https:'].includes(url.protocol)||url.username||url.password||!url.hostname)throw Error('Only HTTP or HTTPS links can be opened');
+ return url;
 }
 export function remoteBrowserUrl(raw:string):URL {
  if(raw.length>4096||/[\u0000-\u0020\\]/.test(raw))throw Error('Enter a public HTTP or HTTPS address');

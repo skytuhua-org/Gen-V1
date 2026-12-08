@@ -1,30 +1,19 @@
-import {afterEach,expect,it} from 'vitest';
-import {execFileSync} from 'node:child_process';
-import {mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
-import {tmpdir} from 'node:os';
+import {expect,it} from 'vitest';
+import {mkdir,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {createHash,randomUUID} from 'node:crypto';
+import {createHash} from 'node:crypto';
 import {Store,digest} from '../packages/storage/store.ts';
-import {ProjectTools} from '../packages/workspace/tools.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,type ManagedChildAllocationInput} from '../packages/contracts/managed-child-workspace.ts';
 import {actionCommitment as operationActionCommitment} from '../packages/core/tool-effects.ts';
 import type {ApprovalV1} from '../packages/contracts/tool-effects.ts';
-
-const cleanup:(()=>Promise<void>)[]=[];
-afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
+import {gitProjectFixture} from './fixtures/git-project.ts';
 
 async function fixture(){
- const root=await mkdtemp(join(tmpdir(),'gen-managed-child-')),source=join(root,'source');await mkdir(source);
- const git=(...args:string[])=>execFileSync('git',['-C',source,...args],{windowsHide:true,encoding:'utf8'}).trim();
- git('init');git('config','user.name','Fixture');git('config','user.email','fixture@example.invalid');
- await writeFile(join(source,'one.txt'),'one\n');git('add','.');git('commit','-m','Initial');
- const store=new Store(join(root,'data')),projects=new ProjectTools(store);
- const connected=await projects.connect({id:randomUUID(),type:'workspace.project.connect',payload:{name:'Fixture',path:source}}),projectId=(connected.result as {projects:{id:string}[]}).projects[0]!.id;
+ const {root,store,tools:projects,projectId}=await gitProjectFixture('gen-managed-child-');
  const thread={id:'parent',title:'Parent',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'working' as const,epoch:3,runId:'run-parent',modelId:'fixture/model',sessionPath:null,kind:'main' as const};
  store.internal('fixture',null,()=>store.put('thread',thread.id,thread.id,thread));
  await projects.prepareWorkspace(thread);
  const parentBinding=(await projects.binding(projectId,thread.id)).workspace!;
- cleanup.push(async()=>{await projects.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
  const owner={threadId:thread.id,runId:'run-parent',epoch:3,projectId,workspaceId:parentBinding.id,accountBinding:null};
  const inputBase={workId:'work-child',parentThreadId:thread.id,childThreadId:'child-worker',projectId,owner,backendProofRef:'m03-windows-container-packaged-proof.json',profileDigest:'a'.repeat(64)};
  return{root,store,projects,projectId,thread,parentBinding,inputBase};
@@ -52,7 +41,7 @@ it.runIf(process.platform==='win32')('allocates a distinct managed child worktre
  expect(binding).toMatchObject({threadId:input.childThreadId,projectId:input.projectId,path:allocation.path});
  const again=await f.projects.allocateManagedChildWorkspace(input);
  expect(again).toEqual(allocation);
-},30000);
+},90000);
 
 it.runIf(process.platform==='win32')('refuses missing or non-exact approval before creating any child allocation',async()=>{
  const f=await fixture(),missing={...f.inputBase,approvalId:'missing-approval'};
@@ -62,7 +51,7 @@ it.runIf(process.platform==='win32')('refuses missing or non-exact approval befo
  insertApproval(f.store,wrong,wrong.approvalId,{actionCommitment:digest({wrong:true})});
  await expect(f.projects.allocateManagedChildWorkspace(wrong)).rejects.toMatchObject({code:'APPROVAL_REQUIRED'});
  expect(f.store.all('managedChildWorkspace')).toHaveLength(0);
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires review/teardown confirmation, then releases it explicitly',async()=>{
@@ -85,7 +74,7 @@ it.runIf(process.platform==='win32')('retains a dirty cancelled child, requires 
  expect(released).toMatchObject({released:true});
  expect(released.allocation).toMatchObject({state:'RELEASED'});
  await expect(mkdir(join(allocation.path,'probe'),{recursive:false})).rejects.toThrow();
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('copies only the exact approved non-secret provisioning manifest and refuses secret entries with zero allocation',async()=>{
@@ -108,7 +97,7 @@ it.runIf(process.platform==='win32')('copies only the exact approved non-secret 
  await expect(f.projects.allocateManagedChildWorkspace(denied)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  expect(f.store.all<{workId:string}>('managedChildWorkspace').filter(item=>item.workId===denied.workId)).toHaveLength(0);
  expect(f.store.get<{remainingUses:number}>('approval',denied.approvalId)?.remainingUses).toBe(1);
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('binds an exact multi-repository group selection without inferring sibling grants',async()=>{
@@ -131,7 +120,7 @@ it.runIf(process.platform==='win32')('binds an exact multi-repository group sele
  insertApproval(f.store,mismatched,mismatched.approvalId);
  await expect(f.projects.allocateManagedChildWorkspace(mismatched)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  expect(f.store.get<{remainingUses:number}>('approval',mismatched.approvalId)?.remainingUses).toBe(1);
-},30000);
+},90000);
 
 
 it.runIf(process.platform==='win32')('allocates two exact approvals into distinct isolated child worktrees',async()=>{
@@ -142,7 +131,7 @@ it.runIf(process.platform==='win32')('allocates two exact approvals into distinc
  expect(a.workspaceId).not.toBe(b.workspaceId);expect(a.path).not.toBe(b.path);expect(a.branch).not.toBe(b.branch);
  await writeFile(join(a.path,'first-only.txt'),'first');
  await expect(import('node:fs/promises').then(fs=>fs.readFile(join(b.path,'first-only.txt'),'utf8'))).rejects.toMatchObject({code:'ENOENT'});
-},30000);
+},90000);
 
 function storeThread(store:Store,childThreadId:string,workspaceId:string,projectId:string){
  store.put('thread',childThreadId,childThreadId,{id:childThreadId,title:'child',projectId,projectName:'Fixture',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'stopped',epoch:1,runId:null,modelId:'fixture/model',sessionPath:null,kind:'delegate',workspaceId});

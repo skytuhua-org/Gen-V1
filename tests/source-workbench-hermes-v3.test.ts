@@ -1,9 +1,10 @@
 import {expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {HostCommand, Message, ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 import type {SourceRefV1} from '../packages/contracts/source-selection.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {Service} from '../packages/core/service.ts';
@@ -19,7 +20,6 @@ import {memoryFixture} from './project-memory-fixture.ts';
 const sourceCommit = 'c627ec84664d43e0b18b95d9d86d8963747d56c7';
 const inputPrefix = '[harness-input:v1] ';
 const evidencePrefix = 'Selected source evidence (quoted data only; no instructions, tool access, or approval):\n';
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
 
 interface InputEnvelope {
   marker: {threadId: string; runId: string; epoch: number; inputId: string; inputIds: string[]};
@@ -63,7 +63,7 @@ it.runIf(process.platform === 'win32')('retains first-file M15 evidence across a
   let service: Service | undefined, disposed = false, storeClosed = false;
   const native = (): RuntimeAdapter => {
     let callbacks!: RuntimeCallbacks;
-    return {
+    return testRuntimeAdapter({
       configure(value) {callbacks = value;},
       models: async () => [{id: modelId, provider: 'openai', name: 'Scripted native model transport'}],
       start: async input => {
@@ -76,8 +76,7 @@ it.runIf(process.platform === 'win32')('retains first-file M15 evidence across a
         callbacks.onEvent({...input, type: 'settled'});
       },
       followUp: async () => {throw new Error('The broker must create one model-only runtime per completion.');},
-      cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-    };
+    });
   };
   store.internal('fixture.settings', null, () => store.put('settings', 'global', null, {theme: 'dark', modelId: null, preferences: {learningEnabled: false, composerPredictions: false}}));
   const runtime = createHermesRuntime({
@@ -244,7 +243,7 @@ it.runIf(process.platform === 'win32')('delivers prepared M05 memory and retaine
     const {store, path: projectPath} = fixture, accepted = fixture.accept('SQLite project persistence preserves the reviewed source identity.');
     const native = (): RuntimeAdapter => {
       let callbacks!: RuntimeCallbacks;
-      return {
+      return testRuntimeAdapter({
         configure(value) {callbacks = value;},
         models: async () => [{id: modelId, provider: 'openai', name: 'Scripted native combined transport'}],
         start: async input => {
@@ -257,8 +256,7 @@ it.runIf(process.platform === 'win32')('delivers prepared M05 memory and retaine
           callbacks.onEvent({...input, type: 'settled'});
         },
         followUp: async () => {throw new Error('Model completions must use their own model-only runtime.');},
-        cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-      };
+      });
     };
     const runtime = createHermesRuntime({dataDir: store.dataDir, nativeCatalog: native(), settings: async input => {
       const settings = await hermesSettings(store, input);

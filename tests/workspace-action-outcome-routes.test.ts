@@ -46,7 +46,7 @@ async function fixture(){
 function remote(f:Awaited<ReturnType<typeof fixture>>,post:(body:unknown)=>Promise<unknown>){
  const run=vi.fn(async(_path:string,args:string[])=>{
   if(args.includes('POST'))return JSON.stringify(await post(JSON.parse(await readFile(args[args.indexOf('--input')+1]!, 'utf8'))));
-  if(args[0]==='pr'&&args[1]==='view'){const status=await f.projects.gitStatus(f.projectId,f.thread.id);return JSON.stringify({number:12,headRefOid:status.head,headRefName:status.branch});}
+  if(args[0]==='pr'&&args[1]==='view'){const status=await f.projects.gitStatus(f.projectId,f.thread.id);return JSON.stringify({number:12,title:'Change',url:'https://github.com/example/fixture/pull/12',state:'OPEN',headRefOid:status.head,headRefName:status.branch,isDraft:false,baseRefOid:'0'.repeat(40),files:[],reviews:[],statusCheckRollup:[]});}
   throw Error('Unexpected external CLI call');
  });
  (f.github as unknown as {run:typeof run}).run=run;return run;
@@ -191,3 +191,27 @@ it('serves the local-only sync read at /git/sync with no-store, 4xx on unknown p
  expect(legacy.statusCode).toBe(200);expect(blockersOf(legacy.json())).toContain('READ_ONLY');
 },routeTestTimeoutMs);
 const blockersOf=(body:unknown)=>(body as {blockers:string[]}).blockers;
+
+it('confirms a discard through the actions route, replays it and rejects it while a run is active',async()=>{
+ const f=await fixture(),app=Fastify(),service={store:f.store} as Service;
+ const trashed:string[]=[];f.projects.options.trash=async(target)=>{trashed.push(target);await rm(target,{force:true});};
+ registerWorkspaceHost(service,{projects:f.projects,github:f.github,terminals:{dispose:async()=>{}} as TerminalHost});
+ registerWorkspaceRoutes(app,service);cleanup.push(()=>app.close());
+ await writeFile(join(f.binding.path,'one.txt'),'changed\n');
+ const status=await f.projects.gitStatus(f.projectId,f.thread.id),url='/api/projects/'+f.projectId+'/actions';
+ const input={id:randomUUID(),type:'discard',threadId:f.thread.id,payload:{paths:['one.txt'],revision:status.revision,expectedHead:status.head}};
+ const first=await app.inject({method:'POST',url,payload:input});
+ expect(first.statusCode).toBe(200);expect(first.json()).toMatchObject({commandId:input.id});
+ expect(await readFile(join(f.binding.path,'one.txt'),'utf8')).toBe('first\n');
+ const replay=await app.inject({method:'POST',url,payload:input});
+ expect(replay.statusCode).toBe(200);expect(replay.json()).toEqual(first.json());
+ // A run on the owning thread rejects the discard before any write, mapped to the standard 409.
+ f.store.internal('fixture',null,()=>f.store.put('thread',f.thread.id,f.thread.id,{...f.store.get<typeof f.thread>('thread',f.thread.id)!,status:'working',runId:'run-1'}));
+ await writeFile(join(f.binding.path,'one.txt'),'changed again\n');
+ const next=await f.projects.gitStatus(f.projectId,f.thread.id);
+ const blocked=await app.inject({method:'POST',url,payload:{id:randomUUID(),type:'discard',threadId:f.thread.id,payload:{paths:['one.txt'],revision:next.revision,expectedHead:next.head}}});
+ expect(blocked.statusCode).toBe(409);
+ expect(blocked.json()).toMatchObject({error:{code:'ACTION_UNCERTAIN'}});
+ expect(await readFile(join(f.binding.path,'one.txt'),'utf8')).toBe('changed again\n');
+ expect(trashed).toHaveLength(0);
+},60000);

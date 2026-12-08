@@ -6,11 +6,13 @@ import { Store } from '../packages/storage/store';
 import { Service } from '../packages/core/service';
 import type { RuntimeAdapter } from '../packages/contracts';
 import { DEFAULT_PREFERENCES, getPreferences, mergePreferences, projectIdentityKeySchema } from '../packages/contracts/preferences';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
-const cleanup: (() => void)[] = [];
-afterEach(() => cleanup.splice(0).forEach(clean => clean()));
+const cleanup: (() => void | Promise<void>)[] = [];
+afterEach(async () => { for (const clean of cleanup.splice(0)) await clean(); });
 const key = '["local","project-a"]';
-const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 describe('project model defaults preferences', () => {
   it('round-trips a valid entry through mergePreferences', () => {
@@ -47,10 +49,8 @@ describe('project model defaults preferences', () => {
   });
 
   it('surfaces settings.update with an invalid map as INVALID_INPUT', async () => {
-    const root = mkdtempSync(join(tmpdir(), 'project-model-defaults-'));
-    const store = new Store(join(root, 'a'));
-    cleanup.push(() => { store.close(); rmSync(root, { recursive: true, force: true }); });
-    await expect(new Service(store, runtime).command({ id: 'bad-save', type: 'settings.update', payload: { preferences: { projectModelDefaults: { 'not-a-key': { modelId: 'm', thinkingLevel: null } } } } }))
+    const { service } = serviceTestFixture('project-model-defaults-', { runtime, storePath: root => join(root, 'a'), removeRoot: true, cleanup });
+    await expect(service.command({ id: 'bad-save', type: 'settings.update', payload: { preferences: { projectModelDefaults: { 'not-a-key': { modelId: 'm', thinkingLevel: null } } } } }))
       .rejects.toMatchObject({ code: 'INVALID_INPUT' });
   });
 

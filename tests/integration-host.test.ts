@@ -10,7 +10,24 @@ import type {RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup();});
-async function setup(createNativeRuntime?:()=>RuntimeAdapter){const root=await mkdtemp(join(tmpdir(),'harness-integration-host-')),store=new Store(root),stamp=new Date().toISOString();const thread:Thread={id:'owner',title:'owner',projectName:'fixture',projectId:'project',createdAt:stamp,updatedAt:stamp,status:'working',epoch:3,runId:'active-run',modelId:'openai/test',accountId:null,sessionPath:null};store.internal('fixture',null,()=>{store.put('thread',thread.id,thread.id,thread);store.put('workspaceProject','project',null,{id:'project',name:'fixture',authority:{kind:'local'},rootPath:root,createdAt:stamp});});const disabled:string[][]=[];const host=createIntegrationHost({store,workspace:new WorkspaceRepository(store),runtime:{refreshIntegrations:async ids=>{disabled.push(ids);}},createNativeRuntime,capacity:new ModelCapacity(2)});cleanups.push(async()=>{await host.close();store.close();await rm(root,{recursive:true,force:true});});return {host,store,thread,disabled};}
+async function setup(createNativeRuntime?:()=>RuntimeAdapter,promptModules=false){const root=await mkdtemp(join(tmpdir(),'harness-integration-host-')),store=new Store(root),stamp=new Date().toISOString();const thread:Thread={id:'owner',title:'owner',projectName:'fixture',projectId:'project',createdAt:stamp,updatedAt:stamp,status:'working',epoch:3,runId:'active-run',modelId:'openai/test',accountId:null,sessionPath:null};store.internal('fixture',null,()=>{store.put('thread',thread.id,thread.id,thread);store.put('workspaceProject','project',null,{id:'project',name:'fixture',authority:{kind:'local'},rootPath:root,createdAt:stamp});});const disabled:string[][]=[];const host=createIntegrationHost({store,workspace:new WorkspaceRepository(store),runtime:{refreshIntegrations:async ids=>{disabled.push(ids);}},createNativeRuntime,capacity:new ModelCapacity(2),...(promptModules?{promptModules:true}:{})});cleanups.push(async()=>{await host.close();store.close();await rm(root,{recursive:true,force:true});});return {host,store,thread,disabled,root};}
+it('disables integrations and host tools only inside the guarded plain-answer eval lane',async()=>{
+ const {host,thread}=await setup(undefined,true);
+ const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'plain-input',prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa. Produce only the requested JSON object.',modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[]};
+ const settings=await host.settingsFor(input);
+ expect(settings.plainAnswerLane).toBe(true);expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.hostTools).toEqual([]);expect(settings.projectRoot).toBeUndefined();
+ const uncertain=await host.settingsFor({...input,prompt:'Help me choose a useful approach.'});
+ expect(uncertain.plainAnswerLane).toBeUndefined();expect(uncertain.integrations?.enabled.length).toBeGreaterThan(0);expect(uncertain.hostTools?.length).toBeGreaterThan(0);
+});
+it('retains only the lane-selected read-only repository tools while disabling integrations',async()=>{
+ const {host,store,thread,root}=await setup(undefined,true);
+ const grant={id:'project',kind:'project' as const,threadId:thread.id,path:root,label:'project',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ store.internal('fixture.grant',thread.id,()=>store.put('resource',grant.id,thread.id,grant));
+ const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'repository-input',prompt:'Find the exact source line for the capacity symbol. Return path, symbol, line, revision and source. Do not edit files.',modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[grant]};
+ const settings=await host.settingsFor(input);
+ expect(settings.plainAnswerLane).toBe(true);expect(settings.answerLane).toBe('readonly-repository');expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.projectRoot).toBeUndefined();
+ expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['repository_files','repository_read','repository_search']);
+});
 it('uses only current stored thread authority and refuses tool-supplied account or path choices',async()=>{
  const {host}=await setup();await expect(host.additionalTool({name:'integration_list',args:{accountId:'foreign'}},{threadId:'owner',runId:'active-run',epoch:3})).rejects.toThrow(/arguments/i);
  await expect(host.additionalTool({name:'integration_list',args:{}},{threadId:'owner',runId:'old-run',epoch:3})).rejects.toThrow(/owner|stale|run/i);
@@ -96,4 +113,33 @@ it('drains independent native owners before reporting a failed close and retries
   await Promise.all([host.close(),host.close()]);await host.close();
   expect(attempts).toEqual([3,2]);expect(managerClose).toHaveBeenCalledTimes(2);
  }finally{finishSecond();managerClose.mockRestore();}
+});
+
+it('fails closed on malformed owner, archive, settings, or workspace evidence before integration authorization',async()=>{
+ const malformedThread=await setup();
+ malformedThread.store.internal('fixture.bad-owner',malformedThread.thread.id,()=>malformedThread.store.put('thread',malformedThread.thread.id,malformedThread.thread.id,{...malformedThread.thread,modelId:42}));
+ await expect(malformedThread.host.settingsFor({threadId:malformedThread.thread.id,runId:malformedThread.thread.runId!,epoch:malformedThread.thread.epoch,inputId:'bad-owner',prompt:'fixture',modelId:'openai/test',accountId:null,sessionPath:null,resources:[]})).rejects.toMatchObject({code:'EXECUTION_CONTEXT_STORE_INVALID'});
+
+ const malformedArchive=await setup();
+ malformedArchive.store.internal('fixture.bad-archive',malformedArchive.thread.id,()=>malformedArchive.store.put('archivedThread',malformedArchive.thread.id,malformedArchive.thread.id,{notTheThread:'corrupt'}));
+ await expect(malformedArchive.host.settingsFor({threadId:malformedArchive.thread.id,runId:malformedArchive.thread.runId!,epoch:malformedArchive.thread.epoch,inputId:'bad-archive',prompt:'fixture',modelId:'openai/test',accountId:null,sessionPath:null,resources:[]})).rejects.toMatchObject({code:'INTEGRATION_HOST_STORE_INVALID'});
+
+ const malformedSettings=await setup();
+ malformedSettings.store.internal('fixture.bad-settings',null,()=>malformedSettings.store.put('settings','global',null,{theme:'dark',modelId:null,selectedAccounts:'corrupt'}));
+ await expect(malformedSettings.host.settingsFor({threadId:malformedSettings.thread.id,runId:malformedSettings.thread.runId!,epoch:malformedSettings.thread.epoch,inputId:'bad-settings',prompt:'fixture',modelId:'openai/test',accountId:null,sessionPath:null,resources:[]})).rejects.toMatchObject({code:'INTEGRATION_HOST_STORE_INVALID'});
+
+ const malformedBinding=await setup();
+ malformedBinding.store.internal('fixture.bad-binding',malformedBinding.thread.id,()=>{malformedBinding.store.put('thread',malformedBinding.thread.id,malformedBinding.thread.id,{...malformedBinding.thread,workspaceId:'bad-binding'});malformedBinding.store.put('workspaceBinding','bad-binding',malformedBinding.thread.id,{id:'bad-binding',threadId:malformedBinding.thread.id,projectId:malformedBinding.thread.projectId,path:42});});
+ await expect(malformedBinding.host.settingsFor({threadId:malformedBinding.thread.id,runId:malformedBinding.thread.runId!,epoch:malformedBinding.thread.epoch,inputId:'bad-binding',prompt:'fixture',modelId:'openai/test',accountId:null,sessionPath:null,resources:[]})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
+});
+
+it('accepts legacy settings evidence while validating interpreted settings fields',async()=>{
+ const legacy=await setup();
+ legacy.store.internal('fixture.legacy-settings',null,()=>legacy.store.put('settings','global',null,{theme:'dark',selectedAccounts:{openai:null}}));
+ const settings=await legacy.host.settingsFor({threadId:legacy.thread.id,runId:legacy.thread.runId!,epoch:legacy.thread.epoch,inputId:'legacy-settings',prompt:'fixture',modelId:'openai/test',accountId:null,sessionPath:null,resources:[]});
+ expect(settings.integrations).toBeDefined();
+
+ const malformedModel=await setup();
+ malformedModel.store.internal('fixture.bad-model-settings',null,()=>malformedModel.store.put('settings','global',null,{theme:'dark',modelId:42}));
+ await expect(malformedModel.host.settingsFor({threadId:malformedModel.thread.id,runId:malformedModel.thread.runId!,epoch:malformedModel.thread.epoch,inputId:'bad-model-settings',prompt:'fixture',modelId:'openai/test',accountId:null,sessionPath:null,resources:[]})).rejects.toMatchObject({code:'INTEGRATION_HOST_STORE_INVALID'});
 });

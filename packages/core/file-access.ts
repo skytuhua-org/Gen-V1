@@ -1,17 +1,58 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { fileURLToPath } from "node:url";
 import { open, lstat } from "node:fs/promises";
+import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
+import { tmpdir } from "node:os";
+import { z } from "zod";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
 import { assertNotStorage, canonical, resolveGrant, PROTECTED_STORAGE_DIRECTORIES, projectMemoryDeletionLedgerPath } from "./security.ts";
 import { readLinuxBoundFile, withLinuxBoundFileRead, type LinuxReadWitness } from './linux-file-read.ts';
 
 type GuardPath = { path: string; leaf: boolean; dev?: string; ino?: string; empty?: boolean; tree?: boolean; readOnly?: boolean; allowChildWrites?:boolean; childWriteRoot?:string; gitMetadataImport?:boolean };
 export interface GuardEntry { readonly path: string; readonly directory: boolean; readonly dev: string; readonly ino: string; readonly size: number }
+const pathGuardManifestEntrySchema = z.strictObject({
+  path: z.string().min(1).max(32768),
+  directory: z.boolean(),
+  dev: z.string().regex(/^\d{1,20}$/),
+  ino: z.string().regex(/^\d{1,20}$/),
+  size: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
+const pathGuardManifestResponseSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  entries: z.array(pathGuardManifestEntrySchema).max(100000),
+});
+/** Validate the native guard manifest before any path/custody entry is frozen or interpreted. */
+export function parsePathGuardManifestResponse(value: unknown, requestId: string, entryLimit: number): readonly GuardEntry[] | null {
+  const parsed = pathGuardManifestResponseSchema.safeParse(value);
+  if (!parsed.success || parsed.data.id !== requestId || parsed.data.entries.length > entryLimit) return null;
+  return Object.freeze(parsed.data.entries.map(entry => Object.freeze(entry)));
+}
 interface GuardSession { rpc(request: Record<string, unknown>, startupAcquisition?: boolean): Promise<readonly GuardEntry[]>; exited: boolean; loss:Set<()=>void> }
 const sessions = new AsyncLocalStorage<GuardSession>();
+/** Bounded synchronous opened-file reads for trusted package/build metadata.
+ * These inputs may be package-manager hardlinks or symlinks, so this checks
+ * regular-file type, EOF, and size stability without imposing custody ownership. */
+export function readFileSyncBounded(path: string, maxBytes: number): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > maxBytes) throw new HarnessError("RESOURCE_LIMIT", "Resource exceeds its byte limit");
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, length);
+      if (!count) break;
+      length += count;
+    }
+    if (length !== info.size || fstatSync(fd).size !== info.size) throw new HarnessError("RESOURCE_LIMIT", "Resource changed during read");
+    return bytes.subarray(0, length);
+  } finally { closeSync(fd); }
+}
+
 const denied = () => new HarnessError("CAPABILITY_DENIED", "File access check failed — the folder could not be opened safely for this action");
 const nativeGuardFailure = (diagnostics: string) => {
   const nativeMessage = /GUARD_NATIVE_MESSAGE:([^\r\n]*)/.exec(diagnostics)?.[1];
@@ -26,6 +67,49 @@ const exitDiagnosticsGraceMs = 250;
 // Extend only its first acquire, not unrelated reads, writes, or lease releases.
 export function pathGuardRpcDeadline(command: unknown, metadataImport: boolean, startupAcquisition: boolean): number {
   return metadataImport ? 120_000 : command === 'acquire' && startupAcquisition ? 45_000 : 15_000;
+}
+
+// Compiling the fixed C# helper once per Windows user preserves per-operation
+// child custody while avoiding PowerShell startup and repeated Add-Type work.
+// The cache key is the exact source digest, compilation uses a unique draft and
+// atomic rename, and the PowerShell script remains the compatible fallback.
+type WindowsGuardCommand = { executable: string; args: string[] };
+let cachedWindowsGuardCommand: WindowsGuardCommand | undefined;
+function windowsPathGuardCommand(): WindowsGuardCommand {
+  if (cachedWindowsGuardCommand) return cachedWindowsGuardCommand;
+  const script = fileURLToPath(new URL("./windows-path-guard.ps1", import.meta.url));
+  const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
+  cachedWindowsGuardCommand = { executable, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script] };
+  try {
+    const root = process.env.SystemRoot ?? "C:\\Windows";
+    const compiler = [join(root, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), join(root, "Microsoft.NET", "Framework", "v4.0.30319", "csc.exe")].find(existsSync);
+    const source = fileURLToPath(new URL("./windows-path-guard.cs", import.meta.url));
+    if (!compiler || !existsSync(source)) return cachedWindowsGuardCommand;
+    const manifestXml = '<?xml version="1.0" encoding="utf-8"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application></assembly>';
+    const key = createHash("sha256").update(readFileSync(source)).update(manifestXml).digest("hex");
+    const cache = join(process.env.LOCALAPPDATA ?? tmpdir(), "Gen", "path-guard");
+    mkdirSync(cache, { recursive: true });
+    const name = "windows-path-guard-" + key + ".exe";
+    const output = join(cache, name);
+    if (!existsSync(output)) {
+      const directory = mkdtempSync(join(cache, "build-"));
+      const draft = join(directory, "windows-path-guard.exe");
+      const manifest = join(directory, "windows-path-guard.exe.manifest");
+      writeFileSync(manifest, manifestXml);
+      try {
+        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 10_000 });
+        if (!compiled.error && compiled.status === 0 && existsSync(draft)) {
+          try { renameSync(draft, output); } catch (error) { if (!existsSync(output)) throw error; }
+        }
+      } finally {
+        try { rmSync(directory, { recursive: true, force: true }); } catch { /* Temporary compiler output cleanup is best-effort. */ }
+      }
+    }
+    // Never delete other digest-named executables here: another long-lived host can
+    // still have that exact path cached, and removal would break its later operations.
+    if (existsSync(output)) cachedWindowsGuardCommand = { executable: output, args: [] };
+  } catch { /* The fixed PowerShell helper remains the compatible fallback. */ }
+  return cachedWindowsGuardCommand;
 }
 function active(signal: AbortSignal) { if (signal.aborted) throw new HarnessError("CANCELLED", "Filesystem operation cancelled"); }
 
@@ -52,9 +136,9 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
     return withLinuxDirectoryGuard(paths,signal,(current,manifest)=>sessions.run(current,()=>action(manifest)),onLoss);
   }
   if (process.platform !== "win32") throw denied();
-  // Use the system binary and a fixed script: no shell, profiles, PATH lookup or command interpolation.
-  const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  const child = spawn(executable, ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", fileURLToPath(new URL("./windows-path-guard.ps1", import.meta.url))], { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
+  // Use a fixed application-owned helper: no shell, profiles, PATH lookup or command interpolation.
+  const command = windowsPathGuardCommand();
+  const child = spawn(command.executable, command.args, { stdio: ["pipe", "pipe", "pipe"], windowsHide: true });
   child.stdout.setEncoding("utf8");
   const current: GuardSession = { exited: false, rpc: async () => [],loss:new Set(onLoss?[onLoss]:[]) };
   let releasing=false;
@@ -95,13 +179,9 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
         if (!output.endsWith("\n")) return;
         if (output.trim() === request.id) return finish();
         try {
-          const response = JSON.parse(output);
-          if (response.id !== request.id || !Array.isArray(response.entries) || response.entries.length > (metadataImport ? 100000 : 10000)) return finish(denied());
-          for (const entry of response.entries) {
-            if (typeof entry.path !== "string" || typeof entry.directory !== "boolean" || !/^\d+$/.test(entry.dev) || !/^\d+$/.test(entry.ino) || !Number.isSafeInteger(entry.size) || entry.size < 0) return finish(denied());
-            Object.freeze(entry);
-          }
-          finish(undefined, Object.freeze(response.entries));
+          const entries = parsePathGuardManifestResponse(JSON.parse(output), String(request.id), metadataImport ? 100000 : 10000);
+          if (entries === null) return finish(denied());
+          finish(undefined, entries);
         } catch { finish(denied()); }
       };
       const finish = (error?: Error, manifest: readonly GuardEntry[] = []) => {
@@ -189,7 +269,7 @@ export async function replaceOwnedFile(source: string, destination: string, iden
     // Catch edits since the capability read. Native verification repeats this
     // on one opened handle and denies in-place writes until the rename ends.
     // An external atomic save can still replace the destination pathname.
-    if(target&&createHash('sha256').update(await readBoundFile(destination,32*1024*1024)).digest('hex')!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
+    if(target&&sha256Hex(await readBoundFile(destination,32*1024*1024))!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
     active(signal);
     // Race regression coverage injects inside custody, immediately before native commit.
     await beforeNativeReplace?.(destination);
@@ -282,7 +362,8 @@ export async function readBoundFile(path: string, maxBytes: number, identity?: P
     let length = 0;
     while (length < bytes.length) { const part = await file.read(bytes, length, bytes.length - length, length); if (!part.bytesRead) break; length += part.bytesRead; }
     if (length > maxBytes || length > info.size) throw new HarnessError("RESOURCE_LIMIT", "Resource grew during read");
-    if ((await file.stat()).nlink !== 1) throw denied();
+    const after = await file.stat();
+    if (length !== info.size || after.nlink !== 1 || after.size !== info.size) throw denied();
     return bytes.subarray(0, length);
   } finally { await file.close(); }
 }

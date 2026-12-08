@@ -1,7 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { build } from "esbuild";
+import { describe, expect, it } from "vitest";
 import { basename } from "node:path";
-import { chromium, expect as browserExpect, type Browser, type Page } from "@playwright/test";
+import { expect as browserExpect, type Page } from "@playwright/test";
+import { bundledBrowserFixture } from "./fixtures/bundled-browser.ts";
 
 // Exercises the real components in a browser DOM; only the two API boundary
 // modules are substituted (same convention as credential-entry-ime and
@@ -34,21 +34,31 @@ export const decideOperationProjectTrust=async(args)=>{window.decisions.push(arg
 export const revokeOperationProjectTrust=async(args)=>{window.revocations.push(args);return {};};
 `;
 
-const unavailableMode = { state: "unavailable", reason: "No approved driver", modes: [
-	{ mode: "FRESH_VERIFICATION_BROWSER", reason: "No driver" },
-	{ mode: "CONSENTED_EXISTING_TAB", reason: "No driver" },
-] };
-const consentModel = { state: "consent", modes: [], pendingConsent: {
-	mode: "CONSENTED_EXISTING_TAB", requestedObserve: true,
-	requestedOperations: ["click", "type"], allowedOrigins: ["https://example.test"],
-} };
-const activeModel = { state: "active", modes: [], expiryMs: 45_000, activeGrant: {
-	mode: "FRESH_VERIFICATION_BROWSER",
-	target: { kind: "BROWSER_TAB" },
-	capturePermission: true,
-	permittedOperations: ["click"],
-	allowedOrigins: ["https://example.test"],
-} };
+const controlOwner = { threadId: "t1", runId: null, epoch: 0, projectId: null, workspaceId: null, accountBinding: null };
+const controlTarget = { kind: "BROWSER_TAB", creationIdentity: "tab-1", sessionIdentity: "nav-1", origin: "https://example.test" };
+const controlModel = (overrides: Record<string, unknown> = {}) => ({
+	state: "unavailable", liveControlActive: false,
+	modes: [
+		{ mode: "FRESH_VERIFICATION_BROWSER", available: false, reason: "No driver" },
+		{ mode: "CONSENTED_EXISTING_TAB", available: false, reason: "No driver" },
+	],
+	permissions: { observe: false, interact: false }, expiryMs: null, activeGrant: null, pendingConsent: null,
+	stopAvailable: false, reason: "No approved driver", ...overrides,
+});
+const pendingConsent = {
+	consentId: "consent-1", owner: controlOwner, mode: "CONSENTED_EXISTING_TAB", requestedObserve: true,
+	requestedOperations: ["CLICK", "TYPE"], allowedOrigins: ["https://example.test"], state: "PENDING", reason: null,
+	createdAtMs: 1, resolvedAtMs: null,
+};
+const activeGrant = {
+	grantId: "grant-1", owner: controlOwner, deviceIdentity: { deviceId: "device-1", sessionId: "session-1" },
+	mode: "FRESH_VERIFICATION_BROWSER", target: controlTarget, capturePermission: true,
+	permittedOperations: ["CLICK"], allowedOrigins: ["https://example.test"], issuedAtMs: 1, expiresAtMs: 600001,
+	revocationGeneration: 0,
+};
+const unavailableMode = controlModel();
+const consentModel = controlModel({ state: "consent", pendingConsent, reason: null });
+const activeModel = controlModel({ state: "active", liveControlActive: true, expiryMs: 45_000, activeGrant, stopAvailable: true, reason: null });
 const trustView = (decision: string, enabled = true) => ({
 	enabled, reviewId: "rv-1", expiresAt: "2100-01-01T00:00:00.000Z",
 	current: { trustId: "trust-1", revision: 5, decision },
@@ -60,61 +70,50 @@ const trustView = (decision: string, enabled = true) => ({
 });
 
 describe("web guard panels", () => {
-	let browser: Browser, script: string;
-	beforeAll(async () => {
-		script = (await build({
-			stdin: { contents: fixture, resolveDir: process.cwd(), loader: "tsx" },
-			bundle: true, write: false, format: "iife", platform: "browser", jsx: "automatic",
-			loader: { ".css": "empty" }, define: { "process.env.NODE_ENV": '"production"' },
-			plugins: [{
-				name: "stub-api-boundaries",
-				setup(plugin) {
-					plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
-						basename(args.importer) === "ControlConsentPanel.tsx" ? { path: "api", namespace: "stub" } : undefined);
-					plugin.onResolve({ filter: /^\.\/operation-project-trust-api$/ }, (args) =>
-						basename(args.importer) === "OperationProjectTrust.tsx" ? { path: "trust-api", namespace: "stub" } : undefined);
-					plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
-					plugin.onLoad({ filter: /^trust-api$/, namespace: "stub" }, () => ({ loader: "ts", contents: trustApiStub }));
-				},
-			}],
-		})).outputFiles[0]!.text;
-		browser = await chromium.launch({ headless: true, ...(process.platform === "win32" ? { channel: "msedge" } : {}) });
+	const browserFixture = bundledBrowserFixture(fixture, {
+		plugins: [{
+			name: "stub-api-boundaries",
+			setup(plugin) {
+				plugin.onResolve({ filter: /^\.\/api$/ }, (args) =>
+					basename(args.importer) === "ControlConsentPanel.tsx" ? { path: "api", namespace: "stub" } : undefined);
+				plugin.onResolve({ filter: /^\.\/operation-project-trust-api$/ }, (args) =>
+					basename(args.importer) === "OperationProjectTrust.tsx" ? { path: "trust-api", namespace: "stub" } : undefined);
+				plugin.onLoad({ filter: /^api$/, namespace: "stub" }, () => ({ loader: "ts", contents: apiStub }));
+				plugin.onLoad({ filter: /^trust-api$/, namespace: "stub" }, () => ({ loader: "ts", contents: trustApiStub }));
+			},
+		}],
 	});
-	afterAll(async () => { await browser?.close(); });
 	const render = async (seed: Record<string, unknown>): Promise<Page> => {
-		const page = await browser.newPage();
-		await page.setContent('<div id="root"></div>');
-		await page.evaluate(
-			(values) => Object.assign(window, {
-				operation: { threadId: "t1", id: "op-1", revision: 3, status: "running" },
-				owner: undefined,
-			}, values),
-			seed,
-		);
-		await page.addScriptTag({ content: script });
+		const page = await browserFixture.open({
+			beforeScript: page => page.evaluate(
+				(values) => Object.assign(window, {
+					operation: { threadId: "t1", id: "op-1", revision: 3, status: "running" },
+					owner: undefined,
+				}, values),
+				seed,
+			),
+		});
 		return page;
 	};
 
 	it("consent: stays silent while control is unavailable without pending consent", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, controlModel: null, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, controlModel: null, trustView: trustView("required", false) });
 		await expect.poll(() => page.evaluate(() => (window as any).fetchUrls.length)).toBeGreaterThan(0);
 		await browserExpect(page.locator(".control-consent-panel")).toHaveCount(0);
-		await page.close();
 	});
 	it("consent: unavailable with pending consent lists per-mode reasons and disables Stop", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: consentModel.pendingConsent } }, controlModel: null, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: consentModel.pendingConsent } }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Unavailable");
 		await browserExpect(panel).toContainText("Fresh verification browser: unavailable (No driver)");
 		await browserExpect(panel.getByRole("button", { name: "Stop" })).toBeDisabled();
-		await page.close();
 	});
 	it("consent: pending consent names mode, observe/interact and origins; nothing to stop yet", async () => {
-		const page = await render({ controlResponse: { control: consentModel }, controlModel: null, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: consentModel }, controlModel: null, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Needs permission");
 		await browserExpect(panel).toContainText("Consented existing tab");
-		await browserExpect(panel).toContainText("Observe: requested · Interact: click, type");
+		await browserExpect(panel).toContainText("Observe: requested · Interact: CLICK, TYPE");
 		await browserExpect(panel).toContainText("Origins: https://example.test");
 		// Consent state has no active control, so there is nothing to stop: the
 		// surface offers Approve (disabled until an explicit target is chosen,
@@ -122,26 +121,23 @@ describe("web guard panels", () => {
 		expect(await panel.getByRole("button", { name: "Stop" }).count()).toBe(0);
 		await browserExpect(panel.getByRole("button", { name: "Approve" })).toBeDisabled();
 		await browserExpect(panel.getByRole("button", { name: "Decline" })).toBeEnabled();
-		await page.close();
 	});
 	it("consent: an active grant shows the controlled target and Stop sends control.stop", async () => {
-		const page = await render({ controlResponse: { control: activeModel }, controlModel: activeModel, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: activeModel }, controlModel: activeModel, trustView: trustView("required", false) });
 		const panel = page.locator(".control-consent-panel");
 		await browserExpect(panel).toContainText("Controlled tab");
-		await browserExpect(panel).toContainText("Observe allowed · Interact click");
+		await browserExpect(panel).toContainText("Observe allowed · Interact CLICK");
 		await panel.getByRole("button", { name: "Stop" }).click();
 		await expect.poll(() => page.evaluate(() => (window as any).commands)).toEqual([{ type: "control.stop", payload: {}, threadId: "t1" }]);
-		await page.close();
 	});
 
 	it("project trust: a disabled review renders nothing", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required", false) });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required", false) });
 		await expect.poll(() => page.evaluate(() => (window as any).readiness?.key)).toBe("k1");
 		await browserExpect(page.locator(".project-trust-summary")).toHaveCount(0);
-		await page.close();
 	});
 	it("project trust: a required review shows the label and enables approval only after the host checkbox", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required") });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("required") });
 		const panel = page.locator(".project-trust-summary");
 		await browserExpect(panel).toContainText("Project trust required");
 		await browserExpect(page.getByRole("button", { name: "Revoke project trust" })).toHaveCount(0);
@@ -156,10 +152,9 @@ describe("web guard panels", () => {
 			threadId: "t1", operationId: "op-1", operationRevision: 3,
 			reviewId: "rv-1", expectedTrustRevision: 5, decision: "trusted", executionMode: "TRUSTED_HOST",
 		}]);
-		await page.close();
 	});
 	it("project trust: a trusted decision offers revoke with the recorded trust identity", async () => {
-		const page = await render({ controlResponse: { control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("trusted") });
+		const page = await render({ controlResponse: { seq: 1, control: { ...unavailableMode, pendingConsent: null } }, trustView: trustView("trusted") });
 		const panel = page.locator(".project-trust-summary");
 		await browserExpect(panel).toContainText("Trusted reviewed bytes");
 		await expect.poll(() => page.evaluate(() => (window as any).readiness)).toEqual({ key: "k1", allowed: true });
@@ -168,6 +163,5 @@ describe("web guard panels", () => {
 			threadId: "t1", operationId: "op-1", operationRevision: 3,
 			trustId: "trust-1", expectedTrustRevision: 5,
 		}]);
-		await page.close();
 	});
 });

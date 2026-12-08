@@ -1,13 +1,9 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {mkdtempSync,rmSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join} from 'node:path';
-import {Service} from '../packages/core/service.ts';
-import {Store} from '../packages/storage/store.ts';
 import type {RuntimeAdapter,StartRun,Thread,Message} from '../packages/contracts/index.ts';
 import type {CiFailureReport} from '../packages/contracts/ci-failures.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{vi.restoreAllMocks();__setCapabilityFlagForTests('workspace.ciFixV1',undefined);for(const close of cleanups.splice(0))await close();});
@@ -16,12 +12,10 @@ const job=(id:string,over:Partial<CiFailureReport['jobs'][number]>={})=>({id,che
 const reportFixture=(jobs:CiFailureReport['jobs']):CiFailureReport=>({id:'r'.repeat(64),repo:'example/fixture',number:12,headOid:'a'.repeat(40),localHead:'b'.repeat(40),observedAt:new Date().toISOString(),jobs,omittedJobs:0});
 
 async function setup(options:{report?:CiFailureReport|Error;withProject?:boolean}={}){
- const dir=mkdtempSync(join(tmpdir(),'ci-send-')),store=new Store(dir);
  let run:StartRun|undefined;
  const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[{id:'test/model',provider:'test',name:'Model'}],start:async input=>{run=input;},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
  const ciFailureReport=vi.fn(async()=>{if(options.report instanceof Error)throw options.report;return options.report!;});
- const service=new Service(store,runtime,{ciFailureReport});
- cleanups.push(async()=>{await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});});
+ const {store,service}=serviceTestFixture('ci-send-',{runtime,serviceOptions:{ciFailureReport},removeRoot:true,cleanup:cleanups});
  const thread=(await service.command({id:crypto.randomUUID(),type:'thread.create',payload:{}})).result as Thread;
  if(options.withProject!==false)store.internal('rebind',thread.id,()=>{store.put('thread',thread.id,thread.id,{...thread,projectId:'project-1'});});
  const send=(payload:Record<string,unknown>)=>service.command({id:crypto.randomUUID(),type:'message.send',threadId:thread.id,payload:{content:'Investigate the failures',modelId:'test/model',...payload}});

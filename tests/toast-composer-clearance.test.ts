@@ -1,7 +1,6 @@
-import { afterAll, beforeAll, it } from 'vitest';
-import { build } from 'esbuild';
-import { chromium, expect as browserExpect, type Browser, type Page } from '@playwright/test';
-import { resolve } from 'node:path';
+import { it } from 'vitest';
+import { expect as browserExpect, type Page } from '@playwright/test';
+import { bundledAssetPageFixture } from './fixtures/bundled-browser.ts';
 
 // Issue #2329: the toast stack clears the registered docked composer by 12px,
 // tracks its height live, and falls back to the bottom edge when the dock is
@@ -30,21 +29,10 @@ function App() {
 }
 createRoot(document.getElementById('root')!).render(<App />);
 `;
-
-let browser: Browser, javascript: string, css: string;
-beforeAll(async () => {
-  const bundle = await build({ stdin: { contents: entry, resolveDir: resolve('.'), loader: 'tsx' }, bundle: true, write: false, outfile: 'fixture.js', format: 'iife', platform: 'browser', jsx: 'automatic', jsxImportSource: 'react', define: { 'process.env.NODE_ENV': '"production"' } });
-  javascript = bundle.outputFiles.find(file => file.path.endsWith('.js'))!.text;
-  css = bundle.outputFiles.find(file => file.path.endsWith('.css'))?.text ?? '';
-  browser = await chromium.launch({ headless: true, ...(process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? { executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE } : {}) });
-}, 30_000);
-afterAll(async () => { await browser?.close(); });
+const openStyled = bundledAssetPageFixture(entry, {launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {}});
 
 async function mount(width = 960, height = 800): Promise<Page> {
-  const page = await browser.newPage({ viewport: { width, height } });
-  await page.setContent('<div id="root"></div>');
-  await page.addStyleTag({ content: css });
-  await page.addScriptTag({ content: javascript });
+  const page = await openStyled({newPage: {viewport: {width, height}}});
   await page.locator('[data-testid="dock"]').waitFor();
   await page.evaluate(() => (window as unknown as { fixture: { toast: () => void } }).fixture.toast());
   await page.locator('.ui-toast').waitFor();

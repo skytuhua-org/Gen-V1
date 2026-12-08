@@ -1,10 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('node-pty is unavailable in tests'); } }));
-import { mkdtempSync, mkdirSync, writeFileSync, rmSync, statSync } from 'node:fs';
+import { mkdirSync, writeFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
-import { tmpdir } from 'node:os';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
 import { workspaceHost } from '../apps/server/workspace-host.ts';
 import { handleDomainTool, type DomainContext } from '../packages/capabilities/index.ts';
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
@@ -14,6 +11,9 @@ import { ProjectSearch } from '../packages/workspace/project-search.ts';
 import { FILE_POLICY_DENIED, FILE_POLICY_DENIED_MESSAGE } from '../packages/contracts/agent-file-policy.ts';
 import { withPathGuard } from '../packages/core/file-access.ts';
 import type { DataRecord, ResourceGrant, RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
+import type { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 vi.mock('../packages/core/file-access.ts', async original => ({
 	...await original<typeof import('../packages/core/file-access.ts')>(),
@@ -24,10 +24,10 @@ beforeEach(() => { vi.mocked(withPathGuard).mockImplementation(async (_paths, si
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
 
-const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 async function fixture() {
-	const root = mkdtempSync(join(tmpdir(), 'harness-file-policy-'));
+	const { root, store, service } = serviceTestFixture('harness-file-policy-', { runtime, storePath: root => join(root, 'data'), removeRoot: true, cleanup });
 	const project = join(root, 'project');
 	mkdirSync(join(project, 'secrets'), { recursive: true });
 	mkdirSync(join(project, 'src'), { recursive: true });
@@ -35,9 +35,6 @@ async function fixture() {
 	writeFileSync(join(project, 'secrets', 'token.txt'), 'secret');
 	writeFileSync(join(project, 'src', 'app.ts'), 'export {}');
 	writeFileSync(join(project, 'AGENTS.md'), 'Follow the repo rules.\n');
-	const store = new Store(join(root, 'data'));
-	const service = new Service(store, runtime);
-	cleanup.push(async () => { await service.dispose(); store.close(); rmSync(root, { recursive: true, force: true }); });
 	return { root, project, store, service };
 }
 

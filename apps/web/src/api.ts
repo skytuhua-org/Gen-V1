@@ -2,6 +2,8 @@ import { z } from 'zod';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
+import {skillDetailResponseSchema,skillProposalResponseSchema,type SkillDetail,type SkillProposal} from '../../../packages/contracts/skills.ts';
+import {toolEffectContextResponseSchema,toolEffectObservationResponseSchema} from '../../../packages/contracts/tool-effects.ts';
 
 export class ApiError extends Error {
   constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
@@ -50,7 +52,7 @@ function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!parsed.success) throw invalidResponse();
   return parsed.data;
 }
-const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
+export const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
 
 const nonEmpty = z.string().min(1);
 const bootstrapSchema = z.object({ csrfToken: nonEmpty, widgetOrigin: nonEmpty.optional() });
@@ -150,8 +152,13 @@ export const getShellSettings = () => authenticated(() => fetch('/api/shell-sett
 export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal) {
   return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
 }
-export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillDetail>);};
-export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillProposal>);
+const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: z.boolean() });
+export interface ComposerEnhanceInput { draft: string; target: { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string } }
+export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<{ draft: string; usedProjectContext: boolean }> {
+  return authenticated(() => fetch('/api/composer-enhance', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerEnhanceSchema));
+}
+export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillDetailResponseSchema)).then(value=>value as SkillDetail);};
+export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillProposalResponseSchema)).then(value=>value as SkillProposal);
 // Catalog reads are deduplicated app-wide while in flight: every composer, Settings and
 // background surface asks for the same binding's catalog, and uncoordinated effect refires
 // once fired 45 requests in a single test — well past the server's per-session budget of 30.
@@ -294,6 +301,9 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
 export interface ToolEffectRecord {
   effectId: string;
   invocationId: string;
+  attemptId: number;
+  parentInvocationId: string | null;
+  threadId: string;
   toolId: string;
   state: string;
   publicRedactedSummary: string;
@@ -306,12 +316,12 @@ export interface ToolEffectRecord {
   transitions: { from: string | null; to: string; at: string; note?: string }[];
   outcome?: { value?: unknown; error?: string };
 }
-export interface ToolEffectApproval { approvalId: string; operationId: string; expiresAt: string; issuedAt: string; remainingUses: number; issuer: string }
+export interface ToolEffectApproval { approvalId: string; operationId: string; owner: { threadId: string; runId: string | null; epoch: number; projectId: string | null; workspaceId: string | null; accountBinding: string | null }; targetPreconditions: string[]; expiresAt: string; issuedAt: string; remainingUses: number; issuer: string }
 export interface ToolEffectObservation { effect: ToolEffectRecord | null; approval: ToolEffectApproval | null; freshness: 'CURRENT' | 'STALE' | 'INDETERMINATE'; coverage: string[] }
 export const getToolEffectObservation = async (threadId: string, invocationId: string): Promise<ToolEffectObservation> => {
-  const context = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })).then(read<{ scopeKey: string; coverage: string[] }>);
+  const context = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(toolEffectContextResponseSchema));
   try {
-    const observation = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}/observations?` + new URLSearchParams({ scopeKey: context.scopeKey, invocationId }), { credentials: 'same-origin', cache: 'no-store' })).then(read<{ effect: ToolEffectRecord; approval: ToolEffectApproval | null; freshness: ToolEffectObservation['freshness'] }>);
+    const observation = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}/observations?` + new URLSearchParams({ scopeKey: context.scopeKey, invocationId }), { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(toolEffectObservationResponseSchema)).then(value=>value as {effect: ToolEffectRecord; approval: ToolEffectApproval | null; freshness: ToolEffectObservation['freshness']});
     return { ...observation, coverage: context.coverage };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'NOT_FOUND')

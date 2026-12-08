@@ -1,12 +1,3 @@
-import { defineConfig } from 'vite';
-import { realpathSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { tmpdir } from 'node:os';
-import isolated from './vite.config';
+import {e2eViteConfig} from './vite.config';
 
-const root = resolve(import.meta.dirname, '../..');
-export default defineConfig({
-  ...isolated,
-  cacheDir: resolve(tmpdir(), 'wo-2-6-vite'),
-  server: { ...isolated.server, port: 5496, fs: { allow: [root, realpathSync(resolve(root, 'node_modules'))] } },
-});
+export default e2eViteConfig({tmpCache:'wo-2-6-vite',port:5496});

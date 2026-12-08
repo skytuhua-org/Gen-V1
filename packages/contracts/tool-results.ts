@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
 import { toolOwnerSchema, type ToolOwner } from './tool-effects.ts';
+import { isPlainJsonValue } from './json-evidence.ts';
 
 /** M12 prerequisite subset: private host results, not public DataRecords. */
 export const TOOL_RESULT_LIMITS = Object.freeze({
@@ -15,16 +16,16 @@ const id = z.string().min(1).max(200);
 const hash = Sha256Hex;
 export const privateToolResultRefSchema = z.string().regex(/^result_[a-f0-9]{32}$/);
 export const toolResultStatusSchema = z.enum(['SUCCEEDED', 'FAILED']);
-export type ToolResultStatus = z.infer<typeof toolResultStatusSchema>;
+type ToolResultStatus = z.infer<typeof toolResultStatusSchema>;
 export const toolResultGrantSchema = z.strictObject({
   resourceId: id,
   grantDigest: hash,
   path: z.string().min(1).max(1024).refine(path => !path.includes('\0')).optional(),
 });
 export type ToolResultGrantV1 = z.infer<typeof toolResultGrantSchema>;
-export const toolResultErrorSchema = z.strictObject({ code: id, message: z.string().max(8192), details: z.unknown().optional() });
+export const toolResultErrorSchema = z.strictObject({ code: id, message: z.string().max(8192), details: z.unknown().refine(isPlainJsonValue, 'Error details must be exact JSON data').optional() });
 export type ToolResultErrorV1 = z.infer<typeof toolResultErrorSchema>;
-export type ToolResultContentType = 'application/json' | 'text/plain';
+type ToolResultContentType = 'application/json' | 'text/plain';
 
 export interface ToolResultMetadataV1 {
   resultRef: string;

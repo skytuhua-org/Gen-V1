@@ -1,5 +1,5 @@
 import {describe,it,expect,beforeEach,afterEach} from 'vitest';
-import {mkdtempSync,writeFileSync,symlinkSync,rmSync,realpathSync} from 'node:fs';
+import {mkdtempSync,writeFileSync,symlinkSync,rmSync,realpathSync,linkSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {HookSettings,hookSettingsFor} from '../packages/core/hook-settings.ts';
@@ -90,6 +90,9 @@ describe('HookSettings',()=>{
   rmSync(file);symlinkSync(join(dir,'outside.json'),file);
   await expect(s.read()).rejects.toMatchObject({code:'HOOKS_UNAVAILABLE'});
   rmSync(file);writeFileSync(file,' '.repeat(2*1024*1024+1));
+  await expect(s.read()).rejects.toMatchObject({code:'HOOKS_UNAVAILABLE'});
+  rmSync(file);writeFileSync(file,JSON.stringify({version:1,revision:0,enabled:true,hooks:[]}));
+  linkSync(file,join(dir,'hooks-alias.json'));
   await expect(s.read()).rejects.toMatchObject({code:'HOOKS_UNAVAILABLE'});
  });
  it('protects the hooks storage directory from agent file tools',()=>{

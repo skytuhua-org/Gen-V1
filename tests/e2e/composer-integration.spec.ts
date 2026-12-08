@@ -37,7 +37,7 @@ test('the resume strip stays reachable above the composer while reading earlier 
 });
 test('integrated composer preserves a PR draft and displays only recorded diff counts',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads[0].projectId='project';snapshot.data.push({id:'diff',threadId:'task-thread',revision:1,createdAt:new Date().toISOString(),provenance:'resource fixture; git diff; exact source',value:{stdout:'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1,2 @@\n-old\n+new\n+next\n'}});
- const host=await serveTaskFixture(page,snapshot);await page.route('**/api/projects/project/context*',route=>route.fulfill({json:{project:{id:'project',name:'Fixture project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00Z'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:2,removed:1,files:1},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:true}}}));await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep my context');
+ const host=await serveTaskFixture(page,snapshot);await page.route('**/api/projects/project/publish/draft*',route=>route.fulfill({status:403,json:{error:{code:'CAPABILITY_DENIED',message:'Workspace publishing is disabled.'}}}));await page.route('**/api/projects/project/context*',route=>route.fulfill({json:{project:{id:'project',name:'Fixture project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00Z'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:2,removed:1,files:1},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:true}}}));await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep my context');
  await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toContainText('+2');await page.getByRole('button',{name:'Create PR',exact:true}).click();await expect(draft).toHaveValue('Create a pull request for the current changes.\n\nKeep my context');expect(host.commands.filter(command=>command.type==='message.send')).toHaveLength(0);
  await page.reload();await expect(draft).toHaveValue('Create a pull request for the current changes.\n\nKeep my context');await page.getByRole('button',{name:'Inspect changes',exact:true}).click();await expect(page.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
 });
@@ -177,7 +177,7 @@ test('composer focus restoration preserves a dialog opened during send',async({p
  await draft.fill('focus probe');
  await draft.press('Enter');
  await expect.poll(()=>sendSeen).toBe(true);
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const settings=page.getByRole('dialog',{name:'Settings',exact:true});
  await expect(settings).toBeVisible();
  releaseSend();
@@ -273,6 +273,9 @@ test('disabled composer controls expose their reasons through aria-describedby',
  const sendDesc=await send.getAttribute('aria-describedby');
  expect(sendDesc).toBeTruthy();
  await expect(page.locator('[id="'+sendDesc+'"]')).toHaveText('Connect an available model in Settings to send.');
+ await page.getByRole('textbox',{name:'Message',exact:true}).fill('Keep this draft visible');
+ await expect(page.locator('.composer-caption')).toContainText('The model used by this conversation is unavailable.');
+ await expect(page.locator('.composer-caption')).not.toContainText('Enhance is unavailable for this model.');
 });
 test('the disabled new-conversation saved-drafts trigger exposes its reason through aria-describedby',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads=[];snapshot.activeThreadId=null;snapshot.messages=[];

@@ -255,6 +255,15 @@ it.each(['args', 'resourceIds', 'kind', 'run', 'epoch', 'account', 'project', 'w
   expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
 });
 
+it.each(['operation', 'thread'] as const)('quarantines recorded success when the %s row has foreign SQL custody', async kind => {
+  const { store, ledger } = await fixture();
+  commitAdmittedOperation(store, ledger);
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', kind, kind === 'operation' ? 'op-crash' : 'thread-1');
+  const outcome = recoverEffects(store, ledger);
+  expect(outcome.uncertain).toEqual(['operation:op-crash@1']);
+  expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+});
+
 it('quarantines malformed persisted recovery intent without terminating startup', async () => {
   const { store, ledger } = await fixture();
   commitAdmittedOperation(store, ledger);
@@ -308,4 +317,29 @@ it('fails closed for an unclassified replay value', async () => {
   expect(retryDecision({ ...ledger.get('retry-unknown')!, state: 'FAILED' },
     { ...definition, replayClass: 'FUTURE' as typeof definition.replayClass }, true))
     .toEqual({ retry: false, reason: 'unclassified_replay' });
+});
+
+
+it('fails closed when a live stored effect key does not match its durable identity', async () => {
+  const { store, ledger } = await fixture();
+  await expect(ledger.invoke(
+    { call: { name: 'task_delegate', args: { commandId: 'identity-corrupt', tasks: [] } }, ctx, thread: thread(), role: 'run' },
+    async () => undefined)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+  const effect = store.get<Record<string, unknown>>('toolEffect', 'identity-corrupt')!;
+  store.internal('fixture.mismatched-effect', 'thread-1', () => store.put('toolEffect', 'identity-corrupt', 'thread-1', { ...effect, invocationId: 'different-invocation' }));
+  expect(() => recoverEffects(store)).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+  expect(() => reconcileEffect(store, 'identity-corrupt')).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
+});
+
+it('does not let a malformed terminal receipt block recovery of live effects', async () => {
+  const { store, ledger } = await fixture();
+  await ledger.invoke({ call: call('terminal-corrupt'), ctx, thread: thread(), role: 'run' }, async () => 1);
+  await expect(ledger.invoke(
+    { call: { name: 'task_delegate', args: { commandId: 'live-recovery', tasks: [] } }, ctx, thread: thread(), role: 'run' },
+    async () => undefined)).rejects.toMatchObject({ code: 'APPROVAL_REQUIRED' });
+  const terminal = store.get<Record<string, unknown>>('toolEffect', 'terminal-corrupt')!;
+  store.internal('fixture.corrupt-terminal', 'thread-1', () => store.put('toolEffect', 'terminal-corrupt', 'thread-1', { ...terminal, invocationId: 'different-terminal' }));
+  expect(recoverEffects(store).interrupted).toEqual(['live-recovery']);
+  expect(ledger.get('live-recovery')?.state).toBe('FAILED');
+  expect(() => reconcileEffect(store, 'terminal-corrupt')).toThrowError(expect.objectContaining({ code: 'EFFECT_STORE_INVALID' }));
 });

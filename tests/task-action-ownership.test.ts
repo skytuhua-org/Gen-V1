@@ -1,6 +1,6 @@
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {type Browser, type Page} from '@playwright/test';
+import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
 
 declare global {
   interface Window {
@@ -81,14 +81,13 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 describe('task action ownership', () => {
   let browser: Browser, script: string;
   beforeAll(async () => {
-    script = (await build({stdin:{contents:fixture,resolveDir:process.cwd(),loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless:true,...(process.env.GEN_TEST_CHROMIUM_EXECUTABLE?{executablePath:process.env.GEN_TEST_CHROMIUM_EXECUTABLE}:process.platform==='win32'?{channel:'msedge'}:{})});
+    ({ browser, script } = await createBundledBrowser(fixture, {
+      launch: process.env.GEN_TEST_CHROMIUM_EXECUTABLE ? {executablePath: process.env.GEN_TEST_CHROMIUM_EXECUTABLE} : {},
+    }));
   });
   afterAll(async () => { await browser?.close(); });
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await openBundledPage(browser, script);
     await page.locator('#owner').waitFor();
     return page;
   }

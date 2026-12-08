@@ -13,12 +13,12 @@ function fixture() {
   const widgets = { ...app, server: { address: () => ({ port: 4318 }) } };
   const factories = { acquireProfile: vi.fn(() => profile), createStore: vi.fn(() => store), createRuntime: vi.fn(() => runtime), createService: vi.fn(() => service),
     buildServer: vi.fn(async () => app), buildWidgetServer: vi.fn(async () => widgets), loadPlugins: vi.fn(async () => { throw Error('No plugins in this composition fixture'); }) } as unknown as HostFactories;
-  return { runtime, service, factories };
+  return { profile, store, runtime, service, app, widgets, factories };
 }
 
 it('reads only finite capability environment keys with the existing exact enablement values', () => {
-  const configured = readHostOptions({ HARNESS_FLAG_MEMORY_PROJECT_V1: '1', HARNESS_FLAG_CONTEXT_COMPILER_V1: 'true', HARNESS_FLAG_TOOLS_DEFERRED_V1: 'TRUE', HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1: '0', HARNESS_FLAG_UNKNOWN: 'true' });
-  expect(configured.capabilityFlags).toEqual({ 'memory.projectV1': true, 'context.compilerV1': true, 'tools.deferredV1': false, 'memory.externalRecallExperimentV1': false });
+  const configured = readHostOptions({ HARNESS_FLAG_MEMORY_PROJECT_V1: '1', HARNESS_FLAG_CONTEXT_COMPILER_V1: 'true', HARNESS_FLAG_TOOLS_DEFERRED_V1: 'TRUE', HARNESS_FLAG_MEMORY_EXTERNAL_RECALL_EXPERIMENT_V1: '0', HARNESS_FLAG_WORKSPACE_SECRET_SCAN_V1: '1', HARNESS_FLAG_UNKNOWN: 'true' });
+  expect(configured.capabilityFlags).toEqual({ 'memory.projectV1': true, 'context.compilerV1': true, 'tools.deferredV1': false, 'memory.externalRecallExperimentV1': false, 'workspace.secretScanV1': true });
   expect(Object.isFrozen(configured.capabilityFlags)).toBe(true);
   expect(Object.values(registeredCapabilityFlags()).every(value => value === false)).toBe(true);
 });
@@ -41,6 +41,39 @@ it('applies trusted host capabilities before runtime and Service construction an
     expect(Object.entries(flags).filter(([key, value]) => value && !['memory.projectV1', 'context.compilerV1'].includes(key))).toEqual([]);
   }
   await host.close(); expect(Object.values(registeredCapabilityFlags()).every(value => value === false)).toBe(true);
+});
+
+it('still releases profile and capability custody when subsystem close fails', async () => {
+  const f = fixture();
+  f.app.close.mockRejectedValueOnce(Error('app close rejected'));
+  f.service.dispose.mockRejectedValueOnce(Error('service dispose rejected'));
+  const host = await launchHost({ ...options, capabilityFlags: { 'memory.projectV1': true } }, f.factories);
+  const failure = await host.close().then(() => null, (cause: unknown) => cause);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect((failure as AggregateError).errors.map(error => error instanceof Error ? error.message : String(error))).toEqual(expect.arrayContaining(['app close rejected', 'service dispose rejected']));
+  expect(f.profile.close).toHaveBeenCalledOnce();
+  expect(capabilityEnabled('memory.projectV1')).toBe(false);
+});
+
+it('still releases profile and capability custody when store close fails', async () => {
+  const f = fixture();
+  f.store.close.mockImplementation(() => { throw Error('store close rejected'); });
+  const host = await launchHost({ ...options, capabilityFlags: { 'memory.projectV1': true } }, f.factories);
+  const failure = await host.close().then(() => null, (cause: unknown) => cause);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect((failure as AggregateError).errors.map(error => error instanceof Error ? error.message : String(error))).toContain('store close rejected');
+  expect(f.profile.close).toHaveBeenCalledOnce();
+  expect(capabilityEnabled('memory.projectV1')).toBe(false);
+});
+
+it('releases capability custody even when profile close fails', async () => {
+  const f = fixture();
+  f.profile.close.mockImplementation(() => { throw Error('profile close rejected'); });
+  const host = await launchHost({ ...options, capabilityFlags: { 'memory.projectV1': true } }, f.factories);
+  const failure = await host.close().then(() => null, (cause: unknown) => cause);
+  expect(failure).toBeInstanceOf(AggregateError);
+  expect((failure as AggregateError).errors.map(error => error instanceof Error ? error.message : String(error))).toContain('profile close rejected');
+  expect(capabilityEnabled('memory.projectV1')).toBe(false);
 });
 
 it('registers workspace.manualEditV1 disabled by default and enables it via trusted overrides', () => {

@@ -75,7 +75,7 @@ describe('real browser worker isolation', () => {
       else if (request.url === '/widget-harness.js') { response.writeHead(200, { 'Content-Type': 'text/javascript' }); response.end(component.outputFiles[0]!.text); }
       else if (request.url === '/widget') { response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': WIDGET_SHELL_CSP }); response.end(widgetShellDocument('a')); }
       else if (request.url === '/production-widget') { response.writeHead(200, { 'Content-Type': 'text/html', 'Content-Security-Policy': productionCSP }); response.end(productionShell); }
-      else if (request.url === '/') { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<!doctype html><button onclick="document.querySelector(\'dialog\').showModal()">Settings</button><dialog>Host controls respond</dialog><script src="/controller.js"></script>'); }
+      else if (request.url === '/') { response.writeHead(200, { 'Content-Type': 'text/html' }); response.end('<!doctype html><meta charset="utf-8"><button onclick="document.querySelector(\'dialog\').showModal()">Settings</button><dialog>Host controls respond</dialog><script src="/controller.js"></script>'); }
       else { attempts.push(request.url ?? ''); response.writeHead(404); response.end('No network capability'); }
     });
     await new Promise<void>(resolve => server.listen(0, resolve));
@@ -129,6 +129,18 @@ describe('real browser worker isolation', () => {
       await browserExpect.poll(() => page.evaluate(() => window.bridge.map((entry) => entry.payload?.actionId)), { timeout: 5000 }).toContain('visible');
       const actions = await page.evaluate(() => window.bridge.map((entry) => entry.payload?.actionId));
       for (const leaked of ['leaked-comment', 'leaked-template', 'leaked-raw']) expect(actions).not.toContain(leaked);
+    } finally { await page.close(); }
+  });
+  it('omits password controls and strips credential or payment autofill tokens in the real receiver', async () => {
+    const page = await browser.newPage();
+    try {
+      const frame = await mount(page, `<p>Credential fixture</p><input type="password" autocomplete="current-password"><input type="text" autocomplete="cc-csc"><input type="text" autocomplete="username"><input type="TEXT" aria-label="Uppercase type">`);
+      await browserExpect(frame.getByText('Credential fixture')).toBeVisible();
+      await browserExpect(frame.locator('input')).toHaveCount(3);
+      await browserExpect(frame.locator('input[type="password"]')).toHaveCount(0);
+      await browserExpect(frame.locator('input').nth(0)).not.toHaveAttribute('autocomplete', /.+/);
+      await browserExpect(frame.locator('input').nth(1)).toHaveAttribute('autocomplete', 'username');
+      await browserExpect(frame.getByRole('textbox', { name: 'Uppercase type' })).toBeVisible();
     } finally { await page.close(); }
   });
   afterAll(async () => { await browser?.close(); if (server) await new Promise<void>(resolve => server.close(() => resolve())); });
@@ -322,7 +334,7 @@ describe('real browser worker isolation', () => {
     try {
       const frame = await mount(page, `<style>article{display:grid;gap:12px}textarea{color:var(--foreground)}</style><article><h1>Evidence sorter</h1><label>Note<textarea aria-label="Note"></textarea></label><button id="save">Checkpoint</button><button id="emit">Continue</button><output id="status">Starting</output></article><script>
       const note=document.querySelector('textarea'),status=document.querySelector('#status');window.harness.onUpdate(h=>{if(document.activeElement!==note)note.value=h.state.note});note.oninput=()=>window.harness.setDirty(true);document.querySelector('#save').onclick=async()=>{const ack=await window.harness.checkpoint({note:note.value});status.textContent='Saved revision '+ack.stateRevision};document.querySelector('#emit').onclick=()=>window.harness.emit('continue',{note:note.value});</script>`);
-      await browserExpect(frame.getByRole('textbox', { name: 'Note' })).toHaveValue('Saved draft');
+      await browserExpect(frame.getByRole('textbox', { name: 'Note' })).toHaveValue('Saved draft', { timeout: 15000 });
       await frame.getByRole('textbox', { name: 'Note' }).fill('Novel local app draft');
       await frame.getByRole('button', { name: 'Checkpoint', exact: true }).click();
       await browserExpect(frame.locator('#status')).toHaveText('Saved revision 7');

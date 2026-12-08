@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 import {resolve} from 'node:path';
-import {expectOpaqueEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
+import {expectOpaqueEntry, expectTooltipEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
 
 const fixture = '/@fs/' + encodeURI(resolve(import.meta.dirname, 'sidebar-shared-menu-fixture.tsx').replaceAll('\\', '/'));
 const calls = (page: Page) => page.evaluate(() => (window as unknown as {sidebarMenuCalls: unknown[]}).sidebarMenuCalls);
@@ -8,8 +8,9 @@ const options = (page: Page, title = 'Other conversation') => page.getByRole('bu
 const menu = (page: Page, title = 'Other conversation') => page.getByRole('menu', {name: `Options for ${title}`, exact: true});
 // Real-user physics: the pointer must arrive over the row (revealing its actions) before an action click can land.
 const openOptions = async (page: Page, title = 'Other conversation') => { await page.locator('.sidebar-thread-row', {has: options(page, title)}).hover(); await options(page, title).click(); };
-for (const width of [1024, 1440]) test(`sidebar focus and hover cards stay opaque throughout entry at ${width}px`, async ({page}) => {
+for (const width of [1024, 1440]) test(`sidebar focus and hover cards enter at tooltip timing at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height: 1000});
+  await page.emulateMedia({reducedMotion: 'no-preference'});
   const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
   const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]');
@@ -17,8 +18,34 @@ for (const width of [1024, 1440]) test(`sidebar focus and hover cards stay opaqu
   await row.press('Escape'); await expect(card).toHaveCount(0);
   await page.getByRole('button', {name: 'Outside target', exact: true}).focus();
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]'); await row.hover();
-  await expect(card).toBeVisible(); await expectOpaqueEntry(card);
+  await expect(card).toBeVisible(); await expectTooltipEntry(card);
 });
+test('Escape dismisses a keyboard-opened hover card before the sidebar search fallback', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const search = page.getByRole('textbox', {name: 'Search threads', exact: true});
+  await row.focus(); await expect(card).toBeVisible(); await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0); await expect(row).toBeFocused(); await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape'); await expect(search).toBeFocused();
+});
+
+test('pointer-opened Escape keeps focus on its existing owner', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const outside = page.getByRole('button', {name: 'Outside target', exact: true});
+  await outside.focus(); await row.hover(); await expect(card).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(card).toHaveCount(0); await expect(outside).toBeFocused();
+});
+
+test('modified Escape chords remain with the sidebar fallback', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const search = page.getByRole('textbox', {name: 'Search threads', exact: true});
+  await row.focus(); await expect(card).toBeVisible();
+  await page.keyboard.press('Shift+Escape'); await expect(search).toBeFocused();
+});
+
 test.beforeEach(async ({page}) => {
   await page.route('**/api/**', route => route.fulfill({json: {}}));
   await page.route('**/api/bootstrap', route => route.fulfill({json: {csrfToken: 'synthetic'}}));
@@ -31,7 +58,7 @@ test('options open a shared menu without selecting or detaching its thread', asy
   await expect(menu(page)).toBeVisible();
   await expect(options(page)).toHaveAttribute('aria-haspopup', 'menu');
   const items=menu(page).getByRole('menuitem');
-  const names=['Place in workspace','Detach thread','Rename thread','Move up','Move down','Pin thread','Mark as unread','Settle thread','Archive thread'];
+  const names=['Place in workspace','Detach thread','Rename thread','Move up','Move down','Pin thread','Mark as unread','Export as Markdown…','Settle thread','Archive thread'];
   await expect(items).toHaveCount(names.length);
   for(const [index,name] of names.entries())await expect(items.nth(index)).toHaveAccessibleName(name);
   for(const name of names){
@@ -45,6 +72,7 @@ test('options open a shared menu without selecting or detaching its thread', asy
     await expect(shortcut).toHaveText(chord);
     await expect(shortcut).toHaveCSS('font-size','10px');
   }
+  await expect(menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'})).toHaveAttribute('aria-checked', 'false');
   expect(await calls(page)).toEqual([]);
   await expect(page.locator('.thread-item[aria-current="page"]')).toHaveAttribute('aria-label', 'Selected conversation Ready');
 });
@@ -89,6 +117,37 @@ for (const [label, value] of [['Pin thread', {pinned: true}], ['Mark as unread',
     else await expect(options(page)).toBeFocused();
   });
 }
+
+test('Mute completion alerts posts the flag, announces the outcome and shows the indicator', async ({page}) => {
+  await openOptions(page);
+  const item = menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'});
+  await expect(item).toHaveAttribute('aria-checked', 'false');
+  await expect(item).toHaveAttribute('title', 'Silence future completion banners and sounds. Failures and requests still follow notification settings.');
+  await item.click();
+  expect(await calls(page)).toEqual([{presentation: expect.objectContaining({id: 'thread-1', projectId: 'project-1', workspaceId: 'copy-1', runId: 'run-other'}), value: {completionAlertsMuted: true}}]);
+  await expect(page.locator('.ui-toast')).toContainText('Future completion alerts muted for \u201cOther conversation\u201d. Failures and requests still follow notification settings.');
+  await expect(page.locator('[data-thread-id="thread-1"] .thread-completion-muted-icon')).toBeVisible();
+});
+
+test('a muted row carries the indicator and unmute posts false without replaying', async ({page}) => {
+  await page.goto('/sidebar-shared-menu-check?flags');
+  await expect(page.locator('[data-thread-id="thread-1"] .thread-completion-muted-icon')).toBeVisible();
+  await openOptions(page);
+  const item = menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'});
+  await expect(item).toHaveAttribute('aria-checked', 'true');
+  await item.click();
+  expect((await calls(page)).map(call => (call as {value: unknown}).value)).toEqual([{completionAlertsMuted: false}]);
+  await expect(page.locator('.ui-toast')).toContainText('Completion alerts unmuted for \u201cOther conversation\u201d. Earlier completions will not replay.');
+  await expect(page.locator('[data-thread-id="thread-1"] .thread-completion-muted-icon')).toHaveCount(0);
+});
+
+test('a rejected mute write raises the failure toast', async ({page}) => {
+  await options(page).waitFor();
+  await page.evaluate(() => { (window as unknown as {sidebarPresentation: {mode: string}}).sidebarPresentation.mode = 'reject'; });
+  await openOptions(page);
+  await menu(page).getByRole('menuitemcheckbox', {name: 'Mute completion alerts'}).click();
+  await expect(page.locator('.ui-toast[data-tone="error"]')).toContainText('Could not save completion alert preference. Try again.');
+});
 
 test('inverse flags and fallback ordering preserve existing payloads', async ({page}) => {
   await page.goto('/sidebar-shared-menu-check?flags');

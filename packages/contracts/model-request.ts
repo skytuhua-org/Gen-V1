@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { INPUT_BATCH_LIMIT } from './request-context.ts';
 
 /** M11 model transport contracts: per-request observation, adapter capability
  * discovery, new-task execution profiles and warm-transport identity. These
@@ -6,7 +7,7 @@ import { z } from 'zod';
  * message content, credentials or secret material. */
 
 const boundedText = (max: number) => z.string().min(1).max(max);
-const tokenCount = z.number().int().nonnegative().nullable();
+const tokenCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 const elapsedMs = z.number().nonnegative().nullable();
 
 export const MODEL_REQUEST_OBSERVATION_LIMIT = 64;
@@ -52,9 +53,9 @@ export const modelRequestObservationV1Schema = z.strictObject({
   owner: z.strictObject({
     threadId: boundedText(200),
     runId: boundedText(200),
-    epoch: z.number().int().nonnegative(),
-    sequence: z.number().int().positive(),
-    inputIds: z.array(boundedText(200)).max(64),
+    epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+    sequence: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+    inputIds: z.array(boundedText(200)).max(INPUT_BATCH_LIMIT),
     phase: modelRequestPhaseV1Schema,
   }),
   binding: z.strictObject({
@@ -109,9 +110,9 @@ export type RequestCapabilitiesV1 = z.infer<typeof requestCapabilitiesV1Schema>;
 /* ------------------------------------------------------------------ */
 
 const modelRequestBudgetV1Schema = z.strictObject({
-  maxCalls: z.number().int().positive().optional(),
-  maxInputTokens: z.number().int().positive().optional(),
-  maxOutputTokens: z.number().int().positive().optional(),
+  maxCalls: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  maxInputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
+  maxOutputTokens: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).optional(),
 });
 export type ModelRequestBudgetV1 = z.infer<typeof modelRequestBudgetV1Schema>;
 
@@ -143,7 +144,7 @@ export const warmTransportKeySchema = z.strictObject({
   configDigest: z.string().regex(/^[a-f0-9]{16,64}$/),
   toolFree: z.boolean(),
   endpointId: boundedText(300),
-  profileGeneration: z.number().int().nonnegative(),
+  profileGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 export type WarmTransportKey = z.infer<typeof warmTransportKeySchema>;
 export const warmTransportKeyId = (key: WarmTransportKey): string =>

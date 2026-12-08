@@ -17,12 +17,12 @@ async function openSettings(page: Page, width = 1440) {
     snapshot.seq++;
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result: {} } });
   });
-  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
+  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } }));
   await page.goto('/');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   if (width < 760) await composer.press('Control+,');
-  else await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  else { await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
   return { host, dialog, search: dialog.getByRole('searchbox', { name: 'Search all settings' }) };

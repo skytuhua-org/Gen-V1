@@ -4,13 +4,15 @@ import {tmpdir} from 'node:os';
 import {join, resolve, sep} from 'node:path';
 import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
-import type {ResourceGrant, RunContext, RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
+import type {ResourceGrant, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import type {AttemptUsageInputV1} from '../packages/contracts/token-efficiency.ts';
 import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
 import {agentResultJsonSchemaFor} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {createHermesService} from '../apps/server/hermes-service.ts';
 import * as hermes from '../packages/runtime-hermes/index.ts';
 import type {HermesClient} from '../packages/runtime-hermes/client.ts';
+import {TaskAttemptEvidenceLog} from '../packages/runtime/request-metrics.ts';
 
 // T02 reproduction for issue #2041: production wires AgentWorkCoordinator
 // without a runtimeFactory (createHermesService never passes
@@ -79,33 +81,43 @@ function fixture(withRuntime: boolean) {
   return {store, coordinator, child, ctx, admission};
 }
 
+function useOpenAiModel(f: ReturnType<typeof fixture>, preserveAccount = false) {
+  f.store.internal('fixture.model', f.ctx.threadId, () => {
+    const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
+    f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', ...(preserveAccount ? {} : {accountId: null})});
+  });
+}
+type HermesSourceCapture = {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>; followUp?: Record<string, unknown>};
+function productionHermesFixture(f: ReturnType<typeof fixture>, captureFollowUp = false) {
+  useOpenAiModel(f);
+  const sources: HermesSourceCapture[] = [];
+  const createRuntime = hermes.createHermesRuntime;
+  // Only the external source process is synthetic. Production composition,
+  // task runtime, captured tool gate, and coordinator result intake all run.
+  vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
+    createClient(sourceOptions) {
+      const source: HermesSourceCapture = {options: sourceOptions}; sources.push(source);
+      return {
+        async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
+          if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
+          if (method === 'agent.start') source.start = params;
+          if (captureFollowUp && method === 'agent.followUp') source.followUp = params;
+          return {accepted: true} as T;
+        },
+        async dispose() {},
+      };
+    },
+  }));
+  const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const service = createHermesService(f.store, native);
+  cleanups.push(() => service.dispose());
+  return {sources, service};
+}
+
 describe('AgentWorkV1 dispatch requires a real runtime', () => {
   it.each(['PLAN_READ', 'RESEARCH_READ'] as const)('production %s factory completes through the advertised Hermes result contract', async (role) => {
     const f = fixture(false);
-    f.store.internal('fixture.model', f.ctx.threadId, () => {
-      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
-      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
-    });
-    const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>}[] = [];
-    const createRuntime = hermes.createHermesRuntime;
-    // Only the external source process is synthetic. Production composition,
-    // task runtime, captured tool gate, and coordinator result intake all run.
-    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
-      createClient(sourceOptions) {
-        const source: typeof sources[number] = {options: sourceOptions}; sources.push(source);
-        return {
-          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
-            if (method === 'agent.start') source.start = params;
-            return {accepted: true} as T;
-          },
-          async dispose() {},
-        };
-      },
-    }));
-    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-    const service = createHermesService(f.store, native);
-    cleanups.push(() => service.dispose());
+    const {sources, service} = productionHermesFixture(f);
     const work = await service.agentWork.admit(f.ctx, {...f.admission(), role}, new AbortController().signal);
     const source = sources.find(item => item.start)!;
     const tools = source.start!.hostTools as {name: string; parameters: Record<string, unknown>}[];
@@ -125,29 +137,7 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
   it('binds production follow-up entry and handling to exact native receipts', async () => {
     __setCapabilityFlagForTests('context.compilerV1', true);
     const f = fixture(false);
-    f.store.internal('fixture.model', f.ctx.threadId, () => {
-      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
-      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
-    });
-    const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>; followUp?: Record<string, unknown>}[] = [];
-    const createRuntime = hermes.createHermesRuntime;
-    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
-      createClient(sourceOptions) {
-        const source: typeof sources[number] = {options: sourceOptions}; sources.push(source);
-        return {
-          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
-            if (method === 'agent.start') source.start = params;
-            if (method === 'agent.followUp') source.followUp = params;
-            return {accepted: true} as T;
-          },
-          async dispose() {},
-        };
-      },
-    }));
-    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-    const service = createHermesService(f.store, native);
-    cleanups.push(() => service.dispose());
+    const {sources, service} = productionHermesFixture(f, true);
     const migratedParent = f.store.get<Thread>('thread', f.ctx.threadId)!;
     const projectRoot = mkdtempSync(join(f.store.dataDir, 'project-root-'));
     const rootIdentity = lstatSync(projectRoot, {bigint: true});
@@ -177,28 +167,7 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
   // record — honest terminal state, budget reservation released.
   it('rewrites root-local $refs when the output schema is embedded in the advertised tool', async () => {
     const f = fixture(false);
-    f.store.internal('fixture.model', f.ctx.threadId, () => {
-      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
-      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
-    });
-    const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>}[] = [];
-    const createRuntime = hermes.createHermesRuntime;
-    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
-      createClient(sourceOptions) {
-        const source: typeof sources[number] = {options: sourceOptions}; sources.push(source);
-        return {
-          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
-            if (method === 'agent.start') source.start = params;
-            return {accepted: true} as T;
-          },
-          async dispose() {},
-        };
-      },
-    }));
-    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-    const service = createHermesService(f.store, native);
-    cleanups.push(() => service.dispose());
+    const {sources, service} = productionHermesFixture(f);
     const refSchema = {type: 'object', properties: {outcome: {$ref: '#/$defs/outcome'}}, $defs: {outcome: {enum: ['COMPLETED']}}};
     await service.agentWork.admit(f.ctx, {...f.admission(), expectedOutputSchema: refSchema}, new AbortController().signal);
     const tools = sources.find(item => item.start)!.start!.hostTools as {name: string; parameters: Record<string, unknown>}[];
@@ -211,28 +180,7 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
 
   it('leaves refs inside an $id-scoped output schema untouched', async () => {
     const f = fixture(false);
-    f.store.internal('fixture.model', f.ctx.threadId, () => {
-      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
-      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
-    });
-    const sources: {options: ConstructorParameters<typeof HermesClient>[0]; start?: Record<string, unknown>}[] = [];
-    const createRuntime = hermes.createHermesRuntime;
-    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
-      createClient(sourceOptions) {
-        const source: typeof sources[number] = {options: sourceOptions}; sources.push(source);
-        return {
-          async request<T>(method: string, params: Record<string, unknown> = {}): Promise<T> {
-            if (method === 'hello') return {protocolVersion: 1, engineClass: 'run_agent.AIAgent', sourceCommit: 'c627ec84664d43e0b18b95d9d86d8963747d56c7'} as T;
-            if (method === 'agent.start') source.start = params;
-            return {accepted: true} as T;
-          },
-          async dispose() {},
-        };
-      },
-    }));
-    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
-    const service = createHermesService(f.store, native);
-    cleanups.push(() => service.dispose());
+    const {sources, service} = productionHermesFixture(f);
     const idSchema = {$id: 'https://fixture.test/result', type: 'object', properties: {outcome: {$ref: '#/$defs/outcome'}}, $defs: {outcome: {enum: ['COMPLETED']}}};
     await service.agentWork.admit(f.ctx, {...f.admission(), expectedOutputSchema: idSchema}, new AbortController().signal);
     const tools = sources.find(item => item.start)!.start!.hostTools as {name: string; parameters: Record<string, unknown>}[];
@@ -245,10 +193,7 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
 
   it('exposes admission as one idempotent parent command and rejects mismatched command identity', async () => {
     const f = fixture(false);
-    f.store.internal('fixture.model', f.ctx.threadId, () => {
-      const parent = f.store.get<Thread>('thread', f.ctx.threadId)!;
-      f.store.put('thread', parent.id, parent.id, {...parent, modelId: 'openai/model', accountId: null});
-    });
+    useOpenAiModel(f);
     let starts = 0;
     const createRuntime = hermes.createHermesRuntime;
     vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(options => createRuntime(options, {
@@ -278,6 +223,48 @@ describe('AgentWorkV1 dispatch requires a real runtime', () => {
     expect(starts).toBe(1);
     await expect(service.command({...command, id: 'command-admit-2'})).rejects.toMatchObject({code: 'INVALID_INPUT'});
     expect(starts).toBe(1);
+  });
+
+  it('records and seals child attempt usage through production composition when capture is enabled', async () => {
+    const f = fixture(false);
+    useOpenAiModel(f, true);
+    const starts: StartRun[] = [];
+    vi.spyOn(hermes, 'createHermesRuntime').mockImplementationOnce(() => ({
+      configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
+      invalidateModels: async () => {}, sourceRequest: async () => {throw Error('unused')}, sourceTool: async () => {throw Error('unused')}, cancelBackground: async () => {}, refreshIntegrations: async () => {}, fork: async () => {throw Error('unused')},
+      createTaskRuntime() {
+        const adapter: RuntimeAdapter & {callbacks?: RuntimeCallbacks} = {
+          configure(value) { this.callbacks = value; },
+          models: async () => [],
+          start: async input => {
+            starts.push(input);
+            const receipt: AttemptUsageInputV1 = {
+              version: 1, taskKey: input.threadId, requestId: input.runId, attemptId: 'child-attempt', parentAttemptId: null,
+              owner: {threadId: input.threadId, runId: input.runId, epoch: input.epoch},
+              binding: {providerId: 'openai', modelId: input.modelId, accountId: input.accountId ?? null, configDigest: 'c'.repeat(64)},
+              phase: 'child', attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'completed', source: 'provider_response', format: 'openai-responses',
+              raw: {input: 100, output: 50, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null},
+              reportedCurrency: null, pricing: null, estimate: null, measurementRef: 'fixture:child-attempt',
+            };
+            adapter.callbacks?.onAttemptUsage?.(receipt);
+          },
+          followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
+        };
+        return adapter;
+      },
+    } as unknown as ReturnType<typeof hermes.createHermesRuntime>));
+    const native: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+    const service = createHermesService(f.store, native, {captureModelAttemptUsage: true});
+    cleanups.push(() => service.dispose());
+    const work = await service.agentWork.admit(f.ctx, f.admission(), new AbortController().signal);
+    await vi.waitFor(() => expect(starts).toHaveLength(1));
+    expect(service.agentWork.childUsage(work.workId, work.childOwner.epoch)).toMatchObject({knownTokens: 150, actualTokens: null});
+    await service.agentWork.stop(f.ctx, work.workId);
+    const usage = service.agentWork.childUsage(work.workId, work.childOwner.epoch);
+    expect(usage).toMatchObject({knownTokens: 150, actualTokens: 150, settlement: 'CANCELLED'});
+    const report = new TaskAttemptEvidenceLog(f.store).report(f.ctx.threadId);
+    expect(report.attempts).toHaveLength(1);
+    expect(report.attempts[0]).toMatchObject({phase: 'child', dispatch: 'dispatched', outcome: 'completed'});
   });
 
   it('an admission without a runtime factory cannot record RUNNING', async () => {

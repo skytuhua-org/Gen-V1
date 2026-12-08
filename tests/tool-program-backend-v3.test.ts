@@ -1,4 +1,6 @@
-import { afterAll, describe, expect, it } from 'vitest';
+import { afterAll, describe, expect, it, vi } from 'vitest';
+import fs from 'node:fs/promises';
+import { syncBuiltinESMExports } from 'node:module';
 import { pathToFileURL } from 'node:url';
 import { resolve } from 'node:path';
 import {
@@ -42,6 +44,23 @@ describe('M12 checked QuickJS worker boundary', () => {
       'try { new ArrayBuffer(134217728); return { escaped: true }; } catch (error) { return { escaped: false, name: error.name }; }',
     ));
     expect(value).toEqual({ escaped: false, name: 'InternalError' });
+  });
+
+  it.each(['oversized','short-read'] as const)('rejects %s pinned dependency metadata before digest use', async mode => {
+    const originalOpen=fs.open;
+    const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+      if(String(path).replace(/\\/g,'/').endsWith('/quickjs-wasi/package.json')){
+       const size=mode==='oversized'?64*1024+1:16;
+       return {
+        stat:async()=>({size,isFile:()=>true}),
+        read:async(buffer:Buffer)=>({bytesRead:0,buffer}),
+        close:async()=>{},
+       };
+      }
+      return originalOpen(path,'r');
+    }) as never);syncBuiltinESMExports();
+    try{await expect(create()).rejects.toMatchObject({code:'PROGRAM_BACKEND_UNAVAILABLE'});}
+    finally{opened.mockRestore();syncBuiltinESMExports();}
   });
 
   it('has no ambient filesystem, network, process, console, or module loader', async () => {
@@ -107,7 +126,10 @@ describe('M12 checked QuickJS worker boundary', () => {
     ].join('\n'), {
       call: async (_key, _name, args) => {
         active++; peak = Math.max(peak, active);
-        await new Promise(resolve => setTimeout(resolve, (4 - Number(args.i)) * 10));
+        // Completion order drives the delivery assertions below, so the stagger
+        // must survive loaded-runner timer jitter; 10 ms compressed enough to
+        // invert call order in CI (see #3549).
+        await new Promise(resolve => setTimeout(resolve, (4 - Number(args.i)) * 50));
         active--;
         return { value: { i: args.i }, resultRef: 'result-' + args.i, clock: 1_700_000_000_100 };
       },

@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { CONTEXT_AUXILIARY_MAX_PROMPT_BYTES, HarnessError, type RuntimeAdapter, type RuntimeUsage } from '../contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../contracts/model-request.ts';
 import type { CompactionBindingV1 } from '../contracts/request-context.ts';
 import { digest, type Store } from '../storage/store.ts';
-import { createShadowRelevancePhase } from './context-relevance.ts';
+import { createShadowRelevancePhase, rememberBounded } from './context-relevance.ts';
 
 export const CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES = 16 * 1024;
 const CONTEXT_AUXILIARY_SUMMARY_RETENTION_MS = 24 * 60 * 60_000;
@@ -49,7 +50,9 @@ const validApproval = (approval: ContextAuxiliaryApproval | null): approval is C
     Number.isSafeInteger(approval.budgetCalls) && approval.budgetCalls > 0);
 
 const jsonObject = (text: string): Record<string, unknown> => {
-  const value = JSON.parse(text) as unknown;
+  let value: unknown;
+  try { value = JSON.parse(text); }
+  catch { throw new HarnessError('CONTEXT_AUXILIARY_OUTPUT_INVALID', 'The auxiliary model did not return a JSON object.'); }
   if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HarnessError('CONTEXT_AUXILIARY_OUTPUT_INVALID', 'The auxiliary model did not return a JSON object.');
   return value as Record<string, unknown>;
 };
@@ -273,10 +276,10 @@ export class ContextAuxiliaryCoordinator {
       cut.segments.every(segment => typeof segment?.id === 'string' && segment.id.length > 0 && segment.id.length <= 512);
     if (!validCut) return { status: 'OBSERVER_UNAVAILABLE', observation: null };
     const approval = this.hooks.approval('shadow-relevance', input.threadId);
+    const cutKey = JSON.stringify([input.threadId, cut.cutId]);
     if (this.disposed || !validApproval(approval) || (this.spent.get(this.budgetKey(approval)) ?? 0) >= approval.budgetCalls ||
-      this.shadowInFlight || this.shadowCuts.has(cut.cutId) || this.shadowCuts.size >= 2048)
+      this.shadowInFlight || !rememberBounded(this.shadowCuts, cutKey))
       return { status: 'OBSERVER_UNAVAILABLE', observation: null };
-    this.shadowCuts.add(cut.cutId);
     this.shadowInFlight = true;
     let observeStarted = false;
     let finishPhysical!: () => void;
@@ -338,7 +341,7 @@ export class ContextAuxiliaryCoordinator {
       this.store.put('contextAuxiliaryArtifact', 'summary:' + id, input.threadId, {
         id: 'summary:' + id, purpose: 'compaction-precompute', ownerThreadId: input.threadId,
         binding: input.binding, prefixDigest: input.prefixDigest, text: summary,
-        digest: createHash('sha256').update(summary).digest('hex'), bytes: Buffer.byteLength(summary),
+        digest: sha256Hex(summary), bytes: Buffer.byteLength(summary),
         createdAt: new Date(now).toISOString(), expiresAt: new Date(now + CONTEXT_AUXILIARY_SUMMARY_RETENTION_MS).toISOString(),
       });
       return { id };

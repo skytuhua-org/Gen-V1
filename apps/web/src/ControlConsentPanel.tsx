@@ -1,7 +1,8 @@
 import { useCallback, useRef, useState } from 'react';
+import { z } from 'zod';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
 import { authenticated, command, csrfToken, read } from './api';
-import type { ControlSurfaceModelV1, ControlTargetCandidateV1 } from '../../../packages/contracts/interactive-control.ts';
+import { controlCaptureResponseSchema, controlCommandResultSchema, controlSurfaceResponseSchema, controlTargetsResponseSchema, type ControlSurfaceModelV1, type ControlTargetCandidateV1 } from '../../../packages/contracts/interactive-control.ts';
 
 /** M16 consented control surface. While input is active the persistent
  * indicator shows the controlled application/tab, allowed scope and Stop
@@ -16,6 +17,13 @@ const MODE_LABEL: Record<string, string> = {
   SELECTED_DESKTOP_APPLICATION: 'Selected desktop application',
 };
 
+const checked = <S extends z.ZodTypeAny>(schema: S, value: unknown): z.output<S> => {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw new Error('The control consent response is invalid.');
+  return parsed.data;
+};
+const validatedCommandControl = (result: unknown) => checked(controlCommandResultSchema, result).control;
+
 const post = <T,>(url: string, body: unknown = {}) => authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })).then(read<T>);
 
 export function ControlConsentPanel({ threadId }: { threadId: string }) {
@@ -29,7 +37,7 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
   const lifecycle = useDisposal();
   current.current = threadId;
   const load = useCallback((polling: PollingTaskState) => authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control`, { credentials: 'same-origin', cache: 'no-store' }))
-    .then(read<{ control: ControlSurfaceModelV1 }>)
+    .then(read<unknown>).then(value => checked(controlSurfaceResponseSchema, value))
     .then(body => { if (!polling.disposed && !lifecycle.disposed && current.current === threadId) setModel(body.control); }), [threadId, lifecycle]);
   usePolling(load, 4000);
   // The indicator exists only while control is live or consent is pending;
@@ -56,7 +64,7 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
     const loadTargets = () => {
       setBusy(true); setNote(null); setTargets(null); setSelected(null);
       void authenticated(() => fetch(`/api/threads/${encodeURIComponent(threadId)}/control-targets?mode=${encodeURIComponent(pending.mode)}`, { credentials: 'same-origin', cache: 'no-store' }))
-        .then(read<{ candidates: ControlTargetCandidateV1[] }>)
+        .then(read<unknown>).then(value => checked(controlTargetsResponseSchema, value))
         .then(body => { setTargets(body.candidates); if (!body.candidates.length) setNote('No target is available for this mode.'); })
         .catch(cause => setNote(cause instanceof Error ? cause.message : 'Targets could not be listed.'))
         .finally(() => setBusy(false));
@@ -65,12 +73,12 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
       if (selected === null || !targets?.[selected]) return;
       setBusy(true); setNote(null);
       void command('control.grant', { consentId: pending.consentId, target: targets[selected].target }, threadId)
-        .then(receipt => { const control = (receipt.result as { control?: ControlSurfaceModelV1 }).control; if (control) setModel(control); setTargets(null); })
+        .then(receipt => { setModel(validatedCommandControl(receipt.result)); setTargets(null); })
         .catch(cause => setNote(cause instanceof Error ? cause.message : 'The consent could not be granted.'))
         .finally(() => setBusy(false));
     };
     const decline = () => {
-      void command('control.stop', {}, threadId).then(receipt => { const control = (receipt.result as { control?: ControlSurfaceModelV1 }).control; if (control) setModel(control); setTargets(null); }).catch(() => {});
+      void command('control.stop', {}, threadId).then(receipt => { setModel(validatedCommandControl(receipt.result)); setTargets(null); }).catch(() => {});
     };
     return (
       <section className="control-consent-panel" aria-label="Browser and desktop control">
@@ -103,11 +111,11 @@ export function ControlConsentPanel({ threadId }: { threadId: string }) {
   const grant = model.activeGrant!;
   // Independent Stop (S04/U01): revokes the grant through the host command
   // path; only this thread's own control connection is closed (G03).
-  const stop = () => { void command('control.stop', {}, threadId).then(receipt => { const control = (receipt.result as { control?: ControlSurfaceModelV1 }).control; if (control) setModel(control); }).catch(() => {}); };
+  const stop = () => { void command('control.stop', {}, threadId).then(receipt => { setModel(validatedCommandControl(receipt.result)); }).catch(() => {}); };
   const captureTarget = () => {
     setBusy(true); setNote(null);
-    void post<{ capture: { artifactRef: string; sha256: string } }>(`/api/threads/${encodeURIComponent(threadId)}/control-capture`)
-      .then(body => setCapture(body.capture))
+    void post<unknown>(`/api/threads/${encodeURIComponent(threadId)}/control-capture`)
+      .then(value => { const body = checked(controlCaptureResponseSchema, value); setCapture({ artifactRef: body.capture.artifactRef, sha256: body.capture.sha256 }); })
       .catch(cause => setNote(cause instanceof Error ? cause.message : 'The capture failed.'))
       .finally(() => { setBusy(false); refresh(); });
   };

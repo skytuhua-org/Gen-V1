@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha } from '../packages/core/hash.ts';
 import { mkdtemp, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -45,7 +45,6 @@ async function writePackageFixture(source: string, version: string) {
     'frontend/index.html': '<p>Screening fixture</p>',
     'host/main.mjs': 'export default { activate() { throw Error("must not execute"); } };',
   };
-  const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
   const inventory = JSON.stringify({ version: 1, files: Object.entries(files).map(([path, bytes]) => ({
     path, bytes: Buffer.byteLength(bytes), sha256: sha(bytes),
   })) });
@@ -84,6 +83,71 @@ describe('M03 cached package screening authority', () => {
     await screenPackage(withPrivateFields, advisory, { now });
     expect(received).toEqual([identity]);
     expect(Object.keys(received[0] as object).sort()).toEqual(['digest', 'name', 'version']);
+  });
+
+  it('keeps large advisory identifier evidence inside the durable reason contract while preserving denial', async () => {
+    const advisoryIds = Array.from({ length: 64 }, (_, index) => `GHSA-${String(index).padStart(2, '0')}-${'x'.repeat(120)}\u0007`);
+    const advisory: AdvisoryDatabase = {
+      database: 'current-db',
+      query: async () => ({ status: 'MATCH', asOf: checkedAt, advisoryIds }),
+    };
+    const result = await screenPackage(identity, advisory, { now });
+    expect(result.record.status).toBe('KNOWN_BAD');
+    expect(result.record.decision).toBe('DENY');
+    expect(screeningGate(result.record)).toBe('BLOCK');
+    expect(result.record.reason.length).toBeLessThanOrEqual(500);
+    expect(result.record.reason).toContain('+60 more');
+    expect(result.record.reason).toContain('…');
+    expect(result.record.reason).not.toContain('\u0007');
+  });
+
+  it('keeps match evidence bounded for the longest durable database identifier', async () => {
+    const database = `db-${'d'.repeat(197)}`;
+    const advisory: AdvisoryDatabase = {
+      database,
+      query: async () => ({ status: 'MATCH', asOf: checkedAt, advisoryIds: ['A'.repeat(500)] }),
+    };
+    const result = await screenPackage(identity, advisory, { now });
+    expect(result.record.advisory.database).toBe(database);
+    expect(result.record.decision).toBe('DENY');
+    expect(result.record.reason.length).toBeLessThanOrEqual(500);
+    await expect(screenPackage(identity, { database: `${database}x`, query: advisory.query }, { now })).rejects.toThrow(/bounded advisory database/i);
+  });
+
+  it('bounds distinct astral advisory identifiers without splitting surrogate pairs', async () => {
+    const database = `db-${'d'.repeat(197)}`;
+    const advisoryIds = Array.from({ length: 4 }, (_, index) => String.fromCodePoint(0x1f4a5 + index).repeat(200) + `-${index}`);
+    const advisory: AdvisoryDatabase = {
+      database,
+      query: async () => ({ status: 'MATCH', asOf: checkedAt, advisoryIds }),
+    };
+    const result = await screenPackage(identity, advisory, { now });
+    const hasUnpairedSurrogate = (value: string) => {
+      for (let index = 0; index < value.length; index++) {
+        const code = value.charCodeAt(index);
+        if (code >= 0xd800 && code <= 0xdbff) {
+          const next = value.charCodeAt(index + 1);
+          if (!(next >= 0xdc00 && next <= 0xdfff)) return true;
+          index++;
+        } else if (code >= 0xdc00 && code <= 0xdfff) return true;
+      }
+      return false;
+    };
+    expect(result.record.decision).toBe('DENY');
+    expect(result.record.reason.length).toBeLessThanOrEqual(500);
+    expect(result.record.reason).toContain('…');
+    expect(hasUnpairedSurrogate(result.record.reason)).toBe(false);
+  });
+
+  it('preserves an exact-match denial when the provider snapshot timestamp is malformed', async () => {
+    const advisory: AdvisoryDatabase = {
+      database: 'current-db',
+      query: async () => ({ status: 'MATCH', asOf: 'not-a-timestamp', advisoryIds: ['TEST-MALFORMED-SNAPSHOT'] }),
+    };
+    const result = await screenPackage(identity, advisory, { now });
+    expect(result.record).toMatchObject({ status: 'KNOWN_BAD', decision: 'DENY' });
+    expect(Date.parse(result.record.advisory.asOf)).not.toBeNaN();
+    expect(screeningGate(result.record)).toBe('BLOCK');
   });
 
   it('does not reuse an earlier operator exception without a current exception', async () => {

@@ -35,7 +35,7 @@ export const managedChildWorkspaceBindingV1Schema = z.strictObject({
     copied: z.array(z.string().min(1).max(1024)).max(200),
     entries: z.array(z.strictObject({path: z.string().min(1).max(1024), copied: z.boolean(), error: z.string().max(120).optional()})).max(200),
   }).optional(),
-  revision: z.number().int().positive(),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 export type ManagedChildWorkspaceBindingV1 = z.infer<typeof managedChildWorkspaceBindingV1Schema>;
 
@@ -75,7 +75,7 @@ export function managedChildAllocationOperationArgs(input:Omit<ManagedChildAlloc
  };
 }
 
-export function managedChildApprovalCommitment(input: Omit<ManagedChildAllocationInput, 'approvalId'>): string {
+function managedChildApprovalCommitment(input: Omit<ManagedChildAllocationInput, 'approvalId'>): string {
   return digest({
     kind: 'workspace.managedChild.allocate.v1',
     workId: input.workId,

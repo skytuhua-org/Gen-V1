@@ -1,26 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
-import { buildServer } from '../apps/server/server.ts';
-
-const close: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const action of close.splice(0)) await action(); });
-async function fixture() {
-  const store = new Store(await mkdtemp(join(tmpdir(), 'environment-routes-')));
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  close.push(async () => { await app.close(); await service.dispose(); store.close(); });
-  const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
-  const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
-  return { app, headers };
-}
+import { expect, it } from 'vitest';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 
 it('serves empty environment metadata without caching', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('environment-routes-');
   const response = await app.inject({ url: '/api/environment', headers });
   expect(response.statusCode).toBe(200);
   expect(response.headers['cache-control']).toBe('no-store');
@@ -28,7 +10,7 @@ it('serves empty environment metadata without caching', async () => {
 });
 
 it('saves and removes a device-scoped value with revision fencing', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('environment-routes-');
   const saved = await app.inject({ method: 'PUT', url: '/api/environment', headers, payload: { scope: 'device', name: 'EXAMPLE_SWEEP_VALUE', value: 'one', secret: false, baseRevision: 0 } });
   expect(saved.statusCode).toBe(200);
   expect(saved.json()).toMatchObject({ revision: 1 });
@@ -44,7 +26,7 @@ it('saves and removes a device-scoped value with revision fencing', async () => 
 });
 
 it('rejects invalid scopes, reserved names and unauthenticated writes', async () => {
-  const { app, headers } = await fixture();
+  const { app, headers } = await serverTestApp('environment-routes-');
   const base = { name: 'EXAMPLE_SWEEP_VALUE', value: 'x', secret: false, baseRevision: 0 };
   for (const payload of [
     { ...base, scope: 'bogus' },
@@ -61,4 +43,14 @@ it('rejects invalid scopes, reserved names and unauthenticated writes', async ()
   const noCsrf = { host: headers.host, cookie: headers.cookie };
   const unauthenticated = await app.inject({ method: 'PUT', url: '/api/environment', headers: noCsrf, payload: { ...base, scope: 'device' } });
   expect(unauthenticated.statusCode).toBe(403);
+});
+
+it('rejects contradictory workspace project SQL custody before environment mutation', async () => {
+  const { app, headers, store } = await serverTestApp('environment-routes-');
+  store.internal('fixture.project', null, () => store.put('workspaceProject', 'project', null, { id: 'project', name: 'Project', authority: { kind: 'local' }, createdAt: '2026-01-01T00:00:00.000Z' }));
+  const project = store.get<{ id: string }>('workspaceProject', 'project')!;
+  store.internal('fixture.foreign-project-custody', 'foreign', () => store.put('workspaceProject', 'project', 'foreign', project));
+  const response = await app.inject({ method: 'PUT', url: '/api/environment', headers, payload: { scope: 'project:project', name: 'EXAMPLE_SWEEP_VALUE', value: 'x', secret: false, baseRevision: 0 } });
+  expect(response.statusCode).toBeGreaterThanOrEqual(400);
+  expect(response.json().error.code).toBe('WORKSPACE_CUSTODY_STORE_INVALID');
 });

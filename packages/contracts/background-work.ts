@@ -151,7 +151,7 @@ export const intakeV1Schema = z.strictObject({
 export type IntakeV1 = z.infer<typeof intakeV1Schema>;
 
 /** Auxiliary model budget a fork run must be admitted under. */
-export interface ReviewForkBudgetV1 {
+interface ReviewForkBudgetV1 {
   maxCalls: number;
   maxTokens: number;
 }
@@ -198,7 +198,7 @@ export const BACKGROUND_HOLD_REASONS = {
   toolchain: "HOLD_TOOLCHAIN",
 } as const;
 
-export const M10_FLAG_KEYS = ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1"] as const;
+const M10_FLAG_KEYS = ["jobs.backgroundV1", "jobs.serviceLifetimeV1", "jobs.idleReviewV1", "integrations.intakeV1"] as const;
 export type M10FlagKey = (typeof M10_FLAG_KEYS)[number];
 
 /** M10→M04 output publication seam (#2014 T02). The coordinator hands the
@@ -216,4 +216,100 @@ export type BackgroundOutputPublicationV1 = {
   startByte: number;
   omittedBytes: number;
 };
+
+
+const responseId = z.string().min(1).max(200);
+const responseIsoDate = z.iso.datetime({offset: true}).max(64);
+const responseCount = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const responseText = z.string().max(2048);
+const responseOwnerSchema = z.strictObject({
+  threadId: z.string().min(1).max(200),
+  runId: z.string().min(1).max(200).nullable(),
+  epoch: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  projectId: z.string().min(1).max(200).nullable(),
+  workspaceId: z.string().min(1).max(200).nullable(),
+  accountBinding: z.string().min(1).max(300).nullable(),
+});
+export const backgroundWorkItemResponseSchema = z.strictObject({
+  workId: responseId,
+  owner: responseOwnerSchema,
+  kind: backgroundWorkKindSchema,
+  lifetime: backgroundLifetimeSchema,
+  state: backgroundWorkStateSchema,
+  outcome: backgroundOutcomeSchema.nullable(),
+  blockedReason: z.string().min(1).max(200).nullable(),
+  title: z.string().min(1).max(300),
+  command: z.strictObject({
+    executable: z.string().min(1).max(1024),
+    argv: z.array(z.string().max(4096)).max(64),
+    cwd: z.string().min(1).max(1024),
+  }).nullable(),
+  processIdentity: z.strictObject({pid: z.number().int().positive(), creationToken: z.string().min(1).max(200).nullable()}).nullable(),
+  deadlineMs: responseCount,
+  startedAtMs: responseCount.nullable(),
+  settledAtMs: responseCount.nullable(),
+  outputRef: z.string().min(1).max(300).nullable(),
+  error: responseText.nullable(),
+  createdAt: responseIsoDate,
+  updatedAt: responseIsoDate,
+});
+export const backgroundScheduleResponseSchema = z.strictObject({
+  wakeupId: responseId,
+  taskId: responseId,
+  state: wakeupStateSchema,
+  paused: z.boolean(),
+  trigger: wakeupTriggerSchema,
+  scheduleTimezone: z.string().min(1).max(100).nullable(),
+  nextDueAtMs: responseCount.nullable(),
+  lastRunAtMs: responseCount.nullable(),
+  skippedTotal: responseCount,
+});
+export const backgroundHumanStepResponseSchema = z.strictObject({
+  requestId: responseId,
+  owner: responseOwnerSchema,
+  questionRevision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  responseSchema: z.record(z.string().max(200), z.unknown()).refine(value => Object.keys(value).length <= 32),
+  requiredAction: humanRequiredActionSchema,
+  deliveryState: humanStepDeliverySchema,
+  resumeBinding: z.strictObject({workId: responseId, threadId: responseId}),
+});
+export const backgroundIntakeRecordResponseSchema = z.strictObject({
+  intakeId: responseId,
+  sourceInstallation: z.string().min(1).max(200),
+  repositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  eventId: z.string().min(1).max(200),
+  receivedAt: responseIsoDate,
+  disposition: intakeDispositionSchema,
+  rejectionReason: z.string().max(200).nullable(),
+  proposedTask: z.strictObject({title: z.string().min(1).max(300), sourceUrl: z.string().min(1).max(2048), issueNumber: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}),
+  decision: z.strictObject({commandId: responseId, at: responseIsoDate, threadId: responseId.nullable()}).nullable(),
+});
+export const backgroundViewResponseSchema = z.strictObject({
+  sequence: responseCount,
+  works: z.array(backgroundWorkItemResponseSchema).max(200),
+  schedules: z.array(backgroundScheduleResponseSchema).max(200),
+  humanSteps: z.array(backgroundHumanStepResponseSchema).max(200),
+  idleOptIns: z.array(z.strictObject({projectId: responseId, profileId: responseId, enabled: z.boolean(), intervalMs: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)})).max(200),
+  intake: z.strictObject({
+    status: z.strictObject({
+      enabled: z.boolean(),
+      available: z.boolean(),
+      config: z.strictObject({repositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), enabled: z.boolean(), sourceInstallation: z.string().min(1).max(200).nullable()}).nullable(),
+      lastPollAt: responseIsoDate.nullable(),
+      lastError: responseText.nullable(),
+    }),
+    records: z.array(backgroundIntakeRecordResponseSchema).max(200),
+  }),
+  closeSummary: z.strictObject({serviceSupervisorProven: z.boolean(), runWorkStopsWithApp: z.boolean(), uncertainWork: responseCount, activeWork: responseCount}),
+});
+export const backgroundOutputPageResponseSchema = z.strictObject({
+  workId: responseId,
+  output: z.string().max(BACKGROUND_SCHEDULER_LIMITS.outputWindowBytes),
+  start: responseCount,
+  cursor: responseCount,
+  exited: z.boolean(),
+  exitCode: z.number().int().min(-2147483648).max(2147483647).nullable(),
+  truncated: z.boolean(),
+}).refine(value => value.cursor >= value.start);
+
 export type BackgroundOutputPublisherV1 = (input: BackgroundOutputPublicationV1) => Promise<ToolResultHandleV1 | null>;

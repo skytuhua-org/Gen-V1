@@ -18,6 +18,8 @@ const redactedUsageSchema = attemptUsageEvidenceV1Schema.pick({
   version: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true,
   normalized: true, cost: true, usageComplete: true,
 }).extend({ attemptDigest: digest });
+const timestamp = z.iso.datetime();
+const driverLabel = z.string().min(1).max(120).regex(/^[\w./:@-]+$/);
 const recordedRowSchema = z.strictObject({
   slotId: z.string(),
   execution: z.enum(['SETUP_FAILED', 'FAILED', 'CANCELLED', 'TIMEOUT', 'ABANDONED', 'COMPLETED']),
@@ -27,18 +29,51 @@ const recordedRowSchema = z.strictObject({
   usage: z.array(redactedUsageSchema).optional(),
   usageCoverage: z.enum(['complete', 'partial', 'unknown']).optional(),
   elapsedMs: z.number().nonnegative().optional(),
+  startedAt: timestamp.optional(),
+  firstPublicResponseAt: timestamp.nullable().optional(),
+  settledAt: timestamp.nullable().optional(),
+  stopAction: z.strictObject({
+    requestedAt: timestamp,
+    accepted: z.boolean(),
+    settledWithinMs: z.number().nonnegative().nullable(),
+  }).nullable().optional(),
+  error: z.string().max(1000).optional(),
 });
 export const replayInputSchema = z.strictObject({
   schemaVersion: z.literal(1).optional(),
   manifestDigest: digest,
-  evidenceClass: z.literal('SYNTHETIC_OFFLINE'),
+  evidenceClass: z.enum(['SYNTHETIC_OFFLINE', 'LIVE']),
+  driver: driverLabel.optional(),
+  modelId: driverLabel.optional(),
+  thinkingLevel: driverLabel.optional(),
+  arms: z.record(z.string(), z.strictObject({ hostStartRequestedAt: timestamp, hostReadyAt: timestamp })).optional(),
+  components: z.record(z.string(), driverLabel).optional(),
   rows: z.array(recordedRowSchema),
+  cacheReceipts: z.array(z.strictObject({ slotId: z.string().min(1).max(200), condition: z.enum(['cold', 'warm']), receipt: z.string().min(1).max(200) })).optional(),
+  stopped: z.string().max(1000).nullable().optional(),
+  cost: z.strictObject({ currency: z.string().regex(/^[A-Z]{3}$/), derivedTotal: z.number().nonnegative(), cap: z.number().nonnegative() }).optional(),
+  usageTotals: z.strictObject({
+    attempts: z.number().int().nonnegative(),
+    inputTokens: z.number().int().nonnegative(),
+    outputTokens: z.number().int().nonnegative(),
+    unresolvedCoverage: z.number().int().nonnegative(),
+    unknown: z.boolean(),
+  }).optional(),
+  limitations: z.string().max(4000).optional(),
+  splice: z.strictObject({
+    digest,
+    segments: z.number().int().positive(),
+    failureSpendUsd: z.number().nonnegative(),
+    unresolvedAttempts: z.number().int().nonnegative(),
+  }).optional(),
 });
 type RecordedRow = z.infer<typeof recordedRowSchema>;
 
 /**
  * Captures come from separate fixture validators, not assistant-authored claims.
- * Replay cannot authenticate real-world captures and accepts only synthetic input.
+ * LIVE rows are replayed as ledger evidence whose custody must be established by
+ * the bounded driver and frozen manifest; replay validates shape and grading but
+ * does not authenticate the operator, machine, account, or timestamp.
  */
 export function verifyEvidence(task: TaskCase, evidence: Evidence): 'SUCCESS_VERIFIED' | 'UNVERIFIED' {
   const captures = evidenceSchema.parse(evidence).captures;
@@ -111,6 +146,25 @@ export function replay(manifest: Manifest, input: unknown) {
   }
   const taskById = new Map(cases.map(task => [task.id, task]));
   const slots = manifest.slots.map(slot => ({ ...slot, status: grade(taskById.get(slot.caseId)!, rowBySlot.get(slot.id)) }));
+  const cacheBySlot = new Map<string, NonNullable<typeof recording.cacheReceipts>[number]>();
+  for (const receipt of recording.cacheReceipts ?? []) {
+    if (!scheduled.has(receipt.slotId) || cacheBySlot.has(receipt.slotId)) throw new Error('Unexpected or duplicate cache receipt');
+    const row = rowBySlot.get(receipt.slotId);
+    if (!row || row.execution === 'SETUP_FAILED') throw new Error('Cache receipt does not belong to a valid measured start');
+    cacheBySlot.set(receipt.slotId, receipt);
+  }
+  const cacheProtocol = { verified: 0, unverified: 0, mismatched: 0 };
+  if (recording.cacheReceipts) {
+    for (const row of recording.rows) {
+      if (row.execution === 'SETUP_FAILED') continue;
+      const slot = scheduled.get(row.slotId)!;
+      const receipt = cacheBySlot.get(row.slotId);
+      const expected = slot.cache === 'cold' ? manifest.options.config?.cacheProtocol.coldReceipt : manifest.options.config?.cacheProtocol.warmupReceipt;
+      if (!receipt || !expected || receipt.condition !== slot.cache) cacheProtocol.unverified++;
+      else if (receipt.receipt === expected) cacheProtocol.verified++;
+      else cacheProtocol.mismatched++;
+    }
+  }
   const setupFailures = recording.rows.filter(row => row.execution === 'SETUP_FAILED').length;
   const notRun = slots.length - recording.rows.length;
   const completePairs = slots.filter((slot, index) => index % 2 === 0 &&
@@ -125,6 +179,8 @@ export function replay(manifest: Manifest, input: unknown) {
     status, completePairs, validStarts, setupFailures, notRun, slots,
     verifiedSuccesses: slots.filter(slot => slot.status === 'SUCCESS_VERIFIED').length,
     usage: attemptCoverage(recording.rows, notRun),
+    cacheProtocol: recording.cacheReceipts ? cacheProtocol : null,
+    splice: recording.splice ?? null,
     // Keep dispositions and sanitized counters without copying raw execution or assistant text.
     rows: recording.rows.map(({ evidence, ...row }) => ({ ...row, captures: evidence?.captures.map(capture => ({
       channel: capture.channel, key: capture.key,
@@ -345,6 +401,7 @@ function syntheticDecision(isolated: boolean, design: Design, matched: boolean, 
 export function analyzeAblation(manifest: Manifest, input: unknown, rawDesign: unknown) {
   const design = ablationDesignSchema.parse(rawDesign);
   const { overhead, overheadCoverage, cacheReceipts, designDigest, ...recording } = ablationRecordingSchema.parse(input);
+  if (recording.evidenceClass !== 'SYNTHETIC_OFFLINE') throw new Error('Ablation decisions require synthetic offline evidence');
   if (design.manifestDigest !== manifest.digest || designDigest !== ablationDesignDigest(design))
     throw new Error('The recorded evidence does not match the ablation design and manifest');
   const replayed = replay(manifest, recording);

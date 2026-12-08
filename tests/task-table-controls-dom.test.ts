@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, it} from 'vitest';
-import {createBundledBrowser} from './fixtures/bundled-browser.ts';
-import {expect, type Browser, type Page} from '@playwright/test';
+import {describe, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import {expect, type Page} from '@playwright/test';
 
 // Decision-level coverage for useTableControls (issue #1360): sort cycling,
 // query filtering, and column moves change what the table renders.
@@ -36,13 +36,9 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 `;
 
 describe('useTableControls', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
-  afterAll(async () => { await browser?.close(); }, 45000);
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
   async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
+    const page = await browserFixture.open();
     await expect(page.locator('tbody tr')).toHaveCount(3);
     return page;
   }

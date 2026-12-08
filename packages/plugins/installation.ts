@@ -1,5 +1,6 @@
 import {createHash,randomUUID} from 'node:crypto';
-import {lstat,mkdir,open,readFile,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
+import {sha256Hex as hash} from '../core/hash.ts';
+import {lstat,mkdir,open,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
 import {dirname,isAbsolute,join,parse,relative,resolve,sep} from 'node:path';
@@ -15,7 +16,7 @@ import type {PackageScreeningV1} from '../contracts/execution-profile.ts';
 const resources=(process as NodeJS.Process&{resourcesPath?:string}).resourcesPath;
 const packagedManifest=resources?join(resources,'host','package.json'):undefined;
 const dependencyManifest=process.versions.electron?(process.env.HARNESS_DESKTOP_HOST_ROOT?join(process.env.HARNESS_DESKTOP_HOST_ROOT,'package.json'):packagedManifest&&existsSync(packagedManifest)?packagedManifest:resolve('package.json')):import.meta.url;
-const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
+const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;parse:(version:string)=>{raw:string;version:string;build:string[]}|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
 const MAX_FILE_BYTES=16*1024*1024,VERIFY_CHUNK_BYTES=64*1024;
 const digestSchema=Sha256Hex;
 const inventorySchema=z.strictObject({version:z.literal(1),files:z.array(z.strictObject({path:pluginPathSchema,bytes:z.number().int().min(0).max(MAX_FILE_BYTES),sha256:digestSchema})).min(3).max(4096)});
@@ -27,7 +28,6 @@ export type ActivePlugin=z.infer<typeof indexSchema>['plugins'][number];
  * verified: the parsed manifest, its digest, directory and every declared
  * file's bytes, plus `plugin-files.json` itself. */
 export interface VerifiedPackage {manifest:PluginManifest;digest:string;directory:string;files:Map<string,Buffer>}
-const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 const missing=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
 const inside=(root:string,path:string)=>{const part=relative(root,path);return part!==''&&!isAbsolute(part)&&part!=='..'&&!part.startsWith('..'+sep);};
 const denied=()=>Error('Plug-in integrity verification failed.');
@@ -37,6 +37,12 @@ const denied=()=>Error('Plug-in integrity verification failed.');
  * range. Anything malformed is incompatible. */
 export function versionCompatible(manifest:PluginManifest,genVersion:string){return Boolean(semver.valid(genVersion)&&semver.valid(manifest.version)&&semver.validRange(manifest.compatibleGenVersions)&&semver.satisfies(genVersion,manifest.compatibleGenVersions));}
 /** True when the string is a valid semantic version. */
+export function canonicalGenVersion(version:string):string|null{
+ const parsed=semver.parse(version);
+ if(!parsed||parsed.raw!==version)return null;
+ const canonical=parsed.version+(parsed.build.length?'+'+parsed.build.join('.'):'');
+ return canonical===version?version:null;
+}
 export function validGenVersion(version:string){return Boolean(semver.valid(version));}
 
 /** Reject junctions/symlinks in every existing ancestor before creating children. */
@@ -52,7 +58,16 @@ export async function safeDirectory(path:string,create=false):Promise<string>{
 async function boundedFileSize(path:string,limit:number):Promise<number>{
  const info=await lstat(path);if(info.isSymbolicLink())throw Error('Plug-in package links are forbidden.');if(!info.isFile()||info.size>limit)throw denied();return info.size;
 }
-async function boundedFile(path:string,limit:number):Promise<Buffer>{const size=await boundedFileSize(path,limit);const bytes=await readFile(path);if(bytes.length!==size||bytes.length>limit)throw denied();return bytes;}
+async function boundedFile(path:string,limit:number):Promise<Buffer>{
+ const size=await boundedFileSize(path,limit),handle=await open(path,'r');
+ try{
+  const info=await handle.stat();if(!info.isFile()||info.size!==size||info.size>limit)throw denied();
+  const bytes=Buffer.alloc(Math.min(info.size+1,limit+1));let length=0;
+  while(length<bytes.length){const part=await handle.read(bytes,length,bytes.length-length,length);if(!part.bytesRead)break;length+=part.bytesRead;}
+  if(length!==info.size||(await handle.stat()).size!==info.size)throw denied();
+  return bytes.subarray(0,length);
+ }finally{await handle.close();}
+}
 
 /** Verify one declared payload file's type, exact size, hash and EOF stability. */
 async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},buffer:Buffer):Promise<void>{
@@ -145,7 +160,7 @@ const pidAlive=(pid:number)=>{try{process.kill(pid,0);return true;}catch(error){
 async function reclaimableLock(path:string):Promise<boolean>{
  try{
   const info=await lstat(path),age=Date.now()-info.mtimeMs;if(age>LOCK_STALE_MS)return true;
-  let claim:{pid?:unknown}|undefined;try{claim=JSON.parse(await readFile(path,'utf8')) as {pid?:unknown};}catch{claim=undefined;}
+  let claim:{pid?:unknown}|undefined;try{claim=JSON.parse((await boundedFile(path,4096)).toString('utf8')) as {pid?:unknown};}catch{claim=undefined;}
   if(typeof claim?.pid!=='number'||!Number.isInteger(claim.pid)||claim.pid<=0)return age>LOCK_UNVERIFIED_MS;
   return !pidAlive(claim.pid);
  }catch(error){return missing(error);}

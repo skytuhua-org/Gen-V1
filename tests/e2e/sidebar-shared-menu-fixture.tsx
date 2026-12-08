@@ -23,7 +23,7 @@ const threads: ThreadNavigationRow[] = ['Selected conversation', 'Other conversa
   kind: index === 3 ? 'side' : index === 4 ? 'delegate' : 'main', parentThreadId: index === 4 ? 'thread-0' : undefined,
   status: index === 1 || index === 2 ? 'working' : 'ready', runId: index === 1 ? 'run-other' : null,
   sessionPath: null, epoch: 0, createdAt: '2026-11-06T12:00:00Z', updatedAt: '2026-11-06T12:00:00Z',
-  presentation: {pinned: query.has('flags'), unread: query.has('flags'), settled: query.has('flags')||query.has('settled'), order: index - 4},
+  presentation: {pinned: query.has('flags'), unread: query.has('flags'), settled: query.has('flags')||query.has('settled'), order: index - 4, completionAlertsMuted: query.has('flags')},
 } as ThreadNavigationRow));
 
 function Fixture() {
@@ -42,9 +42,10 @@ function Fixture() {
         presentation={async(thread,value)=>{calls.push({presentation:thread,value});const mode=window.sidebarPresentation.mode;
           if(mode==='reject')throw Error('Presentation was rejected.');
           if(mode==='hold')await new Promise<void>((resolve,reject)=>{window.sidebarPresentation.accept=resolve;window.sidebarPresentation.reject=()=>reject(Error('Presentation was rejected.'));});
-          if(mode==='hold')setRows(current=>current.map(row=>row.id===thread.id?{...row,presentation:{...row.presentation,...value}}:row));return true;
+          const update=()=>setRows(current=>current.map(row=>row.id===thread.id?{...row,presentation:{...row.presentation,...value}}:row));
+          if(mode==='hold')update();else if(Object.hasOwn(value,'completionAlertsMuted'))setTimeout(update,0);return true;
         }} rename={thread => calls.push({rename: thread})}
-        archive={id => calls.push({archive: id})} detachThread={() => calls.push({detach: true})}
+        archive={id => calls.push({archive: id})} detachThread={async()=>{calls.push({detach: true});return true;}}
         {...(!query.has('custom') ? {onPlaceThread: (thread: ThreadNavigationRow) => calls.push({place: thread})} : {})}/>
       <Toaster/><main><p>Synthetic sidebar menu fixture</p><button onClick={() => setVisible(false)}>Hide mobile sidebar</button>
         <button onClick={() => setLayout(value => ({...value, sidebarCollapsed: true}))}>Collapse sidebar</button>

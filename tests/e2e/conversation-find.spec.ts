@@ -116,6 +116,63 @@ test('finds inline surface rows by default and messages-only excludes them',asyn
  await page.getByRole('combobox',{name:'Find scope'}).click();await page.getByRole('option',{name:'Messages + surfaces',exact:true}).click();await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
 });
 
+test('artifact jumps open nested disclosures, cancel prompt movement, and follow motion policy',async({page})=>{
+ await setup(page,10,snapshot=>{
+  snapshot.messages.forEach((message,index)=>{
+   message.role=index%2===0?'user':'assistant';
+   message.content=index%2===0?`Prompt ${index/2+1} workspace.`:`Assistant response with enough filler to create distance between prompts. ${'Additional response text. '.repeat(12)}`;
+  });
+  const surface=taskFixture({root:'records',elements:{records:{type:'Table',props:{rowsBinding:'rows',caption:'Review records',columns:[{key:'name',label:'Name'}]}}}},{rows:[{id:'row-1',name:'Merge into main'}]});
+  snapshot.artifacts=[{...surface.artifacts[0],threadId:snapshot.threads[0].id,messageId:'m0',stateId:'find-state'}];
+  snapshot.userStates=[{...surface.userStates[0],id:'find-state',threadId:snapshot.threads[0].id}];
+  snapshot.data=surface.data.map(row=>({...row,threadId:snapshot.threads[0].id}));
+ });
+ await expect(page.getByText('Merge into main',{exact:true})).toBeVisible();
+ await page.evaluate(()=>{
+  Object.assign(window,{findScrollBehaviors:[] as (string|undefined)[]});
+  const original=Element.prototype.scrollIntoView;
+  Element.prototype.scrollIntoView=function(options?:boolean|ScrollIntoViewOptions){
+   if(typeof options==='object'&&options?.block==='nearest'&&options?.inline==='nearest')(window as unknown as {findScrollBehaviors:(string|undefined)[]}).findScrollBehaviors.push(options.behavior);
+   return original.call(this,options);
+  };
+ });
+ const artifactText=page.locator('[data-conversation-text^="artifact:"]').first();
+ await artifactText.evaluate(node=>{
+  const parent=node.parentElement!;
+  const outer=document.createElement('details'),inner=document.createElement('details');
+  outer.dataset.findOuter='';inner.dataset.findInner='';
+  parent.insertBefore(outer,node);outer.append(inner);inner.append(node);
+ });
+ await expect(page.locator('[data-find-outer]')).not.toHaveAttribute('open');
+ await expect(page.locator('[data-find-inner]')).not.toHaveAttribute('open');
+ await page.locator('.conversation-scroll').focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-target]')).toHaveCount(1);
+ await open(page);
+ await phrase(page).fill('merge');
+ await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+ await expect(page.locator('[data-prompt-target]')).toHaveCount(0);
+ await expect(page.locator('[data-find-outer]')).toHaveAttribute('open','');
+ await expect(page.locator('[data-find-inner]')).toHaveAttribute('open','');
+ const behaviors=()=>page.evaluate(()=>(window as unknown as {findScrollBehaviors:(string|undefined)[]}).findScrollBehaviors);
+ expect((await behaviors()).at(-1)).toBe('smooth');
+ const jumpWith=async(motion:string|undefined)=>{
+  await page.evaluate(value=>{
+   if(value===undefined)delete document.documentElement.dataset.motion;
+   else document.documentElement.dataset.motion=value;
+  },motion);
+  await phrase(page).fill('');
+  await phrase(page).fill('merge');
+  await expect(page.locator('.conversation-find-count')).toHaveText('1 of 1');
+  return (await behaviors()).at(-1);
+ };
+ expect(await jumpWith(undefined)).toBe('smooth');
+ expect(await jumpWith('reduced')).toBe('auto');
+ expect(await jumpWith('off')).toBe('auto');
+ await page.emulateMedia({reducedMotion:'reduce'});
+ expect(await jumpWith('system')).toBe('auto');
+});
+
 test('wraps both directions; Escape restores opener and draft caret',async({page})=>{
  await setup(page);const draft=page.locator('.composer textarea');await draft.fill('Retained draft workspace');await draft.evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(3,3));await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');await expect(page.getByRole('status').filter({hasText:'2 of 3'})).toBeVisible();await page.keyboard.press('Shift+Enter');await page.keyboard.press('Shift+Enter');await expect(page.getByRole('status').filter({hasText:'3 of 3'})).toBeVisible();await page.keyboard.press('Escape');await expect(draft).toBeFocused();await expect(draft).toHaveValue('Retained draft workspace');expect(await draft.evaluate((el:HTMLTextAreaElement)=>el.selectionStart)).toBe(3);
 });
@@ -132,7 +189,7 @@ test('scoped reader keeps partial scope and exposes real loading and retry error
 test('keyboard and reduced/off motion find paths are immediate at desktop and smoke widths',async({page},info)=>{
  await setup(page);await page.emulateMedia({reducedMotion:'reduce'});await open(page);await phrase(page).fill('workspace');await page.keyboard.press('Enter');
  const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});
- for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(phrase(page)).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(await page.getByRole('search').evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0);await page.screenshot({path:`${out}/4-after-${width}.png`});}
+ for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(phrase(page)).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));expect(await page.getByRole('search').evaluate(el=>el.getAnimations({subtree:true}).length)).toBe(0);await page.screenshot({path:`${out}/4-after-${width}.png`});}
  await page.evaluate(()=>{document.documentElement.dataset.theme='light';document.documentElement.style.setProperty('--ui-motion-scale','0');});await phrase(page).fill('no-matches');await expect(page.getByRole('status').filter({hasText:'No matches'})).toBeVisible();
 });
 
@@ -225,7 +282,7 @@ test('the shortcut remains inactive from chrome when the conversation is empty',
 
 test('the shortcut leaves an active modal in control',async({page})=>{
  await setup(page);
- await page.getByRole('button',{name:'Settings',exact:true}).click();
+ await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();
  const dialog=page.getByRole('dialog',{name:'Settings',exact:true});
  await expect(dialog).toBeVisible();
  await page.keyboard.press('Control+f');
@@ -234,3 +291,185 @@ test('the shortcut leaves an active modal in control',async({page})=>{
 
 
 
+
+test('prompt navigation moves focus between user rows with keyboard and button parity',async({page})=>{
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ const rows=page.locator('[data-prompt-row]');
+ await expect(rows).toHaveCount(5);
+ await expect(rows.first()).toHaveAttribute('role','group');
+ await expect(rows.first()).toHaveAttribute('aria-label','Your prompt 1 of 5');
+ await expect(rows.first()).toHaveAttribute('tabindex','-1');
+ await page.locator('.conversation-scroll').focus();
+ // Anchor-relative navigation: assert order and parity rather than fixed pixels.
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+ const firstLanding=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+ expect(['m0','m2','m4','m6','m8']).toContain(firstLanding);
+ const order=['m0','m2','m4','m6','m8'];
+ const index=order.indexOf(firstLanding!);
+ // Keyboard steps backward by row identity.
+ if(index>0){
+  await page.keyboard.press('Alt+ArrowUp');
+  await expect(page.locator(`[data-message-id="${order[index-1]}"]`)).toBeFocused();
+ }
+ // Button parity: Previous prompt lands on the same row the keyboard chord would.
+ await page.keyboard.press('Alt+ArrowDown');
+ const forwardId=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+ const forwardIndex=order.indexOf(forwardId!);
+ if(forwardIndex>0){
+  await page.getByRole('button',{name:'Previous prompt',exact:true}).click();
+  await expect(page.locator(`[data-message-id="${order[forwardIndex-1]}"]`)).toBeFocused();
+ }
+ // Walk to the last prompt, then Next is disabled and Alt+Down does not wrap or move.
+ for(let step=0;step<6;step++){
+  const current=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+  if(current==='m8')break;
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(280);
+ }
+ await expect(page.locator('[data-message-id="m8"]')).toBeFocused();
+ await expect(page.getByRole('button',{name:'Next prompt',exact:true})).toBeDisabled();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-message-id="m8"]')).toBeFocused();
+ expect(await page.locator('[data-message-id="m8"]').getAttribute('aria-label')).toBe('Your prompt 5 of 5');
+});
+
+test('prompt navigation keeps row identity when transcript geometry changes',async({page})=>{
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ await expect(page.locator('[data-prompt-row]')).toHaveCount(5);
+ await page.locator('.conversation-scroll').focus();
+ for(let step=0;step<6;step++){
+  const current=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+  if(current==='m8')break;
+  await page.keyboard.press('Alt+ArrowDown');
+  await page.waitForTimeout(280);
+ }
+ await expect(page.locator('[data-message-id="m8"]')).toBeFocused();
+ await page.evaluate(()=>{
+  const spacer=document.createElement('div');spacer.style.height='320px';spacer.dataset.testSpacer='true';
+  document.querySelector('.conversation-scroll')?.prepend(spacer);
+ });
+ await page.waitForTimeout(350);
+ await expect(page.getByRole('button',{name:'Next prompt',exact:true})).toBeDisabled();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-message-id="m8"]')).toBeFocused();
+});
+
+test('prompt navigation ignores composer editing and hidden owners never dispatch',async({page})=>{
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ // Composer keeps Alt+Arrow for itself: no row focus, no movement.
+ await page.locator('.composer textarea').focus();
+ await page.keyboard.press('Alt+ArrowUp');
+ await page.waitForTimeout(200);
+ expect(await page.evaluate(()=>document.activeElement?.closest('[data-prompt-row]')!==null)).toBe(false);
+ // Transcript dispatch works after moving focus out of the composer.
+ await page.locator('.conversation-scroll').focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+});
+
+test('capture prompt navigation visual states',async({page},testInfo)=>{
+ test.setTimeout(60000);
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ for(const theme of ['dark','light'] as const){
+  snapshot.settings.theme=theme;
+ }
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ // dark: focused target state
+ await page.locator('.conversation-scroll').focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+ await page.waitForTimeout(300);
+ await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-focused.png')});
+ // boundary: first prompt -> previous disabled
+ for(let step=0;step<6;step++){
+  const current=await page.evaluate(()=>document.activeElement?.getAttribute('data-message-id'));
+  if(current==='m0')break;
+  await page.keyboard.press('Alt+ArrowUp');
+  await page.waitForTimeout(280);
+ }
+ await expect(page.getByRole('button',{name:'Previous prompt',exact:true})).toBeDisabled();
+ await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-first-disabled.png')});
+ // narrow width
+ await page.setViewportSize({width:560,height:800});
+ await page.waitForTimeout(200);
+ await page.screenshot({path:testInfo.outputPath('prompt-nav-dark-narrow.png')});
+});
+
+test('scrollbar keys invalidate the prompt cursor',async({page})=>{
+ const snapshot=shellSnapshot();
+ const filler='Assistant reply with enough content to create scrollable distance between prompts. '.repeat(8);
+ snapshot.messages=Array.from({length:10},(_,i)=>({...snapshot.messages[0],id:'m'+i,role:i%2===0?'user':'assistant',content:i%2===0?`Prompt number ${i/2+1} please review.`:`${filler}${i}`}));
+ await page.addInitScript(shellInit);
+ await page.route('**/api/**',r=>shellRoute(r,snapshot,false));
+ await serveTaskSplitLayout(page,snapshot);
+ await page.goto('/fixture');
+ await page.locator('.composer textarea').waitFor();
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const scroller=page.locator('.conversation-scroll');
+ await expect(page.locator('[data-prompt-row]')).toHaveCount(5);
+ // Establish a prompt cursor with two downward jumps; a row must be focused.
+ await scroller.focus();
+ await page.keyboard.press('Alt+ArrowDown');
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+ // Focus the scrollbar directly (avoiding pointer interaction, which invalidates on its own),
+ // then press Home: the transcript scrolls to the top through the scrollbar's own key handler.
+ await page.evaluate(()=>{(document.querySelector('.chat-scroll-indicator')as HTMLElement).focus();});
+ await page.keyboard.press('Home');
+ await expect.poll(()=>scroller.evaluate(el=>el.scrollTop)).toBeLessThan(40);
+ // Discriminator: with the cursor invalidated, Alt+Up at the top hits the boundary and no row
+ // receives focus. With a stale cursor it would navigate to the row above the pre-scroll position.
+ await page.keyboard.press('Alt+ArrowUp');
+ await page.waitForTimeout(300);
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(0);
+ // And anchor-based forward navigation still works afterwards.
+ await page.keyboard.press('Alt+ArrowDown');
+ await expect(page.locator('[data-prompt-row]:focus')).toHaveCount(1);
+});
+
+test('collapses long user prompts and Find reveals only the clipped prompt',async({page},info)=>{
+ const long=['```',...Array.from({length:30},(_,i)=>`log line ${i+1} payload`),'needlephrase below the cap','```'].join('\n');
+ const snapshot=shellSnapshot();
+ snapshot.messages=[
+  {...snapshot.messages[0],id:'m0',role:'user',content:long},
+  {...snapshot.messages[0],id:'m1',role:'assistant',content:'Short reply'},
+  {...snapshot.messages[0],id:'m2',role:'user',content:'Short prompt'},
+ ];
+ await page.addInitScript(shellInit);await page.route('**/api/**',r=>shellRoute(r,snapshot,false));await serveTaskSplitLayout(page,snapshot);await page.goto('/fixture');await page.locator('.composer textarea').waitFor();
+ const disclosure=page.locator('[data-message-id="m0"] .up-disclosure'),clip=disclosure.locator('.up-disclosure-clip');
+ await expect(clip).toHaveAttribute('data-collapsed',/.*/);
+ const clippedBox=await clip.boundingBox();expect(clippedBox!.height).toBeLessThan(210);
+ await expect(disclosure.getByRole('button',{name:'Show more'})).toBeVisible();
+ // Short prompts and assistant replies keep their current appearance.
+ await expect(page.locator('[data-message-id="m2"] .up-disclosure-rail')).toHaveCount(0);
+ await expect(page.locator('[data-message-id="m1"] .up-disclosure-clip')).toHaveCount(0);
+ // Manual toggle expands then collapses only this prompt.
+ await disclosure.getByRole('button',{name:'Show more'}).click();
+ await expect(clip).not.toHaveAttribute('data-collapsed',/.*/);
+ await expect(disclosure.getByRole('button',{name:'Show less'})).toBeVisible();
+ await disclosure.getByRole('button',{name:'Show less'}).click();
+ await expect(clip).toHaveAttribute('data-collapsed',/.*/);
+ // Find counts clipped text and reveals only the affected prompt before highlighting.
+ await open(page);await phrase(page).fill('needlephrase');
+ await expect(page.getByRole('status').filter({hasText:'1 of 1'})).toBeVisible();
+ await expect(clip).not.toHaveAttribute('data-collapsed',/.*/);
+ await expect(phrase(page)).toBeFocused();
+ const out=info.outputPath('screenshots');await mkdir(out,{recursive:true});
+ await page.screenshot({path:`${out}/5-find-revealed-light.png`});
+ await page.evaluate(()=>{document.documentElement.dataset.theme='dark';});
+ await disclosure.getByRole('button',{name:'Show less'}).click();
+ await expect(clip).toHaveAttribute('data-collapsed',/.*/);
+ await page.screenshot({path:`${out}/6-collapsed-dark.png`});
+});

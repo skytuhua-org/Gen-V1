@@ -14,6 +14,7 @@ import { validateCanonicalPng } from './signature-png.ts';
 import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, REPOSITORY_TEST_FOREGROUND_WAIT_MS } from './repository-test-binding.ts';
 import { CodeIntelligence } from '../core/code-intelligence.ts';
 import { renamePlanV1Schema } from '../contracts/code-intelligence.ts';
+import { capabilityEnabled } from "../core/capability-flags.ts";
 export interface DomainContext {
   threadId: string;
   signal: AbortSignal;
@@ -32,8 +33,12 @@ export interface DomainContext {
   completedWrite?(evidence:{path:string;sha256:string;bytes:number}):void;
   preWrite?(evidence:{path:string;bytes:Uint8Array;sha256:string}):Promise<void>;
   harnessDataDir?: string;
+  /** M-flagged feature reads scoped to this thread; absent on embedders without the host store. */
+  readDependencyScan?(scanId?: string, cursor?: string): unknown;
 }
 export const DOMAIN_TOOLS = Object.entries(toolSchemas).map(([name, schema]) => ({ name, description: descriptions[name as ToolName], parameters: z.toJSONSchema(schema) as Record<string, unknown> }));
+/** Domain tools hidden from discovery and denied at execution while their flag is off. */
+export const FLAGGED_DOMAIN_TOOLS: Readonly<Record<string, string>> = Object.freeze({ dependency_check_read: 'workspace.dependencyCheckV1' });
 
 function active(ctx: DomainContext) { if (ctx.signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled"); }
 function parse<N extends ToolName>(name: N, args: unknown): z.infer<(typeof toolSchemas)[N]> {
@@ -132,6 +137,8 @@ function assertDiffPatchAllowed(ctx: DomainContext, patch: string): void {
   }
 }
 export async function handleDomainTool(name: string, rawArgs: unknown, ctx: DomainContext): Promise<unknown> {
+  const flag = FLAGGED_DOMAIN_TOOLS[name];
+  if (flag && !capabilityEnabled(flag as never)) throw new HarnessError("CAPABILITY_DENIED", "This domain tool is disabled");
   active(ctx);
   if (!Object.hasOwn(toolSchemas, name)) throw new HarnessError("UNKNOWN_TOOL", `Unknown domain tool ${name}`);
   // Dispatch parses each schema explicitly, preserving type narrowing and rejecting unknown props.
@@ -151,6 +158,74 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
         }
       }
       await walk(a.path); return publish(ctx, { entries, truncated }, `resource:${a.resourceId}; file listing`);
+    }
+    case "repository_search": {
+      const a = parse("repository_search", rawArgs), maxMatches = a.maxMatches ?? 20;
+      const matches: { path: string; line: number; text: string; occurrences?: number }[] = [];
+      const sources: { path: string; bytes: number; sha256: string }[] = [];
+      let visited = 0, scannedBytes = 0, scannedFiles = 0, skippedFiles = 0, excerptChars = 0, matchTotal = 0, truncated = false, scanLimited = false;
+      const needle = a.caseSensitive ? a.query : a.query.toLowerCase();
+      const previews: { path: string; text: string }[] = [];
+      const scan = (path: string, bytes: Uint8Array) => {
+        const text = utf8(bytes);
+        if (previews.length < 3) previews.push({ path, text: text.slice(0, 240) });
+        const lines = text.split(String.fromCharCode(10)).map(line => line.endsWith(String.fromCharCode(13)) ? line.slice(0, -1) : line);
+        for (const [index, line] of lines.entries()) {
+          const haystack = a.caseSensitive ? line : line.toLowerCase();
+          let position = 0;
+          for (;;) {
+            if (matchTotal >= maxMatches) { truncated = true; scanLimited = true; return; }
+            const at = haystack.indexOf(needle, position);
+            if (at < 0) break;
+            const start = Math.max(0, at - 160), end = Math.min(line.length, at + a.query.length + 220);
+            const text = (start ? '…' : '') + line.slice(start, end) + (end < line.length ? '…' : '');
+            const prior = matches.find(match => match.path === path && match.line === index + 1 && match.text === text);
+            if (prior) { prior.occurrences = (prior.occurrences ?? 1) + 1; matchTotal++; }
+            else {
+              if (excerptChars + text.length > 8192) { truncated = true; scanLimited = true; return; }
+              excerptChars += text.length;
+              matches.push({ path, line: index + 1, text }); matchTotal++;
+            }
+            position = at + needle.length;
+          }
+        }
+      };
+      const scanFile = async (path: string) => {
+        if (ctx.denyFilePath?.(path)) throw new HarnessError("CAPABILITY_DENIED", "The repository search path is denied by agent file policy");
+        if (matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
+        try {
+          const source = await readResource(ctx, a.resourceId, path);
+          scannedBytes += source.bytes.byteLength;
+          scannedFiles++;
+          scan(path, source.bytes);
+          if (sources.length < 64) sources.push({ path, bytes: source.bytes.byteLength, sha256: source.sha256 });
+          else { truncated = true; scanLimited = true; }
+        } catch (error) {
+          if (!(error instanceof HarnessError) || !['RESOURCE_LIMIT', 'UNSUPPORTED_ENCODING'].includes(error.code)) throw error;
+          truncated = true;
+          skippedFiles++;
+        }
+      };
+      if (a.path) await scanFile(a.path);
+      else {
+        const walk = async (path?: string): Promise<void> => {
+          const contents = await access(ctx, a.resourceId, path, false, dir => readdir(dir, { withFileTypes: true }));
+          for (const entry of contents) {
+            if ([".git", "node_modules"].includes(entry.name) || entry.isSymbolicLink()) continue;
+            if (++visited > 10_000 || matchTotal >= maxMatches || scannedBytes >= 16 * 1024 * 1024 || scannedFiles >= 256) { truncated = true; scanLimited = true; return; }
+            const child = path ? `${path}/${entry.name}` : entry.name;
+            if (ctx.denyFilePath?.(child)) continue;
+            if (entry.isDirectory()) await walk(child);
+            else if (entry.isFile()) await scanFile(child);
+            if (scanLimited) return;
+          }
+        };
+        await walk();
+      }
+      const fullProvenance = sources.length ? sources.map(file => provenance(a.resourceId, file.path, file.sha256)).join('; ') : `resource:${a.resourceId}; no readable matching source`;
+      const provenanceSuffix = '; provenance truncated; exact source hashes are in value.sources';
+      const source = fullProvenance.length <= 8192 ? fullProvenance : fullProvenance.slice(0, 8192 - provenanceSuffix.length) + provenanceSuffix;
+      return publish(ctx, { matches, matchCount: matchTotal, truncated, sources, ...(skippedFiles ? { skippedFiles } : {}), ...(matches.length ? {} : { previews }) }, source);
     }
     case "repository_read":
     case "text_import": {
@@ -198,6 +273,11 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       const a = parse("database_prepare", rawArgs); validateStatements(a);
       const result = await access(ctx, a.resourceId, a.path, false, path => databaseJob({ mode: "prepare", path, statements: a.statements }, ctx));
       return ctx.prepareOperation(`database.${a.mode}`, a, [a.resourceId], { resourceVersion: result.resourceVersion }, `Apply ${a.statements.length} SQLite statements with exact counts, rollback and resource version ${result.resourceVersion}`);
+    }
+    case "dependency_check_read": {
+      const a = parse("dependency_check_read", rawArgs);
+      if (!ctx.readDependencyScan) throw new HarnessError("CAPABILITY_DENIED", "Dependency check evidence is unavailable in this host");
+      return ctx.readDependencyScan(a.scanId, a.cursor);
     }
     case "pdf_inspect": {
       const a = parse("pdf_inspect", rawArgs), source = await readResource(ctx, a.resourceId, a.path, 32 * 1024 * 1024);

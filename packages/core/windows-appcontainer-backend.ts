@@ -1,15 +1,17 @@
 import {spawn,type ChildProcess} from 'node:child_process';
+import {z} from 'zod';
 import type {Readable,Writable} from 'node:stream';
-import {copyFile,lstat,mkdir,readdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {copyFile,lstat,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {createHash,randomBytes} from 'node:crypto';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
-import type {ExecutionBackend,PlatformProof} from './execution-policy.ts';
+import type {ApprovedLaunch,ExecutionBackend,PlatformProof} from './execution-policy.ts';
 import type {ObservedVerificationBackend} from './verification-executor-binding.ts';
 import type {LaunchedProcess} from './project-verification.ts';
 import {canonical,fileSha256,inside,stableJson} from './security.ts';
+import {readBoundFile} from './file-access.ts';
 
 /** Native Windows AppContainer execution backend candidate. The launcher
  * (`windows-appcontainer-launcher.cs`) creates a fresh zero-capability
@@ -123,18 +125,21 @@ async function runToCompletion(file:string,args:readonly string[],timeoutMs:numb
   const timer=setTimeout(()=>run.child.kill(),timeoutMs);
   try{const exitCode=await run.exit;return{exitCode,text:run.log().text};}finally{clearTimeout(timer);}
 }
-async function forceKill(pid:number):Promise<void>{
-  await runToCompletion('taskkill',['/pid',String(pid),'/t','/f'],15_000).catch(()=>{});
-}
 function processAlive(pid:number):boolean{
   try{process.kill(pid,0);return true;}catch(error){return (error as NodeJS.ErrnoException).code==='EPERM';}
 }
-type LauncherStatus={state:'RUNNING'|'EXITED';pid:number;launcherPid?:number;exitCode?:number;timedOut?:boolean;jobProcessesActive?:number;appContainerSid:string};
+const positiveSafeInteger=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+const nonNegativeSafeInteger=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const appContainerSidSchema=z.string().regex(/^S-1-15-2(?:-\d+){7}$/);
+export const windowsAppContainerLauncherStatusSchema=z.discriminatedUnion('state',[
+  z.strictObject({state:z.literal('RUNNING'),pid:positiveSafeInteger,launcherPid:positiveSafeInteger,appContainerSid:appContainerSidSchema,lpac:z.boolean()}),
+  z.strictObject({state:z.literal('EXITED'),pid:positiveSafeInteger,exitCode:z.number().int().min(0).max(4294967295),timedOut:z.boolean(),jobProcessesTotal:nonNegativeSafeInteger,jobProcessesActive:nonNegativeSafeInteger,appContainerSid:appContainerSidSchema,stopRequested:z.boolean()}),
+]);
+type LauncherStatus=z.infer<typeof windowsAppContainerLauncherStatusSchema>;
 async function readStatus(path:string):Promise<LauncherStatus|null>{
   try{
-    const value=JSON.parse(await readFile(path,'utf8')) as LauncherStatus;
-    if(!['RUNNING','EXITED'].includes(value.state)||!Number.isSafeInteger(value.pid)||value.pid<=0||!/^S-1-15-2(?:-\d+){7}$/.test(value.appContainerSid))return null;
-    return value;
+    const parsed=windowsAppContainerLauncherStatusSchema.safeParse(JSON.parse((await readBoundFile(path,64*1024)).toString('utf8')));
+    return parsed.success?parsed.data:null;
   }catch{return null;}
 }
 const pause=(ms:number)=>new Promise<void>(accept=>setTimeout(accept,ms));
@@ -156,6 +161,14 @@ export async function sweepWindowsAppContainerOrphans(launcherPath:string,stagin
  * launcher diagnostics stay on stderr, which log() captures. */
 export interface WindowsAppContainerBackend extends ObservedVerificationBackend{
   launchInteractive(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<{launched:LaunchedProcess;stdin:Writable;stdout:Readable}>;
+  /** Build the exact durable service command plan without starting it. The
+   * primary child is the approved launcher itself; the confined payload is
+   * its job-object child, and the immutable teardown plan revokes profile/ACL
+   * custody and removes backend staging after the service process closes. */
+  prepareServiceLaunch(request:ApprovedLaunch&{workId:string;environment:Readonly<Record<string,string>>;timeoutMs:number;assertCurrent:()=>void}):Promise<{
+    executable:string;argv:string[];cwd:string;environment?:Record<string,string>;
+    teardown?:{executable:string;argv:string[];cwd:string;environment?:Record<string,string>;timeoutMs?:number};
+  }>;
   /** Throws APPROVAL_LAPSED once the composed approval is no longer current. */
   assertCurrent():void;
   /** After a lapse: CONFIRMED when every owned launch was terminated and cleaned up, else UNKNOWN. */
@@ -179,6 +192,92 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     if(!observed.installed||observed.launcherSha256!==approvedConfiguration.launcherSha256||observed.osRelease!==approvedConfiguration.osRelease)
       backendError('EXECUTION_BINDING_CHANGED','The installed AppContainer launcher or host release does not match the approved configuration.');
   };
+
+  async function prepareServiceLaunch(request:ApprovedLaunch&{workId:string;environment:Readonly<Record<string,string>>;timeoutMs:number;assertCurrent:()=>void}){
+    if(!Array.isArray(request.secretRefs)||request.secretRefs.length)backendError('SECRET_REFS_UNSUPPORTED','The Windows AppContainer backend delivers no secret material; secret references are refused.');
+    if(process.platform!=='win32')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend only runs on win32.');
+    if(request.networkPolicy.mode!=='none')backendError('UNSUPPORTED_BACKEND','The Windows AppContainer backend grants no network capability; allowlist filtering is not certified.');
+    if(request.readRoots.length+request.writeRoots.length>64||request.argv.length>64)backendError('RESOURCE_LIMIT','Execution root or argv limits exceeded.');
+    for(const value of request.argv)if(value.length>4096||value.includes('\0'))backendError('INVALID_INPUT','Launch argv is invalid.');
+    assertApproval();
+    const suffix=randomBytes(12).toString('hex'),profile=`gen-m03-${suffix}`;
+    const staging=join(stagingRoot,profile),payload=join(staging,'payload'),statusFile=join(staging,'status.json'),envFile=join(staging,'environment.txt');
+    const writeRoots:string[]=[],readRoots:string[]=[];
+    let custodyEntry:{revoke():Promise<void>}|null=null;
+    let custodyExpiry:ReturnType<typeof setTimeout>|null=null;
+    try{
+      await mkdir(payload,{recursive:true});
+      for(const root of request.writeRoots)writeRoots.push(await canonical(root));
+      for(const root of request.readRoots){const path=await canonical(root);if(!writeRoots.some(entry=>entry.toLowerCase()===path.toLowerCase()))readRoots.push(path);}
+      const declared=[...writeRoots,...readRoots];
+      const stagingCanonical=await canonical(stagingRoot);
+      if(declared.some(root=>inside(root,stagingCanonical)||inside(stagingCanonical,root)))backendError('CAPABILITY_DENIED','The AppContainer staging root must be outside every declared execution root.');
+      const cwd=await canonical(request.cwd);
+      if(!declared.some(root=>inside(root,cwd)))backendError('CAPABILITY_DENIED','The launch working directory is outside the declared execution roots.');
+      const requestExecutable=await canonical(request.executable);
+      let executable=requestExecutable;
+      if(!declared.some(root=>inside(root,requestExecutable))){
+        const name=basename(requestExecutable);
+        if(!/^[a-zA-Z0-9_. -]{1,160}$/.test(name))backendError('INVALID_INPUT','Executable name cannot be staged.');
+        executable=join(payload,name);
+        await copyFile(requestExecutable,executable);
+        readRoots.push(payload);
+      }
+      if(await fileSha256(executable)!==request.executableSha256)backendError('EXECUTION_BINDING_CHANGED','The executable bytes do not match the approved digest.');
+      const environment:Record<string,string>={...request.environment,SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging};
+      const envLines=Object.entries(environment).map(([name,value])=>{
+        if(!ENV_NAME.test(name)||value.includes('\0')||value.includes('\r')||value.includes('\n'))backendError('INVALID_INPUT','AppContainer environment is invalid.');
+        return `${name}=${value}`;
+      });
+      await writeFile(envFile,envLines.join('\n'),{encoding:'utf8',flag:'wx'});
+      for(const root of [...writeRoots,...readRoots])await assertGrantableTree(root);
+      await assertObservedLauncher();
+      await sweepOrphans(launcherPath,ledgerDir);
+      const timeoutMs=Math.max(1,Math.min(request.timeoutMs,24*60*60*1000));
+      const revokeService=async()=>{
+        const result=await runToCompletion(launcherPath,['revoke','--profile',profile,'--ledger',ledgerDir],60_000);
+        if(result.exitCode!==0||!result.text.includes('GEN_APPC_REVOKE_OK '))
+          backendError('CLEANUP_FAILED',`AppContainer service revocation could not be confirmed. ${result.text.split(String.fromCharCode(10)).filter(line=>line.startsWith('GEN_APPC_REVOKE_FAILURE')||line.startsWith('GEN_APPC_CLEANUP_FAILURE')||line.startsWith('GEN_APPC_ERROR')).join(' ').slice(0,600)}`.trim(),{profile});
+        try{await rm(staging,{recursive:true,force:true,maxRetries:5});}catch{backendError('CLEANUP_FAILED','AppContainer service staging cleanup failed.',{profile});}
+      };
+      custodyEntry={revoke:async()=>{
+        owned.delete(custodyEntry!);
+        if(custodyExpiry)clearTimeout(custodyExpiry);
+        await revokeService();
+      }};
+      owned.add(custodyEntry);
+      // Launcher timeout bounds service custody. The entry expires after that
+      // plus teardown margin so a long-lived host does not retain completed
+      // service records forever; while live, approval lapse can stop it.
+      custodyExpiry=setTimeout(()=>{owned.delete(custodyEntry!);},timeoutMs+180_000);
+      custodyExpiry.unref?.();
+      await options.beforeSpawn?.();
+      request.assertCurrent();
+      assertApproval();
+      const launcherArgs=['run','--stdin','--profile',profile,'--ledger',ledgerDir,'--cwd',cwd,'--status',statusFile,'--env-file',envFile,'--timeout-ms',String(timeoutMs),
+        ...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root]),'--',executable,...request.argv];
+      const cleanupArgs=['cleanup','--profile',profile,'--ledger',ledgerDir,...writeRoots.flatMap(root=>['--rw',root]),...readRoots.flatMap(root=>['--ro',root])];
+      // The teardown shim is immutable input to the service digest. It runs
+      // only after the primary launcher closes: revoke exact profile/root
+      // grants through the approved launcher, then remove backend staging.
+      const cleanupScript=`const {spawnSync}=require('node:child_process');const fs=require('node:fs');`
+        +`const r=spawnSync(${JSON.stringify(launcherPath)},${JSON.stringify(cleanupArgs)},{encoding:'utf8',windowsHide:true,timeout:55000});`
+        +'if(r.stdout)process.stdout.write(r.stdout);if(r.stderr)process.stderr.write(r.stderr);'
+        +`let bad=!!r.error||r.status!==0;try{fs.rmSync(${JSON.stringify(staging)},{recursive:true,force:true,maxRetries:5,retryDelay:100});}`
+        +`catch(e){bad=true;console.error('AppContainer staging cleanup failed: '+(e&&e.message||e));}process.exit(bad?1:0);`;
+      return{
+        executable:launcherPath,
+        argv:launcherArgs,
+        cwd:staging,
+        environment:{SystemRoot:process.env.SystemRoot??'C:\\Windows',LOCALAPPDATA:staging},
+        teardown:{executable:process.execPath,argv:['-e',cleanupScript],cwd:stagingRoot,environment:{SystemRoot:process.env.SystemRoot??'C:\\Windows'},timeoutMs:60_000},
+      };
+    }catch(error){
+      if(custodyEntry)owned.delete(custodyEntry);
+      try{await rm(staging,{recursive:true,force:true,maxRetries:5});}catch{/* preparation failure evidence stays with the original error */}
+      throw error;
+    }
+  }
 
   async function launchObserved(request:Parameters<ObservedVerificationBackend['launchObserved']>[0]):Promise<LaunchedProcess>{
     return (await launchInternal(request,false)).launched;
@@ -279,7 +378,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
         await run.exit.catch(()=>null);
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not start a confined process.',{log:run.log().text.slice(0,2000)});
       }
-      const observed=observe(run,status,statusFile,cleanup,request.signal);
+      const observed=observe(run,status,statusFile,cleanup);
       // The status wait can take up to ~80 s: a lapse during it must not publish the launch.
       try{assertApproval();}catch(lapse){await observed.terminate();throw lapse;}
       return{launched:observed,run};
@@ -292,26 +391,41 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
     }
   }
 
-  function observe(run:LauncherRun,started:LauncherStatus,statusFile:string,cleanup:()=>Promise<void>,signal:AbortSignal):LaunchedProcess{
-    const pid=started.pid,launcherPid=started.launcherPid??run.child.pid;
-    let terminated:Promise<void>|undefined,revoked=false;
+  function observe(run:LauncherRun,started:LauncherStatus,statusFile:string,cleanup:()=>Promise<void>):LaunchedProcess{
+    const pid=started.pid,launcherPid=started.state==='RUNNING'?started.launcherPid:run.child.pid;
+    let terminated:Promise<void>|undefined,revoked=false,finalObserved=false;
     const wait=(async()=>{
       const launcherExit=await run.exit;
       const final=await readStatus(statusFile);
       if(revoked)backendError('APPROVAL_LAPSED','The AppContainer approval lapsed; the launch was terminated.',{pid});
-      if(signal.aborted)return{exitCode:null,termination:'CANCELLED' as const};
       if(!final||final.state!=='EXITED'||final.pid!==pid||final.jobProcessesActive!==0)
         backendError('VERIFICATION_BACKEND_FAILED','The AppContainer launcher did not confirm workload exit and job emptiness.',{launcherExit});
+      finalObserved=true;
       if(final.timedOut)return{exitCode:null,termination:'TIMEOUT' as const};
-      return{exitCode:final.exitCode??launcherExit,termination:'NONE' as const};
+      if(final.stopRequested)return{exitCode:null,termination:'CANCELLED' as const};
+      return{exitCode:final.exitCode,termination:'NONE' as const};
     })();
     void wait.catch(()=>{});
     const terminate=():Promise<void>=>terminated??=(async()=>{
       try{
-        if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)await forceKill(launcherPid);
+        // Signal the exact owning launcher, which terminates its own job object.
+        // Never taskkill the payload PID: after a fast exit that integer can be
+        // reused by an unrelated process. Killing the launcher is only the
+        // fallback, and Node's child handle still pins that exact process.
+        const currentStatus=await readStatus(statusFile);
+        const alreadyExited=currentStatus?.state==='EXITED'&&currentStatus.pid===pid&&currentStatus.jobProcessesActive===0;
+        let stopSignalled=alreadyExited;
+        if(!alreadyExited){
+          // The marker is the least-forceful path, but staging is host writable
+          // and cannot become a termination dependency. If it cannot be
+          // written, the exact child-handle fallback below stops the owning
+          // launcher and its kill-on-close job without waiting for the marker.
+          stopSignalled=await writeFile(`${statusFile}.stop`,'stop\n','utf8').then(()=>true,()=>false);
+        }
+        if(stopSignalled)await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
+        if(run.child.exitCode===null&&run.child.signalCode===null&&launcherPid)run.child.kill();
         await Promise.race([run.exit.catch(()=>null),pause(15_000)]);
-        for(let attempt=0;attempt<100&&processAlive(pid);attempt++)await pause(50);
-        if(processAlive(pid))backendError('CLEANUP_FAILED','The confined AppContainer process survived termination.',{pid});
+        if(run.child.exitCode===null&&run.child.signalCode===null)backendError('CLEANUP_FAILED','The owning AppContainer launcher survived termination.',{pid});
         await cleanup();
         owned.delete(entry);
       }catch(error){terminated=undefined;throw error;}
@@ -323,7 +437,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       identityToken:`windows-appcontainer:${started.appContainerSid}:${pid}`,
       // The confined root is the only host identity reported by the launcher;
       // descendants share its job and AppContainer token.
-      tree:async()=>processAlive(pid)?[pid]:[],
+      tree:async()=>!finalObserved&&processAlive(pid)?[pid]:[],
       wait:()=>wait,
       terminate,
       log:async()=>run.log(),
@@ -344,6 +458,7 @@ export function createWindowsAppContainerBackend(options:WindowsAppContainerBack
       return{id:`windows-appcontainer-${launched.pid}`,terminate:launched.terminate};
     },
     launchObserved,
+    prepareServiceLaunch,
     assertCurrent:assertApproval,
     revocationOutcome:()=>revocation,
     launchInteractive:async request=>{

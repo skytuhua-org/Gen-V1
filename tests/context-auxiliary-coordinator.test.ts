@@ -6,6 +6,7 @@ import { Store } from '../packages/storage/store';
 import { ContextAuxiliaryCoordinator, CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES, type ContextAuxiliaryApproval, type ContextAuxiliaryPurpose } from '../packages/core/context-auxiliary';
 import { SHADOW_OBSERVER_TIMEOUT_MS } from '../packages/core/context-relevance';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
+import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 
 type Script = (input: StartRun, callbacks: RuntimeCallbacks) => void | Promise<void>;
 interface Harness { store: Store; coordinator: ContextAuxiliaryCoordinator; starts: StartRun[]; cancels: number; disposals: number; toolErrors: unknown[] }
@@ -30,9 +31,8 @@ function harness(script: Script, approval: (purpose: ContextAuxiliaryPurpose) =>
     factory: (): RuntimeAdapter => {
       let callbacks!: RuntimeCallbacks;
       let current: StartRun | undefined;
-      return {
+      return testRuntimeAdapter({
         configure: next => { callbacks = next; },
-        models: async () => [],
         start: async input => {
           current = input;
           state.starts.push({ ...input, resources: [...input.resources] });
@@ -46,7 +46,7 @@ function harness(script: Script, approval: (purpose: ContextAuxiliaryPurpose) =>
         compact: async () => { throw new Error('compact denied'); },
         history: async () => { throw new Error('history denied'); },
         dispose: async () => { state.disposals++; },
-      };
+      });
     },
     admit: async () => () => {},
   });
@@ -193,12 +193,12 @@ it('fails an oversized auxiliary output and keeps the unreported-cost observatio
 });
 
 it('does not store a precompute summary from non-JSON or fenced model output but retains the call', async () => {
-  const texts = ['```json\n{"summary":"retain constraint"}\n```', 'Here is a summary: retain constraint', '{"summary":""}'];
+  const texts = ['```json\n{"summary":"retain constraint"}\n```', 'Here is a summary: retain constraint', '{"summary":""}', '{'];
   const h = harness((input, callbacks) => settle(input, callbacks, texts[h.starts.length - 1]), precomputeApproval());
   for (const [index] of texts.entries())
     await expect(h.coordinator.summarizePrecompute({ threadId: 'thread', epoch: 1, binding, prefixDigest: String(index).repeat(64), sourceText: 'fixed prefix' })).rejects.toThrow();
-  expect(h.starts).toHaveLength(3);
-  expect(records(h.store).map(record => [record.status, record.settled])).toEqual([['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true]]);
+  expect(h.starts).toHaveLength(4);
+  expect(records(h.store).map(record => [record.status, record.settled])).toEqual([['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true], ['COMPLETED', true]]);
   expect(h.store.all('contextAuxiliaryArtifact', 'thread')).toEqual([]);
 });
 

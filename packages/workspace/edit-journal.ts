@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diff as diffLines } from "node:util";
 import { z } from "zod";
@@ -7,6 +7,7 @@ import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from "../contracts/index.ts";
 import { sha256Hex } from "../core/hash.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow, durableStateRows } from "../storage/durable-rows.ts";
 import {
   checkpointScopeSchema,
   editReceiptV1Schema,
@@ -18,10 +19,27 @@ import {
 // synchronous Store.internal callbacks — the host stays the sole SQLite writer
 // and no receipt writer ever awaits inside a projection callback. A structured
 // (approved) edit records a prepared marker before the write and the proven
-// receipt only after the write is confirmed; a shell window proves nothing
-// about which agent authored a line, so unattributed writes are recorded as
-// process-window evidence instead of guessing an author. Two agents editing
-// the same path keep independent receipts — the journal never merges them.
+// receipt only after the write is confirmed. Existing process-window and
+// unattributed receipts remain evidence, without proving who authored a line.
+// Two agents editing the same path keep independent receipts.
+
+const EDIT_JOURNAL_BLOB_MAX_BYTES = 8 * 1024 * 1024;
+function readFileSyncBounded(path: string, maxBytes: number): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > maxBytes) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, length);
+      if (!count) break;
+      length += count;
+    }
+    if (length !== info.size || fstatSync(fd).size !== info.size) throw new HarnessError("RESOURCE_LIMIT", "Journal blob changed during read");
+    return bytes.subarray(0, length);
+  } finally { closeSync(fd); }
+}
 
 const EDIT_JOURNAL_KIND = "workspaceEditReceipt" as const;
 const EDIT_JOURNAL_PREPARED_KIND = "workspaceEditPrepared" as const;
@@ -111,6 +129,53 @@ const preparedSchema = z.strictObject({
   beforeDigest: Sha256Hex.nullable(),
   createdAt: z.iso.datetime(),
 });
+const storedPreparedSchema = preparedSchema.extend({ consumed: z.unknown().optional() });
+const storedReceiptSchema = editReceiptV1Schema.extend({ journalId: z.string().min(1).max(200) });
+const ownedStateSchema = z.looseObject({ owner: z.unknown() });
+
+function invalidEditJournalState(): never {
+  throw new HarnessError("EDIT_JOURNAL_STORE_INVALID", "Durable edit journal state is invalid.");
+}
+function checkedEditJournalState<T>(schema: z.ZodType<T>, value: unknown): T {
+  return checkedDurableState(schema, value, invalidEditJournalState);
+}
+function storedPreparedEdit(store: Store, key: string): (PreparedEdit & { consumed?: unknown }) | null {
+  const row = durableStateRow(store, EDIT_JOURNAL_PREPARED_KIND, key, invalidEditJournalState);
+  if (!row) return null;
+  const marker = checkedEditJournalState(storedPreparedSchema, row.value);
+  if (marker.invocationId + "|" + marker.path !== key || row.threadId !== marker.owner.threadId) invalidEditJournalState();
+  return marker;
+}
+function storedReceiptRows(store: Store, scope: CheckpointScope): StoredReceipt[] {
+  return durableStateRows(store, EDIT_JOURNAL_KIND, invalidEditJournalState).flatMap(row => {
+    const parsed = storedReceiptSchema.safeParse(row.value);
+    if (!parsed.success) {
+      const owned = ownedStateSchema.safeParse(row.value);
+      const owner = owned.success ? checkpointScopeSchema.safeParse(owned.data.owner) : null;
+      if (row.threadId === scope.threadId || (owner?.success && sameScope(owner.data, scope))) invalidEditJournalState();
+      return [];
+    }
+    const receipt = parsed.data;
+    if (!sameScope(receipt.owner, scope) && row.threadId !== scope.threadId) return [];
+    if (receipt.journalId !== row.id || row.threadId !== receipt.owner.threadId) invalidEditJournalState();
+    return [receipt];
+  });
+}
+function storedPreparedRows(store: Store, scope: CheckpointScope): (PreparedEdit & { consumed?: unknown })[] {
+  return durableStateRows(store, EDIT_JOURNAL_PREPARED_KIND, invalidEditJournalState).flatMap(row => {
+    const parsed = storedPreparedSchema.safeParse(row.value);
+    if (!parsed.success) {
+      const owned = ownedStateSchema.safeParse(row.value);
+      const owner = owned.success ? checkpointScopeSchema.safeParse(owned.data.owner) : null;
+      if (row.threadId === scope.threadId || (owner?.success && sameScope(owner.data, scope))) invalidEditJournalState();
+      return [];
+    }
+    const marker = parsed.data;
+    if (!sameScope(marker.owner, scope) && row.threadId !== scope.threadId) return [];
+    if (marker.invocationId + "|" + marker.path !== row.id || row.threadId !== marker.owner.threadId) invalidEditJournalState();
+    return [marker];
+  });
+}
 
 const sameScope = (a: CheckpointScope, b: CheckpointScope) =>
   a.projectId === b.projectId && a.threadId === b.threadId && a.workingCopyId === b.workingCopyId && a.binding === b.binding;
@@ -133,7 +198,7 @@ export class EditJournal {
       writeFileSync(target, data, { flag: "wx", mode: 0o600 });
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (!readFileSync(target).equals(data)) throw error;
+      if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw error;
     }
     return ref;
   }
@@ -141,7 +206,7 @@ export class EditJournal {
   /** Fetch a stored blob by ref (its sha256), verifying content on read. */
   readBlob(ref: string): Buffer | null {
     try {
-      const bytes = readFileSync(join(this.blobRoot, ref));
+      const bytes = readFileSyncBounded(join(this.blobRoot, ref), EDIT_JOURNAL_BLOB_MAX_BYTES);
       return sha256hex(bytes) === ref ? bytes : null;
     } catch {
       return null;
@@ -198,61 +263,11 @@ export class EditJournal {
       createdAt: new Date().toISOString(),
     });
     this.store.internal("workspace.edit.prepared.consumed", input.owner.threadId, () => {
-      const marker = this.store.get<PreparedEdit>(EDIT_JOURNAL_PREPARED_KIND, input.invocationId + "|" + input.path);
+      const marker = storedPreparedEdit(this.store, input.invocationId + "|" + input.path);
       if (marker && marker.invocationId === input.invocationId && marker.path === input.path)
         this.store.put(EDIT_JOURNAL_PREPARED_KIND, marker.invocationId + "|" + marker.path, marker.owner.threadId, { ...marker, consumed: receipt });
     });
     return receipt;
-  }
-
-  /** A process window observed a change without an attributable structured edit. */
-  recordProcessWindow(input: {
-    invocationId: string;
-    owner: CheckpointScope;
-    workspaceIdentity: string;
-    repositoryId: string;
-    path: string;
-    beforeDigest?: string | null;
-    afterDigest?: string | null;
-  }): EditReceiptV1 {
-    return this.append({
-      version: 1,
-      invocationId: input.invocationId,
-      owner: ownerParse(input.owner),
-      workspaceIdentity: input.workspaceIdentity,
-      repositoryId: input.repositoryId,
-      path: input.path,
-      beforeIdentity: null,
-      beforeDigest: input.beforeDigest ?? null,
-      afterDigest: input.afterDigest ?? null,
-      boundedBlobRefs: [],
-      attribution: "PROCESS_WINDOW_ONLY",
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  recordUnattributed(input: {
-    owner: CheckpointScope;
-    workspaceIdentity: string;
-    repositoryId: string;
-    path: string;
-    beforeDigest?: string | null;
-    afterDigest?: string | null;
-  }): EditReceiptV1 {
-    return this.append({
-      version: 1,
-      invocationId: "process:" + randomUUID(),
-      owner: ownerParse(input.owner),
-      workspaceIdentity: input.workspaceIdentity,
-      repositoryId: input.repositoryId,
-      path: input.path,
-      beforeIdentity: null,
-      beforeDigest: input.beforeDigest ?? null,
-      afterDigest: input.afterDigest ?? null,
-      boundedBlobRefs: [],
-      attribution: "UNATTRIBUTED",
-      createdAt: new Date().toISOString(),
-    });
   }
 
   private append(receipt: EditReceiptV1): EditReceiptV1 {
@@ -268,8 +283,7 @@ export class EditJournal {
   /** Conflicting receipts from different invocations stay independent and in order. */
   receipts(owner: CheckpointScope, filter?: { path?: string; repositoryId?: string }): StoredReceipt[] {
     const scope = ownerParse(owner);
-    return this.store
-      .all<StoredReceipt>(EDIT_JOURNAL_KIND)
+    return storedReceiptRows(this.store, scope)
       .filter(
         (entry) =>
           sameScope(entry.owner, scope) &&
@@ -281,8 +295,7 @@ export class EditJournal {
   /** Prepared markers never consumed by a confirmed write are recovery evidence. */
   pendingPrepared(owner: CheckpointScope): PreparedEdit[] {
     const scope = ownerParse(owner);
-    return this.store
-      .all<PreparedEdit & { consumed?: unknown }>(EDIT_JOURNAL_PREPARED_KIND)
+    return storedPreparedRows(this.store, scope)
       .filter((entry) => sameScope(entry.owner, scope) && entry.consumed === undefined);
   }
 

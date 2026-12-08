@@ -1,29 +1,18 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import type { RuntimeAdapter } from '../packages/contracts/index.ts';
-import { buildServer } from '../apps/server/server.ts';
+import { expect, it } from 'vitest';
+import { serverTestApp } from './fixtures/server-test-app.ts';
+import { digest } from '../packages/storage/store.ts';
 
-const close: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const action of close.splice(0)) await action(); });
 async function fixture() {
-  const store = new Store(await mkdtemp(join(tmpdir(), 'session-branch-read-')));
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] };
-  const service = new Service(store, runtime), app = await buildServer(service, { port: 4317, dev: false });
-  close.push(async () => { await app.close(); await service.dispose(); store.close(); });
-  const response = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } }), bootstrap = response.json();
-  const headers = { host: '127.0.0.1:4317', cookie: String(response.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.csrfToken };
+  const {store, app, headers} = await serverTestApp('session-branch-read-');
   const seed = () => store.internal('test.session-branch.seeded', 'thread-1', () => {
-    store.put('thread', 'thread-1', 'thread-1', { id: 'thread-1', kind: 'main', projectId: null, accountId: null, sideParentId: null });
+    store.put('thread', 'thread-1', 'thread-1', { id: 'thread-1', kind: 'main', title: 'Thread', projectName: null, createdAt: '2026-11-20T00:00:00Z', updatedAt: '2026-11-20T00:00:00Z', status: 'ready', epoch: 0, runId: null, modelId: null, sessionPath: null, accountId: null, sideParentId: null });
+    const revision = 'b'.repeat(64), ids = ['m1', 'm2', 'm3'];
     store.put('sessionCapture', 'capture-1', 'thread-1', {
       version: 1, captureId: 'capture-1', sourceThreadId: 'thread-1',
       owner: { threadId: 'thread-1', projectId: null, accountId: null, kind: 'main', sideParentId: null },
-      sourceCut: { sequence: 1, messageCount: 3, revisionDigest: 'a'.repeat(64) },
+      sourceCut: { sequence: 1, messageCount: 3, revisionDigest: digest(ids.map(id => `${id}:${revision}`)) },
       coverage: 'COMPLETE', truncated: 0, incompleteSource: [],
-      messages: ['m1', 'm2', 'm3'].map(id => ({ id, role: 'user', createdAt: '2026-11-20T00:00:00Z', runId: null, revision: 'b'.repeat(64), content: `content-${id}` })),
+      messages: ids.map(id => ({ id, role: 'user', createdAt: '2026-11-20T00:00:00Z', runId: null, revision, content: `content-${id}` })),
       createdAt: '2026-11-20T00:00:00Z',
     });
   });

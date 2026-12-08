@@ -1,5 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 import {serveTaskFixture, taskFixture} from './task-interface-fixture';
+import {shellNavigationPage} from './shell-navigation-fixture';
 
 type MotionWindow = Window & {sidebarAnimations: Animation[]};
 const enter = 'cubic-bezier(0.16, 1, 0.3, 1)';
@@ -28,10 +29,7 @@ async function fixture(page: Page, preferences: Record<string, unknown> = {}, mo
   snapshot.settings = {theme: 'dark', modelId: 'test/model', preferences: {showUsageFooter: false, ...preferences}};
   if (workingAt) Object.assign(snapshot.threads[0], {status: 'working', updatedAt: workingAt});
   await serveTaskFixture(page, snapshot);
-  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: {
-    sequence: 1, total: 1, items: snapshot.threads, nextCursor: null, order: 'created-desc',
-    stats: {pinned: 0, working: 0, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0},
-  }}));
+  await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
   await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   if (monitor) {
     await page.route('**/api/workspace', route => route.fulfill({json: {projects: [], state: {
@@ -196,7 +194,11 @@ test('mobile search chord preserves escape focus restoration', async ({page}) =>
 test('pointer handoffs finish naturally and release the snapshot without moving the conversation', async ({page}, info) => {
   await fixture(page);
   for (const closed of [true, false]) {
+    const animationCount = await page.evaluate(() => (window as unknown as MotionWindow).sidebarAnimations.length);
     await (closed ? collapse(page) : open(page)).click();
+    await page.waitForFunction(count => (window as unknown as MotionWindow).sidebarAnimations.length > count, animationCount);
+    // Measure the copied-pane handoff after its one-time layout commit has painted.
+    await page.evaluate(() => new Promise(requestAnimationFrame));
     const measured = await page.evaluate(async () => {
       const animation = (window as unknown as MotionWindow).sidebarAnimations.at(-1)!;
       const conversation = document.querySelector('.conversation')!;

@@ -1,11 +1,13 @@
 import {lstat,mkdir,mkdtemp,open,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
+import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {ManagedGitFamily} from '../capabilities/git-access.ts';
-import {runProcess} from '../capabilities/process.ts';
+import {runProcess,runProcessRaw} from '../capabilities/process.ts';
 import {copyBoundGitMetadata,readBoundFile,removeOwnedFile,withPathGuard,type GuardEntry} from '../core/file-access.ts';
+import { checkedWorkspaceCustodyState, invalidWorkspaceCustody, storedWorkspaceCustodyValue, storedWorkspaceGitFamily, storedWorkspaceProjectRoot } from './workspace-custody-state.ts';
 
 export type Identity={dev:string;ino:string};
 export interface PrivateGitFamily {projectId:string;commonDirectory:string;commonDirectoryIdentity:Identity;origin?:string;foreignOrigin?:boolean;recoveryAttempt?:number}
@@ -22,6 +24,16 @@ function privateGitDirectory(storage:string,projectId:string,attempt=0){
 const importStageKey=(projectId:string,attempt:number)=>projectId+':'+attempt;
 const incompleteImport=()=>new HarnessError('CAPABILITY_DENIED','An incomplete private Git import is retained for recovery.');
 export interface PrivateGitAttestation extends ManagedGitFamily {privateFamily:PrivateGitFamily;privateStorageRoot:string}
+
+const importStageSchema=z.looseObject({projectId:z.string().min(1),attempt:z.number().int().nonnegative(),identity:z.looseObject({dev:z.string(),ino:z.string()})});
+function storedGitImportStage(store:Store,stageKey:string):GitImportStage|undefined{
+ const row=storedWorkspaceCustodyValue(store,'workspaceGitImportStage',stageKey);
+ if(!row)return undefined;
+ const stage=checkedWorkspaceCustodyState(importStageSchema,row.value) as unknown as GitImportStage;
+ if(row.threadId!==null)invalidWorkspaceCustody();
+ return stage;
+}
+
 type Owned={path:string;dev:bigint;ino:bigint;directory:boolean};
 const denied=()=>new HarnessError('CAPABILITY_DENIED','Private Git family identity or metadata changed.');
 const key=(path:string)=>path.replaceAll('\\','/').toLowerCase();
@@ -30,7 +42,7 @@ export const sameIdentity=(a:Identity|undefined,b:Identity|undefined)=>!!a&&!!b&
 export async function directoryIdentity(path:string):Promise<Identity>{const s=await lstat(path,{bigint:true});if(!s.isDirectory()||s.isSymbolicLink())throw denied();return{dev:String(s.dev),ino:String(s.ino)};}
 export function privateFamilyForBinding(store:Store,binding:ManagedGitFamily&{familyId?:string;projectId?:string}):PrivateGitAttestation|undefined{
  if(!binding.familyId)return undefined;
- const family=store.get<PrivateGitFamily>('workspaceGitFamily',binding.familyId),privateStorageRoot=join(store.dataDir,'git');
+ const family=storedWorkspaceGitFamily(store,binding.familyId),privateStorageRoot=join(store.dataDir,'git');
  if(!family||family.projectId!==binding.projectId||binding.familyId!==binding.projectId||family.commonDirectory!==privateGitDirectory(privateStorageRoot,family.projectId,family.recoveryAttempt)||binding.commonDirectory!==family.commonDirectory||!sameIdentity(binding.commonDirectoryIdentity,family.commonDirectoryIdentity))throw denied();
  return{...binding,privateFamily:family,privateStorageRoot};
 }
@@ -45,12 +57,20 @@ export function statusBranch(header:string):string{
  return header.slice(3).split('...')[0]!.split(' ')[0]!;
 }
 
-export async function nativeGit(executable:string,metadata:string,worktree:string|undefined,args:string[],signal:AbortSignal,environment:NodeJS.ProcessEnv={},input?:string){
+export async function nativeGit(executable:string,metadata:string,worktree:string|undefined,args:string[],signal:AbortSignal,environment:NodeJS.ProcessEnv={},input?:string,outputLimit=4*1024*1024){
  const prefix=['--no-pager','--no-replace-objects','--git-dir='+metadata,...(worktree?['--work-tree='+worktree]:[]),'-c','core.hooksPath='+nullFile,'-c','core.fsmonitor=false','-c','core.untrackedCache=false','-c','core.autocrlf=false','-c','submodule.recurse=false','-c','diff.external=','-c','core.attributesFile=','-c','core.excludesFile=','-c','credential.helper=','-c','gc.auto=0','-c','maintenance.auto=false'];
- const result=await runProcess(executable,[...prefix,...args],worktree??metadata,signal,()=>{},120000,environment,4*1024*1024,input);
+ const result=await runProcess(executable,[...prefix,...args],worktree??metadata,signal,()=>{},120000,environment,outputLimit,input);
  if(result.truncated)throw new HarnessError('RESOURCE_LIMIT','Git output exceeds the 4 MiB review limit.');
  if(result.exitCode!==0||result.cancelled||result.timedOut)throw new HarnessError(result.cancelled?'CANCELLED':'GIT_ERROR','Git operation did not complete.',result);
  return result.stdout;
+}
+/** Raw-byte stdout for exact blob comparison; same spawn/abort/output policy as nativeGit. */
+export async function nativeGitBytes(executable:string,metadata:string,worktree:string|undefined,args:string[],signal:AbortSignal,environment:NodeJS.ProcessEnv={},outputLimit=4*1024*1024){
+ const prefix=['--no-pager','--no-replace-objects','--git-dir='+metadata,...(worktree?['--work-tree='+worktree]:[]),'-c','core.hooksPath='+nullFile,'-c','core.fsmonitor=false','-c','core.untrackedCache=false','-c','submodule.recurse=false','-c','diff.external=','-c','core.attributesFile=','-c','core.excludesFile=','-c','credential.helper=','-c','gc.auto=0','-c','maintenance.auto=false'];
+ const result=await runProcessRaw(executable,[...prefix,...args],worktree??metadata,signal,()=>{},120000,environment,outputLimit);
+ if(result.truncated)throw new HarnessError('RESOURCE_LIMIT','Git output exceeds the raw review limit.');
+ if(result.exitCode!==0||result.cancelled||result.timedOut)throw new HarnessError(result.cancelled?'CANCELLED':'GIT_ERROR','Git operation did not complete.',result);
+ return result.stdoutBytes!;
 }
 async function pointer(path:string){return(await readBoundFile(path,4096)).toString().replace(/\r?\n$/,'');}
 async function verifyManaged(family:ManagedGitFamily){
@@ -119,20 +139,20 @@ async function copyEntries(entries:Map<string,GuardEntry>,destination:string,obj
 /** One history copy per project, published in Store only after native validation. */
 export async function importGitFamily(store:Store,projectId:string,root:string,workspace:ManagedGitFamily|undefined,executable:string,signal:AbortSignal):Promise<PrivateGitFamily>{
  const storage=join(store.dataDir,'git'),parent=dirname(privateGitDirectory(storage,projectId));
- const existing=store.get<PrivateGitFamily>('workspaceGitFamily',projectId);
+ const existing=storedWorkspaceGitFamily(store,projectId);
  if(existing){
   if(existing.projectId!==projectId||existing.commonDirectory!==privateGitDirectory(storage,projectId,existing.recoveryAttempt)
    ||!sameIdentity(await directoryIdentity(existing.commonDirectory),existing.commonDirectoryIdentity))throw denied();
   return existing;
  }
- const source=store.get<{path:string;identity:Identity}>('workspaceProjectRoot',projectId);
+ const source=storedWorkspaceProjectRoot(store,projectId);
  if(!workspace&&source?.path!==root)throw denied();
  await makeDirectory(storage);await makeDirectory(parent);
  let attempt=0;
  // Retry only past stages with verified ownership. A legacy or replaced
  // directory remains in place for explicit recovery.
  for(;attempt<=MAX_IMPORT_RECOVERY_ATTEMPTS;attempt++){
-  const recorded=store.get<GitImportStage>('workspaceGitImportStage',importStageKey(projectId,attempt));
+  const recorded=storedGitImportStage(store,importStageKey(projectId,attempt));
   if(!recorded)break;
   if(recorded.projectId!==projectId||recorded.attempt!==attempt)throw incompleteImport();
   try{
@@ -150,7 +170,7 @@ export async function importGitFamily(store:Store,projectId:string,root:string,w
  const stage:GitImportStage={projectId,attempt,identity:{dev:String(owned[0]!.dev),ino:String(owned[0]!.ino)}};
  try{
   store.internal('workspace.git-family.stage',null,()=>{
-   if(store.get('workspaceGitFamily',projectId))throw denied();
+   if(storedWorkspaceGitFamily(store,projectId))throw denied();
    store.put('workspaceGitImportStage',stageKey,null,stage);
   });
   const controller=new AbortController(),active=AbortSignal.any([signal,controller.signal]);
@@ -171,8 +191,8 @@ export async function importGitFamily(store:Store,projectId:string,root:string,w
    }finally{if(capturedConfigIdentity)await removeOwnedFile(capturedConfig,capturedConfigIdentity,new AbortController().signal);}
   },()=>controller.abort(),source?.identity);
   store.internal('workspace.git-family.imported',null,()=>{
-   const current=store.get<GitImportStage>('workspaceGitImportStage',stageKey);
-   if(store.get('workspaceGitFamily',projectId)||!current||current.projectId!==projectId||current.attempt!==attempt||!sameIdentity(current.identity,stage.identity)
+   const current=storedGitImportStage(store,stageKey);
+   if(storedWorkspaceGitFamily(store,projectId)||!current||current.projectId!==projectId||current.attempt!==attempt||!sameIdentity(current.identity,stage.identity)
     ||!sameIdentity(family.commonDirectoryIdentity,stage.identity))throw denied();
    store.put('workspaceGitFamily',projectId,null,family);
    store.remove('workspaceGitImportStage',stageKey);

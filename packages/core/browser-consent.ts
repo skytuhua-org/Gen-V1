@@ -1,9 +1,12 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
+import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   CONTROL_GRANT_TTL_MS,
+  CONTROL_TARGET_CANDIDATES_MAX,
+  controlTargetCandidateV1Schema,
   consentRequestV1Schema,
   controlDriverRegistrationV1Schema,
   interactiveGrantV1Schema,
@@ -18,6 +21,7 @@ import {
 } from '../contracts/interactive-control.ts';
 import { capabilityEnabled } from './capability-flags.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 
 /** M16 consent and grant authority (C1). The host owns grant records; every
  * action revalidates grant expiry, revocation generation and the exact target
@@ -66,6 +70,28 @@ function allowsOrigin(target: ControlTargetIdentityV1, origins: readonly string[
   return target.kind !== 'BROWSER_TAB' || origins.length === 0 || (origin !== null && origins.includes(origin));
 }
 
+function invalidControlState(): never {
+  throw new HarnessError('CONTROL_STORE_INVALID', 'Durable interactive control state is invalid.');
+}
+function checkedConsent(value: unknown, consentId: string, rowThreadId: string | null): ConsentRequestV1 {
+  const consent = checkedDurableState(consentRequestV1Schema, value, invalidControlState);
+  if (consent.consentId !== consentId || rowThreadId !== consent.owner.threadId) invalidControlState();
+  return consent;
+}
+function checkedGrant(value: unknown, grantId: string, rowThreadId: string | null): InteractiveGrantV1 {
+  const grant = checkedDurableState(interactiveGrantV1Schema, value, invalidControlState);
+  if (grant.grantId !== grantId || rowThreadId !== grant.owner.threadId) invalidControlState();
+  return grant;
+}
+function storedConsent(store: Store, consentId: string): ConsentRequestV1 | null {
+  const row = durableStateRow(store, 'controlConsent', consentId, invalidControlState);
+  return row === null ? null : checkedConsent(row.value, consentId, row.threadId);
+}
+export function storedInteractiveGrant(store: Store, grantId: string): InteractiveGrantV1 | null {
+  const row = durableStateRow(store, 'interactiveGrant', grantId, invalidControlState);
+  return row === null ? null : checkedGrant(row.value, grantId, row.threadId);
+}
+
 export type GrantState = 'ACTIVE' | 'EXPIRED' | 'REVOKED' | 'NEEDS_NEW_PERMISSION';
 
 export function grantState(grant: InteractiveGrantV1, nowMs: number, currentRevocationGeneration?: number): GrantState {
@@ -92,13 +118,21 @@ export class BrowserConsentHost {
   }
 
   private grants(threadId: string): InteractiveGrantV1[] {
-    return this.store.all<InteractiveGrantV1>('interactiveGrant', threadId).filter(item => item.owner.threadId === threadId);
+    return durableStateRows(this.store, 'interactiveGrant', invalidControlState, {threadId}).map(({ id, threadId: custody, value }) => {
+      const grant = checkedGrant(value, id, custody);
+      if (grant.owner.threadId !== threadId) invalidControlState();
+      return grant;
+    });
   }
   activeGrant(threadId: string): InteractiveGrantV1 | null {
     return this.grants(threadId).find(grant => grantState(grant, this.now()) === 'ACTIVE' && (this.deps.isGrantAttached?.(grant) ?? true)) ?? null;
   }
   private consents(threadId: string): ConsentRequestV1[] {
-    return this.store.all<ConsentRequestV1>('controlConsent', threadId);
+    return durableStateRows(this.store, 'controlConsent', invalidControlState, {threadId}).map(({ id, threadId: custody, value }) => {
+      const consent = checkedConsent(value, id, custody);
+      if (consent.owner.threadId !== threadId) invalidControlState();
+      return consent;
+    });
   }
   private unresolvedConsents(threadId: string): ConsentRequestV1[] {
     return this.consents(threadId).filter(item => item.state === 'PENDING' || item.state === 'UNAVAILABLE');
@@ -147,7 +181,7 @@ export class BrowserConsentHost {
    * flag, an unexpired pending request, and exactly one approved driver
    * registration. Never extends a grant automatically (C01). */
   grant(consentId: string, owner: ToolOwner, target: ControlTargetIdentityV1, device: { deviceId: string; sessionId: string }): InteractiveGrantV1 {
-    const consent = this.store.get<ConsentRequestV1>('controlConsent', consentId);
+    const consent = storedConsent(this.store, consentId);
     if (!consent || !isDeepStrictEqual(consent.owner, owner) || consent.state !== 'PENDING' || this.pendingConsent(owner.threadId)?.consentId !== consentId) throw new HarnessError('CAPABILITY_DENIED', 'No pending consent request for this grant.');
     if (!capabilityEnabled(flagFor(consent.mode))) throw new HarnessError('CAPABILITY_DENIED', 'This control capability is disabled on this host.');
     const expectedKind = consent.mode === 'SELECTED_DESKTOP_APPLICATION' ? 'APPLICATION' : 'BROWSER_TAB';
@@ -180,10 +214,10 @@ export class BrowserConsentHost {
   /** S04: revocation bumps the generation before any queued action is
    * cancelled — already dispatched effects keep M02 uncertainty records. */
   revoke(grantId: string): InteractiveGrantV1 {
-    const grant = this.store.get<InteractiveGrantV1>('interactiveGrant', grantId);
+    const grant = storedInteractiveGrant(this.store, grantId);
     if (!grant) throw new HarnessError('NOT_FOUND', 'Unknown control grant.');
     return this.write('control.grant.revoked', grant.owner.threadId, () => {
-      const current = this.store.get<InteractiveGrantV1>('interactiveGrant', grantId)!;
+      const current = storedInteractiveGrant(this.store, grantId)!;
       const revoked = { ...current, revocationGeneration: current.revocationGeneration + 1 };
       this.store.put('interactiveGrant', grantId, current.owner.threadId, revoked);
       return revoked;
@@ -204,7 +238,7 @@ export class BrowserConsentHost {
       // Stop is unconditional for this thread: every active grant is revoked,
       // never only the first one the lookup happens to return.
       for (const grant of actives) {
-        const current = this.store.get<InteractiveGrantV1>('interactiveGrant', grant.grantId);
+        const current = storedInteractiveGrant(this.store, grant.grantId);
         if (current) this.store.put('interactiveGrant', grant.grantId, threadId, { ...current, revocationGeneration: current.revocationGeneration + 1 });
       }
       for (const pending of unresolved) {
@@ -220,7 +254,7 @@ export class BrowserConsentHost {
   validateTarget(grant: InteractiveGrantV1, observed: ControlTargetIdentityV1, origin: string | null = observed.origin): GrantState {
     // Read the live record: the caller's object may be a stale snapshot taken
     // before a revocation, and revocation must never be missed (S03/D04).
-    const live = this.store.get<InteractiveGrantV1>('interactiveGrant', grant.grantId) ?? grant;
+    const live = storedInteractiveGrant(this.store, grant.grantId) ?? grant;
     const state = grantState(live, this.now());
     if (state !== 'ACTIVE') return state;
     if (!sameTargetIdentity(live.target, observed)) return 'NEEDS_NEW_PERMISSION';
@@ -238,7 +272,7 @@ export class BrowserConsentHost {
   authorizeAction(grant: InteractiveGrantV1, action: 'CAPTURE' | ControlInteractOperation, currentRevocationGeneration?: number): void {
     // Authorize the live record, never the caller's snapshot: a grant revoked
     // after issue must not stay authorized (S03/D04).
-    const live = this.store.get<InteractiveGrantV1>('interactiveGrant', grant.grantId) ?? grant;
+    const live = storedInteractiveGrant(this.store, grant.grantId) ?? grant;
     if (grantState(live, this.now(), currentRevocationGeneration) !== 'ACTIVE') throw new HarnessError('CAPABILITY_DENIED', 'The control grant is expired or revoked.');
     if (!allowsOrigin(live.target, live.allowedOrigins)) throw new HarnessError('CAPABILITY_DENIED', 'The selected origin is outside the consent.');
     if (action === 'CAPTURE') { if (!live.capturePermission) throw new HarnessError('CAPABILITY_DENIED', 'Observation was not consented for this target.'); return; }
@@ -249,7 +283,7 @@ export class BrowserConsentHost {
    * mode — no auto-attach, no unrelated window/profile enumeration. */
   listTargets(mode: ControlMode, enumerate: (registration: ControlDriverRegistrationV1) => ControlTargetCandidateV1[] | Promise<ControlTargetCandidateV1[]>): Promise<ControlTargetCandidateV1[]> {
     if (!capabilityEnabled(flagFor(mode))) throw new HarnessError('CAPABILITY_DENIED', 'This control capability is disabled on this host.');
-    return Promise.resolve(enumerate(this.deps.registry.resolve(mode)));
+    return Promise.resolve(enumerate(this.deps.registry.resolve(mode))).then(candidates => z.array(controlTargetCandidateV1Schema).max(CONTROL_TARGET_CANDIDATES_MAX).parse(candidates));
   }
 
   /** G/U01-U03: the surface the production UI binds to. Disabled presents the

@@ -1,13 +1,14 @@
 import {createHermesTaskPool} from '../packages/runtime-hermes/task-pool.ts';
 import {expect,it,vi} from 'vitest';
-import {mkdir,mkdtemp,readdir,writeFile} from 'node:fs/promises';
+import {syncBuiltinESMExports} from 'node:module';
+import fs,{mkdir,mkdtemp,readdir,truncate,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {spawn} from 'node:child_process';
 import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,RuntimeEvent,StartRun,Thread} from '../packages/contracts/index.ts';
 import type {MemoryCheckpointAckV1,MemoryCheckpointRequestV1} from '../packages/contracts/memory-checkpoint.ts';
 import {NATIVE_COMPACTION_CAPABILITY,nativeCompactionPlanSchema,type NativeCompactionOwnerV1,type NativeCompactionPlanV1,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1,type NativeCompactionAckV1} from '../packages/contracts/native-compaction.ts';
-import {createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
+import {createHermesEngine,createHermesRuntime,type HermesEngine,type HermesEngineOptions,type HermesRuntimeOptions,type HermesSourceClient} from '../packages/runtime-hermes/index.ts';
 import type {HermesClient,HermesEvent} from '../packages/runtime-hermes/client.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {encodeInput} from '../packages/runtime-pi/input-envelope.ts';
@@ -166,6 +167,74 @@ it('boots the shared source for library recovery, captures async settings and ex
  }finally{await f.runtime.dispose();}expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
 
+it('rejects self-classified background review phase outside an admitted read-only fork',async()=>{
+ const f=await fixture();
+ try{
+  await expect(f.runtime.start(run({executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  const child=f.runtime.createTaskRuntime();
+  child.configure({onEvent(){},onTool:async()=>({})});
+  await expect(child.start(run({threadId:'read-only-child',sessionPath:null,executionPhase:'background_review'}))).rejects.toMatchObject({code:'HERMES_PHASE_DENIED'});
+  await child.dispose();
+  expect(f.sources).toHaveLength(0);
+ }finally{await f.runtime.dispose();}
+});
+
+it('passes eval retry parity to the source app retry configuration without changing the default',async()=>{
+ for(const retryDisabled of [true,undefined]){
+  const f=await fixture({retryDisabled,settings:()=>({config:{agent:{existing:'preserved'},skills:{creation_nudge_interval:7}}})});
+  try{
+   await f.runtime.sourceRequest('skills.list');
+   const config=f.source().calls[0]?.params.config as {agent?:Record<string,unknown>};
+   expect(config.agent).toMatchObject({existing:'preserved'});
+   if(retryDisabled===true)expect(config.agent).toMatchObject({api_max_retries:1});
+   else expect(config.agent).not.toHaveProperty('api_max_retries');
+  }finally{await f.runtime.dispose();}
+ }
+});
+
+it('passes eval retry parity to the owned native transport factory without changing the default',async()=>{
+ const adapter=():RuntimeAdapter=>({configure(){},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}});
+ for(const retryDisabled of [true,undefined]){
+  const dataDir=await mkdtemp(join(tmpdir(),'hermes-retry-parity-')),seen:unknown[]=[];
+  const runtime=createHermesEngine({dataDir,retryDisabled},{createNativeRuntime:value=>{seen.push(structuredClone(value));return adapter();}});
+  if(retryDisabled===true)expect(seen[0]).toMatchObject({modelOnly:true,retryDisabled:true});else expect(seen[0]).not.toHaveProperty('retryDisabled');
+  await runtime.dispose();
+ }
+});
+
+it('sends the exact plain-answer user projection only inside its guarded eval lane',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({prompt:'Convert 2.50 bar to kilopascals. Return JSON with numeric key kPa.',plainAnswerLane:true,systemPrompt:'plain lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false}});
+  expect(f.start().prompt).not.toContain('harness-input');
+  await f.runtime.followUp(run({inputId:'follow',prompt:'Input follow:\nUse Echo as the target and return warehouse only.'}));
+  expect(f.source().calls.find(call=>call.method==='agent.followUp')?.params.prompt).toBe('Use Echo as the target and return warehouse only.');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('passes scoped coding lane controls to the owned source',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding',plainAnswerFreshSession:true})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:2,plainAnswerLane:true,plainAnswerFreshSession:true,prompt:'Fix src/solve.mjs.'});
+  const input=run();
+  await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
+  expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:3,skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('routes the loopback local provider through its direct native adapter without opening a Hermes worker',async()=>{
  const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
  Object.assign(f.catalog,{start,followUp:follow,cancel});
@@ -175,6 +244,52 @@ it('routes the loopback local provider through its direct native adapter without
   await f.runtime.cancel(input);expect(cancel).toHaveBeenCalledWith(input);expect(f.sources).toHaveLength(0);
  }finally{await f.runtime.dispose();}
 });
+it('releases direct-local ownership only for exact run custody and routes later Hermes ownership correctly',async()=>{
+ const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
+ let catalogCallbacks!:RuntimeCallbacks;
+ Object.assign(f.catalog,{start,followUp:follow,cancel,configure:(value:RuntimeCallbacks)=>{catalogCallbacks=value;}});
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:vi.fn(async()=>({ok:true}))});
+ try{
+  await f.runtime.start(input);expect(start).toHaveBeenCalledWith(input);
+  catalogCallbacks.onEvent({...input,runId:'stale-run',type:'settled'});
+  catalogCallbacks.onEvent({...input,type:'error'});
+  await f.runtime.followUp({...input,inputId:'still-owned'});expect(follow).toHaveBeenCalledTimes(1);
+  catalogCallbacks.onEvent({...input,type:'settled'});
+  expect(f.events).toContainEqual(expect.objectContaining({threadId:input.threadId,runId:input.runId,epoch:input.epoch,type:'settled'}));
+  await expect(f.runtime.followUp({...input,inputId:'after-settle'})).rejects.toMatchObject({code:'HERMES_STALE_RUN'});
+  expect(follow).toHaveBeenCalledTimes(1);
+
+  const hermesInput=run({modelId:'openai/model'});
+  await f.runtime.start(hermesInput);
+  await f.runtime.followUp({...hermesInput,inputId:'hermes-follow'});
+  expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(true);
+  expect(follow).toHaveBeenCalledTimes(1);
+  const cancelling=f.runtime.cancel(hermesInput);
+  expect(cancel).not.toHaveBeenCalled();
+  f.event('settled',{cancelled:true});
+  await cancelling;
+ }finally{await f.runtime.dispose();}
+});
+
+it('removes direct-local ownership only after an exact successful cancel and after a failed start',async()=>{
+ const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
+ Object.assign(f.catalog,{start,followUp:follow,cancel});
+ try{
+  start.mockRejectedValueOnce(Error('synthetic local start failure'));
+  await expect(f.runtime.start(input)).rejects.toThrow('synthetic local start failure');
+  await expect(f.runtime.followUp({...input,inputId:'failed-start'})).rejects.toMatchObject({code:'HERMES_STALE_RUN'});
+  expect(follow).not.toHaveBeenCalled();
+
+  await f.runtime.start(input);
+  await f.runtime.cancel({...input,runId:'stale-run'});
+  expect(cancel).not.toHaveBeenCalled();
+  await f.runtime.cancel(input);
+  expect(cancel).toHaveBeenCalledWith(input);
+  await expect(f.runtime.followUp({...input,inputId:'after-cancel'})).rejects.toMatchObject({code:'HERMES_STALE_RUN'});
+  expect(follow).not.toHaveBeenCalled();
+ }finally{await f.runtime.dispose();}
+});
+
 it('builds the original learn prompt while the foreground keeps its captured source owner',async()=>{
  const f=await fixture();try{await f.runtime.start(run());await expect(f.runtime.sourceRequest('learn.prompt',{request:'the current workflow'})).resolves.toEqual({});expect(f.source().calls).toContainEqual({method:'learn.prompt',params:{request:'the current workflow'}});expect(f.runtime.sourceBusy).toBe(true);await f.settle();}finally{await f.runtime.dispose();}
 });
@@ -183,6 +298,49 @@ it('closes actual source and catalog owners when a graceful dispose acknowledgem
  source.request=async<T>(method:string,params?:Record<string,unknown>)=>{if(method==='agent.dispose')throw Error('Synthetic worker already exited');return request<T>(method,params);};
  await expect(f.runtime.dispose()).resolves.toBeUndefined();expect(source.dispose).toHaveBeenCalledOnce();expect(f.catalog.dispose).toHaveBeenCalledOnce();
 });
+it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
+ const f=await fixture(),originalOpen=fs.open;
+ const unstableOpen=(target:string,mode:'growth'|'short-read')=>{
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==target)return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);
+   return {stat,close,read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+    const part=await read(buffer,offset,length,position),info=await stat();
+    if(mode==='growth'&&position===0&&part.bytesRead===info.size&&length>info.size)return{bytesRead:part.bytesRead+1,buffer};
+    if(mode==='short-read'&&position===0)return{bytesRead:0,buffer};
+    return part;
+   }} as never;
+  }) as never);
+  syncBuiltinESMExports();return opened;
+ };
+ const restore=(opened:ReturnType<typeof vi.spyOn>)=>{opened.mockRestore();syncBuiltinESMExports();};
+ try{
+  const sessions=join(f.dataDir,'hermes','sessions');await mkdir(sessions,{recursive:true});
+  const file=join(sessions,createHash('sha256').update('thread').digest('hex')+'.json'),receipts=file+'.inputs.jsonl';
+  const writeValid=async()=>{
+   await writeFile(file,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',sessionId:'thread',ownership:{threadId:'thread',accountId:null,sessionPath:file,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
+   const batch=Array.from({length:65},(_,index)=>'batch-'+index);
+   await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['first']})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:batch})+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['second']})+String.fromCharCode(10));
+  };
+  await writeValid();expect(await f.runtime.history(file,null)).toEqual(['first',...Array.from({length:65},(_,index)=>'batch-'+index),'second']);
+  await writeFile(file,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:[]})+String.fromCharCode(10));
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();await writeFile(receipts,'{');
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  await writeValid();let opened=unstableOpen(file,'growth');
+  try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
+  await writeValid();opened=unstableOpen(receipts,'short-read');
+  try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});}finally{restore(opened);}
+  await writeValid();await truncate(file,32*1024*1024+1);
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_LIMIT'});
+  await writeValid();await truncate(receipts,32*1024*1024+1);
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_LIMIT'});
+ }finally{await f.runtime.dispose();}
+},30_000);
+
 it('maps only actual native receipts and returns actual usage to the original source client',async()=>{
  const f=await fixture();try{await f.runtime.start(run());f.event('model_request',{sequence:1,inputIds:['input']});expect(f.events.some(event=>event.type==='input.processing')).toBe(false);
  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'Original Hermes transcript <tool_call>'})});await vi.waitFor(()=>expect(f.natives).toHaveLength(1));const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});n.callbacks.onEvent({...n.input,type:'assistant.message',content:'native text'});n.callbacks.onEvent({...n.input,type:'usage',usage:{inputTokens:11,outputTokens:3,cost:null}});n.callbacks.onEvent({...n.input,type:'agent_end'});expect(f.events.some(event=>event.type==='settled')).toBe(false);n.callbacks.onEvent({...n.input,type:'settled'});expect((await response).status).toBe(200);
@@ -283,23 +441,24 @@ it('keeps the Hermes lease while a concurrent settled frame awaits forced source
   expect(f.events.filter(event=>event.type==='settled'&&event.runId===input.runId)).toHaveLength(1);
  }finally{confirm();await f.runtime.dispose();}
 });
-it('signals unconfirmed Hermes broker teardown without releasing native capacity or the account lease',async()=>{
- const f=await fixture(),input=run(),releasePermit=vi.fn(),rejected=vi.fn();
- const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,queuedMs:0,requestClass:'foreground'});
+it('signals unconfirmed Hermes broker teardown behind a custody hold without releasing the account lease',async()=>{
+ const f=await fixture(),input=run(),releasePermit=vi.fn(),releaseUnconfirmed=vi.fn(()=>({confirm:vi.fn()})),rejected=vi.fn();
+ const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,releaseUnconfirmedTeardown:releaseUnconfirmed,queuedMs:0,requestClass:'foreground'});
  try{
   await f.runtime.start(input);
   f.event('model_request',{sequence:1,inputIds:['input']});
   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'fixture',modelId:input.modelId,prompt:'Synthetic teardown fixture'})});
   await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());
   const native=f.natives[0];
-  vi.mocked(native.runtime.dispose).mockRejectedValueOnce(Error('Synthetic unconfirmed native teardown'));
+  vi.mocked(native.runtime.dispose).mockRejectedValue(Error('Synthetic unconfirmed native teardown'));
   native.callbacks.onEvent({...native.input,type:'settled'});
   expect((await response).status).toBe(400);
   f.event('settled');
   void f.runtime.start(run({runId:'blocked-by-native',epoch:2,inputId:'next'})).catch(rejected);
   await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
   await expect(f.runtime.cancel(input)).rejects.toBeInstanceOf(AggregateError);
-  expect(native.runtime.dispose).toHaveBeenCalledOnce();
+  expect(native.runtime.dispose).toHaveBeenCalled();
+  expect(releaseUnconfirmed).toHaveBeenCalledOnce();
   expect(releasePermit).not.toHaveBeenCalled();
   expect(f.accounts.claimUse).toHaveBeenCalledOnce();
   expect(f.accounts.releaseUse).not.toHaveBeenCalled();
@@ -956,6 +1115,7 @@ it('review forks enforce immutable source identity, read-only tools, ownership a
  expect(starts).toEqual([]);
  await fork.runtime.start({threadId:fork.forkId,runId:'run',epoch:1,inputId:'in',modelId:'openai/model',sessionPath,prompt:'x',resources:[]});
  expect(starts).toHaveLength(1);
+ expect(starts[0]).toMatchObject({executionPhase:'background_review'});
  expect(fork.teardownConfirmed).toBe(false);
  await fork.dispose();
  expect(fork.teardownConfirmed).toBe(true);
@@ -992,10 +1152,61 @@ it('materializes an exact internal source cut into a real read-only fork migrati
   await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
   const started=f.sources.at(-1)!.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
   expect(started).toMatchObject({history:messages,hostTools:[],sessionId:fork.forkId});
+  expect(started.ctx).toMatchObject({phase:'background_review'});
   expect(started.sessionPath).not.toBe(parentPath);
   await fork.dispose();
   expect(fork.teardownConfirmed).toBe(true);
  }finally{await f.runtime.dispose();}
+});
+
+it('executes only admitted read-only host tools in a fork background phase',async()=>{
+ const f=await fixture({hostTools:[{name:'repository_files',description:'read repository',parameters:{}}]});
+ try{
+  const messages=[{role:'user',content:'tool source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:['repository_files'],auxiliaryBudget:{maxCalls:1,maxTokens:100},parentThreadId:'thread'});
+  const toolCalls:{name:string;args:Record<string,unknown>}[]=[];
+  fork.runtime.configure({onEvent(){},onTool:async call=>{toolCalls.push({name:call.name,args:call.args as Record<string,unknown>});return{ok:true};}});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params,ctx=started.ctx as Record<string,unknown>;
+  expect((started.hostTools as {name:string}[]).map(tool=>tool.name)).toEqual(['repository_files']);
+  const call=(name:string)=>forkSource.options.onHostCall!({id:name,name,args:{path:'README.md'},ctx});
+  await expect(call('repository_files')).resolves.toEqual({ok:true});
+  expect(toolCalls).toEqual([{name:'repository_files',args:{path:'README.md'}}]);
+  await expect(call('ui_present')).rejects.toMatchObject({code:'HERMES_TOOL_DENIED'});
+  forkSource.options.onEvent?.({event:'settled',ctx,data:{}});
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{await f.runtime.dispose();}
+});
+
+it('review forks reconcile token over-spend before admitting another model request',async()=>{
+ const f=await fixture(),acquire=vi.spyOn(hermesRequestScheduler,'acquire'),observed:RuntimeEvent[]=[];
+ try{
+  const messages=[{role:'user',content:'budget source'}],digest=hermesSourceCutDigest(messages),parentPath=join(f.dataDir,'hermes','sessions','parent.json');
+  const fork=f.runtime.fork({sourceCutDigest:digest,sourceCut:{sessionPath:parentPath,messages},toolList:[],auxiliaryBudget:{maxCalls:4,maxTokens:20},parentThreadId:'thread'});
+  fork.runtime.configure({onEvent:event=>observed.push(event),onTool:async()=>({})});
+  await fork.runtime.start({threadId:fork.forkId,runId:'fork-run',epoch:1,inputId:'fork-input',modelId:'openai/model',accountId:null,sessionPath:parentPath,prompt:'review',resources:[]});
+  const forkSource=f.sources.at(-1)!,started=forkSource.calls.filter(call=>call.method==='agent.start').at(-1)!.params;
+  const request=(sequence:number)=>{
+   forkSource.options.onEvent?.({event:'model_request',ctx:started.ctx as Record<string,unknown>,data:{sequence,inputIds:[]}});
+   return fetch(started.brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+(started.jobKey as string),'content-type':'application/json'},body:JSON.stringify({sessionId:started.sessionId,modelId:'openai/model',prompt:'bounded review request'})});
+  };
+  const first=request(1);
+  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+  const native=f.natives[0];
+  native.callbacks.onEvent({...native.input,type:'input.processing',inputIds:[native.input.inputId]});
+  native.callbacks.onEvent({...native.input,type:'assistant.message',content:'first answer'});
+  native.callbacks.onEvent({...native.input,type:'usage',usage:{inputTokens:15,outputTokens:10}});
+  native.callbacks.onEvent({...native.input,type:'settled'});
+  expect((await first).status).toBe(200);
+  expect(acquire).toHaveBeenCalledWith('openai',null,expect.any(AbortSignal),{requestClass:'background'});
+  expect(observed.find(event=>event.type==='model.observation')).toMatchObject({observation:{owner:{phase:'background'}}});
+  expect((await request(2)).status).toBe(400);
+  expect(f.natives).toHaveLength(1);
+  forkSource.options.onEvent?.({event:'settled',ctx:started.ctx as Record<string,unknown>,data:{}});
+  await fork.dispose();
+  expect(fork.teardownConfirmed).toBe(true);
+ }finally{acquire.mockRestore();await f.runtime.dispose();}
 });
 
 function makeBareHermesEngine():HermesEngine{

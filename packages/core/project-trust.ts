@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { stat } from 'node:fs/promises';
+import { z } from 'zod';
 import { join } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
 import { sha256File } from './hash.ts';
@@ -117,24 +118,45 @@ export function trustScopeCovers(granted: ProjectTrustScopeV1, requested: Projec
 }
 
 interface TrustEnvelope { version: 1; record: ProjectTrustV1; revokedAt: string | null }
+const trustEnvelopeSchema = z.strictObject({ version: z.literal(1), record: projectTrustV1Schema, revokedAt: z.string().nullable() });
+function invalidProjectTrustLedgerState(): never {
+  throw new HarnessError('PROJECT_TRUST_STORE_INVALID', 'Durable project trust state is invalid.');
+}
+function storedTrustEnvelope(body: string, trustId: string): TrustEnvelope {
+  let value: unknown;
+  try { value = JSON.parse(body); }
+  catch { invalidProjectTrustLedgerState(); }
+  const parsed = trustEnvelopeSchema.safeParse(value);
+  if (!parsed.success || parsed.data.record.trustId !== trustId) invalidProjectTrustLedgerState();
+  return parsed.data;
+}
 
 /** Durable trust ledger. Records and revocations persist through the host Store
  * (sole SQLite writer); history is retained, never deleted. */
 export class ProjectTrustLedger {
   private readonly records = new Map<string, TrustEnvelope>();
+  private invalid: HarnessError | null = null;
   constructor(private readonly store?: Store) {
-    for (const raw of store?.all<TrustEnvelope>('projectTrust') ?? []) {
+    const rows = store?.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('projectTrust') as { id: string; threadId: string | null; body: string }[] | undefined;
+    for (const row of rows ?? []) {
       try {
-        const envelope = raw as TrustEnvelope;
-        projectTrustV1Schema.parse(envelope.record);
-        this.records.set(envelope.record.trustId, Object.freeze({ ...envelope }));
-      } catch { /* A malformed stored record cannot authorize anything. */ }
+        if (row.threadId !== null) invalidProjectTrustLedgerState();
+        this.records.set(row.id, Object.freeze({ ...storedTrustEnvelope(row.body, row.id) }));
+      } catch (error) {
+        if (!(error instanceof HarnessError) || error.code !== 'PROJECT_TRUST_STORE_INVALID') throw error;
+        this.invalid = error;
+        break;
+      }
     }
+  }
+  private assertValid(): void {
+    if (this.invalid) throw this.invalid;
   }
   private persist(envelope: TrustEnvelope): void {
     this.store?.internal('projectTrust.changed', null, () => this.store!.put('projectTrust', envelope.record.trustId, null, envelope));
   }
   async decide(input: CreateTrustInput & { trustId: string }): Promise<ProjectTrustV1> {
+    this.assertValid();
     const prior = this.records.get(input.trustId)?.record;
     const record = await createProjectTrust({ ...input, revision: (prior?.revision ?? 0) + 1 });
     const envelope: TrustEnvelope = { version: 1, record, revokedAt: null };
@@ -151,10 +173,12 @@ export class ProjectTrustLedger {
     return structuredClone(record);
   }
   get(trustId: string): Readonly<TrustEnvelope> | null {
+    this.assertValid();
     const envelope = this.records.get(trustId);
     return envelope ? structuredClone(envelope) : null;
   }
   revoke(trustId: string): boolean {
+    this.assertValid();
     const envelope = this.records.get(trustId);
     if (!envelope || envelope.revokedAt) return false;
     const next: TrustEnvelope = { ...envelope, revokedAt: new Date().toISOString() };
@@ -163,9 +187,11 @@ export class ProjectTrustLedger {
     return true;
   }
   list(): readonly { trustId: string; revision: number; decision: string; revokedAt: string | null }[] {
+    this.assertValid();
     return [...this.records.values()].map(envelope => ({ trustId: envelope.record.trustId, revision: envelope.record.revision, decision: envelope.record.decision, revokedAt: envelope.revokedAt }));
   }
   async verify(trustId: string, rootPath: string): Promise<TrustVerification> {
+    this.assertValid();
     const envelope = this.records.get(trustId);
     if (!envelope) return { status: 'INVALIDATED', reasons: ['unknown-trust-record'] };
     if (envelope.revokedAt) return { status: 'INVALIDATED', reasons: ['trust-revoked'] };

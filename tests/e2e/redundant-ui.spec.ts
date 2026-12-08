@@ -195,7 +195,7 @@ test('ownerless usage retains details rather than assuming a destination',async(
 });
 test('Memory preserves its unsaved draft through navigation and reload',async({page})=>{
  await page.goto('/redundant-ui');await page.getByRole('button',{name:'Memory',exact:true}).click();
- const editor=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(editor).toBeEnabled();await editor.fill('Keep this unsaved owner A note.');
+ const editor=page.getByRole('textbox',{name:'Note content: decision',exact:true});await expect(editor).toBeEnabled();await editor.fill('Keep this unsaved owner A note.');
  await page.getByRole('button',{name:'Usage panel',exact:true}).click();
  await expect(page.getByRole('region',{name:'Thread memory',exact:true})).toHaveCount(0);
  await expect(editor).toHaveCount(0);
@@ -263,6 +263,9 @@ for(const width of [1440,620])test(`keyboard moves a conversation between areas 
  await expect(move).toBeFocused();
  await page.keyboard.press('Enter');
  if(width===620)await expect(source).toHaveCount(0);else await expect(source).toHaveAttribute('aria-label','Empty area');
- await expect(target.getByRole('tab',{name:'Audit the workspace',exact:true})).toHaveAttribute('aria-selected','true');
+ await expect(target).toHaveAttribute('aria-label','Audit the workspace');
+ if(width!==620)await expect(target.locator('[role="tab"]').filter({hasText:'Audit the workspace'})).toHaveAttribute('aria-selected','true');
+ // Consolidated single-thread panes expose identity in the portaled header; the tab is display:none by design.
+ await expect(target.locator('.split-thread-header').getByText('Audit the workspace',{exact:true})).toBeVisible();
  await expect(target.getByRole('button',{name:'Area actions',exact:true})).toBeVisible();
 });

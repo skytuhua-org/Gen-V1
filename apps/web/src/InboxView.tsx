@@ -98,11 +98,12 @@ export function InboxView({attention,onOpenThread,emptyTitle,emptyMessage,projec
    if(chosenRef.current){event.preventDefault();event.stopPropagation();back('escape');}return;}
   if(inReader&&event.key==='ArrowLeft'){if(chosenRef.current){event.preventDefault();focusSelectedRow();}return;}
   if((event.key==='ArrowRight'||event.key==='l')&&!inReader){
-   // Direct route into the reader: only from the already-selected row in two-column
-   // mode. In single-column layouts the key is a deliberate no-op.
-   if(columns==='both'){
-    const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;
-    if(focusedId&&focusedId===chosenRef.current){event.preventDefault();reader.current?.focus();}}
+   // Direct route into the reader from the already-selected row. Two-column mode
+   // only moves focus; one-column list mode opens the reader like Enter/onPress (#3096).
+   const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;
+   if(focusedId&&focusedId===chosenRef.current){
+    if(columns==='both'){event.preventDefault();reader.current?.focus();}
+    else if(columns==='list'){const item=rendered.find(entry=>entry.id===focusedId);if(item){event.preventDefault();choose(item,true);}}}
    return;}
   const direction=event.key==='ArrowDown'||event.key==='j'?1:event.key==='ArrowUp'||event.key==='k'?-1:0;if(!direction&&event.key!=='Home'&&event.key!=='End')return;event.preventDefault();
   const pressed=(event.target as HTMLElement).closest('.ui-list-row-main'),focusedId=pressed?[...rows.current.entries()].find(([,node])=>node===pressed)?.[0]:undefined;

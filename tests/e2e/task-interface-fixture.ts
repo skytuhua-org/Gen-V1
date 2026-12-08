@@ -3,6 +3,7 @@ import {panelBindingSchema} from '../../packages/contracts/workspace';
 import {splitWorkspaceLayoutSchema,type SplitWorkspaceLayout} from '../../packages/contracts/split-workspace';
 import type { ArtifactRecord, HostCommand, Snapshot, WorkspaceEvent } from '../../packages/contracts';
 import {applySplitWorkspaceCommand, createSplitWorkspaceLayout} from '../../packages/core/split-workspace-layout';
+import {getPreferences} from '../../packages/contracts/preferences.ts';
 
 export type TaskSpec = NonNullable<ArtifactRecord['spec']>;
 const now = '2026-10-29T23:00:00.000Z';
@@ -117,12 +118,16 @@ export async function serveTaskFixture(page: Page, snapshot: Snapshot, action?: 
       const logicalOwner = {threadId: decodeURIComponent(workbench[1]!), projectId: ownerThread?.projectId ?? null, workspaceId: ownerThread?.workspaceId ?? null};
       return route.fulfill({json: workbench[2] ? {logicalOwner, inputs: []} : {logicalOwner, enabled: false, sources: [], sourceCapabilities: []}});
     }
+    if (/^\/api\/threads\/[^/]+\/verification$/.test(path) && route.request().method() === 'GET') return route.fulfill({json: {seq: snapshot.seq, verification: {workflow: null, label: null, staleBanner: false, summary: {verified: 0, failed: 0, unverified: 0, blocked: 0, missing: []}, rows: [], findings: {rows: [], omitted: 0}, securityFindings: {items: [], truncated: false, invalid: 0}}}});
     if (path.startsWith('/api/session-branches/')) return route.fulfill({json: {enabled: {branch: false, import: false}, capabilities: {inspect: 'SUPPORTED', quote: 'SUPPORTED', nativeFork: 'UNSUPPORTED', adapters: []}, captures: [], branch: null, children: [], imports: []}});
+    // The fixture host has no publish capability: tests that exercise the review
+    // sheet register their own publish routes afterwards, which take precedence.
+    if (/^\/api\/projects\/[^/]+\/publish(\/draft)?$/.test(path)) return route.fulfill({status: 403, json: {error: {code: 'CAPABILITY_DENIED', message: 'Workspace publishing is disabled.'}}});
     if (path !== '/api/commands') return route.fulfill({ status: 404 });
     const command = route.request().postDataJSON() as HostCommand;
     if (command.type !== 'settings.update') commands.push(command);
     let result: unknown = {};
-    if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}};
+    if (command.type === 'settings.update') snapshot.settings = {...snapshot.settings, ...command.payload, preferences: getPreferences({preferences: {...snapshot.settings.preferences, ...(command.payload.preferences as Record<string, unknown> | undefined)}})};
     if (command.type === 'thread.mode') snapshot.threads[0].mode = command.payload.mode as typeof snapshot.threads[number]['mode'];
     if (command.type === 'state.save') { snapshot.userStates[0].values = command.payload.values as Record<string, unknown>; snapshot.userStates[0].revision++; result = snapshot.userStates[0]; }
     if (command.type === 'action.submit') {
@@ -159,7 +164,7 @@ export async function serveTaskSplitLayout(page: Page, initial?: string | Snapsh
   await page.route('**/api/split-workspace/commands', route => {
     const command = route.request().postDataJSON();
     layout = taskSplitCommand(layout, command, snapshot);
-    return route.fulfill({json: {commandId: command.id, seq: layout.revision, result: layout}});
+    return route.fulfill({json: {commandId: command.id, eventSeq: layout.revision, result: layout}});
   });
 }
 export const branchGraphSpec = (orientation: 'vertical' | 'horizontal'): TaskSpec => ({ root: 'graph', elements: { graph: { type: 'RelationshipGraph', props: { dataBinding: 'graph', stateKey: 'selectedCommit', label: 'Release branches', orientation } } } });

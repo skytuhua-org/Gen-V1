@@ -1,4 +1,5 @@
 import {expect,it} from 'vitest';
+import {parse} from 'yaml';
 import {existsSync,readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 import {resolve} from 'node:path';
@@ -99,8 +100,12 @@ it('cancels the same PR run when reviewable work becomes draft and admits no rep
   expect(groupFor(draft)).not.toBe(groupFor({...draft,ref:'refs/pull/43/merge'}));
   expect(evaluate(cancel!,draft)).toBe(true);
 });
-it('preserves every job for pushes to agent/m05-v3 without a pull request payload or a proof lookup',()=>{
-  expect(scheduledJobs({name:'push',ref:'refs/heads/agent/m05-v3'})).toEqual([linuxCleanupJob,'checks','test-1','test-2','test-3','test-4','test-linux','browser','installed-memory']);
+it('ignores pushes to the retired M05 audit branch',()=>{
+  expect(scheduledJobs({name:'push',ref:'refs/heads/agent/m05-v3'})).toBeNull();
+});
+it('keeps the M12 evidence lane available by manual dispatch',()=>{
+  const source=readFileSync(new URL('../.github/workflows/m12-evidence.yml',import.meta.url),'utf8');
+  expect(parse(source).on).toEqual({workflow_dispatch:null});
 });
 it.each([undefined,'false'] as const)('runs every job for a push to main when the proof lookup reports %s',queueProof=>{
   // An absent output is what a failed, timed-out or skipped lookup job leaves behind.
@@ -124,7 +129,7 @@ it('looks for proof only on pushes to main, read-only, and never lets the lookup
     expect(jobSource.slice(jobSource.indexOf('  '+id+':\n')).split(/^  [^ \n]/m)[1]).toMatch(id==='checks'?/^    needs: \[proof, changes\]$/m:id==='browser'?/^    needs: \[proof, browser-paths\]$/m:/^    needs: proof$/m);
     expect(jobs.find(job=>job.id===id)?.condition).toContain("!cancelled() && needs.proof.outputs.verified != 'true' && ");
   }
-  for(const event of [{name:'merge_group'},{name:'workflow_dispatch',ref:'refs/heads/main'},{name:'pull_request',action:'opened',draft:false},{name:'push',ref:'refs/heads/agent/m05-v3'}] as CiEvent[])
+  for(const event of [{name:'merge_group'},{name:'workflow_dispatch',ref:'refs/heads/main'},{name:'pull_request',action:'opened',draft:false}] as CiEvent[])
     expect(scheduledJobs(event)).not.toContain('proof');
 });
 it('requires the lookup to find exactly the jobs this workflow names as required',async()=>{
@@ -240,7 +245,7 @@ it('uses single-install verification by default and retains the manual two-insta
 });
 it('fails any job that exceeds its time budget',()=>{
   const budgets=Object.fromEntries(starts.map((match,index)=>[match[1],Number(/^    timeout-minutes: (\d+)$/m.exec(jobSource.slice(match.index,starts[index+1]?.index))?.[1])]));
-  expect(budgets).toEqual({changes:5,proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,'browser-paths':3,'test-linux':30,browser:30,'installed-memory':60,select:5,selected:22});
+  expect(budgets).toEqual({changes:5,proof:5,caches:10,[linuxCleanupJob]:5,checks:15,'test-1':22,'test-2':22,'test-3':22,'test-4':22,'browser-paths':3,'test-linux':30,browser:45,'installed-memory':60,select:5,selected:22});
 });
 
 it('gives every job skipped on pull requests a literal name so its required check still reports',()=>{
@@ -289,20 +294,18 @@ it('qualifies ready PRs and explicit manual runs without scheduling draft or clo
   for(const draft of [true,false])expect(purgeJobs({name:'pull_request',action:'closed',draft})).toBeNull();
   expect(purgeJobs({name:'workflow_dispatch'})).toEqual(['qualification']);
 });
-it('cancels conflicted, closed or draft purge PRs through a trusted runnerless event',()=>{
+it('cancels conflicted, closed or draft purge PRs through a trusted no-op event',()=>{
   expect(purgeCleanupWorkflow).toMatch(/^on:\n  pull_request_target:\n    types: \[closed, converted_to_draft\]\n/m);
   expect(purgeCleanupWorkflow).toMatch(/^permissions: \{\}$/m);
   expect(purgeCleanupWorkflow).toMatch(/^  cancel-in-progress: true$/m);
   const cleanupJobs=purgeCleanupWorkflow.split(/^jobs:\n/m)[1]??'';
-  expect(cleanupJobs.trim()).toBe("cleanup:\n    if: ${{ false }}\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: ':'");
+  expect(cleanupJobs.trim()).toBe("cleanup:\n    runs-on: ubuntu-latest\n    timeout-minutes: 1\n    steps:\n      - run: ':'");
   expect(purgeCleanupWorkflow).not.toMatch(/\buses:|\bscript:|\bsecrets\b|\bgithub\.token\b|head\.sha|head_sha|paths:|mergeable/);
   for(const action of ['closed','converted_to_draft'])for(const number of [42,43]){
     const event:PurgeEvent={name:'pull_request_target',action,number,draft:true};
     expect(purgeGroup(event,purgeCleanupWorkflow)).toBe(purgeGroup({name:'pull_request',number}));
     expect(purgeGroup(event,purgeCleanupWorkflow)).not.toBe(purgeGroup({name:'pull_request',number:number+1}));
     expect(purgeGroup(event,purgeCleanupWorkflow)).not.toBe(purgeGroup({name:'workflow_dispatch'}));
-    const condition=/^    if:\s*(.+)$/m.exec(cleanupJobs)?.[1]??'true';
-    expect(purgeEvaluate(condition,event)).toBe(false);
   }
   for(const path of ['.github/workflows/m05-purge-pr-cleanup.yml','.github/workflows/m05-purge-qualification.yml']){
     expect(publicSourceAllowed(path),path).toBe(true);
@@ -312,7 +315,7 @@ it('cancels conflicted, closed or draft purge PRs through a trusted runnerless e
 it('keeps exact-source Linux and Windows purge acceptance and all existing path filters',()=>{
   const paths=[...purgeWorkflow.matchAll(/^      - '([^'\n]+)'$/gm)].map(match=>match[1]);
   expect(paths).toEqual(['.github/workflows/m05-purge-qualification.yml','tests/project-memory-service-v3.test.ts','tests/memory-forget-v3.test.ts','packages/core/project-memory.ts','packages/contracts/project-memory.ts','apps/server/project-memory-routes.ts','packages/core/service.ts']);
-  expect(purgeWorkflow).toContain('os: [ubuntu-24.04, windows-latest]');
+  expect(purgeWorkflow).toContain('os: [ubuntu-24.04, windows-2022]');
   expect(purgeWorkflow).toContain('ref: ${{ github.event.pull_request.head.sha || github.sha }}');
   expect(purgeWorkflow).toContain("if ($actual -ne $expected) { throw 'Purge test checkout source SHA mismatch' }");
   expect(purgeWorkflow).toContain('timeout-minutes: 30');

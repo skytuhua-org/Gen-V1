@@ -19,12 +19,14 @@ describe('recoverable browser shell layout', () => {
     const value = readShellLayout();
     expect(value.activeTab).toBe('diff'); expect(value.openTabs).toContain('diff');
   });
-  it('clamps a persisted sidebar width below the resizable floor up to 196', () => {
+  it('clamps a persisted sidebar width below the resizable floor up to 232', () => {
     vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 160 }) });
-    expect(readShellLayout().sidebarWidth).toBe(196);
+    expect(readShellLayout().sidebarWidth).toBe(232);
+    vi.stubGlobal('localStorage', { getItem: () => JSON.stringify({ sidebarWidth: 248 }) });
+    expect(readShellLayout().sidebarWidth).toBe(248);
   });
   it('uses a usable layout when browser storage is corrupt or unavailable', () => {
-    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(218);
+    vi.stubGlobal('localStorage', { getItem: () => '{broken' }); expect(readShellLayout().sidebarWidth).toBe(232);
     vi.stubGlobal('localStorage', { getItem: () => { throw new Error('Unavailable'); } }); expect(readShellLayout().rightPanelOpen).toBe(false);
   });
   it('restores pinned workspace tabs before unpinned tabs from persisted layout', () => {
@@ -51,10 +53,10 @@ describe('recoverable browser shell layout', () => {
 describe('pinned T3 settings inventory', () => {
   it('preserves the exact pinned row content and ordering', () => {
     // Frozen before the representation change: covers every ID, title, section and search term.
-    expect(createHash('sha256').update(JSON.stringify(T3_SETTINGS_ROWS)).digest('hex')).toBe('2893f2e3a1de79b9c628ac73fe7670c686088f86c9f18acce61df3936c1d727e');
+    expect(createHash('sha256').update(JSON.stringify(T3_SETTINGS_ROWS)).digest('hex')).toBe('294c74a74b7f7ddbf8f35eb7086475cf5ee0c52bbb11ff909d5f812e026e701e');
   });
   it('retains the historical inventory as evidence and exposes supported consolidated navigation', () => {
-    expect(T3_SETTINGS_ROWS).toHaveLength(136);
+    expect(T3_SETTINGS_ROWS).toHaveLength(137);
     expect(SETTINGS_SECTIONS).toHaveLength(12);
     expect(SETTINGS_ROWS.find(row=>row.id==='harness-integrations')).toMatchObject({section:'skills',title:'Bundled integrations'});
     expect(SETTINGS_SECTIONS).toContainEqual(['skills', 'Skills & Integrations']);

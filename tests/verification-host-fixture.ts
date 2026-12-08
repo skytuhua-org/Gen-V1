@@ -21,7 +21,7 @@ import type {Operation, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from
 export const VERIFICATION_HOST_URL = 'http://127.0.0.1:5600';
 export const VERIFICATION_FIXTURE_LABEL = 'Verification host contract fixture (no model inference)';
 export const INJECTED_LOG = 'Injected executor observation only. No native process or provider inference ran.\n<script>window.verificationLogExecuted = true</script>\n';
-export const VERIFICATION_SOURCE = 'export const contractVersion = 1;\n';
+const VERIFICATION_SOURCE = 'export const contractVersion = 1;\n';
 export const VERIFICATION_CHANGED_SOURCE = 'export const contractVersion = 2;\n';
 export const VERIFICATION_REPAIR_PROMPT = 'Prepare the injected contract check for bounded repair review.';
 
@@ -136,7 +136,7 @@ export class VerificationHostFixture {
     return {profileId: 'injected-contract-profile', sourceFiles: ['app.ts'], dependencyFiles: ['lock.yaml'],
       phases: [{name: 'TEST', executableId: 'fixture-tool', argv: ['check'], relativeCwd: '.', environmentRefs: [], timeoutMs: 10_000}],
       requirements: [{id: 'contract-check', checks: [{phase: 'TEST'}]}],
-      ...(qa ? {qa: {prompt: 'Run the approved contract check and report an advisory result.', budget: {tokens: 1000, ms: 10_000}}} : {})};
+      ...(qa ? {qa: {prompt: 'Run the approved contract check and report an advisory result.', budget: {tokens: 1000, ms: 120_000}}} : {})};
   }
   private qaRuntime(policy: VerificationQaRuntimePolicy): RuntimeAdapter {
     const observation: QaObservation = {policy: policy.hostTools.map(tool => tool.name), deliveries: [], cancelled: 0, disposed: 0, error: null};

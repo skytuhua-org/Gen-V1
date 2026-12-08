@@ -1,11 +1,10 @@
 import { expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from '../packages/core/hash.ts';
 import { mkdtemp, readFile, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { AGGREGATION_ARTIFACT_PATH, runAggregationBenchmark, writeAggregationArtifact } from './fixtures/tool-program-benchmark-v3.ts';
 
-const sha256 = (bytes: Buffer) => createHash('sha256').update(bytes).digest('hex');
 
 it('measures exact aggregation, complete visible bytes, cold setup and retained failure overhead on the real JavaScript host', async () => {
   const report = await runAggregationBenchmark();

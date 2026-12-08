@@ -1,13 +1,11 @@
 import { deferred } from './fixtures/deferred.ts';
 import { codeOf } from './fixtures/harness-error.ts';
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
+import { expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { ReadSyncHost, ReadSyncClient, type ReadSyncTransport } from '../packages/core/read-sync.ts';
-import { DevicePairingHost, remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
+import { remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   syncPageV1Schema,
@@ -20,28 +18,9 @@ import { HarnessError, type HostCommand } from '../packages/contracts/index.ts';
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const ISO = new Date(1_700_000_000_000).toISOString();
 const cleanup: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const fn of cleanup.splice(0).reverse()) await fn();
-  __setCapabilityFlagForTests('remote.readSyncV1', undefined);
-  __setCapabilityFlagForTests('remote.submitInputV1', undefined);
-});
+registerM17RemoteCleanup(cleanup);
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm17-sync-'));
-  const dir = join(root, 'data');
-  const store = new Store(dir);
-  const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value });
-  const sync = new ReadSyncHost(store, { now: () => now.value });
-  cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
-  store.internal('fixture.projects', null, () => {
-    store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
-    store.put('workspaceProject', 'p2', null, { id: 'p2', name: 'Project Two', authority: { kind: 'local' } });
-  });
-  __setCapabilityFlagForTests('remote.readSyncV1', true);
-  return { root, dir, store, now, pairing, sync };
-}
+const fixture = () => createM17RemoteFixture({ cleanup, prefix: 'm17-sync-' });
 
 let grantSeq = 0;
 function seedGrant(store: Store, overrides: Partial<DeviceGrantV1> = {}): DeviceGrantV1 {
@@ -262,6 +241,11 @@ it('M17-S08/T04 admitted remote input forwards exact durable commands only insid
   expect(codeOf(() => inputSync.submitInput(readOnly, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('CAPABILITY_DENIED');
   expect(codeOf(() => inputSync.submitInput(grant, { inputId, threadId: 'foreign', content: 'x', modelId: 'test/model' }))).toBe('CAPABILITY_DENIED');
   expect(codeOf(() => inputSync.submitInput(grant, { inputId: 'not-a-uuid', threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('INVALID_INPUT');
+  expect(commands).toHaveLength(2);
+
+  const operation = store.get<Record<string, unknown>>('operation', 'op-1')!;
+  store.internal('fixture.bad-operation', 't1', () => store.put('operation', 'op-1', 't1', { ...operation, threadId: 'different-thread' }));
+  expect(codeOf(() => inputSync.approveOperation(grant, { inputId: '11111111-2222-4333-8444-777777777777', threadId: 't1', operationId: 'op-1', revision: 3 }))).toBe('READ_SYNC_STORE_INVALID');
   expect(commands).toHaveLength(2);
 
   pairing.revokeGrant(grant.grantId);
@@ -497,4 +481,41 @@ it('keeps successful read sync status when an older refresh fails later', async 
   await expect(inFlight).resolves.toBe('SYNCED');
   expect(client.tasks.has('later')).toBe(true);
   expect(client.lastError).toBeNull();
+});
+
+it('ignores malformed foreign task metadata but fails closed inside approved scope', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  seedThread(store, 'foreign', 'p2');
+  const foreign = store.get<Record<string, unknown>>('thread', 'foreign')!;
+  store.internal('fixture.bad-foreign-thread', 'foreign', () => store.put('thread', 'foreign', 'foreign', { ...foreign, epoch: 'bad' }));
+  expect(sync.snapshot(grant).deltas.map(delta => delta.threadId)).toEqual(['t1']);
+
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.bad-approved-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, epoch: 'bad' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('fails closed instead of treating an empty stored project as foreign', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.empty-project-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, projectId: '' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('fails closed on malformed device grants and evidence projections', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(store, 't1', 'p1');
+  const stored = store.get<Record<string, unknown>>('deviceGrant', grant.grantId)!;
+  store.internal('fixture.bad-grant', null, () => store.put('deviceGrant', grant.grantId, null, { ...stored, grantId: 'different-grant' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+
+  const second = fixture(), reader = seedGrant(second.store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(second.store, 't1', 'p1');
+  second.store.internal('artifact.published', 't1', () => second.store.put('artifact', 'a1', 't1', { id: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 'bad', lifecycle: 'active', updatedAt: ISO }));
+  expect(codeOf(() => second.sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
 });

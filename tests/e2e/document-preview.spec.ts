@@ -104,7 +104,7 @@ test('repeated page-tree references are denied before expansion while the host t
     await new Promise(resolve => setTimeout(resolve, 50)); clearInterval(timer);
     return { denial, maximumLag, elapsed: performance.now() - started };
   }, Array.from(pageTreePdf()));
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   expect(result.maximumLag).toBeLessThan(200);
   expect(result.denial).toContain('Invalid PDF page tree');
@@ -162,7 +162,7 @@ test('draft abort and the hard deadline reject requests while the shared worker 
     const timedOut = await createPdfDraft(new Uint8Array(original)).then(() => 'ACCEPTED', (error: Error) => error.message);
     return { aborted: await aborted, timedOut, elapsed: performance.now() - started };
   }, Array.from(bytes));
-  await page.getByRole('button', { name: 'Settings', exact: true }).click();
+  await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click();
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   const result = await pending;
   expect(result.aborted).toBe('AbortError'); expect(result.timedOut).toContain('time limit');

@@ -1,9 +1,5 @@
 import {afterEach, expect, it} from 'vitest';
-import {mkdtempSync, realpathSync, rmSync, lstatSync} from 'node:fs';
-import {tmpdir} from 'node:os';
-import {join, resolve, sep} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
-import {Service} from '../packages/core/service.ts';
+import {serviceTestFixture} from './fixtures/server-test-app.ts';
 import type {RuntimeAdapter, Thread} from '../packages/contracts/index.ts';
 import type {AgentWorkChild, AgentWorkSend} from '../packages/core/agent-work.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
@@ -24,7 +20,6 @@ class Child implements AgentWorkChild{
 }
 
 function fixture(preferences:Record<string,unknown>|null){
- const base=realpathSync(tmpdir()),directory=mkdtempSync(join(base,'model-profiles-')),store=new Store(directory);
  const child=new Child(),modelCalls:(string|null|undefined)[]=[];
  const runtime:RuntimeAdapter={
   configure(){},
@@ -33,13 +28,12 @@ function fixture(preferences:Record<string,unknown>|null){
  };
  __setCapabilityFlagForTests('agents.workV1',true as never);
  __setCapabilityFlagForTests('models.newTaskProfilesV1',true as never);
- const service=new Service(store,runtime,{agentWorkRuntimeFactory:()=>child});
+ const {store,service}=serviceTestFixture('model-profiles-',{runtime,serviceOptions:{agentWorkRuntimeFactory:()=>child},removeRoot:true,guardRoot:true,cleanup:cleanups});
  const parent:Thread={id:'parent',title:'Parent',projectName:null,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'working',epoch:1,runId:'run',modelId:'openai/parent-model',sessionPath:null,accountId:'parent-account'};
  store.internal('fixture',parent.id,()=>{
   store.put('thread',parent.id,parent.id,parent);
   store.put('settings','global',null,{theme:'dark',modelId:null,...(preferences?{preferences}:{})});
  });
- cleanups.push(async()=>{await service.dispose();store.close();if(realpathSync(directory)!==resolve(directory)||!directory.startsWith(base+sep)||lstatSync(directory).isSymbolicLink())throw Error('unsafe cleanup');rmSync(directory,{recursive:true,force:true});});
  return{store,service,child,modelCalls,parent};
 }
 
