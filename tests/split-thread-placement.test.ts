@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../packages/core/split-workspace-layout.ts';
 import {threadPlacementCommand,threadReconciliationCommand} from '../apps/web/src/split-thread-placement.ts';
-import {chooseCascadeIndex,capturePlacementExpectation,raiseFloatingPlacement,readConversationPlacement,readUnresolvedPlacementIntent,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
+import {chooseCascadeIndex,capturePlacementExpectation,raiseFloatingPlacement,raiseStoredFloatingPlacement,readConversationPlacement,readUnresolvedPlacementIntent,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 const thread={id:'thread-a',projectId:'project-a',title:'First',projectName:'One'} as Thread;
 describe('existing conversation placement',()=>{
@@ -45,6 +45,21 @@ describe('floating cascade and stacking placement',()=>{
   expect(raised.floating['view-2']).toBe(entries['view-2']);
   expect(raised.mainBasis).toBe(record.mainBasis);
   expect(raised.pending).toBe(record.pending);
+ });
+ it('reorders raw stored floating keys without viewport projection or unrelated field loss',()=>{
+  const entries=floating([0,1,2]);
+  entries['view-0']={...entries['view-0'],rect:{x:1000,y:48,width:480,height:680}};
+  const stored={version:1,workspaceId:'workspace',mainPaneId:'pane-main',mainSelection:{kind:'empty'},floating:entries,mainBasis:{paneId:'pane-main',activeViewId:null,viewIds:[],revision:3},pending:{id:'pending',kind:'detach',baseRevision:3,targetViewId:'view-0',desiredMainSelection:{kind:'empty'},desiredMainPaneId:'pane-main',floatingAdd:{},floatingRemove:[],expectation:{mainPaneId:'pane-main',mainActiveViewId:null,locations:{},active:[]}},recovery:'layout-changed',futureField:{kept:true}} as ConversationPlacementRecord&{futureField:{kept:boolean}};
+  const raw=JSON.stringify(stored),raised=raiseStoredFloatingPlacement(raw,'workspace','view-0');
+  expect(raised).not.toBeNull();
+  expect(Object.keys(raised!.floating)).toEqual(['view-1','view-2','view-0']);
+  expect(raised!.floating['view-0']!.rect).toEqual({x:1000,y:48,width:480,height:680});
+  expect(raised!.mainBasis).toEqual(stored.mainBasis);
+  expect(raised!.pending).toEqual(stored.pending);
+  expect(raised!.recovery).toBe('layout-changed');
+  expect((raised as typeof raised&{futureField:{kept:boolean}})!.futureField).toEqual({kept:true});
+  expect(raiseStoredFloatingPlacement(raw,'workspace','view-2')).toBeNull();
+  expect(raiseStoredFloatingPlacement(raw,'workspace','missing')).toBeNull();
  });
  it('keeps only an unresolved pending intent available to raise writes',()=>{
   const second={...thread,id:'thread-b',title:'Second'} as Thread;

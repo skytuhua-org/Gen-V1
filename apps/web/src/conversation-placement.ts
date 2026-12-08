@@ -51,6 +51,20 @@ export function raiseFloatingPlacement(record:ConversationPlacementRecord,viewId
  floating[viewId]=entry;
  return {...record,floating};
 }
+/** Reorder stored floating keys without projecting their rectangles through viewport reconciliation. Returns null when no write is needed. */
+export function raiseStoredFloatingPlacement(raw:string|null,workspaceId:string,viewId:string):ConversationPlacementRecord|null{
+ if(!raw||raw.length>65536||!parseRecord(raw,workspaceId)?.floating[viewId])return null;
+ let value:unknown;try{value=JSON.parse(raw);}catch{return null;}
+ if(!value||typeof value!=='object')return null;
+ const storedFloating=(value as {floating?:unknown}).floating;
+ if(!storedFloating||typeof storedFloating!=='object')return null;
+ const entries=storedFloating as Record<string,unknown>,keys=Object.keys(entries);
+ if(keys[keys.length-1]===viewId)return null;
+ const floating:Record<string,unknown>={};
+ for(const key of keys)if(key!==viewId)floating[key]=entries[key];
+ floating[viewId]=entries[viewId];
+ return {...(value as Record<string,unknown>),floating} as ConversationPlacementRecord;
+}
 
 export const conversationPlacementKey=(workspaceId:string)=>`harness:conversation-placement:v1:${workspaceId}`;
 const DEFAULT_RECT:ChatRect={x:40,y:40,width:420,height:520};

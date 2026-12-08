@@ -208,6 +208,41 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   }finally{await page.close();}
  },30000);
 
+ it('raising while the viewport is shrunk preserves raw wide-viewport geometry',async()=>{
+  const host=await fixture(),{page}=host;try{
+   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
+   const detach=async(viewId:string,paneId:string)=>{
+    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   };
+   await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
+   const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key),rawRect={x:1000,y:48,width:480,height:680};
+   await page.evaluate(({key,rect})=>{const value=JSON.parse(localStorage.getItem(key)??'null');value.floating['thread:thread-a'].rect=rect;localStorage.setItem(key,JSON.stringify(value));},{key,rect:rawRect});
+   const beforeRaise=await placement();
+   await page.reload();await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
+   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeGreaterThan(900);
+   const wideBox=(await aView.boundingBox())!;
+   await page.setViewportSize({width:900,height:700});
+   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeLessThan(500);
+   const aBox=(await aView.boundingBox())!,bBox=(await bView.boundingBox())!,point={x:aBox.x+aBox.width-20,y:aBox.y+120},commandCount=host.splitCommands.length;
+   expect(point.x).toBeGreaterThan(bBox.x+bBox.width);
+   expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,point)).toBe('thread:thread-a');
+   await page.mouse.click(point.x,point.y);
+   await pw.poll(async()=>Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
+   const raised=await placement();
+   expect(raised.floating['thread:thread-a'].rect).toEqual(rawRect);
+   expect(raised.floating['thread:thread-a'].view).toEqual(beforeRaise.floating['thread:thread-a'].view);
+   expect(raised.mainSelection).toEqual(beforeRaise.mainSelection);expect(raised.mainPaneId).toBe(beforeRaise.mainPaneId);expect(raised.mainBasis).toEqual(beforeRaise.mainBasis);
+   expect(host.splitCommands.length).toBe(commandCount);
+   await page.setViewportSize({width:1600,height:1000});
+   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeCloseTo(wideBox.x,1);
+   expect((await aView.boundingBox())!.y).toBeCloseTo(wideBox.y,1);
+   expect(host.errors).toEqual([]);
+  }finally{await page.close();}
+ },30000);
+
  it('placement acknowledgement preserves floating order raised while pending',async()=>{
   const host=await fixture({thirdThread:true}),{page}=host;let release!:()=>void,received!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{received=resolve;});
   try{
