@@ -56,17 +56,26 @@ export function readMessageSearchRows(store: Store, threadId: string): { id: str
 // starve concurrent routes. Matching semantics are byte-identical to the
 // synchronous scan — same rows in the same rowid order, first hit wins.
 export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string): Promise<boolean> {
-  const rows = readMessageSearchStoredRows(store, threadId);
+  // Cursor-paginated scan: materializing every row up front is itself an
+  // atomic block that starves concurrent routes, so rows are read in small
+  // rowid-ordered chunks with an event-loop yield between chunks. Every row
+  // is still parsed and zod-validated even after a match: a corrupt row later
+  // in the history must surface through invalidServerState(), exactly as the
+  // validating readMessageSearchRows() scan did. Only scheduling changed,
+  // never validation coverage.
+  const chunkQuery = store.db.prepare('SELECT rowid, id, thread_id AS custody, body FROM entities WHERE kind=? AND thread_id=? AND rowid>? ORDER BY rowid LIMIT 150');
   let matched = false;
-  for (let index = 0; index < rows.length; index += 1) {
-    // Every row is parsed and validated even after a match: a corrupt row later
-    // in the history must still surface through invalidServerState(), exactly
-    // as the validating readMessageSearchRows() scan did. Only the yielding
-    // batch size changed, never validation coverage.
-    if (parseMessageSearchRow(rows[index]!, threadId).content.toLocaleLowerCase().includes(lowerQuery)) matched = true;
-    if ((index + 1) % 150 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+  let afterRowid = 0;
+  for (;;) {
+    const rows = chunkQuery.all('message', threadId, afterRowid) as ({ rowid: number } & { id: string; custody: string | null; body: string })[];
+    if (!rows.length) return matched;
+    for (const stored of rows) {
+      if (parseMessageSearchRow(stored, threadId).content.toLocaleLowerCase().includes(lowerQuery)) matched = true;
+      afterRowid = stored.rowid;
+    }
+    if (rows.length < 150) return matched;
+    await new Promise<void>(resolve => setImmediate(resolve));
   }
-  return matched;
 }
 
 const resourceGrantSchema = z.strictObject({
