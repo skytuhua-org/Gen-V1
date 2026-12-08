@@ -70,6 +70,12 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       // clean close releases it.
       if (failed) throw new HarnessError('RUNTIME_TEARDOWN_FAILED', 'The official runtime did not close completely. Account sign-in remains blocked.');
       authorities.delete(authority);
+      // #3741 — a settled authority must not accumulate in the runs registry for
+      // the process lifetime: once teardown completes, the object and its driver,
+      // mcp and manifest references are obsolete. The conditional delete is the
+      // follow-up safeguard — a late-finishing close can never evict a newer
+      // authority that has since taken ownership of the same thread.
+      if (runs.get(authority.ctx.threadId) === authority) runs.delete(authority.ctx.threadId);
     })().catch(()=>{throw new HarnessError('RUNTIME_TEARDOWN_FAILED','The official runtime did not close completely. Account sign-in remains blocked.');});
     return authority.closing;
   }
