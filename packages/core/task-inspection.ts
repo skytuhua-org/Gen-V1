@@ -97,6 +97,7 @@ function sourcePage(store: Store, threadId: string, args: Record<string, unknown
       }
     }
   }
+  if (jsonBytes(result) > 8192) throw new HarnessError('RESOURCE_LIMIT', 'Retained source metadata exceeds the bounded inspection evidence limit.');
   return result;
 }
 

@@ -118,6 +118,22 @@ it('accepts legacy data rows without provenance as empty provenance evidence',()
  } finally {store.close();rmSync(dir,{recursive:true,force:true});}
 });
 
+it('keeps ordinary exact source ids pageable while oversized metadata fails closed',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-source-metadata-limit-'));const store=new Store(dir);
+ try {
+  const put=(id:string)=>store.internal('fixture','mine',()=>store.put('data',id,'mine',{id,threadId:'mine',revision:1,provenance:'fixture',createdAt:'',value:{text:'abc'}}));
+  const ordinary='d'.repeat(200),oversized='d'.repeat(9000);
+  put(ordinary);put(oversized);
+  const page=inspectTask(store,{id:'mine'} as never,undefined,{dataId:ordinary,pointer:'/text',limit:2});
+  expect(page).toMatchObject({id:ordinary,value:'ab',offset:0,nextOffset:2});
+  expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(8192);
+  let failure:unknown;
+  try { inspectTask(store,{id:'mine'} as never,undefined,{dataId:oversized,pointer:'/text'}); } catch (error) { failure=error; }
+  expect(failure).toMatchObject({code:'RESOURCE_LIMIT'});
+  expect(String((failure as Error).message)).not.toContain(oversized);
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
 it('pages string evidence without splitting Unicode scalar values',()=>{
  const dir=mkdtempSync(join(tmpdir(),'harness-unicode-paging-'));const store=new Store(dir);
  try {
