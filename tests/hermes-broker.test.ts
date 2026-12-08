@@ -17,6 +17,13 @@ it.each([false,true])('blocks the actual next prompt byte limit before native di
   expect(budgets).toHaveLength(enabled?1:0);if(enabled)expect(budgets[0]).toMatchObject({byteAdmission:'BLOCKED',promptBytes:16*1024*1024+1,tokenAdmission:'UNAVAILABLE',reservedOutputTokens:null,requiredTokens:null});
  }finally{await b.close();}
 });
+it('returns a structured 413 before streaming headers for an oversized prompt',async()=>{
+ const factory=vi.fn(()=>native().runtime),b=await createHermesBroker({input,createRuntime:factory});
+ try{b.expect({sequence:1,inputIds:['input'],phase:'foreground'});const response=await post(b,{sessionId:'acp',modelId:input.modelId,prompt:'x'.repeat(16*1024*1024+1),stream:true});
+  expect(response.status).toBe(413);expect(response.headers.get('content-type')).toContain('application/json');expect(await response.json()).toMatchObject({code:'HERMES_CONTEXT_BYTE_LIMIT'});
+  expect(factory).not.toHaveBeenCalled();
+ }finally{await b.close();}
+});
 it('records measured prior usage only for the next inference and does not budget a completed turn',async()=>{
  const n=native(),budgets:ContextInferenceBudgetV1[]=[],b=await createHermesBroker({input,createRuntime:()=>n.runtime,contextBudget:{scope:'same-source-owner'},onContextBudget:budget=>{budgets.push(budget);}});
  const cut=(digest:string,previousDigest:string|null,bytes:number)=>({receipt:null,unavailableReason:null,previousDigest,projection:{source:'ORIGINAL_ACP_MESSAGES' as const,measurement:'BYTE_ONLY' as const,generation:1,revisionDigest:digest.repeat(64),change:previousDigest?'APPEND' as const:'RESET' as const,sourceCount:2,sourceBytes:bytes,reusedSources:previousDigest?1:0,compiledSources:previousDigest?1:2,inspectedSources:2,newToolResults:previousDigest?1:null,newToolResultBytes:previousDigest?80:null,sources:[],omittedSources:2}});
