@@ -17,7 +17,7 @@ let snapshot: NetworkProxySnapshot | null = null;
 let direct: Agent | null = null;
 let upstream: ProxyAgent | null = null;
 let upstreamRevision = -1;
-let refreshQueue: Promise<void> = Promise.resolve();
+let refreshGeneration = 0;
 
 /** Bind a profile's policy store and load the initial snapshot. */
 export async function initNetworkProxyTransport(settings: NetworkProxySettings) {
@@ -28,19 +28,16 @@ export async function initNetworkProxyTransport(settings: NetworkProxySettings) 
  *  An unreadable/corrupt policy keeps the last good snapshot (or unset) — the
  *  settings route surfaces NETWORK_PROXY_UNAVAILABLE to the caller; transport
  *  never downgrades a working proxy and never crashes the host. */
-export function refreshNetworkProxyTransport(): Promise<void> {
-  const operation = refreshQueue.then(async () => {
-    const bound = settingsRef;
-    if (!bound) return;
-    try {
-      const next = await bound.policy();
-      if (settingsRef !== bound) return;
-      snapshot = next;
-      if (!snapshot.url) retireUpstream();
-    } catch { /* keep last good snapshot */ }
-  });
-  refreshQueue = operation.catch(() => {});
-  return operation;
+export async function refreshNetworkProxyTransport(): Promise<void> {
+  const generation = ++refreshGeneration;
+  const bound = settingsRef;
+  if (!bound) return;
+  try {
+    const next = await bound.policy();
+    if (generation !== refreshGeneration || settingsRef !== bound) return;
+    snapshot = next;
+    if (!snapshot.url) retireUpstream();
+  } catch { /* keep last good snapshot */ }
 }
 
 const closeRetired = (agent: Agent | ProxyAgent | null) => {
@@ -93,6 +90,6 @@ export function networkProxyChildEnv(): NodeJS.ProcessEnv {
 /** Test seam: reset cached snapshot/agents. */
 export function resetNetworkProxyTransport() {
   const retiredUpstream = upstream, retiredDirect = direct;
-  settingsRef = null; snapshot = null; upstream = null; direct = null; upstreamRevision = -1;
+  settingsRef = null; snapshot = null; upstream = null; direct = null; upstreamRevision = -1; refreshGeneration += 1;
   closeRetired(retiredUpstream); closeRetired(retiredDirect);
 }

@@ -90,17 +90,17 @@ describe('network proxy credential and agent lifecycle', () => {
     expect(agents()[0].closed).toBe(false);
   });
 
-  it('serializes refreshes so an earlier read cannot overwrite a newer revision', async () => {
+  it('fences an older overlapping refresh after newer revision evidence arrives', async () => {
     const pending: Array<(value: { revision: number; url: string | null; credentials: string | null; bypass: string[] }) => void> = [];
     const settings = { policy: vi.fn(() => new Promise<{ revision: number; url: string | null; credentials: string | null; bypass: string[] }>(resolve => pending.push(resolve))) } as unknown as NetworkProxySettings;
     const first = initNetworkProxyTransport(settings);
     const second = refreshNetworkProxyTransport();
-    await vi.waitFor(() => expect(settings.policy).toHaveBeenCalledTimes(1));
-    expect(settings.policy).toHaveBeenCalledTimes(1);
-    pending[0]({ revision: 1, url: 'http://one.corp:1', credentials: null, bypass: [] });
-    await vi.waitFor(() => expect(settings.policy).toHaveBeenCalledTimes(2));
+    expect(settings.policy).toHaveBeenCalledTimes(2);
     pending[1]({ revision: 2, url: 'http://two.corp:2', credentials: null, bypass: [] });
-    await Promise.all([first, second]);
+    await second;
+    expect(networkProxyChildEnv().HTTP_PROXY).toContain('two.corp:2');
+    pending[0]({ revision: 1, url: 'http://one.corp:1', credentials: null, bypass: [] });
+    await first;
     expect(networkProxyChildEnv().HTTP_PROXY).toContain('two.corp:2');
     expect(networkProxyDispatcher()).toBeDefined();
     expect(proxies()[0].uri).toBe('http://two.corp:2/');
