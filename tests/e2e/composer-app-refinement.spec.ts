@@ -1,4 +1,4 @@
-import {test,expect,type Page} from '@playwright/test';
+import {test,expect,type Locator,type Page} from '@playwright/test';
 import {AxeBuilder} from '@axe-core/playwright';
 import {createWorkspaceCanvas} from '../../packages/core/workspace-layout';
 import type {HostCommand,Thread} from '../../packages/contracts';
@@ -55,6 +55,13 @@ async function composerAction(page:Page,name:string){
  await page.getByRole('menuitem',{name,exact:true}).click();
 }
 
+async function settleAnimations(locator:Locator){
+ await locator.evaluate(async root=>{
+  const elements=[root,...root.querySelectorAll('*')];
+  await Promise.allSettled(elements.flatMap(element=>element.getAnimations().map(animation=>animation.finished)));
+ });
+}
+
 async function composerGeometry(page:Page){
  return page.locator('.composer').first().evaluate(node=>{
   const measure=(selector:string)=>{const element=node.querySelector(selector);if(!element)return null;const rect=element.getBoundingClientRect(),style=getComputedStyle(element);return{width:rect.width,height:rect.height,visibility:style.visibility,display:style.display};};
@@ -87,6 +94,7 @@ test('composer controls move into overflow before compression and keep inline mi
  await trigger.click();
  const menu=page.getByRole('menu',{name:'More composer actions',exact:true}),usageRow=page.getByRole('menuitem',{name:'Show live usage',exact:true});
  await expect(usageRow).toBeVisible();
+ await settleAnimations(menu);
  const menuBox=await menu.boundingBox(),rowBox=await usageRow.boundingBox(),menuStyle=await menu.evaluate(element=>{const style=getComputedStyle(element);return{paddingLeft:style.paddingLeft,paddingRight:style.paddingRight,paddingTop:style.paddingTop,paddingBottom:style.paddingBottom,background:style.backgroundColor,borderColor:style.borderColor,boxShadow:style.boxShadow};}),rowStyle=await usageRow.evaluate(element=>{const style=getComputedStyle(element);return{fontSize:style.fontSize,paddingLeft:style.paddingLeft,paddingRight:style.paddingRight};});
  expect(Math.abs(menuBox!.width-184)).toBeLessThan(0.5);expect(rowBox!.height).toBeCloseTo(32,1);
  expect(menuStyle.paddingLeft).toBe('8px');expect(menuStyle.paddingRight).toBe('8px');expect(menuStyle.paddingTop).toBe('6px');expect(menuStyle.paddingBottom).toBe('6px');
@@ -120,6 +128,7 @@ test('composer attachment chips use 24px removal targets without changing global
  host.snapshot.resources=[{id:'attached-notes',threadId:'task-thread',kind:'attachment',path:'C:/fixture/notes.txt',label:'notes.txt',writable:true,createdAt:'2026-11-05T00:00:00Z'}];await host.publish();
  const chip=page.locator('.composer-attachment-band .resource-chip',{hasText:'notes.txt'}),remove=chip.getByRole('button',{name:'Remove resource notes.txt',exact:true});
  await expect(chip).toBeVisible();await expect(remove).toBeVisible();
+ await settleAnimations(page.locator('.composer-attachment-band'));
  const chipBox=await chip.boundingBox(),removeBox=await remove.boundingBox();
  expect(chipBox!.height).toBeCloseTo(32,1);expect(removeBox!.width).toBeCloseTo(24,1);expect(removeBox!.height).toBeCloseTo(24,1);
  const outside=await page.evaluate(()=>{
