@@ -54,10 +54,15 @@ const activeSettingsFocus = () => {
   return root ? { root, token: captureSettingsFocus(root) } : null;
 };
 
-const restoreSettingsFocusWhenReady = (root: HTMLElement, token: SettingsFocusToken | null, frames = 12) => {
+const restoreSettingsFocusWhenReady = (root: HTMLElement, token: SettingsFocusToken | null, frames = 120) => {
   const view = root.ownerDocument.defaultView;
   const attempt = (remaining: number) => {
     if (!token || !root.isConnected || !root.closest('dialog[open]')) return;
+    const current = root.ownerDocument.activeElement;
+    // A deliberate move to another usable settings control is authoritative.
+    // The modal's own emergency focus landing is outside `.settings-layout`,
+    // so it does not stop recovery of the original settings control.
+    if (settingsElement(current) && root.contains(current) && usableSettingsControl(current)) return;
     const activeUnavailable = token.active.isConnected && root.contains(token.active) && !usableSettingsControl(token.active);
     if (activeUnavailable && remaining > 0) {
       view?.requestAnimationFrame(() => attempt(remaining - 1));
