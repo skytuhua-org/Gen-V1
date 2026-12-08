@@ -57,11 +57,16 @@ export function readMessageSearchRows(store: Store, threadId: string): { id: str
 // synchronous scan — same rows in the same rowid order, first hit wins.
 export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string): Promise<boolean> {
   const rows = readMessageSearchStoredRows(store, threadId);
+  let matched = false;
   for (let index = 0; index < rows.length; index += 1) {
-    if (parseMessageSearchRow(rows[index]!, threadId).content.toLocaleLowerCase().includes(lowerQuery)) return true;
-    if ((index + 1) % 500 === 0) await new Promise<void>(resolve => setImmediate(resolve));
+    // Every row is parsed and validated even after a match: a corrupt row later
+    // in the history must still surface through invalidServerState(), exactly
+    // as the validating readMessageSearchRows() scan did. Only the yielding
+    // batch size changed, never validation coverage.
+    if (parseMessageSearchRow(rows[index]!, threadId).content.toLocaleLowerCase().includes(lowerQuery)) matched = true;
+    if ((index + 1) % 150 === 0) await new Promise<void>(resolve => setImmediate(resolve));
   }
-  return false;
+  return matched;
 }
 
 const resourceGrantSchema = z.strictObject({
