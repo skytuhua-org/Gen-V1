@@ -19,6 +19,7 @@ import {
 } from '../contracts/interactive-control.ts';
 import type { Store } from '../storage/store.ts';
 import { sameTargetIdentity, storedInteractiveGrant, type BrowserConsentHost, type ControlDriverRegistry } from './browser-consent.ts';
+import { redactControlParameters } from './control-redaction.ts';
 import { ControlDispatcher, type ControlDriverOperations, type QueuedControlAction } from './desktop-control.ts';
 
 /** M16 C3/C4 host runtime (followup/m16-windows-control-bridge). Owns the
@@ -270,7 +271,7 @@ export class ControlRuntime {
     const dispatcher = this.dispatcherFor(threadId, grant);
     const item = dispatcher.enqueue({
       grant,
-      action: { action: kind, redactedParameters: input.parameters ?? {} },
+      action: { action: kind, redactedParameters: redactControlParameters(input.parameters ?? {}) },
       observation,
     });
     const settled = await item.settled!;
