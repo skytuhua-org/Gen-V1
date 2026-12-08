@@ -23,7 +23,7 @@ import {
 // unattributed receipts remain evidence, without proving who authored a line.
 // Two agents editing the same path keep independent receipts.
 
-const EDIT_JOURNAL_BLOB_MAX_BYTES = 8 * 1024 * 1024;
+export const EDIT_JOURNAL_BLOB_MAX_BYTES = 8 * 1024 * 1024;
 function readFileSyncBounded(path: string, maxBytes: number): Buffer {
   const fd = openSync(path, "r");
   try {

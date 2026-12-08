@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { chmod, mkdir, mkdtemp, readdir, rm, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import { createHash } from "node:crypto";
 import { Store } from "../packages/storage/store.ts";
 import { checkpointScope, EditJournal } from "../packages/workspace/edit-journal.ts";
@@ -221,6 +221,44 @@ it("tolerates deletion failure and reports it instead of throwing", async () => 
   // On platforms where read-only deletion still succeeds the byte is simply
   // collected; where it fails the failure is counted, never thrown.
   expect(report.checkpointBlobs.collected + report.checkpointBlobs.failed).toBe(1);
+});
+
+
+it("spares an aged digest-named file whose bytes do not hash to its name", async () => {
+  const { store } = await fixture();
+  // Torn or tampered content at a digest name is uncertain ownership: it must
+  // be skipped and reported, never deleted.
+  const name = "0".repeat(63) + "1";
+  await mkdir(blobRoot(store), { recursive: true });
+  const target = join(blobRoot(store), name);
+  await writeFile(target, Buffer.from("tampered-content"));
+  const old = new Date(Date.now() - 48 * 3600 * 1000);
+  await utimes(target, old, old);
+  const report = await gc(store);
+  expect(report.checkpointBlobs.collected).toBe(0);
+  expect(report.checkpointBlobs.skipped).toBe(1);
+  await readdir(blobRoot(store)).then((names) => expect(names).toContain(name));
+});
+
+it("spares a same-size replacement swapped in during the settle window", async () => {
+  const { store } = await fixture();
+  const orphanPath = await plantOrphan(blobRoot(store), Buffer.from("race-replacement"));
+  const name = basename(orphanPath);
+  const stat = async () => (await import("node:fs/promises")).stat(orphanPath);
+  const before = await stat();
+  const swapped = (async () => {
+    await new Promise((resolve) => setTimeout(resolve, 15));
+    // A replacement with identical bytes length and preserved timestamps is
+    // still a different file: dev/ino identity must fail the recheck.
+    await rm(orphanPath);
+    await writeFile(orphanPath, Buffer.from("race-replacement"));
+    await utimes(orphanPath, before.atime, before.mtime);
+  })();
+  const report = await collectStorageGarbage(store, { settleMs: 200, maturityMs: 0 });
+  await swapped;
+  expect(report.checkpointBlobs.collected).toBe(0);
+  const names = await readdir(blobRoot(store));
+  expect(names).toContain(name);
 });
 
 it("batch limit defers the remainder for the next run", async () => {

@@ -1,6 +1,8 @@
 import { lstat, readdir, rm } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../storage/store.ts";
+import { sha256hex, EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal.ts";
 
 // #3700 (audit H14a,L-WS1) — production collection of expired checkpoint and
 // edit-journal blob data. Blob roots are content-addressed: a digest-named
@@ -34,6 +36,8 @@ export interface StorageGcRootReport {
   candidates: number;
   collected: number;
   stagingCollected: number;
+  /** Candidates spared because their bytes no longer hash to their name. */
+  skipped: number;
   failed: number;
   bytesCollected: number;
   /** Candidates still uncollected because the batch limit was reached. */
@@ -47,7 +51,7 @@ export interface StorageGcReport {
   journalBlobs: StorageGcRootReport;
 }
 
-const emptyRoot = (): StorageGcRootReport => ({ scanned: 0, live: 0, candidates: 0, collected: 0, stagingCollected: 0, failed: 0, bytesCollected: 0, deferred: 0 });
+const emptyRoot = (): StorageGcRootReport => ({ scanned: 0, live: 0, candidates: 0, collected: 0, stagingCollected: 0, failed: 0, bytesCollected: 0, deferred: 0, skipped: 0 });
 
 interface CheckpointRow {
   retention: string;
@@ -83,6 +87,8 @@ interface Candidate {
   name: string;
   mtimeMs: number;
   size: number;
+  dev: number;
+  ino: number;
 }
 
 async function scanRoot(root: string, live: ReadonlySet<string>, now: number, maturityMs: number): Promise<{ candidates: Candidate[]; staging: Candidate[]; liveCount: number; scanned: number }> {
@@ -109,7 +115,7 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
       continue;
     }
     if (!info.isFile() || info.isSymbolicLink()) continue;
-    const entry: Candidate = { name, mtimeMs: info.mtimeMs, size: info.size };
+    const entry: Candidate = { name, mtimeMs: info.mtimeMs, size: info.size, dev: info.dev, ino: info.ino };
     if (isStaging) {
       // Staging objects are never referenced; only maturity separates a
       // crashed writer's debris from a slow live write.
@@ -127,7 +133,7 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
 
 /** Delete one maturated candidate after rechecking it is still unreferenced
  *  and unchanged. Returns 'collected' | 'deferred' | 'skipped' | 'failed'. */
-async function collectOne(root: string, candidate: Candidate, live: ReadonlySet<string>, dryRun: boolean): Promise<"collected" | "deferred" | "skipped" | "failed"> {
+async function collectOne(root: string, candidate: Candidate, live: ReadonlySet<string>, dryRun: boolean, staging = false): Promise<"collected" | "deferred" | "skipped" | "failed"> {
   if (live.has(candidate.name)) return "deferred";
   const target = join(root, candidate.name);
   let info;
@@ -136,7 +142,18 @@ async function collectOne(root: string, candidate: Candidate, live: ReadonlySet<
   } catch {
     return "deferred"; // Already gone — nothing to do, nothing to report as failure.
   }
-  if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs !== candidate.mtimeMs || info.size !== candidate.size) return "deferred";
+  // File identity, not just metadata: a same-size replacement preserving
+  // mtime must not pass the recheck, so the inode/file id captured in the
+  // marking pass has to match exactly.
+  if (!info.isFile() || info.isSymbolicLink() || info.mtimeMs !== candidate.mtimeMs || info.size !== candidate.size || info.dev !== candidate.dev || info.ino !== candidate.ino) return "deferred";
+  // Ownership proof: a digest-named object is collectible only when its bytes
+  // still hash to its own name. Torn or tampered content is uncertain
+  // ownership and is skipped, never deleted. Reads stay inside the journal
+  // blob bound; oversized content is likewise uncertain ownership.
+  if (!staging) {
+    const bytes = await readFile(target).catch(() => null);
+    if (!bytes || bytes.byteLength > EDIT_JOURNAL_BLOB_MAX_BYTES || sha256hex(bytes) !== candidate.name) return "skipped";
+  }
   if (dryRun) return "collected";
   try {
     await rm(target);
@@ -197,7 +214,7 @@ export async function collectStorageGarbage(store: Store, options: StorageGcOpti
         out.deferred += 1;
         continue;
       }
-      const result = await collectOne(item.root, entry, staging ? new Set() : live, dryRun);
+      const result = await collectOne(item.root, entry, staging ? new Set() : live, dryRun, staging);
       if (result === "collected") {
         deletions += 1;
         if (staging) out.stagingCollected += 1;
@@ -206,6 +223,8 @@ export async function collectStorageGarbage(store: Store, options: StorageGcOpti
       } else if (result === "failed") {
         deletions += 1; // A failed deletion still consumes batch budget: retry storms must not loop.
         out.failed += 1;
+      } else if (result === "skipped") {
+        out.skipped += 1;
       }
     }
   }
