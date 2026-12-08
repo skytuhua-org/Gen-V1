@@ -126,7 +126,7 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill('Retain this conversation draft');
-  if (width < 760) await composer.press('Control+,');
+  if (width < 760) { await composer.blur(); await page.keyboard.press('Control+,'); }
   else { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
@@ -347,26 +347,26 @@ test('Environments and every section stay free of stray scalars through blank, m
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
   await expect(dialog.getByText('No variables configured.', { exact: true })).toBeVisible();
   await dialog.screenshot({ path: info.outputPath('environments.png') });
-  expect(await scalarText(dialog.locator('main'))).toEqual([]);
+  expect(await scalarText(dialog.locator('.settings-content'))).toEqual([]);
   for (const label of await nav.getByRole('tab').allTextContents()) {
     await nav.getByRole('tab', { name: label, exact: true }).click();
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(dialog.getByRole('heading', { level: 1, name: label, exact: true })).toBeVisible();
-    expect(await scalarText(dialog.locator('main')), `${label}: blank`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: blank`).toEqual([]);
     await search.fill('chat width');
     const chatWidthResult = dialog.getByRole('button', { name: /^Chat width/ });
     await expect(chatWidthResult).toBeVisible();
     await expect(nav.locator('[aria-current]')).toHaveCount(0);
-    expect(await scalarText(dialog.locator('main')), `${label}: matching`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: matching`).toEqual([]);
     await chatWidthResult.click();
     await expect(dialog.getByRole('combobox', { name: 'Chat width', exact: true })).toBeVisible();
     await nav.getByRole('tab', { name: label, exact: true }).click();
     await search.fill('no-match-9f8c7b6a');
     await expect(dialog.getByText('No matching settings.', { exact: true })).toBeVisible();
-    expect(await scalarText(dialog.locator('main')), `${label}: empty results`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: empty results`).toEqual([]);
     await search.fill('   ');
     await expect(nav.getByRole('tab', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
-    expect(await scalarText(dialog.locator('main')), `${label}: reset`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: reset`).toEqual([]);
   }
   await nav.getByRole('tab', { name: 'About & Licenses', exact: true }).click();
   await expect(dialog.getByRole('region', { name: 'Gen updates' })).toBeVisible();
@@ -610,7 +610,7 @@ for (const theme of ['dark', 'light'] as const) for (const zoom of [1, 1.25, 1.5
     for(const label of ['Composer font','Code font','Chat width']){
       await search.fill(label);await dialog.getByRole('button',{name:new RegExp('^'+label)}).click();
       const field=dialog.getByRole('combobox',{name:label,exact:true});await expect(field).toBeFocused();
-      const bounds=await field.boundingBox(),content=await dialog.locator('main').boundingBox(),frame=await dialog.boundingBox(),title=await dialog.getByRole('heading',{name:'Settings',exact:true}).boundingBox();
+      const bounds=await field.boundingBox(),content=await dialog.locator('.settings-content').boundingBox(),frame=await dialog.boundingBox(),title=await dialog.getByRole('heading',{name:'Settings',exact:true}).boundingBox();
       expect(bounds!.y).toBeGreaterThanOrEqual(content!.y);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(content!.y+content!.height);expect(title!.y).toBeGreaterThanOrEqual(frame!.y);
     }
   });
@@ -703,7 +703,7 @@ for(const theme of ['dark','light'] as const) test(`${theme} short narrow settin
   await page.keyboard.press('Escape');await expect(density).toBeFocused();
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-  expect(await dialog.locator('main').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+  expect(await dialog.locator('.settings-content').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await dialog.screenshot({path:info.outputPath('appearance-short-narrow.png')});
 });
 

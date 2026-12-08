@@ -89,6 +89,7 @@ test('next unread stays within rows visible after search filtering', async ({pag
   await fixture(page);
   await page.getByLabel('Search threads').fill('Bravo');
   await expect(page.getByRole('button', {name: /Charlie thread/})).toHaveCount(0);
+  await page.getByLabel('Search threads').blur();
   await page.keyboard.press('Alt+Shift+U');
   await expect(page.getByText('No other unread threads.')).toBeVisible();
 });
