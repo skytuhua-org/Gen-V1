@@ -532,7 +532,10 @@ export class DurableWakeupScheduler {
     const key = delivery.occurrence.occurrenceKey;
     const current = this.getWakeup(delivery.wakeup.wakeupId);
     if (!current || current.paused || current.state === "CANCELLED") {
-      this.setOccurrence(key, { state: "CANCELLED", leaseExpiresAtMs: null });
+      // Cancellation after admission is a dispatch race, not an error: the
+      // settlement write still needs a transaction like every other branch.
+      this.store.internal("background.occurrence.cancelled", null, () =>
+        this.setOccurrence(key, { state: "CANCELLED", leaseExpiresAtMs: null }));
       return;
     }
     const revalidation = this.revalidate?.(delivery) ?? { ok: true as const };

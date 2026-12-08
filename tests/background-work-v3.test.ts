@@ -532,6 +532,30 @@ describe("M10-S01/T01 scheduler claims and restart", () => {
     expect(f.store.get<{ state: string }>("backgroundOccurrence", key)?.state).toBe("UNKNOWN");
   });
 
+  it("settles a claimed occurrence cancelled between admission and dispatch without throwing outside a transaction (#3739)", async () => {
+    const f = fixture();
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
+    cleanups.push(() => scheduler.stop());
+    const dueAtMs = f.now() + 60_000;
+    const registered = scheduler.register(command("background.wakeup.register"), { taskId: "task-1", trigger: { kind: "AT_UTC", dueAtMs } });
+    const key = occurrenceKeyForTime(registered.wakeupId, registered.scheduleRevision, dueAtMs), stamp = new Date(f.now()).toISOString();
+    const occurrence: BackgroundOccurrenceV1 = {
+      occurrenceKey: key, wakeupId: registered.wakeupId, scheduleRevision: registered.scheduleRevision,
+      scheduledDueAtMs: dueAtMs, hostEventId: null, state: "CLAIMED", dispatch: "NOT_DISPATCHED", claimGeneration: 1,
+      admissionId: null, leaseExpiresAtMs: null, createdAt: stamp, updatedAt: stamp,
+    } as BackgroundOccurrenceV1;
+    f.store.internal("fixture.race", null, () => {
+      f.store.put("backgroundOccurrence", key, null, occurrence);
+      f.store.put("backgroundWakeup", registered.wakeupId, null, { ...registered, state: "CANCELLED" });
+    });
+    // The dispatch seam is fire-and-forget and runs outside any transaction;
+    // the cancellation branch must still settle the occurrence atomically.
+    const seam = scheduler as unknown as { dispatch(delivery: { wakeup: unknown; occurrence: unknown }): void };
+    expect(() => seam.dispatch({ wakeup: { ...registered, state: "CANCELLED" }, occurrence })).not.toThrow();
+    await waitFor(() => f.store.get<{ state: string }>("backgroundOccurrence", key)?.state === "CANCELLED");
+    expect(f.store.get<{ state: string }>("backgroundOccurrence", key)?.state).toBe("CANCELLED");
+  });
+
   it("surfaces a corrupt held admission after unrelated healthy recovery", async () => {
     const f = fixture();
     const delivered: string[] = [];
