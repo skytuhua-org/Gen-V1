@@ -46,9 +46,14 @@ describe('proven duplicate removals',()=>{
   const html=renderToStaticMarkup(createElement(ProjectContextCard,{context,onShowChanges:()=>{},composerChangesAvailable:true}));
   expect(html).not.toContain('>Changes</span>');expect(html).toContain('>main</span>');expect(html).toContain('Project tools');
  });
- it('removes footer detail rows when an owner and Usage destination exist',()=>{
+ it('uses a direct compact launcher when an owner and Usage destination exist',()=>{
   const html=renderToStaticMarkup(createElement(UsageFooter,{usage,visible:true,threadId:'a',onOpenUsage:()=>{}}));
-  expect(html).not.toContain('<dl>');expect(html).toContain('Open Usage');expect(html).toContain('18,321 input tokens');
+  expect(html).not.toContain('<dl>');expect(html).toContain('summary-usage-launcher');expect(html).toContain('aria-label="Open Usage details"');expect(html).toContain('aria-describedby=');expect(html).toContain('18,321 input tokens');expect(html).toContain('lucide-arrow-up-right');
+  expect(html).not.toContain('aria-expanded');expect(html).not.toContain('lucide-chevron-down');expect(html).not.toContain('data-collapsed');
+ });
+ it('keeps an unreported input count honest in the direct launcher',()=>{
+  const html=renderToStaticMarkup(createElement(UsageFooter,{visible:true,threadId:'a',onOpenUsage:()=>{}}));
+  expect(html).toContain('summary-usage-launcher');expect(html).toContain('Not reported');expect(html).not.toContain('NaN');
  });
  it.each([{threadId:'a'}, {onOpenUsage:()=>{}}, {}])('retains full details without a proven owner destination: %j',props=>{
   const html=renderToStaticMarkup(createElement(UsageFooter,{usage,visible:true,...props}));
