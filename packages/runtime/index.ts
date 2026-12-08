@@ -127,14 +127,18 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   // skips it instead, so one sign-in never blocks a healthy sibling's models.
   const effective:ConnectionProviderId[]=[];
   try{for(const providerId of providerIds){if(!scoped&&isConnectionProviderId(providerId)&&options.accounts?.isSigningIn?.(providerId,null))continue;available(providerId,accountId);effective.push(providerId);const lease=options.accounts?.claimUse?.(providerId,accountId);if(lease){leases.push(lease);probes.set(lease.id,{adapter,lease});}}}catch(error){release();throw error;}
+  let teardownConfirmed=true;
   try{
    try{return await action(effective);}
    catch(error){
     const code=(error as {code?:unknown})?.code,provenCorruption=code==='PI_DISPOSED'||code==='OFFICIAL_DISPOSED';
-    if(provenCorruption||shouldRetire())await retire(adapter,provenCorruption);
+    if(provenCorruption||shouldRetire()){
+     try{await retire(adapter,provenCorruption);}
+     catch(retirementError){teardownConfirmed=false;throw retirementError;}
+    }
     throw error;
    }
-  }finally{release();}
+  }finally{if(teardownConfirmed)release();}
  }
  function probeProviders(account:ConnectionAccount|null,official:boolean):ConnectionProviderId[] {return account?[account.providerId]:(official?OFFICIAL_RUNTIME_PROVIDER_IDS:SUBSCRIPTION_PROVIDER_IDS).filter(isConnectionProviderId);}
  return {

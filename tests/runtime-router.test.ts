@@ -116,15 +116,17 @@ it('keeps an active run when whole-adapter discovery fails without proven corrup
  await f.runtime.cancel(run);
 });
 
-it('releases probe leases even when confirmed adapter retirement fails',async()=>{
+it('retains probe leases when retirement fails until disposal proves teardown',async()=>{
  const pi=adapter(),official=adapter(),leased:string[]=[],releaseUse=vi.fn(),accounts={get:()=>null,claimUse:(providerId:string)=>{const lease={id:`probe-lease-${leased.length}`,providerId};leased.push(lease.id);return lease;},releaseUse} as unknown as RuntimeAccountResolver;
  const runtime=createRuntime({dataDir:root,accounts},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure({onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))});
  vi.mocked(pi.runtime.history).mockRejectedValue(Object.assign(Error('Pi runtime is disposed.'),{code:'PI_DISPOSED'}));
  vi.mocked(pi.runtime.dispose).mockRejectedValueOnce(Error('retirement cleanup failed'));
  await expect(runtime.history(join(root,'sessions','missing.jsonl'))).rejects.toThrow('retirement cleanup failed');
- const counts=new Map<string,number>();for(const [lease] of releaseUse.mock.calls)counts.set((lease as {id:string}).id,(counts.get((lease as {id:string}).id)??0)+1);
- expect(leased.length).toBeGreaterThan(0);expect(releaseUse).toHaveBeenCalledTimes(leased.length);expect([...counts.values()]).toEqual(leased.map(()=>1));
+ expect(leased.length).toBeGreaterThan(0);expect(releaseUse).not.toHaveBeenCalled();
  await runtime.dispose();
+ expect(pi.runtime.dispose).toHaveBeenCalledTimes(2);
+ const counts=new Map<string,number>();for(const [lease] of releaseUse.mock.calls)counts.set((lease as {id:string}).id,(counts.get((lease as {id:string}).id)??0)+1);
+ expect(releaseUse).toHaveBeenCalledTimes(leased.length);expect([...counts.values()]).toEqual(leased.map(()=>1));
 });
 
 it('does not dispose one adapter twice when probe failure races runtime disposal',async()=>{
