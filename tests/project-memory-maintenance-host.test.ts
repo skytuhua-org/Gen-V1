@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { launchHost, type RunningHost } from '../apps/server/host.ts';
 import type { RuntimeAdapter } from '../packages/contracts/index.ts';
+import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 import { PROJECT_MEMORY_LIMITS, projectMemoryViewSchema } from '../packages/contracts/project-memory.ts';
 import { Service } from '../packages/core/service.ts';
 import { digest } from '../packages/storage/store.ts';
@@ -18,11 +19,11 @@ async function freePort() {
   const address = server.address(); if (!address || typeof address === 'string') throw Error('Missing local test port');
   await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())); return address.port;
 }
-const runtime = (): RuntimeAdapter => ({ configure() {}, models: async () => [],
+const runtime = (): RuntimeAdapter => testRuntimeAdapter({
   start: async () => { throw Error('Purge host verification performs no model inference'); },
   followUp: async () => { throw Error('Purge host verification performs no model inference'); },
-  cancel: async () => {}, compact: async () => { throw Error('Purge host verification does not replace native compaction'); },
-  history: async () => [], dispose: async () => {} });
+  compact: async () => { throw Error('Purge host verification does not replace native compaction'); },
+});
 
 it.each([true, false])('schedules one bounded purge per host tick and preserves WAL/restart custody (memory enabled: %s)', async memoryEnabled => {
   // Only the settled source/item precondition and maintenance clock are

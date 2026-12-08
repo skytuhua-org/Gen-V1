@@ -1,11 +1,11 @@
 // Runs current dependency contract tests. Historical manifest validation remains
 // structural; only this fresh execution receipt can report compatibility PASS.
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { mkdir, rm, writeFile } from 'node:fs/promises';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import {sha256Hex as digest} from './hashing.ts';
 import type { CommandEvidence, EvidenceIssue, SourceLockV3 } from '../packages/contracts/implementation-evidence.ts';
 import { sourceLockV3Schema } from '../packages/contracts/implementation-evidence.ts';
 import { CONTRACT_SOURCES, resolvePackageManager, runRecordedCommand, statusFromObservation, writeCommandEvidence } from './research-baseline.ts';
@@ -25,7 +25,6 @@ export interface DependencyExecutionReceipt {
   report: { path: string; digest: string } | null;
   issues: EvidenceIssue[];
 }
-const digest = (value: string | Buffer) => createHash('sha256').update(value).digest('hex');
 const aliases: Record<string, string> = {
   ...CONTRACT_SOURCES,
   'M01.ImplementationEvidenceV3': 'packages/contracts/implementation-evidence.ts',

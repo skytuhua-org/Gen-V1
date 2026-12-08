@@ -29,7 +29,7 @@ export const agentSummarySchema = z.object({
   agentId: id, parentId: id.nullable(), rootId: id, jobId: id.nullable(), threadId: id.nullable(),
   projectId: id.nullable(), projectName: z.string().max(500).nullable(), title: z.string().max(4096), status: z.enum(agentStatuses),
   modelId: z.string().max(500).nullable(), mode: z.enum(['build', 'plan']).optional(), currentAction: z.string().max(4096).nullable(), reportedPercent: z.number().min(0).max(100).nullable(),
-  createdAt: stamp, updatedAt: stamp, orderKey: z.string().max(4096), revision: z.number().int().nonnegative(), archived: z.boolean(),
+  createdAt: stamp, updatedAt: stamp, orderKey: z.string().max(4096), revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), archived: z.boolean(),
   readOnly: z.boolean(), metadata: z.enum(['thread', 'canonical_job', 'legacy_job', 'child_link_unavailable']),
 });
 export type AgentSummary = z.infer<typeof agentSummarySchema>;

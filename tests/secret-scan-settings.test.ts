@@ -9,6 +9,7 @@ import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests, capabilityEnabled } from '../packages/core/capability-flags.ts';
 import { getPreferences, mergePreferences } from '../packages/contracts/preferences.ts';
 import { SETTINGS_ROWS } from '../apps/web/src/Settings.tsx';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -16,7 +17,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'secret-scan-settings-')), store = new Store(dir);

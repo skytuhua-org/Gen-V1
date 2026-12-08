@@ -126,7 +126,8 @@ test('actual App binds one human response to the exact background request', asyn
   const seeded = await seedHumanStep(host);
   await openBackgroundWork(page);
   const owned = card(page, seeded.work.workId);
-  await expect(owned).toContainText(seeded.requestId);
+  await expect(owned).not.toContainText(seeded.requestId);
+  await expect(owned).toContainText('Action needed');
   await expect(owned).toContainText('revision 1');
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
 
@@ -322,7 +323,7 @@ test('actual App keeps focus identity across schedule pause and output disclosur
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-schedule')?.getAttribute('data-wakeup-id'))).toBe(wakeupId);
 
   const owned = card(page, seeded.work.workId);
-  const outputButton = owned.getByRole('button', { name: 'Output for' });
+  const outputButton = owned.getByRole('button', { name: 'Output for Blocked host step', exact: true });
   await outputButton.focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.background-output')).toBeVisible();

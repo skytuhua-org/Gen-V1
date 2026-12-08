@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, Thread} from '../packages/contracts/index.ts';
 import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
-import {agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
+import {AGENT_WORK_LIMITS, agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {AgentWorkAdmissionV1, AgentWorkV1} from '../packages/contracts/agent-work.ts';
 import type {AttemptUsageInputV1} from '../packages/contracts/token-efficiency.ts';
@@ -242,11 +242,12 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(admitted.state).toBe('RUNNING');
   });
   it('strips write rights on grants outside the proven worktree path', async () => {
-    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}]});
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}, {path: 'C:/work/../outside'}]});
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
     expect(dispatched.find(grant => grant.id === f.grants[0].id)).toMatchObject({writable: true});
     expect(dispatched.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    expect(dispatched.find(grant => grant.id === f.grants[2].id)).toMatchObject({writable: false});
   });
 });
 
@@ -506,6 +507,32 @@ describe('output schema, repair and verification', () => {
     await f.coordinator.submitResult(work.workId, childRun, validOutput);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('FAILED');
   });
+  it('serializes undefined raw output without throwing across repair and failure artifacts', async () => {
+    const {f, work, childRun} = await admittedFixture();
+    await f.coordinator.submitResult(work.workId, childRun, undefined);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'RUNNING', repairAttempts: 1});
+    expect(f.coordinator.rawOutputArtifact(work.workId)).toMatchObject({kind: 'raw-output', value: 'undefined'});
+    await f.coordinator.submitResult(work.workId, childRun, undefined);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'OUTPUT_SCHEMA_INVALID'});
+    expect(f.coordinator.rawOutputArtifact(work.workId)).toMatchObject({kind: 'raw-output', value: 'undefined'});
+  });
+
+  it('truncates oversized raw output by UTF-8 bytes without splitting scalar values', async () => {
+    const {f, work, childRun} = await admittedFixture();
+    const retainedEmoji = '😀'.repeat(10);
+    const fillerLength = AGENT_WORK_LIMITS.rawOutputBytes - Buffer.byteLength(retainedEmoji, 'utf8') - 1;
+    const oversized = retainedEmoji + 'x'.repeat(fillerLength) + '😀';
+    await f.coordinator.submitResult(work.workId, childRun, oversized);
+    await f.coordinator.submitResult(work.workId, childRun, oversized);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'OUTPUT_SCHEMA_INVALID'});
+    const artifact = f.coordinator.rawOutputArtifact(work.workId)!;
+    expect(Buffer.byteLength(artifact.value, 'utf8')).toBeLessThanOrEqual(AGENT_WORK_LIMITS.rawOutputBytes);
+    expect(artifact.value).toBe(retainedEmoji + 'x'.repeat(fillerLength));
+    expect(artifact.value).not.toContain('\uFFFD');
+    expect(artifact.value.startsWith(retainedEmoji)).toBe(true);
+    expect(artifact.value.endsWith('x')).toBe(true);
+  });
+
   it('records COMPLETED_REPORTED output and requires host evidence re-check for VERIFIED', async () => {
     const {f, work, childRun} = await admittedFixture();
     // Trusted host verification record proving requirement r1.

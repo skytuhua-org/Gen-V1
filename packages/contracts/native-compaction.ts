@@ -43,9 +43,16 @@ export const nativeCompactionPlanSchema = z.strictObject({
   sourceSha256: digest,
   retainedIndices: z.array(count.max(4095)).max(4096)
     .refine(indices => indices.every((value, index) => index === 0 || value > indices[index - 1])),
+  /** Completed pre-tail tool results represented by deterministic bounded projections instead of verbatim output. */
+  projectedToolResultIndices: z.array(count.max(4095)).max(4096)
+    .refine(indices => indices.every((value, index) => index === 0 || value > indices[index - 1])).optional(),
   references: z.array(nativeCompactionReferenceSchema).max(64)
     .refine(refs => new Set(refs.map(ref => JSON.stringify([ref.kind, ref.id]))).size === refs.length),
   maxRetainedBytes: z.literal(65536),
+}).check(({value, issues}) => {
+  const retained = new Set(value.retainedIndices);
+  if (value.projectedToolResultIndices?.some(index => retained.has(index)))
+    issues.push({code: 'custom', message: 'Projected tool results cannot also be retained verbatim.', path: ['projectedToolResultIndices'], input: value.projectedToolResultIndices});
 });
 export const nativeCompactionEnvelopeSchema = z.strictObject({
   plan: nativeCompactionPlanSchema, planDigest: digest,

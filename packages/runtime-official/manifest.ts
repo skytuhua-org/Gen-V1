@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { mkdir, open, realpath, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
@@ -11,7 +12,7 @@ interface Manifest { version: 1; provider: OfficialProvider; threadId: string; s
 export interface ManifestState { path: string; value: Manifest; dataDir: string; write?: Promise<void> }
 const mismatch = () => new HarnessError('OFFICIAL_SESSION_MISMATCH', 'Official session does not belong to this provider and task storage.');
 const writes = new Map<string, Promise<void>>();
-export const threadDirectory = (dataDir: string, provider: OfficialProvider, threadId: string) => resolve(dataDir, 'official', provider, 'tasks', createHash('sha256').update(threadId).digest('hex'));
+export const threadDirectory = (dataDir: string, provider: OfficialProvider, threadId: string) => resolve(dataDir, 'official', provider, 'tasks', sha256Hex(threadId));
 export function within(root: string, target: string): boolean { const part = relative(root, target); return part !== '' && !part.startsWith('..') && !isAbsolute(part); }
 
 export async function secureDirectory(dataDir: string, target: string): Promise<string> {

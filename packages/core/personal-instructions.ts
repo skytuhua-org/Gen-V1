@@ -1,4 +1,5 @@
-import { createHash, randomBytes } from 'node:crypto';
+import { randomBytes } from 'node:crypto';
+import { sha256Hex as hash } from './hash.ts';
 import { lstatSync, readFileSync } from 'node:fs';
 import { lstat, mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -8,7 +9,6 @@ import { unsupportedDirective } from './approved-project-context.ts';
 
 export const personalInstructionsPath = (dataDir: string) => join(dataDir, 'personal-instructions', 'AGENTS.md');
 
-const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const decode = (bytes: Buffer) => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
 const UTF8_ERROR = 'Personal instructions must be plain UTF-8 text.';
 const DIRECTIVE_ERROR = "Includes and hooks aren't supported in personal instructions.";

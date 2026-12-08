@@ -425,3 +425,12 @@ describe('include/exclude path filters', () => {
     expect(unfiltered.issues.some(issue => issue.path === 'docs/big.md' && issue.reason === 'too_large')).toBe(true);
   });
 });
+
+describe('project search integer evidence boundaries', () => {
+  it('keeps match lines exact at the safe-integer boundary', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    const match = {path:'src/index.ts',kind:'text' as const,line:safe,column:1,preview:'hit',sha256:'a'.repeat(64)};
+    expect(searchMatchSchema.safeParse(match).success).toBe(true);
+    expect(searchMatchSchema.safeParse({...match,line:unsafe}).success).toBe(false);
+  });
+});

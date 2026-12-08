@@ -1,3 +1,6 @@
+import {scanDiff} from './secret-scan.ts';
+import {SecretScanHost} from './secret-scan-host.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { lstat, open, rename, rm, type FileHandle } from "node:fs/promises";
@@ -37,12 +40,22 @@ interface SelectiveCandidate {
   requiresExplicitSelection: boolean;
 }
 
+export type SelectiveOmissionReason = "preview-cap" | "binary-or-oversized" | "unreadable" | "encoding";
+
+export interface SelectiveOmission {
+  path: string;
+  reason: SelectiveOmissionReason;
+}
+
 export interface SelectivePreview {
   repositoryIdentity: string;
   managedWorktreeId: string;
   branch: string;
   expectedHead: string;
   candidates: SelectiveCandidate[];
+  omissions: SelectiveOmission[];
+  omittedCount: number;
+  omissionReasons: Record<SelectiveOmissionReason, number>;
 }
 
 export interface SelectiveCommitResult {
@@ -118,6 +131,39 @@ const splitFileDiff = (patch: string, path: string): FileSection => {
   return { path, header: patch.slice(0, headerEnd), hunks };
 };
 
+const patchPathNeedsQuote = (path: string) => {
+  for (const byte of Buffer.from(path, "utf8")) {
+    if (byte < 0x20 || byte === 0x7f || byte >= 0x80 || byte === 0x22 || byte === 0x5c) return true;
+  }
+  return false;
+};
+
+// Match Git patch path quoting semantics: non-ASCII and control bytes are
+// C-quoted as escaped UTF-8 bytes, while an unquoted path containing spaces
+// is terminated with a TAB on ---/+++ lines. The synthetic new-file patch
+// must use the same spelling or `git apply` parses spaces and non-ASCII
+// bytes as a different file name.
+const quotePatchPath = (path: string) => {
+  let escaped = "";
+  for (const byte of Buffer.from(path, "utf8")) {
+    if (byte === 0x22) escaped += '\\"';
+    else if (byte === 0x5c) escaped += '\\\\';
+    else if (byte < 0x20 || byte === 0x7f || byte >= 0x80) escaped += `\\${byte.toString(8).padStart(3, "0")}`;
+    else escaped += String.fromCharCode(byte);
+  }
+  return `"${escaped}"`;
+};
+
+const diffGitPatchPath = (path: string, prefix: "a/" | "b/") => {
+  const candidate = `${prefix}${path}`;
+  return patchPathNeedsQuote(candidate) ? quotePatchPath(candidate) : candidate;
+};
+
+const filePatchPath = (path: string, prefix: "a/" | "b/") => {
+  const formatted = diffGitPatchPath(path, prefix);
+  return formatted.startsWith('"') || !path.includes(" ") ? formatted : formatted + String.fromCharCode(9);
+};
+
 const newFilePatch = (path: string, text: string): FileSection => {
   const lines = text.split("\n");
   const count = text === "" ? 0 : text.endsWith("\n") ? lines.length - 1 : lines.length;
@@ -127,12 +173,18 @@ const newFilePatch = (path: string, text: string): FileSection => {
   const hunks = count === 0 ? "" : `@@ -0,0 +1,${count} @@\n${body.join("\n")}\n`;
   return {
     path,
-    header: `diff --git a/${path} b/${path}\nnew file mode 100644\nindex 0000000..0000000\n--- /dev/null\n+++ b/${path}\n`,
+    header: `diff --git ${diffGitPatchPath(path, "a/")} ${diffGitPatchPath(path, "b/")}\nnew file mode 100644\nindex 0000000..0000000\n--- /dev/null\n+++ ${filePatchPath(path, "b/")}\n`,
     hunks: [hunks],
   };
 };
 
 const execFileAsync = promisify(execFile);
+
+// Git otherwise treats `*`/`?`/`[...]` in a pathspec as a glob. Candidate
+// paths come from `-z` status output and are already exact, so every pathspec
+// lookup must opt out of that expansion. (`check-attr` takes literal pathnames,
+// not pathspecs, and intentionally does not use this prefix.)
+const literalPathspec = (path: string) => `:(literal)${path}`;
 
 const repositoryIdentity = (binding: WorkspaceBinding) =>
   sha256hex(JSON.stringify(["repository", binding.commonDirectory, binding.commonDirectoryIdentity.dev, binding.commonDirectoryIdentity.ino]));
@@ -183,11 +235,11 @@ export class SelectiveCommitService {
     git: (args: string[], environment?: NodeJS.ProcessEnv) => Promise<string>,
     worktree: string,
     scope: CheckpointScope | undefined,
-  ): Promise<FileSection[]> {
+  ): Promise<{ sections: FileSection[]; omissions: SelectiveOmission[]; omittedCount: number; omissionReasons: Record<SelectiveOmissionReason, number> }> {
     // Git status may refresh the caller index by default, even for review.
     const readOnlyGit = { GIT_OPTIONAL_LOCKS: "0" };
     const entries = (await git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], readOnlyGit)).split("\0");
-    const names: string[] = [];
+    const allNames: string[] = [];
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       if (!entry) continue;
@@ -195,15 +247,27 @@ export class SelectiveCommitService {
       // separate operand; consume it. Paths are never quoted or " -> "-joined.
       const name = entry.slice(3);
       if (/[RC]/.test(entry.slice(0, 2))) i++;
-      if (name.split("/").at(-1) !== ".harness-directory-guard") names.push(name);
-      if (names.length >= 200) break;
+      if (name.split("/").at(-1) !== ".harness-directory-guard") allNames.push(name);
     }
+    const names = allNames.slice(0, 200);
+    const omissions: SelectiveOmission[] = [];
+    let omittedCount = 0;
+    const omissionReasons: Record<SelectiveOmissionReason, number> = { "preview-cap": 0, "binary-or-oversized": 0, unreadable: 0, encoding: 0 };
+    const omit = (path: string, reason: SelectiveOmissionReason) => {
+      omittedCount++;
+      omissionReasons[reason]++;
+      // Keep the exact count bounded: thousands of omitted binaries must not
+      // make the review response itself unbounded.
+      if (omissions.length < 50) omissions.push({ path, reason });
+    };
+    for (const path of allNames.slice(200)) omit(path, "preview-cap");
     const sections: FileSection[] = [];
     for (const path of names) {
-      const status = (await git(["status", "--porcelain=v1", "--", path], readOnlyGit)).slice(0, 2);
+      const status = (await git(["status", "--porcelain=v1", "--", literalPathspec(path)], readOnlyGit)).slice(0, 2);
       if (status === "??") {
         const bytes = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
-        if (bytes === null || bytes.includes(0) || bytes.length > 8 * 1024 * 1024) continue;
+        if (bytes === null) { omit(path, "unreadable"); continue; }
+        if (bytes.includes(0) || bytes.length > 8 * 1024 * 1024) { omit(path, "binary-or-oversized"); continue; }
         let text: string;
         try {
           // A synthesized patch must carry the file's exact bytes; lossy
@@ -211,6 +275,7 @@ export class SelectiveCommitService {
           // keeps a leading BOM as U+FEFF so it survives the re-encode.
           text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
         } catch {
+          omit(path, "encoding");
           continue;
         }
         sections.push({ ...newFilePatch(path, text), postBytes: bytes });
@@ -221,7 +286,7 @@ export class SelectiveCommitService {
         "--no-pager", "--no-replace-objects",
         "-c", "core.hooksPath=" + nullFile, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
         "-c", "submodule.recurse=false", "-c", "diff.external=", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "credential.helper=",
-        "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", path,
+        "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", literalPathspec(path),
       ], {
         cwd: worktree,
         encoding: "buffer",
@@ -230,12 +295,17 @@ export class SelectiveCommitService {
           ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
           GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1",
         },
-      }).then((result) => result.stdout as Buffer);
+      }).then((result) => result.stdout as Buffer).catch((error: unknown) => {
+        if ((error as {code?: unknown})?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;
+        throw error;
+      });
+      if (patchOutput === null) { omit(path, "binary-or-oversized"); continue; }
       if (!patchOutput.length) continue;
       let patch: string;
       try {
         patch = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(patchOutput);
       } catch {
+        omit(path, "encoding");
         continue;
       }
       const post = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
@@ -263,11 +333,15 @@ export class SelectiveCommitService {
       // be approved or applied safely. A declared working-tree-encoding is
       // different: Git transcodes that file before diffing, so the patch is
       // exact UTF-8 even though the working-copy bytes are not.
-      if (!exactUtf8(head) || (!transcoded && !exactUtf8(post))) continue;
+      if (!exactUtf8(head) || (!transcoded && !exactUtf8(post))) {
+        const bytes = !exactUtf8(head) ? head : post;
+        omit(path, bytes && (bytes.includes(0) || bytes.length > 8 * 1024 * 1024) ? "binary-or-oversized" : "encoding");
+        continue;
+      }
       sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;
-    return sections;
+    return { sections, omissions, omittedCount, omissionReasons };
   }
 
   // The HEAD preimage and postimage line numbers a hunk changes — the
@@ -301,7 +375,7 @@ export class SelectiveCommitService {
       if (!/^[0-9a-f]{40}$/.test(head) || !branch) throw new HarnessError("CAPABILITY_DENIED", "A managed working copy needs a branch and a commit head.");
       const indexPath = join(binding.gitDirectory, "index");
       const indexDigest = sha256hex((await callerIndex(indexPath)).bytes);
-      const sections = await this.candidates(git, binding.path, scope);
+      const { sections, omissions, omittedCount, omissionReasons } = await this.candidates(git, binding.path, scope);
       if (sha256hex((await callerIndex(indexPath)).bytes) !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The caller index changed while preparing the preview.");
       const candidates: SelectiveCandidate[] = [];
@@ -330,7 +404,7 @@ export class SelectiveCommitService {
         indexDigest,
         createdAt: new Date().toISOString(),
       });
-      return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates };
+      return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates, omissions, omittedCount, omissionReasons };
     });
   }
 
@@ -358,7 +432,7 @@ export class SelectiveCommitService {
         throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current index. Refresh the preview before approving it.");
 
       // Validate against freshly rebuilt candidates before recording approval.
-      const sections = await this.candidates(git, binding.path, input.scope);
+      const { sections } = await this.candidates(git, binding.path, input.scope);
       const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
       for (const hunk of sortedHunks(selected)) {
         const section = sectionsByPath.get(hunk.path);
@@ -388,7 +462,7 @@ export class SelectiveCommitService {
   async commit(
     projectId: string,
     threadId: string,
-    input: { expectedHead: string; selectedHunks: SelectiveCommitHunk[]; message: string; approvalId: string; author?: { name: string; email: string }; scope?: CheckpointScope },
+    input: { expectedHead: string; selectedHunks: SelectiveCommitHunk[]; message: string; approvalId: string; secretApprovalId?: string; author?: { name: string; email: string }; scope?: CheckpointScope },
   ): Promise<SelectiveCommitResult> {
     const selected = selectiveCommitV1Schema.shape.selectedHunks.parse(input.selectedHunks);
     if (!selected.length) throw new HarnessError("INVALID_INPUT", "Select at least one hunk.");
@@ -414,7 +488,7 @@ export class SelectiveCommitService {
         throw new HarnessError("APPROVAL_REQUIRED", "Approve the exact current hunk selection, branch, head, index and commit message before committing.");
 
       // Rebuild the candidate set from live proven images and match the approved selection exactly.
-      const sections = await this.candidates(git, binding.path, input.scope);
+      const { sections } = await this.candidates(git, binding.path, input.scope);
       const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
       const patchParts: string[] = [];
       for (const hunk of [...selected].sort((a, b) => (a.path === b.path ? a.index - b.index : a.path.localeCompare(b.path)))) {
@@ -423,6 +497,20 @@ export class SelectiveCommitService {
         const patch = section.header + section.hunks[hunk.index];
         if (sha256hex(patch) !== hunk.digest) throw new HarnessError("REVISION_CHANGED", `The hunk at ${hunk.path} changed. Refresh before committing.`);
         patchParts.push(patch);
+      }
+
+      // T04: scan the exact verified patch bytes after digest verification,
+      // before the patch file is written. Binding = expectedHead + sorted
+      // selected hunk digests.
+      // The host is a pure store wrapper: build it from the store directly so structural test doubles without the tools facade still work.
+      const scanHost=new SecretScanHost(this.projects.store);
+      if(input.secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+      if(scanHost.active()){
+       let scanResult;
+       try{scanResult=scanDiff(patchParts.join(''),{scope:'commit',fingerprintKey:scanHost.key()});}
+       catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
+       const hunkDigests=selected.map(hunk=>`${hunk.path}:${hunk.index}:${hunk.digest}`).sort().join('\n');
+       scanHost.enforce({projectId,threadId,scope:'commit',binding:{head:input.expectedHead,hunks:hunkDigests},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
       }
 
       const privateIndex = join(binding.gitDirectory, `gen-selective-${randomUUID()}.index`);
@@ -457,8 +545,8 @@ export class SelectiveCommitService {
         // Recheck selected preimage blobs: the private index must contain the
         // exact expectedHead blob for every selected path.
         for (const path of selectedPaths) {
-          const staged = await git(["ls-files", "-s", "--", path], environment);
-          const expected = await git(["ls-tree", input.expectedHead, "--", path]);
+          const staged = await git(["ls-files", "-s", "--", literalPathspec(path)], environment);
+          const expected = await git(["ls-tree", input.expectedHead, "--", literalPathspec(path)]);
           const stagedOid = /^[0-9]+ ([0-9a-f]{40}) /.exec(staged)?.[1] ?? null;
           const expectedOid = /^[0-9]+ [a-z]+ ([0-9a-f]{40})/.exec(expected)?.[1] ?? null;
           if (stagedOid !== expectedOid) throw new HarnessError("REVISION_CHANGED", `The preimage for ${path} changed. Refresh before committing.`);

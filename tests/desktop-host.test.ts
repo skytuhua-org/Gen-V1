@@ -57,10 +57,10 @@ it('rejects a second host using the same canonical profile and different ports b
  }finally{await firstHost.close();await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
 });
 
-it('keeps profile ownership until every shutdown component confirms cleanup',async()=>{
+it('releases profile ownership even when shutdown cleanup fails',async()=>{
  const m=mocks(),host=await launchHost(options,m.factories);m.service.dispose.mockRejectedValueOnce(new Error('Synthetic runtime cleanup failure'));
  expect(m.factories.acquireProfile).toHaveBeenCalledOnce();
- await expect(host.close()).rejects.toThrow('Synthetic runtime cleanup failure');expect(m.profile.close).not.toHaveBeenCalled();
+ await expect(host.close()).rejects.toThrow('Synthetic runtime cleanup failure');expect(m.profile.close).toHaveBeenCalledOnce();
 });
 
 it('constructs one runtime and reports readiness only after both listeners are live',async()=>{

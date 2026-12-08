@@ -1,6 +1,4 @@
 import {_electron,expect,type ElectronApplication,type Page} from '@playwright/test';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {mkdir,readFile,stat,writeFile} from 'node:fs/promises';
 import {createConnection,createServer} from 'node:net';
 import {join,resolve,dirname} from 'node:path';
@@ -8,6 +6,7 @@ import type {ChildProcess} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
 import {createInterface} from 'node:readline/promises';
 import {stdin as input,stdout as output} from 'node:process';
+import {sha256File as sha256} from './hashing.ts';
 import {Store} from '../packages/storage/store.ts';
 import {WorkspaceRepository} from '../packages/core/workspace-layout.ts';
 import {taskFixture} from '../tests/e2e/task-interface-fixture.ts';
@@ -98,7 +97,6 @@ async function freePorts(){
   return {host:values[0],widget:values[1]};
  }finally{await Promise.all(servers.map(server=>new Promise<void>(accept=>server.close(()=>accept()))));}
 }
-async function sha256(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
 function inside(bounds:Bounds,area:Bounds){return bounds.x>=area.x&&bounds.y>=area.y&&bounds.x+bounds.width<=area.x+area.width&&bounds.y+bounds.height<=area.y+area.height;}
 async function portListening(port:number){return new Promise<boolean>(accept=>{const socket=createConnection({host:'127.0.0.1',port});let settled=false;const finish=(value:boolean)=>{if(settled)return;settled=true;socket.destroy();accept(value);};socket.setTimeout(750);socket.once('connect',()=>finish(true));socket.once('error',()=>finish(false));socket.once('timeout',()=>finish(false));});}
 async function native(page:Page):Promise<NativeWindow>{return app!.evaluate(({BrowserWindow,screen},url)=>{

@@ -6,3 +6,6 @@
 .fixture-outside { position: absolute; top: 155px; left: 16px; }
 .fixture output { position: absolute; top: 36px; left: 24px; max-width: calc(100% - 48px); font-size: 12px; overflow-wrap: anywhere; }
 .fixture .dialog .fixture-owner { position: static; }
+
+.fixture-thread-scroll-host { width: 220px; height: 120px; overflow-y: auto; }
+.fixture-thread-scroll-spacer { height: 180px; }

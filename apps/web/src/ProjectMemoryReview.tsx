@@ -8,6 +8,7 @@ import {ApiError} from './api';
 import {downloadProjectMemory, getMemoryForgetPreview, getMemorySource, getProjectMemory, memoryOwnerKey, mutateProjectMemory, type MemoryOwner} from './project-memory-api';
 import type {DesktopMemoryExportResult} from '../../../packages/desktop-contract/index';
 import './project-memory.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const tabs = ['Accepted', 'Proposals', 'Conflicts', 'Deleted history'] as const;
 type Tab = typeof tabs[number];
@@ -15,7 +16,7 @@ type Row = ProjectMemoryView['items'][number];
 const label = (value: string) => value[0] + value.slice(1).toLowerCase().replaceAll('_', ' ');
 const editorDrafts = new Map<string, string>();
 const rejectedProposal = (item: MemoryItemV1) => item.state === 'EXPIRED' && item.reviewDecision?.action === 'REJECT';
-const message = (cause: unknown) => cause instanceof Error ? cause.message : 'Project memory could not be updated.';
+const message = (cause: unknown) => errorMessage(cause, 'Project memory could not be updated.');
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : 'Never';
 function age(value: string) {
   const hours = Math.max(0, Math.floor((Date.now() - Date.parse(value)) / 3_600_000));
@@ -117,16 +118,19 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
       if (!body) return;
       const focused = document.activeElement as HTMLElement | null, selectedTab = () => body.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       if (action) {
+        // The modal's header Close is also its recovery target; only focus inside
+        // the review body proves deliberate newer intent.
+        const focusMissing = !focused || !body.contains(focused) || focused.matches(':disabled');
         if (action.element.isConnected) {
-          if (!action.element.hasAttribute('disabled') && focused !== action.element) action.element.focus();
+          if (!action.element.matches(':disabled') && focused !== action.element && focusMissing) action.element.focus();
           return;
         }
         const sameLogicalAction = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label);
         if (sameLogicalAction) {
-          if (!sameLogicalAction.hasAttribute('disabled')) sameLogicalAction.focus();
+          if (!sameLogicalAction.matches(':disabled') && focusMissing) sameLogicalAction.focus();
           return;
         }
-        const fallback = selectedTab(); if (fallback) fallback.focus();
+        if (focusMissing) {const fallback = selectedTab(); if (fallback) fallback.focus();}
         focusedMemoryAction.current = undefined;
         return;
       }

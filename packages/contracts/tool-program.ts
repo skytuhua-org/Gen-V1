@@ -33,9 +33,9 @@ export const toolProgramV1Schema = z.strictObject({
   language: z.enum(['JAVASCRIPT', 'PYTHON']), sourceDigest: digest,
   runtimeFingerprint: digest, toolRegistryDigest: digest, allowedTools: uniqueNames,
   inputRefs: programInputRefsSchema, limits: programLimitsSchema, state: programStateSchema,
-  resultRef: id.nullable(), createdAt: z.number().int().nonnegative(),
-  startedAt: z.number().int().nonnegative().nullable(), deadlineAt: z.number().int().nonnegative().nullable(),
-  elapsedMs: z.number().int().nonnegative(), nestedCallCount: z.number().int().min(0).max(64),
+  resultRef: id.nullable(), createdAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  startedAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), deadlineAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  elapsedMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), nestedCallCount: z.number().int().min(0).max(64),
   error: programErrorSchema.nullable(),
 });
 export type ToolProgramV1 = z.infer<typeof toolProgramV1Schema>;
@@ -49,12 +49,12 @@ export const nestedCallV1Schema = z.strictObject({
 export type NestedCallV1 = z.infer<typeof nestedCallV1Schema>;
 export const programJournalV1Schema = z.strictObject({
   version: z.literal(1), programId: id, sourceDigest: digest, runtimeFingerprint: digest,
-  toolRegistryDigest: digest, startSeed: digest, startClock: z.number().int().nonnegative(),
-  deadlineAt: z.number().int().nonnegative(), issuedCallKeys: z.array(id).max(64),
+  toolRegistryDigest: digest, startSeed: digest, startClock: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  deadlineAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), issuedCallKeys: z.array(id).max(64),
   committedIssuedCount: z.number().int().min(0).max(64),
   deliveries: z.array(z.strictObject({
     stableCallKey: id, resultRef: id, state: z.enum(['SUCCEEDED', 'FAILED']),
-    issuedCount: z.number().int().min(1).max(64), clock: z.number().int().nonnegative(),
+    issuedCount: z.number().int().min(1).max(64), clock: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   })).max(64),
 }).refine(journal => journal.committedIssuedCount === journal.issuedCallKeys.length, 'Every issued identity must be committed')
   .refine(journal => new Set(journal.issuedCallKeys).size === journal.issuedCallKeys.length, 'Issued identities must be unique');
@@ -67,8 +67,8 @@ export const pythonKernelIdentitySchema = z.strictObject({
 export type PythonKernelIdentity = z.infer<typeof pythonKernelIdentitySchema>;
 export const pythonKernelV1Schema = z.strictObject({
   version: z.literal(1), kernelId: id, key: digest, identity: pythonKernelIdentitySchema,
-  generation: z.number().int().positive(), state: z.enum(['READY', 'RUNNING', 'RESET_REQUIRED', 'STOPPED', 'UNKNOWN']),
-  activeProgramId: id.nullable(), retainedState: z.boolean(), updatedAt: z.number().int().nonnegative(),
+  generation: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), state: z.enum(['READY', 'RUNNING', 'RESET_REQUIRED', 'STOPPED', 'UNKNOWN']),
+  activeProgramId: id.nullable(), retainedState: z.boolean(), updatedAt: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   error: programErrorSchema.nullable(),
 });
 export type PythonKernelV1 = z.infer<typeof pythonKernelV1Schema>;

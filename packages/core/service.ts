@@ -15,6 +15,7 @@ import { projectHostRequest } from './host-context-projection.ts';
 import { withApprovedProjectContext, withIdleApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
+import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { stat, open, type FileHandle } from "node:fs/promises";
@@ -202,6 +203,10 @@ export interface ServiceOptions {
    release(input:{workId:string;confirm:string;expectedRevision:number}):Promise<unknown>;
   };
   predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;enhanceRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
+  /** Periodic durable retention wiring. Host constructor only; never a user
+   * preference. intervalMs defaults to one hour; keepEvents/maxBatches bound
+   * each cadence so a tick never performs unbounded work. */
+  retentionSweep?:{intervalMs?:number;keepEvents?:number;maxBatches?:number};
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
   /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
   ciFailureReport?:(projectId:string,threadId:string,reportId:string)=>Promise<CiFailureReport>;
@@ -279,6 +284,7 @@ export class Service {
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
   private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
+  private retentionTimer?:ReturnType<typeof setInterval>;
 
   private readonly source?:SourceIntegration;
   private readonly predictions:ComposerPredictions;
@@ -545,6 +551,18 @@ export class Service {
       releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
     },{extractionFactory:options.memoryExtractionRuntimeFactory,extractionAdmission:options.memoryExtractionAdmission,extractionTimeoutMs:options.memoryExtractionTimeoutMs});
     this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.curateIdle();},60_000);this.curatorTimer.unref();
+  }
+  /** One bounded retention cadence. Errors stay visible as a diagnostic audit
+   * event carrying only a bounded category — never raw exception text, which
+   * can embed paths — and the next cadence retries rather than looping. */
+  private runRetentionSweep():void {
+    try{
+      const tuning=this.options.retentionSweep??{};
+      this.store.retentionSweep({maxBatches:tuning.maxBatches??8,...(tuning.keepEvents?{keepEvents:tuning.keepEvents}:{})});
+    }catch(error){
+      const code=error instanceof HarnessError&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'unexpected';
+      try{this.store.internal('store.retention.error',null,()=>({code}));}catch{/* Never let diagnostics break the cadence. */}
+    }
   }
   /** Retire eligible local copies even if memory injection was disabled after Forget. */
   private purgeMemoryRetention():void { this.memory.purgeRetention(); }
@@ -3340,6 +3358,11 @@ export class Service {
     this.planning.recover();
     this.programHost.recover();
     sweepStaleAccountLeases(this.store);
+    // Host-owned maintenance lifecycle (#3701): collect finished managed
+    // working copies on every recovery. The collector is terminal-state and
+    // maturity gated, never deletes refs, and preserves dirty, replaced,
+    // missing or unverifiable worktrees with per-worktree receipts.
+    await collectWorktreeGarbage(this.store);
     // Host-owned blob maintenance lifecycle (#3700): collect expired and
     // orphaned checkpoint/edit-journal blob data on every recovery. The
     // collector is maturity-gated and rechecks references after a settle
@@ -3414,10 +3437,14 @@ export class Service {
     // post-listen in launchHost) so a failed launch never mutates saved work.
     this.agentWork.recover();
     this.purgeMemoryRetention();
+    // #3762 (audit H13) — the durable retention sweep cadence starts only after
+    // recovery completes and the Store is ready, never from the constructor: one
+    // periodic bounded pass, unref'd like the curator cadence.
+    if(!this.retentionTimer){this.retentionTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.runRetentionSweep();},this.options.retentionSweep?.intervalMs??3_600_000);this.retentionTimer.unref();}
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
-    this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
+    this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);clearInterval(this.retentionTimer);for(const controller of this.aborts.values())controller.abort();
     const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.enhance.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);

@@ -365,6 +365,28 @@ it('replays bounded live row ledgers with driver and timing metadata intact', as
   expect(result.evidenceClass).toBe('LIVE');
   expect(result.rows[0]).toMatchObject({ slotId: slot.id, startedAt: row.startedAt, stopAction: row.stopAction, error: row.error });
   expect(result.slots[0]!.status).toBe('FAILED');
+  expect(result.splice).toBeNull();
+});
+
+it('propagates splice custody through replay output', async () => {
+  const root = await mkdtemp(join(tmpdir(), 'token-efficiency-'));
+  roots.push(root);
+  const manifest = await createManifest(join(root, 'A'), { split: 'development' });
+  const slot = manifest.slots[0]!;
+  const row = {
+    slotId: slot.id, execution: 'FAILED', fixtureDigest: slot.fixtureDigest, harnessCommit: manifest.source.commit,
+    elapsedMs: 25, startedAt: '2026-12-04T13:00:00.000Z', firstPublicResponseAt: null, settledAt: null,
+    stopAction: null, error: 'bounded failure',
+  };
+  const splice = { digest: 'a'.repeat(64), segments: 3, failureSpendUsd: 1.21, unresolvedAttempts: 2 };
+  const result = replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row], splice,
+  });
+  expect(result.splice).toEqual(splice);
+  expect(() => replay(manifest, {
+    manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row],
+    splice: { ...splice, failureSpendUsd: 'unknown' },
+  })).toThrow();
 });
 
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {

@@ -27,6 +27,39 @@ async function seed(page:Page,kind:'rich'|'full'|'corrupt'){
  if(kind==='rich')await j.journalWrite(e.excerptDraftKey(owner.threadId),[e.captureTerminalExcerpt({terminalId:'current-terminal',projectId:owner.projectId,threadId:owner.threadId,selection:'Current output'})]);
  },{owner,kind});
 }
+type BusyCapture={kind:'status'|'aria'|'button-text';text?:string;name?:string;value?:string|null};
+async function captureBusyMutations(page:Page){
+ await page.evaluate(()=>{
+  const target=window as typeof window&{__savedDraftBusyCaptures?:BusyCapture[]};target.__savedDraftBusyCaptures=[];
+  new MutationObserver(mutations=>{
+   for(const mutation of mutations){
+    if(mutation.type==='attributes'&&mutation.target instanceof HTMLButtonElement)target.__savedDraftBusyCaptures!.push({kind:'aria',name:mutation.target.textContent??'',value:mutation.target.getAttribute('aria-busy')});
+    const element=mutation.target instanceof Element?mutation.target:mutation.target.parentElement,button=element?.closest('button');
+    if(mutation.type!=='attributes'&&button)target.__savedDraftBusyCaptures!.push({kind:'button-text',text:button.textContent??''});
+   }
+   const status=document.querySelector('.saved-drafts-busy');
+   if(status?.textContent)target.__savedDraftBusyCaptures!.push({kind:'status',text:status.textContent});
+  }).observe(document.body,{subtree:true,childList:true,characterData:true,attributes:true,attributeFilter:['aria-busy']});
+ });
+}
+const busyCaptures=(page:Page)=>page.evaluate(()=>(window as typeof window&{__savedDraftBusyCaptures?:BusyCapture[]}).__savedDraftBusyCaptures??[]);
+function expectBusyEvidence(captures:BusyCapture[],copy:string,button:string){
+ const statuses=[...new Set(captures.filter(capture=>capture.kind==='status').map(capture=>capture.text))];
+ expect(statuses).toContain(copy);expect(statuses).not.toContain('Saving…');
+ expect([...new Set(captures.filter(capture=>capture.kind==='aria'&&capture.value==='true').map(capture=>capture.name))]).toEqual([button]);
+ expect(captures.filter(capture=>capture.kind==='button-text')).toEqual([]);
+}
+test('long saved prompt previews are labelled keyboard scroll regions without visual resizing',async({page})=>{
+ await setup(page);const longText=Array.from({length:24},(_,i)=>`Line ${i+1} of a long saved prompt`).join('\n');await save(page,longText,'Long keyboard preview');await open(page);await page.emulateMedia({reducedMotion:'reduce'});
+ const popoverPreview=page.getByRole('group',{name:'Saved prompt preview · Long keyboard preview',exact:true});await expect(popoverPreview).toBeVisible();await expect(page.getByRole('button',{name:'Save current prompt',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(popoverPreview).toBeFocused();
+ expect(await popoverPreview.evaluate(el=>{const s=getComputedStyle(el);return {tab:el.tabIndex,clipped:el.clientHeight<el.scrollHeight,maxHeight:s.maxHeight,overflowY:s.overflowY,wrap:s.overflowWrap,fontSize:s.fontSize,lineHeight:s.lineHeight};})).toEqual({tab:0,clipped:true,maxHeight:'72px',overflowY:'auto',wrap:'anywhere',fontSize:'12px',lineHeight:'18px'});
+ await page.keyboard.press('ArrowDown');expect(await popoverPreview.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);await page.keyboard.press('End');expect(await popoverPreview.evaluate(el=>el.scrollTop+el.clientHeight)).toBeGreaterThanOrEqual(await popoverPreview.evaluate(el=>el.scrollHeight)-1);await page.keyboard.press('PageUp');expect(await popoverPreview.evaluate(el=>el.scrollTop+el.clientHeight)).toBeLessThan(await popoverPreview.evaluate(el=>el.scrollHeight)-1);await page.keyboard.press('Home');expect(await popoverPreview.evaluate(el=>el.scrollTop)).toBe(0);expect(await popoverPreview.evaluate(el=>el.getAnimations().length)).toBe(0);
+ expect(await popoverPreview.evaluate(el=>{const s=getComputedStyle(el);return [s.outlineStyle,s.outlineWidth];})).toEqual(['solid','2px']);
+ await page.getByRole('button',{name:'Restore',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Restore saved draft',exact:true}),dialogPreview=dialog.getByRole('group',{name:'Saved prompt text preview',exact:true});await expect(dialogPreview).toBeVisible();await expect(dialog.getByRole('button',{name:'Close dialog',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(dialogPreview).toBeFocused();
+ expect(await dialogPreview.evaluate(el=>{const s=getComputedStyle(el);return {tab:el.tabIndex,clipped:el.clientHeight<el.scrollHeight,maxHeight:s.maxHeight,overflowY:s.overflowY,wrap:s.overflowWrap};})).toEqual({tab:0,clipped:true,maxHeight:'200px',overflowY:'auto',wrap:'anywhere'});
+ await page.keyboard.press('ArrowDown');expect(await dialogPreview.evaluate(el=>el.scrollTop)).toBeGreaterThan(0);await page.keyboard.press('Space');await expect(dialog).toBeVisible();
+ await page.setViewportSize({width:360,height:800});expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await expect(dialogPreview).toBeInViewport();
+});
 test('named save, reload, delete/cancel and empty state stay local',async({page})=>{
  const writes=await setup(page);await open(page);await expect(page.getByText('No saved drafts yet.',{exact:false})).toBeVisible();await page.keyboard.press('Escape');await save(page);await page.reload();await expect(draft(page)).toBeEnabled();await open(page);await expect(page.getByText('Review the release notes',{exact:true})).toBeVisible();await page.getByLabel('Delete draft Review the release notes').click();await page.getByRole('button',{name:'Cancel',exact:true}).click();await open(page);await expect(page.getByText('Review the release notes',{exact:true})).toBeVisible();await page.getByLabel('Delete draft Review the release notes').click();await page.getByRole('button',{name:'Delete draft',exact:true}).click();await open(page);await expect(page.getByText('No saved drafts yet.',{exact:false})).toBeVisible();expect(writes).toEqual([]);
 });
@@ -43,7 +76,7 @@ test('account/profile/thread/project/working-copy libraries remain isolated',asy
  await setup(page);await save(page);for(const field of ['account','profile','thread','project','copy']){await page.goto('/fixture?'+field+'=other');await expect(draft(page)).toBeEnabled();await open(page);await expect(page.getByText('No saved drafts yet.',{exact:false})).toBeVisible();}await page.goto('/fixture');await expect(draft(page)).toBeEnabled();await open(page);await expect(page.getByText('Review the release notes',{exact:true})).toBeVisible();
 });
 test('quota failure and corrupt records keep the active draft and offer retry',async({page})=>{
- await setup(page);await draft(page).fill('Keep through quota');await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(String(key).startsWith('saved-drafts:'))throw new DOMException('Quota exhausted','QuotaExceededError');return original.call(this,value,key);};});await open(page);await page.getByRole('button',{name:'Save current prompt'}).click();await page.getByLabel('Draft name').fill('Quota prompt');await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('dialog',{name:'Save prompt'}).getByRole('alert')).toContainText('Quota');await page.getByRole('button',{name:'Cancel',exact:true}).click();await expect(draft(page)).toHaveValue('Keep through quota');await page.reload();await expect(draft(page)).toHaveValue('Keep through quota');await seed(page,'corrupt');await open(page);await expect(page.getByRole('dialog',{name:'Saved drafts'}).getByRole('alert')).toContainText('could not load');await page.getByRole('button',{name:'Retry',exact:true}).click();await expect(draft(page)).toHaveValue('Keep through quota');
+ await setup(page);await draft(page).fill('Keep through quota');await page.evaluate(()=>{const original=IDBObjectStore.prototype.put;IDBObjectStore.prototype.put=function(value,key){if(String(key).startsWith('saved-drafts:'))throw new DOMException('Quota exhausted','QuotaExceededError');return original.call(this,value,key);};});await open(page);await page.getByRole('button',{name:'Save current prompt'}).click();await page.getByLabel('Draft name').fill('Quota prompt');await captureBusyMutations(page);await page.getByRole('button',{name:'Save draft',exact:true}).click();await expect(page.getByRole('dialog',{name:'Save prompt'}).getByRole('alert')).toContainText('Quota');await expect(page.locator('.saved-drafts-busy')).toHaveCount(0);expectBusyEvidence(await busyCaptures(page),'Saving draft…','Save draft');await page.getByRole('button',{name:'Cancel',exact:true}).click();await expect(draft(page)).toHaveValue('Keep through quota');await page.reload();await expect(draft(page)).toHaveValue('Keep through quota');await seed(page,'corrupt');await open(page);await expect(page.getByRole('dialog',{name:'Saved drafts'}).getByRole('alert')).toContainText('could not load');await page.getByRole('button',{name:'Retry',exact:true}).click();await expect(draft(page)).toHaveValue('Keep through quota');
 });
 test('keyboard/IME does not save or send a composing name; focus returns to the trigger',async({page})=>{
  const writes=await setup(page);await draft(page).fill('IME draft');await draft(page).dispatchEvent('compositionstart');await expect(page.getByRole('button',{name:'Saved drafts',exact:true})).toBeDisabled();await draft(page).dispatchEvent('compositionend');await page.getByRole('button',{name:'Saved drafts',exact:true}).focus();await page.keyboard.press('Enter');await expect(page.getByRole('button',{name:'Save current prompt'})).toBeFocused();await page.keyboard.press('Enter');await expect(page.getByLabel('Draft name')).toBeFocused();await page.getByLabel('Draft name').fill('Name');await page.getByLabel('Draft name').dispatchEvent('keydown',{key:'Enter',isComposing:true});await expect(page.getByRole('dialog',{name:'Save prompt'})).toBeVisible();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Saved drafts',exact:true})).toBeFocused();expect(writes).toEqual([]);
@@ -68,6 +101,34 @@ test('busy save keeps the name input read-only and focusable',async({page})=>{
  await expect(input).toHaveAttribute('readonly','');await expect(input).not.toBeDisabled();await expect(input).toBeFocused();
  await expect(page.getByRole('button',{name:'Cancel',exact:true})).toBeDisabled();await expect(page.getByRole('button',{name:'Save draft',exact:true})).toBeDisabled();
 });
+for(const scenario of [
+ {action:'save',button:'Save draft',copy:'Saving draft…'},
+ {action:'insert',button:'Insert text',copy:'Inserting saved text…'},
+ {action:'replace',button:'Replace text',copy:'Replacing with saved text…'},
+ {action:'delete',button:'Delete draft',copy:'Deleting draft…'},
+] as const)test(`${scenario.action} exposes exact action busy copy without changing labels`,async({page})=>{
+ await setup(page);
+ if(scenario.action!=='save')await save(page,'RESTORED','Named prompt');
+ if(scenario.action==='insert'||scenario.action==='replace'){
+  await draft(page).fill('abcd');await draft(page).evaluate((el:HTMLTextAreaElement)=>el.setSelectionRange(2,2));await open(page);await page.getByRole('button',{name:'Restore',exact:true}).last().click();
+ }else if(scenario.action==='delete'){
+  await open(page);await page.getByLabel('Delete draft Named prompt').click();
+ }else{
+  await draft(page).fill('Keyboard saved text');await open(page);await page.getByRole('button',{name:'Save current prompt',exact:true}).click();await page.getByLabel('Draft name',{exact:true}).fill('Busy keyboard save');
+ }
+ const dialog=page.getByRole('dialog',{name:scenario.action==='save'?'Save prompt':scenario.action==='delete'?'Delete saved draft':'Restore saved draft',exact:true});
+ if(scenario.action==='save')expect(await page.evaluate(()=>{const host=document.querySelector('.saved-drafts-dialog')!,probe=document.createElement('p');probe.className='saved-drafts-busy';probe.textContent='probe';host.appendChild(probe);const css=getComputedStyle(probe),reference=getComputedStyle(host.querySelector('.muted')!),box=probe.getBoundingClientRect(),hostBox=host.getBoundingClientRect(),result={fontSize:css.fontSize,fontWeight:css.fontWeight,lineHeight:css.lineHeight,margin:css.margin,padding:css.padding,minHeight:css.minHeight,textAlign:css.textAlign,widthWithinDialog:box.width<=hostBox.width,colorMatchesMuted:css.color===reference.color,animations:probe.getAnimations().length};probe.remove();return result;})).toEqual({fontSize:'12px',fontWeight:'400',lineHeight:'18px',margin:'8px 0px 0px',padding:'0px',minHeight:'18px',textAlign:'left',widthWithinDialog:true,colorMatchesMuted:true,animations:0});
+ await page.emulateMedia({reducedMotion:'reduce'});await captureBusyMutations(page);
+ const button=dialog.getByRole('button',{name:scenario.button,exact:true});
+ if(scenario.action==='save')await page.getByLabel('Draft name',{exact:true}).press('Enter');else await button.click();
+ if(scenario.action==='save')await expect(dialog).toBeHidden();else if(scenario.action==='delete')await expect(dialog).toBeHidden();else await expect(draft(page)).toBeFocused();
+ await expect(page.locator('.saved-drafts-busy')).toHaveCount(0);await expect(button).toHaveCount(0);
+ expectBusyEvidence(await busyCaptures(page),scenario.copy,scenario.button);
+ if(scenario.action==='insert')await expect(draft(page)).toHaveValue('abRESTOREDcd');
+ if(scenario.action==='replace')await expect(draft(page)).toHaveValue('RESTORED');
+ if(scenario.action==='delete'){await open(page);await expect(page.getByText('No saved drafts yet.',{exact:false})).toBeVisible();}
+ if(scenario.action==='save'){await open(page);await expect(page.getByText('Busy keyboard save',{exact:true})).toBeVisible();}
+});
 test('approved list captures and stress names remain usable at 1440/1024/768 with reduced motion',async({page},info)=>{
  await setup(page);await save(page);await save(page,'Group the notes by theme and cite each source.','Summarize interview notes');await draft(page).fill('');await open(page);
  for(const width of [1440,1024,768]){await page.setViewportSize({width,height:900});await expect(page.getByRole('dialog',{name:'Saved drafts'})).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`2-after-${width}.png`)});}
@@ -85,7 +146,7 @@ for(const failure of ['quota','abort','conflict'] as const)test(`empty-composer 
  await expect(popup.getByRole('alert')).toBeVisible();await expect(popup.getByRole('alert')).toContainText(failure==='conflict'?'current draft changed':failure==='quota'?'Restore quota':'Restore transaction');
  await expect(popup.getByRole('button',{name:'Retry',exact:true})).toBeFocused();await expect(draft(page)).toHaveValue('');
  for(const width of failure==='quota'?[1440,1024,768]:[1440]){await page.setViewportSize({width,height:900});await expect(popup.getByRole('alert')).toBeInViewport();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:info.outputPath(`restore-${failure}-${width}.png`)});}
- if(failure!=='conflict'){await page.keyboard.press('Enter');await expect(popup.getByRole('alert')).toBeHidden();await expect(popup.getByRole('button',{name:'Save current prompt'})).toBeFocused();await page.keyboard.press('Tab');await expect(popup.getByRole('button',{name:'Restore',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(draft(page)).toHaveValue('Saved prompt');await expect(draft(page)).toBeFocused();}
+ if(failure!=='conflict'){await page.keyboard.press('Enter');await expect(popup.getByRole('alert')).toBeHidden();await expect(popup.getByRole('button',{name:'Save current prompt'})).toBeFocused();await page.keyboard.press('Tab');await expect(popup.getByRole('group',{name:'Saved prompt preview · Empty restore',exact:true})).toBeFocused();await page.keyboard.press('Tab');await expect(popup.getByRole('button',{name:'Restore',exact:true})).toBeFocused();await page.keyboard.press('Enter');await expect(draft(page)).toHaveValue('Saved prompt');await expect(draft(page)).toBeFocused();}
  await page.reload();await expect(draft(page)).toHaveValue(failure==='conflict'?'Concurrent edit':'Saved prompt');await open(page);await expect(page.getByText('Empty restore',{exact:true})).toBeVisible();expect(writes).toEqual([]);
 });
 

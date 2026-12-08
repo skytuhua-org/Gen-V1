@@ -6,12 +6,14 @@ import { z } from 'zod';
  * host-private protected blob.
  */
 
+const publicBypassEntry = z.string().min(1).max(200);
+
 export const networkProxyPublicStateSchema = z.strictObject({
   revision: z.number().int().nonnegative(),
   /** Sanitized endpoint without userinfo; null = Not configured. */
   url: z.string().nullable(),
   /** Canonicalized user bypass entries (host or .suffix, optional :port). */
-  bypass: z.array(z.string()),
+  bypass: z.array(publicBypassEntry).max(64),
   /** Mandatory local bypass (always effective; shown separately). */
   mandatoryBypass: z.array(z.string()),
   hasCredentials: z.boolean(),

@@ -48,7 +48,7 @@ import {SessionBranchReadModels} from '../../packages/core/session-branches.ts';
 import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
-import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,readMessageSearchRows,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
+import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
 import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
 import {VerificationArtifactStore} from '../../packages/core/verification-artifacts.ts';
 import {buildThreadExport} from '../../packages/core/thread-export.ts';
@@ -349,11 +349,18 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request) => {
     if ((request.query.q !== undefined && typeof request.query.q !== 'string') || (request.query.threads !== undefined && typeof request.query.threads !== 'string')) throw new HarnessError('INVALID_INPUT', 'Search parameters must be single values');
+    if (request.query.threads === undefined) throw new HarnessError('INVALID_INPUT', 'Deep thread search requires an explicit threads scope');
     const query = (request.query.q ?? '').slice(0, 500).toLocaleLowerCase();
     if (!query) return { threadIds: [] };
-    const ids = (request.query.threads ?? '').slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)).slice(0, 200);
-    const threadIds = ids.filter(id => readThreadAuthority(service.store, id) && !archivedThreadPresent(service.store, id)
-      && readMessageSearchRows(service.store, id).some(message => message.content.toLocaleLowerCase().includes(query)));
+    const ids = [...new Set(request.query.threads.slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)))].slice(0, 200);
+    // Sequential per-thread scan: the same rows in the same input order as the
+    // synchronous filter, but each large history now yields inside
+    // messageContentIncludes so concurrent routes stay responsive.
+    const threadIds: string[] = [];
+    for (const id of ids) {
+      if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) continue;
+      if (await messageContentIncludes(service.store, id, query)) threadIds.push(id);
+    }
     return { threadIds };
   });
   app.get("/api/models", { config: { desktopRequestBudget: "models" } }, async (request, reply) => {

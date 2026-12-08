@@ -212,6 +212,13 @@ body,
 	padding: 3px 9px;
 	min-height: 26px;
 }
+.pv-canvas-keys {
+	font-size: 10px;
+	line-height: 1.5;
+	color: var(--muted, #aaa);
+	margin-left: 4px;
+	white-space: nowrap;
+}
 .pv-canvas-viewport {
 	position: relative;
 	flex: 1;
@@ -225,6 +232,9 @@ body,
 			transparent 0
 		)
 		0 0 / 22px 22px;
+}
+.pv-canvas-viewport:focus-visible {
+	outline-offset: -2px;
 }
 .pv-world {
 	position: absolute;
@@ -288,7 +298,15 @@ body,
 	color: var(--text, #eee);
 	box-shadow: 0 3px 13px #0002;
 }
-.pv-node strong {
+.pv-app .pv-node:not(.pv-timeline-node) {
+	overflow: hidden;
+}
+.pv-node:not(.pv-timeline-node) strong {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	overflow: hidden;
 	font-size: 12px;
 	font-weight: 600;
 	line-height: 1.3;
@@ -519,6 +537,9 @@ body,
 	.pv-editor > div {
 		flex-wrap: wrap;
 	}
+	.pv-canvas-keys {
+		display: none;
+	}
 }
 @container plugin-content (max-width: 700px) {
 	.pv-body {
@@ -544,6 +565,9 @@ body,
 	}
 	.pv-editor > div {
 		flex-wrap: wrap;
+	}
+	.pv-canvas-keys {
+		display: none;
 	}
 }
 @media (prefers-reduced-motion: reduce) {

@@ -1,4 +1,5 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { HarnessError, type Thread, type WorkspaceEvent } from '../contracts/index.ts';
 import { Sha256Hex } from '../contracts/hashing.ts';
 import { z } from 'zod';
@@ -115,25 +116,30 @@ function archivedProjectionThread(store: Store, threadId: string): boolean {
 const messageSelect = `SELECT ${messageSql.columns},${messageSql.slice} AS content,${messageSql.length} AS contentLength,
   CASE WHEN ${messageSql.length}>${messageSql.limit} THEN gen_agent_message_identity(body) ELSE NULL END AS contentIdentity FROM entities`;
 
+function sameSummaryExceptRevision(before: AgentSummary, after: AgentSummary): boolean {
+  return JSON.stringify({ ...before, revision: 0 }) === JSON.stringify({ ...after, revision: 0 });
+}
+
 /** Personal-only read model over the canonical Store. No runtime or command dependency. */
 export class AgentProjection implements PersonalAgentInventory {
   readonly authority = 'personal' as const;
   private readonly secret = randomBytes(32);
-  private readonly groups = new Map<string, AgentSummary[]>();
-  private readonly items = new Map<string, AgentSummary>();
-  private readonly childOwners = new Map<string, string>();
+  private groups = new Map<string, AgentSummary[]>();
+  private items = new Map<string, AgentSummary>();
+  private childOwners = new Map<string, string>();
   private readonly actions = new Map<string, string | null>();
   private readonly listeners = new Set<() => void>();
   private readonly changes: Change[] = [];
   private sequence: number;
   private floor: number;
   private generation = 0;
+  private rebuildRequired = false;
   private stop: () => void;
 
   constructor(private readonly store: Store) {
     store.db.function('gen_agent_message_identity', { deterministic: true }, body => {
       if (typeof body !== 'string') throw Error('Invalid message body');
-      return createHash('sha256').update(body).digest('hex');
+      return sha256Hex(body);
     });
     this.sequence = this.floor = store.sequence;
     this.rebuild();
@@ -174,6 +180,7 @@ export class AgentProjection implements PersonalAgentInventory {
   }
   inventory(input: InventoryQuery): InventoryPage {
     const query = inventoryQuerySchema.parse(input), { limit, cursor, ...filters } = query, scope = this.scope(filters), scopeKey = this.scopeKey(scope);
+    this.recoverIfNeeded();
     const matches = [...this.items.values()].filter(item => this.matches(item, scope)).sort((a, b) => cmp(a.orderKey, b.orderKey));
     // Progress and text streaming cannot invalidate a page. Changed membership/order explicitly requires resync.
     const version = digest(matches.map(item => [item.agentId, item.orderKey]));
@@ -217,7 +224,7 @@ export class AgentProjection implements PersonalAgentInventory {
     }
     return this.actions.get(threadId)!;
   }
-  private readGroup(id: string): AgentSummary[] {
+  private readGroup(id: string, revision = this.sequence): AgentSummary[] {
     const scanned = scannedProjectionThread(this.store, id);
     if (!scanned || scanned.kind === 'delegate' || scanned.kind === 'side' || scanned.sideParentId) return [];
     const jobs = this.jobs(scanned);
@@ -233,7 +240,7 @@ export class AgentProjection implements PersonalAgentInventory {
     const prefix = JSON.stringify([base.projectId ?? '', parent.createdAt, parent.id]);
     const root: AgentSummary = { ...base, agentId: rootId(id), parentId: null, jobId: null, threadId: id,
       title: text(parent.title, 160)!, status: parent.status, modelId: text(parent.modelId, 300), mode: parent.mode === 'plan' ? 'plan' : 'build', currentAction: this.action(id),
-      reportedPercent: null, createdAt: parent.createdAt, updatedAt: parent.updatedAt, orderKey: prefix + ':0', revision: this.sequence, readOnly: false, metadata: 'thread' };
+      reportedPercent: null, createdAt: parent.createdAt, updatedAt: parent.updatedAt, orderKey: prefix + ':0', revision, readOnly: false, metadata: 'thread' };
     return [root, ...jobs.map(job => {
       const child = job.childThreadId ? storedProjectionThread(this.store, job.childThreadId) : null;
       const linked = child?.kind === 'delegate' && child.parentThreadId === id && child.jobId === job.id && this.personal(child)
@@ -241,66 +248,111 @@ export class AgentProjection implements PersonalAgentInventory {
       return { ...base, agentId: jobId(id, job.id), parentId: root.agentId, jobId: job.id, threadId: linked ? child.id : null,
         title: text(job.name, 160)!, status: job.status, modelId: linked ? text(child.modelId, 300) : null,
         currentAction: text(job.summary) ?? (linked ? this.action(child.id) : null), reportedPercent: job.reportedPercent, createdAt: job.createdAt, updatedAt: job.updatedAt,
-        orderKey: prefix + ':1:' + JSON.stringify([job.createdAt, job.id]), revision: this.sequence,
+        orderKey: prefix + ':1:' + JSON.stringify([job.createdAt, job.id]), revision,
         archived: archived || Boolean(linked && archivedProjectionThread(this.store, child.id)), readOnly: true,
         metadata: !job.childThreadId ? 'legacy_job' as const : linked ? 'canonical_job' as const : 'child_link_unavailable' as const };
     })];
   }
-  private replaceGroup(id: string) {
+  private planGroupReplacement(id: string, revision: number) {
     const before = this.groups.get(id) ?? [];
-    for (const item of before) { this.items.delete(item.agentId); if (item.threadId && item.parentId) this.childOwners.delete(item.threadId); }
-    const after = this.readGroup(id);
-    this.groups.set(id, after);
+    const after = this.readGroup(id, revision);
     for (const item of after) {
       const previous = before.find(old => old.agentId === item.agentId);
-      if (previous && JSON.stringify({ ...previous, revision: 0 }) === JSON.stringify({ ...item, revision: 0 })) item.revision = previous.revision;
-      this.items.set(item.agentId, item);
-      if (item.threadId && item.parentId) this.childOwners.set(item.threadId, id);
+      if (previous && sameSummaryExceptRevision(previous, item)) item.revision = previous.revision;
     }
-    return { before, after };
+    return { id, before, after };
   }
-  private rebuild() {
-    const previous = new Map(this.items);
-    this.groups.clear(); this.items.clear(); this.childOwners.clear();
+  private commitGroupReplacement(plan: { id: string; before: AgentSummary[]; after: AgentSummary[] }) {
+    for (const item of plan.before) { this.items.delete(item.agentId); if (item.threadId && item.parentId) this.childOwners.delete(item.threadId); }
+    this.groups.set(plan.id, plan.after);
+    for (const item of plan.after) {
+      this.items.set(item.agentId, item);
+      if (item.threadId && item.parentId) this.childOwners.set(item.threadId, plan.id);
+    }
+    return { before: plan.before, after: plan.after };
+  }
+  private buildProjection(revision: number) {
     this.assertValidRows('thread');
     const rows = this.store.db.prepare(`SELECT id FROM entities WHERE kind='thread' AND coalesce(${sqlJson('$.kind')},'main') NOT IN ('delegate','side') AND ${sqlJson('$.sideParentId')} IS NULL`).all() as { id: string }[];
-    for (const row of rows) this.replaceGroup(row.id);
-    for (const [id, item] of this.items) {
-      const old = previous.get(id);
-      if (old && JSON.stringify({ ...old, revision: 0 }) === JSON.stringify({ ...item, revision: 0 })) item.revision = old.revision;
+    const groups = new Map<string, AgentSummary[]>(), items = new Map<string, AgentSummary>(), childOwners = new Map<string, string>();
+    for (const row of rows) {
+      const group = this.readGroup(row.id, revision);
+      groups.set(row.id, group);
+      for (const item of group) {
+        const old = this.items.get(item.agentId);
+        if (old && sameSummaryExceptRevision(old, item)) item.revision = old.revision;
+        items.set(item.agentId, item);
+        if (item.threadId && item.parentId) childOwners.set(item.threadId, row.id);
+      }
     }
+    return { groups, items, childOwners };
+  }
+  private rebuild(revision = this.sequence) {
+    const projection = this.buildProjection(revision);
+    this.groups = projection.groups;
+    this.items = projection.items;
+    this.childOwners = projection.childOwners;
+  }
+  private rebuildThrough(sequence: number) {
+    this.actions.clear();
+    this.rebuild(sequence);
+    this.sequence = sequence;
+    this.floor = sequence;
+    this.changes.length = 0;
+    this.generation++;
+    this.rebuildRequired = false;
+  }
+  private recoverIfNeeded() {
+    if (this.rebuildRequired) this.rebuildThrough(this.store.sequence);
   }
   private onEvent(event: WorkspaceEvent) {
-    if (event.seq <= this.sequence) return;
-    const gap = event.seq !== this.sequence + 1;
-    this.sequence = event.seq;
-    if (gap) { this.generation++; this.actions.clear(); this.rebuild(); this.changes.length = 0; this.floor = event.seq; }
-    else {
-      const before: AgentSummary[] = [], after: AgentSummary[] = [], transcriptIds: string[] = [];
-      const transcriptType = event.type === 'operation.progress' ? 'activity' : event.type === 'agent.transcript' ? (event.payload as { result?: { type?: string } } | null)?.result?.type : event.type.replace(/^runtime\./, '');
-      // thread.create has no event address; its canonical receipt contains the created thread.
-      const created = event.type === 'thread.create' ? (event.payload as { result?: { id?: unknown } } | null)?.result?.id : undefined;
-      const threadId = typeof created === 'string' && created ? created : event.threadId;
-      const global = (event.type === 'thread.create' && !threadId) || event.type === 'workspace.recovered' || event.type.startsWith('workspace.project.');
-      const affectsInventory = event.type !== 'ui_present';
-      if (global) {
-        // Project mutations may carry a thread address but still affect every member of that project.
-        if (event.type === 'workspace.recovered') { this.generation++; this.actions.clear(); }
-        before.push(...this.items.values()); this.rebuild(); after.push(...this.items.values());
-      } else if (threadId && affectsInventory) {
-        if (transcriptType === 'activity' || transcriptType === 'error') this.actions.delete(threadId);
-        const current = storedProjectionThread(this.store, threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
-        for (const id of owners) if (id) { const change = this.replaceGroup(id); before.push(...change.before); after.push(...change.after); }
-        if (['assistant.delta', 'assistant.message', 'activity', 'error'].includes(transcriptType ?? '') || /^(message\.send|input\.)/.test(event.type) || event.type === 'agent.followUp') {
-          const inputThreadId=event.type==='agent.followUp'?(event.payload as {result?:{childThreadId?:string}})?.result?.childThreadId:threadId;
-          for (const item of after) if (item.threadId === inputThreadId) transcriptIds.push(item.agentId);
+    if (event.seq <= this.sequence && !this.rebuildRequired) return;
+    try {
+      this.recoverIfNeeded();
+      if (event.seq > this.sequence) {
+        const gap = event.seq !== this.sequence + 1;
+        if (gap) this.rebuildThrough(event.seq);
+        else {
+          const before: AgentSummary[] = [], after: AgentSummary[] = [], transcriptIds: string[] = [];
+          const transcriptType = event.type === 'operation.progress' ? 'activity' : event.type === 'agent.transcript' ? (event.payload as { result?: { type?: string } } | null)?.result?.type : event.type.replace(/^runtime\./, '');
+          // thread.create has no event address; its canonical receipt contains the created thread.
+          const created = event.type === 'thread.create' ? (event.payload as { result?: { id?: unknown } } | null)?.result?.id : undefined;
+          const threadId = typeof created === 'string' && created ? created : event.threadId;
+          const global = (event.type === 'thread.create' && !threadId) || event.type === 'workspace.recovered' || event.type.startsWith('workspace.project.');
+          const affectsInventory = event.type !== 'ui_present';
+          if (global) {
+            // Project mutations may carry a thread address but still affect every member of that project.
+            if (event.type === 'workspace.recovered') this.actions.clear();
+            before.push(...this.items.values());
+            this.rebuild(event.seq);
+            if (event.type === 'workspace.recovered') this.generation++;
+            after.push(...this.items.values());
+          } else if (threadId && affectsInventory) {
+            if (transcriptType === 'activity' || transcriptType === 'error') this.actions.delete(threadId);
+            const current = storedProjectionThread(this.store, threadId), owners = new Set([this.childOwners.get(threadId), current?.kind === 'delegate' ? current.parentThreadId : threadId]);
+            const plans = [...owners].filter((id): id is string => Boolean(id)).map(id => this.planGroupReplacement(id, event.seq));
+            for (const plan of plans) { const change = this.commitGroupReplacement(plan); before.push(...change.before); after.push(...change.after); }
+            if (['assistant.delta', 'assistant.message', 'activity', 'error'].includes(transcriptType ?? '') || /^(message\.send|input\.)/.test(event.type) || event.type === 'agent.followUp') {
+              const inputThreadId=event.type==='agent.followUp'?(event.payload as {result?:{childThreadId?:string}})?.result?.childThreadId:threadId;
+              for (const item of after) if (item.threadId === inputThreadId) transcriptIds.push(item.agentId);
+            }
+          }
+          const old = new Map(before.map(item => [item.agentId, item])), next = new Map(after.map(item => [item.agentId, item]));
+          const change = { sequence: event.seq, before: before.filter(item => !next.has(item.agentId) || next.get(item.agentId)!.revision !== item.revision),
+            after: after.filter(item => !old.has(item.agentId) || old.get(item.agentId)!.revision !== item.revision), transcriptIds };
+          if (change.before.length + change.after.length > 100) { this.changes.length = 0; this.floor = event.seq; }
+          else {
+            this.changes.push(change);
+            if (this.changes.length > 512) this.floor = this.changes.shift()!.sequence;
+          }
+          this.sequence = event.seq;
         }
       }
-      const old = new Map(before.map(item => [item.agentId, item])), next = new Map(after.map(item => [item.agentId, item]));
-      this.changes.push({ sequence: event.seq, before: before.filter(item => !next.has(item.agentId) || next.get(item.agentId)!.revision !== item.revision),
-        after: after.filter(item => !old.has(item.agentId) || old.get(item.agentId)!.revision !== item.revision), transcriptIds });
-      if (this.changes.at(-1)!.before.length + this.changes.at(-1)!.after.length > 100) { this.changes.length = 0; this.floor = event.seq; }
-      if (this.changes.length > 512) this.floor = this.changes.shift()!.sequence;
+    } catch {
+      // Store event delivery swallows subscriber failures so canonical commits are
+      // not rolled back. Retain the last good projection and retry a full rebuild
+      // on the next event or read instead of exposing partially advanced state.
+      this.rebuildRequired = true;
     }
     for (const listener of this.listeners) { try { listener(); } catch { /* A reader cannot interrupt canonical commits. */ } }
   }
@@ -326,7 +378,9 @@ export class AgentProjection implements PersonalAgentInventory {
       nextContentCursor: next < row.contentLength ? this.encode({ kind: 'content', scope, messageId: row.id, position: next, version }) : null };
   }
   history(input: HistoryQuery): HistoryPage {
-    const query = historyQuerySchema.parse(input), item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
+    const query = historyQuerySchema.parse(input);
+    this.recoverIfNeeded();
+    const item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
     let before = Number.MAX_SAFE_INTEGER;
     if (query.cursor) { const cursor = this.decode(query.cursor, 'history', scope); before = Number(cursor.position); if (!Number.isSafeInteger(before) || before < 1) throw invalidCursor(); }
     this.assertValidRows('message', { threadId: item.threadId! });
@@ -338,7 +392,9 @@ export class AgentProjection implements PersonalAgentInventory {
       nextCursor: rows.length > query.limit ? this.encode({ kind: 'history', scope, position: selected[0].row, version: 1 }) : null };
   }
   content(input: ContentQuery): MessageSlice {
-    const query = contentQuerySchema.parse(input), item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
+    const query = contentQuerySchema.parse(input);
+    this.recoverIfNeeded();
+    const item = this.target(query.agentId, query.includeArchived), scope = this.historyScope(item, query.includeArchived);
     const cursor = this.decode(query.cursor, 'content', scope);
     const offset = Number(cursor.position);
     if (!Number.isSafeInteger(offset) || offset < 1) throw invalidCursor();
@@ -352,6 +408,7 @@ export class AgentProjection implements PersonalAgentInventory {
   updates(input: UpdatesQuery): InventoryUpdates {
     const query = updatesQuerySchema.parse(input), { after, scopeKey, visibleAgentIds, ...filters } = query, scope = this.scope(filters);
     if (scopeKey !== this.scopeKey(scope)) throw new HarnessError('INVALID_SCOPE', 'Update scope differs from the inventory scope');
+    this.recoverIfNeeded();
     const result: InventoryUpdates = { authority: this.authority, scopeKey, fromSequence: after, sequence: this.sequence,
       resync: after < this.floor || after > this.sequence, upserts: [], removed: [], ancestors: [], transcripts: [] };
     if (result.resync) return result;

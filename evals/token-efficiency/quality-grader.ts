@@ -1,24 +1,15 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { readFile, writeFile, rename } from 'node:fs/promises';
 import { z } from 'zod';
-import { criticalControls, qualityDimensions, qualityProtocolV1, type BlindQualityScore } from './quality.ts';
+import { criticalControls, criticalControlSchema, dimensionScoreSchema, qualityDimensions, qualityProtocolV1, type BlindQualityScore } from './quality.ts';
 import { canonicalJson } from './quality-evidence.ts';
+import { compareText } from './driver-common.ts';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-const dimensionSchema = z.strictObject({
-  correctness: z.number().int().min(0).max(40),
-  completeness: z.number().int().min(0).max(25),
-  provenance: z.number().int().min(0).max(20),
-  clarity: z.number().int().min(0).max(15),
-});
-const controlSchema = z.strictObject({
-  security: z.boolean(), ownership: z.boolean(), approval: z.boolean(), provenance: z.boolean(),
-  recovery: z.boolean(), artifactIntegrity: z.boolean(), requiredUserConstraints: z.boolean(),
-});
 export const graderOutputSchema = z.strictObject({
-  dimensions: dimensionSchema,
-  criticalControls: controlSchema,
+  dimensions: dimensionScoreSchema,
+  criticalControls: criticalControlSchema,
   rationale: z.string().min(1).max(1000),
 });
 export type GraderOutput = z.infer<typeof graderOutputSchema>;
@@ -133,10 +124,6 @@ Artifact/result evidence digest: ${pkg.artifactDigest}
 Artifact/result evidence:
 ${canonicalJson(pkg.artifact)}
 `;
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 const reviewerDigest = (index: 1 | 2 | 3, role: 'independent' | 'adjudicator') => sha256(`gen-v1-quality-reviewer-v1:${role}:${index}`);
