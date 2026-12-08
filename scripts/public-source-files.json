@@ -4897,6 +4897,7 @@
     "tests/task-status.test.ts",
     "tests/task-table-controls-dom.test.ts",
     "tests/task-table-controls.test.ts",
+    "tests/terminal-excerpt-chip-name.test.tsx",
     "tests/terminal-excerpts.test.ts",
     "tests/terminal-find.test.ts",
     "tests/terminal-host-unit.test.ts",
