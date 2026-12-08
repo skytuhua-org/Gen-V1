@@ -76,6 +76,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('thread-move', ['thread-move.spec.ts']),
   suite('thread-switching', ['thread-switching.spec.ts']),
   suite('usage-app-integration', ['mobile-navigation.spec.ts', 'shell-error-ownership.spec.ts', 'workspace-notifications.spec.ts', 'usage-app-integration.spec.ts']),
+  suite('usage-dialog'),
   suite('workspace-host'),
   suite('visual-matrix'),
   suite('memory-recovery-app', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'app'}}),

@@ -1,0 +1,97 @@
+// Thread pull request card (1235 T07): after a successful publish the composer
+// dock shows the linked PR with live check status. Placement follows the T01
+// discovery answer — no host-authored typed thread card exists, so the card
+// lives in the composer dock above the task actions. Structure and behaviour
+// only; visual design belongs to the front-end team (T09).
+import {useCallback,useEffect,useRef,useState} from 'react';
+import {ExternalLink,GitPullRequest,RefreshCw} from 'lucide-react';
+import {openWebLink} from './open-web-link.ts';
+import {readPublishOperation} from './publish-api.ts';
+import {authenticated,read} from './api.ts';
+import {checkRows,checkSummary,type CheckRow} from './WorkspaceSurfaceBody.tsx';
+import type {PublishOperationV1} from '../../../packages/contracts/workspace-publish.ts';
+import './thread-pr-card.css';
+
+const POLL_INTERVAL_MS=30*1000,POLL_WINDOW_MS=30*60*1000;
+
+interface PullRequestDetails{item:{number:number;title:string;isDraft?:boolean;headRefOid:string;statusCheckRollup:unknown[]}}
+
+export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPanel}:{projectId:string;threadId:string;active?:boolean;onOpenPanel?:()=>void}){
+ const[operation,setOperation]=useState<PublishOperationV1|null>(null);
+ const[checks,setChecks]=useState<CheckRow[]|null>(null);
+ const[title,setTitle]=useState(''),[draft,setDraft]=useState(false);
+ const[error,setError]=useState(''),[refreshing,setRefreshing]=useState(false);
+ const mounted=useRef(true);
+ useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
+
+ const loadChecks=useCallback(async(number:number,signal?:AbortSignal,fresh?:boolean)=>{
+  const response=await authenticated(()=>fetch('/api/projects/'+encodeURIComponent(projectId)+'/pull-requests/'+number+'?threadId='+encodeURIComponent(threadId)+(fresh?'&refresh=1':''),{credentials:'same-origin',cache:'no-store',signal}));
+  const details=await read<PullRequestDetails>(response);
+  return details;
+ },[projectId,threadId]);
+
+ // Load the durable publish operation once per thread; the card reappears after
+ // reload because the record is server-side, not journal state.
+ useEffect(()=>{
+  if(!active)return;
+  const controller=new AbortController();
+  setOperation(null);setChecks(null);setError('');
+  void readPublishOperation(projectId,threadId,controller.signal).then(async record=>{
+   if(!record?.result||controller.signal.aborted)return;
+   if(mounted.current)setOperation(record);
+   try{
+    const details=await loadChecks(record.result.number,controller.signal);
+    if(controller.signal.aborted||!mounted.current)return;
+    setTitle(details.item.title);setDraft(details.item.isDraft===true);
+    setChecks(checkRows(details.item.statusCheckRollup));
+   }catch(cause){if(mounted.current&&!controller.signal.aborted)setError(cause instanceof Error?cause.message:String(cause));}
+  }).catch(()=>{/* No publish operation for this thread — the card stays hidden. */});
+  return()=>controller.abort();
+ },[active,projectId,threadId,loadChecks]);
+
+ const number=operation?.result?.number;
+ const refresh=useCallback(async(manual:boolean)=>{
+  if(!number)return;
+  if(manual)setRefreshing(true);
+  try{
+   const details=await loadChecks(number,undefined,manual);
+   if(!mounted.current)return;
+   setTitle(details.item.title);setDraft(details.item.isDraft===true);
+   setChecks(checkRows(details.item.statusCheckRollup));
+   setError('');
+  }catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:String(cause));}
+  finally{if(manual&&mounted.current)setRefreshing(false);}
+ },[number,loadChecks]);
+
+ // R7: while visible, auto-refresh every 30 s for up to 30 min after the
+ // publish operation was created, then stop; never poll while the window is
+ // hidden. Manual refresh remains available after the window closes.
+ useEffect(()=>{
+  if(!active||!operation?.result)return;
+  const deadline=new Date(operation.createdAt).getTime()+POLL_WINDOW_MS;
+  const tick=()=>{
+   if(document.hidden)return;
+   if(Date.now()>deadline)return;
+   void refresh(false);
+  };
+  const timer=setInterval(tick,POLL_INTERVAL_MS);
+  return()=>clearInterval(timer);
+ },[active,operation,refresh]);
+
+ if(!operation?.result)return null;
+ const result=operation.result;
+ return <section className="thread-pr-card" aria-label="Published pull request">
+  <div className="thread-pr-card-heading">
+   <GitPullRequest size={15} aria-hidden="true"/>
+   <strong>#{result.number}{title?' '+title:''}</strong>
+   {draft&&<span className="thread-pr-card-draft">Draft</span>}
+  </div>
+  {checks!==null&&<p className="thread-pr-card-checks" aria-label="Check summary">{checks.length?checkSummary(checks):'No checks reported yet.'}</p>}
+  {error&&<p className="thread-pr-card-error" role="status">{error}</p>}
+  <div className="thread-pr-card-actions">
+   <a className="quiet" href={result.url} onClick={event=>{event.preventDefault();void openWebLink(result.url).catch(()=>{});}}>View on GitHub<ExternalLink size={12} aria-hidden="true"/></a>
+   <button type="button" className="quiet" disabled={refreshing} onClick={()=>void refresh(true)} aria-busy={refreshing||undefined}><RefreshCw size={12} aria-hidden="true"/>{refreshing?'Refreshing…':'Refresh checks'}</button>
+   {onOpenPanel&&<button type="button" className="quiet" onClick={onOpenPanel}>Open in Pull request panel</button>}
+  </div>
+ </section>;
+}
