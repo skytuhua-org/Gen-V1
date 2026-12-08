@@ -295,7 +295,7 @@ test('trace zero-duration spans are exact start markers and the caption counts s
 
 test('filtered-out trace selection hides detail, disables the action, and restores on clear',async({page})=>{
  await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
- await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();
+ await page.getByRole('treeitem',{name:'Parse document worker 170 ms status error',exact:true}).click();
  await expect(page.locator('.trace-detail')).toBeVisible();
  const action=page.getByRole('button',{name:'Ask about this step',exact:true});
  await expect(action).toBeEnabled();
@@ -309,11 +309,38 @@ test('filtered-out trace selection hides detail, disables the action, and restor
  await expect(action).toBeEnabled();
 });
 
+test('filter and clear transitions of the trace detail region are instant, never animated',async({page})=>{
+ await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
+ await page.getByRole('treeitem',{name:'Parse document worker 170 ms status error',exact:true}).click();
+ await expect(page.locator('.trace-detail')).toBeVisible();
+ const shell=page.locator('.trace-waterfall .task-motion-region');
+ // settle into the fully open state before measuring
+ await expect.poll(()=>shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}))).toMatchObject({phase:'open'});
+ const openHeight=(await shell.evaluate(el=>el.getBoundingClientRect().height));
+ expect(openHeight).toBeGreaterThan(20);
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('zzzz-no-match');
+ const duringClose=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(duringClose.phase).toBe('closed');
+ expect(duringClose.height).toBe(0);
+ await page.waitForTimeout(60);
+ const afterClose=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(afterClose.phase).toBe('closed');
+ expect(afterClose.height).toBe(0);
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');
+ const duringOpen=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(duringOpen.phase).toBe('open');
+ expect(duringOpen.height).toBeCloseTo(openHeight,0);
+ await page.waitForTimeout(60);
+ const afterOpen=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(afterOpen.phase).toBe('open');
+ expect(afterOpen.height).toBeCloseTo(openHeight,0);
+});
+
 test('trace selection hidden by non-empty filter results keeps footer precedence truthful',async({page})=>{
  await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
  const footer=page.locator('.trace-waterfall .work-object-footer');
  await expect(footer).toContainText('Select a step to inspect its timing.');
- await page.getByRole('treeitem',{name:'Parse document',exact:true}).click();
+ await page.getByRole('treeitem',{name:'Parse document worker 170 ms status error',exact:true}).click();
  await expect(footer).toContainText('Times come from the trace record.');
  await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('legacy');
  await expect(page.locator('.trace-filtered-selection')).toBeVisible();
