@@ -1248,6 +1248,117 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     await waitFor(() => f.coordinator.work(work.workId).state === "SETTLED");
     expect(f.coordinator.work(work.workId).outcome).toBe("FAILED");
   });
+  const controlledObservedBackend = () => {
+    type Terminal = { exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" };
+    let resolveWait!: (value: Terminal) => void;
+    const waiting = new Promise<Terminal>(resolve => { resolveWait = resolve; });
+    const terminate = vi.fn(async () => { resolveWait({ exitCode: null, termination: "CANCELLED" }); });
+    const handle = {
+      pid: 4_000_200,
+      identityToken: "controlled-process:4_000_200",
+      tree: async () => [4_000_200],
+      wait: () => waiting,
+      terminate,
+      log: async () => ({ text: "", truncated: false }),
+      stdioClosed: waiting.then(() => undefined),
+      outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: [] }),
+    };
+    const backend = { ...directObservedBackend(), launchObserved: async () => handle };
+    return { backend, handle, resolveWait, terminate };
+  };
+
+  it("rolls back an unadmitted process when startup registration fails", async () => {
+    const { backend, terminate } = controlledObservedBackend();
+    const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend });
+    const f = fixture({ executionGate: gate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "startup rollback", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
+    const originalInternal = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
+      if (type === "background.command.started") throw new Error("startup registration unavailable");
+      return originalInternal.call(this, type, threadId, apply);
+    });
+    await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("startup registration unavailable");
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(f.coordinator.work(work.workId).state).toBe("QUEUED");
+    const sessions = (f.coordinator as unknown as { sessions: Map<string, unknown> }).sessions;
+    expect(sessions.has(work.workId)).toBe(false);
+  });
+
+  it("unregisters an unadopted service job during startup rollback", async () => {
+    const { backend, handle, terminate } = controlledObservedBackend();
+    const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend });
+    const job: SchedulerServiceJobMetadataV1 = { adapterId: "controlled-service-test", jobName: "startup-rollback-job", specDigest: "1".repeat(64), registeredAt: new Date().toISOString() };
+    const unregister = vi.fn(async () => true);
+    const supervisor = {
+      proven: true,
+      launch: async (input: { onJobRegistered?: (job: SchedulerServiceJobMetadataV1) => void }) => {
+        input.onJobRegistered?.(job);
+        return { job, process: handle };
+      },
+      reconnect: async () => null,
+      unregister,
+    };
+    const f = fixture({ executionGate: gate, serviceSupervisor: supervisor });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service startup rollback", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
+    const originalInternal = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
+      if (type === "background.command.started") throw new Error("startup registration unavailable");
+      return originalInternal.call(this, type, threadId, apply);
+    });
+    await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("startup registration unavailable");
+    expect(terminate).toHaveBeenCalledTimes(1);
+    expect(unregister).toHaveBeenCalledWith(job);
+    expect(f.coordinator.work(work.workId).state).toBe("QUEUED");
+  });
+
+  it("marks startup rollback unknown only when teardown cannot be confirmed", async () => {
+    const { backend, resolveWait, terminate } = controlledObservedBackend();
+    terminate.mockImplementation(async () => {
+      resolveWait({ exitCode: null, termination: "CANCELLED" });
+      throw new Error("PRIVATE_TEARDOWN_DETAIL");
+    });
+    const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend });
+    const f = fixture({ executionGate: gate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "startup rollback uncertain", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
+    const originalInternal = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
+      if (type === "background.command.started") throw new Error("startup registration unavailable");
+      return originalInternal.call(this, type, threadId, apply);
+    });
+    await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("startup registration unavailable");
+    const current = f.coordinator.work(work.workId);
+    expect(current.state).toBe("UNKNOWN");
+    expect(current.error).toBe("Process teardown could not be confirmed after startup registration failed.");
+    expect(current.error).not.toContain("PRIVATE_TEARDOWN_DETAIL");
+  });
+
+  it("records exit bookkeeping failure as sanitized UNKNOWN and still cleans the session", async () => {
+    const { backend, resolveWait } = controlledObservedBackend();
+    const gate = async (input: Parameters<typeof allowObserved>[0]) => ({ ...(await allowObserved(input)), backend });
+    const f = fixture({ executionGate: gate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "exit bookkeeping", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    const started = await f.coordinator.startCommand(work.workId);
+    expect(started.state).toBe("RUNNING");
+    const originalInternal = Store.prototype.internal;
+    const secret = "PRIVATE_EXIT_STORE_DETAIL";
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
+      if (type === "background.command.exited") throw new Error(secret);
+      return originalInternal.call(this, type, threadId, apply);
+    });
+    const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    resolveWait({ exitCode: 0, termination: "NONE" });
+    await waitFor(() => f.coordinator.work(work.workId).state === "UNKNOWN");
+    const sessions = (f.coordinator as unknown as { sessions: Map<string, unknown> }).sessions;
+    await waitFor(() => !sessions.has(work.workId));
+    expect(f.coordinator.work(work.workId).error).toBe("Background command exit bookkeeping failed.");
+    expect(warning).toHaveBeenCalledWith("Background command exit bookkeeping failed.", { code: "BACKGROUND_EXIT_BOOKKEEPING_FAILED" });
+    expect(JSON.stringify(warning.mock.calls)).not.toContain(secret);
+  });
+
   it("stops exact AppContainer-owned work and records cancellation", async () => {
     const backend = directObservedBackend();
     const appContainerBackend = {

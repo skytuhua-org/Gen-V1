@@ -115,6 +115,45 @@ it('fails closed before completed-thread inventory membership when its sole mess
   expect(() => x.open().inventory({})).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
 });
 
+it('keeps the prior projection and sequence when scoped group refresh fails, then recovers on read', () => {
+  const x = setup(); x.putThread(thread('parent')); x.putPlan('parent', [job('live')]);
+  const p = x.open(), initial = p.inventory({}), initialItem = initial.items.find(item => item.jobId === 'live')!;
+  let notifications = 0; const stop = p.subscribe(() => { notifications++; });
+  const valid = (x.store.db.prepare("SELECT body FROM entities WHERE kind='data' AND id='plan:parent'").get() as { body: string }).body;
+  x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='data' AND id='plan:parent'").run();
+  x.store.internal('agent.updated', 'parent', () => null);
+  stop();
+  expect(notifications).toBe(1);
+  expect(x.store.sequence).toBe(initial.sequence + 1);
+  expect(Reflect.get(p, 'sequence')).toBe(initial.sequence);
+  expect(() => p.inventory({})).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+  expect(Reflect.get(p, 'sequence')).toBe(initial.sequence);
+
+  x.store.db.prepare('UPDATE entities SET body=? WHERE kind=\'data\' AND id=\'plan:parent\'').run(valid);
+  const recovered = p.inventory({});
+  expect(recovered.sequence).toBe(x.store.sequence);
+  expect(Reflect.get(p, 'sequence')).toBe(x.store.sequence);
+  expect(recovered.items.find(item => item.jobId === 'live')?.revision).toBe(initialItem.revision);
+  expect(p.updates({ after: initial.sequence, scopeKey: initial.scopeKey }).resync).toBe(true);
+});
+
+it('keeps the prior projection when a global rebuild fails, then recovers on the next valid event', () => {
+  const x = setup(); x.putThread(thread('parent')); x.putPlan('parent', [job('live')]);
+  const p = x.open(), initial = p.inventory({}), initialItem = initial.items.find(item => item.jobId === 'live')!;
+  const valid = (x.store.db.prepare("SELECT body FROM entities WHERE kind='data' AND id='plan:parent'").get() as { body: string }).body;
+  x.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='data' AND id='plan:parent'").run();
+  x.store.internal('workspace.recovered', null, () => null);
+  expect(Reflect.get(p, 'sequence')).toBe(initial.sequence);
+  expect(() => p.inventory({})).toThrow(expect.objectContaining({ code: 'AGENT_PROJECTION_STORE_INVALID' }));
+
+  x.store.db.prepare('UPDATE entities SET body=? WHERE kind=\'data\' AND id=\'plan:parent\'').run(valid);
+  x.store.internal('agent.updated', 'parent', () => null);
+  expect(Reflect.get(p, 'sequence')).toBe(x.store.sequence);
+  const recovered = p.inventory({});
+  expect(recovered.sequence).toBe(x.store.sequence);
+  expect(recovered.items.find(item => item.jobId === 'live')?.revision).toBe(initialItem.revision);
+});
+
 it('preserves every canonical job outcome independently of thread status and reported progress', () => {
   const x = setup(); x.putThread(thread('parent'));
   const statuses: AgentJob['status'][] = ['queued', 'working', 'completed', 'needs_review', 'failed', 'cancelled', 'interrupted'];
