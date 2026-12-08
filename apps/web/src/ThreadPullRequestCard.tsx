@@ -87,7 +87,11 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
  const steps=operation?.steps;
  const uncertainStep=steps?stepOrder.find(name=>steps[name].state==='uncertain'):undefined;
  const stoppedAt=steps?uncertainStep??stepOrder.find(name=>steps[name].state==='not-started'||steps[name].state==='not-applied'):undefined;
- const canContinue=operation&&!operation.result&&steps!==undefined&&!stepOrder.some(name=>steps[name].state==='uncertain')&&!recovering;
+ // Recovery is keyed on unfinished step state, not on result absence: the
+ // result is written before the final link write, so a crash in between still
+ // owes inspection and continuation for the link step.
+ const unfinished=steps!==undefined&&stepOrder.some(name=>steps[name].state!=='confirmed');
+ const canContinue=operation&&steps!==undefined&&unfinished&&!stepOrder.some(name=>steps[name].state==='uncertain')&&!recovering;
  const checkWhatHappened=async()=>{
   setRecovering(true);
   try{
@@ -106,12 +110,13 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
   }catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:String(cause));}
   finally{if(mounted.current)setRecovering(false);}
  };
- if(operation&&!operation.result)return <section className="thread-pr-card" aria-label="Interrupted publish">
+ if(operation&&unfinished)return <section className="thread-pr-card" aria-label="Interrupted publish">
   <div className="thread-pr-card-heading">
    <GitPullRequest size={15} aria-hidden="true"/>
    <strong>Publish did not finish</strong>
   </div>
   <p className="thread-pr-card-recovery" role="status">Publishing stopped at {stoppedAt?stepNames[stoppedAt]:'an unknown step'}.</p>
+  {operation.result&&<p className="thread-pr-card-checks"><a className="quiet" href={operation.result.url} onClick={event=>{event.preventDefault();void openWebLink(operation.result!.url).catch(()=>{});}}>View pull request #{operation.result.number} on GitHub<ExternalLink size={12} aria-hidden="true"/></a></p>}
   {error&&<p className="thread-pr-card-error" role="status">{error}</p>}
   <div className="thread-pr-card-actions">
    {uncertainStep&&<button type="button" className="quiet" disabled={recovering} onClick={()=>void checkWhatHappened()} aria-busy={recovering||undefined}>Check what happened</button>}
