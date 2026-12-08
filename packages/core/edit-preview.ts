@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex as sha } from "./hash.ts";
 import { HarnessError } from "../contracts/index.ts";
 import {
   CODE_INTELLIGENCE_LIMITS,
@@ -6,8 +7,6 @@ import {
   type EditPreviewFile,
   type EditPreviewV1,
 } from "../contracts/code-intelligence.ts";
-
-const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
 interface StreamedEditTarget {
   path: string;

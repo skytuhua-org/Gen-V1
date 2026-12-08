@@ -1,4 +1,5 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, unlinkSync, writeSync, type BigIntStats} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {crc32, inflateSync} from 'node:zlib';
@@ -9,7 +10,7 @@ import type {CheckObservationV1, VisualObservationV1} from '../contracts/verific
 import {verificationArtifactRecordSchema, verificationArtifactRefSchema, verificationArtifactRootSchema, type VerificationArtifactAttestation, type VerificationArtifactRecord, type VerificationArtifactRoot} from '../contracts/verification-artifacts.ts';
 import {digest, type Store} from '../storage/store.ts';
 import {observationMatchesThreadOwner} from './verification-gate.ts';
-import {storedExecutionArchiveMarker} from './execution-context-state.ts';
+import {storedExecutionArchiveMarker,storedExecutionThread} from './execution-context-state.ts';
 
 export const VERIFICATION_ARTIFACT_LIMITS = Object.freeze({logBytes: 64 * 1024, screenshotBytes: 8 * 1024 * 1024, executionCount: 50, executionBytes: 64 * 1024 * 1024, assessmentCount: 256, assessmentBytes: 64 * 1024 * 1024});
 interface AttestationBudget {remainingBytes: number; remainingArtifacts: number}
@@ -52,7 +53,7 @@ function directory(path: string, privateScope = false): ReturnType<typeof identi
 }
 
 function currentThread(store: Store, owner: ToolOwner, exact: boolean): Thread {
-  const thread = store.get<Thread>('thread', owner.threadId);
+  const thread = storedExecutionThread(store, owner.threadId);
   if (!observationMatchesThreadOwner({owner}, thread) || storedExecutionArchiveMarker(store, owner.threadId) ||
       (exact && (thread!.runId !== owner.runId || thread!.epoch !== owner.epoch)))
     throw denied('The producing verification owner was revoked or changed.');
@@ -234,7 +235,7 @@ export class VerificationArtifactStore {
       if (!retainedFile.isFile() || retainedFile.nlink !== 1n || !sameIdentity(written, identity(retainedFile)))
         throw denied('Verification artifact was replaced during publication.');
       const record = verificationArtifactRecordSchema.parse({version: 1, ref, owner, executionId: input.executionId, kind: input.kind,
-        mediaType: input.kind === 'LOG' ? 'text/plain; charset=utf-8' : 'image/png', sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length,
+        mediaType: input.kind === 'LOG' ? 'text/plain; charset=utf-8' : 'image/png', sha256: sha256Hex(bytes), byteLength: bytes.length,
         viewport: input.viewport ?? null, truncated: input.truncated ?? false, identity: written, createdAt: new Date().toISOString()});
       this.store.internal('verification.artifact', owner.threadId, () => {
         currentThread(this.store, owner, true); this.checkBudget(owner, input.executionId, bytes.length);
@@ -280,7 +281,7 @@ export class VerificationArtifactStore {
       const after = fstatSync(file, {bigint: true});
       if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs || after.nlink !== 1n ||
           !sameIdentity(metadata.identity, identity(lstatSync(path, {bigint: true}))) || digest(this.root(false)) !== digest(root) ||
-          createHash('sha256').update(bytes).digest('hex') !== metadata.sha256)
+          sha256Hex(bytes) !== metadata.sha256)
         throw denied('Verification artifact changed while being read.');
       return {metadata, bytes};
     } finally {closeSync(file);}

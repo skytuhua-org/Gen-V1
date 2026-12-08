@@ -15,7 +15,7 @@ export const programArguments = z.strictObject({
 export const pythonCellArguments = programArguments.extend({ kernelId: id.optional() });
 export const programDiscoveryArguments = z.strictObject({ names: z.array(id).min(1).max(8).optional() });
 export const programResultArguments = z.strictObject({ programId: id, resultRef: id,
-  offset: z.number().int().nonnegative().default(0), limit: z.number().int().min(1).max(64 * 1024).default(16 * 1024) });
+  offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).default(0), limit: z.number().int().min(1).max(64 * 1024).default(16 * 1024) });
 const metadata = (name: string, description: string, schema: z.ZodType): ToolMetadata => ({ name, description, parameters: z.toJSONSchema(schema) as Record<string, unknown> });
 export const PROGRAM_TOOLS: readonly ToolMetadata[] = [
   metadata('tool_program_discover', 'Discover host-classified read tools for bounded programs. Without names returns a small index; request up to eight exact names to disclose their schemas. Disclosure grants no resources or account access.', programDiscoveryArguments),

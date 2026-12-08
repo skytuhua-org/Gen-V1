@@ -69,7 +69,7 @@ describe('proven duplicate removals',()=>{
   expect(html).toContain('Owner note');expect(html.match(/aria-label="Thread memory"/g)).toHaveLength(1);
   const usageHtml=renderToStaticMarkup(createElement(WorkspaceSurfaceBody,{kind:'usage',binding:{authority:{kind:'local'},threadId:'task-thread'},snapshot,refresh:async()=>{},preferences:DEFAULT_PREFERENCES}));
   expect(usageHtml).not.toContain('aria-label="Thread memory"');
-  expect(usageHtml).not.toContain('Note decision');
+  expect(usageHtml).not.toContain('Note content: decision');
  });
  it('opts each composer picker overview owner into the retained composer Changes route',()=>{
   const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8');

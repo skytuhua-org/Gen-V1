@@ -1,4 +1,5 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Json } from '../core/hash.ts';
 import type { AgentSession } from '@earendil-works/pi-coding-agent';
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 
@@ -28,6 +29,7 @@ export function completeExactPhysicalCoverage(receipts: readonly PiAttemptUsage[
 }
 
 const absentUsage: Readonly<Raw> = { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null };
+const rejectedUsage: Readonly<Raw> = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: 0, reportedCost: null };
 const maxResponseIdentities = 512;
 const object = (value: unknown): Record<string, unknown> | undefined =>
   typeof value === 'object' && value !== null && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
@@ -49,7 +51,7 @@ function derivedPricing(selected: Model, raw: Raw): AttemptUsageInputV1['pricing
   if (uncached < 0) return null;
   const amount = (uncached * inputRate + cacheRead * cacheReadRate + cacheWrite * cacheWriteRate + output * outputRate) / 1_000_000;
   if (!Number.isFinite(amount) || amount < 0) return null;
-  const version = `pi-openai-cost-${createHash('sha256').update(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).digest('hex').slice(0, 16)}`;
+  const version = `pi-openai-cost-${sha256Json({ inputRate, outputRate, cacheReadRate, cacheWriteRate }).slice(0, 16)}`;
   return { amount, currency: 'USD', version };
 }
 
@@ -68,9 +70,9 @@ function responseUsage(value: unknown): Raw {
 
 /** Observe the installed Pi stream hook without changing dispatch, retry, or
  * decoding. In pinned pi-ai@1.8.0 the OpenAI Responses transport disables the
- * SDK's hidden retry loop; Pi agent retries re-enter this hook as separate
- * stream invocations. A positive per-call maxRetries remains opaque because
- * retryProviderRequest can hide pre-stream failures inside one invocation. */
+ * SDK's hidden retry loop. Pinned retryProviderRequest reports every HTTP error
+ * response through onResponse; the measured fetch boundary below observes network-era
+ * failures that would otherwise be hidden inside one invocation. */
 export function observePiAttemptUsage(stream: Stream, selected: Model, phase: () => Phase, emit: (receipt: PiAttemptUsage) => void): Stream {
   const responseIds = new Set<string>();
   const binding = { providerId: selected.provider, modelId: `${selected.provider}/${selected.id}` };
@@ -82,7 +84,7 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
 
   return async (model, context, options) => {
     const currentPhase = phase();
-    const exactCoverage = knownRoute && sameModel(selected, model) && (options?.maxRetries ?? 0) === 0;
+    const exactCoverage = knownRoute && sameModel(selected, model);
     const coverage: PiAttemptUsage = {
       ...binding, attemptId: randomUUID(), phase: currentPhase, attemptScope: 'unresolved',
       dispatch: 'dispatch_uncertain', outcome: 'unknown', source: 'unavailable', format: 'unknown',
@@ -91,6 +93,9 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     if (!exactCoverage) publish(coverage);
     let physicalObserved = false;
+    let preStreamRejection = false;
+    let hiddenNetworkFailure = false;
+    let uncertainPreStreamFailure = false;
     const active = new Map<string, PiAttemptUsage>();
     const observe = (frame: unknown, actual: Model) => {
       // Never infer a raw format from a provider name or a compatible route.
@@ -126,7 +131,8 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     };
     const settle = (outcome: Outcome) => {
       if (outcome === 'unknown') return;
-      if (!exactCoverage || !physicalObserved) publish({ ...coverage, outcome });
+      if (exactCoverage && (hiddenNetworkFailure || uncertainPreStreamFailure)) publish({ ...coverage, outcome });
+      else if ((!exactCoverage || !physicalObserved) && !preStreamRejection) publish({ ...coverage, outcome });
       if (outcome === 'completed') return;
       for (const receipt of active.values()) publish({ ...receipt, outcome });
       active.clear();
@@ -135,6 +141,41 @@ export function observePiAttemptUsage(stream: Stream, selected: Model, phase: ()
     try {
       result = await stream(model, context, {
         ...options,
+        fetch: async (input: RequestInfo | URL, init?: RequestInit) => {
+          const transport = options?.fetch ?? globalThis.fetch?.bind(globalThis);
+          if (!transport) throw new Error('No fetch implementation is available for measured provider transport');
+          try { return await transport(input, init); }
+          catch (error) {
+            hiddenNetworkFailure = true;
+            throw error;
+          }
+        },
+        async onResponse(response, actual) {
+          try {
+            if (!physicalObserved && knownRoute && sameModel(selected, model) && sameModel(selected, actual)) {
+              if (response.status >= 400) {
+                // Client rejections and direct-admission 503 responses are returned before a
+                // Responses stream opens. Other server/gateway failures can represent post-processing
+                // uncertainty, so they must remain unknown rather than fabricated as zero usage.
+                if (response.status < 500 || response.status === 503) {
+                  preStreamRejection = true;
+                  const raw = { ...rejectedUsage };
+                  publish({
+                    ...coverage, attemptId: randomUUID(), attemptScope: 'physical_attempt', dispatch: 'dispatched', outcome: 'failed',
+                    source: 'provider_response', format: 'openai-responses', raw,
+                    pricing: derivedPricing(selected, raw), measurementRef: 'pi-ai@1.8.0:openai@7.59.0:responses-pre-stream-rejection',
+                  });
+                }
+                else {
+                  preStreamRejection = false;
+                  uncertainPreStreamFailure = true;
+                }
+              }
+              else preStreamRejection = false;
+            }
+          } catch { /* A malformed observation cannot change provider behavior. */ }
+          await options?.onResponse?.(response, actual);
+        },
         async onProviderStreamEvent(frame, actual) {
           try { observe(frame, actual); } catch { /* A malformed observation cannot change provider behavior. */ }
           await options?.onProviderStreamEvent?.(frame, actual);

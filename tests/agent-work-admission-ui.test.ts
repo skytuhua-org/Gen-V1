@@ -49,6 +49,17 @@ describe('AgentWorkPanel admission UI', () => {
     await expect(page.locator('.agents-disclosure')).toHaveText('Agent work · 0', {timeout: 8000});
     await page.locator('.agents-disclosure').click();
     await expect(page.getByText('No admitted agent work yet.')).toBeVisible();
+    const availability = page.locator('.agents-work-availability');
+    await expect(availability.locator('li')).toHaveText([
+      'Plan read — available',
+      'Research read — available',
+      'Code worktree — unavailable: no managed-worktree profile proof',
+      'QA — unavailable: no verification capability proof',
+    ]);
+    await expect(availability).toContainText('Global budget: 0 tokens / 0 ms reserved · 0 tokens / 0 ms charged · remaining uncapped');
+    await expect(availability).not.toContainText('roles:');
+    await expect(availability).not.toContainText('PLAN_READ');
+    await expect(page.getByText('Admit agent work')).toBeVisible();
     await page.evaluate(() => { (window as unknown as FixtureWindow).__failList = true; });
     await expect(page.getByRole('alert')).toContainText('synthetic list failure', {timeout: 8000});
     await expect(page.locator('.agents-work')).toBeVisible();

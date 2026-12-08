@@ -19,7 +19,7 @@ const providerForModel=(modelId:string):Provider=>{const provider=modelId.split(
 /** Routes execution; each adapter retains its own protocol, auth and session validation. */
 export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;retryDisabled?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
  const modelOnly=options.modelOnly||options.purpose==='prediction'||options.purpose==='memory-extraction'||options.purpose==='context-auxiliary'||options.purpose==='composer-enhance';
- const root=resolve(options.dataDir),pairs=new Map<string|null,Pair>(),owners=new Map<string,Owner>(),adapters=new Set<RuntimeAdapter>(),probes=new Map<string,{adapter:RuntimeAdapter;lease:AccountUseLease}>();
+ const root=resolve(options.dataDir),pairs=new Map<string|null,Pair>(),owners=new Map<string,Owner>(),adapters=new Set<RuntimeAdapter>(),probes=new Map<string,{adapter:RuntimeAdapter;lease:AccountUseLease}>(),retirements=new Map<RuntimeAdapter,Promise<boolean>>();
  let callbacks:RuntimeCallbacks|undefined,disposed=false,disposing:Promise<void>|undefined;
  const active=()=>{if(disposed)throw new HarnessError('RUNTIME_DISPOSED','The runtime has closed.');};
  const owner=(ctx:RunContext,adapter:RuntimeAdapter)=>{const current=owners.get(key(ctx));if(disposed||current?.adapter!==adapter||current.closed)throw new HarnessError('STALE_RUN','This runtime run no longer has authority.');return current;};
@@ -96,27 +96,49 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
  }
  function reserve(ctx:RunContext,selected:Selection,memoryCheckpoint?:StartRun['memoryCheckpoint']):Owner {
   if(requiresMemoryCheckpoint(memoryCheckpoint)&&((selected.provider!=='pi'&&selected.provider!=='local-openai')||modelOnly||!callbacks?.onMemoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This native adapter cannot enforce required memory checkpoints.');
-  active();if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const providerId=selected.modelId.split('/')[0];available(providerId,selected.accountId);if(owners.size)throw new HarnessError('RUNTIME_BUSY','Another run still owns the runtime.');
+  active();if(!callbacks)throw new HarnessError('RUNTIME_NOT_CONFIGURED','The runtime is not configured.');const providerId=selected.modelId.split('/')[0];available(providerId,selected.accountId);if(retirements.has(selected.adapter))throw new HarnessError('RUNTIME_BUSY','The selected native runtime is closing.');if(owners.size)throw new HarnessError('RUNTIME_BUSY','Another run still owns the runtime.');
   const lease=isConnectionProviderId(providerId)?options.accounts?.claimUse?.(providerId,selected.accountId):undefined;
   const current:Owner={...selected,ctx:{...ctx},closed:false,lease,memoryCheckpoint};owners.set(key(ctx),current);return current;
  }
- async function retire(adapter:RuntimeAdapter):Promise<void> {
-  const affected=[...owners.values()].filter(current=>current.adapter===adapter);for(const current of affected)current.closed=true;
-  await adapter.dispose();
-  // A completed retirement invalidates only the slot it owned.
-  adapters.delete(adapter);
-  for(const value of pairs.values()){if(value.pi===adapter)value.pi=undefined;if(value.official===adapter)value.official=undefined;}
-  for(const current of affected){releaseOwner(current);if(!disposed)callbacks?.onEvent({...current.ctx,type:'error',message:'The subscription runtime closed after discovery failed. Resume the task to continue.'});}
+ async function retire(adapter:RuntimeAdapter,provenCorruption=false):Promise<boolean> {
+  const existing=retirements.get(adapter);if(existing)return existing;
+  if(disposed)return true;
+  const affected=[...owners.values()].filter(current=>current.adapter===adapter);
+  if(!provenCorruption&&affected.length)return false;
+  const retirement=(async()=>{
+   for(const current of affected)current.closed=true;
+   await adapter.dispose();
+   // A completed retirement invalidates only the slot it owned.
+   adapters.delete(adapter);
+   for(const value of pairs.values()){if(value.pi===adapter)value.pi=undefined;if(value.official===adapter)value.official=undefined;}
+   for(const current of affected){releaseOwner(current);if(!disposed)callbacks?.onEvent({...current.ctx,type:'error',message:'The subscription runtime closed after discovery failed. Resume the task to continue.'});}
+   return true;
+  })();
+  retirements.set(adapter,retirement);
+  const complete=()=>{if(retirements.get(adapter)===retirement)retirements.delete(adapter);};
+  void retirement.then(complete,complete);
+  return retirement;
  }
- async function probe<T>(adapter:RuntimeAdapter,providerIds:readonly ConnectionProviderId[],accountId:string|null,action:(providers:readonly ConnectionProviderId[])=>Promise<T>):Promise<T> {
+ async function probe<T>(adapter:RuntimeAdapter,providerIds:readonly ConnectionProviderId[],accountId:string|null,action:(providers:readonly ConnectionProviderId[])=>Promise<T>,shouldRetire:()=>boolean=()=>false):Promise<T> {
   const leases:AccountUseLease[]=[],scoped=accountId!==null||providerIds.length===1;
-  const release=()=>{for(const lease of leases){options.accounts?.releaseUse?.(lease);probes.delete(lease.id);}};
+  let released=false;
+  const release=()=>{if(released)return;released=true;for(const lease of leases){if(probes.get(lease.id)?.lease!==lease)continue;options.accounts?.releaseUse?.(lease);probes.delete(lease.id);}};
   // A scoped query must still fail on a signing-in provider; a broad probe
   // skips it instead, so one sign-in never blocks a healthy sibling's models.
   const effective:ConnectionProviderId[]=[];
   try{for(const providerId of providerIds){if(!scoped&&isConnectionProviderId(providerId)&&options.accounts?.isSigningIn?.(providerId,null))continue;available(providerId,accountId);effective.push(providerId);const lease=options.accounts?.claimUse?.(providerId,accountId);if(lease){leases.push(lease);probes.set(lease.id,{adapter,lease});}}}catch(error){release();throw error;}
-  try{const result=await action(effective);release();return result;}
-  catch(error){await retire(adapter);release();throw error;}
+  let teardownConfirmed=true;
+  try{
+   try{return await action(effective);}
+   catch(error){
+    const code=(error as {code?:unknown})?.code,provenCorruption=code==='PI_DISPOSED'||code==='OFFICIAL_DISPOSED';
+    if(provenCorruption||shouldRetire()){
+     try{await retire(adapter,provenCorruption);}
+     catch(retirementError){teardownConfirmed=false;throw retirementError;}
+    }
+    throw error;
+   }
+  }finally{if(teardownConfirmed)release();}
  }
  function probeProviders(account:ConnectionAccount|null,official:boolean):ConnectionProviderId[] {return account?[account.providerId]:(official?OFFICIAL_RUNTIME_PROVIDER_IDS:SUBSCRIPTION_PROVIDER_IDS).filter(isConnectionProviderId);}
  return {
@@ -129,12 +151,12 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
    const scopedProvider=providerId??account?.providerId;
    const targets:('pi'|'official')[]=scopedProvider?[isOfficialRuntimeProviderId(scopedProvider)?'official':'pi']:['pi','official'];
    const refresh=query?.refresh;
-   const results=await withAccountProfile(root,account,async()=>{active();if(account)available(account.providerId,account.id);return Promise.allSettled(targets.map(async kind=>{const adapter=adapterFor(selected,kind),requested=providerId?[providerId]:probeProviders(account,kind==='official');return probe(adapter,requested,account?.id??null,async effective=>{
+   const results=await withAccountProfile(root,account,async()=>{active();if(account)available(account.providerId,account.id);return Promise.allSettled(targets.map(async kind=>{const adapter=adapterFor(selected,kind),requested=providerId?[providerId]:probeProviders(account,kind==='official');let wholeAdapter=false;return probe(adapter,requested,account?.id??null,async effective=>{
     try{
      if(providerId)return await adapter.models({refresh,providerId});
      // No provider skipped: keep ordinary whole-adapter discovery so its
      // catalog cache warms and failures keep their all-or-nothing semantics.
-     if(effective.length===requested.length)return await adapter.models(refresh===undefined?undefined:{refresh});
+     if(effective.length===requested.length){wholeAdapter=true;return await adapter.models(refresh===undefined?undefined:{refresh});}
      // Even cold discovery must not reach a profile that is still signing in:
      // discover each leased provider on its own. Pi reports a disconnected
      // provider per query; keep the others instead of retiring the adapter.
@@ -153,7 +175,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
      if(providerId&&(error as {code?:unknown})?.code==='PI_AUTH_REQUIRED')return [];
      throw error;
     }
-   });}));});active();
+   },()=>wholeAdapter);}));});active();
    if(account){const current=resolveAccount(account.id);if(current?.providerId!==account.providerId)throw new HarnessError('ACCOUNT_PROVIDER_MISMATCH','This account changed during model discovery.');available(account.providerId,account.id);}
    const models=results.flatMap(result=>result.status==='fulfilled'?result.value:[]).filter(model=>{
     const provider=providerForModel(model.id),providerId=model.id.split('/')[0];
@@ -174,10 +196,10 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   dispose(){
    if(disposing)return disposing;disposed=true;for(const current of owners.values())current.closed=true;
    return disposing=Promise.resolve().then(async()=>{
-    const values=[...adapters],results=await Promise.allSettled(values.map(adapter=>adapter.dispose()));
+    const values=[...adapters],results=await Promise.allSettled(values.map(adapter=>retirements.get(adapter)??adapter.dispose()));
     results.forEach((result,index)=>{if(result.status==='fulfilled'){for(const current of owners.values())if(current.adapter===values[index])releaseOwner(current);for(const [id,probe]of probes)if(probe.adapter===values[index]){options.accounts?.releaseUse?.(probe.lease);probes.delete(id);}}});
     const failures=results.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Could not close every runtime.');
-   });
+   }).catch(error=>{disposing=undefined;throw error;});
   },
  };
 }

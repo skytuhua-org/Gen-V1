@@ -5,6 +5,7 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {dirname, join, resolve} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
+import {sha256Hex} from './hashing.ts';
 
 /** Builds the native AppContainer launcher candidate with the in-box .NET
  * Framework C# compiler, so no paid toolchain or Visual Studio is required.
@@ -70,7 +71,7 @@ export async function buildWindowsAppContainerLauncher(output = join(root, '.har
   if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('AppContainer launcher build requires Windows x64.');
   const artifact = resolve(output), compiler = inBoxCSharpCompiler();
   const source = await readFile(appContainerLauncherSource), compilerBytes = await readFile(compiler);
-  const sourceSha256 = createHash('sha256').update(source).digest('hex'), compilerSha256 = createHash('sha256').update(compilerBytes).digest('hex');
+  const sourceSha256 = sha256Hex(source), compilerSha256 = sha256Hex(compilerBytes);
   const work = await mkdtemp(join(tmpdir(), 'gen-appc-build-'));
   try {
     const compiled = join(work, APP_CONTAINER_LAUNCHER_NAME);
@@ -80,7 +81,7 @@ export async function buildWindowsAppContainerLauncher(output = join(root, '.har
     const normalized = normalizeDotNetImage(await readFile(compiled), mvid);
     await mkdir(dirname(artifact), {recursive: true});
     await writeFile(artifact, normalized);
-    return {artifact, sha256: createHash('sha256').update(normalized).digest('hex'), compilerSha256, sourceSha256};
+    return {artifact, sha256: sha256Hex(normalized), compilerSha256, sourceSha256};
   } finally { await rm(work, {recursive: true, force: true}); }
 }
 

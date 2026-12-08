@@ -5,6 +5,7 @@ name: CodeQL
 # third-party/, docs/ and generated test-results/ are excluded from triggering.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review, converted_to_draft]
     branches: [main]
     paths-ignore: ['third-party/**', 'docs/**', 'test-results/**']
   push:
@@ -24,6 +25,7 @@ concurrency:
 jobs:
   analyze:
     name: Analyze JavaScript/TypeScript
+    if: github.event_name != 'pull_request' || github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:

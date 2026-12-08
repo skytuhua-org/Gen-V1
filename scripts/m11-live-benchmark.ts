@@ -1,8 +1,9 @@
 import {spawn, type ChildProcess} from 'node:child_process';
-import {createHash,randomBytes} from 'node:crypto';
-import {mkdirSync, readFileSync, writeFileSync} from 'node:fs';
+import {randomBytes} from 'node:crypto';
+import {mkdirSync, writeFileSync} from 'node:fs';
 import {basename,dirname, resolve} from 'node:path';
 import {performance} from 'node:perf_hooks';
+import {sha256FileSync as sha256} from './hashing.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
 import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import {benchmarkRecordSchema, type BenchmarkMeasurement, type BenchmarkRun} from '../packages/contracts/implementation-evidence.ts';
@@ -16,7 +17,6 @@ function args(argv:string[]):Args{
  for(const key of ['server','model','out'])if(!value[key])throw new Error('Usage: tsx scripts/m11-live-benchmark.ts --server <llama-server.exe> --model <model.gguf> --out <json> [--port <port>]');
  return{server:resolve(value.server!),model:resolve(value.model!),out:resolve(value.out!),port:Number(value.port??18091)};
 }
-const sha256=(path:string)=>createHash('sha256').update(readFileSync(path)).digest('hex');
 const bytes=(value:string)=>Buffer.byteLength(value);
 
 class LlamaAdapter implements RuntimeAdapter{

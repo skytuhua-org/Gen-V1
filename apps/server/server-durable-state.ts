@@ -37,14 +37,45 @@ export function readThreadAuthority(store: Store, threadId: string): { id: strin
 }
 
 const messageSearchSchema = z.looseObject({ id: z.string().min(1), threadId: z.string().min(1), content: z.string() });
+const readMessageSearchStoredRows = (store: Store, threadId: string) =>
+  store.db.prepare('SELECT id, thread_id AS custody, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('message', threadId) as { id: string; custody: string | null; body: string }[];
+const parseMessageSearchRow = (stored: { id: string; custody: string | null; body: string }, threadId: string) => {
+  let value: unknown;
+  try { value = JSON.parse(stored.body); } catch { invalidServerState(); }
+  const message = checked(messageSearchSchema, value);
+  if (message.id !== stored.id || message.threadId !== threadId || stored.custody !== threadId) invalidServerState();
+  return message;
+};
 export function readMessageSearchRows(store: Store, threadId: string): { id: string; threadId: string; content: string }[] {
-  return (store.db.prepare('SELECT id, thread_id AS custody, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('message', threadId) as { id: string; custody: string | null; body: string }[]).map(stored => {
-    let value: unknown;
-    try { value = JSON.parse(stored.body); } catch { invalidServerState(); }
-    const message = checked(messageSearchSchema, value);
-    if (message.id !== stored.id || message.threadId !== threadId || stored.custody !== threadId) invalidServerState();
-    return message;
-  });
+  return readMessageSearchStoredRows(store, threadId).map(stored => parseMessageSearchRow(stored, threadId));
+}
+// Deep-history substring scan with event-loop yields. The rows are
+// materialized in one consistent atomic read first; the per-row parse,
+// validation and exact `toLocaleLowerCase` substring match then run in
+// bounded batches, yielding between batches so a large-history scan cannot
+// starve concurrent routes. Matching semantics are byte-identical to the
+// synchronous scan — same rows in the same rowid order, first hit wins.
+export async function messageContentIncludes(store: Store, threadId: string, lowerQuery: string): Promise<boolean> {
+  // Cursor-paginated scan: materializing every row up front is itself an
+  // atomic block that starves concurrent routes, so rows are read in small
+  // rowid-ordered chunks with an event-loop yield between chunks. Every row
+  // is still parsed and zod-validated even after a match: a corrupt row later
+  // in the history must surface through invalidServerState(), exactly as the
+  // validating readMessageSearchRows() scan did. Only scheduling changed,
+  // never validation coverage.
+  const chunkQuery = store.db.prepare('SELECT rowid, id, thread_id AS custody, body FROM entities WHERE kind=? AND thread_id=? AND rowid>? ORDER BY rowid LIMIT 150');
+  let matched = false;
+  let afterRowid = 0;
+  for (;;) {
+    const rows = chunkQuery.all('message', threadId, afterRowid) as ({ rowid: number } & { id: string; custody: string | null; body: string })[];
+    if (!rows.length) return matched;
+    for (const stored of rows) {
+      if (parseMessageSearchRow(stored, threadId).content.toLocaleLowerCase().includes(lowerQuery)) matched = true;
+      afterRowid = stored.rowid;
+    }
+    if (rows.length < 150) return matched;
+    await new Promise<void>(resolve => setImmediate(resolve));
+  }
 }
 
 const resourceGrantSchema = z.strictObject({

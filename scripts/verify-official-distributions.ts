@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createHash} from 'node:crypto';
+import {sha256Hex} from './hashing.ts';
 import {officialRuntimeCommand,officialRuntimeEnvironment,officialRuntimeHome,type OfficialProvider} from '../packages/runtime-official/environment.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 
@@ -44,7 +44,7 @@ async function main(){
   await Promise.all([home,env.TEMP!,env.APPDATA!,env.LOCALAPPDATA!,env.XDG_CONFIG_HOME!].map(path=>mkdir(path,{recursive:true})));
   const started=Date.now(),output=await readOfficialVersion(command,home,env);
   const entry=command.args[0]??command.file;
-  checks.push({provider,passed:true,versionOutput:output,elapsedMs:Date.now()-started,distributionEntry:entry,entrySha256:createHash('sha256').update(await readFile(entry)).digest('hex'),arguments:['--version'],auth:false,inference:false});
+  checks.push({provider,passed:true,versionOutput:output,elapsedMs:Date.now()-started,distributionEntry:entry,entrySha256:sha256Hex(await readFile(entry)),arguments:['--version'],auth:false,inference:false});
  }
  await writeFile(join(directory,'verification.json'),JSON.stringify({createdAt:new Date().toISOString(),scope:'Published bundled CLI startup/version only; isolated empty homes, no auth or inference.',checks},null,2));
  console.log(JSON.stringify({directory,checks}));

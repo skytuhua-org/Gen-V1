@@ -1,5 +1,6 @@
 import { createServer } from 'node:net';
-import { createHash, scryptSync } from 'node:crypto';
+import { scryptSync } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { cpus, totalmem } from 'node:os';
@@ -197,7 +198,6 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
       promptModules: config.promptModulesV1,
       progressiveSchemaCandidate: false,
-      retryDisabled: true,
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.compilerV1,
@@ -554,7 +554,7 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 // masquerade as observed source.
 type ReadObservation = { path: string; content: string };
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
-  const sessionPath = join(dataDir, 'hermes', 'sessions', createHash('sha256').update(threadId).digest('hex') + '.json');
+  const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
   let session: { messages?: unknown[] };
   try { session = JSON.parse(await readFile(sessionPath, 'utf8')) as { messages?: unknown[] }; }
   catch { return []; }
@@ -834,7 +834,6 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   return total;
 }
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 // Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
 function accountScopeDigest(key: string): string {
   const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
@@ -856,7 +855,7 @@ function terraPricingVersion(): string {
 
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
   return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
-    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': true });
+    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
 }
 
 export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
@@ -882,7 +881,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     const arm = config.arms[armName];
     if (arm.harness === 'pi-standalone-sdk') {
       if (arm.version !== '1.8.0' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'pi-standalone-openai-live-smoke-v1' ||
-        !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: true })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
+        !isDeepStrictEqual(arm.flags, { inMemorySessions: true, retriesDisabled: false })) throw new Error(`Frozen ${armName} standalone Pi control identity is invalid`);
       continue;
     }
     if (arm.harness !== 'gen-v1-production-host' || arm.driver.protocolVersion !== 1 || arm.driver.commandId !== 'gen-v1-openai-live-smoke-v1' || arm.driver.argvDigest !== argvDigest) throw new Error(`Frozen ${armName} driver identity does not match this invocation`);

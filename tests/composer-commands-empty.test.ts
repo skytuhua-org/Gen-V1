@@ -49,18 +49,15 @@ describe('slash-command palette empty state', () => {
     await page.getByText('No commands or skills found').waitFor({state: 'visible'});
     expect(await page.getByText('Bundled').isVisible()).toBe(true);
     expect(await page.getByText('No access').isVisible()).toBe(true);
-    await page.close();
   });
   it('shows "No commands or skills found" when the catalog returns no sources', async () => {
     const page = await type('empty', '/xyz');
     await page.getByText('No commands or skills found').waitFor({state: 'visible'});
-    await page.close();
   });
   it('keeps the empty state hidden while a command option matches', async () => {
     const page = await type('unavailable', '/mod');
     await page.locator('.composer-command-option', {hasText: '/model'}).waitFor({state: 'visible'});
     expect(await page.getByText('No commands or skills found').count()).toBe(0);
-    await page.close();
   });
 
   it('consumes Enter with no selectable command, closes the palette, and preserves the draft', async () => {
@@ -74,13 +71,11 @@ describe('slash-command palette empty state', () => {
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).keyResults)).toEqual([true]);
     await box.press('Enter');
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).keyResults)).toEqual([true, false]);
-    await page.close();
   });
 
   it('prefers the error state over the empty state', async () => {
     const page = await type('error', '/xyz');
     await page.getByText('The catalog failed.').waitFor({state: 'visible'});
     expect(await page.getByText('No commands or skills found').count()).toBe(0);
-    await page.close();
   });
 });

@@ -1,5 +1,6 @@
 import {spawn, spawnSync} from 'node:child_process';
-import {createHash, randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {sha256Hex as sha256} from './hashing.ts';
 import {copyFile, link, lstat, mkdir, mkdtemp, readFile, readdir, rm, symlink, unlink, writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
 import {createServer, type Server} from 'node:net';
@@ -27,7 +28,6 @@ const BS = String.fromCharCode(92);
 // Node's CJS loader realpath()s the entry point by lstat()ing every ancestor;
 // the backend grants no ancestor, so Node workloads opt out of that walk.
 const NODE_FLAGS = ['--preserve-symlinks', '--preserve-symlinks-main'];
-const sha256 = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const now = () => new Date().toISOString();
 const pause = (ms: number) => new Promise<void>(accept => setTimeout(accept, ms));
 const APP_CONTAINER_SID = /S-1-15-2(?:-\d+){7}/;

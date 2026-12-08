@@ -1,9 +1,10 @@
 import {describe,expect,it} from 'vitest';
-import {mkdtempSync,realpathSync,rmSync,symlinkSync} from 'node:fs';
+import {realpathSync,symlinkSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {aggregate,captureOutputPath,coverageMatrix,frameTag,hasDistinctRecipe,imageStatus,isReducedOffender,motionKey,normalizeMotion,paddedClip,parseArgs,table,type CaptureEntry,type Motion} from '../../scripts/capture-ui/helpers';
 import {discover,parseGitLog,resolveScope,type Run} from '../../scripts/capture-ui/scope';
+import {captureCommandRunner as run,captureTempDir} from './test-utils.ts';
 
 const motion:Motion={screen:'s',state:'default',width:375,frame:'main',selector:'a',type:'CSSAnimation',animationName:'x',transitionProperty:'',properties:[],duration:2,delay:0,easing:'ease',iterations:1,fill:'both',keyframes:[]};
 
@@ -41,11 +42,9 @@ describe('captureOutputPath',()=>{
   expect(captureOutputPath(tmpdir())).toBe(realpathSync(tmpdir()));
  });
  it('rejects a symlink that resolves outside the allowed roots',()=>{
-  const root=mkdtempSync(join(tmpdir(),'capture-edge-'));
-  try{
-   symlinkSync('/',join(root,'link'),'dir');
-   expect(()=>captureOutputPath(join(root,'link','file'))).toThrow('symlink escapes');
-  }finally{rmSync(root,{recursive:true,force:true});}
+  const root=captureTempDir('capture-edge-');
+  symlinkSync('/',join(root,'link'),'dir');
+  expect(()=>captureOutputPath(join(root,'link','file'))).toThrow('symlink escapes');
  });
 });
 
@@ -141,10 +140,6 @@ describe('discover gh fallbacks',()=>{
  const now=new Date('2026-11-09T16:30:00.000Z');
  const gh='gh pr list --state merged --base main --limit 1000 --search merged:>=2026-10-10 --json number,title,mergedAt,files';
  const branch={'git rev-parse --abbrev-ref HEAD':'work/x\n','git diff --name-only -z origin/main...HEAD':'','git diff --name-only -z':'','git diff --cached --name-only -z':'','git ls-files --others --exclude-standard -z':''};
- const run=(responses:Record<string,string|Error>)=>{
-  const calls:string[][]=[];const r:Run=(cmd,args)=>{calls.push([cmd,...args]);const v=responses[[cmd,...args].join(' ')];if(v instanceof Error)throw v;if(v===undefined)throw Error(`unexpected ${cmd}`);return v;};
-  return {run:r,calls};
- };
  it('falls back to git when gh JSON is not an array',()=>{
   const {run:r}=run({[gh]:'{}',...branch,'git log origin/main --first-parent --since-as-filter=2026-10-10T00:00:00Z --format=%H%x09%cI%x09%s':'aaa\t2026-11-08\tSquash (#1)','git diff-tree --no-commit-id --name-only -z -r aaa^1 aaa':'a.ts\0'});
   const scope=discover(30,r,now);
@@ -168,7 +163,7 @@ describe('discover gh fallbacks',()=>{
   });
   const scope=discover(30,r,now);
   expect(scope.pulls[0].files).toEqual([{path:'root.ts'}]);
-  expect(calls.some(args=>args.includes('--root'))).toBe(true);
+  expect(calls.some(call=>call.args.includes('--root'))).toBe(true);
  });
  it('rejects an empty HEAD name',()=>{
   const {run:r}=run({[gh]:'[]',...branch,'git rev-parse --abbrev-ref HEAD':'\n'});

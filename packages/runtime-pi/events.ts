@@ -32,6 +32,8 @@ export class EventNormalizer {
   private inputIds = new Set<string>();
   private collectingInputs = false;
   private responseInputIds: string[] = [];
+  private pendingProviderError: string | undefined;
+  private retrying = false;
   constructor(private readonly ctx: RunContext, private readonly output: (event: RuntimeEvent) => void) {}
   emit(type: string, payload: Record<string, unknown> = {}) { this.output({ ...payload, ...this.ctx, type }); }
   accept(event: Event, state: State) {
@@ -63,7 +65,7 @@ export class EventNormalizer {
           this.messageId ??= randomUUID();
           this.emit("assistant.message", { messageId: this.messageId, content: text(event.message.content), inputIds: [...this.responseInputIds] });
           this.messageId = undefined;
-          if (event.message.stopReason === "error") this.emit("error", { message: safeError(new Error(event.message.errorMessage || "Pi provider request failed. Check subscription authentication with pnpm agent:login.")) });
+          if (event.message.stopReason === "error") this.pendingProviderError = safeError(new Error(event.message.errorMessage || "Pi provider request failed. Check subscription authentication with pnpm agent:login."));
         }
         break;
       case "tool_execution_start": case "tool_execution_update": case "tool_execution_end":
@@ -74,8 +76,20 @@ export class EventNormalizer {
         this.emit("compaction.end", { reason: event.reason, aborted: event.aborted, willRetry: event.willRetry });
         if (event.errorMessage) this.emit("error", { message: safeError(new Error(event.errorMessage)) });
         break;
-      case "auto_retry_start": this.emit("activity", { message: `Pi is retrying (${event.attempt}/${event.maxAttempts}).` }); break;
-      case "auto_retry_end": if (!event.success && event.finalError) this.emit("error", { message: safeError(new Error(event.finalError)) }); break;
+      case "auto_retry_start":
+        this.retrying = true;
+        this.emit("activity", { message: `Pi is retrying (${event.attempt}/${event.maxAttempts}).` });
+        break;
+      case "auto_retry_end":
+        this.retrying = false;
+        if (!event.success && event.finalError) this.emit("error", { message: safeError(new Error(event.finalError)) });
+        break;
+      case "agent_end":
+        if (this.pendingProviderError !== undefined) {
+          if (event.willRetry !== true && !this.retrying) this.emit("error", { message: this.pendingProviderError });
+          this.pendingProviderError = undefined;
+        }
+        break;
       case "agent_settled":
         if (state.isIdle && !state.isCompacting && !state.isRetrying) this.emit("settled", { aborted: event.aborted === true });
         break;

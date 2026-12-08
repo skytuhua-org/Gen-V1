@@ -62,21 +62,19 @@ describe('slash-command palette list navigation keys', () => {
     await box.press('Home');
     await active(page, '-model');
     expect(await page.evaluate(() => (window as unknown as HarnessWindow).calls.filter(url => url.includes('cursor=more')).length)).toBe(1);
-    await page.close();
   });
   it('PageDown and PageUp move by the rendered page size without wrapping', async () => {
     const page = await open();
     const box = page.locator('textarea[aria-label="Message"]');
     await box.press('Home');
     const rows = await page.evaluate(() => Math.max(1, Math.floor((document.querySelector('.composer-command-list')?.clientHeight ?? 168) / 42)));
-    const ids = ['model', 'plan', 'default', ...Array.from({length: 12}, (_, index) => 'skill-' + index)];
+    const ids = ['model', 'plan', 'build', ...Array.from({length: 12}, (_, index) => 'skill-' + index)];
     await box.press('PageDown');
     await active(page, '-' + ids[Math.min(rows, ids.length - 1)]!);
     await box.press('PageUp');
     await active(page, '-model');
     await box.press('PageUp');
     await active(page, '-model');
-    await page.close();
   });
   it('Shift+End is left to the textarea and does not move the palette selection', async () => {
     const page = await open();
@@ -87,6 +85,5 @@ describe('slash-command palette list navigation keys', () => {
     await page.waitForTimeout(100);
     await active(page, '-model');
     expect(await page.evaluate(() => document.querySelector('textarea')!.selectionStart)).toBe(1);
-    await page.close();
   });
 });

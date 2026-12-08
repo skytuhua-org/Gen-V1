@@ -1,12 +1,13 @@
 import {useCallback, useEffect, useRef, useState} from 'react';
 import {Check} from 'lucide-react';
 import {authenticated, command, read} from './api';
-import {PERSONAL_INSTRUCTIONS_MAX_BYTES, type PersonalInstructionsView} from '../../../packages/contracts/personal-instructions.ts';
+import {checkedResponse} from './response-validation';
+import {PERSONAL_INSTRUCTIONS_MAX_BYTES, personalInstructionsViewSchema, type PersonalInstructionsView} from '../../../packages/contracts/personal-instructions.ts';
 
 import './personal-instructions.css';
 
 const LIMIT = PERSONAL_INSTRUCTIONS_MAX_BYTES;
-const getView = (desktop: boolean) => authenticated(() => fetch(`/api/personal-instructions${desktop ? '?desktop=true' : ''}`, {credentials: 'same-origin', cache: 'no-store'})).then(read<PersonalInstructionsView>);
+const getView = (desktop: boolean) => authenticated(() => fetch(`/api/personal-instructions${desktop ? '?desktop=true' : ''}`, {credentials: 'same-origin', cache: 'no-store'})).then(read<unknown>).then(value => checkedResponse(personalInstructionsViewSchema, value, 'The personal instructions response is invalid.'));
 const kb = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 
 /** Personal instructions card (Settings > Chat & Composer): edits the
@@ -42,7 +43,7 @@ export function PersonalInstructionsCard({enabled, update, desktop}: {enabled: b
   }, [desktop]);
   useEffect(() => { void reload().catch(cause => setError(cause instanceof Error ? cause.message : 'Personal instructions unavailable')); }, [reload]);
   useEffect(() => {
-    const onFocus = () => void reload(true).catch(() => {});
+    const onFocus = () => void reload(true).catch(cause => setError(cause instanceof Error ? cause.message : 'Personal instructions unavailable'));
     window.addEventListener('focus', onFocus);
     return () => window.removeEventListener('focus', onFocus);
   }, [reload]);

@@ -261,7 +261,6 @@ export function FilesView({
 					<button
 						className="files-tree-toggle"
 						type="button"
-						aria-label="Toggle file list"
 						aria-controls={listId}
 						aria-expanded={treeOpen}
 						onClick={() => setTreeOpen((value) => !value)}
@@ -431,7 +430,6 @@ export function FilesView({
 											<button
 												type="button"
 												title={displayFilePath(entry.path)}
-												aria-label={displayFilePath(entry.name)}
 												aria-current={
 													selected?.path === entry.path ? "true" : undefined
 												}
@@ -468,7 +466,7 @@ export function FilesView({
 												) : (
 													<File size={15} />
 												)}
-												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span aria-hidden="true" className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
+												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
 												{entry.path === dirtyPath && (
 													<span
 														className="files-dirty-dot"
@@ -483,6 +481,7 @@ export function FilesView({
 														{formatFileSize(entry.bytes)}
 													</small>
 												) : null}
+												<span className="sr-only">{entry.kind === "directory" ? "folder" : "file"}</span>
 											</button>
 											{terminalLaunch && entry.terminalDirectoryProof && (
 												<button

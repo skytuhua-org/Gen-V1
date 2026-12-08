@@ -1,4 +1,6 @@
 import {randomUUID,createHash} from 'node:crypto';
+import {scanDiff} from './secret-scan.ts';
+import {SecretScanHost} from './secret-scan-host.ts';
 import {hostname} from 'node:os';
 import {lstat,mkdir,realpath,open,rm,stat} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
@@ -34,8 +36,9 @@ import {desktopOpenBlocked} from '../desktop-contract/index.ts';
 
 interface Identity{dev:string;ino:string}
 export interface WorkspaceBinding {id:string;threadId:string;projectId:string;familyId?:string;path:string;branch:string;gitDirectory:string;commonDirectory:string;identity:Identity;gitDirectoryIdentity:Identity;commonDirectoryIdentity:Identity}
-export interface GitFile{path:string;oldPath?:string;index:string;worktree:string;staged:boolean;untracked:boolean;binary:boolean;added:number|null;removed:number|null}
-export interface GitStatus{head:string;branch:string;revision:string;files:GitFile[];diff:string;stagedDiff:string;truncated:boolean;mode?:'managed'|'legacy';gitWrite?:boolean;untrackedIncluded?:boolean}
+export type FileReviewIdentity={fingerprint:string}|{unavailable:string};
+export interface GitFile{path:string;oldPath?:string;index:string;worktree:string;staged:boolean;untracked:boolean;binary:boolean;added:number|null;removed:number|null;review?:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}}
+export interface GitStatus{head:string;branch:string;revision:string;files:GitFile[];diff:string;stagedDiff:string;truncated:boolean;mode?:'managed'|'legacy';gitWrite?:boolean;untrackedIncluded?:boolean;review?:{version:1;owner:string}}
 export interface DiscardHookInput{projectId:string;threadId:string|undefined;paths:string[];worktree:string;operationId:string}
 export interface ProjectToolOptions{
  git?:string;
@@ -71,18 +74,92 @@ const manualEditState=(relativePath:string,data:Buffer,binary:boolean):ManualEdi
  if(protectedPath(relativePath))return{editable:false,reason:'protected',bom,lineSeparator};
  return{editable:true,bom,lineSeparator};
 };
-async function untrackedDigestBytes(path:string,signal:AbortSignal){
- const file=await open(path,'r');try{const info=await file.stat({bigint:true});if(!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
-  const digest=createHash('sha256'),buffer=Buffer.alloc(1024*1024);let offset=0,binary=false;
-  while(offset<Number(info.size)){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,Number(info.size)-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
+async function untrackedDigestBytes(path:string,signal:AbortSignal,verifyStability=false){
+ const stable=(a:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint},b:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint})=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
+ const before=verifyStability?await lstat(path,{bigint:true}):undefined,file=await open(path,'r');
+ try{const info=await file.stat({bigint:true});if((before&&!stable(before,info))||!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
+  const digest=createHash('sha256'),size=Number(info.size),buffer=Buffer.alloc(Math.max(1,Math.min(1024*1024,size)));let offset=0,binary=false;
+  while(offset<size){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,size-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
+  if(before){const after=await lstat(path,{bigint:true}),ended=await file.stat({bigint:true});if(!stable(before,after)||!stable(info,ended))throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');}
   return{hash:digest.digest('hex'),binary};
  }finally{await file.close();}
 }
+type WorktreeDigestOutcome={result:[string,string]}|{error:unknown};
+/** Validate and digest working-tree endpoints in shared guard batches. Errors stay per-file so one
+ * unsupported or unstable row does not erase review identity for every other changed row. */
+async function worktreeDigests(root:string,names:string[],signal:AbortSignal):Promise<WorktreeDigestOutcome[]>{
+ const base=resolve(root),outcomes:(WorktreeDigestOutcome|undefined)[]=new Array(names.length),pending:{index:number;target:string;mode:string}[]=[];
+ for(let i=0;i<names.length;i++)try{
+  if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
+  const target=resolve(base,names[i]);
+  if(target!==base&&!target.startsWith(base+sep))throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
+  const info=await lstat(target);
+  if(info.isSymbolicLink())throw new HarnessError('UNSUPPORTED_PATH','Symlinked entries cannot be marked viewed.');
+  if(!info.isFile())throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
+  pending.push({index:i,target,mode:info.mode&0o111?'100755':'100644'});
+ }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[i]={error};}
+ // Size the exact serialized acquire request. Broker framing is UTF-8 bytes, so
+ // string length is not a safe proxy for multibyte or escaped paths.
+ const acquireBaseBytes=Buffer.byteLength('{"command":"acquire","id":"00000000-0000-4000-8000-000000000000","paths":[]}\n','utf8'),guardEntryBytes=(target:string)=>Buffer.byteLength(JSON.stringify({path:target,leaf:true,readOnly:true}),'utf8');
+ let offset=0;
+ while(offset<pending.length){
+  let bytes=acquireBaseBytes,end=offset;
+  while(end<pending.length&&end-offset<256){
+   const next=guardEntryBytes(pending[end].target)+(end>offset?1:0);
+   if(end>offset&&bytes+next>48*1024)break;
+   bytes+=next;end++;
+  }
+  const batch=pending.slice(offset,end);
+  try{
+   await withPathGuard(batch.map(({target})=>({path:target,leaf:true,readOnly:true})),signal,async()=>{
+    let next=0;
+    await Promise.all(Array.from({length:Math.min(16,batch.length)},async()=>{
+     while(next<batch.length){
+      const item=batch[next++];
+      try{const data=await untrackedDigestBytes(item.target,signal,true);outcomes[item.index]={result:[item.mode,data.hash]};}
+      catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[item.index]={error};}
+     }
+    }));
+   });
+  }catch(error){
+   if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;
+   for(const item of batch)if(!outcomes[item.index])outcomes[item.index]={error};
+  }
+  offset=end;
+ }
+ return Array.from({length:names.length},(_,i)=>outcomes[i]??{error:new HarnessError('CAPABILITY_DENIED','Changed file changed during review.')});
+}
+/** Mode + content digest for one working-tree endpoint. Batched status review uses worktreeDigests;
+ * this remains for isolated callers and fallback behavior. */
+async function worktreeDigest(root:string,name:string,signal:AbortSignal):Promise<[string,string]>{
+ const[outcome]=await worktreeDigests(root,[name],signal);
+ if('error'in outcome)throw outcome.error;
+ return outcome.result;
+}
+const reviewFingerprint=(kind:'staged'|'unstaged',path:string,oldPath:string|undefined,base:[string,string]|undefined,result:[string,string]|undefined)=>'v1:'+hash(JSON.stringify(['gen-file-review:v1',kind,path,oldPath??'',base??'absent',result??'absent']));
+const lsEntries=(raw:string,shaIndex:number,stageIndex=-1)=>{const map=new Map<string,{mode:string;sha:string;stage:number}>();for(const row of raw.split('\0')){if(!row)continue;const cut=row.indexOf('\t');if(cut<0)continue;const meta=row.slice(0,cut).split(' ');map.set(row.slice(cut+1),{mode:meta[0]!,sha:meta[shaIndex]!,stage:stageIndex<0?0:Number(meta[stageIndex]??0)});}return map;};
+export interface ReviewSnapshotParts{trackedStatus:string;diff:string;stagedDiff:string;index:string}
+/** Porcelain for tracked rows only. Review fingerprints for tracked endpoints do not depend
+ * on untracked files, so untracked-only churn must not invalidate every tracked identity. */
+export function trackedStatusPorcelain(raw:string):string{
+ const entries=raw.split('\0'),out=[entries[0]??''];
+ for(let i=1;i<entries.length;i++){
+  const entry=entries[i];if(!entry)continue;
+  const index=entry[0]??'',worktree=entry[1]??'';
+  if(index==='?')continue;
+  out.push(entry);
+  if(/[RC]/.test(index+worktree))out.push(entries[++i]??'');
+ }
+ return out.join('\0');
+}
+export const reviewSnapshotDrift=(before:ReviewSnapshotParts,after:ReviewSnapshotParts)=>before.trackedStatus!==after.trackedStatus||before.diff!==after.diff||before.stagedDiff!==after.stagedDiff||before.index!==after.index;
+const unmerged=(file:GitFile)=>file.index==='U'||file.worktree==='U'||(file.index==='A'&&file.worktree==='A')||(file.index==='D'&&file.worktree==='D');
+const reviewReason=(error:unknown)=>error instanceof HarnessError?error.message:'Review identity is unavailable.';
 // Digest each untracked path under as few guard acquisitions as the broker
 // allows: at most 256 paths and ~48 KiB of JSON per acquire — a request over
 // the broker's 64 KiB line limit makes it exit mid-session. Order and error
 // propagation match the previous per-file loop.
-async function untrackedDigests(paths:string[],signal:AbortSignal){
+async function untrackedDigests(paths:string[],signal:AbortSignal,verifyStability=false){
  const results:{hash:string,binary:boolean}[]=[];
  let i=0;
  while(i<paths.length){
@@ -94,7 +171,7 @@ async function untrackedDigests(paths:string[],signal:AbortSignal){
   }
   const batch=paths.slice(i,j);
   await withPathGuard(batch.map(path=>({path,leaf:true,readOnly:true})),signal,async()=>{
-   for(const path of batch)results.push(await untrackedDigestBytes(path,signal));
+   for(const path of batch)results.push(await untrackedDigestBytes(path,signal,verifyStability));
   });
   i=j;
  }
@@ -115,15 +192,17 @@ export class ProjectTools{
  private readonly attributionSecret=mintLineAttributionSecret();
  private readonly attributionBusy=new Set<string>();
  private readonly historySnapshots=new GitHistorySnapshots();
+ private scanHost:SecretScanHost|undefined;
+ secretScanHost():SecretScanHost{return this.scanHost??=new SecretScanHost(this.store);}
  constructor(readonly store:Store,readonly options:ProjectToolOptions={}){this.workspace=new WorkspaceRepository(store);}
  private exclusive<T>(key:string,action:()=>Promise<T>):Promise<T>{const next=(this.queues.get(key)??Promise.resolve()).catch(()=>{}).then(action);this.queues.set(key,next);void next.finally(()=>{if(this.queues.get(key)===next)this.queues.delete(key);}).catch(()=>{});return next;}
  private gitExecutable(){return this.options.git??gitExecutable();}
- async git(path:string,args:string[],signal?:AbortSignal,environment:NodeJS.ProcessEnv={}){
+ async git(path:string,args:string[],signal?:AbortSignal,environment:NodeJS.ProcessEnv={},outputLimit?:number){
   const workspace=scanWorkspaceBindings(this.store).map(item=>item.binding).find(item=>item.path===path);
   if(!workspace)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   const bound=await this.binding(workspace.projectId,workspace.threadId),family=privateFamilyForBinding(this.store,workspace);
   if(bound.workspace?.id!==workspace.id||!family)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
-  return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment));
+  return withPrivateGitFamily(family,signal??new AbortController().signal,(metadata,worktree,active)=>nativeGit(this.gitExecutable(),metadata,worktree,args,active,environment,undefined,outputLimit));
  }
  /** Serialized, attested access to a managed working copy for M08 workspace services. */
  async managedWorktree<T>(projectId:string,threadId:string,action:(context:{git:(args:string[],environment?:NodeJS.ProcessEnv,input?:string)=>Promise<string>,worktree:string,binding:WorkspaceBinding,signal:AbortSignal})=>Promise<T>):Promise<T>{
@@ -350,9 +429,9 @@ export class ProjectTools{
   this.store.internal('workspace.managed-child.released',allocation.parentThreadId,()=>this.store.put('managedChildWorkspace',allocation.allocationId,allocation.parentThreadId,released));
   return{allocation:released,released:true};
  }
- private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean)=>Promise<T>,requestSignal?:AbortSignal):Promise<T>{
+ private async withGitOperation<T>(projectId:string,threadId:string|undefined,write:boolean,action:(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string)=>Promise<T>,requestSignal?:AbortSignal):Promise<T>{
   const binding=await this.binding(projectId,threadId),family=binding.workspace?privateFamilyForBinding(this.store,binding.workspace):undefined,signal=requestSignal??new AbortController().signal;
-  if(family)return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true));
+  if(family){const workspace=binding.workspace!;const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['managed',projectId,workspace.id,workspace.familyId??'',workspace.identity.dev,workspace.identity.ino]));return withPrivateGitFamily(family,signal,(metadata,path,active)=>action(metadata,path,active,true,owner));}
   if(write)throw new HarnessError('CAPABILITY_DENIED','This project is a plain local folder — Git changes need a managed working copy. Choose "Prepare workspace" or reconnect the project as a managed copy.');
   if(!binding.workspace){
    // A plain folder without ordinary Git metadata is not a repository. Refuse
@@ -364,9 +443,52 @@ export class ProjectTools{
   const imported=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
   const expected=binding.workspace?.identity??storedWorkspaceProjectRoot(this.store,projectId)?.identity;
   if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
-  return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false),expected);
+  const owner=hash('gen-viewed-owner:v1\0'+JSON.stringify(['legacy',projectId,expected.dev,expected.ino]));
+  return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false,owner),expected);
  }
- private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean):Promise<GitStatus>{
+ private async fileReview(file:GitFile,index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal,worktreeOutcome?:WorktreeDigestOutcome):Promise<{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>{
+  if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
+  const review:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}={};
+  const conflict=unmerged(file);
+  const blob=(entry:{mode:string;sha:string;stage:number}|undefined):[string,string]|undefined=>entry&&entry.stage===0&&entry.mode!=='160000'?[entry.mode,entry.sha]:undefined;
+  if(file.index!==' '&&file.index!=='?'){
+   if(conflict)review.staged={unavailable:'Unmerged changes cannot be marked viewed.'};
+   else{
+    const head=headIndex.get(file.oldPath??file.path),indexed=index.get(file.path);
+    if(head?.mode==='160000'||indexed?.mode==='160000')review.staged={unavailable:'Submodule entries cannot be marked viewed.'};
+    else review.staged={fingerprint:reviewFingerprint('staged',file.path,file.oldPath,blob(head),indexed&&indexed.stage===0?blob(indexed):undefined)};
+   }
+  }
+  if(file.worktree!==' '&&file.worktree!=='?'){
+   if(conflict)review.unstaged={unavailable:'Unmerged changes cannot be marked viewed.'};
+   else{
+    const indexed=index.get(file.path);
+    if(!indexed||indexed.stage!==0)review.unstaged={unavailable:'Index entry is unavailable.'};
+    else if(indexed.mode==='160000')review.unstaged={unavailable:'Submodule entries cannot be marked viewed.'};
+    else{
+     let result:[string,string]|undefined;
+     if(file.worktree!=='D'){try{
+      if(worktreeOutcome){
+       if('error'in worktreeOutcome)throw worktreeOutcome.error;
+       result=worktreeOutcome.result;
+      }else result=await worktreeDigest(root,file.path,signal);
+     }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;review.unstaged={unavailable:reviewReason(error)};}}
+     if(!review.unstaged)review.unstaged={fingerprint:reviewFingerprint('unstaged',file.path,undefined,blob(indexed),result)};
+    }
+   }
+  }
+  return review;
+ }
+ private async fileReviews(files:GitFile[],index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal):Promise<Map<GitFile,{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>>{
+  const digestFiles=files.filter(file=>{
+   if(file.worktree===' '||file.worktree==='?'||file.worktree==='D'||unmerged(file))return false;
+   const indexed=index.get(file.path);
+   return Boolean(indexed&&indexed.stage===0&&indexed.mode!=='160000');
+  }),outcomes=await worktreeDigests(root,digestFiles.map(file=>file.path),signal),positions=new Map(digestFiles.map((file,i)=>[file,outcomes[i]])),reviews=new Map<GitFile,{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>();
+  for(const file of files)reviews.set(file,await this.fileReview(file,index,headIndex,root,signal,positions.get(file)));
+  return reviews;
+ }
+ private async status(metadata:string,path:string,signal:AbortSignal,managed:boolean,owner?:string,retryDrift=false):Promise<GitStatus>{
   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
   const head=(await git(['rev-parse','HEAD'])).trim(),raw=await git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),diff=await git(['diff','--full-index','--no-ext-diff','--no-textconv']),stagedDiff=await git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),files:GitFile[]=[],untracked:string[]=[];
   const entries=raw.split('\0'),header=entries[0]??'';entries.shift();
@@ -382,9 +504,30 @@ export class ProjectTools{
   pending.forEach(({name,item},i)=>{const data=digests[i]!;item.binary=data.binary;untracked.push(name+':'+data.hash);});
   const stats=(await git(['diff','--numstat','-z','--no-ext-diff','--no-textconv','HEAD'])).split('\0');
   for(let i=0;i<stats.length;i++){const row=stats[i];if(!row)continue;const[added,removed,...parts]=row.split('\t');let name=parts.join('\t');if(!name){i++;name=stats[++i]??'';}const item=files.find(item=>item.path===name);if(item){item.binary=added==='-';item.added=item.binary?null:Number(added);item.removed=item.binary?null:Number(removed);}}
-  return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed};
+  let review:GitStatus['review'];
+  if(owner)try{
+   review={version:1,owner};
+   const tracked=files.filter(file=>!file.untracked);
+   if(tracked.length){
+    const lsFiles=await git(['ls-files','-s','-z']),index=lsEntries(lsFiles,1,2),headIndex=lsEntries(await git(['ls-tree','-r','-z','--full-tree','HEAD']),2);
+    const initialReviews=await this.fileReviews(tracked,index,headIndex,path,signal);
+    for(const file of tracked)file.review=initialReviews.get(file);
+    const[rawAgain,lsAgain,diffAgain,stagedDiffAgain,headAgain]=await Promise.all([git(['status','--porcelain=v1','-b','-z',managed?'--untracked-files=all':'--untracked-files=no']),git(['ls-files','-s','-z']),git(['diff','--full-index','--no-ext-diff','--no-textconv']),git(['diff','--cached','--full-index','--no-ext-diff','--no-textconv']),git(['rev-parse','HEAD'])]);
+    const before={trackedStatus:trackedStatusPorcelain(raw),diff,stagedDiff,index:lsFiles},after={trackedStatus:trackedStatusPorcelain(rawAgain),diff:diffAgain,stagedDiff:stagedDiffAgain,index:lsAgain};
+    const drifted=reviewSnapshotDrift(before,after)||headAgain.trim()!==head;
+    if(drifted&&retryDrift)throw new HarnessError('GIT_STATUS_CHANGED','Git status changed while reading.');
+    // The clean second Git snapshot is the verification pass. Re-hashing every file
+    // after it doubles refresh cost without closing the unavoidable race that follows
+    // the final snapshot; per-file stability checks cover mutation during digest reads.
+    if(drifted)review=undefined;
+   }
+  }catch(error){if(error instanceof HarnessError&&(error.code==='GIT_STATUS_CHANGED'||error.code==='CANCELLED'))throw error;review=undefined;}
+  return{head,branch,revision:hash(JSON.stringify([head,branch,raw,diff,stagedDiff,untracked])),files,diff,stagedDiff,truncated:false,mode:managed?'managed':'legacy',gitWrite:managed,untrackedIncluded:managed,...(review?{review}:{})};
  }
- async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,(metadata,path,signal,managed)=>this.status(metadata,path,signal,managed)));}
+ async gitStatus(projectId:string,threadId?:string):Promise<GitStatus>{return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,path,signal,managed,owner)=>{
+  try{return await this.status(metadata,path,signal,managed,owner,true);}
+  catch(error){if(error instanceof HarnessError&&error.code==='GIT_STATUS_CHANGED')return this.status(metadata,path,signal,managed,owner,false);throw error;}
+ }));}
  /** Lazy guarded read of the working copy's package.json for the scripts picker; never throws for content problems. */
  async scriptSuggestions(projectId:string,threadId?:string):Promise<ProjectScriptSuggestions>{
   const bound=await this.binding(projectId,threadId),path=bound.path,target=join(path,'package.json'),signal=new AbortController().signal;
@@ -541,13 +684,26 @@ export class ProjectTools{
    return readHistoryFile({git:args=>nativeGit(this.gitExecutable(),metadata,path,args,signal),signal,owner},this.historySnapshots,input.comparisonId,input.path);
   }));
  }
- async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string},beforeWrite?:()=>void){
+ async gitAction(projectId:string,threadId:string|undefined,input:{type:string;revision:string;paths?:string[];message?:string;name?:string;operationId?:string;secretApprovalId?:string},beforeWrite?:()=>void){
   const binding=await this.binding(projectId,threadId);
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,true,async(metadata,path,signal,managed)=>{
    const current=await this.status(metadata,path,signal,managed);if(input.revision!==current.revision)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh the review before applying this action.');const paths=z.array(pathName).min(1).max(1000).optional().parse(input.paths),git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,path,args,signal);
    if(input.type==='stage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to stage.');beforeWrite?.();await git(['add','--',...paths]);}
    else if(input.type==='unstage'){if(!paths)throw new HarnessError('INVALID_INPUT','Choose files to unstage.');beforeWrite?.();await git(['restore','--staged','--',...paths]);}
-   else if(input.type==='commit'){const message=z.string().trim().min(1).max(4000).parse(input.message);beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);}
+   else if(input.type==='commit'){
+    const message=z.string().trim().min(1).max(4000).parse(input.message),scanHost=this.secretScanHost();
+    // A secret approval is meaningless when the host capability is off.
+    if(input.secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+    // §3: scan the staged diff after the revision fence and before the write
+    // when enforcement is active; the approval retry re-scans the same bytes.
+    if(scanHost.active()){
+     let scanResult;
+     try{scanResult=scanDiff(current.stagedDiff,{scope:'commit',fingerprintKey:scanHost.key()});}
+     catch(error){throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was written.',{cause:String(error)});}
+     scanHost.enforce({projectId,threadId:threadId??'',scope:'commit',binding:{revision:current.revision},result:scanResult,...(input.secretApprovalId!==undefined?{secretApprovalId:input.secretApprovalId}:{})});
+    }
+    beforeWrite?.();await git(['-c','commit.gpgsign=false','commit','-m',message]);
+   }
    else if(input.type==='branch'){const branch=z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9/_-]{0,150}$/).refine(value=>!value.endsWith('/')&&!value.includes('//')).parse(input.name);beforeWrite?.();await git(['switch','-c',branch]);}
    else if(input.type==='discard')await this.discardFile(projectId,threadId,paths,current,input.operationId,signal,path,git);
    else if(input.type==='undo'){

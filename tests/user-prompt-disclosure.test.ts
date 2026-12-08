@@ -88,7 +88,7 @@ describe('mounted user prompt disclosure ownership',()=>{
   await page.getByRole('button',{name:'Show more',exact:true}).waitFor();await settled(page);return page;
  }
  for(const focus of ['toggle','outside'])it(`keeps ${focus} focus when resize removes a previously toggled rail`,async()=>{
-  const page=await open();try{
+  const page=await open();
    await page.getByRole('button',{name:'Show more',exact:true}).click();
    const button=page.getByRole('button',{name:'Show less',exact:true});await button.waitFor();
    if(focus==='outside')await page.getByRole('button',{name:'Other control',exact:true}).focus();
@@ -97,10 +97,9 @@ describe('mounted user prompt disclosure ownership',()=>{
    await expect.poll(()=>button.count()).toBe(0);
    const target=focus==='toggle'?page.locator('.up-disclosure'):page.getByRole('button',{name:'Other control',exact:true});
    expect(await target.evaluate(node=>node===document.activeElement)).toBe(true);
-  }finally{await page.close();}
  });
  for(const reason of ['app policy','OS policy','remeasure'])it(`settles a real paused height animation on ${reason}`,async()=>{
-  const page=await open('no-preference');try{
+  const page=await open('no-preference');
    await page.evaluate(()=>(window as any).holdDisclosureAnimations=true);
    await page.getByRole('button',{name:'Show more',exact:true}).click();
    await expect.poll(()=>page.locator('.up-disclosure-clip').evaluate(node=>node.getAnimations().length)).toBe(1);
@@ -111,10 +110,9 @@ describe('mounted user prompt disclosure ownership',()=>{
    await expect.poll(()=>page.locator('.up-disclosure-clip').evaluate(node=>node.getAnimations().length)).toBe(0);
    expect(await page.locator('.up-disclosure-clip').getAttribute('data-settling')).toBeNull();
    expect(await page.locator('.up-disclosure-content').evaluate(node=>(node as HTMLElement).inert)).toBe(false);
-  }finally{await page.close();}
  });
  it('settles an interrupted collapse before acknowledging the registered Find reveal',async()=>{
-  const page=await open('no-preference');try{
+  const page=await open('no-preference');
    await page.getByRole('button',{name:'Show more',exact:true}).click();
    await expect.poll(()=>page.locator('.up-disclosure-clip').getAttribute('data-settling')).toBeNull();
    await page.evaluate(()=>(window as any).holdDisclosureAnimations=true);
@@ -122,11 +120,10 @@ describe('mounted user prompt disclosure ownership',()=>{
    await expect.poll(()=>page.locator('.up-disclosure-clip').evaluate(node=>node.getAnimations().length)).toBe(1);
    await page.evaluate(()=>(window as any).revealPrompt());
    await expect.poll(()=>page.evaluate(()=>(window as any).revealDone)).toEqual({animations:0,settling:false,inert:false});
-  }finally{await page.close();}
  });
 
  it('drops the old animation when a rapid reversal already matches the presented cap',async()=>{
-  const page=await open('no-preference');try{
+  const page=await open('no-preference');
    await page.evaluate(()=>(window as any).holdDisclosureAnimations=true);
    await page.getByRole('button',{name:'Show more',exact:true}).click();
    await expect.poll(()=>page.locator('.up-disclosure-clip').evaluate(node=>node.getAnimations().length)).toBe(1);
@@ -134,6 +131,5 @@ describe('mounted user prompt disclosure ownership',()=>{
    expect(await page.locator('.up-disclosure-clip').evaluate(node=>node.getAnimations().length)).toBe(0);
    expect(await page.locator('.up-disclosure-clip').getAttribute('data-settling')).toBeNull();
    expect(await page.locator('.up-disclosure-content').evaluate(node=>(node as HTMLElement).inert)).toBe(true);
-  }finally{await page.close();}
  });
 });

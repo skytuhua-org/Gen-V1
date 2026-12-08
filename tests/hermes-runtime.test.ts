@@ -244,6 +244,52 @@ it('routes the loopback local provider through its direct native adapter without
   await f.runtime.cancel(input);expect(cancel).toHaveBeenCalledWith(input);expect(f.sources).toHaveLength(0);
  }finally{await f.runtime.dispose();}
 });
+it('releases direct-local ownership only for exact run custody and routes later Hermes ownership correctly',async()=>{
+ const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
+ let catalogCallbacks!:RuntimeCallbacks;
+ Object.assign(f.catalog,{start,followUp:follow,cancel,configure:(value:RuntimeCallbacks)=>{catalogCallbacks=value;}});
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:vi.fn(async()=>({ok:true}))});
+ try{
+  await f.runtime.start(input);expect(start).toHaveBeenCalledWith(input);
+  catalogCallbacks.onEvent({...input,runId:'stale-run',type:'settled'});
+  catalogCallbacks.onEvent({...input,type:'error'});
+  await f.runtime.followUp({...input,inputId:'still-owned'});expect(follow).toHaveBeenCalledTimes(1);
+  catalogCallbacks.onEvent({...input,type:'settled'});
+  expect(f.events).toContainEqual(expect.objectContaining({threadId:input.threadId,runId:input.runId,epoch:input.epoch,type:'settled'}));
+  await expect(f.runtime.followUp({...input,inputId:'after-settle'})).rejects.toMatchObject({code:'HERMES_STALE_RUN'});
+  expect(follow).toHaveBeenCalledTimes(1);
+
+  const hermesInput=run({modelId:'openai/model'});
+  await f.runtime.start(hermesInput);
+  await f.runtime.followUp({...hermesInput,inputId:'hermes-follow'});
+  expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(true);
+  expect(follow).toHaveBeenCalledTimes(1);
+  const cancelling=f.runtime.cancel(hermesInput);
+  expect(cancel).not.toHaveBeenCalled();
+  f.event('settled',{cancelled:true});
+  await cancelling;
+ }finally{await f.runtime.dispose();}
+});
+
+it('removes direct-local ownership only after an exact successful cancel and after a failed start',async()=>{
+ const f=await fixture(),input=run({modelId:'local-openai/qwen3-4b.gguf'}),start=vi.fn(async()=>{}),follow=vi.fn(async()=>{}),cancel=vi.fn(async()=>{});
+ Object.assign(f.catalog,{start,followUp:follow,cancel});
+ try{
+  start.mockRejectedValueOnce(Error('synthetic local start failure'));
+  await expect(f.runtime.start(input)).rejects.toThrow('synthetic local start failure');
+  await expect(f.runtime.followUp({...input,inputId:'failed-start'})).rejects.toMatchObject({code:'HERMES_STALE_RUN'});
+  expect(follow).not.toHaveBeenCalled();
+
+  await f.runtime.start(input);
+  await f.runtime.cancel({...input,runId:'stale-run'});
+  expect(cancel).not.toHaveBeenCalled();
+  await f.runtime.cancel(input);
+  expect(cancel).toHaveBeenCalledWith(input);
+  await expect(f.runtime.followUp({...input,inputId:'after-cancel'})).rejects.toMatchObject({code:'HERMES_STALE_RUN'});
+  expect(follow).not.toHaveBeenCalled();
+ }finally{await f.runtime.dispose();}
+});
+
 it('builds the original learn prompt while the foreground keeps its captured source owner',async()=>{
  const f=await fixture();try{await f.runtime.start(run());await expect(f.runtime.sourceRequest('learn.prompt',{request:'the current workflow'})).resolves.toEqual({});expect(f.source().calls).toContainEqual({method:'learn.prompt',params:{request:'the current workflow'}});expect(f.runtime.sourceBusy).toBe(true);await f.settle();}finally{await f.runtime.dispose();}
 });
@@ -395,23 +441,24 @@ it('keeps the Hermes lease while a concurrent settled frame awaits forced source
   expect(f.events.filter(event=>event.type==='settled'&&event.runId===input.runId)).toHaveLength(1);
  }finally{confirm();await f.runtime.dispose();}
 });
-it('signals unconfirmed Hermes broker teardown without releasing native capacity or the account lease',async()=>{
- const f=await fixture(),input=run(),releasePermit=vi.fn(),rejected=vi.fn();
- const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,queuedMs:0,requestClass:'foreground'});
+it('signals unconfirmed Hermes broker teardown behind a custody hold without releasing the account lease',async()=>{
+ const f=await fixture(),input=run(),releasePermit=vi.fn(),releaseUnconfirmed=vi.fn(()=>({confirm:vi.fn()})),rejected=vi.fn();
+ const acquire=vi.spyOn(hermesRequestScheduler,'acquire').mockResolvedValueOnce({release:releasePermit,releaseUnconfirmedTeardown:releaseUnconfirmed,queuedMs:0,requestClass:'foreground'});
  try{
   await f.runtime.start(input);
   f.event('model_request',{sequence:1,inputIds:['input']});
   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'fixture',modelId:input.modelId,prompt:'Synthetic teardown fixture'})});
   await vi.waitFor(()=>expect(f.natives[0]?.input).toBeDefined());
   const native=f.natives[0];
-  vi.mocked(native.runtime.dispose).mockRejectedValueOnce(Error('Synthetic unconfirmed native teardown'));
+  vi.mocked(native.runtime.dispose).mockRejectedValue(Error('Synthetic unconfirmed native teardown'));
   native.callbacks.onEvent({...native.input,type:'settled'});
   expect((await response).status).toBe(400);
   f.event('settled');
   void f.runtime.start(run({runId:'blocked-by-native',epoch:2,inputId:'next'})).catch(rejected);
   await vi.waitFor(()=>expect(rejected).toHaveBeenCalledWith(expect.objectContaining({code:'HERMES_CLEANUP_UNCONFIRMED'})));
   await expect(f.runtime.cancel(input)).rejects.toBeInstanceOf(AggregateError);
-  expect(native.runtime.dispose).toHaveBeenCalledOnce();
+  expect(native.runtime.dispose).toHaveBeenCalled();
+  expect(releaseUnconfirmed).toHaveBeenCalledOnce();
   expect(releasePermit).not.toHaveBeenCalled();
   expect(f.accounts.claimUse).toHaveBeenCalledOnce();
   expect(f.accounts.releaseUse).not.toHaveBeenCalled();

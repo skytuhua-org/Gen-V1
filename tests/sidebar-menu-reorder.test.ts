@@ -31,7 +31,7 @@ const browserFixture=useBundledBrowserServer(`
 const rowOrder=async(page:import('@playwright/test').Page)=>page.locator('.sidebar-thread-row').evaluateAll(nodes=>nodes.map(node=>(node as HTMLElement).dataset.threadId));
 
 it('moves rows from the options menu with boundary and search disabled states',async()=>{
- const page=await browserFixture.browser.newPage();try{
+ const page=await browserFixture.newPage();
   await page.goto(`${browserFixture.origin}/`);
   await expect.poll(()=>rowOrder(page)).toEqual(['alpha','beta','gamma']);
 
@@ -61,5 +61,4 @@ it('moves rows from the options menu with boundary and search disabled states',a
    expect(await item.getAttribute('aria-disabled')).toBe('true');
    expect(await item.getAttribute('title')).toBe('Reordering is paused while searching');
   }
- }finally{await page.close();}
 },30000);

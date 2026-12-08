@@ -58,6 +58,52 @@ test('Stop stays disabled until the matching creation acknowledgment',async({pag
  expect(api.stops()[0]).toMatchObject({path:'/api/terminals/terminal-a/commands',csrf:'synthetic-csrf',body:{projectId:'project-a',threadId:'thread-a',type:'stop'}});
 });
 
+for(const width of [1024,380])test(`terminal lifecycle keyboard focus moves from Stop to New terminal to input at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:700});
+ const api=await mount(page,{unbound:true});
+ await expect(phase(page)).toHaveText('Running');
+ const stop=page.getByRole('button',{name:'Stop',exact:true});
+ const key=width===1024?'Enter':'Space';
+ await stop.focus();await stop.press(key);await expect(phase(page)).toHaveText('Ended');
+ const replacement=page.getByRole('button',{name:'New terminal',exact:true});
+ await expect(replacement).toBeFocused();expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+ await replacement.press(key);await expect.poll(()=>api.creates().length).toBe(2);await expect(phase(page)).toHaveText('Running');
+ const input=page.getByRole('textbox',{name:'Terminal input',exact:true});
+ await expect(input).toBeFocused();expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+ await page.keyboard.type('echo focus-ok');await expect.poll(()=>api.requests.filter(item=>item.body?.type==='input').map(item=>String(item.body?.data)).join('')).toContain('echo focus-ok');
+});
+
+test('terminal lifecycle mouse activation moves focus to the same destinations',async({page})=>{
+ const api=await mount(page,{unbound:true});
+ await expect(phase(page)).toHaveText('Running');
+ await page.getByRole('button',{name:'Stop',exact:true}).click();await expect(phase(page)).toHaveText('Ended');
+ const replacement=page.getByRole('button',{name:'New terminal',exact:true});await expect(replacement).toBeFocused();
+ await replacement.click();await expect.poll(()=>api.creates().length).toBe(2);await expect(page.getByRole('textbox',{name:'Terminal input',exact:true})).toBeFocused();
+});
+
+test('a passive terminal exit does not move existing outside focus',async({page})=>{
+ await mount(page,{unbound:true,read:route=>{const url=new URL(route.request().url());return json(route,result(url.pathname.split('/').at(-1),'done\r\n',{start:8,cursor:14,exited:true,exitCode:0}));}});
+ const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();await expect(toggle).toBeFocused();
+ await expect(phase(page)).toHaveText('Ended');await expect(toggle).toBeFocused();
+});
+
+test('unmounting cancels a pending lifecycle focus movement',async({page})=>{
+ const gate=deferred();
+ await mount(page,{unbound:true,command:async(route,body)=>{if(body.type==='stop'){await gate.promise;const id=new URL(route.request().url()).pathname.split('/').at(-2);await json(route,result(id,'before\r\ndone\r\n',{cursor:14,exited:true}));return;}await json(route,result());}});
+ const stop=page.getByRole('button',{name:'Stop',exact:true});await stop.focus();await stop.press('Enter');
+ await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);gate.resolve();await page.evaluate(()=>window.terminalFixture.show(true));
+ await expect(phase(page)).toHaveText('Running');const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();await tick(page);await expect(toggle).toBeFocused();
+ await expect(page.getByRole('button',{name:'New terminal',exact:true})).toHaveCount(0);await expect(page.getByRole('textbox',{name:'Terminal input',exact:true})).not.toBeFocused();
+});
+
+test('moving focus outside before Stop settles cancels the lifecycle focus movement',async({page})=>{
+ const gate=deferred();
+ await mount(page,{unbound:true,command:async(route,body)=>{if(body.type==='stop'){await gate.promise;const id=new URL(route.request().url()).pathname.split('/').at(-2);await json(route,result(id,'before\r\ndone\r\n',{cursor:14,exited:true}));return;}await json(route,result());}});
+ const stop=page.getByRole('button',{name:'Stop',exact:true});await stop.focus();await stop.press('Enter');
+ const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();gate.resolve();
+ await expect(phase(page)).toHaveText('Ended');await expect(toggle).toBeFocused();await expect(page.getByRole('button',{name:'New terminal',exact:true})).not.toBeFocused();
+});
+
 for(const mismatch of [{id:'terminal-other'},{projectId:'project-other'},{threadId:'thread-other'}])test(`creation acknowledgment rejects the wrong ${Object.keys(mismatch)[0]}`,async({page})=>{
  const api=await mount(page,{create:route=>json(route,result('terminal-a','foreign output',mismatch))});
  await expect(errorText(page)).toContainText('does not match');await expect(page.getByRole('button',{name:'Stop',exact:true})).toBeDisabled();

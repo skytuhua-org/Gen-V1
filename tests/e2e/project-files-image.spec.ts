@@ -108,7 +108,7 @@ test("raster file shows image preview with natural-size meta and zoom toggle", a
 	const go = await fixture(page);
 	await images(page);
 	await go();
-	await page.getByRole("button", { name: "logo.png", exact: true }).click();
+	await page.getByRole("button", { name: /^logo\.png(?:\s|$)/ }).click();
 	const img = page.locator('.files-image-stage img[alt="logo.png"]');
 	await expect(img).toBeVisible();
 	await expect(page.locator(".files-image-meta")).toContainText(
@@ -142,7 +142,7 @@ test("svg previews as image and Source shows the xml text", async ({
 	const go = await fixture(page);
 	await images(page);
 	await go();
-	await page.getByRole("button", { name: "icon.svg", exact: true }).click();
+	await page.getByRole("button", { name: /^icon\.svg(?:\s|$)/ }).click();
 	await expect(
 		page.locator('.files-image-stage img[alt="icon.svg"]'),
 	).toBeVisible();
@@ -200,7 +200,7 @@ test("RESOURCE_LIMIT error shows the image size limit message", async ({
 	const go = await fixture(page);
 	await images(page);
 	await go();
-	await page.getByRole("button", { name: "big.png", exact: true }).click();
+	await page.getByRole("button", { name: /^big\.png(?:\s|$)/ }).click();
 	await expect(page.locator(".files-error[role=status]")).toContainText(
 		"Image preview is limited to 10 MiB.",
 	);
@@ -210,7 +210,7 @@ test("UNSUPPORTED host error surfaces its message", async ({ page }) => {
 	const go = await fixture(page);
 	await images(page);
 	await go();
-	await page.getByRole("button", { name: "bad.png", exact: true }).click();
+	await page.getByRole("button", { name: /^bad\.png(?:\s|$)/ }).click();
 	await expect(page.locator(".files-error[role=status]")).toContainText(
 		"not a valid PNG image",
 	);
@@ -220,7 +220,7 @@ test("corrupt bytes show the decode failure message", async ({ page }) => {
 	const go = await fixture(page);
 	await images(page);
 	await go();
-	await page.getByRole("button", { name: "corrupt.png", exact: true }).click();
+	await page.getByRole("button", { name: /^corrupt\.png(?:\s|$)/ }).click();
 	await expect(
 		page.locator(".files-image .files-error"),
 	).toContainText("This image could not be decoded.");
@@ -234,7 +234,7 @@ test("non-image binary file keeps the text fallback", async ({ page }) => {
 		if (request.url().includes("/file/image")) imageRequests += 1;
 	});
 	await go();
-	await page.getByRole("button", { name: "data.bin", exact: true }).click();
+	await page.getByRole("button", { name: /^data\.bin(?:\s|$)/ }).click();
 	await expect(preview(page)).toContainText(
 		"Binary file; no text preview.",
 	);
@@ -248,9 +248,9 @@ test("a late response from a deselected image is dropped", async ({
 	const held = new Map<string, Route>([["logo.png", undefined as never]]);
 	await images(page, held);
 	await go();
-	await page.getByRole("button", { name: "logo.png", exact: true }).click();
+	await page.getByRole("button", { name: /^logo\.png(?:\s|$)/ }).click();
 	await expect.poll(() => held.has("logo.png:seen")).toBe(true);
-	await page.getByRole("button", { name: "icon.svg", exact: true }).click();
+	await page.getByRole("button", { name: /^icon\.svg(?:\s|$)/ }).click();
 	await expect(
 		page.locator('.files-image-stage img[alt="icon.svg"]'),
 	).toBeVisible();
@@ -274,7 +274,7 @@ test("reduced motion shows the image without transition or transform", async ({
 	const go = await fixture(page);
 	await images(page);
 	await go();
-	await page.getByRole("button", { name: "logo.png", exact: true }).click();
+	await page.getByRole("button", { name: /^logo\.png(?:\s|$)/ }).click();
 	const img = page.locator('.files-image-stage img[alt="logo.png"]');
 	await expect(img).toBeVisible();
 	const style = await img.evaluate((element) => {
