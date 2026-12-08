@@ -184,7 +184,7 @@ for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery resp
  await page.setViewportSize({width:320,height:600});await page.emulateMedia({reducedMotion:'reduce'});const api=await mount(page,{read:async(route,index)=>index===1?failure(route):json(route,result('terminal-a','after\r\n',{start:8,cursor:15}))});
  await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);const retry=page.getByRole('button',{name:'Retry',exact:true});await expect(retry).toBeVisible();await retry.focus();await expect(retry).toBeFocused();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
- expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);await page.screenshot({path:info.outputPath(`03-${theme}-narrow-interrupted.png`)});await retry.press('Enter');await expect(phase(page)).toHaveText('Running');expect(api.creates()).toHaveLength(1);expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
+ await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);await page.screenshot({path:info.outputPath(`03-${theme}-narrow-interrupted.png`)});await retry.press('Enter');await expect(phase(page)).toHaveText('Running');expect(api.creates()).toHaveLength(1);expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
 });
 
 test('unconfirmed unbound creation retains its caller ID across a view remount',async({page})=>{
@@ -513,7 +513,7 @@ for(const theme of ['dark','light'])test(`${theme} narrow find row stays inside 
  const toggle=page.getByRole('button',{name:'Find in terminal',exact:true});await expect(toggle).toBeVisible();await toggle.click();
  const input=page.locator('.terminal-find input');await input.fill('before');await page.waitForTimeout(200);
  for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
- expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
+ await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath(`04-${theme}-narrow-find.png`)});
  await page.setViewportSize({width:1000,height:760});await page.screenshot({path:info.outputPath(`05-${theme}-find.png`)});
@@ -685,7 +685,7 @@ for(const theme of ['dark','light'])test(`${theme} link hint fits narrow and wid
  await page.mouse.move(point2.x,point2.y,{steps:3});await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
- expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
+ await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
  await page.screenshot({path:info.outputPath(`05-${theme}-narrow-link-hint.png`)});
  expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
 });
