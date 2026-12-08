@@ -74,6 +74,13 @@ it('accepts supported partial pre-ledger usage rows while preserving their shape
   await expect(api.getSnapshot()).resolves.toMatchObject({usage: {t: {inputTokens: 3}}});
 });
 
+it('preserves composer enhancement usage in the first-party API helper', async () => {
+  const body = {draft: 'improved', usedProjectContext: true, usage: {inputTokens: 20, outputTokens: 8, cacheReadTokens: 12, cacheWriteTokens: 2, cost: 0.001}};
+  route('/api/composer-enhance', body);
+  const api = await import('../apps/web/src/api.ts');
+  await expect(api.postComposerEnhance({draft: 'original', target: {kind: 'new', modelId: 'openai/model'}}, new AbortController().signal)).resolves.toEqual(body);
+});
+
 it.each([
   ['snapshot missing collections', '/api/snapshot', {seq: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
   ['snapshot non-numeric seq', '/api/snapshot', {...snapshotBody, seq: 'x'}, (api: typeof import('../apps/web/src/api.ts')) => api.getSnapshot()],
@@ -90,6 +97,7 @@ it.each([
   ['widget mount missing token', '/mount', {url: 'http://localhost:4318/widget/a/1', mountId: 'm', revision: 1}, (api: typeof import('../apps/web/src/api.ts')) => api.getWidgetMount('a')],
   ['credential metadata bad version', '/credentials/key', {present: true, version: -1, expiresAt: null}, (api: typeof import('../apps/web/src/api.ts')) => api.getCredentialSlot({artifactId: 'a', threadId: 't', revision: 1}, 'key')],
   ['prediction missing model', '/api/composer-prediction', {suggestion: null, replyId: 'r'}, (api: typeof import('../apps/web/src/api.ts')) => api.getComposerPrediction({threadId: 't', replyId: 'r', modelId: 'm'}, new AbortController().signal)],
+  ['enhancement malformed usage', '/api/composer-enhance', {draft: 'x', usedProjectContext: true, usage: {inputTokens: '20'}}, (api: typeof import('../apps/web/src/api.ts')) => api.postComposerEnhance({draft: 'x', target: {kind: 'new', modelId: 'm'}}, new AbortController().signal)],
   ['models entry missing name', '/api/models', {models: [{id: 'm', provider: 'p'}]}, (api: typeof import('../apps/web/src/api.ts')) => api.getModels()],
   ['resource entry bad kind', '/tree', {path: '', entries: [{name: 'a', path: 'a', kind: 'symlink', bytes: 1}], truncated: false}, (api: typeof import('../apps/web/src/api.ts')) => api.getResourceTree('r')],
   ['message bad role', '/messages', {messages: [{id: 'x', threadId: 't', role: 'system', content: 'c', createdAt: 'n', runId: null}], truncated: 0}, (api: typeof import('../apps/web/src/api.ts')) => api.getThreadMessages('t')],
