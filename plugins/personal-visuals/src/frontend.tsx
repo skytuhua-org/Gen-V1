@@ -6,7 +6,11 @@ import {
 	useRef,
 	useState,
 } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
+import type {
+	CSSProperties,
+	KeyboardEvent as ReactKeyboardEvent,
+	PointerEvent as ReactPointerEvent,
+} from "react";
 import manifest from "../plugin.json";
 import { runtime } from "./runtime";
 import {
@@ -99,6 +103,43 @@ function VisualCanvas({
 		element.addEventListener("wheel", wheel, { passive: false });
 		return () => element.removeEventListener("wheel", wheel);
 	}, []);
+	function viewportKey(event: ReactKeyboardEvent<HTMLDivElement>) {
+		if (event.target !== event.currentTarget) return;
+		const distance = event.shiftKey ? 120 : 40;
+		let handled = true;
+		if (event.key === "ArrowLeft") {
+			autoFit.current = false;
+			setView((value) => ({ ...value, x: value.x + distance }));
+		} else if (event.key === "ArrowRight") {
+			autoFit.current = false;
+			setView((value) => ({ ...value, x: value.x - distance }));
+		} else if (event.key === "ArrowUp") {
+			autoFit.current = false;
+			setView((value) => ({ ...value, y: value.y + distance }));
+		} else if (event.key === "ArrowDown") {
+			autoFit.current = false;
+			setView((value) => ({ ...value, y: value.y - distance }));
+		} else if (event.key === "Home" || event.key === "0") {
+			autoFit.current = true;
+			fit();
+		} else if (event.key === "+" || event.key === "=") {
+			autoFit.current = false;
+			setView((value) => ({
+				...value,
+				zoom: Math.min(2.5, value.zoom + 0.1),
+			}));
+		} else if (event.key === "-" || event.key === "_") {
+			autoFit.current = false;
+			setView((value) => ({
+				...value,
+				zoom: Math.max(0.2, value.zoom - 0.1),
+			}));
+		} else handled = false;
+		if (handled) {
+			event.preventDefault();
+			event.stopPropagation();
+		}
+	}
 	function pan(event: ReactPointerEvent<HTMLDivElement>) {
 		if (
 			event.button !== 0 ||
@@ -164,6 +205,7 @@ function VisualCanvas({
 					−
 				</button>
 				<span>{Math.round(view.zoom * 100)}%</span>
+				<span className="pv-canvas-keys">Arrows pan · 0 fits</span>
 				<button
 					aria-label="Zoom in diagram"
 					onClick={() => {
@@ -177,7 +219,15 @@ function VisualCanvas({
 					+
 				</button>
 			</div>
-			<div className="pv-canvas-viewport" ref={viewportRef} onPointerDown={pan}>
+			<div
+				className="pv-canvas-viewport"
+				ref={viewportRef}
+				role="group"
+				tabIndex={0}
+				aria-label="Diagram canvas. Arrow keys pan. Press 0 to fit."
+				onKeyDown={viewportKey}
+				onPointerDown={pan}
+			>
 				<div
 					className="pv-world"
 					style={{
