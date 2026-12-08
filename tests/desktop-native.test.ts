@@ -6,7 +6,7 @@ import {DESKTOP_CHANNELS,PERSONAL_INSTRUCTIONS_CHANNEL} from '../packages/deskto
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {createBackendRestartSupervisor,createBackendStderrTail,nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {createBackendRestartSupervisor,createBackendStderrTail,nodeSidecarArguments,terminateBackendProcess,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -73,6 +73,42 @@ describe('bounded backend readiness',()=>{
  });
 });
 
+describe('bounded backend startup cleanup',()=>{
+ beforeEach(()=>vi.useFakeTimers());afterEach(()=>vi.useRealTimers());
+ const token='c'.repeat(64);
+ const fixture=(send:unknown,kill=vi.fn(()=>true))=>Object.assign(new EventEmitter(),{pid:4321,exitCode:null,signalCode:null,connected:true,send,kill}) as unknown as ChildProcess;
+ const clean=(child:ChildProcess)=>{for(const name of ['message','exit'])expect(child.listenerCount(name)).toBe(0);expect(vi.getTimerCount()).toBe(0);};
+ it('terminates an unready startup child through the authenticated shutdown handshake',async()=>{
+  const kill=vi.fn(()=>true);let child!:ChildProcess;
+  const send=vi.fn((_value:unknown,callback?:(error:Error|null)=>void)=>{callback?.(null);child.emit('message',{type:'harness.stopped',token});child.emit('exit',0);return true;});
+  child=fixture(send,kill);
+  await expect(terminateBackendProcess(child,token)).resolves.toBe(true);
+  expect(send).toHaveBeenCalledWith({type:'harness.shutdown',token},expect.any(Function));
+  expect(kill).not.toHaveBeenCalled();clean(child);
+ });
+ it('force-terminates an unresponsive startup child before returning control to the retry supervisor',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill);let forced=false;
+  const outcome=terminateBackendProcess(child,token,()=>{forced=true;child.emit('exit',null);});
+  await vi.advanceTimersByTimeAsync(10999);expect(forced).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);expect(forced).toBe(true);
+  await expect(outcome).resolves.toBe(false);clean(child);
+ });
+ it('does not force-kill a startup child that already exited nonzero during the grace period',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{exitCode:number|null};let forced=false;
+  const outcome=terminateBackendProcess(child,token,()=>{forced=true;});
+  await vi.advanceTimersByTimeAsync(1000);expect(forced).toBe(false);
+  child.exitCode=1;child.emit('exit',1);
+  await expect(outcome).resolves.toBe(false);expect(forced).toBe(false);clean(child);
+ });
+ it('does not send another shutdown or force-kill when the startup child already exited',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{exitCode:number|null};
+  child.exitCode=1;
+  await expect(terminateBackendProcess(child,token)).resolves.toBe(false);
+  expect(send).not.toHaveBeenCalled();expect(kill).not.toHaveBeenCalled();clean(child);
+ });
+});
+
+
 
 describe('bounded backend restart recovery',()=>{
  beforeEach(()=>vi.useFakeTimers());afterEach(()=>vi.useRealTimers());
@@ -109,6 +145,13 @@ describe('bounded backend restart recovery',()=>{
   supervisor.childStopped();await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
   stop();rejectLaunch(Error('late startup failure'));await Promise.resolve();await vi.advanceTimersByTimeAsync(1000);
   expect(calls).toBe(1);expect(statuses).not.toContain('Backend restart failed. Retrying in 1s…');expect(vi.getTimerCount()).toBe(0);
+ });
+ it('stops retrying when startup cleanup cannot prove the failed child stopped',async()=>{
+  let calls=0;const failure=Error('startup failed before readiness') as Error&{retryable?:boolean};failure.retryable=false;
+  const {statuses,supervisor}=fixture(async()=>{calls++;throw failure;});
+  supervisor.childStopped();await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  expect(statuses.at(-1)).toBe('The local backend could not be stopped safely after a startup failure. Restart Gen V1 to try again.');
+  await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(1);expect(vi.getTimerCount()).toBe(0);
  });
 });
 

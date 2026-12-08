@@ -15,7 +15,7 @@ import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
 import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,externalLinkUrl,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
-import {createBackendRestartSupervisor,createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,requestBackendShutdown,startupErrorDiagnostic,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
+import {createBackendRestartSupervisor,createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,startupErrorDiagnostic,terminateBackendProcess,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
 import {ensureMainDockedBrowser} from './docked-browser.ts';
 import {nativeBrowserBounds,nativeBrowserPreviewBounds} from './browser-bounds.ts';
@@ -491,7 +491,11 @@ async function startBackend():Promise<void>{
  const stderr=createBackendStderrTail();child.stderr?.on('data',(bytes:Buffer)=>{stderr.write(bytes);output?.write('stderr',bytes);});child.stderr?.once('end',stderr.end);child.stdout?.on('data',(bytes:Buffer)=>output?.write('stdout',bytes));
  try{
  const value=await waitForBackendReady(child,token,backendPort,stderr.read,observeStartup);
- if(quitting||backend!==child)return;
+ if(quitting||backend!==child){
+  if(backend===child)backend=undefined;
+  try{await terminateBackendProcess(child,token);}catch{/* Startup cleanup is best effort; the retry remains bounded. */}
+  return;
+ }
  const oldRelay=workspaceRelay;workspaceRelay=undefined;
  await finishBackendStartup(child,oldRelay?.close(),stderr.read,()=>{
   if(quitting||backend!==child)return;
@@ -504,6 +508,15 @@ async function startBackend():Promise<void>{
   });
   backendError=undefined;broadcast();deliverOpenProject();
  },observation=>{if(!quitting)observeStartup(observation);});
+ }catch(error){
+  if(backend===child)backend=undefined;
+  try{await terminateBackendProcess(child,token);}catch{/* Startup cleanup is best effort; preserve the original startup failure. */}
+  if(child.exitCode===null&&!child.signalCode){
+   const failure=error instanceof Error?error:Error(String(error));
+   (failure as Error&{retryable?:boolean}).retryable=false;
+   throw failure;
+  }
+  throw error;
  }finally{try{if(output)startupDiagnostic('backend-output',null,output.read().streams);}catch{/* Emitting captured output is best effort. */}}
 }
 
@@ -596,18 +609,9 @@ async function stopBackend():Promise<boolean>{
  let clean=true;
  try{await workspaceRelay?.close();}catch{clean=false;}workspaceRelay=undefined;
  try{await signInFlows.close();}catch{clean=false;}
- const child=backend;if(!child||child.exitCode!==null||child.signalCode)return false;
- let acknowledged=false;const token=launchToken;
- const message=(value:unknown)=>{if(value&&typeof value==='object'&&(value as Record<string,unknown>).type==='harness.stopped'&&(value as Record<string,unknown>).token===token)acknowledged=true;};
- child.on('message',message);
- let timer:ReturnType<typeof setTimeout>|undefined;
- const stopped=new Promise<boolean>(resolve=>child.once('exit',code=>resolve(code===0)));
- try{
-  requestBackendShutdown(child,token,()=>{clean=false;});
-  const graceful=await Promise.race([stopped,new Promise<false>(resolve=>{timer=setTimeout(()=>resolve(false),11000);})]);
-  if(!graceful&&child.pid){if(process.platform==='win32'){await new Promise<void>(resolve=>{const kill=spawn(join(process.env.SystemRoot??'C:/Windows','System32/taskkill.exe'),['/PID',String(child.pid),'/T','/F'],{windowsHide:true,stdio:'ignore'});kill.once('error',()=>resolve());kill.once('exit',()=>resolve());});}else child.kill('SIGKILL');}
-  return clean&&graceful&&acknowledged;
- }finally{clearTimeout(timer);child.removeListener('message',message);}
+ const child=backend;if(!child)return false;
+ const terminated=await terminateBackendProcess(child,launchToken);
+ return clean&&terminated;
 }
 function startUpdater(){
  if(!app.isPackaged||testData||!existsSync(join(dirname(app.getPath('exe')),'Uninstall Gen V1.exe')))return;
