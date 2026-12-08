@@ -1,22 +1,11 @@
 import { createHash } from 'node:crypto';
 import { chmodSync, existsSync, mkdirSync } from 'node:fs';
-import { chmod, readFile, rename, writeFile } from 'node:fs/promises';
+import { readFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { blindQualityScoreSchema, scoreQualityBatch, type QualityBatchInput } from './quality.ts';
 import { z } from 'zod';
-
-async function writeJsonAtomic(path: string, value: unknown): Promise<void> {
-  mkdirSync(dirname(path), { recursive: true });
-  const temporary = `${path}.${process.pid}.tmp`;
-  await writeFile(temporary, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  await rename(temporary, path);
-  await chmod(path, 0o600);
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
-}
+import { argumentValue, compareText, writeJsonAtomic } from './driver-common.ts';
 
 export interface QualityScorerDriverOptions {
   packageDir: string;
@@ -81,11 +70,6 @@ export async function runQualityScorerDriver(options: QualityScorerDriverOptions
     evidenceDigest,
     gradingIncomplete,
   };
-}
-
-function argumentValue(args: readonly string[], name: string): string | null {
-  const index = args.indexOf(name);
-  return index >= 0 ? args[index + 1] ?? null : null;
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {

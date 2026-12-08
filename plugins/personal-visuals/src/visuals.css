@@ -298,7 +298,15 @@ body,
 	color: var(--text, #eee);
 	box-shadow: 0 3px 13px #0002;
 }
-.pv-node strong {
+.pv-app .pv-node:not(.pv-timeline-node) {
+	overflow: hidden;
+}
+.pv-node:not(.pv-timeline-node) strong {
+	display: -webkit-box;
+	-webkit-box-orient: vertical;
+	-webkit-line-clamp: 2;
+	line-clamp: 2;
+	overflow: hidden;
 	font-size: 12px;
 	font-weight: 600;
 	line-height: 1.3;

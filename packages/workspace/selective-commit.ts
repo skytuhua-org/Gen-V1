@@ -40,12 +40,22 @@ interface SelectiveCandidate {
   requiresExplicitSelection: boolean;
 }
 
+export type SelectiveOmissionReason = "preview-cap" | "binary-or-oversized" | "unreadable" | "encoding";
+
+export interface SelectiveOmission {
+  path: string;
+  reason: SelectiveOmissionReason;
+}
+
 export interface SelectivePreview {
   repositoryIdentity: string;
   managedWorktreeId: string;
   branch: string;
   expectedHead: string;
   candidates: SelectiveCandidate[];
+  omissions: SelectiveOmission[];
+  omittedCount: number;
+  omissionReasons: Record<SelectiveOmissionReason, number>;
 }
 
 export interface SelectiveCommitResult {
@@ -186,11 +196,11 @@ export class SelectiveCommitService {
     git: (args: string[], environment?: NodeJS.ProcessEnv) => Promise<string>,
     worktree: string,
     scope: CheckpointScope | undefined,
-  ): Promise<FileSection[]> {
+  ): Promise<{ sections: FileSection[]; omissions: SelectiveOmission[]; omittedCount: number; omissionReasons: Record<SelectiveOmissionReason, number> }> {
     // Git status may refresh the caller index by default, even for review.
     const readOnlyGit = { GIT_OPTIONAL_LOCKS: "0" };
     const entries = (await git(["status", "--porcelain=v1", "-z", "--untracked-files=all"], readOnlyGit)).split("\0");
-    const names: string[] = [];
+    const allNames: string[] = [];
     for (let i = 0; i < entries.length; i++) {
       const entry = entries[i];
       if (!entry) continue;
@@ -198,15 +208,27 @@ export class SelectiveCommitService {
       // separate operand; consume it. Paths are never quoted or " -> "-joined.
       const name = entry.slice(3);
       if (/[RC]/.test(entry.slice(0, 2))) i++;
-      if (name.split("/").at(-1) !== ".harness-directory-guard") names.push(name);
-      if (names.length >= 200) break;
+      if (name.split("/").at(-1) !== ".harness-directory-guard") allNames.push(name);
     }
+    const names = allNames.slice(0, 200);
+    const omissions: SelectiveOmission[] = [];
+    let omittedCount = 0;
+    const omissionReasons: Record<SelectiveOmissionReason, number> = { "preview-cap": 0, "binary-or-oversized": 0, unreadable: 0, encoding: 0 };
+    const omit = (path: string, reason: SelectiveOmissionReason) => {
+      omittedCount++;
+      omissionReasons[reason]++;
+      // Keep the exact count bounded: thousands of omitted binaries must not
+      // make the review response itself unbounded.
+      if (omissions.length < 50) omissions.push({ path, reason });
+    };
+    for (const path of allNames.slice(200)) omit(path, "preview-cap");
     const sections: FileSection[] = [];
     for (const path of names) {
       const status = (await git(["status", "--porcelain=v1", "--", path], readOnlyGit)).slice(0, 2);
       if (status === "??") {
         const bytes = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
-        if (bytes === null || bytes.includes(0) || bytes.length > 8 * 1024 * 1024) continue;
+        if (bytes === null) { omit(path, "unreadable"); continue; }
+        if (bytes.includes(0) || bytes.length > 8 * 1024 * 1024) { omit(path, "binary-or-oversized"); continue; }
         let text: string;
         try {
           // A synthesized patch must carry the file's exact bytes; lossy
@@ -214,6 +236,7 @@ export class SelectiveCommitService {
           // keeps a leading BOM as U+FEFF so it survives the re-encode.
           text = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes);
         } catch {
+          omit(path, "encoding");
           continue;
         }
         sections.push({ ...newFilePatch(path, text), postBytes: bytes });
@@ -233,12 +256,17 @@ export class SelectiveCommitService {
           ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
           GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1",
         },
-      }).then((result) => result.stdout as Buffer);
+      }).then((result) => result.stdout as Buffer).catch((error: unknown) => {
+        if ((error as {code?: unknown})?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;
+        throw error;
+      });
+      if (patchOutput === null) { omit(path, "binary-or-oversized"); continue; }
       if (!patchOutput.length) continue;
       let patch: string;
       try {
         patch = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(patchOutput);
       } catch {
+        omit(path, "encoding");
         continue;
       }
       const post = await readBoundFile(join(worktree, path), 8 * 1024 * 1024 + 1).catch(() => null);
@@ -266,11 +294,15 @@ export class SelectiveCommitService {
       // be approved or applied safely. A declared working-tree-encoding is
       // different: Git transcodes that file before diffing, so the patch is
       // exact UTF-8 even though the working-copy bytes are not.
-      if (!exactUtf8(head) || (!transcoded && !exactUtf8(post))) continue;
+      if (!exactUtf8(head) || (!transcoded && !exactUtf8(post))) {
+        const bytes = !exactUtf8(head) ? head : post;
+        omit(path, bytes && (bytes.includes(0) || bytes.length > 8 * 1024 * 1024) ? "binary-or-oversized" : "encoding");
+        continue;
+      }
       sections.push({ ...splitFileDiff(patch, path), postBytes: post && post.length <= 8 * 1024 * 1024 ? post : null, headBytes: head && head.length <= 8 * 1024 * 1024 ? head : null });
     }
     void scope;
-    return sections;
+    return { sections, omissions, omittedCount, omissionReasons };
   }
 
   // The HEAD preimage and postimage line numbers a hunk changes — the
@@ -304,7 +336,7 @@ export class SelectiveCommitService {
       if (!/^[0-9a-f]{40}$/.test(head) || !branch) throw new HarnessError("CAPABILITY_DENIED", "A managed working copy needs a branch and a commit head.");
       const indexPath = join(binding.gitDirectory, "index");
       const indexDigest = sha256hex((await callerIndex(indexPath)).bytes);
-      const sections = await this.candidates(git, binding.path, scope);
+      const { sections, omissions, omittedCount, omissionReasons } = await this.candidates(git, binding.path, scope);
       if (sha256hex((await callerIndex(indexPath)).bytes) !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The caller index changed while preparing the preview.");
       const candidates: SelectiveCandidate[] = [];
@@ -333,7 +365,7 @@ export class SelectiveCommitService {
         indexDigest,
         createdAt: new Date().toISOString(),
       });
-      return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates };
+      return { repositoryIdentity: repositoryIdentity(binding), managedWorktreeId: binding.id, branch, expectedHead: head, candidates, omissions, omittedCount, omissionReasons };
     });
   }
 
@@ -361,7 +393,7 @@ export class SelectiveCommitService {
         throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current index. Refresh the preview before approving it.");
 
       // Validate against freshly rebuilt candidates before recording approval.
-      const sections = await this.candidates(git, binding.path, input.scope);
+      const { sections } = await this.candidates(git, binding.path, input.scope);
       const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
       for (const hunk of sortedHunks(selected)) {
         const section = sectionsByPath.get(hunk.path);
@@ -417,7 +449,7 @@ export class SelectiveCommitService {
         throw new HarnessError("APPROVAL_REQUIRED", "Approve the exact current hunk selection, branch, head, index and commit message before committing.");
 
       // Rebuild the candidate set from live proven images and match the approved selection exactly.
-      const sections = await this.candidates(git, binding.path, input.scope);
+      const { sections } = await this.candidates(git, binding.path, input.scope);
       const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
       const patchParts: string[] = [];
       for (const hunk of [...selected].sort((a, b) => (a.path === b.path ? a.index - b.index : a.path.localeCompare(b.path)))) {

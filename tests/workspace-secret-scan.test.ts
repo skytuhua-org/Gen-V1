@@ -180,7 +180,7 @@ describe('secret scan host enforcement', () => {
     const { host, store } = fixture();
     const old = new Date(Date.now() - 24 * 60 * 60 * 1000 - 1000).toISOString();
     const recent = new Date().toISOString();
-    const result = { version: 1 as const, rulesVersion: 1 as const, scope: 'commit' as const, findings: [], skipped: [], incomplete: { reasons: ['unreadable' as const] } };
+    const result = { version: 1 as const, rulesVersion: 2 as const, scope: 'commit' as const, findings: [], skipped: [], incomplete: { reasons: ['unreadable' as const] } };
     store.privateDiagnosticTransaction(() => {
       for (const [id, createdAt] of [['old-scan', old], ['recent-scan', recent]]) {
         store.put('workspaceSecretScan', id, 't1', { version: 1, scanId: id, projectId: 'p1', threadId: 't1', scope: 'commit', binding: {}, result, createdAt, expiresAt: createdAt });
@@ -206,7 +206,7 @@ describe('secret scan contracts', () => {
     preview: 'ghp_…••••••••xy',
     fingerprint: 'a'.repeat(32),
   };
-  const validResult = { version: 1, rulesVersion: 1, scope: 'commit', findings: [validFinding], skipped: [], incomplete: false };
+  const validResult = { version: 1, rulesVersion: 2, scope: 'commit', findings: [validFinding], skipped: [], incomplete: false };
 
   it('accepts valid schemas', () => {
     expect(secretFindingV1Schema.safeParse(validFinding).success).toBe(true);
@@ -256,7 +256,7 @@ describe('scan completeness hardening (review round ac52ff6c4)', () => {
     const scanId = host.record({
       projectId: 'project', threadId: 'thread', scope: 'push',
       binding: { head: 'h', branch: 'b' },
-      result: { version: 1, rulesVersion: 1, scope: 'push', findings: [lowFinding], skipped: [], incomplete: { reasons: ['finding-cap'] } },
+      result: { version: 1, rulesVersion: 2, scope: 'push', findings: [lowFinding], skipped: [], incomplete: { reasons: ['finding-cap'] } },
     });
     expect(scanId).toBeTruthy();
     expect(() => host.approve({ projectId: 'project', threadId: 'thread', scanId: scanId!, fingerprints: [lowFinding.fingerprint], acknowledgedHigh: false })).toThrowError(/acknowledgement|acknowledge|High-confidence/i);

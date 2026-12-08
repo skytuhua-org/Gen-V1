@@ -33,7 +33,7 @@
 .skill-version>button{justify-self:start}
 .skill-library pre{max-width:100%;padding:12px;background:var(--subtle);border-radius:8px;font-size:12px;line-height:1.65;white-space:pre-wrap;overflow-wrap:anywhere;tab-size:2}
 .skill-version-label{display:block;color:var(--muted);font-size:11px;margin:9px 0 5px}
-.skill-notice{color:var(--muted);font-size:12px;line-height:1.6}
+.skill-notice{margin:0;color:var(--muted);font-size:12px;line-height:1.6}
 .skill-history{font-size:12px}
 .skill-support .skill-actions{align-items:flex-start}
 .skill-support button{max-width:100%;white-space:normal;overflow-wrap:anywhere}
