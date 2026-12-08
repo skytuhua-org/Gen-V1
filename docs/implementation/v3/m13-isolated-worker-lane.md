@@ -8,28 +8,30 @@ least-privilege qualification lane.
 
 `.github/workflows/m13-evidence.yml` — manual `workflow_dispatch` only.
 
-Manual rather than scheduled or required, because the proof requires a
-prepared Windows Docker daemon (see below) that stock GitHub-hosted runners
-do not provide; a required/scheduled lane would fail on environment rather
-than on evidence. The lane is least-privilege (`permissions: contents: read`,
-`persist-credentials: false`, exact-SHA custody verification, no secrets).
+Manual rather than scheduled or required because the proof is expensive
+(pinned servercore image pull plus two container matrices) and its evidence
+is qualification-grade rather than per-change regression coverage. The lane
+is least-privilege (`permissions: contents: read`, `persist-credentials:
+false`, exact-SHA custody verification, no secrets).
 
-## Runner preparation (one time per runner)
+## Backend preparation (in-lane, self-preparing)
 
-1. Windows Server 2022 (or the current `windows-2022` image generation).
-2. Install the approved Docker distribution so the CLI is at
-   `C:/Program Files/Docker/Docker/resources/bin/docker.exe` (or set
-   `M03_DOCKER_PATH`).
-3. Configure the hardened daemon instance listening on
-   `npipe:////./pipe/docker_m03` (or set `M03_DOCKER_HOST`), per the M03
-   platform-proof hardening notes. The pipe must be reachable before dispatch;
-   the lane fails fast with an actionable message when it is not.
-4. Produce or copy a PASS M03 platform proof artifact to
-   `docs/implementation/v3/m03-windows-container-proof.json` (or set
-   `M13_M03_PROOF`); the worker proof refuses to run against anything but a
-   PASS artifact because it inherits the approved backend configuration.
-5. The Windows container image referenced by the proof must be pullable by
-   the daemon.
+The lane is self-preparing on stock `windows-2022` GitHub-hosted runners,
+which ship Docker with a running Windows-container daemon on the default
+pipe: it discovers the Docker CLI, binds `M03_DOCKER_HOST` to
+`npipe:////./pipe/docker_engine` unless the operator overrides it, pulls the
+pinned servercore image, and runs the M03 platform backend proof in-lane to
+produce `docs/implementation/v3/m03-windows-container-proof.json` for the
+exact daemon it found. The worker proof then inherits that approved backend
+configuration, so the evidence chain binds platform and worker proofs to the
+same observed backend within one run. The M03 artifact is uploaded alongside
+the worker proof artifact; neither is committed by the lane.
+
+Operator overrides (`M03_DOCKER_PATH`, `M03_DOCKER_HOST`, `M13_M03_PROOF`)
+still win when set, so a hardened prepared runner can reproduce the lane with
+its own daemon; when `M13_M03_PROOF` points at an existing PASS artifact the
+in-lane platform proof can be skipped by editing the step condition, keeping
+the original prepared-runner flow available.
 
 ## Running
 

@@ -37,18 +37,28 @@ jobs:
           printf '%s\n' "$(git rev-parse HEAD)" > test-results/m13/tested-sha.txt
           printf '%s\n' "$(git rev-parse 'HEAD^{tree}')" > test-results/m13/tested-tree.txt
 
-      - name: Verify the container worker proof prerequisites
+      - name: Prepare the in-lane Docker backend
         shell: pwsh
         run: |
-          $missing = @()
-          $docker = if ($env:M03_DOCKER_PATH) { $env:M03_DOCKER_PATH } else { 'C:/Program Files/Docker/Docker/resources/bin/docker.exe' }
-          if (-not (Test-Path $docker)) { $missing += "Docker CLI not present at '$docker' (set M03_DOCKER_PATH or install the approved Docker distribution)" }
-          $pipe = if ($env:M03_DOCKER_HOST) { $env:M03_DOCKER_HOST } else { 'npipe:////./pipe/docker_m03' }
+          # Self-preparing lane: stock windows-2022 hosted runners ship Docker
+          # with a running Windows-container daemon on the default pipe, so the
+          # lane binds to whatever backend it finds instead of requiring a
+          # pre-provisioned runner. Operator overrides still win when set.
+          $docker = if ($env:M03_DOCKER_PATH) { $env:M03_DOCKER_PATH } else { (Get-Command docker -ErrorAction SilentlyContinue).Source }
+          if (-not $docker -or -not (Test-Path $docker)) { Write-Error "Docker CLI not found on this runner; dispatch on a prepared runner with M03_DOCKER_PATH set"; exit 1 }
+          $pipe = if ($env:M03_DOCKER_HOST) { $env:M03_DOCKER_HOST } else { 'npipe:////./pipe/docker_engine' }
           $pipeName = $pipe -replace '^npipe:////./pipe/', ''
-          if (-not (Test-Path "\.\pipe\$pipeName")) { $missing += "Docker daemon pipe '$pipe' is not listening; prepare the runner per docs/implementation/v3/m13-isolated-worker-lane.md" }
-          $artifact = if ($env:M13_M03_PROOF) { $env:M13_M03_PROOF } else { 'docs/implementation/v3/m03-windows-container-proof.json' }
-          if (-not (Test-Path $artifact)) { $missing += "M03 platform proof artifact missing at '$artifact'" }
-          if ($missing.Count) { $missing | ForEach-Object { Write-Error $_ }; exit 1 }
+          if (-not (Test-Path "\.\pipe\$pipeName")) { Write-Error "Docker daemon pipe '$pipe' is not listening"; exit 1 }
+          "M03_DOCKER_PATH=$docker" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "M03_DOCKER_HOST=$pipe" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          & $docker -H $pipe version --format '{{json .Server}}'
+          if ($LASTEXITCODE -ne 0) { Write-Error "Docker daemon at '$pipe' did not answer version"; exit 1 }
+
+      - name: Pull the pinned Windows container image
+        shell: pwsh
+        run: |
+          & $env:M03_DOCKER_PATH -H $env:M03_DOCKER_HOST pull 'mcr.microsoft.com/windows/servercore@sha256:f1a914079973258061ddbc95a9af579eab2ee252a6fddb254b1be5d769761acd'
+          if ($LASTEXITCODE -ne 0) { Write-Error 'The pinned servercore image did not pull'; exit 1 }
 
       - name: Install toolchain
         uses: ./.github/actions/setup
@@ -59,6 +69,17 @@ jobs:
           set -euo pipefail
           corepack pnpm install --frozen-lockfile
           corepack pnpm run build
+
+      - name: Run the M03 platform backend proof in-lane
+        shell: bash
+        env:
+          GIT_HEAD: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Produce the M03 platform proof artifact in-lane so the worker proof
+          # inherits the approved backend configuration of this exact runner.
+          node --import tsx scripts/prove-windows-container-backend.ts
+          test -f docs/implementation/v3/m03-windows-container-proof.json
 
       - name: Run the isolated container worker proof
         shell: bash
@@ -77,4 +98,5 @@ jobs:
           if-no-files-found: warn
           path: |
             docs/implementation/v3/m13-isolated-container-worker-proof.json
+            docs/implementation/v3/m03-windows-container-proof.json
             test-results/m13/**
