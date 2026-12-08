@@ -44,12 +44,12 @@ test('search finds the card and Save persists a canonical endpoint with bypass',
   await expect(card.getByLabel('Proxy URL')).toBeFocused();
   await card.getByLabel('Proxy URL').fill('https://proxy.example:8443');
   await card.getByLabel('Bypass list').fill('.example.org, build.example.net:443');
-  await card.getByLabel('Proxy credentials').fill('corp-user:corp-secret');
+  await card.getByLabel('Proxy credentials').fill('corp-user@example:corp:secret');
   await card.getByRole('button', { name: 'Save proxy' }).click();
   await expect(card.getByText('Proxy saved.')).toBeVisible();
   expect(calls).toHaveLength(1);
   expect(calls[0].method).toBe('PUT');
-  expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://corp-user:corp-secret@proxy.example:8443/', bypass: ['.example.org', 'build.example.net:443'] });
+  expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://corp-user%40example:corp%3Asecret@proxy.example:8443/', bypass: ['.example.org', 'build.example.net:443'] });
   await expect(card.getByText('Authenticated endpoint · 2 bypass entries')).toBeVisible();
   await expect(card.getByText('Local connections always bypass the proxy')).toBeVisible();
 });
