@@ -3697,6 +3697,7 @@
     "scripts/cursor-offline-executor.mjs",
     "scripts/desktop-assets.ts",
     "scripts/dev.mjs",
+    "scripts/electron-release-identity.ts",
     "scripts/expanded-review-host.ts",
     "scripts/exploration-review-data.ts",
     "scripts/export-public-source.ts",

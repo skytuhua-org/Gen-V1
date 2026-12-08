@@ -1,4 +1,5 @@
 import {publicRuntimeSourceAllowed} from './public-source.ts';
+import {PACKAGED_ELECTRON_VERSION} from './electron-release-identity.ts';
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
@@ -42,6 +43,7 @@ export const REQUIRED_RUNTIME_FILES=[
  'host/dist/plugin-runtime/runtime.js','host/dist/plugin-runtime/runtime.css',
  'host/third-party/t3code/LICENSE',
  'host/third-party/hermes-agent/LICENSE',
+ 'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE','host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE',
  'host/packages/runtime-hermes/worker.py','host/packages/runtime-hermes/memory_checkpoint.py','host/packages/runtime-hermes/acp-server.ts',
  'host/packages/runtime-hermes/context_capture.py','host/packages/runtime-hermes/context.ts',
  'host/packages/runtime-hermes/context-budget.ts',
@@ -148,7 +150,7 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
   // The TrustedSigning PowerShell module reads the AZURE_* credentials from the environment; repository code never sees them.
   win.azureSignOptions={publisherName:azure.publisherName[1]!,endpoint:azure.endpoint[1]!,codeSigningAccountName:azure.codeSigningAccountName[1]!,certificateProfileName:azure.certificateProfileName[1]!};
  }
- return {appId:'local.generativeharness.desktop',productName:'Gen V1',electronVersion:'45.2.0',asar:true,npmRebuild:false,forceCodeSigning:signing==='azure',
+ return {appId:'local.generativeharness.desktop',productName:'Gen V1',electronVersion:PACKAGED_ELECTRON_VERSION,asar:true,npmRebuild:false,forceCodeSigning:signing==='azure',
   publish:[{provider:'github' as const,owner:'skytuhua-org',repo:'Gen-V1',releaseType:'release' as const,channel:channel==='prerelease'?'beta':'latest'}],
   directories:{app:root+'/desktop-app',output:root+'/desktop-release'},files:['main.mjs','preload.cjs','startup.html','icon.ico','icon.png','package.json','!node_modules/**/*'],
   extraResources:[{from:root+'/desktop-host',to:'host'},{from:root+'/desktop-host/node_modules',to:'host/node_modules',filter:['**/*']},{from:root+'/desktop-host/.harness-hermes-python-deps',to:'host/.harness-hermes-python-deps',filter:['**/*']},{from:root+'/desktop-host/.harness-integrations-python-deps',to:'host/.harness-integrations-python-deps',filter:['**/*']},{from:root+'/desktop-host/.harness-tool-bundles',to:'host/.harness-tool-bundles',filter:['**/*']},{from:root+'/desktop-node',to:'node'}],

@@ -1,4 +1,5 @@
 import {mkdir,readFile,writeFile,copyFile,readdir,lstat} from 'node:fs/promises';
+import {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin} from './electron-release-identity.ts';
 import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {sha256Hex} from './hashing.ts';
@@ -39,7 +40,11 @@ await copyFile(resolve('scripts/prove-windows-container-backend.ts'),resolve(hos
 const appContainer=await stageWindowsAppContainerPayload(root,host);
 await copyTree(resolve('dist/web'),resolve(host,'dist/web'));await copyTree(resolve('dist/widget-runtime'),resolve(host,'dist/widget-runtime'));
 await copyTree(resolve('dist/desktop-app'),resolve(stage,'desktop-app'));
+assertPackagedElectronPin(resolve('package.json'));
 await copyTree(resolve('third-party/t3code'),resolve(host,'third-party/t3code'));
+await copyTree(resolve('third-party/vespin'),resolve(host,'third-party/vespin'));
+await copyFile(resolve('LICENSE'),resolve(host,'LICENSE'));
+await copyFile(resolve('THIRD_PARTY_NOTICES.md'),resolve(host,'THIRD_PARTY_NOTICES.md'));
 await stageHermesPayload(host,hermes);
 await stageGitTools(root,host);
 await stageRuntimeInstall(root,host);
@@ -65,5 +70,5 @@ const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),
 }} as Configuration};
 const result=await build(options);
 const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};
-await writeFile(resolve(release,'build-manifest.json'),JSON.stringify({createdAt:new Date().toISOString(),nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion:'45.2.0',integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))},null,2),{flag:'wx'});
+await writeFile(resolve(release,'build-manifest.json'),JSON.stringify({createdAt:new Date().toISOString(),nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion:PACKAGED_ELECTRON_VERSION,integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))},null,2),{flag:'wx'});
 console.log(JSON.stringify({artifacts:result}));

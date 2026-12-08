@@ -230,3 +230,30 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
   rmSync(root,{recursive:true,force:true});
  }
 });
+
+describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>{
+ it('requires the seven legal/runtime entries',()=>{
+  expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining([
+   'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE',
+   'host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE'
+  ]));
+ });
+ it('keeps builder, manifest constant and package pin in agreement',async()=>{
+  const {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT}=await import('../scripts/electron-release-identity.ts');
+  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(PACKAGED_ELECTRON_VERSION);
+  expect(()=>assertPackagedElectronPin(new URL('../package.json',import.meta.url).pathname)).not.toThrow();
+  expect(PACKAGED_ELECTRON_VERSION).toBe('45.5.0');
+  expect(ELECTRON_HEADERS_INPUT.name).toBe('node-v45.5.0-headers.tar.gz');
+  expect(ELECTRON_NODE_LIB_INPUT.sha256).toBe('c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156');
+ });
+ it('fails closed when the package pin disagrees',async()=>{
+  const {assertPackagedElectronPin}=await import('../scripts/electron-release-identity.ts');
+  const {writeFileSync,mkdtempSync}=await import('node:fs');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const dir=mkdtempSync(join(tmpdir(),'electron-pin-'));
+  const target=join(dir,'package.json');
+  writeFileSync(target,JSON.stringify({devDependencies:{electron:'45.2.0'}}));
+  expect(()=>assertPackagedElectronPin(target)).toThrow(/must equal 45\.5\.0/);
+ });
+});
