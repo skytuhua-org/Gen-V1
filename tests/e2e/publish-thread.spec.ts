@@ -132,7 +132,7 @@ const pass={name:'Linux tests',status:'COMPLETED',conclusion:'SUCCESS'},fail={na
 test('the card shows the published pull request with its check summary after reload',async({page})=>{
  await prepare(page);
  await page.route(/\/api\/projects\/project\/publish\?threadId=/,route=>route.fulfill({json:operation}));
- await page.route('**/api/projects/project/pull-requests/9?*',route=>route.fulfill({json:detailsPayload([pass,fail])}));
+ await page.route('**/api/projects/project/pull-requests/9?*',route=>route.fulfill({json:detailsPayload([pass,fail,{context:'codeql',state:'SUCCESS',targetUrl:'https://example.test/codeql'}])}));
  await open(page);
  const card=page.getByRole('region',{name:'Published pull request',exact:true});
  await expect(card).toBeVisible({timeout:15000});
@@ -141,7 +141,8 @@ test('the card shows the published pull request with its check summary after rel
  await expect(card).toContainText('Draft');
  await expect(card.getByRole('link',{name:'View on GitHub',exact:true})).toHaveAttribute('href','https://github.com/fixture/project/pull/9');
  await expect(card).toContainText('1 failed');
- await expect(card).toContainText('1 passed');
+ await expect(card).toContainText('2 passed');
+ await expect(card).not.toContainText('running');
  await expect(card.getByRole('button',{name:'Refresh checks',exact:true})).toBeVisible();
  // Reload: the card returns because the operation record is server-side.
  await page.reload();
