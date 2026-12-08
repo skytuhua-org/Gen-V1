@@ -98,6 +98,16 @@ it.each(['projectId', 'threadId', 'accountId', 'projectIdentity'] as const)('kee
   await expect((await api()).getProjectMemory(owner, undefined, scope, {refreshBinding: true})).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
 });
 
+
+it('computes deterministic memory display names without exposing UUIDs', async () => {
+  const {memoryDisplayName} = await import('../apps/web/src/ProjectMemoryReview');
+  expect(memoryDisplayName({...item, text: '  alpha\n\tbeta   gamma  '})).toBe('alpha beta gamma');
+  expect(memoryDisplayName({...item, text: 'x'.repeat(49)})).toBe('x'.repeat(48) + '…');
+  expect(memoryDisplayName({...item, text: '', revision: 7})).toBe('memory revision 7');
+  const uuid = '215896d9-dc96-4817-8ab0-d90ebf258400';
+  expect(memoryDisplayName({...item, id: uuid, text: 'Use UTC for exported dates.'})).toBe('Use UTC for exported dates.');
+});
+
 it('rejects a view that republishes text for an existing deletion tombstone', async () => {
   const value = view(); value.tombstones = [{itemId: item.id, projectIdentity: scope.projectIdentity, deletionRevision: 3, deletedAt: item.observedAt, sourceExclusions: item.sourceRefs, affectedDerivedArtifacts: [], purgeStatus: 'PENDING'}]; responses(value);
   await expect((await api()).getProjectMemory(owner)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
