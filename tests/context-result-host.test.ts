@@ -15,6 +15,7 @@ function configureHostCapabilityFlags(overrides: Readonly<Partial<Record<'contex
 }
 import type { DataRecord, ResourceGrant, RuntimeAdapter, RuntimeCallbacks, RuntimeUsage, Thread } from '../packages/contracts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const hooks = vi.hoisted(() => ({
   afterPut: undefined as (() => void) | undefined, afterGet: undefined as (() => void) | undefined,
@@ -59,7 +60,7 @@ function fixture(options: { enabled?: boolean; deferred?: boolean; focusedModelR
   mkdirSync(project);
   const store = new Store(join(folder, 'profile'));
   let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = { configure(value) { callbacks = value; }, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime: RuntimeAdapter = testRuntimeAdapter({configure(value) { callbacks = value; }});
   const service = new Service(store, runtime, { additionalTool: options.additionalTool, focusedModelResults: options.focusedModelResults, toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true }, toolEffectAuthenticator: testEffectAuthenticator() });
   const ctx = { threadId: 'thread', runId: 'run', epoch: 1 }, info = statSync(project, { bigint: true });
   const grant: ResourceGrant = { id: 'project', threadId: ctx.threadId, kind: 'project', path: project, label: 'Granted source', writable: false, createdAt: '', identity: { dev: String(info.dev), ino: String(info.ino) } };
