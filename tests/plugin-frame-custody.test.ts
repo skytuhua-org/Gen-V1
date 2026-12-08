@@ -15,12 +15,17 @@ import type {PluginRegistry} from '../packages/plugins/host.ts';
 import {trustedPluginDocument,trustedPluginManifest,trustedPluginScript} from './fixtures/trusted-plugin-frame.ts';
 
 let browser:Browser,app:Awaited<ReturnType<typeof buildServer>>,attacker:Server,service:Service,store:Store;
-let directory='',documentPath='',documentName='',origin='',attackerOrigin='',externalLoads=0;
+let directory='',documentPath='',documentName='',origin='',attackerOrigin='',externalLoads=0,harnessCookieValue='';
 const operations:string[]=[],slow=new Map<string,(value:unknown)=>void>();
 const manifest=trustedPluginManifest;
 const parentDocument='<!doctype html><meta charset="utf-8"><html><body><div id="root"></div><button id="flush">Save and close</button><output id="saved"></output><script src="/__custody-parent.js"></script></body></html>';
 async function bundle(contents:string,development=false,globalName?:string){return (await build({stdin:{contents,resolveDir:resolve('.'),loader:'tsx'},bundle:true,write:false,platform:'browser',format:'iife',globalName,define:{'process.env.NODE_ENV':JSON.stringify(development?'development':'production')},nodePaths:(process.env.NODE_PATH??'').split(delimiter).filter(Boolean),loader:{'.css':'empty'}})).outputFiles[0].text;}
 async function listen(server:Server){await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));return `http://127.0.0.1:${(server.address() as AddressInfo).port}`;}
+async function authenticatedPage(){
+ const page=await newTestPage(browser);
+ await page.context().addCookies([{name:'harness_session',value:harnessCookieValue,url:origin,httpOnly:true,sameSite:'Strict'}]);
+ return page;
+}
 beforeAll(async()=>{
  directory=await mkdtemp(join(tmpdir(),'gen-plugin-custody-'));
  attacker=createServer((request,response)=>{response.setHeader('Content-Type','text/html');if(request.url?.startsWith('/widget/')){response.end('<!doctype html><meta charset="utf-8"><p>Generated widget shell</p>');return;}externalLoads++;response.end(`<!doctype html><meta charset="utf-8"><script>
@@ -56,13 +61,15 @@ beforeAll(async()=>{
  app.get('/__custody-unrestricted',(_request,reply)=>reply.type('text/html').send(parentDocument));
  documentName=`plugin-custody-${randomUUID()}.html`;documentPath=resolve('dist/web',documentName);await mkdir(resolve('dist/web'),{recursive:true});await writeFile(documentPath,parentDocument,{flag:'wx'});
  origin=await app.listen({port,host:'127.0.0.1'});
+ const bootstrap=await app.inject({url:'/api/bootstrap',headers:{host:new URL(origin).host}});
+ harnessCookieValue=String(bootstrap.headers['set-cookie']??'').split(';')[0].split('=')[1]??'';
  browser=await chromium.launch({headless:true,...(process.env.GEN_TEST_CHROMIUM_EXECUTABLE?{executablePath:process.env.GEN_TEST_CHROMIUM_EXECUTABLE}:{})});
 });
 afterAll(async()=>{for(const finish of slow.values())finish(null);await browser?.close();await app?.close();await service?.dispose();store?.close();if(attacker?.listening)await new Promise<void>(resolve=>attacker.close(()=>resolve()));if(documentPath)await rm(documentPath,{force:true});if(directory)await rm(directory,{recursive:true,force:true});});
 
 it('issues a one-time trusted bootstrap proof inside plug-in frame documents',async()=>{
  const host=new URL(origin).host,bootstrap=await app.inject({url:'/api/bootstrap',headers:{host}}),cookie=String(bootstrap.headers['set-cookie']??'').split(';')[0],csrf=bootstrap.json().csrfToken;
- const response=await app.inject({url:'/plugins/sample-plugin/frame?session=session-123&theme=dark',headers:{host}});
+ const response=await app.inject({url:'/plugins/sample-plugin/frame?session=session-123&theme=dark',headers:{host,cookie}});
  expect(response.statusCode).toBe(200);const token=/<meta name="gen-plugin-bootstrap" content="([^"]+)"/.exec(response.body)?.[1];expect(token).toBeTruthy();
  const validate=(session:string,proof:string)=>app.inject({method:'POST',url:'/api/plugins/sample-plugin/frame-bootstrap',headers:{host,cookie,'x-harness-csrf':csrf,'content-type':'application/json'},body:JSON.stringify({session,token:proof})});
  expect((await validate('session-123',token!)).statusCode).toBe(200);
@@ -73,7 +80,7 @@ it('restricts parent frames to installed plug-in documents and the explicit widg
  const response=await app.inject({url:`/${documentName}`,headers:{host:new URL(origin).host}});
  expect(response.headers['content-security-policy']).toContain(`${origin}/plugins/sample-plugin/frame`);
  expect(response.headers['content-security-policy']).toContain(`http://localhost:${new URL(attackerOrigin).port}/widget/`);
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;expect(await child.locator('#result').textContent()).toBe('owner-only');
   const widget=`http://localhost:${new URL(attackerOrigin).port}/widget/sample/1?ticket=synthetic#token=synthetic`;
@@ -89,7 +96,7 @@ it('restricts parent frames to installed plug-in documents and the explicit widg
 });
 
 it('never gives a replacement document the bridge, pending results or a successful flush, even with the old session',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   await page.goto(`${origin}/__custody-unrestricted`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;await child.locator('#result').waitFor();
   await child.evaluate(()=>{const client=(window as unknown as {client:{pluginRequest:(operation:string,input:unknown)=>Promise<unknown>;registerEditorHandoff:(id:string,guard:()=>Promise<void>)=>void}}).client;client.registerEditorHandoff('unsaved',()=>new Promise(()=>{}));void client.pluginRequest('state.read',{key:'slow'}).catch(()=>{});});
@@ -110,7 +117,7 @@ it('never gives a replacement document the bridge, pending results or a successf
 });
 
 it('revokes an unexpected same-URL reload and recovers only through a fresh parent remount',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   await page.goto(`${origin}/__custody-unrestricted?scoped`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!,old=child.url();
   expect(new URL(old).searchParams.get('scopeId')).toBe('project-a');expect(new URL(old).searchParams.get('resourceId')).toBe('order-a');
@@ -122,7 +129,7 @@ it('revokes an unexpected same-URL reload and recovers only through a fresh pare
 });
 
 it('keeps ready callbacks and visibility with the committed render during a suspended transition',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;
   await page.evaluate(()=>{(window as any).__readyOwners=[];(window as any).__speculate();});
@@ -134,7 +141,7 @@ it('keeps ready callbacks and visibility with the committed render during a susp
 });
 
 it('keeps the same document bridge usable after urgent Suspense hide and reveal',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const child=page.frames().find(frame=>frame.url().includes('/plugins/sample-plugin/frame'))!;
   await page.locator('iframe').evaluate(element=>{(window as any).__originalFrame=element;});
@@ -155,7 +162,7 @@ it('keeps the same document bridge usable after urgent Suspense hide and reveal'
 });
 
 it('closes the document port when an already-hidden Suspense tree is unmounted',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   await page.goto(`${origin}/${documentName}`);await page.locator('body[data-ready="true"]').waitFor({timeout:60_000});
   const closed=await page.evaluate(()=>(window as any).__portCloses);
   await page.evaluate(()=>(window as any).__hide());await expect.poll(()=>page.locator('#suspended').isVisible()).toBe(true);
@@ -166,7 +173,7 @@ it('closes the document port when an already-hidden Suspense tree is unmounted',
 });
 
 it('accepts a trusted initial bootstrap that arrives after the post-load recovery notice',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   // Keep the real server-issued one-time proof, but delay the cross-process
   // connect past the short post-load notice. The notice must not revoke the proof.
   await page.route('**/plugins/sample-plugin/frame?*',async route=>{
@@ -185,7 +192,7 @@ it('accepts a trusted initial bootstrap that arrives after the post-load recover
 });
 
 it('lets the workspace close a plug-in view that failed before connecting',async()=>{
- const page=await newTestPage(browser);
+ const page=await authenticatedPage();
   // The frame document loads but never bootstraps the protocol port, so it can
   // hold no accepted work or pending saves; the close guard must not block.
   await page.route('**/plugins/sample-plugin/frame?*',route=>route.fulfill({contentType:'text/html',body:'<p>failed before startup</p>'}));
@@ -196,7 +203,7 @@ it('lets the workspace close a plug-in view that failed before connecting',async
 });
 
 it('rejects a redirected replacement before the initial trusted bootstrap can connect',async()=>{
- const page=await newTestPage(browser);const previousLoads=externalLoads;
+ const page=await authenticatedPage();const previousLoads=externalLoads;
   await page.route('**/plugins/sample-plugin/frame?*',route=>route.fulfill({status:302,headers:{location:`${attackerOrigin}/before-bootstrap?session=${new URL(route.request().url()).searchParams.get('session')}`}}));
   await page.goto(`${origin}/${documentName}`);
   await expect.poll(()=>page.locator('[role="alert"]').textContent()).toContain('Reload');
