@@ -44,20 +44,6 @@ function storedAttentionInitialized(store:Store):boolean{
   throw error;
  }
 }
-function storedRuntimeIntent(store:Store,runId:string,threadId:string):{kind?:string}|null{
- try{
-  const row=durableStateRow(store,'runtimeIntent',runId,invalidAttentionState);
-  if(!row)return null;
-  const intent=checkedDurableState(runtimeIntentSchema,row.value,invalidAttentionState);
-  if(row.threadId!==threadId)invalidAttentionState();
-  return intent as {kind?:string};
- }catch(error){
-  // Runtime intent only suppresses completion/failure attention. Untrusted
-  // evidence cannot prove suppression, so treat it as absent.
-  if(attentionEvidenceError(error))return null;
-  throw error;
- }
-}
 function storedGlobalSettings(store:Store):Snapshot["settings"]|null{
  const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('settings','global') as {threadId:string|null;body:string}|undefined;
  if(!row||row.threadId!==null)return null;
@@ -84,15 +70,37 @@ export class AttentionRepository {
   if(saved.item.id!==id||row.threadId!==saved.item.threadId)invalidAttentionState();
   return saved;
  }
- private runFailures(threadId:string):RunFailure[]{
-  return durableStateRows(this.store,'runFailure',invalidAttentionState,{threadId}).map(({id,threadId:sqlThreadId,value})=>{
+ /** Bulk-loaded durable evidence for one projection pass. #3738 — ordinary
+  * inbox operations previously issued one runFailure query per thread and one
+  * runtimeIntent query per failure on every poll; both are batched into one
+  * scan per kind here with identical per-row validation. */
+ private loadRunFailureEvidence():{byThread:Map<string,RunFailure[]>;intents:Map<string,{threadId:string|null;kind?:string}>}{
+  const byThread=new Map<string,RunFailure[]>();
+  for(const {id,threadId,value} of durableStateRows(this.store,'runFailure',invalidAttentionState)){
    const failure=checkedDurableState(runFailureSchema,value,invalidAttentionState);
-   if(failure.runId!==id||sqlThreadId!==threadId||failure.threadId!==threadId)invalidAttentionState();
-   return failure;
-  });
+   if(failure.runId!==id||threadId!==failure.threadId)invalidAttentionState();
+   const list=byThread.get(failure.threadId)??[];
+   list.push(failure);
+   byThread.set(failure.threadId,list);
+  }
+  const intents=new Map<string,{threadId:string|null;kind?:string}>();
+  for(const {id,threadId,value} of durableStateRows(this.store,'runtimeIntent',invalidAttentionState)){
+   let kind:string|undefined;
+   try{kind=(checkedDurableState(runtimeIntentSchema,value,invalidAttentionState) as {kind?:string}).kind;}catch(error){if(!attentionEvidenceError(error))throw error;continue;}
+   intents.set(id,{threadId,kind});
+  }
+  return{byThread,intents};
  }
- private sync(settled?:WorkspaceEvent):AttentionItem[]{
+ private projectedSync(settled?:WorkspaceEvent):StoredAttention[]{
   const snapshot=this.store.attentionProjection(),threads=new Map(snapshot.threads.map(thread=>[thread.id,thread])),existing=new Map(this.storedAttentionRows().map(value=>[value.item.id,value])),seeded=storedAttentionInitialized(this.store),stamp=this.now().toISOString();
+  const evidence=this.loadRunFailureEvidence();
+  // Matches storedRuntimeIntent: untrusted evidence (including a threadId
+  // mismatch) cannot prove suppression, so it is treated as absent, never fatal.
+  const intentFor=(runId:string,threadId:string):{kind?:string}|null=>{
+   const row=evidence.intents.get(runId);
+   if(!row||row.threadId!==threadId)return null;
+   return{kind:row.kind};
+  };
   const projected:StoredAttention[]=[];
   const completionKey=(threadId:string,kind:AttentionItem['kind'],epoch:number)=>JSON.stringify([threadId,kind,epoch]);
   const existingCompletions=new Map<string,StoredAttention>();
@@ -113,13 +121,13 @@ export class AttentionRepository {
   for(const request of snapshot.requests){const thread=threads.get(request.threadId);if(!thread)continue;add(thread,'request:'+request.id+':'+request.revision,'request',request.status==='pending'?'needs-input':'resolved',request.prompt||request.title,{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{}),requestId:request.id});}
   for(const operation of snapshot.operations){const thread=threads.get(operation.threadId);if(!thread||operation.approved&&operation.status!=='failed'&&operation.status!=='unknown'&&operation.status!=='succeeded'&&operation.status!=='cancelled')continue;const state=operation.status==='failed'||operation.status==='unknown'?'failed':operation.status==='prepared'&&!operation.approved?'needs-review':'resolved';add(thread,'operation:'+operation.id+':'+operation.revision,'operation',state,operation.description,{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{}),operationId:operation.id},operation.createdAt);}
   const settledRun=(settled?.payload as {result?:{runId?:unknown}}|undefined)?.result?.runId;
-  const observedRun=typeof settledRun==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(settledRun)&&storedRuntimeIntent(this.store,settledRun,(settled?.threadId??''))?.kind!=='compaction'?settledRun:undefined;
+  const observedRun=typeof settledRun==='string'&&/^[A-Za-z0-9_.:-]{1,200}$/.test(settledRun)&&intentFor(settledRun,(settled?.threadId??''))?.kind!=='compaction'?settledRun:undefined;
   for(const thread of snapshot.threads){
    let failedEpoch=false;
-   for(const failure of this.runFailures(thread.id)){
+   for(const failure of evidence.byThread.get(thread.id)??[]){
     if(failure.projectId!==(thread.projectId??null))continue;
     if(typeof failure.runId!=='string'||!/^[A-Za-z0-9_.:-]{1,200}$/.test(failure.runId)||!Number.isSafeInteger(failure.epoch)||failure.epoch<0||failure.epoch>thread.epoch)continue;
-    if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||storedRuntimeIntent(this.store,failure.runId,thread.id)?.kind==='compaction')continue;
+    if(!attentionItemSchema.shape.createdAt.safeParse(failure.occurredAt).success||intentFor(failure.runId,thread.id)?.kind==='compaction')continue;
     if(failure.epoch===thread.epoch)failedEpoch=true;
     add(thread,'thread:'+thread.id+':'+failure.runId+':failed','thread-failed','failed','The task could not finish. Open the conversation for details.',{threadId:thread.id,...(thread.projectId?{projectId:thread.projectId}:{})},failure.occurredAt,failure.epoch);
    }
@@ -137,7 +145,10 @@ export class AttentionRepository {
   const changed=projected.filter(value=>JSON.stringify(existing.get(value.item.id))!==JSON.stringify(value));
   const persist=()=>{for(const value of changed)this.store.put('attentionItem',value.item.id,value.item.threadId,value);if(!seeded)this.store.put('attentionMeta','initialized',null,true);};
   if(!seeded||changed.length){if(this.store.inTransaction)persist();else this.store.internal('attention.projected',null,persist);}
-  return projected.map(value=>value.item).toSorted((a,b)=>b.createdAt.localeCompare(a.createdAt)||a.id.localeCompare(b.id)).slice(0,1000);
+  return projected.toSorted((a,b)=>b.item.createdAt.localeCompare(a.item.createdAt)||a.item.id.localeCompare(b.item.id)).slice(0,1000);
+ }
+ private sync(settled?:WorkspaceEvent):AttentionItem[]{
+  return this.projectedSync(settled).map(value=>value.item);
  }
  /** Synchronize, then durably consume every persisted pending completion of one thread before its mute state changes. Called inside a command transaction. */
  prepareCompletionMuteChange(threadId:string):void{
@@ -153,10 +164,12 @@ export class AttentionRepository {
  command(input:AttentionCommand){const parsed=attentionCommandSchema.parse(input);this.destination(parsed.eventId);return this.store.command({id:parsed.id,type:'attention.'+parsed.type,payload:{eventId:parsed.eventId}},()=>{const stored=this.storedAttention(parsed.eventId);if(!stored)throw new HarnessError('NOT_FOUND','Inbox item is unavailable.');const item={...stored.item,...(parsed.type==='dismiss-popup'?{popupDismissed:true}:{read:parsed.type==='read'})};this.store.put('attentionItem',item.id,item.threadId,{...stored,item,pending:parsed.type==='unread'?false:stored.pending});return item;});}
  /** Consume a new delivery before presentation: crash/reconnect cannot replay sound. The durable Inbox remains. */
  claimDelivery():AttentionDelivery{
-  const items=this.sync(),now=this.now().getTime(),fresh:AttentionItem[]=[],consumed:{item:AttentionItem;saved:StoredAttention}[]=[];
+  // #3738 — the projection pass already loaded every durable row in bulk; the
+  // delivery claim reuses those rows instead of re-reading each item (N+1).
+  const rows=this.projectedSync(),now=this.now().getTime(),fresh:AttentionItem[]=[],consumed:{item:AttentionItem;saved:StoredAttention}[]=[];
   const muted=new Set(this.store.all<Thread>('thread').filter(thread=>thread.presentation?.completionAlertsMuted===true).map(thread=>thread.id));
-  for(const item of items){
-   const saved=this.storedAttention(item.id);
+  for(const saved of rows){
+   const item=saved.item;
    if(!saved?.pending||saved.claimedKey===item.notificationKey||item.read||item.popupDismissed||item.state==='resolved')continue;
    // Defense in depth: a muted completion is consumed but never returned, regardless of batch size.
    if(item.kind==='thread-completed'&&muted.has(item.threadId)){consumed.push({item,saved});continue;}
