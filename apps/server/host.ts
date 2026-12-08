@@ -149,7 +149,8 @@ export async function launchHost(options:HostOptions,overrides:Partial<HostFacto
   ]);
   const failures:unknown[]=results.filter((result):result is PromiseRejectedResult=>result.status==='rejected').map(result=>result.reason);
   try{store?.close();}catch(error){failures.push(error);}
-  if(!failures.length)try{profile?.close();releaseCapabilities?.();}catch(error){failures.push(error);}
+  try{profile?.close();}catch(error){failures.push(error);}
+  try{releaseCapabilities?.();}catch(error){failures.push(error);}
   if(failures.length)throw new AggregateError(failures,`Could not close the harness: ${failures[0] instanceof Error?failures[0].message:'resource cleanup failed'}`);
  })();
  try {
