@@ -185,3 +185,6 @@
 .network-proxy-card>h2 { display:flex;align-items:center;gap:8px; }
 .network-proxy-status { min-height:18px;font-size:13px;color:var(--muted);border-bottom:1px solid var(--border);padding-bottom:10px;transition:opacity var(--ui-motion-hover) var(--ui-ease-enter); }
 @media (prefers-reduced-motion:reduce) { .network-proxy-status { transition:none; } }
+.integration-error-details { font-size:12px;color:var(--muted);margin:2px 0; }
+.integration-error-details summary { cursor:pointer; }
+.integration-recheck { margin-left:8px; }
