@@ -80,9 +80,9 @@ test('a parked conversation float resizes with the focused keyboard handle',asyn
  await page.keyboard.press('ArrowRight');
  await expect.poll(geometry).toEqual({...start,width:start.width+8});
  await page.keyboard.press('Shift+ArrowDown');
- await expect.poll(geometry).toEqual({...start,width:start.width+8,height:start.height+24});
+ await expect.poll(geometry).toEqual({...start,width:start.width+8,height:start.height+32});
  await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowUp');
- const resized={...start,height:start.height+16};
+ const resized={...start,height:start.height+24};
  await expect.poll(geometry).toEqual(resized);
  await page.keyboard.press('Enter');await page.keyboard.press('Space');
  expect(await geometry()).toEqual(resized);

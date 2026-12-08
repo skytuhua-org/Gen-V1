@@ -144,8 +144,20 @@ export class Store {
   hasInvalidSchedulerJson(): boolean {
     return this.db.prepare(`SELECT 1 FROM entities INDEXED BY wakeup_invalid_json WHERE ${invalidSchedulerJson} LIMIT 1`).get() !== undefined;
   }
+  private preflightSchemaVersion(): void {
+    const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
+    if (!table) return;
+    const row = this.connection.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM migrations").get() as { version: unknown };
+    if (typeof row.version === "number" && row.version > 1) {
+      throw new HarnessError("STORAGE_DOWNGRADE_UNSUPPORTED", `Database schema version ${row.version} is newer than this binary supports (1).`);
+    }
+  }
+
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
-    this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+    this.connection.exec("PRAGMA busy_timeout=5000");
+    this.preflightSchemaVersion();
+    this.connection.exec("PRAGMA journal_mode=WAL");
+    this.connection.exec("PRAGMA foreign_keys=ON");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
@@ -248,15 +260,17 @@ export class Store {
   /** One chronological read across entity kinds for thread export. Kind values
    * are allowlisted and bound as parameters; SQL text never carries input. */
   timelineFor(threadId: string, kinds: readonly string[]): { kind: string; value: unknown }[] {
+    this.reconcileIfNeeded();
     const allowed = new Set(['message', 'dataVersion', 'operation', 'request', 'artifact', 'resource', 'toolEffect']);
     if (!kinds.length || kinds.some(kind => !allowed.has(kind))) throw new HarnessError('INVALID_INPUT', 'Unknown timeline entity kind');
-    const key = kinds.join(',');
+    const normalizedKinds = [...new Set(kinds)].sort();
+    const key = normalizedKinds.join(',');
     let statement = this.timelineStatements.get(key);
     if (!statement) {
-      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY rowid`);
+      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${normalizedKinds.map(() => '?').join(',')}) ORDER BY rowid`);
       this.timelineStatements.set(key, statement);
     }
-    const rows = statement.all(threadId, ...kinds) as { kind: string; body: string }[];
+    const rows = statement.all(threadId, ...normalizedKinds) as { kind: string; body: string }[];
     return rows.map(row => ({ kind: row.kind, value: parseDurableJson(row.body, { table: 'entities', kind: row.kind }) }));
   }
   put(kind: string, id: string, threadId: string | null, value: unknown): void {

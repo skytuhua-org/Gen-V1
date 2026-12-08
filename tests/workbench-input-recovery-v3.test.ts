@@ -6,7 +6,7 @@ vi.mock('../apps/web/src/journal',()=>({
  journalCompareAndSwap:vi.fn(async(key:string,generation:string|undefined,value:unknown)=>{if(journal.fail)throw Error('Journal unavailable');if(journal.rows.get(key)?.generation!==generation)return false;journal.rows.set(key,{value,generation:String(++journal.serial),updatedAt:journal.serial});return true;}),
  journalFlush:vi.fn(async()=>{if(journal.fail)throw Error('Journal unavailable');}),
 }));
-import {pendingInputRecoveries,recoverWorkbenchInput,recoveryCommandKey} from '../apps/web/src/workbench-input-recovery';
+import {pendingInputRecoveries,readPendingInputRecoveries,recoverWorkbenchInput,recoveryCommandKey} from '../apps/web/src/workbench-input-recovery';
 const owner={threadId:'thread',projectId:'project',workspaceId:'workspace'};
 const accepted=(request:{commandId:string;inputId:string;action:'KEEP_CAPTURED'|'CANCEL'})=>({commandId:request.commandId,eventSeq:1,result:{inputId:request.inputId,action:request.action,resumeRequired:request.action==='KEEP_CAPTURED'}});
 beforeEach(()=>{journal.rows.clear();journal.serial=0;journal.fail=false;});
@@ -52,9 +52,18 @@ describe('pending source input recovery reads',()=>{
   rowsSet(valid,'2');journal.rows.set(recoveryCommandKey({...owner,threadId:'other-thread'},'broken'),{value:{malformed:true},generation:'3',updatedAt:3});
   await expect(pendingInputRecoveries(owner)).resolves.toEqual([valid]);
  });
- it('surfaces malformed records owned by the active thread',async()=>{
+ it('isolates malformed active rows while retaining valid rows and degradation evidence',async()=>{
+  const valid={commandId:'valid',logicalOwner:owner,inputId:'input-valid',action:'KEEP_CAPTURED' as const};
+  rowsSet(valid,'2');journal.rows.set(recoveryCommandKey(owner,'broken'),{value:{malformed:true},generation:'3',updatedAt:3});
+  const read=await readPendingInputRecoveries(owner);
+  expect(read.pending).toEqual([valid]);expect(read.degraded).toBe(true);expect(read.error?.message).toMatch(/recovery command is unreadable/);
+  await expect(pendingInputRecoveries(owner)).resolves.toEqual([valid]);
+ });
+ it('returns no rows but keeps degradation evidence when only the corrupt row is active',async()=>{
   journal.rows.set(recoveryCommandKey(owner,'broken'),{value:{malformed:true},generation:'2',updatedAt:2});
-  await expect(pendingInputRecoveries(owner)).rejects.toThrowError(/active recovery command is unreadable/);
+  const read=await readPendingInputRecoveries(owner);
+  expect(read).toMatchObject({pending:[],degraded:true});expect(read.error?.message).toMatch(/recovery command is unreadable/);
+  await expect(pendingInputRecoveries(owner)).rejects.toThrowError(/recovery command is unreadable/);
  });
  function rowsSet(request:unknown,generation:string){journal.rows.set(recoveryCommandKey(owner,(request as {inputId:string}).inputId),{value:request,generation,updatedAt:Number(generation)});}
 });
