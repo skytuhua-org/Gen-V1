@@ -26,21 +26,22 @@ describe('conversation render containment (M10a)',()=>{
   });
 
   it('a failing transcript subtree is contained while sibling composer content survives',()=>{
-    class Harness extends Component<{},{exploded:boolean}> {
-      state={exploded:false};
-      render():ReactNode {
-        return h('div',null,
-          h(SurfaceBoundary,{label:'conversation',resetKey:'thread-1'},h(Bomb,{explode:true})),
-          h('div',{className:'composer-anchor'},'composer draft surface'));
-      }
-    }
     // renderToStaticMarkup rethrows render errors synchronously, so validate the
     // boundary contract through its public render shape instead: when no error is
     // recorded the children pass through, when one is the recovery notice renders.
-    const boundary=new SurfaceBoundary({label:'conversation',resetKey:'thread-1',children:h(Bomb,{explode:false})});
-    expect(boundary.state.error).toBe('');
+    const healthy=renderToStaticMarkup(h(SurfaceBoundaryMarkup,{error:''}));
+    expect(healthy).toContain('message content');
+    expect(healthy).not.toContain('Retry rendering');
     const derived=SurfaceBoundary.getDerivedStateFromError(new Error('boom'));
     expect(derived.error).toBe('boom');
+
+    function SurfaceBoundaryMarkup({error}:{error:string}){
+      const instance=Object.create(SurfaceBoundary.prototype);
+      instance.props={label:'conversation',resetKey:'thread-1',children:h(Bomb,{explode:false})};
+      instance.state={error};
+      instance.setState=()=>{};
+      return instance.render();
+    }
   });
 
   it('the recovery affordance is accessible and resets only on retry or ownership change',()=>{
