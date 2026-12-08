@@ -17,7 +17,7 @@ import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
-import { stat, open, type FileHandle } from "node:fs/promises";
+import { stat, open, unlink, type FileHandle } from "node:fs/promises";
 import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, relative, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
@@ -1850,8 +1850,22 @@ export class Service {
       const base64 = text(p, "base64", 28 * 1024 * 1024);
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
       const bytes = Buffer.from(base64, "base64");
-      const { grant } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
-      return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
+      try {
+        return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+      } catch (error) {
+        if (created) {
+          try {
+            await unlink(grant.path);
+          } catch (cleanupError) {
+            if (error instanceof HarnessError) {
+              const existing = error.details === undefined ? {} : error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : { storeErrorDetails: error.details };
+              error.details = { ...existing, uploadCleanup: { publishedFile: "unlink-failed", error: (cleanupError as NodeJS.ErrnoException).code ?? "unknown" } };
+            }
+          }
+        }
+        throw error;
+      }
     }
     if (command.type === 'operation.approve') {
       const op = storedExecutionOperation(this.store, text(p, 'operationId', 200));

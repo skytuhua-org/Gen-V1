@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -207,6 +207,30 @@ describe("thread and UI integrity",()=>{
   const same=await attempt("../hostile-upload",bytes);expect(same.outcome).toMatchObject({path:same.path});expect(same.path).not.toContain("hostile-upload");
   expect((await attempt("../oversized-upload",Buffer.alloc(20*1024*1024+1,1))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
   expect((await attempt("../different-upload",Buffer.from("different"))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+ });
+ it("reuses exact upload bytes idempotently and rejects same-id byte drift",async()=>{
+  const x=await setup(),bytes=Buffer.from("repeatable upload"),id="22222222-2222-4222-8222-222222222222" as ReturnType<typeof crypto.randomUUID>;
+  const payload={name:"note.txt",base64:bytes.toString("base64")};
+  const first=await x.send("resource.upload",payload,x.threadId,id),second=await x.send("resource.upload",payload,x.threadId,id);
+  expect(second).toEqual(first);
+  const path=(first.result as {path:string}).path;expect(readFileSync(path)).toEqual(bytes);
+  await expect(x.send("resource.upload",{name:"note.txt",base64:Buffer.from("different").toString("base64")},x.threadId,id)).rejects.toMatchObject({code:"DUPLICATE_COMMAND"});
+  expect(readFileSync(path)).toEqual(bytes);
+ });
+ it("removes only newly published uploads when durable command recording fails",async()=>{
+  const x=await setup(),bytes=Buffer.from("atomic upload"),id="11111111-1111-4111-8111-111111111111" as ReturnType<typeof crypto.randomUUID>;
+  const folder=join(x.store.dataDir,"attachments",x.threadId),path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");
+  const original=x.store.command.bind(x.store),spy=vi.spyOn(x.store,"command").mockImplementation((command,apply)=>{
+   if(command.type==="resource.upload")throw new Error("forced store failure");
+   return original(command,apply);
+  });
+  try {
+   await expect(x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id)).rejects.toThrow("forced store failure");
+   expect(existsSync(path)).toBe(false);
+   mkdirSync(folder,{recursive:true});writeFileSync(path,bytes);
+   await expect(x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id)).rejects.toThrow("forced store failure");
+   expect(readFileSync(path)).toEqual(bytes);
+  } finally {spy.mockRestore();}
  });
  it("pins replacement grants only to exact bounded postimage evidence",async()=>{
   const x=await setup(),file=join(x.base,"replace-target.txt");writeFileSync(file,"after");
