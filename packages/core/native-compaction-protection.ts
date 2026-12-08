@@ -152,15 +152,41 @@ export function readCompactionHostCut(store: Store, threadId: string, receipt: R
   return {references, sourceRefs, revisionDigest: digest({notes, requests, operations, work, sourceChoices, evidence})};
 }
 
+export interface NativeToolResultProjection {
+  index: number;
+  toolCallId: string;
+  recordRef: string;
+  originalBytes: number;
+  contentDigest: string;
+  /** A projection never fabricates full-result custody. This remains null until a host-admitted handle is supplied as evidence. */
+  contextHandle: string | null;
+}
+
 export interface PreparedNativeCompaction {
   sourceSha256: string;
   retainedIndices: number[];
+  projectedToolResultIndices: number[];
+  projectedToolResults: NativeToolResultProjection[];
   references: NativeCompactionReferenceV1[];
   retainedBytes: number;
   retainedRefs: string[];
   toolPairs: {call: string; result: string}[];
   sourceInterval: null;
 }
+
+const projectionText = (projection: Omit<NativeToolResultProjection, 'index'>) => JSON.stringify({
+  status: 'NATIVE_TOOL_RESULT_PROJECTION',
+  role: 'tool',
+  tool_call_id: projection.toolCallId,
+  recordRef: projection.recordRef,
+  originalBytes: projection.originalBytes,
+  contentDigest: projection.contentDigest,
+  contextHandle: projection.contextHandle,
+  summary: 'Completed tool output is retained in the verified native archive. No current host-approved full-result handle is admitted by this projection.',
+});
+const projectedMessage = (projection: Omit<NativeToolResultProjection, 'index'>) =>
+  ({role: 'tool', tool_call_id: projection.toolCallId, content: projectionText(projection)});
+const jsonBytes = (value: unknown) => Buffer.byteLength(JSON.stringify(value));
 
 /** Project exact native records. Native array positions are never host event sequences. */
 export function prepareNativeCompaction(snapshot: {sha256: string; messages: unknown[]}, inputReferences: readonly NativeCompactionReferenceV1[]): PreparedNativeCompaction {
@@ -175,6 +201,7 @@ export function prepareNativeCompaction(snapshot: {sha256: string; messages: unk
   references.forEach(ref => nativeCompactionReferenceSchema.parse(ref));
   const selected = new Set<number>(), pending = new Set<string>(), calls = new Set<string>();
   const toolPairs: {call: string; result: string}[] = [];
+  const completedToolResults: {index: number; toolCallId: string}[] = [];
   let lastUser = -1;
   for (let index = 0; index < messages.length; index++) {
     const message = messages[index];
@@ -196,26 +223,49 @@ export function prepareNativeCompaction(snapshot: {sha256: string; messages: unk
     if (role === 'tool') {
       const id = message.tool_call_id;
       if (!boundedText(id, 256) || !pending.delete(id)) fail('COMPACTION_TOOL_PAIRS', 'A native tool result has no matching call.');
-      selected.add(index);
+      completedToolResults.push({index, toolCallId: id});
       toolPairs.push({call: id, result: 'native-record:' + snapshot.sha256 + ':' + index});
     }
   }
   if (pending.size) fail('COMPACTION_TOOL_PAIRS', 'A native tool result is missing.');
+  // Completed string results become bounded evidence projections. Active-tail and structured results remain verbatim
+  // because JSON number serialization is not losslessly portable across the host and native parser representations.
+  const activeTailStart = lastUser >= 0 ? lastUser : messages.length;
   if (lastUser >= 0) for (let index = lastUser; index < messages.length; index++) selected.add(index);
-  const retainedIndices = [...selected].sort((a, b) => a - b);
   const publicRecord = (message: Record<string, unknown>) => Object.fromEntries(Object.entries(message).filter(([key]) => !key.startsWith('_')));
-  const retainedBytes = retainedIndices.reduce((bytes, index) => bytes + Buffer.byteLength(JSON.stringify(publicRecord(messages[index]))), 0)
+  const projectedToolResults: NativeToolResultProjection[] = [];
+  for (const result of completedToolResults) {
+    const message = messages[result.index];
+    if (result.index >= activeTailStart || typeof message.content !== 'string') {
+      selected.add(result.index);
+      continue;
+    }
+    projectedToolResults.push({index: result.index, toolCallId: result.toolCallId,
+      recordRef: 'native-record:' + snapshot.sha256 + ':' + result.index,
+      originalBytes: Buffer.byteLength(message.content), contentDigest: createHash('sha256').update(message.content, 'utf8').digest('hex'), contextHandle: null});
+  }
+  const retainedIndices = [...selected].sort((a, b) => a - b);
+  const projectedToolResultIndices = projectedToolResults.map(result => result.index);
+  const retainedIndexSet = new Set(retainedIndices);
+  if (projectedToolResultIndices.some(index => retainedIndexSet.has(index))) fail('COMPACTION_TOOL_PAIRS', 'A native tool result cannot be both retained and projected.');
+  const projectionRecordBytes = new Map(projectedToolResults.map(projection => [projection.index, jsonBytes(projectedMessage(projection))]));
+  const retainedBytes = retainedIndices.reduce((bytes, index) => bytes + jsonBytes(publicRecord(messages[index])), 0)
+    + projectedToolResults.reduce((bytes, projection) => bytes + projectionRecordBytes.get(projection.index)!, 0)
     + Buffer.byteLength(REFERENCE_HEADER + JSON.stringify(references));
+  const projectionSavings = projectedToolResults.reduce((savings, projection) => savings + jsonBytes(publicRecord(messages[projection.index])) - projectionRecordBytes.get(projection.index)!, 0);
   if (retainedBytes > MAX_RETAINED_BYTES) fail('COMPACTION_PROTECTION_LIMIT', 'Protected native records exceed 64 KiB.');
-  if (retainedIndices.length === messages.length) fail('COMPACTION_NO_REDUCTION', 'Every native record is protected; compaction cannot reduce this source.');
-  return {sourceSha256: snapshot.sha256, retainedIndices, references, retainedBytes,
-    retainedRefs: [...retainedIndices.map(index => 'native-record:' + snapshot.sha256 + ':' + index), ...references.map(ref => ref.kind + ':' + ref.id)],
+  if (retainedIndices.length + projectedToolResultIndices.length === messages.length && projectionSavings <= 0)
+    fail('COMPACTION_NO_REDUCTION', 'Every native record is protected; compaction cannot reduce this source.');
+  const evidenceIndices = [...retainedIndices, ...projectedToolResultIndices].sort((a, b) => a - b);
+  return {sourceSha256: snapshot.sha256, retainedIndices, projectedToolResultIndices, projectedToolResults, references, retainedBytes,
+    retainedRefs: [...evidenceIndices.map(index => 'native-record:' + snapshot.sha256 + ':' + index), ...references.map(ref => ref.kind + ':' + ref.id)],
     toolPairs, sourceInterval: null};
 }
 
 export function nativeCompactionEnvelope(prepared: PreparedNativeCompaction, candidateId: string, owner: NativeCompactionOwnerV1): NativeCompactionEnvelopeV1 {
   const plan = {version: 1 as const, candidateId, owner: structuredClone(owner), sourceSha256: prepared.sourceSha256,
-    retainedIndices: [...prepared.retainedIndices], references: structuredClone(prepared.references), maxRetainedBytes: MAX_RETAINED_BYTES as 65536};
+    retainedIndices: [...prepared.retainedIndices], projectedToolResultIndices: [...prepared.projectedToolResultIndices],
+    references: structuredClone(prepared.references), maxRetainedBytes: MAX_RETAINED_BYTES as 65536};
   const envelope = {plan, planDigest: createHash('sha256').update(JSON.stringify(plan)).digest('hex')};
   nativeCompactionEnvelopeSchema.parse(envelope);
   return envelope;

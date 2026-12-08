@@ -292,6 +292,33 @@ class AutomaticContainmentFixture(unittest.TestCase):
     def scope(self, requirement=None, current=lambda: None):
         return self.protection.contain_automatic(self.agent, self.required if requirement is None else requirement, self.binding, current, self.receipts.append, self.capability)
 
+    def test_projection_selection_preserves_active_tail_and_structured_results(self):
+        active = [
+            {"role": "user", "content": "original"},
+            {"role": "assistant", "content": "completed prose"},
+            {"role": "user", "content": "recent"},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "active-read"}]},
+            {"role": "tool", "tool_call_id": "active-read", "content": "exact active evidence"},
+        ]
+        self.assertEqual(self.protection.selection(active), ([0, 2, 3, 4], [], 1))
+        completed = [
+            {"role": "user", "content": "original"},
+            {"role": "assistant", "content": None, "tool_calls": [{"id": "complete-read"}]},
+            {"role": "tool", "tool_call_id": "complete-read", "content": "exact evidence 界"},
+            {"role": "assistant", "content": "completed prose"},
+            {"role": "user", "content": "recent"},
+        ]
+        self.assertEqual(self.protection.selection(completed), ([0, 1, 4], [2], 1))
+        projection = self.protection._tool_result_projection(completed[2], "native-record:" + "d" * 64 + ":2")
+        evidence = json.loads(projection["content"])
+        exact = "exact evidence 界"
+        self.assertEqual(evidence["originalBytes"], len(exact.encode("utf8")))
+        self.assertEqual(evidence["contentDigest"], hashlib.sha256(exact.encode("utf8")).hexdigest())
+        self.assertIsNone(evidence["contextHandle"])
+        structured = json.loads(json.dumps(completed))
+        structured[2]["content"] = {"z": 1, "a": "界"}
+        self.assertEqual(self.protection.selection(structured), ([0, 1, 2, 4], [], 1))
+
     def test_all_native_call_shapes_refuse_without_replacing_or_mutating_the_live_list(self):
         before = json.loads(json.dumps(self.messages))
         with self.scope():
@@ -878,15 +905,16 @@ class WorkerFixture(unittest.TestCase):
         self.assertLess(len(applied["messages"]), len(snapshot["messages"]))
         self.assertEqual(applied["messages"], json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))["messages"])
 
-    def protected_compaction_fixture(self, distinct_turns=True, extra_user_text="", abort_on_summary_failure=True):
+    def protected_compaction_fixture(self, distinct_turns=True, extra_user_text="", abort_on_summary_failure=True, tool_output="M04_SOURCE_EVIDENCE: verified revision 7", include_old_prose=True):
         self.hello(config={"compression": {"enabled": True, "protect_first_n": 0, "protect_last_n": 2, "abort_on_summary_failure": abort_on_summary_failure}, "auxiliary": {"background_review": {"enabled": False}}})
         history = [{"role": "user", "content": "M04_UNRESOLVED_REQUIREMENT: retain the old API and evidence source src/api.ts revision 7." + extra_user_text}]
-        for index in range(6):
-            history += [{"role": "assistant", "content": f"Old explanatory paragraph {index}: " + "This completed investigation may be summarized. " * 80}]
-            if distinct_turns:
-                history += [{"role": "user", "content": f"Completed question {index}; continue with the retained API constraint."}]
+        if include_old_prose:
+            for index in range(6):
+                history += [{"role": "assistant", "content": f"Old explanatory paragraph {index}: " + "This completed investigation may be summarized. " * 80}]
+                if distinct_turns:
+                    history += [{"role": "user", "content": f"Completed question {index}; continue with the retained API constraint."}]
         history += [{"role": "assistant", "content": None, "tool_calls": [{"id": "m04-read", "type": "function", "function": {"name": "repository_read", "arguments": '{"resourceId":"approved"}'}}]},
-                    {"role": "tool", "tool_call_id": "m04-read", "content": "M04_SOURCE_EVIDENCE: verified revision 7"},
+                    {"role": "tool", "tool_call_id": "m04-read", "content": tool_output},
                     {"role": "user", "content": "M04_RECENT_USER: preserve this exact 日本語 text."}]
         params = {"ctx": {"threadId": "m04-protected", "runId": "first", "epoch": 1}, "modelId": "fixture-model", "accountId": None, "prompt": "PLAIN_REPLY_ONLY", "history": history,
                   "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("m04-protected")}
@@ -894,9 +922,10 @@ class WorkerFixture(unittest.TestCase):
         self.until_settled()
         source = self.request("agent.history", {})
         last_user = max(index for index, message in enumerate(source["messages"]) if message.get("role") == "user")
-        kept = [index for index, message in enumerate(source["messages"]) if message.get("role") in ("user", "system", "developer", "tool") or message.get("tool_calls") or index >= last_user]
+        projected = [index for index, message in enumerate(source["messages"]) if message.get("role") == "tool" and index < last_user]
+        kept = [index for index, message in enumerate(source["messages"]) if message.get("role") in ("user", "system", "developer") or message.get("tool_calls") or index >= last_user]
         plan = {"version": 1, "candidateId": "candidate-protected", "owner": {"threadId": "m04-protected", "runId": "compact-run", "epoch": 2, "workspaceId": "workspace", "modelId": "fixture-model", "accountId": None,
-                 "generation": 1, "instructionDigest": "b" * 64, "toolRegistryDigest": "c" * 64}, "sourceSha256": source["historySha256"], "retainedIndices": kept,
+                 "generation": 1, "instructionDigest": "b" * 64, "toolRegistryDigest": "c" * 64}, "sourceSha256": source["historySha256"], "retainedIndices": kept, "projectedToolResultIndices": projected,
                 "references": [{"kind": "PENDING_APPROVAL", "id": "request:approval", "revision": 3, "digest": "d" * 64},
                                {"kind": "SOURCE_EVIDENCE", "id": "capture:source", "revision": "captured-file-revision-7", "digest": "e" * 64}], "maxRetainedBytes": 65536}
         protection = {"plan": plan, "planDigest": hashlib.sha256(json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode("utf8")).hexdigest()}
@@ -917,6 +946,19 @@ class WorkerFixture(unittest.TestCase):
             expected = public(source["messages"][index])
             self.assertIn(expected, after[position:], "Protected native record was lost or reordered")
             position = after.index(expected, position) + 1
+        self.assertEqual(len(plan["projectedToolResultIndices"]), 1)
+        projected_index = plan["projectedToolResultIndices"][0]
+        self.assertEqual(source["messages"][projected_index]["tool_call_id"], "m04-read")
+        projected = [message for message in after if message.get("role") == "tool" and message.get("tool_call_id") == "m04-read"]
+        self.assertEqual(len(projected), 1)
+        evidence = json.loads(projected[0]["content"])
+        self.assertEqual(evidence["status"], "NATIVE_TOOL_RESULT_PROJECTION")
+        self.assertEqual(evidence["tool_call_id"], "m04-read")
+        self.assertEqual(evidence["recordRef"], "native-record:" + source["historySha256"] + ":" + str(projected_index))
+        self.assertEqual(evidence["originalBytes"], len("M04_SOURCE_EVIDENCE: verified revision 7".encode("utf8")))
+        self.assertEqual(evidence["contentDigest"], hashlib.sha256("M04_SOURCE_EVIDENCE: verified revision 7".encode("utf8")).hexdigest())
+        self.assertIsNone(evidence["contextHandle"])
+        self.assertNotIn("M04_SOURCE_EVIDENCE: verified revision 7", projected[0]["content"])
         self.assertIsInstance(receipt, dict, "Native application lacks a checked protection/archive receipt")
         self.assertEqual(receipt["status"], "APPLIED")
         self.assertEqual(receipt["sourceSha256"], source["historySha256"])
@@ -931,6 +973,22 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))["messages"], applied["messages"])
         self.assertLess(receipt["afterBytes"], receipt["beforeBytes"])
 
+    def test_m04_large_completed_tool_output_compacts_to_a_bounded_archive_projection(self):
+        tool_output = "M04_LARGE_TOOL_OUTPUT: verified revision 7\n" + "x" * 70000
+        _params, source, plan, compact = self.protected_compaction_fixture(tool_output=tool_output, include_old_prose=False)
+        applied = self.request("agent.compact", compact)
+        receipt = applied.get("protection")
+        self.assertTrue(applied["compacted"], receipt)
+        self.assertLess(receipt["retainedBytes"], 65536)
+        self.assertLess(receipt["afterBytes"], receipt["beforeBytes"])
+        projected = [message for message in applied["messages"] if message.get("role") == "tool" and message.get("tool_call_id") == "m04-read"]
+        self.assertEqual(len(projected), 1)
+        evidence = json.loads(projected[0]["content"])
+        self.assertEqual(evidence["originalBytes"], len(tool_output.encode("utf8")))
+        self.assertEqual(evidence["contentDigest"], hashlib.sha256(tool_output.encode("utf8")).hexdigest())
+        self.assertEqual(evidence["recordRef"], "native-record:" + source["historySha256"] + ":" + str(plan["projectedToolResultIndices"][0]))
+        self.assertNotIn(tool_output, projected[0]["content"])
+
     def test_m04_protection_refuses_opaque_revisions_for_pending_approvals(self):
         params, source, plan, compact = self.protected_compaction_fixture()
         calls = list(self.host_calls)
@@ -941,6 +999,25 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(self.host_calls, calls)
         self.assertEqual(self.request("agent.history", {})["messages"], source["messages"])
         self.assertFalse(Path(params["sessionPath"] + ".history-" + source["historySha256"] + ".json").exists())
+
+    def test_m04_protection_rejects_missing_or_overlapping_projection_evidence(self):
+        params, source, plan, compact = self.protected_compaction_fixture()
+        calls = list(self.host_calls)
+        mutations = (
+            ("missing", lambda: plan.pop("projectedToolResultIndices")),
+            ("overlap", lambda: plan.__setitem__("projectedToolResultIndices", plan["retainedIndices"][:1])),
+        )
+        for mutation, mutate in mutations:
+            with self.subTest(mutation=mutation):
+                original = json.loads(json.dumps(plan))
+                mutate()
+                compact["compactionProtection"]["planDigest"] = hashlib.sha256(json.dumps(plan, ensure_ascii=False, separators=(",", ":")).encode("utf8")).hexdigest()
+                failure = self.request("agent.compact", compact, error_code="ProtectionError")
+                self.assertIn("SOURCE_MISMATCH", failure["message"])
+                self.assertEqual(self.host_calls, calls)
+                self.assertEqual(self.request("agent.history", {})["messages"], source["messages"])
+                self.assertFalse(Path(params["sessionPath"] + ".history-" + source["historySha256"] + ".json").exists())
+                plan.clear(); plan.update(original)
 
     def test_m04_protection_rejects_wrong_maintenance_run_and_epoch_before_summary(self):
         params, source, _plan, compact = self.protected_compaction_fixture()
