@@ -69,3 +69,8 @@
 .memory-empty>p{margin:0;max-width:42ch;color:var(--muted);font-size:12px;font-weight:400;line-height:18px}
 .memory-empty>button{margin-top:4px;min-height:32px}
 @media (max-width:340px){.memory-empty{padding:12px}.memory-empty>button{width:100%}}
+
+.memory-delete-actions{display:flex;flex:1 1 220px;gap:8px;min-width:0;margin-right:auto;align-items:flex-start}
+.memory-delete-actions .memory-delete-confirm{flex:1 1 160px;margin-right:0;min-height:32px}
+.memory-delete-cancel{min-height:32px;padding:6px 10px;font-size:12px;line-height:18px;flex:0 0 auto}
+@media (max-width:340px){.memory-delete-actions{display:grid;grid-template-columns:minmax(0,1fr);width:100%}.memory-delete-actions .memory-delete-confirm,.memory-delete-cancel{width:100%}}
