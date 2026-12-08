@@ -94,3 +94,59 @@ it('shows the exact source-bound check observation and keeps manual refresh expl
   expect(refreshed.filter(query => query.includes('refresh=1'))).toHaveLength(1);
   await page.close();
 });
+
+it('moves focus to the Title input after keyboard and pointer activation of New draft PR', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await browserExpect(page.locator('.pr-draft-form input').first()).toBeFocused({ timeout: 8000 });
+  expect(await page.evaluate(() => (document.activeElement as HTMLElement)?.closest('.pr-draft-form') !== null)).toBe(true);
+  // cancel returns focus to the trigger
+  await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+  await browserExpect(trigger).toBeFocused({ timeout: 8000 });
+  // pointer activation lands on Title too
+  await trigger.click();
+  await browserExpect(page.locator('.pr-draft-form input').first()).toBeFocused({ timeout: 8000 });
+  await page.close();
+});
+
+it('returns focus to New draft PR when preparation fails', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await page.unroute('**/api/git**');
+  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  await browserExpect(trigger).toBeFocused({ timeout: 8000 });
+  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
+  await page.close();
+});
+
+it('wires link validation errors to the input and clears them when valid', async () => {
+  const page = await mount(false, []);
+  const input = page.locator('.pr-link-form input');
+  await input.fill('0');
+  await input.blur();
+  const error = page.locator('#pr-link-error');
+  await browserExpect(error).toHaveText('Enter a pull request number, for example 12.');
+  expect(await error.getAttribute('role')).toBe('alert');
+  expect(await input.getAttribute('aria-invalid')).toBe('true');
+  expect(await input.getAttribute('aria-describedby')).toContain('pr-link-error');
+  await input.fill('12');
+  await browserExpect(page.locator('#pr-link-error')).toHaveCount(0);
+  expect(await input.getAttribute('aria-invalid')).toBeNull();
+  expect((await input.getAttribute('aria-describedby')) ?? '').not.toContain('pr-link-error');
+  await page.close();
+});
+
+it('keeps compact controls at least 28px high', async () => {
+  const page = await mount(false, [{ number: 7, title: 'Add the thing', url: 'https://x', state: 'OPEN' }], detailFixture);
+  for (const name of ['Refresh', 'New draft PR', 'Link']) {
+    const box = await page.getByRole('button', { name, exact: true }).boundingBox();
+    expect(box, name).not.toBeNull();
+    expect(box!.height, name).toBeGreaterThanOrEqual(28);
+  }
+  await page.close();
+});
