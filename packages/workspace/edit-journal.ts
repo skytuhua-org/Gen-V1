@@ -41,8 +41,8 @@ function readFileSyncBounded(path: string, maxBytes: number): Buffer {
   } finally { closeSync(fd); }
 }
 
-function corruptJournalBlob(): never {
-  throw new HarnessError("EDIT_JOURNAL_BLOB_CORRUPT", "A content-addressed journal blob is corrupt or tampered; restore a valid copy or remove the invalid digest object before retrying.");
+function throwCorruptJournalBlob(ref: string): never {
+  throw new HarnessError("EDIT_JOURNAL_BLOB_CORRUPT", `Journal blob ${ref} is corrupt or tampered; restore a valid copy or remove that digest object before retrying.`, { ref });
 }
 
 function existingBlobState(target: string, data: Buffer): "absent" | "valid" | "corrupt" {
@@ -218,7 +218,7 @@ export class EditJournal {
     const target = join(this.blobRoot, ref);
     const existing = existingBlobState(target, data);
     if (existing === "valid") return ref;
-    if (existing === "corrupt") corruptJournalBlob();
+    if (existing === "corrupt") throwCorruptJournalBlob(ref);
     const temporary = join(this.blobRoot, `.${ref}.${randomUUID()}.tmp`);
     let file: number | undefined;
     try {
@@ -243,7 +243,7 @@ export class EditJournal {
         if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
         const raced = existingBlobState(target, data);
         if (raced === "valid") return ref;
-        corruptJournalBlob();
+        throwCorruptJournalBlob(ref);
       }
       return ref;
     } finally {

@@ -99,6 +99,8 @@ it("publishes journal blobs atomically and reuses digest-equal objects idempoten
   expect(journal.writeBlob(data)).toBe(ref);
   expect(await readdir(root)).toEqual([ref]);
   expect(journal.readBlob(ref)).toEqual(data);
+  const reopened = new Store(store.dataDir);
+  try { expect(new EditJournal(reopened).readBlob(ref)).toEqual(data); } finally { reopened.close(); }
 });
 
 it("fails closed on corrupt digest custody without replacing torn bytes", async () => {
