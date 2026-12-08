@@ -58,8 +58,8 @@ describe("Pi progressive tool exposure", () => {
       expect(session.getActiveToolNames()).toContain("task_finish");
       const activeNames = new Set(session.getActiveToolNames());
       const activeSchemaBytes = schemaBytes(session.getAllTools().filter(tool => activeNames.has(tool.name)));
-      expect(activeSchemaBytes).toBe(32300);
-      expect(schemaBytes(base) - activeSchemaBytes).toBe(1828);
+      expect(activeSchemaBytes).toBe(27787);
+      expect(schemaBytes(base) - activeSchemaBytes).toBe(1493);
       for (const name of ["repository_map", "repository_status", "repository_log", "database_inspect", "pdf_inspect"]) expect(session.getActiveToolNames()).not.toContain(name);
       expect(session.getCallableToolNames()).toContain("repository_map");
       for (const name of ["database_prepare", "pdf_prepare", "ui_create_widget"]) expect(session.getActiveToolNames()).toContain(name);
@@ -94,7 +94,7 @@ describe("Pi progressive tool exposure", () => {
     expect(initialCandidate).not.toContain("database_prepare");
     expect(initialCandidate).not.toContain("pdf_prepare");
     expect(initialCandidate).not.toContain("ui_create_widget");
-    expect(schemaBytes(base) - schemaBytes(conservative.filter(tool => initialConservative.has(tool.name)))).toBe(2386);
-    expect(schemaBytes(base) - schemaBytes(candidate.filter(tool => initialCandidate.has(tool.name)))).toBe(9318);
+    expect(schemaBytes(base) - schemaBytes(conservative.filter(tool => initialConservative.has(tool.name)))).toBe(2051);
+    expect(schemaBytes(base) - schemaBytes(candidate.filter(tool => initialCandidate.has(tool.name)))).toBe(8869);
   });
 });
