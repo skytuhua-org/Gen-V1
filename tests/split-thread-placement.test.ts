@@ -1,7 +1,7 @@
 import {describe,expect,it} from 'vitest';
 import {createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../packages/core/split-workspace-layout.ts';
 import {threadPlacementCommand,threadReconciliationCommand} from '../apps/web/src/split-thread-placement.ts';
-import {chooseCascadeIndex,raiseFloatingPlacement,readConversationPlacement,readUnresolvedPlacementIntent,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
+import {chooseCascadeIndex,capturePlacementExpectation,raiseFloatingPlacement,readConversationPlacement,readUnresolvedPlacementIntent,type ConversationPlacementRecord,type PendingPlacementIntent} from '../apps/web/src/conversation-placement.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 const thread={id:'thread-a',projectId:'project-a',title:'First',projectName:'One'} as Thread;
 describe('existing conversation placement',()=>{
@@ -68,5 +68,27 @@ describe('floating cascade and stacking placement',()=>{
   const consumedRaw=JSON.stringify({...stored,pending:{...pending,baseRevision:layout.revision-1}}),consumed=readConversationPlacement(consumedRaw,layout,[thread,second],{width:1600,height:900});
   expect(consumed.pending).toBeUndefined();
   expect(readUnresolvedPlacementIntent(consumedRaw,layout)).toBeUndefined();
+ });
+ it('reconciles a pending detach without restoring pre-raise floating order',()=>{
+  const second={...thread,id:'thread-b',title:'Second'} as Thread,third={...thread,id:'thread-c',title:'Third'} as Thread;
+  const viewA={id:'thread:thread-a',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-a',projectId:'project-a'}} as const;
+  const viewB={id:'thread:thread-b',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-b',projectId:'project-a'}} as const;
+  const viewC={id:'thread:thread-c',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-c',projectId:'project-a'}} as const;
+  let layout=createSplitWorkspaceLayout();
+  layout=applySplitWorkspaceCommand(layout,'view.open',{paneId:'pane-main',view:viewA});
+  layout=applySplitWorkspaceCommand(layout,'view.open',{paneId:'pane-main',view:viewB});
+  layout=applySplitWorkspaceCommand(layout,'view.open',{paneId:'pane-main',view:viewC});
+  layout=applySplitWorkspaceCommand(layout,'view.park',{viewId:viewA.id});
+  layout=applySplitWorkspaceCommand(layout,'view.park',{viewId:viewB.id});
+  const beforeDetach=layout,pane=beforeDetach.panes['pane-main']!,expectation=capturePlacementExpectation(beforeDetach,{type:'view.park',payload:{viewId:viewC.id}},'pane-main');
+  const pending={id:'pending',kind:'detach',baseRevision:beforeDetach.revision,targetViewId:viewC.id,desiredMainSelection:{kind:'empty'},desiredMainPaneId:'pane-main',floatingAdd:{[viewC.id]:{view:viewC,rect:{x:96,y:96,width:480,height:680}}},floatingRemove:[],expectation} as PendingPlacementIntent;
+  const raisedWhilePending={
+   [viewB.id]:{view:beforeDetach.views[viewB.id]!,rect:{x:72,y:72,width:480,height:680}},
+   [viewA.id]:{view:beforeDetach.views[viewA.id]!,rect:{x:48,y:48,width:480,height:680}},
+  };
+  const stored={version:1,workspaceId:beforeDetach.id,mainPaneId:'pane-main',mainSelection:{kind:'empty'},floating:raisedWhilePending,mainBasis:{paneId:'pane-main',activeViewId:pane.activeViewId??null,viewIds:[...pane.viewIds],revision:beforeDetach.revision},pending} as ConversationPlacementRecord;
+  const acknowledged=applySplitWorkspaceCommand(beforeDetach,'view.park',{viewId:viewC.id});
+  const read=readConversationPlacement(JSON.stringify(stored),acknowledged,[thread,second,third],{width:1600,height:900});
+  expect(Object.keys(read.floating)).toEqual([viewB.id,viewA.id,viewC.id]);
  });
 });

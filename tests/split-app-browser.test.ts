@@ -35,13 +35,14 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  },120000);
  afterAll(async()=>{try{await browser?.close();}finally{if(server&&server.exitCode===null){server.kill();await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);server!.once('exit',()=>{clearTimeout(timer);resolve();});});}}});
 
- async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal'}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical'}={}){
+ async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal',thirdThread=false}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical';thirdThread?:boolean}={}){
   const page=await browser!.newPage({viewport:{width,height}});page.setDefaultTimeout(20000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));const consoleMessages:string[]=[];page.on('console',message=>{if(['error','warning'].includes(message.type())&&consoleMessages.length<20)consoleMessages.push(message.type()+': '+message.text());});
   await page.addInitScript((initialMode)=>{if(window.parent===window){localStorage.setItem('harness:selected-thread','thread-a');if(initialMode==='split')localStorage.setItem('harness:workspace-mode:v3','split');(window as any).__pluginMessageLog=[];window.addEventListener('message',event=>{const value=event.data as any;if(value&&typeof value.type==='string'&&value.type.startsWith('gen.plugin'))(window as any).__pluginMessageLog.push({type:value.type,pluginId:value.pluginId,session:value.session,origin:event.origin,ports:event.ports.length,sourceFrame:Array.from(document.querySelectorAll('iframe')).findIndex(frame=>frame.contentWindow===event.source),at:Math.round(performance.now())});},true);}},mode);
   const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic artifact retained in the original renderer'}}}});
   const main={...snapshot.threads[0]!,id:'thread-a',title:'First investigation',projectId:'project-a',projectName:'First project',modelId:'test/model-a'};
   snapshot.threads=[main,{...main,id:'thread-b',title:'Second investigation',projectId:'project-b',projectName:'Second project',modelId:'test/model-b'},{...main,id:'agent-a',title:'Inspect source',kind:'delegate',parentThreadId:'thread-a',status:'working'},{...main,id:'side-a',title:'Related discussion',kind:'side',sideParentId:'thread-a'}];
+  if(thirdThread)snapshot.threads.push({...main,id:'thread-c',title:'Third investigation',projectId:'project-a',projectName:'First project',modelId:'test/model-a'});
   if(unstarted)snapshot.threads[0]!.sessionPath=null;
   snapshot.activeThreadId='thread-a';snapshot.settings.theme='dark';snapshot.settings.modelId='test/model-a';snapshot.messages=[{...snapshot.messages[0]!,id:'message-a',threadId:'thread-a',content:'First transcript only'},{...snapshot.messages[0]!,id:'message-b',threadId:'thread-b',content:'Second transcript only'}];
   snapshot.artifacts[0]={...snapshot.artifacts[0]!,threadId:'thread-a',messageId:'message-a'};snapshot.userStates[0]={...snapshot.userStates[0]!,threadId:'thread-a'};
@@ -206,6 +207,33 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(await aDraft.inputValue()).toBe('Raising keeps this composer draft');expect(host.errors).toEqual([]);
   }finally{await page.close();}
  },30000);
+
+ it('placement acknowledgement preserves floating order raised while pending',async()=>{
+  const host=await fixture({thirdThread:true}),{page}=host;let release!:()=>void,received!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{received=resolve;});
+  try{
+   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
+   const detach=async(viewId:string,paneId:string)=>{
+    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   };
+   await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
+   const thirdView={id:'thread:thread-c',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-c',projectId:'project-a'}} as const;
+   await host.issue('view.open',{paneId:'pane-main',view:thirdView});
+   await page.route('**/api/split-workspace/commands',async route=>{const command=route.request().postDataJSON() as HostCommand;if(command.type==='split-workspace.view.park'&&command.payload.viewId==='thread:thread-c'){received();await held;}await route.fallback();});
+   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+   await requested;
+   const beforeBox=(await aView.boundingBox())!;await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
+   await pw.poll(async()=>Object.keys((await placement()).floating).slice(0,2)).toEqual(['thread:thread-b','thread:thread-a']);
+   release();
+   await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   await pw(page.locator('[data-split-view="thread:thread-c"]')).toHaveAttribute('data-floating','true');
+   expect(Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a','thread:thread-c']);
+   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a','thread:thread-c']);
+   expect(host.errors).toEqual([]);
+  }finally{release();await page.close();}
+ },60000);
 
  it('archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{

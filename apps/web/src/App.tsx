@@ -1600,7 +1600,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const placementBase=(layout:SplitWorkspaceLayout,mainPaneId:string):ConversationPlacementRecord=>mainPlacement??{version:1,workspaceId:layout.id,mainPaneId,mainSelection:{kind:'new'},floating:{},mainBasis:mainBasisOf(layout,mainPaneId)};
   // Placement commands all follow pending-intent → acknowledged send → commit-or-recover (T02/T03). commit runs only when the expectation holds.
-  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout)=>void)=>{
+  const runPlacementCommand=async(base:ConversationPlacementRecord,intent:PendingPlacementIntent,type:string,payload:Record<string,unknown>,commit:(next:SplitWorkspaceLayout,floating:ConversationPlacementRecord['floating'])=>void)=>{
     writePlacementRecord({...base,pending:intent});
     try{
       await prepareWorkspace();
@@ -1613,8 +1613,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
         if(!(cause instanceof ApiError)||cause.code!=='WORKSPACE_CHANGED')throw cause;
         next=await convSplitState.send(type,payload);
       }
-      if(expectationHolds(next,intent.expectation))commit(next);
-      else writePlacementRecord({...base,pending:undefined,recovery:'layout-changed'});
+      const committedRaw=readPlacementRaw(next.id),committedFloating=committedRaw?readConversationPlacement(committedRaw,next,snapshot.threads,{width:window.innerWidth,height:window.innerHeight},selectedId).floating:base.floating;
+      if(expectationHolds(next,intent.expectation))commit(next,committedFloating);
+      else writePlacementRecord({...base,floating:committedFloating,pending:undefined,recovery:'layout-changed'});
     }catch(cause){const message=messageOf(cause);convSplitState.dismissError(message);reportError(message);}
   };
   // Detach parks the conversation and floats it on the same plane; main becomes explicitly empty (T02/R02).
@@ -1624,8 +1625,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const mainPaneId=resolveMainPaneId(current),base=placementBase(current,mainPaneId),viewport={width:window.innerWidth,height:window.innerHeight},cascadeIndex=chooseCascadeIndex(base.floating),rect=clampChatRect(requestedRect??{...DEFAULT_FLOAT_RECT,x:DEFAULT_FLOAT_RECT.x+cascadeIndex*24,y:DEFAULT_FLOAT_RECT.y+cascadeIndex*24},viewport);
     const expectation=capturePlacementExpectation(current,{type:'view.park',payload:{viewId:view.id}},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'detach',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'empty'},desiredMainPaneId:mainPaneId,floatingAdd:{[view.id]:{view,rect}},floatingRemove:[],expectation};
-    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},next=>{
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:{...base.floating,[view.id]:{view,rect}},mainBasis:mainBasisOf(next,mainPaneId)});
+    await runPlacementCommand(base,intent,'view.park',{viewId:view.id},(next,floating)=>{
+      const nextFloating=floating[view.id]?floating:{...floating,[view.id]:{view,rect}};
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next);
       placedThread.current=focusedThreadId??null;setSelectedId(focusedThreadId??null);removeStored(storageKeys.selectedThread);/* Selection remains usable. */
     });
@@ -1638,9 +1640,9 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const base=placementBase(current,mainPaneId);
     const expectation=capturePlacementExpectation(current,{type:'view.open',payload:{paneId:mainPaneId,view,placement:'replace'}},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'return',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:{kind:'thread',threadId},desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},next=>{
-      const floating={...base.floating};delete floating[view.id];
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating,mainBasis:mainBasisOf(next,mainPaneId)});
+    await runPlacementCommand(base,intent,'view.open',{paneId:mainPaneId,view,placement:'replace'},(next,floating)=>{
+      const nextFloating={...floating};delete nextFloating[view.id];
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:{kind:'thread',threadId},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
     });
   };
@@ -1653,11 +1655,11 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     const payload={paneId,newPaneId:'pane-'+crypto.randomUUID(),splitId:'split-'+crypto.randomUUID(),axis:edge==='left'||edge==='right'?'horizontal':'vertical',before:edge==='left'||edge==='top',view,...(outer?{outer:true}:{})};
     const expectation=capturePlacementExpectation(current,{type:'pane.split',payload},mainPaneId);
     const intent:PendingPlacementIntent={id:crypto.randomUUID(),kind:'dock',baseRevision:current.revision,targetViewId:view.id,desiredMainSelection:base.mainSelection,desiredMainPaneId:mainPaneId,floatingAdd:{},floatingRemove:[view.id],expectation};
-    await runPlacementCommand(base,intent,'pane.split',payload,next=>{
-      const floating={...base.floating};delete floating[view.id];
+    await runPlacementCommand(base,intent,'pane.split',payload,(next,floating)=>{
+      const nextFloating={...floating};delete nextFloating[view.id];
       const activeViewId=next.panes[mainPaneId]?.activeViewId,activeView=activeViewId?next.views[activeViewId]:undefined;
       const activeThreadId=activeView?.kind==='thread'&&activeView.binding.authority.kind==='local'?activeView.binding.threadId:undefined;
-      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating,mainBasis:mainBasisOf(next,mainPaneId)});
+      writePlacementRecord({version:1,workspaceId:next.id,mainPaneId,mainSelection:activeThreadId?{kind:'thread',threadId:activeThreadId}:{kind:'empty'},floating:nextFloating,mainBasis:mainBasisOf(next,mainPaneId)});
       const focusedThreadId=focusedSplitThread(next)??threadId;placedThread.current=focusedThreadId;setSelectedId(focusedThreadId);writeString(storageKeys.selectedThread,threadId);/* Selection remains usable. */
     });
   };
