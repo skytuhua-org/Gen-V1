@@ -25,6 +25,7 @@ function SkillEditor({skill,act,locked}:{skill:SkillSummary;act:Act;locked:boole
  return <div className="skill-editor">
   {skill.migrationError&&<p className="skill-notice" role="status">{skill.migrationError} Saved instructions, supporting files, history and drafts remain available to read.</p>}
   {archived&&!skill.migrationError&&<p className="skill-notice" role="status">This skill is archived. Restore it from the skill list before editing.</p>}
+  {archived&&!skill.migrationError&&dirty&&<p className="skill-notice" role="status">A recovered draft is shown read-only. Copy or discard it before restoring this skill.</p>}
   <form onSubmit={event=>{event.preventDefault();void save();}}>
    <label>Description<input aria-label={`Description for ${skill.name}`} value={draft.description} disabled={writeDisabled} readOnly={archived} maxLength={skill.migrationError?1024:60} onChange={event=>edit({...draft,description:event.target.value})}/></label>
    <label>Instructions<textarea aria-label={`Instructions for ${skill.name}`} value={draft.content} disabled={writeDisabled} readOnly={archived} rows={7} onChange={event=>edit({...draft,content:event.target.value})}/></label>
