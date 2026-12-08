@@ -539,7 +539,7 @@ export class DurableWakeupScheduler {
         if (!this.setOccurrenceIfCurrentClaim(key, delivery.occurrence.claimGeneration, { state: "CANCELLED", leaseExpiresAtMs: null })) return;
         const wakeup = this.getWakeup(delivery.wakeup.wakeupId);
         if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === key)
-          this.store.put("backgroundWakeup", wakeup.wakeupId, null, { ...wakeup, state: "PENDING", leaseExpiresAtMs: null, occurrenceKey: null, updatedAt: iso(this.now()) });
+          this.store.put("backgroundWakeup", wakeup.wakeupId, null, this.pendingAfterCancelledClaim(wakeup, this.now()));
       });
       return;
     }
@@ -659,6 +659,21 @@ export class DurableWakeupScheduler {
         return;
       }
     }
+  }
+
+  /** A cancelled occurrence remains historical, so re-arming one-shot work
+   * needs a fresh revision/key rather than reusing the cancelled receipt key. */
+  private pendingAfterCancelledClaim(wakeup: WakeupRecord, stamp: number): WakeupRecord {
+    const rearm = wakeup.trigger.kind === "AT_UTC";
+    return {
+      ...wakeup,
+      state: "PENDING",
+      scheduleRevision: rearm ? wakeup.scheduleRevision + 1 : wakeup.scheduleRevision,
+      nextDueAtMs: rearm ? wakeup.trigger.dueAtMs : wakeup.nextDueAtMs,
+      leaseExpiresAtMs: null,
+      occurrenceKey: null,
+      updatedAt: iso(stamp),
+    };
   }
 
   private setOccurrenceIfCurrentClaim(key: string, claimGeneration: number, patch: Partial<BackgroundOccurrenceV1>): boolean {
@@ -867,14 +882,7 @@ export class DurableWakeupScheduler {
           this.store.put("backgroundOccurrence", occurrence.occurrenceKey, null, { ...occurrence, state: "CANCELLED", leaseExpiresAtMs: null, updatedAt: iso(stamp) });
           const wakeup = this.getWakeup(occurrence.wakeupId);
           if (wakeup?.state === "CLAIMED" && wakeup.occurrenceKey === occurrence.occurrenceKey && wakeup.scheduleRevision === occurrence.scheduleRevision)
-            this.store.put("backgroundWakeup", wakeup.wakeupId, null, {
-              ...wakeup,
-              state: "PENDING",
-              nextDueAtMs: wakeup.trigger.kind === "AT_UTC" ? wakeup.trigger.dueAtMs : wakeup.nextDueAtMs,
-              leaseExpiresAtMs: null,
-              occurrenceKey: null,
-              updatedAt: iso(stamp),
-            });
+            this.store.put("backgroundWakeup", wakeup.wakeupId, null, this.pendingAfterCancelledClaim(wakeup, stamp));
           cancelled++;
         }
       }

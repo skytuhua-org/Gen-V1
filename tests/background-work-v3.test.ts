@@ -2671,14 +2671,23 @@ describe("M10 v6 completeness regressions", () => {
     const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "t", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
     const schedulerInternals = scheduler as unknown as { dispatch: (delivery: unknown) => void };
     const originalDispatch = schedulerInternals.dispatch.bind(scheduler);
+    let pauseBeforeDispatch = true;
     schedulerInternals.dispatch = delivery => {
-      scheduler.pause(command("background.wakeup.pause"), wakeup.wakeupId);
+      if (pauseBeforeDispatch) {
+        pauseBeforeDispatch = false;
+        scheduler.pause(command("background.wakeup.pause"), wakeup.wakeupId);
+      }
       originalDispatch(delivery);
     };
     await scheduler.tick();
     expect(deliver).not.toHaveBeenCalled();
     expect(scheduler.occurrences(wakeup.wakeupId)[0]).toMatchObject({ state: "CANCELLED", leaseExpiresAtMs: null });
-    expect(scheduler.schedules()[0]).toMatchObject({ state: "PENDING", paused: true, occurrenceKey: null, leaseExpiresAtMs: null });
+    expect(scheduler.schedules()[0]).toMatchObject({ state: "PENDING", paused: true, occurrenceKey: null, leaseExpiresAtMs: null, scheduleRevision: wakeup.scheduleRevision + 1, nextDueAtMs: wakeup.trigger.kind === "AT_UTC" ? wakeup.trigger.dueAtMs : null });
+    scheduler.resume(command("background.wakeup.resume"), wakeup.wakeupId);
+    await scheduler.tick();
+    expect(deliver).toHaveBeenCalledTimes(1);
+    await waitFor(() => !scheduler.busy);
+    expect(scheduler.occurrences(wakeup.wakeupId).some(occurrence => occurrence.state === "DELIVERED" && occurrence.scheduleRevision === wakeup.scheduleRevision + 1)).toBe(true);
   });
 
   it.each([
@@ -2764,7 +2773,8 @@ describe("M10 v6 completeness regressions", () => {
 
   it("drain cancellation restores exact AT_UTC custody and retains interval cadence", async () => {
     const f = fixture();
-    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async () => ({ status: "DELIVERED" as const }) });
+    const deliver = vi.fn(async () => ({ status: "DELIVERED" as const }));
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
     cleanups.push(() => scheduler.stop());
     const dueAtMs = f.now();
     const at = scheduler.register(command("background.wakeup.register"), { wakeupId: "drain-at", taskId: "t", trigger: { kind: "AT_UTC", dueAtMs } });
@@ -2789,8 +2799,14 @@ describe("M10 v6 completeness regressions", () => {
     expect(result.cancelled).toBe(2);
     expect(f.store.get<BackgroundOccurrenceV1>("backgroundOccurrence", atKey)).toMatchObject({ state: "CANCELLED", leaseExpiresAtMs: null });
     expect(f.store.get<BackgroundOccurrenceV1>("backgroundOccurrence", intervalKey)).toMatchObject({ state: "CANCELLED", leaseExpiresAtMs: null });
-    expect(f.store.get("backgroundWakeup", at.wakeupId)).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, nextDueAtMs: dueAtMs });
-    expect(f.store.get("backgroundWakeup", interval.wakeupId)).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, nextDueAtMs: interval.nextDueAtMs });
+    expect(f.store.get("backgroundWakeup", at.wakeupId)).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, nextDueAtMs: dueAtMs, scheduleRevision: at.scheduleRevision + 1 });
+    expect(f.store.get("backgroundWakeup", interval.wakeupId)).toMatchObject({ state: "PENDING", occurrenceKey: null, leaseExpiresAtMs: null, nextDueAtMs: interval.nextDueAtMs, scheduleRevision: interval.scheduleRevision });
+    const restarted = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver });
+    cleanups.push(() => restarted.stop());
+    await restarted.tick();
+    expect(deliver.mock.calls.some(([delivery]) => delivery.wakeup.wakeupId === at.wakeupId)).toBe(true);
+    await waitFor(() => !restarted.busy);
+    expect(scheduler.occurrences(at.wakeupId).some(occurrence => occurrence.state === "DELIVERED" && occurrence.scheduleRevision === at.scheduleRevision + 1)).toBe(true);
   });
 });
 
