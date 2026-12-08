@@ -130,5 +130,5 @@
 @keyframes pr-draft-form-insert{from{opacity:0;max-height:0}to{opacity:1;max-height:720px}}
 @keyframes pr-draft-form-fade{from{opacity:0}to{opacity:1}}
 .live-pull-requests .pr-draft-form{animation:pr-draft-form-insert var(--ui-motion-insert) var(--ui-ease-enter) both;overflow:hidden}
-@media(prefers-reduced-motion:reduce){.live-pull-requests .pr-draft-form{animation:pr-draft-form-fade 80ms linear both}}
-:root[data-motion="reduced"] .live-pull-requests .pr-draft-form,:root[data-motion="off"] .live-pull-requests .pr-draft-form{animation:pr-draft-form-fade 80ms linear both}
+@media(prefers-reduced-motion:reduce){.live-pull-requests .pr-draft-form{animation:pr-draft-form-fade var(--ui-motion-press) var(--ui-ease-enter) both}}
+:root[data-motion="reduced"] .live-pull-requests .pr-draft-form,:root[data-motion="off"] .live-pull-requests .pr-draft-form{animation:pr-draft-form-fade var(--ui-motion-press) var(--ui-ease-enter) both}

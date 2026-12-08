@@ -305,6 +305,14 @@ it('keeps controls at least 44px high on coarse-pointer devices', async () => {
 
 it('keeps focus on Create draft PR after a failed creation', async () => {
   const page = await mount(false, []);
+  // The durable action pipeline keeps an unconfirmed outcome pending, so the
+  // failure that releases the form is a confirmed not-applied receipt for the
+  // exact submitted command.
+  await page.route('**/api/actions**', route => {
+    let operationId: string | undefined;
+    try { operationId = (route.request().postDataJSON() as { id?: string }).id; } catch { operationId = undefined; }
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ACTION_NOT_APPLIED', message: 'The action was not applied.', details: { state: 'not-applied', operationId } } }) });
+  });
   const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
   await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
   await trigger.click();
@@ -313,8 +321,8 @@ it('keeps focus on Create draft PR after a failed creation', async () => {
   await titleInput.fill('My draft');
   const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
   await browserExpect(submit).toBeEnabled({ timeout: 8000 });
-  // the synthetic fixture cannot complete the command pipeline, so creation fails —
-  // focus must return to the submit control and the form must stay open with values intact
+  // the host confirms the creation was not applied, so the form must release —
+  // focus returns to the submit control and the form stays open with values intact
   await submit.click();
   await browserExpect(submit).toBeFocused({ timeout: 8000 });
   await browserExpect(page.locator('.pr-draft-form')).toHaveCount(1);
