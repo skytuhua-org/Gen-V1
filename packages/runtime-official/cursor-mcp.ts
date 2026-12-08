@@ -10,6 +10,7 @@ export async function createCursorMcpGate(upstream: Pick<HostMcp, 'url' | 'heade
   const authorization = `Bearer ${randomBytes(32).toString('hex')}`;
   const allowed = new Set(names); const sockets = new Set<Socket>(); const outgoing = new Set<ClientRequest>();
   let closed = false;
+  let closePromise: Promise<void> | undefined;
   const http = createServer(async (request, response) => {
     const reject = (status: number) => { if (!response.headersSent) response.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify({ jsonrpc: '2.0', id: null, error: { code: -32000, message: 'Current Cursor host-tool authority is unavailable.' } })); };
     const supplied = request.headers.authorization ?? '';
@@ -56,9 +57,12 @@ export async function createCursorMcpGate(upstream: Pick<HostMcp, 'url' | 'heade
   http.on('connection', socket => { sockets.add(socket); socket.once('close', () => sockets.delete(socket)); });
   await new Promise<void>((resolve, reject) => { http.once('error', reject); http.listen(0, '127.0.0.1', resolve); });
   const address = http.address(); if (!address || typeof address === 'string') throw new Error('Cursor host gate did not bind.');
-  return { url: `http://127.0.0.1:${address.port}/mcp`, headers: { Authorization: authorization }, names: allowed, async close() {
-    if (closed) return; closed = true;
-    for (const request of outgoing) request.destroy(); for (const socket of sockets) socket.destroy();
-    await new Promise<void>(resolve => http.close(() => resolve()));
+  return { url: `http://127.0.0.1:${address.port}/mcp`, headers: { Authorization: authorization }, names: allowed, close() {
+    closed = true;
+    closePromise ??= (async () => {
+      for (const request of outgoing) request.destroy(); for (const socket of sockets) socket.destroy();
+      await new Promise<void>((resolve, reject) => http.close(error => error ? reject(error) : resolve()));
+    })();
+    return closePromise;
   } };
 }

@@ -1032,6 +1032,35 @@ test('rebinding a global shortcut rejects reserved keys and updates the control 
 });
 
 
+test('browser thread-switching reference and Reset use platform defaults', async ({page}) => {
+  const h = await fixture(page);
+  await page.waitForSelector('input[aria-label="Search threads"]');
+  await page.evaluate(() => document.body.focus());
+  await page.keyboard.press('Control+,');
+  await page.getByRole('tab', {name: 'Keyboard Shortcuts'}).click();
+  const input = page.getByRole('textbox', {name: 'Next open thread shortcut'});
+  await expect(input).toHaveValue('Alt+Shift+ArrowRight');
+  const reference = page.locator('[data-setting-id="harness-keyboard-reference"]');
+  await expect(reference.locator('[data-binding-id="thread-cycle-forward"]')).toContainText('Alt+Shift+→');
+  await expect(reference.locator('[data-binding-id="thread-cycle-backward"]')).toContainText('Alt+Shift+←');
+  await expect(reference).not.toContainText('Ctrl+tab');
+  const writes = () => h.commands.filter(command => command.type === 'settings.update');
+  await input.click();
+  await page.keyboard.press('Alt+Shift+P');
+  await expect(input).toHaveValue('Alt+Shift+P');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadCycleForward: 'Alt+Shift+P'}}});
+  const reset = page.getByRole('button', {name: 'Reset Next open thread to Alt+Shift+ArrowRight'});
+  await expect(reset).toBeVisible();
+  await reset.click();
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadCycleForward: 'Alt+Shift+ArrowRight'}}});
+  await expect(input).toHaveValue('Alt+Shift+ArrowRight');
+  const positional = page.getByRole('textbox', {name: 'Sidebar thread 1 shortcut'});
+  await positional.click();
+  await page.keyboard.press('Alt+Shift+1');
+  await expect(positional).toHaveValue('Alt+Shift+1');
+  await expect.poll(() => writes().map(command => command.payload)).toContainEqual({preferences: {keybindings: {threadSidebar1: 'Alt+Shift+1'}}});
+});
+
 test('closing Settings returns focus to the invoker', async ({page}) => {
   await fixture(page);
   const search = page.getByRole('textbox', {name: 'Search threads'});

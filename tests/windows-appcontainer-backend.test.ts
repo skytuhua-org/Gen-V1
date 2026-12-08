@@ -160,21 +160,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const f=await nativeFixture('already-exited-stop');
     await writeFile(join(f.workspace,'done.js'),"process.exit(0)");
     const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','done.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
-    const staging=join(f.base,'staging');
-    let exited=false;
-    for(let attempt=0;attempt<400&&!exited;attempt++){
-      try{
-        for(const entry of readdirSync(staging,{withFileTypes:true})){
-          if(!entry.isDirectory()||!entry.name.startsWith('gen-m03-'))continue;
-          try{
-            const status=JSON.parse(await readFile(join(staging,entry.name,'status.json'),'utf8'));
-            if(status.state==='EXITED'&&status.jobProcessesActive===0){exited=true;break;}
-          }catch{}
-        }
-      }catch{}
-      if(!exited)await new Promise(resolve=>setTimeout(resolve,10));
-    }
-    expect(exited).toBe(true);
+    await expect(launched.wait()).resolves.toEqual({exitCode:0,termination:'NONE'});
     await launched.terminate();
     await expect(launched.wait()).resolves.toEqual({exitCode:0,termination:'NONE'});
   },60_000);

@@ -116,3 +116,19 @@
  .live-pull-requests .live-change-list li{transition:none!important}
 }
 :root:is([data-motion="reduced"],[data-motion="off"]) .live-pull-requests .live-change-list li,.app-shell[data-panel-animations="false"] .live-pull-requests .live-change-list li{transition:none!important}
+.live-pull-requests .panel-toolbar>button,.live-pull-requests .pr-link-form>button,.live-pull-requests .pr-draft-form button,.live-pull-requests .pr-review button{min-height:var(--ui-row-compact);padding:3px var(--ui-space-2);border-radius:8px;font-size:12px;font-weight:500;line-height:20px;box-sizing:border-box;display:inline-flex;align-items:center;justify-content:center;transition:background-color var(--ui-motion-hover) var(--ui-ease-move),border-color var(--ui-motion-hover) var(--ui-ease-move)}
+.live-pull-requests .panel-toolbar>button,.live-pull-requests .pr-link-form>button,.live-pull-requests .pr-draft-form button[type="button"],.live-pull-requests .pr-review button{border:1px solid var(--control-border);background:var(--surface);color:var(--text)}
+.live-pull-requests .panel-toolbar>button:hover:not(:disabled),.live-pull-requests .pr-link-form>button:hover:not(:disabled),.live-pull-requests .pr-draft-form button:hover:not(:disabled),.live-pull-requests .pr-review button:hover:not(:disabled){background:var(--hover)}
+.live-pull-requests .pr-draft-form button[type="submit"],.live-pull-requests .pr-draft-form div>button:first-child{background:var(--accent-solid);border:1px solid var(--accent-solid);color:var(--accent-ink,#fff)}
+.live-pull-requests .pr-draft-form button[type="submit"]:hover:not(:disabled),.live-pull-requests .pr-draft-form div>button:first-child:hover:not(:disabled){background:var(--accent-hover)}
+.live-pull-requests button:active:not(:disabled){transform:scale(.97);transition-duration:var(--ui-motion-press)}
+.live-pull-requests button:focus-visible{outline:2px solid var(--ui-focus-ring);outline-offset:1px}
+@media (pointer:coarse){.live-pull-requests .panel-toolbar>button,.live-pull-requests .pr-link-form>button,.live-pull-requests .pr-draft-form button,.live-pull-requests .pr-review button{min-height:var(--ui-row-touch);padding-left:var(--ui-space-3);padding-right:var(--ui-space-3)}}
+@media (prefers-reduced-motion:reduce){.live-pull-requests button{transition:none!important}.live-pull-requests button:active:not(:disabled){transform:none}}
+:root[data-motion="reduced"] .live-pull-requests button,:root[data-motion="off"] .live-pull-requests button{transition:none!important}
+:root[data-motion="reduced"] .live-pull-requests button:active:not(:disabled),:root[data-motion="off"] .live-pull-requests button:active:not(:disabled){transform:none}
+@keyframes pr-draft-form-insert{from{opacity:0;max-height:0}to{opacity:1;max-height:720px}}
+@keyframes pr-draft-form-fade{from{opacity:0}to{opacity:1}}
+.live-pull-requests .pr-draft-form{animation:pr-draft-form-insert var(--ui-motion-insert) var(--ui-ease-enter) both;overflow:hidden}
+@media(prefers-reduced-motion:reduce){.live-pull-requests .pr-draft-form{animation:pr-draft-form-fade var(--ui-motion-press) var(--ui-ease-enter) both}}
+:root[data-motion="reduced"] .live-pull-requests .pr-draft-form,:root[data-motion="off"] .live-pull-requests .pr-draft-form{animation:pr-draft-form-fade var(--ui-motion-press) var(--ui-ease-enter) both}
