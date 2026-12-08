@@ -359,6 +359,15 @@ test('successful submission renders exact sent-waiting copy and repeat is explic
  await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
 });
 
+test('sent-waiting repeat copy wins over a custom action label (issue #4146 R10)',async({page})=>{
+ const snapshot=taskFixture({root:'view',elements:{view:{type:'WorkflowBoard',props:{dataBinding:'data',stateKey:'view',actionId:'ask',actionLabel:'Send move proposal'}}}} as TaskSpec,{data:suppliedBoard});
+ await serveTaskFixture(page,snapshot);await page.goto('/');
+ const card=page.locator('[data-card-select="retry"]');await card.click();await card.press('Alt+ArrowRight');
+ await page.getByRole('button',{name:'Send move proposal',exact:true}).click();
+ await expect(page.getByRole('button',{name:'Send 1 card again',exact:true})).toBeEnabled();
+ await expect(page.getByRole('button',{name:'Send move proposal',exact:true})).toHaveCount(0);
+});
+
 test('failed submission keeps unsent copy, placements and exact failure status (issue #4146 R13)',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{throw Error('fixture rejection');});
  await page.goto('/');
