@@ -70,6 +70,24 @@ test('remove asks for in-place confirmation and DELETEs the revision', async ({ 
   await expect(card.getByText('No proxy configured')).toBeVisible();
 });
 
+test('remove saved credentials keeps the endpoint and sends explicit clear evidence', async ({ page }) => {
+  const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443', hasCredentials: true }, calls: { method: string; body: Record<string, unknown> }[] = [];
+  const { dialog } = await openSettings(page, state, calls);
+  await dialog.getByRole('tab', { name: 'Models & Accounts' }).click();
+  const card = dialog.locator('[data-setting-id="network-proxy"]');
+  await expect(card.getByText('Credentials saved')).toBeVisible();
+  await card.getByRole('button', { name: 'Change proxy URL' }).click();
+  await card.getByLabel('Proxy URL').fill('https://proxy.example:8443');
+  await card.getByLabel('Remove saved credentials').check();
+  await expect(card.getByLabel('Proxy credentials')).toBeDisabled();
+  await card.getByRole('button', { name: 'Save proxy' }).click();
+  await expect(card.getByText('Proxy saved.')).toBeVisible();
+  expect(calls).toHaveLength(1);
+  expect(calls[0].body).toMatchObject({ baseRevision: 1, url: 'https://proxy.example:8443', clearCredentials: true });
+  await expect(card.getByText('Credentials saved')).toHaveCount(0);
+  await expect(card.getByText(/^Endpoint/)).toBeVisible();
+});
+
 test('a stale revision conflict refreshes the card and keeps the saved endpoint', async ({ page }) => {
   const state: ProxyState = { ...pristine(), url: 'https://proxy.example:8443' }, calls: { method: string; body: Record<string, unknown> }[] = [];
   const { dialog } = await openSettings(page, state, calls);
