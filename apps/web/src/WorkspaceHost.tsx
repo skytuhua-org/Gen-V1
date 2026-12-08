@@ -35,6 +35,7 @@ import type {ThreadHoverScope} from './thread-hover/facts';
 import type {LeaveGuardChannel} from './Settings';
 import './workspace-host.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {SurfaceBoundary} from './SurfaceBoundary';
 
 export type ConversationIntent = 'model' | 'settings' | 'usage' | 'new-thread' | 'connect-project' | 'resources' | 'linked-pull-requests' | 'plugin-workspace';
 export interface ConversationHost {
@@ -267,7 +268,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   const openSettings = (target?: string) => fail(async () => {settingsInvoker.current = document.activeElement as HTMLElement | null; setSettingsTarget(target); await prepare(); setSettingsOpen(true);});
   const toggleShortcuts = () => {if (settingsOpen) {closeSettingsGuarded(); return;} if (!document.querySelector('dialog[open]')) void openSettings('keybindings');};
 
-  const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(agent&&agent.status==='working')void composers.stop(agent);};
+  const stopFocused = () => {const card=(document.activeElement as HTMLElement|null)?.closest<HTMLElement>('[data-agent-id]');const agent=card?controller.getSnapshot().agents.find(item=>item.agentId===card.dataset.agentId):undefined;if(!agent||agent.status!=='working')return false;void composers.stop(agent);return true;};
   const shortcuts = useRef({action, openSettings, stopFocused, toggleShortcuts, settingsOpen}); shortcuts.current = {action, openSettings, stopFocused, toggleShortcuts, settingsOpen};
   const keybindings = JSON.stringify(preferences.keybindings);
   useEffect(() => {
@@ -278,13 +279,18 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         event.preventDefault(); shortcuts.current.toggleShortcuts(); return;
       }
       if (document.querySelector('dialog[open]')) return;
-      const stopEscape = preferences.keybindings.stop === 'Escape' && matchesShortcut(event, 'Escape');
-      if (!stopEscape && !event.ctrlKey && !event.metaKey && !event.altKey && editableTarget) return;
+      // Editable targets own every key: no global binding may fire from text
+      // entry. The stop chord alone is evaluated, and only consumes the event
+      // when a working owner was actually found and stop was initiated.
+      if (editableTarget) {
+        if (matchesShortcut(event, preferences.keybindings.stop) && shortcuts.current.stopFocused()) event.preventDefault();
+        return;
+      }
       if (matchesShortcut(event, preferences.keybindings.openSettings)) {event.preventDefault(); shortcuts.current.openSettings();}
       else if (matchesShortcut(event, preferences.keybindings.newThread)) {event.preventDefault(); shortcuts.current.action('new-thread');}
       else if (matchesShortcut(event, preferences.keybindings.search)) {event.preventDefault(); setOpen(true); setLayout(value => ({...value, sidebarCollapsed: false})); setSearchFocusRequest(value => value + 1);}
       else if (matchesShortcut(event, preferences.keybindings.toggleSidebar)) {event.preventDefault(); if (mobile) setOpen(value => !value); else setLayout(value => ({...value, sidebarCollapsed: !value.sidebarCollapsed}));}
-      else if (matchesShortcut(event, preferences.keybindings.stop)) {event.preventDefault(); shortcuts.current.stopFocused();}
+      else if (matchesShortcut(event, preferences.keybindings.stop)) {if (shortcuts.current.stopFocused()) event.preventDefault();}
       else if (!editableTarget && matchesShortcut(event, chordFor('show-shortcuts'))) {event.preventDefault(); shortcuts.current.openSettings('keybindings');}
     };
     window.addEventListener('keydown', key); return () => window.removeEventListener('keydown', key);
@@ -352,8 +358,9 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     await navigation.refresh();
   });
   return <div className="app-shell workspace-host" data-sidebar-collapsed={layout.sidebarCollapsed} data-panel-animations={preferences.panelAnimations} style={{'--sidebar-width': layout.sidebarWidth + 'px'} as CSSProperties} inert={desktop?.closing}>
+    <a href="#workspace-host-main-workarea" className="skip-link">Skip to main content</a>
     {open && <button ref={scrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
-    <ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
+    <SurfaceBoundary resetKey="shell-sidebar" label="navigation sidebar"><ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
       matching={navigation.page?.items ?? []} loaded={Boolean(navigation.page)} creating={false} search={search} setSearch={setSearch}
       close={() => setOpen(false)} toggleCollapsed={event => {prepareSidebarToggle(event); setLayout(value => ({...value, sidebarCollapsed: !value.sidebarCollapsed}));}}
       setFolded={(key, folded) => setLayout(value => ({...value, folded: {...value.folded, [key]: folded}}))}
@@ -365,16 +372,16 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         {navigation.error && <ErrorState message={navigation.error} retryLabel="Retry threads" onRetry={() => fail(navigation.refresh)}/>}
         <PendingStatus pending={navigation.pending} label="Loading threads…"/>
         {navigation.page?.nextCursor && <button disabled={navigation.pending} onClick={() => fail(navigation.more)}>Load more threads ({navigation.page.items.length} of {navigation.page.total})</button>}
-      </div>}/>
+      </div>}/></SurfaceBoundary>
     {!mobile && !layout.sidebarCollapsed && <ResizeHandle label="Resize sidebar" value={layout.sidebarWidth} minimum={232} maximum={380} side="left" change={sidebarWidth => setLayout(value => ({...value, sidebarWidth}))}/>}
-    <div className="workspace-layout-workarea workspace-host-main">
+    <div className="workspace-layout-workarea workspace-host-main" role="main" id="workspace-host-main-workarea" tabIndex={-1} aria-label="Workspace home">
       {(layout.sidebarCollapsed || mobile) && <button className="icon-button sidebar-recovery" aria-label={mobile ? 'Open navigation' : 'Expand sidebar'} title={mobile ? 'Open navigation' : `Expand sidebar (${shortcutKeys(preferences.keybindings.toggleSidebar)})`} aria-keyshortcuts={ariaKeyShortcuts(['toggle-sidebar'],preferences.keybindings)} aria-expanded={mobile ? open : false} aria-controls="threads-nav" onClick={event => {prepareSidebarToggle(event); setLayout(value => ({...value, sidebarCollapsed: false})); if (mobile) setOpen(true); requestAnimationFrame(() => searchRef.current?.focus());}}>{mobile ? <Menu size={18}/> : <PanelLeftOpen size={17}/>}</button>}
       <WorkspaceControls envelope={workspace.envelope} send={workspace.send} prepare={prepare} panels={[]} title={panel => panel.kind}
         onChoosePreset={choosePreset} toolsVisible={false} pluginWorkspaces={pluginWorkspaces} onSelectPluginWorkspace={(pluginId,workspaceId)=>fail(()=>openConversation(undefined,'plugin-workspace',{pluginId,workspaceId}))} pluginCatalogError={pluginCatalogError} onRetryPluginCatalog={pluginCatalog.retry} addPanel={async () => {throw Error('Choose Workspace to open tools.');}} updatePanel={async () => {throw Error('Choose Workspace to arrange tools.');}}/>
       {error && <div className="workspace-error" role="status">{error}<button className="icon-button" aria-label="Dismiss error" onClick={dismissError}><X size={15}/></button></div>}
-      <div className="workspace-host-content" inert={settingsOpen}><AgentsWorkspace controller={controller} composers={composers} hasConversations={Boolean(navigation.page?.items.length)} projects={workspace.envelope?.projects.filter(project => project.authority.kind === 'local')}
+      <div className="workspace-host-content" inert={settingsOpen}><SurfaceBoundary resetKey="agents-workspace" label="agents workspace"><AgentsWorkspace controller={controller} composers={composers} hasConversations={Boolean(navigation.page?.items.length)} projects={workspace.envelope?.projects.filter(project => project.authority.kind === 'local')}
         preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
-        onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))} onNewConversation={() => action('new-thread')} newThreadShortcut={preferences.keybindings.newThread}/></div>
+        onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))} onNewConversation={() => action('new-thread')} newThreadShortcut={preferences.keybindings.newThread}/></SurfaceBoundary></div>
     </div>
     <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>
       {settingsOpen && <CompactSettingsContent headingRef={settingsHeading} scopeKey="personal-main" initialSection={settingsTarget} close={closeSettings} addResource={() => action('resources')} openBrowser={openBrowser} leaveGuard={settingsLeaveGuard}/>}

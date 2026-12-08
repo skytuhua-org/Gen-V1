@@ -1,14 +1,14 @@
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from './hashing.ts';
 import {constants} from 'node:fs';
 import {copyFile,lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
-import {dirname,join,relative,resolve} from 'node:path';
+import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {promisify} from 'node:util';
 import {z} from 'zod';
 
 const COMMIT='c627ec84664d43e0b18b95d9d86d8963747d56c7';
 const MAX_FILES=15000,MAX_BYTES=256*1024*1024,MAX_FILE_BYTES=32*1024*1024;
-const sha=(bytes:Uint8Array|string)=>createHash('sha256').update(bytes).digest('hex');
 const normalized=(name:string)=>name.toLowerCase().replace(/[-_.]+/g,'-');
 const omitted=new Set(['__pycache__','site-packages','test','tests','idlelib','tkinter','turtledemo','ensurepip','venv']);
 const sha1Hex=z.string().regex(/^[a-f0-9]{40}$/);
@@ -24,7 +24,7 @@ interface PayloadFile {path:string;source?:string;content?:string;bytes:number;s
 export interface HermesPayload {python:HermesPython;files:PayloadFile[];bytes:number}
 
 function supported(python:HermesPython){if(python.implementation!=='cpython'||python.version[0]!==3||python.version[1]!==14||python.platform!=='win32'||python.bits!==64||!['AMD64','x86_64'].includes(python.machine))throw Error('Hermes packaging requires installed CPython 3.14 for Windows x64.');}
-function child(root:string,path:string){if(!path||path.includes('\\')||path.includes(':')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('Invalid Hermes payload path.');const output=resolve(root,...path.split('/'));if(relative(root,output).startsWith('..'))throw Error('Hermes payload leaves its root.');return output;}
+function child(root:string,path:string){if(!path||path.includes('\\')||path.includes(':')||path.split('/').some(part=>!part||part==='.'||part==='..'))throw Error('Invalid Hermes payload path.');const output=resolve(root,...path.split('/'));const part=relative(root,output);if(part==='..'||part.startsWith('..'+sep)||isAbsolute(part))throw Error('Hermes payload leaves its root.');return output;}
 async function bytes(path:string):Promise<Buffer>{const info=await lstat(path);if(!info.isFile()||info.isSymbolicLink()||info.nlink!==1||info.size>MAX_FILE_BYTES)throw Error('Hermes payload requires bounded ordinary single-link files: '+path);const data=await readFile(path);if(data.length!==info.size||data.length>MAX_FILE_BYTES)throw Error('Hermes payload changed during inspection: '+path);return data;}
 async function ordinaryDirectory(path:string){const info=await lstat(path);if(!info.isDirectory()||info.isSymbolicLink())throw Error('Hermes payload requires ordinary directories without links: '+path);}
 

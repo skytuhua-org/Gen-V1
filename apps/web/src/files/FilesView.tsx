@@ -16,6 +16,7 @@ import {
 	PinOff,
 	RefreshCw,
 	Search,
+	SquareTerminal,
 	X,
 } from "lucide-react";
 import { Select } from "../../../../packages/ui-shell/Select";
@@ -23,6 +24,12 @@ import { CopyButton } from "../CopyButton";
 import { formatExactBytes, formatFileSize } from "./file-size";
 import { displayFilePath, type FilesEntry } from "./files-entry";
 export { displayFilePath, type FilesEntry } from "./files-entry";
+export interface TerminalLaunch {
+	pending: boolean;
+	error: string | null;
+	open: (path: string, proof: string) => void;
+	onRetry: () => void;
+}
 import { ActionMenu } from "../../../../packages/ui-shell/ActionMenu";
 import {
 	FileContextMenu,
@@ -59,6 +66,7 @@ export function FilesView({
 	preview,
 	selector,
 	download,
+	lineAttribution,
 	headerActions,
 	dirtyPath,
 	onPreviewKeyDown,
@@ -67,6 +75,7 @@ export function FilesView({
 	previewFocusNonce,
 	limitNote,
 	projectSearch,
+	terminalLaunch,
 	projectPreviews,
 	fileActions,
 	onDirectory,
@@ -78,13 +87,14 @@ export function FilesView({
 	source: "project" | "granted";
 	rootLabel: string;
 	path: string;
-	folder: FilesRead<{ entries: FilesEntry[] }>;
+	folder: FilesRead<{ entries: FilesEntry[]; terminalDirectoryProof?: string }>;
 	selected: FilesEntry | null;
 	preview: FilesRead<unknown> & { body: ReactNode; controls?: ReactNode };
 	selector?: ReactNode;
 	download?: string;
 	/** Manual-edit toolbar rendered in the preview header (T06); absent in view mode. */
 	headerActions?: ReactNode;
+	lineAttribution?: { action: ReactNode; inspector: ReactNode };
 	/** Selected row marked as having unsaved edits. */
 	dirtyPath?: string;
 	/** Scoped key handling for the preview region (files.edit on E). */
@@ -98,6 +108,7 @@ export function FilesView({
 	fileActions?: {
 		run: (entry: FilesEntry, action: FileMenuAction) => Promise<void>;
 	};
+	terminalLaunch?: TerminalLaunch;
 	projectSearch?: {
 		available: boolean;
 		body: (openPreview: () => void) => ReactNode;
@@ -109,7 +120,7 @@ export function FilesView({
 	onRetryFolder: () => void;
 	onRetryFile: () => void;
 }) {
-	const previewElement = useRef<HTMLElement>(null),
+	const previewContentElement = useRef<HTMLDivElement>(null),
 		previewFocusRequested = useRef(false),
 		lastFocusNonce = useRef(previewFocusNonce);
 	useLayoutEffect(() => {
@@ -121,7 +132,7 @@ export function FilesView({
 			previewFocusRequested.current = true;
 		}
 		if (previewFocusRequested.current) {
-			previewElement.current?.focus({ preventScroll: true });
+			previewContentElement.current?.focus({ preventScroll: true });
 			previewFocusRequested.current = false;
 		}
 	});
@@ -250,7 +261,6 @@ export function FilesView({
 					<button
 						className="files-tree-toggle"
 						type="button"
-						aria-label="Toggle file list"
 						aria-controls={listId}
 						aria-expanded={treeOpen}
 						onClick={() => setTreeOpen((value) => !value)}
@@ -268,6 +278,22 @@ export function FilesView({
 						<RefreshCw size={14} />
 						<span>Refresh</span>
 					</button>
+					{terminalLaunch && folder.value?.terminalDirectoryProof && (
+						<button
+							type="button"
+							disabled={terminalLaunch.pending}
+							aria-busy={terminalLaunch.pending}
+							onClick={() =>
+								terminalLaunch.open(
+									path,
+									folder.value!.terminalDirectoryProof!,
+								)
+							}
+						>
+							<SquareTerminal size={14} />
+							<span>Open terminal here</span>
+						</button>
+					)}
 				</div>
 				<nav className="files-breadcrumb" aria-label="Folder breadcrumb">
 					<button
@@ -301,6 +327,22 @@ export function FilesView({
 					))}
 				</nav>
 			</div>
+			{terminalLaunch?.pending && (
+				<p className="files-message files-launch-status" role="status">
+					Opening terminal…
+				</p>
+			)}
+			{terminalLaunch?.error && (
+				<div className="files-message files-error" role="alert">
+					<p>{terminalLaunch.error}</p>
+					<button type="button" onClick={terminalLaunch.onRetry}>
+						Retry opening
+					</button>
+					<button type="button" onClick={onRefresh}>
+						Refresh files
+					</button>
+				</div>
+			)}
 			<div
 				className="files-content"
 				data-tree-open={treeOpen}
@@ -388,7 +430,6 @@ export function FilesView({
 											<button
 												type="button"
 												title={displayFilePath(entry.path)}
-												aria-label={displayFilePath(entry.name)}
 												aria-current={
 													selected?.path === entry.path ? "true" : undefined
 												}
@@ -425,7 +466,7 @@ export function FilesView({
 												) : (
 													<File size={15} />
 												)}
-												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span aria-hidden="true" className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
+												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
 												{entry.path === dirtyPath && (
 													<span
 														className="files-dirty-dot"
@@ -440,7 +481,26 @@ export function FilesView({
 														{formatFileSize(entry.bytes)}
 													</small>
 												) : null}
+												<span className="sr-only">{entry.kind === "directory" ? "folder" : "file"}</span>
 											</button>
+											{terminalLaunch && entry.terminalDirectoryProof && (
+												<button
+													type="button"
+													className="files-entry-action"
+													title={`Open terminal here: ${displayFilePath(entry.name)}`}
+													aria-label={`Open terminal here: ${displayFilePath(entry.name)}`}
+													disabled={terminalLaunch.pending}
+													aria-busy={terminalLaunch.pending}
+													onClick={() =>
+														terminalLaunch.open(
+															entry.path,
+															entry.terminalDirectoryProof!,
+														)
+													}
+												>
+													<SquareTerminal size={13} />
+												</button>
+											)}
 										</li>
 									))}
 								</ul>
@@ -463,8 +523,6 @@ export function FilesView({
 				</nav>
 				<section
 					className="files-preview"
-					ref={previewElement}
-					tabIndex={-1}
 					aria-label="File content"
 					aria-busy={preview.pending}
 					onKeyDown={onPreviewKeyDown}
@@ -564,6 +622,7 @@ export function FilesView({
 									{displayFilePath(selected.name)}
 								</strong>
 								{preview.controls}
+								{lineAttribution?.action}
 								{projectPreviews && slots && (
 									<>
 										<button
@@ -649,8 +708,10 @@ export function FilesView({
 									/>
 								)}
 							</header>
+							{lineAttribution?.inspector}
 							<div
 								className="files-preview-content"
+								ref={previewContentElement}
 								tabIndex={0}
 								aria-label="File preview"
 							>

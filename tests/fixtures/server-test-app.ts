@@ -7,11 +7,12 @@ import { Store } from '../../packages/storage/store.ts';
 import { Service, type ServiceOptions } from '../../packages/core/service.ts';
 import type { RuntimeAdapter } from '../../packages/contracts/index.ts';
 import { buildServer, type ServerOptions } from '../../apps/server/server.ts';
+import {testRuntimeAdapter} from './synthetic-runtime.ts';
 
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const action of close.splice(0)) await action(); });
 
-const emptyRuntime = (): RuntimeAdapter => ({ configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] });
+const emptyRuntime = (): RuntimeAdapter => testRuntimeAdapter({invalidateModels: vi.fn(async () => {})});
 
 type ServerTestAppBase = {
   root: string;

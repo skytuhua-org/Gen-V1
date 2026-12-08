@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs';
 import { HarnessError } from '../contracts/index.ts';
 
 export const sha256Hex = (bytes: Uint8Array | string) => createHash('sha256').update(bytes).digest('hex');
+export const sha256Json = (value: unknown) => sha256Hex(JSON.stringify(value));
 
 export async function sha256File(path: string, maxBytes?: number, limitMessage = 'File exceeds the digest size limit'): Promise<string> {
   const hash = createHash('sha256');

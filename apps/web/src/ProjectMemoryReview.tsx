@@ -113,21 +113,27 @@ function ReviewSession({owner, close, readOnly = false}: ProjectMemoryReviewProp
     let cancelled = false, second = 0;
     const first = requestAnimationFrame(() => {second = requestAnimationFrame(() => {
       if (cancelled) return;
-      const body = bodyRef.current, action = focusedMemoryAction.current;
+      const body = bodyRef.current, dialog = body?.closest('dialog'), action = focusedMemoryAction.current;
       if (!body) return;
       const focused = document.activeElement as HTMLElement | null, selectedTab = () => body.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
       if (action) {
+        // The modal's header Close is also its recovery target; only focus inside
+        // the review body proves deliberate newer intent.
+        const focusMissing = !focused || !body.contains(focused) || focused.matches(':disabled');
         if (action.element.isConnected) {
-          if (!action.element.hasAttribute('disabled') && focused !== action.element) action.element.focus();
+          if (!action.element.matches(':disabled') && focused !== action.element && focusMissing) action.element.focus();
           return;
         }
         const sameLogicalAction = Array.from(body.querySelectorAll<HTMLElement>('.project-memory-row button')).find(button => (button.getAttribute('aria-label') ?? button.textContent) === action.label);
         if (sameLogicalAction) {
-          if (!sameLogicalAction.hasAttribute('disabled')) sameLogicalAction.focus();
+          if (!sameLogicalAction.matches(':disabled') && focusMissing) sameLogicalAction.focus();
           return;
         }
+        if (focusMissing) {const fallback = selectedTab(); if (fallback) fallback.focus();}
+        focusedMemoryAction.current = undefined;
+        return;
       }
-      if (focused && !body.contains(focused)) {
+      if (focused && dialog && (focused === dialog || !dialog.contains(focused))) {
         const fallback = selectedTab(); if (fallback) fallback.focus();
         focusedMemoryAction.current = undefined;
       }
@@ -211,7 +217,7 @@ function ConflictReview({row, disabled, readOnly, onAction, onSource}: {row: Row
   const versions = [...new Map([row.item, ...row.conflictRevisions].map(item => [item.revision, item])).values()].sort((a, b) => a.revision - b.revision);
   const resolveDisabled = disabled || readOnly || !selected.length || selected.length > 2 || !note.trim();
   return <form className="project-memory-conflict" onSubmit={event => {event.preventDefault(); if (resolveDisabled) return; void onAction({action: 'resolve', itemId: row.item.id, baseRevision: row.item.revision, survivingRevisions: selected, note: note.trim()});}}>
-    <p>Select one surviving revision, or preserve two. A resolution note is required. Conflicts are excluded from recall.</p><p className="project-memory-caption">Resolving requires every pinned source to still be available — if a source is gone, only Forget applies.</p>
+    <p>Select one surviving revision, or preserve two. A resolution note is required. Conflicts are excluded from recall.</p><p className="project-memory-caption">Resolving requires every pinned source to still be available. If a source is gone, only Forget applies.</p>
     <fieldset disabled={disabled}><legend>Surviving revisions</legend>{versions.map(item => <div key={item.revision}><label><input type="checkbox" checked={selected.includes(item.revision)} disabled={readOnly || !selected.includes(item.revision) && selected.length >= 2} onChange={event => setSelected(values => event.target.checked ? [...values, item.revision].sort((a, b) => a - b) : values.filter(value => value !== item.revision))}/>Keep revision {item.revision}</label><p className="project-memory-text">{item.text}</p>{item.sourceRefs.map((ref, index) => <button key={`${ref.digest}:${index}`} type="button" onClick={() => onSource(item, ref)}>View source for revision {item.revision}</button>)}</div>)}</fieldset>
     <label>Resolution note<textarea rows={2} required maxLength={1000} disabled={disabled || readOnly} value={note} onChange={event => setNote(event.target.value)}/></label><button type="submit" disabled={resolveDisabled}>Resolve conflict</button>
   </form>;

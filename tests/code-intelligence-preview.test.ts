@@ -10,12 +10,9 @@ import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { registerCodeIntelligenceRoutes } from '../apps/server/code-intelligence-routes.ts';
 import { CODE_INTELLIGENCE_LIMITS } from '../packages/contracts/code-intelligence.ts';
 
-// M07 T02 route/service integration fixtures for issue #2021. The registry
-// itself is proven by tests/edit-preview-v3.test.ts; these exercise the live
-// POST /api/projects/:projectId/previews dispatch. The `it.fails` cases fail
-// today for the stated route gaps and must be flipped to `it` by the fix:
-// seal binds no preimage (beforeDigestFor returns null), settle trusts the
-// client outcome, ownership is project-wide, and nothing discards on cancel.
+// Route/service integration for #2021. These requests exercise the live
+// preview lifecycle, including target fingerprints, host-verified settlement,
+// thread ownership, cancellation and the aggregate argument byte limit.
 
 const schemaDigest = sha('{"type":"object","properties":{"files":{}}}');
 const args = (path: string, content: string) => JSON.stringify({ files: [{ path, content }] });

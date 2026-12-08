@@ -5,18 +5,22 @@ const fixtureRoot = encodeURI("/@fs/" + process.cwd().replaceAll("\\", "/"));
 
 interface ScopeState { revision: number; rules: string[] }
 
-async function fixture(page: Page, options: { conflictOnce?: boolean } = {}) {
+async function fixture(page: Page, options: { conflictOnce?: boolean; malformedOnce?: boolean } = {}) {
 	const policies: Record<string, ScopeState> = {
 		global: { revision: 1, rules: [".env", "secrets/**"] },
 		"project:alpha": { revision: 3, rules: ["alpha/**"] },
 	};
-	let conflictOnce = options.conflictOnce ?? false;
+	let conflictOnce = options.conflictOnce ?? false, malformedOnce = options.malformedOnce ?? false;
 	await page.route("**/api/bootstrap", (route) =>
 		route.fulfill({ contentType: "application/json", body: JSON.stringify({ csrfToken: "fixture" }) }));
 	await page.route("**/api/agent-file-policy*", (route) => {
 		const request = route.request();
 		if (request.method() === "GET") {
 			const scope = new URL(request.url()).searchParams.get("scope") ?? "global";
+			if (malformedOnce) {
+				malformedOnce = false;
+				return route.fulfill({ contentType: "application/json", body: JSON.stringify({ revision: 1, rules: ["../secret"], explicit: true }) });
+			}
 			const state = policies[scope] ?? { revision: 0, rules: [] };
 			return route.fulfill({ contentType: "application/json", body: JSON.stringify({ ...state, explicit: true }) });
 		}
@@ -89,4 +93,10 @@ test("invalid lines report errors; reset defaults restores shipped rules", async
 	await page.getByRole("button", { name: "Reset defaults" }).click();
 	await expect(editor(page)).toHaveValue(AGENT_FILE_POLICY_DEFAULTS.join("\n"));
 	await expect(page.locator(".afp-status")).toContainText("Rules saved.");
+});
+
+test("malformed policy evidence fails closed instead of populating the editor", async ({ page }) => {
+	await fixture(page, { malformedOnce: true });
+	await expect(editor(page)).toHaveValue("");
+	await expect(page.locator(".afp-status")).toContainText("The agent file policy response is invalid.");
 });

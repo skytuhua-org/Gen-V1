@@ -9,6 +9,7 @@ import { __setCapabilityFlagForTests } from '../../packages/core/capability-flag
 import { runProcess, type ForegroundProcessTimeoutOffer } from '../../packages/capabilities/process.ts';
 
 const SCHEMA = { type: 'object', properties: { answer: { type: 'string', title: 'Answer' } }, required: ['answer'] };
+const RESPOND_NAME = 'Respond to human step for Blocked host step';
 const command = (type: string, payload: Record<string, unknown> = {}, threadId?: string) => ({ id: randomUUID(), type, payload, ...(threadId ? { threadId } : {}) });
 
 async function seedHumanStep(host: HostFixture, requestId = `req-${randomUUID()}`, requiredAction: 'answer' | 'credential' = 'answer', ownerPatch: Partial<Thread> = {}) {
@@ -132,7 +133,7 @@ test('actual App binds one human response to the exact background request', asyn
   const beforeCommands = humanCommands(host, 'background.human.respond').length;
   const answer = owned.getByLabel('Answer');
   await answer.fill('proceed through the real host');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).focus();
+  await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.background-human')).toHaveCount(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-card')?.getAttribute('data-work-id'))).toBe(seeded.work.workId);
@@ -186,7 +187,7 @@ test('actual App supersedes a dirty old revision instead of transferring its dra
   expect(humanCommands(host, 'background.human.respond')).toHaveLength(0);
 
   await owned.getByLabel('Answer').fill('answer for current revision');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).click();
   await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(1);
   const outbox = host.store.all<{ id: string; content: string }>('outbox');
   expect(outbox).toHaveLength(1);
@@ -214,7 +215,7 @@ for (const dimension of ownerDimensions) {
     await owned.getByLabel('Answer').fill(`draft before ${dimension.name} change`);
     patchThread(host, seeded.thread.id, dimension.change);
 
-    const respond = owned.getByRole('button', { name: 'Respond', exact: true });
+    const respond = owned.getByRole('button', { name: RESPOND_NAME, exact: true });
     await respond.focus();
     await page.keyboard.press('Enter');
     await expect(owned.locator('.background-human [role="alert"]')).toContainText('can no longer receive this response');
@@ -243,7 +244,7 @@ for (const dimension of ownerDimensions) {
     const current = owned.getByLabel('Answer');
     await expect(current).toHaveValue('');
     await current.fill(`current answer after ${dimension.name} restore`);
-    await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+    await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).click();
     await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(2);
     const outbox = host.store.all<{ content: string }>('outbox');
     expect(outbox).toHaveLength(1);
@@ -315,13 +316,13 @@ test('actual App keeps focus identity across schedule pause and output disclosur
 
   const row = page.locator(`.background-schedule[data-wakeup-id="${wakeupId}"]`);
   await expect(row).toBeVisible();
-  await row.getByRole('button', { name: 'Pause', exact: true }).focus();
+  await row.getByRole('button', { name: /^Pause schedule: One-shot at .+, next .+$/ }).focus();
   await page.keyboard.press('Enter');
   await expect(row).toContainText('Paused');
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-schedule')?.getAttribute('data-wakeup-id'))).toBe(wakeupId);
 
   const owned = card(page, seeded.work.workId);
-  const outputButton = owned.getByRole('button', { name: 'Output for' });
+  const outputButton = owned.getByRole('button', { name: 'Output for Blocked host step', exact: true });
   await outputButton.focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.background-output')).toBeVisible();
@@ -371,7 +372,7 @@ test('actual App exposes a stale response error and recovery without completing 
   await host.service.command(command('background.human.request', {
     requestId: seeded.requestId, questionRevision: 2, responseSchema: SCHEMA, requiredAction: 'answer', workId: seeded.work.workId,
   }, seeded.thread.id));
-  const respond = owned.getByRole('button', { name: 'Respond', exact: true });
+  const respond = owned.getByRole('button', { name: RESPOND_NAME, exact: true });
   await respond.focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.error-text')).toContainText('no longer pending');
@@ -386,7 +387,7 @@ test('actual App exposes a stale response error and recovery without completing 
   const answer = owned.getByLabel('Answer');
   await expect(answer).toHaveValue('');
   await answer.fill('current revision answer');
-  await owned.getByRole('button', { name: 'Respond', exact: true }).click();
+  await owned.getByRole('button', { name: RESPOND_NAME, exact: true }).click();
   await expect.poll(() => humanCommands(host, 'background.human.respond').length).toBe(2);
   expect(host.store.all('outbox')).toHaveLength(1);
   expect(host.store.all<{ content: string }>('outbox')[0]!.content).toContain('current revision answer');
@@ -406,6 +407,55 @@ test('actual host rejects a foreign-thread response without resuming owned work'
   const owned = card(page, seeded.work.workId);
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
   await expect(owned.getByLabel('Answer')).toHaveValue('');
+});
+
+test('malformed background drawer and output responses fail closed', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  let corruptView = true;
+  await page.route('**/api/background', route => corruptView
+    ? route.fulfill({ json: { sequence: 0, works: [], foreignEvidence: true } })
+    : route.continue());
+  await page.route('**/api/background/work/*/output*', route => route.fulfill({
+    json: { workId: seeded.work.workId, output: 'forged-output', start: 0, cursor: 0, exited: false, exitCode: null, truncated: false, foreignEvidence: true },
+  }));
+  const surface = await openBackgroundWork(page);
+  await expect(surface.getByRole('alert')).toContainText('The host returned an unexpected response.');
+  await expect(card(page, seeded.work.workId)).toHaveCount(0);
+
+  corruptView = false;
+  // A host refresh can clear the error and its Retry button as soon as the fixture recovers.
+  await surface.getByRole('button', { name: 'Refresh', exact: true }).click();
+  const owned = card(page, seeded.work.workId);
+  await expect(owned).toBeVisible();
+  await owned.getByRole('button', { name: `Output for ${seeded.work.title}`, exact: true }).click();
+  await expect(owned.getByRole('alert')).toContainText('The host returned an unexpected response.');
+  await expect(owned).not.toContainText('forged-output');
+});
+
+test('desktop background work refreshes after registering workspace notifications', async ({ page, host }) => {
+  const seeded = await seedHumanStep(host);
+  const updatedTitle = 'Updated before workspace subscription';
+  let firstSnapshot = true;
+  await page.route('**/api/background', async route => {
+    if (!firstSnapshot) return route.continue();
+    firstSnapshot = false;
+    const response = await route.fetch();
+    await page.evaluate(() => {
+      // Exercise the drawer's native notification branch after the shared
+      // browser host fixture has booted.
+      Object.assign(window, { harnessDesktop: { onWorkspaceChanged: () => () => {} } });
+    });
+    // Simulate a durable change between reading the initial snapshot and
+    // installing the desktop invalidation listener. It sends no replay.
+    host.store.internal('fixture.background-subscription-gap', seeded.thread.id, () => {
+      const work = host.service.backgroundWork.work(seeded.work.workId);
+      host.store.put('backgroundWork', work.workId, seeded.thread.id, { ...work, title: updatedTitle });
+    });
+    await route.fulfill({ response });
+  });
+
+  await openBackgroundWork(page);
+  await expect(card(page, seeded.work.workId)).toContainText(updatedTitle);
 });
 
 test('actual host denies unauthenticated and forged-CSRF human commands before service admission', async ({ page, host }) => {
@@ -465,7 +515,7 @@ test('actual App credential steps use the secure surface rather than plaintext e
   const human = card(page, seeded.work.workId).locator('.background-human');
   await expect(human).toContainText('secure credential surface');
   await expect(human.locator('input')).toHaveCount(0);
-  await expect(human.getByRole('button', { name: 'Respond', exact: true })).toHaveCount(0);
+  await expect(human.getByRole('button', { name: RESPOND_NAME, exact: true })).toHaveCount(0);
 });
 
 test('actual App loading state is distinct before real host data arrives', async ({ page, host }) => {

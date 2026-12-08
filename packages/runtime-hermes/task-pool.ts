@@ -36,7 +36,10 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
  const borrowed:RuntimeAdapter={configure(){},models:query=>catalog.models(query),async invalidateModels(query){await catalog.invalidateModels?.(query);},start:async()=>{throw new HarnessError('HERMES_INTERNAL','The catalog cannot execute tasks.');},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:(path,account)=>catalog.history(path,account),dispose:async()=>{}};
  const canonical=createEngine({...options,nativeCatalog:borrowed},dependencies),engines=new Set<HermesEngine>([canonical]),main=new Map<string,HermesEngine>();
  let callbacks:RuntimeCallbacks|undefined,primaryThread:string|undefined,disposed=false,catalogPending=true,disposing:Promise<void>|undefined;
- const localRuns=new Set<string>(),localDirect=(modelId:string)=>modelId.split('/')[0]==='local-openai';
+ const localRuns=new Map<string,{runId:string;epoch:number}>(),localDirect=(modelId:string)=>modelId.split('/')[0]==='local-openai';
+ const exactLocal=(ctx:RunContext)=>{const owned=localRuns.get(ctx.threadId);return owned?.runId===ctx.runId&&owned.epoch===ctx.epoch;};
+ const releaseLocal=(ctx:RunContext)=>{if(exactLocal(ctx))localRuns.delete(ctx.threadId);};
+ const catalogCallbacks=(value:RuntimeCallbacks):RuntimeCallbacks=>({...value,onEvent:event=>{if(event.type==='settled')releaseLocal(event);value.onEvent(event);}});
  const check=()=>{if(disposed)throw new HarnessError('HERMES_DISPOSED','The Hermes runtime has closed.');};
  const secondary=(readOnly=false,extra:Partial<HermesEngineOptions>={})=>{const engine=createEngine({...options,...extra,nativeCatalog:borrowed,readOnly,sharedLibrary:(params,authority)=>canonical.sourceTool(params,authority),onSourceEvent:event=>{if(event.event==='settled'&&event.ctx)void canonical.sourceTool({releaseOwner:true,ctx:event.ctx}).catch(()=>{});options.onSourceEvent?.(event);}},dependencies);engines.add(engine);return engine;};
  const task=(threadId:string)=>{check();let engine=main.get(threadId);if(engine)return engine;if([...main.values()].filter(value=>value.sourceBusy).length>=3)throw new HarnessError('HERMES_SOURCE_BUSY','Three personal main agents already own source workers.');if(primaryThread===undefined){primaryThread=threadId;engine=canonical;}else{
@@ -45,12 +48,12 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
   }if(callbacks)engine.configure(callbacks);main.set(threadId,engine);return engine;};
  const newTaskRuntime=()=>{check();const engine=secondary(true),dispose=engine.dispose.bind(engine);engine.dispose=async()=>{await dispose();engines.delete(engine);};return engine;};
  return{
-  configure(value){check();callbacks=value;catalog.configure(value);for(const engine of main.values())engine.configure(value);canonical.configure(value);},
+  configure(value){check();callbacks=value;catalog.configure(catalogCallbacks(value));for(const engine of main.values())engine.configure(value);canonical.configure(value);},
   models(query){check();return catalog.models(query);},
   async invalidateModels(query){check();await catalog.invalidateModels?.(query);},
   get sourceBusy(){return [...engines].some(engine=>engine.sourceBusy);},get reviewBusy(){return [...engines].some(engine=>engine.reviewBusy);},
-  async start(input){check();if(localDirect(input.modelId)){localRuns.add(input.threadId);try{return await catalog.start(input);}catch(error){localRuns.delete(input.threadId);throw error;}}return task(input.threadId).start(input);},async followUp(input){check();if(localRuns.has(input.threadId))return catalog.followUp(input);const engine=main.get(input.threadId);if(!engine)throw new HarnessError('HERMES_STALE_RUN','This thread has no source owner.');return engine.followUp(input);},
-  cancel(ctx){if(localRuns.has(ctx.threadId))return catalog.cancel(ctx);return main.get(ctx.threadId)?.cancel(ctx)??Promise.resolve();},
+  async start(input){check();if(localDirect(input.modelId)){localRuns.set(input.threadId,{runId:input.runId,epoch:input.epoch});try{return await catalog.start(input);}catch(error){releaseLocal(input);throw error;}}return task(input.threadId).start(input);},async followUp(input){check();if(exactLocal(input))return catalog.followUp(input);const engine=main.get(input.threadId);if(!engine)throw new HarnessError('HERMES_STALE_RUN','This thread has no source owner.');return engine.followUp(input);},
+  async cancel(ctx){if(exactLocal(ctx)){await catalog.cancel(ctx);releaseLocal(ctx);return;}return main.get(ctx.threadId)?.cancel(ctx)??Promise.resolve();},
   async compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256){check();if(localDirect(modelId))return catalog.compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256);const engine=main.get(ctx.threadId);if(!engine)throw new HarnessError('HERMES_SESSION_INVALID','Compaction requires the retained source task.');return engine.compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256);},
   async compactProtected(ctx,path,modelId,accountId,protection,memoryCheckpoint){check();const engine=main.get(ctx.threadId);if(!engine?.compactProtected)throw new HarnessError('HERMES_COMPACTION_UNSUPPORTED','Protected compaction requires a retained capable source task.');return engine.compactProtected(ctx,path,modelId,accountId,protection,memoryCheckpoint);},
   nativeHistoryDigest(ctx,path,accountId){check();const engine=main.get(ctx.threadId);if(!engine?.nativeHistoryDigest)return Promise.resolve(null);return engine.nativeHistoryDigest(ctx,path,accountId);},
@@ -71,6 +74,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
     requestBudget:new ReviewForkRequestBudget(request.auxiliaryBudget.maxTokens,request.auxiliaryBudget.maxCalls),
     initialHistory:async()=>structuredClone([...messages]),
     admittedSourceMigration:true,
+    admittedReviewFork:true,
    });
    let active:RunContext|undefined,started=false,confirmed=false,disposingFork:Promise<void>|undefined;
    const dispose=()=>disposingFork??=(async()=>{
@@ -91,7 +95,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
      if(input.threadId!==forkId)throw new HarnessError('HERMES_FORK_OWNER','A review fork cannot write the parent conversation.');
      if(resolve(input.sessionPath??'')!==resolve(request.sourceCut.sessionPath))throw new HarnessError('HERMES_SOURCE_DRIFT','A review fork requires the exact admitted source session path.');
      started=true;active={threadId:input.threadId,runId:input.runId,epoch:input.epoch};
-     await engine.start(input);
+     await engine.start({...input,executionPhase:'background_review'});
     },
     async followUp(input){
      if(!active||input.threadId!==active.threadId||input.runId!==active.runId||input.epoch!==active.epoch)throw new HarnessError('HERMES_FORK_OWNER','A review fork cannot leave its admitted run.');

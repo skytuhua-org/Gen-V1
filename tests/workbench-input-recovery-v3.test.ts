@@ -6,7 +6,7 @@ vi.mock('../apps/web/src/journal',()=>({
  journalCompareAndSwap:vi.fn(async(key:string,generation:string|undefined,value:unknown)=>{if(journal.fail)throw Error('Journal unavailable');if(journal.rows.get(key)?.generation!==generation)return false;journal.rows.set(key,{value,generation:String(++journal.serial),updatedAt:journal.serial});return true;}),
  journalFlush:vi.fn(async()=>{if(journal.fail)throw Error('Journal unavailable');}),
 }));
-import {recoverWorkbenchInput,recoveryCommandKey} from '../apps/web/src/workbench-input-recovery';
+import {pendingInputRecoveries,recoverWorkbenchInput,recoveryCommandKey} from '../apps/web/src/workbench-input-recovery';
 const owner={threadId:'thread',projectId:'project',workspaceId:'workspace'};
 const accepted=(request:{commandId:string;inputId:string;action:'KEEP_CAPTURED'|'CANCEL'})=>({commandId:request.commandId,eventSeq:1,result:{inputId:request.inputId,action:request.action,resumeRequired:request.action==='KEEP_CAPTURED'}});
 beforeEach(()=>{journal.rows.clear();journal.serial=0;journal.fail=false;});
@@ -43,4 +43,18 @@ describe('accepted source input recovery custody',()=>{
  it('uses full logical ownership in the key',()=>{
   expect(recoveryCommandKey(owner,'input')).not.toBe(recoveryCommandKey({...owner,workspaceId:'replacement'},'input'));
  });
+});
+
+
+describe('pending source input recovery reads',()=>{
+ it('isolates malformed records owned by another thread',async()=>{
+  const valid={commandId:'valid',logicalOwner:owner,inputId:'input-valid',action:'KEEP_CAPTURED' as const};
+  rowsSet(valid,'2');journal.rows.set(recoveryCommandKey({...owner,threadId:'other-thread'},'broken'),{value:{malformed:true},generation:'3',updatedAt:3});
+  await expect(pendingInputRecoveries(owner)).resolves.toEqual([valid]);
+ });
+ it('surfaces malformed records owned by the active thread',async()=>{
+  journal.rows.set(recoveryCommandKey(owner,'broken'),{value:{malformed:true},generation:'2',updatedAt:2});
+  await expect(pendingInputRecoveries(owner)).rejects.toThrowError(/active recovery command is unreadable/);
+ });
+ function rowsSet(request:unknown,generation:string){journal.rows.set(recoveryCommandKey(owner,(request as {inputId:string}).inputId),{value:request,generation,updatedAt:Number(generation)});}
 });

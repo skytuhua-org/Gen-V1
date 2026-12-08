@@ -123,6 +123,13 @@
 .agents-input-kind { font-weight: 600; font-size: 11px; }
 .agents-input-text { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
 .agents-input-delivery { font-size: 11px; color: var(--muted); }
+.agents-work-availability p, .agents-work-unavailable p { margin: 0; }
+.agents-work-availability li, .agents-work-availability p { font-size: 12px; line-height: 18px; color: var(--muted); }
+.agents-work-role-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 2px; }
+.agents-work-role-list li { overflow-wrap: anywhere; }
+.agents-work-unavailable { margin-top: 8px; padding: 8px; border: 1px solid var(--border); border-radius: 6px; background: transparent; display: flex; flex-direction: column; gap: 6px; }
+.agents-work-unavailable h3 { margin: 0; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--text); }
+.agents-work-unavailable p, .agents-work-unavailable li { margin: 0; font-size: 12px; line-height: 18px; color: var(--muted); }
 .agents-work-create { display: flex; flex-direction: column; gap: 8px; border: 1px solid var(--border); border-radius: 6px; padding: 8px; }
 .agents-work-create summary { cursor: pointer; font-size: 12px; font-weight: 600; }
 .agents-work-create-fields { display: flex; flex-direction: column; gap: 8px; padding-top: 6px; }

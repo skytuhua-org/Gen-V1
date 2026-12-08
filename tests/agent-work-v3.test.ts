@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, Thread} from '../packages/contracts/index.ts';
 import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
-import {agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
+import {AGENT_WORK_LIMITS, agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {AgentWorkAdmissionV1, AgentWorkV1} from '../packages/contracts/agent-work.ts';
 import type {AttemptUsageInputV1} from '../packages/contracts/token-efficiency.ts';
@@ -93,10 +93,16 @@ function fixture(options: {
 }
 
 const validOutput = {outcome: 'COMPLETED', summary: 'done', evidenceRefs: [], requirementIds: ['r1']};
+const codeWorktreeProof = {worktreeId: 'wt-1', path: 'C:/work', profileDigest: 'a'.repeat(64)};
 
-async function admittedFixture(options: Parameters<typeof fixture>[0] = {}) {
+function codeWorktreeFixture(options: Parameters<typeof fixture>[0] = {}) {
+  __setCapabilityFlagForTests('agents.workV1', true); __setCapabilityFlagForTests('workspace.writeDelegateV1', true);
+  return fixture({...options, flags: {}, roleProofs: {codeWorktree: () => codeWorktreeProof}});
+}
+
+async function admittedFixture(options: Parameters<typeof fixture>[0] = {}, admission: Record<string, unknown> = {}, index = 0) {
   const f = fixture(options);
-  const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+  const work = await f.coordinator.admit(f.ctx, f.admission(admission, index), new AbortController().signal);
   const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
   return {f, work, childRun};
 }
@@ -104,8 +110,7 @@ async function admittedFixture(options: Parameters<typeof fixture>[0] = {}) {
 describe('AgentWorkV1 admission and role gates', () => {
 
   it('applies an operator-approved profile only when creating a new child thread', async () => {
-    const f = fixture({newTaskProfile: role => role === 'PLAN_READ' ? {providerId: 'openai', accountId: 'profile-account', modelId: 'openai/profile-model', thinkingLevel: 'low'} : null});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({newTaskProfile: role => role === 'PLAN_READ' ? {providerId: 'openai', accountId: 'profile-account', modelId: 'openai/profile-model', thinkingLevel: 'low'} : null});
     const child = f.store.get<Thread>('thread', work.childOwner.threadId);
     expect(child).toMatchObject({modelId: 'openai/profile-model', accountId: 'profile-account', thinkingLevel: 'low'});
     expect(f.store.get<Thread>('thread', f.parentThread.id)).toMatchObject({modelId: 'test/model', accountId: 'acct-1'});
@@ -120,14 +125,12 @@ describe('AgentWorkV1 admission and role gates', () => {
   });
 
   it('keeps the established parent binding only when no new-task profile feature is supplied', async () => {
-    const f = fixture({newTaskProfile: () => null});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({newTaskProfile: () => null});
     expect(f.store.get<Thread>('thread', work.childOwner.threadId)).toMatchObject({modelId: 'test/model', accountId: 'acct-1'});
   });
 
   it('resumes profile-bound work against the immutable parent binding', async () => {
-    const f = fixture({newTaskProfile: () => ({providerId: 'openai', accountId: 'profile-account', modelId: 'openai/profile-model'})});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({newTaskProfile: () => ({providerId: 'openai', accountId: 'profile-account', modelId: 'openai/profile-model'})});
     await f.coordinator.stop(f.ctx, work.workId);
     const resumed = await f.coordinator.resume(f.ctx, work.workId);
     expect(resumed.state).toBe('RUNNING');
@@ -199,12 +202,7 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal)).toMatchObject({state: 'RUNNING'});
   });
   it('admits CODE_WORKTREE only with the M08 write flag and a managed-worktree profile proof', async () => {
-    __setCapabilityFlagForTests('agents.workV1', true);
-    __setCapabilityFlagForTests('workspace.writeDelegateV1', true);
-    const f = fixture({
-      flags: {},
-      roleProofs: {codeWorktree: () => ({worktreeId: 'wt-1', path: 'C:/work', profileDigest: 'a'.repeat(64)})},
-    });
+    const f = codeWorktreeFixture();
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     expect(work.role).toBe('CODE_WORKTREE');
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
@@ -244,13 +242,7 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(admitted.state).toBe('RUNNING');
   });
   it('strips write rights on grants outside the proven worktree path', async () => {
-    __setCapabilityFlagForTests('agents.workV1', true);
-    __setCapabilityFlagForTests('workspace.writeDelegateV1', true);
-    const f = fixture({
-      flags: {},
-      grants: [{}, {path: 'C:/elsewhere/sibling'}],
-      roleProofs: {codeWorktree: () => ({worktreeId: 'wt-1', path: 'C:/work', profileDigest: 'a'.repeat(64)})},
-    });
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}]});
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
     expect(dispatched.find(grant => grant.id === f.grants[0].id)).toMatchObject({writable: true});
@@ -272,6 +264,14 @@ function childUsageFixture(options: Parameters<typeof fixture>[0] = {}) {
   return {...f, children, runtimes};
 }
 
+async function admittedChildUsage(options: Parameters<typeof fixture>[0] = {}) {
+  const f = childUsageFixture(options);
+  const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+  const runtime = f.runtimes[0];
+  const owner = runtime.ctx();
+  return {f, work, runtime, owner};
+}
+
 function childUsageReceipt(owner: RunContext, attemptId: string, patch: Partial<AttemptUsageInputV1> = {}): AttemptUsageInputV1 {
   return {
     version: 1, taskKey: owner.threadId, owner, requestId: `request:${attemptId}`, attemptId, parentAttemptId: null,
@@ -284,10 +284,12 @@ function childUsageReceipt(owner: RunContext, attemptId: string, patch: Partial<
 }
 
 describe('T26 owned child spend', () => {
+  const recordAndSeal = (runtime: ReturnType<typeof childUsageFixture>['runtimes'][number], owner: RunContext, receipt: AttemptUsageInputV1) => {
+    expect(runtime.usage.record(receipt)).toBe(true); expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+  };
   it('leaves existing factories and conservative lifetime charges unchanged without explicit qualification', async () => {
     const factory = vi.fn<ChildFactory>(() => new FakeChild(false));
-    const f = fixture({runtimeFactory: factory});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({runtimeFactory: factory});
     expect(factory.mock.calls[0][1]).not.toHaveProperty('usage');
     await f.coordinator.stop(f.ctx, work.workId);
     expect(f.coordinator.childUsage(work.workId, work.childOwner.epoch)).toBeNull();
@@ -295,10 +297,7 @@ describe('T26 owned child spend', () => {
   });
 
   it('settles measured input and output once under the parent task while preserving conservative budget custody', async () => {
-    const f = childUsageFixture({globalBudget: {tokens: 130, ms: 15000}});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const runtime = f.runtimes[0];
-    const owner = runtime.ctx();
+    const {f, work, runtime, owner} = await admittedChildUsage({globalBudget: {tokens: 130, ms: 15000}});
     const log = new TaskAttemptEvidenceLog(f.store);
     const parent = childUsageReceipt(f.ctx, 'parent-attempt');
     expect(log.record(f.ctx.threadId, parent)).toBe('inserted');
@@ -332,16 +331,12 @@ describe('T26 owned child spend', () => {
   });
 
   it.each(['failed', 'cancelled', 'timeout'] as const)('retains conservative custody for %s usage with incomplete coverage', async outcome => {
-    const f = childUsageFixture({globalBudget: {tokens: 150, ms: null}});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const runtime = f.runtimes[0];
-    const owner = runtime.ctx();
+    const {f, work, runtime, owner} = await admittedChildUsage({globalBudget: {tokens: 150, ms: null}});
     const receipt = childUsageReceipt(owner, `${outcome}-attempt`, {outcome,
       dispatch: outcome === 'timeout' ? 'dispatch_uncertain' : 'dispatched',
       source: 'unavailable', format: 'unknown', raw: {input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null},
     });
-    expect(runtime.usage.record(receipt)).toBe(true);
-    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    recordAndSeal(runtime, owner, receipt);
     if (outcome !== 'cancelled') f.coordinator.onChildEvent(work.workId, {...owner, type: 'error', message: 'scripted failure'});
     await f.coordinator.stop(f.ctx, work.workId);
     expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: null, actualTokens: null, chargedTokens: 100, releasedTokens: 0});
@@ -377,14 +372,11 @@ describe('T26 owned child spend', () => {
   });
 
   it('charges a known overrun, blocks further reservations, and keeps teardown separate', async () => {
-    const f = childUsageFixture({globalBudget: {tokens: 150, ms: null}});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const {f, work, runtime, owner} = await admittedChildUsage({globalBudget: {tokens: 150, ms: null}});
     const receipt = childUsageReceipt(owner, 'overrun', {raw: {input: 120, output: 60, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null}});
     let confirmDispose!: () => void;
     const pending = new Promise<void>(resolve => { confirmDispose = resolve; });
-    expect(runtime.usage.record(receipt)).toBe(true);
-    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    recordAndSeal(runtime, owner, receipt);
     expect(f.coordinator.budgetLedger()).toMatchObject({reservedTokens: 100, spentTokens: 80});
     vi.spyOn(f.children[0], 'dispose').mockImplementationOnce(() => pending);
     const stopping = f.coordinator.stop(f.ctx, work.workId);
@@ -400,9 +392,7 @@ describe('T26 owned child spend', () => {
   });
 
   it('never admits work on credit that a late contradiction could invalidate', async () => {
-    const f = childUsageFixture({globalBudget: {tokens: 150, ms: null}});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const {f, work, runtime, owner} = await admittedChildUsage({globalBudget: {tokens: 150, ms: null}});
     const receipt = childUsageReceipt(owner, 'only-observed-attempt');
     expect(runtime.usage.record(receipt)).toBe(true);
     await f.coordinator.stop(f.ctx, work.workId);
@@ -423,12 +413,9 @@ describe('T26 owned child spend', () => {
   });
 
   it('keeps availability and a conservative charge when diagnostic projection fails during settlement', async () => {
-    const f = childUsageFixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const {f, work, runtime, owner} = await admittedChildUsage();
     const receipt = childUsageReceipt(owner, 'projection-failure');
-    expect(runtime.usage.record(receipt)).toBe(true);
-    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    recordAndSeal(runtime, owner, receipt);
     const diagnostic = vi.spyOn(TaskAttemptEvidenceLog.prototype, 'report').mockImplementation(() => { throw Error('scripted read failure'); });
     try {
       await expect(f.coordinator.stop(f.ctx, work.workId)).resolves.toMatchObject({state: 'CANCELLED'});
@@ -438,12 +425,9 @@ describe('T26 owned child spend', () => {
   });
 
   it('does not turn opaque SDK aggregate values into exact measured child spend', async () => {
-    const f = childUsageFixture();
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
-    const runtime = f.runtimes[0], owner = runtime.ctx();
+    const {f, work, runtime, owner} = await admittedChildUsage();
     const receipt = childUsageReceipt(owner, 'opaque', {attemptScope: 'unresolved', source: 'sdk_session_aggregate'});
-    expect(runtime.usage.record(receipt)).toBe(true);
-    expect(runtime.usage.seal(owner, [receipt.attemptId])).toBe(true);
+    recordAndSeal(runtime, owner, receipt);
     await f.coordinator.stop(f.ctx, work.workId);
     expect(f.coordinator.childUsage(work.workId, owner.epoch)).toMatchObject({knownTokens: null, actualTokens: null, chargedTokens: 100});
     expect(new TaskAttemptEvidenceLog(f.store).report(f.ctx.threadId).totals).toMatchObject({dispatched: 0, unknownAttemptCoverage: 1});
@@ -473,8 +457,7 @@ describe('output schema, repair and verification', () => {
     const rejecting = new FakeChild(false);
     const cancel = vi.spyOn(rejecting, 'cancel').mockRejectedValueOnce(new Error('unconfirmed broker close'));
     const dispose = vi.spyOn(rejecting, 'dispose').mockRejectedValueOnce(new Error('unconfirmed broker close'));
-    const f = fixture({runtimeFactory: () => rejecting});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({runtimeFactory: () => rejecting});
     f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
@@ -523,6 +506,32 @@ describe('output schema, repair and verification', () => {
     await f.coordinator.submitResult(work.workId, childRun, validOutput);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('FAILED');
   });
+  it('serializes undefined raw output without throwing across repair and failure artifacts', async () => {
+    const {f, work, childRun} = await admittedFixture();
+    await f.coordinator.submitResult(work.workId, childRun, undefined);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'RUNNING', repairAttempts: 1});
+    expect(f.coordinator.rawOutputArtifact(work.workId)).toMatchObject({kind: 'raw-output', value: 'undefined'});
+    await f.coordinator.submitResult(work.workId, childRun, undefined);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'OUTPUT_SCHEMA_INVALID'});
+    expect(f.coordinator.rawOutputArtifact(work.workId)).toMatchObject({kind: 'raw-output', value: 'undefined'});
+  });
+
+  it('truncates oversized raw output by UTF-8 bytes without splitting scalar values', async () => {
+    const {f, work, childRun} = await admittedFixture();
+    const retainedEmoji = '😀'.repeat(10);
+    const fillerLength = AGENT_WORK_LIMITS.rawOutputBytes - Buffer.byteLength(retainedEmoji, 'utf8') - 1;
+    const oversized = retainedEmoji + 'x'.repeat(fillerLength) + '😀';
+    await f.coordinator.submitResult(work.workId, childRun, oversized);
+    await f.coordinator.submitResult(work.workId, childRun, oversized);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'OUTPUT_SCHEMA_INVALID'});
+    const artifact = f.coordinator.rawOutputArtifact(work.workId)!;
+    expect(Buffer.byteLength(artifact.value, 'utf8')).toBeLessThanOrEqual(AGENT_WORK_LIMITS.rawOutputBytes);
+    expect(artifact.value).toBe(retainedEmoji + 'x'.repeat(fillerLength));
+    expect(artifact.value).not.toContain('\uFFFD');
+    expect(artifact.value.startsWith(retainedEmoji)).toBe(true);
+    expect(artifact.value.endsWith('x')).toBe(true);
+  });
+
   it('records COMPLETED_REPORTED output and requires host evidence re-check for VERIFIED', async () => {
     const {f, work, childRun} = await admittedFixture();
     // Trusted host verification record proving requirement r1.
@@ -530,13 +539,6 @@ describe('output schema, repair and verification', () => {
     await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-ok', revision: 1}]});
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'COMPLETED_REPORTED'});
     expect(f.coordinator.inspect(work.workId)!.outputRef).toMatchObject({revision: 1});
-    await f.coordinator.verify(f.ctx, work.workId);
-    expect(f.coordinator.inspect(work.workId)!.state).toBe('VERIFIED');
-  });
-  it('verifies trusted evidence records belonging to the parent task', async () => {
-    const {f, work, childRun} = await admittedFixture();
-    f.store.internal('fixture.evidence', f.parentThread.id, () => f.store.put('data', 'ev-1', f.parentThread.id, {id: 'ev-1', threadId: f.parentThread.id, revision: 1, value: {checkId: 'check-1', outcome: 'PASS', requirementId: 'r1'}, provenance: 'harness:verification', createdAt: new Date().toISOString()}));
-    await f.coordinator.submitResult(work.workId, childRun, {...validOutput, evidenceRefs: [{id: 'ev-1', revision: 1}]});
     await f.coordinator.verify(f.ctx, work.workId);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('VERIFIED');
   });
@@ -582,13 +584,10 @@ describe('escalation, budget and authority', () => {
     expect(resolver).toHaveBeenCalledTimes(1);
   });
   it('rejects admission beyond the global reserved budget and counts failed and cancelled work', async () => {
-    const f = fixture({globalBudget: {tokens: 150, ms: null}});
-    await f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 100, ms: null}}), new AbortController().signal);
+    const {f, work, childRun} = await admittedFixture({globalBudget: {tokens: 150, ms: null}}, {budget: {tokens: 100, ms: null}});
     await expect(f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 100, ms: null}}, 2), new AbortController().signal)).rejects.toMatchObject({code: 'AGENT_BUDGET_EXHAUSTED'});
     const ledger1 = f.coordinator.budgetLedger();
     expect(ledger1.reservedTokens).toBe(100);
-    const work = f.coordinator.listForParent(f.ctx.threadId)[0];
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
     await f.coordinator.submitResult(work.workId, childRun, {bad: 1});
     await f.coordinator.submitResult(work.workId, childRun, {bad: 2});
     expect(f.coordinator.inspect(work.workId)!.state).toBe('FAILED');
@@ -651,6 +650,16 @@ describe('stop, revocation, resume and restart', () => {
   });
 });
 
+function pendingChildFixture() {
+  let resolveFactory!: (child: AgentWorkChild) => void;
+  const child = new FakeChild(false);
+  const factory = vi.fn(() => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; }));
+  const f = fixture({runtimeFactory: factory});
+  const spec = f.admission();
+  const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+  return {f, spec, admission, child, factory, resolveFactory: (value = child) => resolveFactory(value)};
+}
+
 describe('live-steer semantics, revocation revalidation and dispatch race', () => {
   it('fences and tears down the live child when initial dispatch rejects', async () => {
     const child = new FakeChild(true, () => { throw new Error('synthetic START failure'); });
@@ -686,8 +695,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
   it('treats cancellation failure as unconfirmed even when disposal succeeds', async () => {
     const child = new FakeChild(true), cancelError = Error('synthetic cancel failure');
     const cancel = vi.spyOn(child, 'cancel').mockRejectedValueOnce(cancelError);
-    const f = fixture({runtimeFactory: () => child});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({runtimeFactory: () => child});
     await expect(f.coordinator.stop(f.ctx, work.workId)).rejects.toMatchObject({errors: [cancelError]});
     await f.coordinator.dispose();
     expect(cancel).toHaveBeenCalledTimes(2);
@@ -714,12 +722,9 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
   });
 
   it.each(['stop', 'revoke'] as const)('does not acknowledge %s before a late child is closed', async action => {
-    let resolveFactory!: (child: AgentWorkChild) => void;
-    const factory = vi.fn(() => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; }));
-    const f = fixture({runtimeFactory: factory}), spec = f.admission();
-    const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    const {f, spec, admission, child, factory, resolveFactory} = pendingChildFixture();
     await vi.waitFor(() => expect(factory).toHaveBeenCalledOnce());
-    const child = new FakeChild(false), disposeError = Error('synthetic late adapter disposal failure');
+    const disposeError = Error('synthetic late adapter disposal failure');
     vi.spyOn(child, 'dispose').mockRejectedValueOnce(disposeError);
     const stopping = action === 'stop' ? f.coordinator.stop(f.ctx, spec.workId) : f.coordinator.revokeForParent(f.ctx.threadId);
     const outcome = stopping.catch(error => error);
@@ -732,12 +737,8 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
   });
 
   it('drains a child that arrives after coordinator shutdown without sending START', async () => {
-    let resolveFactory!: (child: AgentWorkChild) => void;
-    const factory = vi.fn(() => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; }));
-    const f = fixture({runtimeFactory: factory});
-    const admission = f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, admission, child, factory, resolveFactory} = pendingChildFixture();
     await vi.waitFor(() => expect(factory).toHaveBeenCalledOnce());
-    const child = new FakeChild(false);
     let closed = false;
     const closing = f.coordinator.dispose().then(() => { closed = true; });
     await Promise.resolve();
@@ -751,8 +752,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
   });
 
   it('keeps steering queued-after-current when the adapter cannot live-steer', async () => {
-    const f = fixture({steer: false});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({steer: false});
     const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-steer', workId: work.workId, kind: 'STEER', text: 'go left', dedupeKey: 'k-steer'});
     expect(record.delivery).toBe('ACCEPTED');
     await new Promise(resolve => setTimeout(resolve, 25));
@@ -760,8 +760,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(f.coordinator.inbox.inspect('in-steer')).toMatchObject({delivery: 'ACCEPTED'});
   });
   it('live-steer adapter delivers steering into the active run and marks it ENTERED_RUNTIME', async () => {
-    const f = fixture({steer: true});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({steer: true});
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-steer2', workId: work.workId, kind: 'STEER', text: 'go left', dedupeKey: 'k-steer2'});
     await new Promise(resolve => setTimeout(resolve, 25));
     expect(f.children[0].sent.filter(input => input.kind === 'STEER')).toHaveLength(1);
@@ -775,14 +774,10 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(f.coordinator.inbox.inspect('in-late')).toMatchObject({delivery: 'REJECTED'});
   });
   it('never dispatches work cancelled while the runtime was still starting', async () => {
-    let resolveFactory!: (child: AgentWorkChild) => void;
-    const f = fixture({runtimeFactory: () => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; })});
-    const spec = f.admission();
-    const pending = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    const {f, spec, admission: pending, child, resolveFactory} = pendingChildFixture();
     await vi.waitFor(() => expect(f.coordinator.inspect(spec.workId)).toBeTruthy());
     const revoking = f.coordinator.revokeForParent(f.ctx.threadId);
-    const child = new FakeChild(false);
-    resolveFactory(child);
+    resolveFactory();
     const work = await pending;
     await revoking;
     expect(work.state).toBe('CANCELLED');
@@ -790,11 +785,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(child.sent).toHaveLength(0);
   });
   it('keeps input ACCEPTED while startup is pending, then enters the same identity after adapter acknowledgment', async () => {
-    let resolveFactory!: (child: AgentWorkChild) => void;
-    const child = new FakeChild(false);
-    const f = fixture({runtimeFactory: () => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; })});
-    const spec = f.admission();
-    const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    const {f, spec, admission, child, resolveFactory} = pendingChildFixture();
     await vi.waitFor(() => expect(f.coordinator.inspect(spec.workId)).toBeTruthy());
     const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-starting', workId: spec.workId, kind: 'FOLLOW_UP', text: 'after current', dedupeKey: 'k-starting'});
     expect(record.delivery).toBe('ACCEPTED');
@@ -816,8 +807,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
 
   it('reconciles UNKNOWN from a native processing receipt without resending the prompt', async () => {
     const child = new FakeChild(false, input => { if (input.inputId === 'in-ambiguous') throw new Error('synthetic ambiguous acknowledgement'); });
-    const f = fixture({runtimeFactory: () => child});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({runtimeFactory: () => child});
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-ambiguous', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue', dedupeKey: 'k-ambiguous'});
     await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-ambiguous')).toMatchObject({delivery: 'UNKNOWN'}));
     f.coordinator.onChildEvent(work.workId, {type: 'input.processing', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, inputIds: ['in-ambiguous']});
@@ -829,8 +819,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     let release!: () => void;
     const gate = new Promise<void>(resolve => { release = resolve; });
     const child = new FakeChild(false, input => input.inputId === 'in-race' ? gate : undefined);
-    const f = fixture({runtimeFactory: () => child});
-    const work = await f.coordinator.admit(f.ctx, f.admission(), new AbortController().signal);
+    const {f, work} = await admittedFixture({runtimeFactory: () => child});
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-race', workId: work.workId, kind: 'FOLLOW_UP', text: 'continue', dedupeKey: 'k-race'});
     await vi.waitFor(() => expect(child.sent.map(input => input.inputId)).toContain('in-race'));
     expect(() => f.coordinator.cancelInput(work.childOwner.threadId, 'in-race')).toThrow(/entered native dispatch/);
@@ -839,11 +828,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
   });
 
   it('edits and reorders only ACCEPTED queue entries with exact revisions', async () => {
-    let resolveFactory!: (child: AgentWorkChild) => void;
-    const child = new FakeChild(false);
-    const f = fixture({runtimeFactory: () => new Promise<AgentWorkChild>(resolve => { resolveFactory = resolve; })});
-    const spec = f.admission();
-    const admission = f.coordinator.admit(f.ctx, spec, new AbortController().signal);
+    const {f, spec, admission, child, resolveFactory} = pendingChildFixture();
     await vi.waitFor(() => expect(f.coordinator.inspect(spec.workId)).toBeTruthy());
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-a', workId: spec.workId, kind: 'FOLLOW_UP', text: 'first', dedupeKey: 'k-a'});
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-b', workId: spec.workId, kind: 'FOLLOW_UP', text: 'second', dedupeKey: 'k-b'});
@@ -871,12 +856,7 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     expect(resolver).not.toHaveBeenCalled();
   });
   it('re-derives write rights on resume instead of replaying the stale admission grants', async () => {
-    __setCapabilityFlagForTests('agents.workV1', true);
-    __setCapabilityFlagForTests('workspace.writeDelegateV1', true);
-    const f = fixture({
-      flags: {},
-      roleProofs: {codeWorktree: () => ({worktreeId: 'wt-1', path: 'C:/work', profileDigest: 'a'.repeat(64)})},
-    });
+    const f = codeWorktreeFixture();
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     expect(f.coordinator.dispatchedGrants(work.workId)!.some(grant => grant.writable)).toBe(true);
     await f.coordinator.stop(f.ctx, work.workId);
@@ -897,9 +877,7 @@ describe('result contract and lifetime budget', () => {
     expect(() => CodeWorktreeResultV1Schema.parse({...validOutput, worktreeId: 'wt-1', commits: ['a'.repeat(64)]})).toThrow();
   });
   it('counts completed work against the lifetime global budget', async () => {
-    const f = fixture({globalBudget: {tokens: 150, ms: null}});
-    const work = await f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 100, ms: null}}), new AbortController().signal);
-    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    const {f, work, childRun} = await admittedFixture({globalBudget: {tokens: 150, ms: null}}, {budget: {tokens: 100, ms: null}});
     await f.coordinator.submitResult(work.workId, childRun, validOutput);
     expect(f.coordinator.budgetLedger()).toMatchObject({spentTokens: 100, reservedTokens: 0});
     await expect(f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 60, ms: null}}, 2), new AbortController().signal))
@@ -913,8 +891,7 @@ describe('M09-04 atomic admission and resume budgets', () => {
     __setCapabilityFlagForTests('workspace.writeDelegateV1', true);
     let release!: () => void, calls = 0;
     const barrier = new Promise<void>(resolve => { release = resolve; });
-    const proof = {worktreeId: 'wt-1', path: 'C:/work', profileDigest: 'a'.repeat(64)};
-    const f = fixture({flags: {}, roleProofs: {codeWorktree: async () => { if (++calls === 4) release(); await barrier; return proof; }}});
+    const f = fixture({flags: {}, roleProofs: {codeWorktree: async () => { if (++calls === 4) release(); await barrier; return codeWorktreeProof; }}});
     const admits = await Promise.allSettled(
       Array.from({length: 4}, (_, i) => f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}, i), new AbortController().signal)),
     );
@@ -928,8 +905,7 @@ describe('M09-04 atomic admission and resume budgets', () => {
     __setCapabilityFlagForTests('workspace.writeDelegateV1', true);
     let release!: () => void, calls = 0;
     const barrier = new Promise<void>(resolve => { release = resolve; });
-    const proof = {worktreeId: 'wt-1', path: 'C:/work', profileDigest: 'a'.repeat(64)};
-    const f = fixture({flags: {}, globalBudget: {tokens: 15, ms: null}, roleProofs: {codeWorktree: async () => { if (++calls === 2) release(); await barrier; return proof; }}});
+    const f = fixture({flags: {}, globalBudget: {tokens: 15, ms: null}, roleProofs: {codeWorktree: async () => { if (++calls === 2) release(); await barrier; return codeWorktreeProof; }}});
     // Both admits pass the pre-await budget check (0 + 10 <= 15) while the
     // barrier holds; only the inner transaction re-verification can stop the
     // second one from over-reserving.

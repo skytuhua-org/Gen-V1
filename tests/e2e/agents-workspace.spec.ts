@@ -22,16 +22,17 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
  let release!: () => void;
  let gate = delayed ? new Promise<void>(resolve => {release = resolve;}) : Promise.resolve();
  const target = {authority: 'personal', parentThreadId: 'parent-00', jobId: 'job', parentRun: {runId: 'parent-run', epoch: 1}, childRun: {threadId: 'child-active', runId: 'child-run', epoch: 1}};
+ const ticketTarget = {parentThreadId: target.parentThreadId, jobId: target.jobId, parentRun: target.parentRun, childRun: target.childRun};
  await page.route('**/api/**', async route => {
   const url = new URL(route.request().url()); requests.push(url.pathname + url.search);
   if (url.pathname === '/api/plugins') return route.fulfill({json: {plugins: []}});
-  if (url.pathname === '/api/shell/navigation') return route.fulfill({json: {items: [], total: 0, nextCursor: null, sequence: 10}});
+  if (url.pathname === '/api/shell/navigation') return route.fulfill({json: {items: [], total: 0, nextCursor: null, sequence: 10, order: 'created-desc', stats: {pinned: 0, working: 0, waiting: 0, settled: 0, minOrder: 0, maxOrder: 0}}});
   if (url.pathname === '/api/attention') return route.fulfill({json: {items: [], unreadCount: 0, sequence: 10}});
   if (url.pathname === '/api/bootstrap') return route.fulfill({json: {csrfToken: 'synthetic'}});
   if (url.pathname === '/api/shell-settings') return route.fulfill({json: {theme: 'dark', preferences: {}}});
   if (url.pathname === '/api/workspace') return route.fulfill({json: {state: {version: 1, revision: 1, activeCanvasId: 'agents', canvases: [{id: 'agents', name: 'All Agents', preset: 'all-agents', version: 1, panels: [], filter: 'all', projectIds: [], viewport: {x: 0, y: 0, zoom: 1}}], profiles: [], disabledKinds: [], integrations: {}}, projects: []}});
   if (url.pathname === '/api/agents/follow-up-target') return route.fulfill({json: target});
-  if (url.pathname.startsWith('/api/agents/inputs/')) return route.fulfill({json: {...target, id: url.pathname.split('/').at(-1), messageId: 'child-input', status: ticketStatus, createdAt: '2026-11-06', updatedAt: '2026-11-06'}});
+  if (url.pathname.startsWith('/api/agents/inputs/')) return route.fulfill({json: {...ticketTarget, id: url.pathname.split('/').at(-1), messageId: 'child-input', status: ticketStatus, createdAt: '2026-11-06', updatedAt: '2026-11-06'}});
   if (url.pathname === '/api/commands') {
    commands.push(route.request().postDataJSON());
    if (failSend) return route.fulfill({status: 503, json: {error: {code: 'TEMPORARY', message: 'Send interrupted. Retry.'}}});
@@ -114,6 +115,46 @@ test('missing history remains reachable after offscreen bursts without moving th
  expect(await log.locator('article').evaluateAll(nodes => nodes.map(node => Number(node.textContent!.match(/Transcript message (\d+)/)![1])))).toEqual(Array.from({length: 140}, (_, i) => i + 1));
 });
 
+test('agent work unavailable hides dead admission controls without adding a keyboard stop', async ({page}) => {
+ await page.emulateMedia({reducedMotion: 'reduce'});
+ const fixtureHost = await setup(page, false, false, true);
+ await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
+  enabled: true,
+  roles: {
+   PLAN_READ: {available: false, reason: 'no plan capability proof'},
+   RESEARCH_READ: {available: false},
+   CODE_WORKTREE: {available: false, reason: 'no managed-worktree capability proof'},
+   QA: {available: false, reason: 'no verification capability proof'},
+  },
+  budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}},
+  resources: [], works: [],
+ }}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
+ fixtureHost.release();
+ await page.getByRole('button', {name: 'Agent work · 0', exact: true}).click();
+ const panel = page.locator('.agents-work-unavailable');
+ await expect(panel).toBeVisible({timeout: 15_000});
+ await expect(panel.locator('h3')).toHaveText('Agent work unavailable');
+ await expect(panel).toContainText('No work can be admitted because every role is unavailable.');
+ await expect(panel.locator('li')).toHaveText([
+  'Plan read — unavailable: no plan capability proof',
+  'Research read — unavailable',
+  'Code worktree — unavailable: no managed-worktree capability proof',
+  'QA — unavailable: no verification capability proof',
+ ]);
+ await expect(panel).toContainText('Global budget: 0 tokens / 0 ms reserved · 0 tokens / 0 ms charged · remaining uncapped');
+ await expect(page.getByText('Admit agent work', {exact: true})).toHaveCount(0);
+ await expect(page.getByLabel('Role')).toHaveCount(0);
+ await expect(panel.locator('a,button,input,select,textarea,summary,[tabindex]')).toHaveCount(0);
+ const style = await panel.evaluate(element => {
+  const computed = getComputedStyle(element), heading = getComputedStyle(element.querySelector('h3')!);
+  return {marginTop: computed.marginTop, padding: computed.padding, display: computed.display, flexDirection: computed.flexDirection, gap: computed.gap, borderRadius: computed.borderRadius, transitionDuration: computed.transitionDuration, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight};
+ });
+ expect(style).toMatchObject({marginTop: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', borderRadius: '6px', transitionDuration: '0s', headingFontSize: '12px', headingLineHeight: '16px'});
+ expect((await new AxeBuilder({page}).include('.agents-work-unavailable').analyze()).violations).toEqual([]);
+});
+
 test('a slower evidence request cannot replace the latest selected child', async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  let finish!: () => void;
@@ -126,7 +167,7 @@ test('a slower evidence request cannot replace the latest selected child', async
  await page.route('**/api/agent-work/output?*', async route => {
   const workId = new URL(route.request().url()).searchParams.get('workId');
   if (workId === 'first') await delayed;
-  await route.fulfill({json: {workId, output: workId === 'first' ? 'Older selection' : 'Latest selection', reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: [], lateArtifacts: 0}});
+  await route.fulfill({json: {workId, outputRef: null, output: workId === 'first' ? 'Older selection' : 'Latest selection', reportedOutcome: 'COMPLETED', verification: 'VERIFIED', outputStatus: 'current', evidence: [], lateArtifacts: 0}});
  });
  try {
   fixtureHost.release();
@@ -241,7 +282,7 @@ test('agent evidence separates reported outcome from verification and explains u
  await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
  await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
-  workId: 'evidence-work', output: {outcome: 'BLOCKED', summary: 'Missing current proof'}, reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current', lateArtifacts: 0,
+  workId: 'evidence-work', outputRef: null, output: {outcome: 'BLOCKED', summary: 'Missing current proof'}, reportedOutcome: 'BLOCKED', verification: 'REPORTED_BLOCKED', outputStatus: 'current', lateArtifacts: 0,
   evidence: [
    {id: 'ev-current', revision: 1, currentRevision: 1, status: 'current', provenance: 'harness:verification', outcome: 'PASS', requirementIds: ['r1'], reason: null},
    {id: 'ev-stale', revision: 1, currentRevision: 2, status: 'stale', provenance: 'harness:verification', outcome: 'PASS', requirementIds: ['r1'], reason: 'durable revision is 2, not claimed revision 1'},
@@ -259,7 +300,7 @@ test('agent evidence separates reported outcome from verification and explains u
   await panel.getByRole('button', {name: 'Open evidence for evidence-work', exact: true}).click();
   await request;
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
-  await expect(evidence).toContainText('Reported blocked — not verified.');
+  await expect(evidence).toContainText('Reported blocked (not verified).');
   await expect(evidence.getByRole('list', {name: 'Evidence references', exact: true})).toContainText('ev-current');
   await expect(evidence).toContainText('durable revision is 2, not claimed revision 1');
   await expect(evidence).toContainText('no durable evidence record exists at the claimed reference');
@@ -271,7 +312,7 @@ test('agent evidence separates reported outcome from verification and explains u
 for (const fixture of [
  {status: 'missing', label: 'reported output missing (not verified)', detail: 'Reported output missing (not verified).'},
  {status: 'changed', label: 'reported output changed (not verified)', detail: 'Reported output changed (not verified).'},
- {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
+ {status: 'current', label: 'reported outcome unavailable (not verified)', detail: 'Reported outcome unavailable (not verified).'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({
@@ -280,7 +321,7 @@ for (const fixture of [
  await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
  await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
  await page.route('**/api/agent-work/output?*', route => route.fulfill({json: {
-  workId: fixture.status + '-output', output: null, reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status, evidence: [], lateArtifacts: 0,
+  workId: fixture.status + '-output', outputRef: null, output: null, reportedOutcome: null, verification: 'REPORTED_UNVERIFIED', outputStatus: fixture.status, evidence: [], lateArtifacts: 0,
  }}));
  try {
   fixtureHost.release();
@@ -292,7 +333,7 @@ for (const fixture of [
   await panel.getByRole('button', {name: `Open evidence for ${fixture.status}-output`, exact: true}).click();
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
   await expect(evidence).toContainText(fixture.detail);
-  await expect(evidence).not.toContainText('Reported complete — not verified.');
+  await expect(evidence).not.toContainText('Reported complete (not verified).');
  } finally {fixtureHost.release();}
 });
 
@@ -468,6 +509,31 @@ test('a filter with zero matches shows the compact state and Clear filters resto
  await empty.getByRole('button', {name: 'Clear filters', exact: true}).click();
  await expect(page.locator('.agents-agent').first()).toBeVisible();
  await expect(page.getByRole('region', {name: 'No matching agents', exact: true})).toHaveCount(0);
+});
+
+test('clear filters restores focus to Project filter for mouse and keyboard activation', async ({page}) => {
+ await setup(page);
+ const projectFilter = page.getByRole('combobox', {name: 'Project filter', exact: true});
+ const statusFilter = page.getByRole('combobox', {name: 'Status filter', exact: true});
+ for (const activation of ['click', 'Enter', 'Space'] as const) {
+  await page.getByRole('button', {name: 'Search agents', exact: true}).click();
+  await page.getByRole('searchbox', {name: 'Filter agents', exact: true}).fill('zz-no-match');
+  const empty = page.getByRole('region', {name: 'No matching agents', exact: true});
+  await expect(empty).toBeVisible();
+  const scrollBefore = await page.locator('.agents-projects').evaluate(node => node.scrollTop);
+  const clear = empty.getByRole('button', {name: 'Clear filters', exact: true});
+  if (activation === 'click') await clear.click();
+  else {
+   await clear.focus();
+   await page.keyboard.press(activation);
+  }
+  await expect(projectFilter).toBeFocused();
+  await expect(page.getByRole('searchbox', {name: 'Filter agents', exact: true})).toHaveValue('');
+  expect(await page.locator('.agents-projects').evaluate(node => node.scrollTop)).toBe(scrollBefore);
+  await page.keyboard.press('Tab');
+  await expect(statusFilter).toBeFocused();
+  if (activation !== 'Space') await page.reload();
+ }
 });
 
 test('empty-state entrance honors the motion gates', async ({page}) => {

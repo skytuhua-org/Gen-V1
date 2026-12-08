@@ -1,11 +1,9 @@
-import {createHash} from 'node:crypto';
 import {copyFile,lstat,mkdir,readFile,writeFile} from 'node:fs/promises';
 import {dirname,join} from 'node:path';
+import {sha256Hex as sha256} from './hashing.ts';
 import {WINDOWS_APPCONTAINER_BACKEND_ID} from '../packages/core/windows-appcontainer-backend.ts';
 import {gitBlobSha} from '../packages/core/windows-appcontainer-host-config.ts';
 import {APP_CONTAINER_LAUNCHER_NAME,buildWindowsAppContainerLauncher} from './build-windows-appcontainer-launcher.ts';
-
-const sha256=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
 
 /** Host-relative layout of the packaged windows-appcontainer-v1 inputs. It
  * mirrors the repository, so the host's source-blob check finds the same files. */

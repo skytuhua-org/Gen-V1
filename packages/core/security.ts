@@ -1,9 +1,9 @@
 import { realpath, stat } from "node:fs/promises";
-import { createReadStream, lstatSync, realpathSync, statSync } from "node:fs";
-import { createHash } from "node:crypto";
+import { lstatSync, realpathSync, statSync } from "node:fs";
+import { sha256File, sha256Hex } from "./hash.ts";
 import { isAbsolute, relative, resolve, dirname, basename, sep } from "node:path";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
-export const PROTECTED_STORAGE_DIRECTORIES = ['pi', 'artifacts', 'official', 'accounts', 'hermes', 'github', 'git', 'integrations', 'context-results', 'environment', 'network-proxy', 'checkpoint-store', 'effect-authority', 'attachments', 'hooks'] as const;
+export const PROTECTED_STORAGE_DIRECTORIES = ['pi', 'artifacts', 'official', 'accounts', 'hermes', 'github', 'git', 'integrations', 'context-results', 'environment', 'personal-instructions', 'network-proxy', 'checkpoint-store', 'effect-authority', 'attachments', 'hooks'] as const;
 const MEMORY_DELETION_LEDGER_NAME = /^\.gen-memory-deletions-[a-f0-9]{64}\.jsonl$/i;
 
 /** Outside a profile-only restore set. This is an application storage boundary,
@@ -12,7 +12,7 @@ export function projectMemoryDeletionLedgerPath(dataDir: string): string {
   let root: string;
   try { root = realpathSync(dataDir); } catch { throw new HarnessError("CAPABILITY_DENIED", "Harness storage is unavailable"); }
   const key = process.platform === 'win32' ? root.toLowerCase() : root;
-  return resolve(dirname(root), '.gen-memory-deletions-' + createHash('sha256').update(key, 'utf8').digest('hex') + '.jsonl');
+  return resolve(dirname(root), '.gen-memory-deletions-' + sha256Hex(key) + '.jsonl');
 }
 
 function assertPrivateMemoryLedger(path: string): void {
@@ -48,11 +48,7 @@ export function stableJson(value: unknown): string {
   return JSON.stringify(value);
 }
 
-export async function fileSha256(path: string): Promise<string> {
-  const hash = createHash("sha256");
-  for await (const chunk of createReadStream(path)) hash.update(chunk as Buffer);
-  return hash.digest("hex");
-}
+export const fileSha256 = (path: string): Promise<string> => sha256File(path);
 export async function resolveGrant(grant: ResourceGrant, relativePath: string | undefined, write: boolean, dataDir: string): Promise<string> {
   if (write && !grant.writable) throw new HarnessError("CAPABILITY_DENIED", "This resource was granted read-only");
   const base = await canonical(grant.path);

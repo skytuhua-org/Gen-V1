@@ -11,13 +11,14 @@ import * as domain from '../packages/capabilities/index.ts';
 import { buildServer } from '../apps/server/server.ts';
 import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { vi.restoreAllMocks(); for (const cleanup of cleanups.splice(0)) await cleanup(); });
 async function fixture(enabled = true, { audit = true, authority = true, key = true } = {}) {
   const dir = await mkdtemp(join(tmpdir(), 'm12-service-')), store = new Store(join(dir, 'state'));
   const executor = await createJavaScriptExecutor();
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
   const service = new Service(store, runtime, { toolEffectFlags: { 'audit.effectsV1': audit, 'security.authorityV1': authority },
     toolEffectAuthenticator: key ? testEffectAuthenticator() : undefined,
     toolPrograms: { flags: { 'tools.jsReadProgramV1': enabled }, javascript: executor } });

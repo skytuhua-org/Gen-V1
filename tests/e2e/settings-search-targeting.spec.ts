@@ -17,7 +17,7 @@ async function openSettings(page: Page, width = 1440) {
     snapshot.seq++;
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result: {} } });
   });
-  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
+  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } }));
   await page.goto('/');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();

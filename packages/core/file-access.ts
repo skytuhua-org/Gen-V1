@@ -1,17 +1,36 @@
 import { spawn, spawnSync } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { fileURLToPath } from "node:url";
 import { open, lstat } from "node:fs/promises";
 import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { z } from "zod";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
 import { assertNotStorage, canonical, resolveGrant, PROTECTED_STORAGE_DIRECTORIES, projectMemoryDeletionLedgerPath } from "./security.ts";
 import { readLinuxBoundFile, withLinuxBoundFileRead, type LinuxReadWitness } from './linux-file-read.ts';
 
 type GuardPath = { path: string; leaf: boolean; dev?: string; ino?: string; empty?: boolean; tree?: boolean; readOnly?: boolean; allowChildWrites?:boolean; childWriteRoot?:string; gitMetadataImport?:boolean };
 export interface GuardEntry { readonly path: string; readonly directory: boolean; readonly dev: string; readonly ino: string; readonly size: number }
+const pathGuardManifestEntrySchema = z.strictObject({
+  path: z.string().min(1).max(32768),
+  directory: z.boolean(),
+  dev: z.string().regex(/^\d{1,20}$/),
+  ino: z.string().regex(/^\d{1,20}$/),
+  size: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
+const pathGuardManifestResponseSchema = z.strictObject({
+  id: z.string().min(1).max(100),
+  entries: z.array(pathGuardManifestEntrySchema).max(100000),
+});
+/** Validate the native guard manifest before any path/custody entry is frozen or interpreted. */
+export function parsePathGuardManifestResponse(value: unknown, requestId: string, entryLimit: number): readonly GuardEntry[] | null {
+  const parsed = pathGuardManifestResponseSchema.safeParse(value);
+  if (!parsed.success || parsed.data.id !== requestId || parsed.data.entries.length > entryLimit) return null;
+  return Object.freeze(parsed.data.entries.map(entry => Object.freeze(entry)));
+}
 interface GuardSession { rpc(request: Record<string, unknown>, startupAcquisition?: boolean): Promise<readonly GuardEntry[]>; exited: boolean; loss:Set<()=>void> }
 const sessions = new AsyncLocalStorage<GuardSession>();
 /** Bounded synchronous opened-file reads for trusted package/build metadata.
@@ -160,13 +179,9 @@ export async function withPathGuard<T>(paths: GuardPath[], signal: AbortSignal, 
         if (!output.endsWith("\n")) return;
         if (output.trim() === request.id) return finish();
         try {
-          const response = JSON.parse(output);
-          if (response.id !== request.id || !Array.isArray(response.entries) || response.entries.length > (metadataImport ? 100000 : 10000)) return finish(denied());
-          for (const entry of response.entries) {
-            if (typeof entry.path !== "string" || typeof entry.directory !== "boolean" || !/^\d+$/.test(entry.dev) || !/^\d+$/.test(entry.ino) || !Number.isSafeInteger(entry.size) || entry.size < 0) return finish(denied());
-            Object.freeze(entry);
-          }
-          finish(undefined, Object.freeze(response.entries));
+          const entries = parsePathGuardManifestResponse(JSON.parse(output), String(request.id), metadataImport ? 100000 : 10000);
+          if (entries === null) return finish(denied());
+          finish(undefined, entries);
         } catch { finish(denied()); }
       };
       const finish = (error?: Error, manifest: readonly GuardEntry[] = []) => {
@@ -254,7 +269,7 @@ export async function replaceOwnedFile(source: string, destination: string, iden
     // Catch edits since the capability read. Native verification repeats this
     // on one opened handle and denies in-place writes until the rename ends.
     // An external atomic save can still replace the destination pathname.
-    if(target&&createHash('sha256').update(await readBoundFile(destination,32*1024*1024)).digest('hex')!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
+    if(target&&sha256Hex(await readBoundFile(destination,32*1024*1024))!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
     active(signal);
     // Race regression coverage injects inside custody, immediately before native commit.
     await beforeNativeReplace?.(destination);

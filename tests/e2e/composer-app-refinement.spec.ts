@@ -1,4 +1,5 @@
 import {test,expect,type Page} from '@playwright/test';
+import {AxeBuilder} from '@axe-core/playwright';
 import {createWorkspaceCanvas} from '../../packages/core/workspace-layout';
 import type {HostCommand,Thread} from '../../packages/contracts';
 import type {WorkspaceEnvelope} from '../../packages/contracts/workspace';
@@ -31,7 +32,7 @@ async function fixture(page:Page,started=false,empty=false,modelsState:'ready'|'
   }
   if(command.type==='workspace.canvas.select')envelope.state.activeCanvasId=String(p.canvasId);
   if(command.type==='workspace.canvas.viewport'){const canvas=envelope.state.canvases.find(value=>value.id===p.canvasId)!;canvas.viewport={x:Number(p.x),y:Number(p.y),zoom:Number(p.zoom)};}
-  envelope.state.revision++;return route.fulfill({json:{commandId:command.id,seq:snapshot.seq,result:envelope}});
+  envelope.state.revision++;return route.fulfill({json:{commandId:command.id,eventSeq:snapshot.seq,result:envelope}});
  });
  await page.route('**/api/commands',async route=>{
   const command=route.request().postDataJSON() as HostCommand;commands.push(command);let result:unknown={};
@@ -187,13 +188,22 @@ test('attachment band reverses an interrupted exit without removing the live row
 test('composer removes repeated captions and toggles Build Plan without changing its draft',async({page})=>{
  const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep this thought');
  for(const text of ['Local workspace','Enter to send · Shift + Enter for a new line','Legacy connection'])await expect(page.getByText(text,{exact:true})).toHaveCount(0);
- const toggle=page.getByRole('button',{name:'Task mode',exact:true});await expect(toggle).toHaveText('Build');await toggle.click();await expect(toggle).toHaveText('Plan');await toggle.click();await expect(toggle).toHaveText('Build');await expect(draft).toHaveValue('Keep this thought');
+ const toggle=page.getByRole('button',{name:'Task mode: Build. Switch to Plan.',exact:true});await expect(toggle).toHaveText('Build');await expect(toggle).toHaveAttribute('aria-pressed','false');await expect(toggle).toHaveAttribute('title','Task mode: Build. Switch to Plan.');
+ expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.mode-toggle'))).toEqual([]);
+ await toggle.focus();await page.keyboard.press('Enter');const planToggle=page.getByRole('button',{name:'Task mode: Plan. Switch to Build.',exact:true});await expect(planToggle).toHaveText('Plan');await expect(planToggle).toHaveAttribute('aria-pressed','true');await expect(planToggle).toHaveAttribute('title','Task mode: Plan. Switch to Build.');await expect(planToggle).toBeFocused();
+ expect((await new AxeBuilder({page}).include('.composer-dock').withRules(['label-content-name-mismatch']).analyze()).violations.flatMap(violation=>violation.nodes).filter(node=>node.target.join(' ').includes('.mode-toggle'))).toEqual([]);
+ await planToggle.click();await expect(toggle).toHaveText('Build');await expect(draft).toHaveValue('Keep this thought');
  expect(host.commands.filter(value=>value.type==='thread.mode').map(value=>value.payload.mode)).toEqual(['plan','build']);
+ let releaseUpload!:()=>void;const uploadGate=new Promise<void>(resolve=>{releaseUpload=resolve;});await page.route('**/api/commands',async route=>{const command=route.request().postDataJSON();if(command.type!=='resource.upload')return route.fallback();await uploadGate;return route.fallback();});
+ await page.locator('.composer-dock input[type=file]').setInputFiles({name:'busy.txt',mimeType:'text/plain',buffer:Buffer.from('busy')});await expect(toggle).toBeDisabled();await expect(toggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');releaseUpload();await expect.poll(()=>host.commands.some(value=>value.type==='resource.upload')).toBe(true);await expect(toggle).toBeEnabled();await expect(toggle).toHaveAttribute('title','Task mode: Build. Switch to Plan.');
+ host.snapshot.threads[0].runId='active-run';host.snapshot.threads[0].status='working';host.snapshot.threads[0].mode='build';await host.publish();await expect(toggle).toBeDisabled();await expect(toggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
+ host.snapshot.threads[0].mode='plan';await host.publish();await expect(planToggle).toBeDisabled();await expect(planToggle).toHaveAttribute('title','Wait for the active run to finish to change task mode.');await expect(planToggle).toHaveAttribute('aria-label','Task mode: Plan. Switch to Build.');
+ host.snapshot.threads[0].runId=null;host.snapshot.threads[0].status='ready';host.snapshot.threads[0].mode='build';await host.publish();await expect(toggle).toBeEnabled();
  await draft.focus();const composerFocus=await page.locator('.composer').evaluate(node=>{const style=getComputedStyle(node);return{boxShadow:style.boxShadow,outlineStyle:style.outlineStyle};});
  expect(composerFocus.boxShadow).not.toBe('none');expect(composerFocus.outlineStyle).toBe('none');
  await page.emulateMedia({reducedMotion:'reduce'});expect(await page.locator('.composer').evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
  await page.screenshot({path:'.harness-frontend-refinement/shell-desktop.png'});
- await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');
+ await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
  const send=await page.getByRole('button',{name:'Send message',exact:true}).boundingBox();expect(send!.x+send!.width).toBeLessThanOrEqual(390);await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'.harness-frontend-refinement/shell-narrow.png'});
 });

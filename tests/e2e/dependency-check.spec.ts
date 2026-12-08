@@ -82,7 +82,7 @@ test('idle to approve renders severity-sorted findings, evidence and upgrade dra
   await card(page).locator('select').selectOption('low');
   await expect(card(page).getByText('No findings match this filter.')).toBeVisible();
   await card(page).locator('select').selectOption('all');
-  await card(page).getByText('Coverage — 2 lockfiles considered, 1 skipped').click();
+  await card(page).getByText('Coverage: 2 lockfiles considered, 1 skipped').click();
   await expect(card(page).getByText('skipped manifest')).toBeVisible();
 });
 
@@ -122,13 +122,13 @@ test('failed terminal outcome leaves running state and stops polling', async ({ 
 test('partial and stale states label evidence instead of implying a clean result', async ({ page }) => {
   await setup(page, { result: result({ status: 'partial' }) });
   await expect(card(page)).toBeVisible();
-  await expect(card(page).getByText(/Partial — some advisory lookups did not answer/)).toBeVisible();
+  await expect(card(page).getByText(/Partial results. Some advisory lookups did not answer/)).toBeVisible();
   await expect(card(page).locator('.dep-check-row')).toHaveCount(2);
 });
 
 test('stale result labels old evidence and blocks the upgrade action', async ({ page }) => {
   await setup(page, { result: result({ status: 'stale', fresh: false }) });
-  await expect(card(page).getByText(/Out of date — lockfiles changed/)).toBeVisible();
+  await expect(card(page).getByText(/Out of date\. Lockfiles changed/)).toBeVisible();
   await card(page).locator('.dep-check-row').first().getByRole('button').first().click();
   await expect(card(page).getByRole('button', { name: 'Ask agent to upgrade' })).toHaveCount(0);
 });

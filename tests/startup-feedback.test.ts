@@ -2,6 +2,7 @@ import {readFile} from 'node:fs/promises';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 import {afterAll, beforeAll, describe, expect, it} from 'vitest';
 import {chromium, type Browser} from '@playwright/test';
+import {newTestPage} from './fixtures/bundled-browser.ts';
 
 const startupPath = fileURLToPath(new URL('../apps/desktop/startup.html', import.meta.url));
 const startupUrl = pathToFileURL(startupPath).href;
@@ -28,8 +29,7 @@ describe('static startup feedback', () => {
 
   for (const viewport of viewports) {
     it(`keeps all feedback below OS controls without overflow at ${viewport.width}x${viewport.height}`, async () => {
-      const page = await browser.newPage({viewport, reducedMotion: 'reduce'});
-      try {
+      const page = await newTestPage(browser, {viewport, reducedMotion: 'reduce'});
         await page.goto(startupUrl);
         const geometry = await page.evaluate(() => {
           const bounds = (selector: string) => {
@@ -60,16 +60,12 @@ describe('static startup feedback', () => {
           expect(rect!.height).toBeGreaterThan(0);
         }
         expect(geometry.description!.top).toBeGreaterThanOrEqual(geometry.heading!.bottom);
-      } finally {
-        await page.close();
-      }
     });
   }
 
   it('keeps startup feedback accessible and self-contained without fake controls or scripts', async () => {
     const source = await readFile(startupPath, 'utf8');
-    const page = await browser.newPage();
-    try {
+    const page = await newTestPage(browser);
       await page.goto(startupUrl);
       expect(await page.getByRole('heading', {name: 'Opening your workspace', level: 1}).count()).toBe(1);
       expect(await page.getByRole('status').count()).toBe(1);
@@ -82,14 +78,10 @@ describe('static startup feedback', () => {
       expect(await page.locator('meta[http-equiv="Content-Security-Policy"]').getAttribute('content')).toBe("default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'");
       expect(source).not.toMatch(/https?:\/\//i);
       expect(await page.locator('html').getAttribute('lang')).toBe('en');
-    } finally {
-      await page.close();
-    }
   });
 
   it('keeps a static pending glyph in full and reduced motion without an idle animation loop', async () => {
-    const page = await browser.newPage({viewport: {width: 420, height: 190}});
-    try {
+    const page = await newTestPage(browser, {viewport: {width: 420, height: 190}});
       await page.goto(startupUrl);
       expect(await page.locator('.startup-pending').count()).toBe(1);
       const marker = () => page.locator('.startup-pending').evaluate(node => {
@@ -103,8 +95,5 @@ describe('static startup feedback', () => {
       expect(reduced.width).toBeGreaterThan(0);
       expect(reduced.height).toBeGreaterThan(0);
       expect(Number(reduced.opacity)).toBeGreaterThan(0);
-    } finally {
-      await page.close();
-    }
   });
 });

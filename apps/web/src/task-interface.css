@@ -36,7 +36,7 @@
 .status-running { color:var(--accent-fg); }
 .status-success { color:var(--success); }
 .status-error { color:var(--danger); }
-.status-merged { color:#a67af4; }
+.status-merged { color:var(--category-fg); }
 .disclosure-pending { gap:7px; padding:5px 0 2px; color:var(--muted); }
 .disclosure-pending.has-answer { display:contents; }
 .disclosure-error { display:flex; align-items:center; flex-wrap:wrap; gap:8px; font-size:12px; color:var(--danger); }

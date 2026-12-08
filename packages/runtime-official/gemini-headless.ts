@@ -18,6 +18,12 @@ interface GeminiStreamFrame {
   status?: string; stats?: GeminiStreamStats;
 }
 
+function parseGeminiStreamFrame(text: string): GeminiStreamFrame {
+  const value: unknown = JSON.parse(text);
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Gemini emitted a non-object JSON frame.');
+  return value as GeminiStreamFrame;
+}
+
 /** Native --resume emits only current-turn stream-json, avoiding ACP v1 replay ambiguity. */
 export async function openGeminiHeadless(context: GeminiUsageContext, spawnProcess: typeof spawn, modelId?: string): Promise<OfficialDriver> {
   if (!await findGeminiNativeSession(context.dataDir, context.manifest)) throw new HarnessError('OFFICIAL_RESUME_UNSUPPORTED', 'The official Gemini session has no matching canonical native transcript. Delivery remains unresolved; native resume cannot safely continue this task.');
@@ -121,7 +127,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
       while ((newline = buffer.indexOf('\n')) !== -1) {
         const line = buffer.slice(0, newline); buffer = buffer.slice(newline + 1);
         if (!line.trim()) continue;
-        try { accept(JSON.parse(line) as GeminiStreamFrame); } catch (error) { failure = error instanceof Error ? error : new Error('Invalid official Gemini event.'); void terminateProcessTree(child); break; }
+        try { accept(parseGeminiStreamFrame(line)); } catch (error) { failure = error instanceof Error ? error : new Error('Invalid official Gemini event.'); void terminateProcessTree(child); break; }
       }
     });
     const ended = new Promise<number | null>((resolve, reject) => { child.once('error', reject); child.once('close', resolve); child.stdin?.once('error', reject); });
@@ -131,7 +137,7 @@ export async function openGeminiHeadless(context: GeminiUsageContext, spawnProce
       if (active === child && activeClosed) { active = undefined; activeDone = undefined; }
       // A clean process close ends its last JSONL record even without a newline.
       if (!failure && code === 0 && buffer.trim()) {
-        try { accept(JSON.parse(buffer) as GeminiStreamFrame); }
+        try { accept(parseGeminiStreamFrame(buffer)); }
         catch (error) { failure = error instanceof Error ? error : new Error('Invalid official Gemini event.'); }
       }
       await writes; assert();

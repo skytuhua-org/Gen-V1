@@ -116,11 +116,24 @@ async function failedInitialRecovery(journal: typeof import('../apps/web/src/jou
   expect(results.map(result => result.status)).toEqual(names.map(() => 'rejected'));
 }
 
+async function handoffModules() {
+  const journal = await import('../apps/web/src/journal');
+  const recovery = await import('../apps/web/src/workbench-recovery');
+  return {journal, recovery};
+}
+function handoffSentinel(journal: typeof import('../apps/web/src/journal'), message: string) {
+  const observe = journal.journalHandoffState; let inspections = 0;
+  const sentinel = vi.spyOn(journal, 'journalHandoffState').mockImplementation(names => {
+    if (++inspections > 64) throw Error(message);
+    return observe(names);
+  });
+  return sentinel;
+}
+
 describe('M15 source handoff recovery obligations', () => {
   it('acknowledges only an untouched owner whose source, text and pending recovery all failed', async () => {
     const local = storage(), failure = Error('IDB unavailable'); local.state.unavailable = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await failedInitialRecovery(journal);
     const opens = local.state.opens;
     await expect(recovery.prepareSourceOwnerHandoff(owner)).resolves.toBeUndefined();
@@ -137,8 +150,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('retains the strict read after an earlier successful empty recovery', async () => {
     const local = storage();
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     expect(await Promise.all(keys.map(key => journal.journalReadRecord(key)))).toEqual([undefined, undefined, undefined]);
     const failure = Error('Storage disappeared after recovery'); local.state.unavailable = failure;
     await expect(recovery.prepareSourceOwnerHandoff(owner)).rejects.toBe(failure);
@@ -146,8 +158,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('keeps a locally begun source action blocking before its first journal write', async () => {
     const local = storage(), failure = Error('Capture has not reached local CAS'); local.state.unavailable = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await failedInitialRecovery(journal);
     recovery.noteSourceDraftWork(owner);
     expect(journal.journalGeneration(sourceKey)).toBeUndefined();
@@ -156,8 +167,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('does not reset attempted source work across an A to B to A owner transition', async () => {
     const local = storage(), failure = Error('Owner recovery unavailable'); local.state.unavailable = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await failedInitialRecovery(journal);
     await failedInitialRecovery(journal, [recovery.sourceDraftKey(otherOwner), 'draft:thread-b', 'agents-pending:thread-b']);
     recovery.noteSourceDraftWork(owner);
@@ -171,8 +181,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('drains pending source hydration before judging an independently recovered pending send', async () => {
     const local = storage(); local.put(sourceKey, metadata); local.put('draft:thread-a', 'Unsent exact prompt'); local.put('agents-pending:thread-a', {inputId: 'uncertain-input'});
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const held = local.holdRead(sourceKey), hydrating = journal.journalReadRecord(sourceKey);
     await held.entered;
     await journal.journalReadRecord('agents-pending:thread-a');
@@ -191,8 +200,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it.each(['single', 'many'] as const)('waits for a first %s CAS before a generation exists', async kind => {
     const local = storage(); if (kind === 'single') local.put('draft:thread-a', 'Original prompt');
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const held = local.holdCommit();
     const writing = kind === 'single' ? journal.journalCompareAndSwap(sourceKey, undefined, metadata)
       : journal.journalCompareAndSwapMany([{key: sourceKey, generation: undefined, value: metadata}, {key: 'draft:thread-a', generation: undefined, value: 'Atomic prompt'}]);
@@ -208,8 +216,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('retains a failed first source CAS even when an empty read and false retry succeed', async () => {
     const local = storage(), failure = Error('First source commit failed'); local.state.failCommit = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await expect(journal.journalCompareAndSwap(sourceKey, undefined, metadata)).rejects.toBe(failure);
     expect(await journal.journalReadRecord(sourceKey)).toBeUndefined();
     expect(await journal.journalCompareAndSwap(sourceKey, 'missing-generation', metadata, {acknowledgeHandoffRetry: true})).toBe(false);
@@ -219,8 +226,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('does not let accepted old-source cleanup retire a failed newer attachment', async () => {
     const local = storage(); local.put(sourceKey, metadata); local.put('draft:thread-a', 'Keep prompt');
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const submitted = await recovery.readSourceDraft(owner);
     const failure = Error('New attachment failed'); local.state.failCommit = failure;
     await expect(recovery.updateSourceDraft(owner, value => ({...value, sourceRefs: [...value.sourceRefs, {...sourceRef, captureId: 'capture-new'}]}))).rejects.toBe(failure);
@@ -301,8 +307,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('retains an ordinary failed draft write until its exact staged generation persists', async () => {
     const local = storage(), failure = Error('Draft storage unavailable'); local.state.unavailable = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await expect(journal.journalWrite('draft:thread-a', 'Locally authored text')).rejects.toBe(failure);
     const generation = journal.journalGeneration('draft:thread-a');
     await expect(recovery.prepareSourceOwnerHandoff(owner)).rejects.toBe(failure);
@@ -317,8 +322,7 @@ describe('M15 source handoff recovery obligations', () => {
     const local = storage(), failure = Error('Staged replay unavailable'); local.state.unavailable = failure;
     const record = {value: metadata, generation: 'staged-source', updatedAt: 1};
     local.staged.set('harness:journal-pending:' + encodeURIComponent(sourceKey), JSON.stringify(record));
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     expect(await journal.journalReadRecord(sourceKey)).toEqual(record);
     await turn();
     await expect(recovery.prepareSourceOwnerHandoff(owner)).rejects.toBe(failure);
@@ -328,8 +332,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('retains the obligation of source metadata acquired through broadcast after initial failure', async () => {
     const local = storage({broadcast: true}), failure = Error('Storage offline again'); local.state.unavailable = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await failedInitialRecovery(journal);
     local.state.unavailable = undefined;
     const record = local.put(sourceKey, metadata); local.broadcast(sourceKey, record.generation);
@@ -343,8 +346,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('retains a record observed by entry enumeration even without a cached generation', async () => {
     const local = storage(), failure = Error('Enumeration was the only successful recovery'); local.state.unavailable = failure;
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     await failedInitialRecovery(journal);
     local.state.unavailable = undefined; const record = local.put(sourceKey, metadata);
     expect(await journal.journalEntries()).toEqual([{key: sourceKey, record}]);
@@ -365,17 +367,12 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('settles both same-owner App and SourceWorkbench guards without changing retained input', async () => {
     const local = storage(); const sourceBefore = local.put(sourceKey, metadata), textBefore = local.put('draft:thread-a', 'Retain the same-owner prompt');
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const {prepareEditorHandoff, registerEditorHandoff} = await import('../apps/web/src/editor-handoff');
     await Promise.all(keys.map(key => journal.journalReadRecord(key)));
     // A progress sentinel prevents a read-only microtask livelock from starving
     // Vitest's ordinary timer. It does not replace any owner, value or CAS result.
-    const observe = journal.journalHandoffState; let inspections = 0;
-    const sentinel = vi.spyOn(journal, 'journalHandoffState').mockImplementation(names => {
-      if (++inspections > 64) throw Error('Same-owner guards did not settle after 64 metadata inspections.');
-      return observe(names);
-    });
+    const sentinel = handoffSentinel(journal, 'Same-owner guards did not settle after 64 metadata inspections.');
     const started: string[] = [], finished: string[] = [];
     const guard = (name: string) => async () => {started.push(name); await recovery.prepareSourceOwnerHandoff(owner); finished.push(name);};
     const removeApp = registerEditorHandoff('composer-journal:thread-a', guard('App'));
@@ -391,17 +388,12 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('rechecks a new source generation after both same-owner guards wait for recovery', async () => {
     const local = storage(); const sourceBefore = local.put(sourceKey, metadata); local.put('draft:thread-a', 'Keep text while source changes');
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const {prepareEditorHandoff, registerEditorHandoff} = await import('../apps/web/src/editor-handoff');
     await Promise.all([journal.journalReadRecord(sourceKey), journal.journalReadRecord('draft:thread-a')]);
     const held = local.holdRead('agents-pending:thread-a'), hydrating = journal.journalReadRecord('agents-pending:thread-a');
     await held.entered;
-    const observe = journal.journalHandoffState; let inspections = 0;
-    const sentinel = vi.spyOn(journal, 'journalHandoffState').mockImplementation(names => {
-      if (++inspections > 64) throw Error('Changed-generation guards did not settle after 64 metadata inspections.');
-      return observe(names);
-    });
+    const sentinel = handoffSentinel(journal, 'Changed-generation guards did not settle after 64 metadata inspections.');
     const removeApp = registerEditorHandoff('composer-journal:thread-a', () => recovery.prepareSourceOwnerHandoff(owner));
     const removeWorkbench = registerEditorHandoff('source-workbench:owner-a', () => recovery.prepareSourceOwnerHandoff(owner));
     const handing = watch(prepareEditorHandoff()), nextRef = {...sourceRef, captureId: 'capture-new-during-handoff'};
@@ -421,8 +413,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it.each([false, true])('settles both empty-owner guards with asynchronous IDB delivery (initial source read pending: %s)', async initialPending => {
     const local = storage({macrotasks: true});
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const {prepareEditorHandoff, registerEditorHandoff} = await import('../apps/web/src/editor-handoff');
     const held = initialPending ? local.holdRead(sourceKey) : undefined;
     const recovering = Promise.all(keys.map(key => journal.journalReadRecord(key)));
@@ -430,11 +421,7 @@ describe('M15 source handoff recovery obligations', () => {
     else expect(await recovering).toEqual([undefined, undefined, undefined]);
     // Unlike retained records, a successful absent read is not cached. Deliver
     // each IDB request as its own event-loop task so peer reads remain observable.
-    const observe = journal.journalHandoffState; let inspections = 0;
-    const sentinel = vi.spyOn(journal, 'journalHandoffState').mockImplementation(names => {
-      if (++inspections > 64) throw Error('Empty-owner guards did not settle after 64 metadata inspections.');
-      return observe(names);
-    });
+    const sentinel = handoffSentinel(journal, 'Empty-owner guards did not settle after 64 metadata inspections.');
     const started: string[] = [], finished: string[] = [];
     const guard = (name: string) => async () => {started.push(name); await recovery.prepareSourceOwnerHandoff(owner); finished.push(name);};
     const removeApp = registerEditorHandoff('composer-journal:thread-a', guard('App'));
@@ -455,8 +442,7 @@ describe('M15 source handoff recovery obligations', () => {
 
   it('revalidates a same-owner failure that begins after the earlier call has inspected its source', async () => {
     const local = storage({macrotasks: true}), textBefore = local.put('draft:thread-a', 'Keep this intervening prompt');
-    const journal = await import('../apps/web/src/journal');
-    const recovery = await import('../apps/web/src/workbench-recovery');
+    const {journal, recovery} = await handoffModules();
     const failure = Error('A new source operation failed after the earlier validation');
     let injected = false, began!: () => void, attempted: ReturnType<typeof watch<boolean>> | undefined;
     const begun = new Promise<void>(resolve => {began = resolve;});

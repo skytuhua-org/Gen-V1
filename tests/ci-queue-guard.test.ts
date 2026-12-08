@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {existsSync,readFileSync} from 'node:fs';
+import {existsSync,readdirSync,readFileSync} from 'node:fs';
 import {runInNewContext} from 'node:vm';
 
 const path=new URL('../.github/workflows/ci-queue-guard.yml',import.meta.url);
@@ -7,6 +7,14 @@ const workflow=existsSync(path)?readFileSync(path,'utf8').replaceAll('\r\n','\n'
 const script=(workflow.split('          script: |\n')[1]??'').split('\n').map(line=>line.replace(/^ {12}/,'')).join('\n');
 const admission=/^    if: >-\n((?: {6}.+\n)+)/m.exec(workflow)?.[1]??'false';
 const oldSha='a'.repeat(40),newSha='b'.repeat(40);
+const automaticWorkflows=[
+  ['CI','ci.yml'],
+  ['Agents UI evidence','agents-ui-evidence.yml'],
+  ['CodeQL','codeql.yml'],
+  ['Docs links','docs-links.yml'],
+  ['M01 M02 M03 integration audit','m01-m03-audit.yml'],
+  ['M05 bounded purge qualification','m05-purge-qualification.yml'],
+] as const;
 const makeRun=()=>({id:501,name:'CI',path:'.github/workflows/ci.yml',event:'pull_request',status:'queued',head_sha:oldSha,head_branch:'stack/feature',repository:{id:71},head_repository:{id:72},pull_requests:[{number:42,base:{repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}}]});
 const makePull=()=>({number:42,state:'open',draft:true as boolean|undefined,base:{ref:'stack/base',repo:{id:71}},head:{repo:{id:72},ref:'stack/feature',sha:oldSha}});
 type Run=ReturnType<typeof makeRun>;
@@ -19,14 +27,17 @@ function admitted(options:Options={}){
   return runInNewContext('('+admission+')',{github,format:(template:string,value:string)=>template.replace('{0}',value)},{timeout:100});
 }
 async function execute(options:Options={}){
-  const requests:{method:string;id?:number;status?:string;page?:number;per_page?:number}[]=[],cancelled:number[]=[],logs:string[]=[];
-  let runReads=0,pullReads=0,commitReads=0;
+  const requests:{method:string;id?:number;workflow?:string;status?:string;page?:number;per_page?:number}[]=[],cancelled:number[]=[],logs:string[]=[];
+  let runReads=0,pullReads=0,commitReads=0,listActive=0,listMaxConcurrent=0;
   const check=(args:{owner:string;repo:string})=>{expect(args.owner).toBe('owner');expect(args.repo).toBe('repo');};
   const github={rest:{actions:{
     listWorkflowRuns:async(args:{owner:string;repo:string;workflow_id:string;event:string;status:string;page:number;per_page:number})=>{
-      check(args);expect(args.workflow_id).toBe('ci.yml');expect(args.event).toBe('pull_request');
-      requests.push({method:'list',status:args.status,page:args.page,per_page:args.per_page});
-      const runs=args.status==='queued'?(options.queued??[options.run??makeRun()]):(options.running??[]);
+      check(args);expect(automaticWorkflows.map(([,file])=>file)).toContain(args.workflow_id);expect(args.event).toBe('pull_request');
+      requests.push({method:'list',workflow:args.workflow_id,status:args.status,page:args.page,per_page:args.per_page});
+      listActive++;listMaxConcurrent=Math.max(listMaxConcurrent,listActive);
+      await Promise.resolve();listActive--;
+      const path='.github/workflows/'+args.workflow_id;
+      const runs=(args.status==='queued'?(options.queued??[options.run??makeRun()]):(options.running??[])).filter(run=>run.path===path);
       return {data:{total_count:runs.length,workflow_runs:runs.slice((args.page-1)*args.per_page,args.page*args.per_page)}};
     },
     getWorkflowRun:async(args:{owner:string;repo:string;run_id:number})=>{
@@ -53,13 +64,52 @@ async function execute(options:Options={}){
   }}}};
   const context=makeContext(options);
   const result=await runInNewContext('(async()=>{'+script+'\n})()',{github,context,core:{info:(value:string)=>logs.push(value)}},{timeout:1000});
-  return {result,requests,cancelled,logs};
+  return {result,requests,cancelled,logs,listMaxConcurrent};
 }
 
 it.each(['draft','closed','superseded'])('cancels a proven %s PR run from a stacked base',async reason=>{
   const pull=makePull();if(reason==='closed'){pull.state='closed';pull.draft=false;}if(reason==='superseded'){pull.draft=false;pull.head.sha=newSha;}
   const result=await execute({pull});expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
-  expect(result.requests.map(request=>request.method)).toEqual(['list','list','run','pull','run','pull','cancel']);
+  expect(result.requests.map(request=>request.method)).toEqual([...Array.from({length:12},()=>'list'),'run','pull','run','pull','cancel']);
+});
+it.each(automaticWorkflows)('cancels a proven draft run for %s',async(name,file)=>{
+  const run=makeRun();run.name=name;run.path='.github/workflows/'+file;
+  const result=await execute({run});
+  expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
+});
+it.each(automaticWorkflows)('cancels a proven closed run for %s',async(name,file)=>{
+  const run=makeRun();run.name=name;run.path='.github/workflows/'+file;
+  const pull=makePull();pull.state='closed';pull.draft=false;
+  const result=await execute({run,pull});
+  expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
+});
+it('discovers workflow lanes concurrently within the fixed sweep timeout',async()=>{
+  const result=await execute();
+  expect(result.listMaxConcurrent).toBe(12);
+});
+it('interleaves workflow lanes before spending the candidate budget',async()=>{
+  const queued=Array.from({length:100},(_,index)=>({...makeRun(),id:1000+index}));
+  const purge=makeRun();purge.id=2000;purge.name='M05 bounded purge qualification';purge.path='.github/workflows/m05-purge-qualification.yml';queued.push(purge);
+  const result=await execute({queued});
+  expect(result.cancelled).toContain(2000);expect(result.result.checked).toBe(100);
+});
+it('tracks the current automatic pull-request workflows without sweeping close-event no-op cleaners',()=>{
+  const directory=new URL('../.github/workflows/',import.meta.url);
+  const actual=readdirSync(directory).filter(file=>file.endsWith('.yml')).filter(file=>{
+    const source=readFileSync(new URL(file,directory),'utf8').replaceAll('\r\n','\n');
+    return /^  pull_request:\s*$/m.test(source)&&!file.includes('merged-pr-cleanup');
+  }).sort();
+  expect(actual).toEqual(automaticWorkflows.map(([,file])=>file).sort());
+  for(const [name,file] of automaticWorkflows){
+    const source=readFileSync(new URL(file,directory),'utf8').replaceAll('\r\n','\n');
+    expect(source, file).toMatch(new RegExp('^name: '+name.replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'$', 'm'));
+    expect(source,file).toContain('ready_for_review');
+    expect(source,file).toContain('converted_to_draft');
+  }
+  for(const file of ['codeql.yml','docs-links.yml']){
+    const source=readFileSync(new URL(file,directory),'utf8').replaceAll('\r\n','\n');
+    expect(source,file).toContain("if: github.event_name != 'pull_request' || github.event.pull_request.draft == false");
+  }
 });
 it('uses periodic sweeps without a pending-replacing concurrency group',()=>{
   expect(workflow).toContain("    - cron: '7,27,47 * * * *'");
@@ -144,6 +194,31 @@ it('preserves a run when a changed PR head would require proof after the final a
 it('preserves a PR whose fetched identity does not match the run association',async()=>{
   const pull=makePull();pull.head.repo.id=99;expect((await execute({pull})).cancelled).toEqual([]);
 });
+
+it('cancels closed work when a deleted fork head no longer exposes exact repository metadata',async()=>{
+  const pull=makePull();
+  pull.state='closed';pull.draft=false;(pull.head as {repo:{id:number}|null}).repo=null;
+  const result=await execute({pull});
+  expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
+});
+it('still preserves open work when exact head repository metadata is unavailable',async()=>{
+  const pull=makePull();
+  (pull.head as {repo:{id:number}|null}).repo=null;
+  const result=await execute({pull});
+  expect(result.cancelled).toEqual([]);expect(result.result.preserved).toBe(1);
+});
+it('cancels closed work when a deleted fork omits repository metadata from both run and PR',async()=>{
+  const run=makeRun();(run as {head_repository:{id:number}|null}).head_repository=null;
+  const pull=makePull();pull.state='closed';pull.draft=false;(pull.head as {repo:{id:number}|null}).repo=null;
+  const result=await execute({run,pull});
+  expect(result.cancelled).toEqual([501]);expect(result.result.cancellationRequested).toBe(1);
+});
+it('still preserves open work when the run omits head repository metadata',async()=>{
+  const run=makeRun();(run as {head_repository:{id:number}|null}).head_repository=null;
+  const pull=makePull();(pull.head as {repo:{id:number}|null}).repo=null;
+  const result=await execute({run,pull});
+  expect(result.cancelled).toEqual([]);expect(result.result.preserved).toBe(1);
+});
 it('preserves an unknown draft state instead of treating it as reviewable superseded work',async()=>{
   const pull=makePull();pull.draft=undefined;pull.head.sha=newSha;expect((await execute({pull})).cancelled).toEqual([]);
 });
@@ -170,8 +245,10 @@ it.each(['push','schedule','workflow_dispatch'])('paginates the %s discovery bef
   const queued=Array.from({length:101},(_,index)=>({...makeRun(),id:501+index}));
   const running=[queued[0],{...makeRun(),id:1000}];
   const result=await execute({eventName,queued,running});
-  expect(result.requests.slice(0,3)).toEqual([{method:'list',status:'queued',page:1,per_page:100},{method:'list',status:'queued',page:2,per_page:100},{method:'list',status:'in_progress',page:1,per_page:100}]);
-  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(3);
+  expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'queued',page:1,per_page:100});
+  expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'queued',page:2,per_page:100});
+  expect(result.requests).toContainEqual({method:'list',workflow:'ci.yml',status:'in_progress',page:1,per_page:100});
+  expect(result.requests.filter(request=>request.method==='list')).toHaveLength(13);
   expect(result.cancelled).toHaveLength(100);expect(new Set(result.cancelled).size).toBe(100);expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);
 });
 it('reports a truncated discovery without reading an unbounded backlog',async()=>{
@@ -179,7 +256,7 @@ it('reports a truncated discovery without reading an unbounded backlog',async()=
   const pull=makePull();pull.draft=false;
   const result=await execute({queued,pull});
   const lists=result.requests.filter(request=>request.method==='list');
-  expect(lists).toHaveLength(11);expect(lists.every(request=>request.page!<=10)).toBe(true);
+  expect(lists).toHaveLength(21);expect(lists.every(request=>request.page!<=10)).toBe(true);
   expect(result.result.checked).toBe(100);expect(result.result.limited).toBe(true);expect(result.cancelled).toEqual([]);
 });
 it.each([404,403])('preserves a run when commit proof lookup fails with HTTP %s',async commitStatus=>{

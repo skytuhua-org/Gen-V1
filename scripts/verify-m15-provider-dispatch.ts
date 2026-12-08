@@ -1,21 +1,14 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {realpath, writeFile} from 'node:fs/promises';
 import {isAbsolute, join, resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sha256File as hashFile} from './hashing.ts';
 import {packageContentManifest, verifyInstalledDesktop, type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
 import {seedInstalledWorkbenchProfile, verifyInstalledWorkbenchUI, observeInstalledWorkbenchStorage, opencodeWorkbenchProvider, type InstalledWorkbenchObservation, type InstalledWorkbenchSeed} from './installed-workbench-provider-dispatch.ts';
 import {startOwnedProviderFixture} from './owned-opencode-fixture.ts';
 
 const firstFixtureResponse = 'Owned fixture first response complete.';
 const queuedFixtureResponse = 'Owned provider fixture accepted the queued workbench source context.';
-
-async function hashFile(path: string) {
-  const hash = createHash('sha256');
-  for await (const chunk of createReadStream(path)) hash.update(chunk);
-  return hash.digest('hex');
-}
 
 export async function runM15ProviderDispatchVerification(input: {setup: string; unpacked: string}) {
   if (process.platform !== 'win32' || process.arch !== 'x64') throw Error('M15 provider dispatch verification requires Windows x64.');
