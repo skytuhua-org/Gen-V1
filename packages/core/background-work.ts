@@ -854,9 +854,10 @@ export class BackgroundWorkCoordinator {
           changed = true;
         }
       }
-      if (changed || force) this.persistOutput(session, force);
+      if ((changed || force) && admissionPublished) this.persistOutput(session, force);
     };
     let releaseMonitoring!: () => void;
+    let admissionPublished = false;
     const monitoringGate = new Promise<void>(resolve => { releaseMonitoring = resolve; });
     const polling = (async () => {
       await monitoringGate;
@@ -867,73 +868,104 @@ export class BackgroundWorkCoordinator {
     })();
     void polling.catch(() => {});
     session.done = (async () => {
-      await monitoringGate;
-      let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
-      let failure: unknown = null;
-      try { terminal = await processHandle.wait(); }
-      catch (error) { failure = error; }
-      if (session.stopOutcome && session.teardown) {
-        try { await session.teardown; }
-        catch (error) { failure ??= error; }
-      }
-      exited = true;
-      session.exited = true;
-      try { await collectOutput(true); } catch (error) { failure ??= error; }
-      await polling.catch(() => {});
-      const exitCode = terminal?.exitCode ?? null;
-      session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: null, observedAt: iso(this.now()) };
-      let serviceTeardownFailure: string | null = null;
-      if (!failure && terminal && launchAdmission.serviceJob && this.serviceSupervisor?.unregister) {
-        try {
-          if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) serviceTeardownFailure = "The service process exited, but its replay-capable task registration could not be removed.";
-        } catch (error) {
-          serviceTeardownFailure = error instanceof Error ? error.message : String(error);
+      try {
+        await monitoringGate;
+        let terminal: Awaited<ReturnType<LaunchedProcess["wait"]>> | null = null;
+        let failure: unknown = null;
+        try { terminal = await processHandle.wait(); }
+        catch (error) { failure = error; }
+        if (session.stopOutcome && session.teardown) {
+          try { await session.teardown; }
+          catch (error) { failure ??= error; }
         }
-      }
-      this.store.internal("background.command.exited", null, () => {
-        this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
-        this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-        const current = storedWork(this.store, workId);
-        if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
-        if (failure || serviceTeardownFailure) {
-          this.transition(current, "UNKNOWN", { error: serviceTeardownFailure ?? (failure instanceof Error ? failure.message : String(failure)) });
-          return;
+        exited = true;
+        session.exited = true;
+        try { await collectOutput(true); } catch (error) { failure ??= error; }
+        await polling.catch(() => {});
+        const exitCode = terminal?.exitCode ?? null;
+        session.exitReceipt = { pid: identity.pid, creationToken: identity.creationToken, exitCode, signal: null, observedAt: iso(this.now()) };
+        let serviceTeardownFailure: string | null = null;
+        if (admissionPublished && !failure && terminal && launchAdmission.serviceJob && this.serviceSupervisor?.unregister) {
+          try {
+            if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) serviceTeardownFailure = "The service process exited, but its replay-capable task registration could not be removed.";
+          } catch (error) {
+            serviceTeardownFailure = error instanceof Error ? error.message : String(error);
+          }
         }
-        // The exact backend-owned wait receipt is direct process evidence even
-        // when a short-lived process exits before an OS creation-token query.
-        if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
-          const outcome: BackgroundOutcome = terminal?.termination === "TIMEOUT" || terminal?.termination === "SPAWN_ERROR" ? "FAILED" : terminal?.termination === "NONE" ? (exitCode === 0 ? "SUCCEEDED" : "FAILED") : terminal?.termination === "CANCELLED" ? (session.stopOutcome ?? "CANCELLED") : session.stopOutcome ?? (exitCode === 0 ? "SUCCEEDED" : "FAILED");
-          this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: outcome === "SUCCEEDED" ? null : outcome === "CANCELLED" ? "Cancelled before exit." : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
-        } else {
-          this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
+        if (admissionPublished) {
+          this.store.internal("background.command.exited", null, () => {
+            this.store.put("backgroundExitReceipt", workId, null, session.exitReceipt);
+            this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+            const current = storedWork(this.store, workId);
+            if (!current || current.state === "SETTLED" || current.state === "UNKNOWN") return;
+            if (failure || serviceTeardownFailure) {
+              this.transition(current, "UNKNOWN", { error: serviceTeardownFailure ?? (failure instanceof Error ? failure.message : String(failure)) });
+              return;
+            }
+            // The exact backend-owned wait receipt is direct process evidence even
+            // when a short-lived process exits before an OS creation-token query.
+            if (current.processIdentity && current.processIdentity.pid === identity.pid && current.processIdentity.creationToken === identity.creationToken) {
+              const outcome: BackgroundOutcome = terminal?.termination === "TIMEOUT" || terminal?.termination === "SPAWN_ERROR" ? "FAILED" : terminal?.termination === "NONE" ? (exitCode === 0 ? "SUCCEEDED" : "FAILED") : terminal?.termination === "CANCELLED" ? (session.stopOutcome ?? "CANCELLED") : session.stopOutcome ?? (exitCode === 0 ? "SUCCEEDED" : "FAILED");
+              this.transition(current, "SETTLED", { outcome, settledAtMs: this.now(), error: outcome === "SUCCEEDED" ? null : outcome === "CANCELLED" ? "Cancelled before exit." : `Exited with code ${exitCode ?? "null"}${terminal?.termination && terminal.termination !== "NONE" ? ` (${terminal.termination})` : ""}` });
+            } else {
+              this.transition(current, "UNKNOWN", { error: "Exit receipt identity does not match the admitted process." });
+            }
+          });
+          // Process exit and output close are distinct custody events. A child may
+          // inherit stdout and produce a tail after the root exit; the canonical
+          // digest is published only after that stream-close boundary.
+          if (!failure && processHandle.stdioClosed) await processHandle.stdioClosed;
+          if (!failure) {
+            try { await collectOutput(true, true); } catch (error) { failure = error; }
+            this.store.internal("background.command.output.closed", null, () => {
+              this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
+            });
+          }
+          await this.publishFinalOutput(workId);
         }
-      });
-      this.sessions.delete(workId);
-      // Process exit and output close are distinct custody events. A child may
-      // inherit stdout and produce a tail after the root exit; the canonical
-      // digest is published only after that stream-close boundary.
-      if (!failure && processHandle.stdioClosed) await processHandle.stdioClosed;
-      if (!failure) {
-        try { await collectOutput(true, true); } catch (error) { failure = error; }
-        this.store.internal("background.command.output.closed", null, () => {
-          this.store.put("backgroundOutput", workId, null, { workId, output: session.output, start: session.start, updatedAt: iso(this.now()) });
-        });
+      } finally {
+        this.sessions.delete(workId);
+        clearTimeout(deadlineTimer);
       }
-      clearTimeout(deadlineTimer);
-      await this.publishFinalOutput(workId);
     })();
-    void session.done.catch(() => {});
+    void session.done.catch(() => {
+      if (admissionPublished) {
+        try { this.markUnknown(workId, "Background command exit bookkeeping failed."); } catch { /* A closed host store leaves the durable pre-close state as evidence. */ }
+      }
+      process.emitWarning("Background command exit bookkeeping failed.", { code: "BACKGROUND_EXIT_BOOKKEEPING_FAILED" });
+    });
     this.sessions.set(workId, session);
-    const started = this.store.internal("background.command.started", null, () => {
-      const current = this.requireWork(workId);
-      this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
-      return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
-    }) as BackgroundWorkRecord;
-    // The durable admission and exact identity are published before any exit
-    // receipt can transition the row. A fast service exit is then a normal
-    // RUNNING -> SETTLED transition, never a race that loses launch custody.
-    releaseMonitoring();
-    return started;
+    try {
+      const started = this.store.internal("background.command.started", null, () => {
+        const current = this.requireWork(workId);
+        this.store.put("backgroundOutput", workId, null, { workId, output: "", start: 0, updatedAt: iso(this.now()) });
+        return this.transition({ ...current, launchAdmission }, "RUNNING", { processIdentity: identity, startedAtMs: this.now(), leaseGeneration: current.leaseGeneration + 1, leaseExpiresAtMs: this.now() + BACKGROUND_SCHEDULER_LIMITS.leaseMs });
+      }) as BackgroundWorkRecord;
+      admissionPublished = true;
+      // The durable admission and exact identity are published before any exit
+      // receipt can transition the row. A fast service exit is then a normal
+      // RUNNING -> SETTLED transition, never a race that loses launch custody.
+      releaseMonitoring();
+      return started;
+    } catch (startupError) {
+      this.sessions.delete(workId);
+      clearTimeout(deadlineTimer);
+      releaseMonitoring();
+      let teardownFailed = false;
+      try { await processHandle.terminate(); }
+      catch { teardownFailed = true; }
+      if (launchAdmission.serviceJob && !serviceReconnect && this.serviceSupervisor?.unregister) {
+        try {
+          if (!(await this.serviceSupervisor.unregister(launchAdmission.serviceJob))) teardownFailed = true;
+        } catch { teardownFailed = true; }
+      }
+      try { await waitForBackgroundDrain(session.done, BACKGROUND_SCHEDULER_LIMITS.shutdownDrainMs); } catch { /* The exit-bookkeeping rejection is recorded by the monitor observer. */ }
+      if (!session.exited) teardownFailed = true;
+      if (teardownFailed) {
+        try { this.markUnknown(workId, "Process teardown could not be confirmed after startup registration failed."); } catch { /* Preserve the original startup failure when the store is unavailable. */ }
+      }
+      throw startupError;
+    }
   }
 
   /** Adopt a still-running foreground process into an already admitted work
