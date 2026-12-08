@@ -584,8 +584,16 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
           const area = event.currentTarget;
           if (area.selectionStart !== area.selectionEnd) document.execCommand('delete');
           const chip: PastedText = {version: 1, id: crypto.randomUUID(), createdAt: new Date().toISOString(), text};
-          justCollapsed.current = {id: chip.id, caret: area.selectionStart, draft: draftLatest.current, generation: journalGeneration(`draft:${key}`), text};
-          void (sharedComposers && sharedTarget ? sharedComposers.addPaste(sharedTarget, chip) : changePastedTexts(draftTarget.current, current => [...current, chip])).then(() => announcePaste(countLines(text))).catch(cause => setError(cause instanceof Error ? cause.message : 'Pasted text could not be stored. Keep this workspace open.'));
+          const caret = area.selectionStart;
+          justCollapsed.current = {id: chip.id, caret, draft: draftLatest.current, generation: journalGeneration(`draft:${key}`), text};
+          void (sharedComposers && sharedTarget ? sharedComposers.addPaste(sharedTarget, chip) : changePastedTexts(draftTarget.current, current => [...current, chip])).then(() => announcePaste(countLines(text))).catch(cause => {
+            if (area.isConnected) {
+              area.focus(); area.setSelectionRange(caret, caret);
+              if (document.execCommand('insertText', false, text)) updateDraft(area.value);
+              else { const result = insertDraftText(area.value, text, caret); updateDraft(result.text); area.setSelectionRange(result.caret, result.caret); }
+            }
+            setError(cause instanceof Error ? cause.message : 'Pasted text could not be stored. Keep this workspace open.');
+          });
         }} onCompositionStart={() => { prediction.dismiss(); setComposing(true); enhance.invalidate(); }} onCompositionEnd={() => setComposing(false)} onKeyDown={event => {
           if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
           if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'v' || event.key === 'V')) { inlineOverride.current = performance.now(); return; }

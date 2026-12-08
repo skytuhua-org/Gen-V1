@@ -107,3 +107,14 @@ test('A15: an image-only paste is left to native handling',async({page})=>{
  await setup(page);await paste(page,'',{files:true});
  await expect(message(page)).toHaveValue('');await expect(page.getByRole('button',{name:/Pasted text,/})).toBeHidden();await expect(page.getByRole('alert')).toBeHidden();
 });
+test('A16: paste storage failure restores the clipboard text inline',async({page})=>{
+ await page.addInitScript(()=>Object.defineProperty(window,'indexedDB',{value:undefined,configurable:true}));
+ await setup(page);await message(page).fill('prefix suffix');
+ await message(page).evaluate(node=>(node as HTMLTextAreaElement).setSelectionRange(7,13));
+ await paste(page,bigPaste);
+ const expected='prefix '+bigPaste;
+ await expect(message(page)).toHaveValue(expected);
+ await expect.poll(async()=>message(page).evaluate(node=>(node as HTMLTextAreaElement).selectionStart)).toBe(expected.length);
+ await expect(chip(page)).toBeHidden();
+ await expect(page.getByRole('alert').first()).toBeVisible();
+});

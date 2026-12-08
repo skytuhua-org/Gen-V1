@@ -86,7 +86,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
   density: 'comfortable', uiFontSize: 13, chatFontSize: 14, codeFontSize: 13, controlRadius: 6,
   customAccent: null, motion: 'system', motionSpeed: 1, browserStartUrl: '',
   imageGeneration: true,
-  chatWidth: 'wide', fontSize: 14, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
+  chatWidth: 'wide', fontSize: 13, interfaceFont: 'Inter', promptFont: 'system', codeFont: 'monospace',
   contrast: 'normal', panelAnimations: true, motionDuration: 220, sendShortcut: 'enter', composerPredictions: false, pasteCollapse: '40',
   projectGrouping: true, projectOrder: 'recent', showWorkingSection: true, timeFormat: 'system',
   archiveConfirmation: true, deleteConfirmation: true, unpinConfirmation: false, threadNotifications: 'off', inAppNotifications: true,
