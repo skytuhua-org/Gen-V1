@@ -81,7 +81,7 @@ export const projectTrustV1Schema = z.strictObject({
   scope: projectTrustScopeV1Schema,
   decision: z.enum(['trusted', 'declined']),
   decidedAt: isoTimestamp,
-  revision: z.number().int().positive(),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 export type ProjectTrustV1 = z.infer<typeof projectTrustV1Schema>;
 
@@ -110,7 +110,7 @@ const executableAllowlistEntryV1Schema = z.strictObject({
 
 export const executionProfileV1Schema = z.strictObject({
   profileId: boundedText(100),
-  version: z.number().int().positive(),
+  version: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   /** Declared backend for untrusted profiles; TRUSTED_HOST carries ''. */
   backendId: z.string().max(100),
   capabilities: z.array(z.enum(EXECUTION_CAPABILITIES)).max(8),
@@ -156,6 +156,6 @@ export const packageScreeningV1Schema = z.strictObject({
   decision: z.enum(['ALLOW', 'DENY', 'OPERATOR_EXCEPTION']),
   reason: boundedText(500),
   checkedAt: isoTimestamp,
-  cacheAgeMs: z.number().int().nonnegative().nullable(),
+  cacheAgeMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
 });
 export type PackageScreeningV1 = z.infer<typeof packageScreeningV1Schema>;

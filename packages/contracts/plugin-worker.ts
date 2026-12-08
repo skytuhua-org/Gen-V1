@@ -23,6 +23,14 @@ export const WORKER_HANDSHAKE_DEADLINE_MS = 10_000;
 export const WORKER_SHUTDOWN_GRACE_MS = 5_000;
 /** Bounded settlement window while a draining generation finishes active calls. */
 export const WORKER_DRAIN_SETTLE_MS = 5_000;
+/** Per-request deadline: an operation that never settles is retired, cancelled
+ * best-effort and rejected instead of holding its in-flight slot forever. */
+export const WORKER_REQUEST_DEADLINE_MS = 5 * 60_000;
+/** Bounded count of locally retired request ids remembered per generation, so
+ * a late reply to a cancelled or timed-out request is dropped instead of
+ * ending unrelated requests as an unknown-id protocol violation. At 32
+ * in-flight requests, 128 covers four full replacement waves. */
+export const WORKER_RETIRED_REQUEST_BOUND = 128;
 
 const boundedText = (max: number) => z.string().min(1).max(max);
 const isoTimestamp = z.string().datetime();
