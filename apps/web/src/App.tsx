@@ -528,6 +528,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
   };
   const [publishReview,setPublishReview]=useState<{projectId:string;threadId:string}|null>(null);
   const [publishTick,setPublishTick]=useState(0);
+  const handlePublished=useCallback(()=>setPublishTick(value=>value+1),[]);
   const preparePR=async()=>{
     const projectId=thread?.projectId;
     if(projectId&&thread){
@@ -540,7 +541,7 @@ function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, share
     const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
   };
   return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
-    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={()=>setPublishTick(value=>value+1)}/>}
+    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={handlePublished}/>}
     {thread?.projectId&&<ThreadPullRequestCard key={publishTick} projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}
     {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
     {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
