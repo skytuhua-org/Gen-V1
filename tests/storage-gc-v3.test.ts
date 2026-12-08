@@ -319,36 +319,71 @@ it("control: an aged unreferenced blob with no reuse is collected", async () => 
   expect((await collectStorageGarbage(store, { settleMs: 0 })).checkpointBlobs.collected).toBe(1);
 });
 
-it("a reuse write of an aged unreferenced blob refreshes custody so collection cannot race it", async () => {
+it("reuses an aged unreferenced blob behind custody and leaves no debris", async () => {
   const { store, owner } = await fixture();
   const checkpoints = new CheckpointService(store);
-  const bytes = Buffer.from("reused-under-slow-writer");
-  // Plant the aged orphan directly, with no live reference anywhere.
+  const bytes = Buffer.from("reused-under-custody");
   const target = await plantOrphan(blobRoot(store), bytes);
-  // The reuse path in writeBlob must re-establish maturity: after the write,
-  // the blob is young again even though its bytes are legitimately old.
   await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
-  const { lstat } = await import("node:fs/promises");
-  const refreshed = await lstat(target);
-  expect(Date.now() - refreshed.mtimeMs).toBeLessThan(STORAGE_GC_MATURITY_MS);
-  // Collection in the same instant must spare it: maturity, not the settle
-  // window, is what protects a reuse whose durable record lands seconds later.
+  const { readdir, readFile } = await import("node:fs/promises");
+  // The object is present with exact bytes after commit even though the reuse
+  // never rewrote it; custody links are settled, never left behind.
+  expect((await readFile(target)).equals(bytes)).toBe(true);
+  const names = await readdir(blobRoot(store));
+  expect(names.filter((name) => name.endsWith(".tmp"))).toEqual([]);
+  // The now-referenced object is live, not collectible.
   const report = await collectStorageGarbage(store, { settleMs: 0 });
   expect(report.checkpointBlobs.collected).toBe(0);
-  expect(report.checkpointBlobs.candidates).toBe(0);
+  expect(report.checkpointBlobs.live).toBe(1);
 });
 
-it("refreshes maturity on journal blob reuse", async () => {
+it("a writer publishing during an in-flight collection never loses the object", async () => {
+  // The collector starts before the writer's publication decision in every
+  // iteration: the orphan is scanned as a mature candidate, and the write
+  // lands inside the settle window or later. Whatever the interleaving, the
+  // digest object must survive with exactly the written bytes.
+  for (const delayMs of [0, 10, 40]) {
+    const { store, owner } = await fixture();
+    const checkpoints = new CheckpointService(store);
+    const bytes = Buffer.from(`concurrent-write-${delayMs}`);
+    const target = await plantOrphan(blobRoot(store), bytes);
+    void target;
+    const collection = collectStorageGarbage(store, { settleMs: 60 });
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+    await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+    await collection;
+    const { lstat, readFile } = await import("node:fs/promises");
+    const info = await lstat(join(blobRoot(store), digest(bytes)));
+    expect(info.isFile()).toBe(true);
+    expect((await readFile(join(blobRoot(store), digest(bytes)))).equals(bytes)).toBe(true);
+  }
+});
+
+it("journal republish of an aged blob installs a fresh object identity", async () => {
   const { store } = await fixture();
   const journal = new EditJournal(store);
-  const bytes = Buffer.from("journal-reused-bytes");
+  const bytes = Buffer.from("journal-republished-bytes");
   journal.writeBlob(bytes);
   const target = join(journalRoot(store), digest(bytes));
   await age(target);
-  const aged = (await import("node:fs/promises")).lstat;
-  expect((await aged(target)).mtimeMs).toBeLessThan(Date.now() - STORAGE_GC_MATURITY_MS);
+  const { lstat } = await import("node:fs/promises");
+  const before = await lstat(target, { bigint: true });
   journal.writeBlob(bytes);
-  expect((await aged(target)).mtimeMs).toBeGreaterThan(Date.now() - 60_000);
-  const report = await collectStorageGarbage(store, { settleMs: 0 });
-  expect(report.journalBlobs.collected).toBe(0);
+  const after = await lstat(target, { bigint: true });
+  expect(after.ino === before.ino && after.mtimeMs === before.mtimeMs).toBe(false);
+  expect(journal.readBlob(digest(bytes))?.equals(bytes)).toBe(true);
 });
+
+it("collects aged trash debris left by a crashed collector", async () => {
+  const { store } = await fixture();
+  const root = blobRoot(store);
+  await mkdir(root, { recursive: true });
+  const debris = join(root, ".trash.0123456789abcdef");
+  await writeFile(debris, Buffer.from("abandoned-trash"));
+  await age(debris);
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.stagingCollected).toBe(1);
+  const { lstat } = await import("node:fs/promises");
+  await expect(lstat(debris)).rejects.toMatchObject({ code: "ENOENT" });
+});
+

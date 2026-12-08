@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, mkdirSync, openSync, readSync, utimesSync, writeFileSync } from "node:fs";
+import { closeSync, fstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { diff as diffLines } from "node:util";
 import { z } from "zod";
@@ -199,11 +199,23 @@ export class EditJournal {
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
       if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw error;
-      // Reusing a legitimately old blob is a custody handoff: the receipt that
-      // will reference it is not durable yet, so refresh maturity to keep the
-      // garbage collector from treating the object as abandoned mid-write.
-      // A failed touch keeps the pre-existing behavior and never fails the write.
-      try { utimesSync(target, new Date(), new Date()); } catch { /* maturity stays as-is */ }
+      // Never reuse the existing object in place: a legitimately old blob
+      // carries the exact scanned identity a garbage collector may already be
+      // acting on, and no maturity refresh can prove custody. Republish the
+      // same verified bytes as a fresh inode through an atomic rename so the
+      // collector's custody transfer can always attribute the object to this
+      // write — every interleaving either spares the new inode or restores it.
+      const republish = join(this.blobRoot, `.${ref}.${randomUUID()}.tmp`);
+      writeFileSync(republish, data, { mode: 0o600 });
+      try {
+        renameSync(republish, target);
+      } catch (republishError) {
+        try { unlinkSync(republish); } catch { /* best effort cleanup */ }
+        // A same-content concurrent publisher may win the rename on Windows:
+        // idempotent success exactly when the visible object is the verified
+        // immutable bytes this write set out to publish.
+        if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw republishError;
+      }
     }
     return ref;
   }

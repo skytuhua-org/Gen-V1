@@ -2,7 +2,7 @@ import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { z } from "zod";
-import { link, lstat, mkdir, open, readdir, rm, utimes } from "node:fs/promises";
+import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
 import { readBoundFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
@@ -22,6 +22,7 @@ import {
   type RestorePlanV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { sha256hex } from "./edit-journal.ts";
+import { STORAGE_GC_MATURITY_MS } from "./storage-gc.ts";
 
 // M08 file checkpoints and restores. Checkpoints capture exact bytes of
 // approved text/code files through the path guard into a private blob store;
@@ -258,28 +259,23 @@ export class CheckpointService {
     await mkdir(this.blobRoot, { recursive: true });
     let previousHash: string | undefined;
     try {
-      await lstat(target);
+      const info = await lstat(target);
       previousHash = await withPathGuard(
         [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }],
         signal,
         async () => sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1)),
       );
-      // Reuse verified bytes without a write lease or replacement. Another
-      // checkpoint reader may still hold a deny-delete pin on this blob.
-      // The reuse is a custody handoff: the durable record for this write only
-      // lands after the whole checkpoint scan, so the blob's maturity must be
-      // refreshed or a garbage collector could treat the legitimately old
-      // object as abandoned and delete it mid-write. The refresh is a metadata
-      // touch inside the same guard, never a rewrite of live bytes.
-      if (previousHash === ref) {
-        try {
-          await utimes(target, new Date(), new Date());
-          return ref;
-        } catch {
-          // A failed touch cannot establish custody freshness; fall through to
-          // the verified atomic replacement path instead of risking collection.
-        }
-      }
+      // Reuse verified bytes without a rewrite only when the object cannot
+      // be a collection candidate: the collector acts exclusively on objects
+      // whose maturity exceeds the shared bound, so a blob younger than that
+      // bound is never scanned and an in-place reuse cannot race anything.
+      // A mature object must not be reused in place — its scanned identity
+      // is exactly what a collection pass may already be acting on — so the
+      // write falls through to the verified atomic replacement below, which
+      // installs a fresh inode the collector's custody transfer attributes
+      // correctly in every interleaving.
+      const maturityMs = Number(info.mtimeMs) > 0 ? Date.now() - Number(info.mtimeMs) : 0;
+      if (previousHash === ref && maturityMs < STORAGE_GC_MATURITY_MS) return ref;
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }

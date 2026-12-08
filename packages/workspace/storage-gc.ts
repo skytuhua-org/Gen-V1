@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readdir, rm } from "node:fs/promises";
+import { lstat, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../storage/store.ts";
 import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal.ts";
@@ -51,6 +51,7 @@ function hashFileBounded(path: string, maxBytes: number): Promise<string | null>
 
 const DIGEST_NAME = /^[0-9a-f]{64}$/;
 const STAGING_NAME = /^\.[0-9a-f]{64}\.[0-9a-f-]+\.tmp$/;
+const TRASH_NAME = /^\.trash\.[0-9a-f-]+$/;
 
 export const STORAGE_GC_MATURITY_MS = 24 * 60 * 60 * 1000;
 export const STORAGE_GC_SETTLE_MS = 5_000;
@@ -131,7 +132,7 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
   let scanned = 0;
   for (const name of names) {
     const isBlob = DIGEST_NAME.test(name);
-    const isStaging = STAGING_NAME.test(name);
+    const isStaging = STAGING_NAME.test(name) || TRASH_NAME.test(name);
     if (!isBlob && !isStaging) continue;
     scanned += 1;
     let info;
@@ -184,8 +185,50 @@ async function collectOne(root: string, candidate: Candidate, live: ReadonlySet<
     if (!digest || digest !== candidate.name) return "skipped";
   }
   if (dryRun) return "collected";
+  // Custody transfer, never a bare delete-by-path: the candidate is first
+  // renamed into a collector-owned trash name inside the same root. That
+  // rename is atomic, so whatever object the collector holds afterwards is
+  // exclusively its own. A concurrent writer publishing or re-publishing the
+  // same digest either lands before the transfer — the trash object then
+  // fails the scan-identity comparison and is restored to the digest name —
+  // or after it, in which case the writer's atomic publication recreates the
+  // digest path untouched. No interleaving can destroy bytes a writer has
+  // already published, because the writer always installs a new inode and
+  // the collector only destroys the exact inode it scanned.
+  const trash = join(root, `.trash.${randomUUID()}`);
   try {
-    await rm(target);
+    await rename(target, trash);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "deferred";
+    return "failed";
+  }
+  let held;
+  try {
+    held = await lstat(trash);
+  } catch {
+    return "failed";
+  }
+  if (held.dev !== candidate.dev || held.ino !== candidate.ino || held.mtimeMs !== candidate.mtimeMs || held.size !== candidate.size) {
+    // A writer replaced the object between the recheck and the transfer:
+    // the trash holds the writer's publication, not the scanned orphan.
+    // Restore it to the digest name when the path is still free; when the
+    // writer (or a same-content sibling) has already republished, the
+    // content-addressed duplicate is redundant and can be dropped.
+    try {
+      await lstat(target);
+      await rm(trash, { force: true });
+    } catch {
+      try {
+        await rename(trash, target);
+      } catch {
+        await rm(trash, { force: true });
+        return "failed";
+      }
+    }
+    return "deferred";
+  }
+  try {
+    await rm(trash);
     return "collected";
   } catch {
     return "failed";
