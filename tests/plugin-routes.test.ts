@@ -17,7 +17,7 @@ function setup(){
     readAsset:async(_id:string,path:string)=>{seen.push(path);return {bytes:Buffer.from('<html><head></head><body>Private UI</body></html>'),contentType:'text/html'};},
     dispatch:async(_id:string,operation:string)=>{seen.push(operation);if(operation!=='read'&&operation!=='state_read')throw Error('private secret');return {available:false};},
   } as unknown as PluginRegistry;
-  registerPluginRoutes(app,registry,'http://127.0.0.1:4317');return {app,seen};
+  registerPluginRoutes(app,registry,'http://127.0.0.1:4317',undefined,undefined,undefined,undefined,()=>true);return {app,seen};
 }
 describe('installed plugin routes',()=>{
   it('bounds startup error evidence in the plug-in catalog response',async()=>{
@@ -45,6 +45,13 @@ describe('installed plugin routes',()=>{
     const response=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'state.read',input:{key:'company:owner-notes'}}});
     expect(response.headers['content-type']).toContain('application/json');
     expect(response.json()).toEqual(value);
+  });
+  it('fails closed without an authentication callback before reading plug-in assets',async()=>{
+    const app=Fastify();apps.push(app);const seen:string[]=[];
+    const registry={list:()=>[{id:'sample-plugin',frontendEntry:'frontend/index.html'}],readAsset:async(_id:string,path:string)=>{seen.push(path);return {bytes:Buffer.from('private'),contentType:'text/plain'};}} as unknown as PluginRegistry;
+    registerPluginRoutes(app,registry,'http://127.0.0.1:4317');
+    for(const url of ['/plugins/sample-plugin/frame','/plugins/sample-plugin/app.js','/plugin-runtime/runtime.js'])expect((await app.inject(url)).statusCode).toBe(401);
+    expect(seen).toEqual([]);
   });
   it('refuses protected frame bytes until the host validates the complete current surface',async()=>{
     const {app,seen}=setup();
@@ -115,7 +122,7 @@ describe('installed plugin routes',()=>{
     }
   });
   it('boots with no installed plugin and never serves host files',async()=>{
-    const app=Fastify();apps.push(app);registerPluginRoutes(app,undefined,'http://127.0.0.1:4317');
+    const app=Fastify();apps.push(app);registerPluginRoutes(app,undefined,'http://127.0.0.1:4317',undefined,undefined,undefined,undefined,()=>true);
     expect((await app.inject('/api/plugins')).json()).toEqual({plugins:[]});
     expect((await app.inject('/plugins/absent/frame')).statusCode).toBe(404);
     const {app:installed}=setup();expect((await installed.inject('/plugins/sample-plugin/host/main.mjs')).statusCode).toBe(404);

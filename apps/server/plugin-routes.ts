@@ -1,4 +1,4 @@
-import type {FastifyInstance} from 'fastify';
+import type {FastifyInstance,FastifyRequest} from 'fastify';
 import {resolve,extname,sep} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {z} from 'zod';
@@ -17,7 +17,7 @@ const PLUGIN_RUNTIME_ASSET_MAX_BYTES=8*1024*1024;
 export const FRAME_BOOTSTRAP_CAP=256;
 // The verified runtime resolves beside this module, never beside process.cwd().
 const assets=fileURLToPath(new URL('../..',import.meta.url));
-export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry|undefined,origin:string,theme?:()=>string,error?:string,admit:()=>boolean=()=>true,isolated?:IsolatedExtensionHost) {
+export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry|undefined,origin:string,theme?:()=>string,error?:string,admit:()=>boolean=()=>true,isolated?:IsolatedExtensionHost,authenticate:(request:FastifyRequest)=>boolean=()=>false) {
   const frameBootstraps=new Map<string,{pluginId:string;session:string;expires:number}>();
   const bootstrapBody=z.strictObject({session:z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.:-]{0,199}$/),token:z.string().uuid()});
   app.post<{Params:{id:string}}>('/api/plugins/:id/frame-bootstrap',{bodyLimit:1024},async(request,reply)=>{
@@ -60,6 +60,7 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
     finally{request.raw.removeListener('aborted',abort);reply.raw.removeListener('close',disconnected);}
   });
   app.get<{Params:{id:string}}>('/plugins/:id/frame',async(request,reply)=>{
+    if(!authenticate(request))return reply.code(401).send(unavailable);
     const manifest=registry?.list().find(item=>item.id===request.params.id);if(!manifest||!registry)return reply.code(404).send(unavailable);
     try{
       const query=request.query as Record<string,unknown>;
@@ -92,11 +93,13 @@ export function registerPluginRoutes(app:FastifyInstance,registry:PluginRegistry
     }catch{return reply.code(503).send(unavailable);}
   });
   app.get<{Params:{id:string;'*':string}}>('/plugins/:id/*',async(request,reply)=>{
+    if(!authenticate(request))return reply.code(401).send(unavailable);
     const path=request.params['*'];if(!registry||path.startsWith('host/')||path==='plugin.json'||path==='plugin-files.json'||/\.(?:html?|svg)$/i.test(path))return reply.code(404).send(unavailable);
     try{const asset=await registry.readAsset(request.params.id,'frontend/'+path);return reply.header('Cache-Control','no-store').type(asset.contentType).send(Buffer.from(asset.bytes));}
     catch{return reply.code(404).send(unavailable);}
   });
   app.get<{Params:{'*':string}}>('/plugin-runtime/*',{config:{desktopRequestBudget:'plugin-runtime'}},async(request,reply)=>{
+    if(!authenticate(request))return reply.code(401).send(unavailable);
     const relative=request.params['*'];if(!/^(?:runtime\.(?:js|css)|assets\/[A-Za-z0-9_.-]+\.(?:woff2?|png))$/.test(relative))return reply.code(404).send(unavailable);
     const root=resolve(assets,'dist/plugin-runtime'),path=resolve(root,relative);if(!path.startsWith(root+sep))return reply.code(404).send(unavailable);
     try{return reply.header('Cache-Control','no-cache').type(({'.js':'text/javascript','.css':'text/css','.woff':'font/woff','.woff2':'font/woff2','.png':'image/png'} as Record<string,string>)[extname(path)]).send(await readBoundFile(path,PLUGIN_RUNTIME_ASSET_MAX_BYTES));}
