@@ -81,7 +81,7 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await page.getByRole('textbox',{name:'Find phrase'}).fill('workspace');await expect(page.getByRole('search')).toContainText('1 of 100');
  await page.getByRole('button',{name:'Load earlier messages',exact:true}).click();await expect(page.getByRole('search')).toContainText('26 of 125');
  await page.getByRole('textbox',{name:'Find phrase',exact:true}).press('Escape');await expect(draft).toBeFocused();await expect(draft).toHaveValue('Keep my unsent integration draft');
- await panel(page,'Files');await page.getByRole('button',{name:'capture.txt',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
+ await panel(page,'Files');await page.getByRole('button',{name:'capture.txt 24 B file',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
  await composerAction(page,'Inspect changes');await expect(page.locator('.live-diff')).toContainText('Live same-owner diff');
  await page.getByRole('tab',{name:'Recorded',exact:true}).click();await expect(page.locator('.workspace-diffs')).toContainText('Recorded comparison');
  await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();

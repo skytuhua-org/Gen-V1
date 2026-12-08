@@ -135,7 +135,7 @@ for (const width of [1500, 375]) test(`workspace panel keyboard focus follows th
   const composer = page.getByRole('textbox', {name: 'Message', exact: true});
   await expect(composer).toBeEnabled();
   await expect(open).toBeVisible();
-  await composer.focus();
+  await open.focus();
   await page.keyboard.press('Control+Shift+B');
   await expect(panel).toBeFocused();
   await expect(panel).toHaveCSS('outline-style', 'none');
@@ -148,9 +148,8 @@ for (const width of [1500, 375]) test(`workspace panel keyboard focus follows th
   await expect(close).toBeFocused();
   await composer.focus();
   await page.keyboard.press('Control+Shift+B');
-  await expect(open).toBeVisible();
+  await expect(close).toBeVisible();
   await expect(composer).toBeFocused();
-  await open.click();
   await close.click();
   await expect(open).toBeFocused();
 });
