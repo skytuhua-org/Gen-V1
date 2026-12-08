@@ -19,6 +19,7 @@
 .settings-row { display:flex;align-items:center;justify-content:space-between;gap:16px;padding:10px 0;min-height:56px;border-bottom:1px solid var(--border); }
 .settings-row-copy { min-width:0; }
 .settings-row-copy h2 { font-size:14px;line-height:1.5;font-weight:600;color:var(--text); }
+.integration-readiness { display:inline-block;font-size:12px;line-height:1.5;font-weight:500;color:var(--muted);margin-top:2px;padding:1px 8px;border:1px solid var(--border);border-radius:10px; }
 .settings-row-copy p { font-size:13px;line-height:1.5;color:var(--muted);margin-top:2px;max-width:60ch;overflow-wrap:anywhere; }
 .settings-row-control { flex:0 0 auto;max-width:min(240px,100%); }
 .settings-row-control .ui-select { width:200px;max-width:100%; }
