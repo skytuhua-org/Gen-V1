@@ -13,7 +13,7 @@ export const logicalOwnerV1Schema = z.strictObject({threadId: id, projectId: id.
 export type LogicalOwnerV1 = z.infer<typeof logicalOwnerV1Schema>;
 export function sameLogicalOwner(a: LogicalOwnerV1, b: LogicalOwnerV1): boolean {return a.threadId === b.threadId && a.projectId === b.projectId && a.workspaceId === b.workspaceId;}
 
-const comparison = z.discriminatedUnion('kind', [z.strictObject({kind: z.literal('local'), scope: z.enum(['staged', 'worktree'])}), z.strictObject({kind: z.literal('pull-request'), number: z.number().int().positive()})]);
+const comparison = z.discriminatedUnion('kind', [z.strictObject({kind: z.literal('local'), scope: z.enum(['staged', 'worktree'])}), z.strictObject({kind: z.literal('pull-request'), number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)})]);
 const messageLocator = {kind: z.literal('MESSAGE'), sourceId: id};
 const fileLocator = {kind: z.literal('FILE_RANGE'), sourceId: id, path: path.optional()};
 const diffLocator = {kind: z.literal('DIFF_HUNK'), sourceId: digest, path, comparison};
@@ -24,9 +24,9 @@ export type SourceLocatorV1 = z.infer<typeof sourceLocatorV1Schema>;
 const common = {sourceRevision: revision, logicalOwner: logicalOwnerV1Schema, contentDigest: digest, capturedAt: z.string().datetime()};
 /** Offsets count UTF-16 code units, start inclusive and end exclusive. The host
  * rejects boundaries inside surrogate pairs and checks the selected UTF-8 hash. */
-const messageRange = z.strictObject({encoding: z.literal('UTF16'), start: z.number().int().nonnegative(), end: z.number().int().positive(), selectedTextDigest: digest}).refine(value => value.end > value.start, 'The selection must be nonempty');
-const fileRange = z.strictObject({encoding: z.literal('LINES_1_BASED'), startLine: z.number().int().positive(), endLine: z.number().int().positive()}).refine(value => value.endLine >= value.startLine, 'Line ranges are inclusive and ordered');
-const diffRange = z.strictObject({encoding: z.literal('DIFF_LINES_1_BASED'), startLine: z.number().int().positive(), endLine: z.number().int().positive()}).refine(value => value.endLine >= value.startLine, 'Select one complete diff hunk');
+const messageRange = z.strictObject({encoding: z.literal('UTF16'), start: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), end: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), selectedTextDigest: digest}).refine(value => value.end > value.start, 'The selection must be nonempty');
+const fileRange = z.strictObject({encoding: z.literal('LINES_1_BASED'), startLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), endLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).refine(value => value.endLine >= value.startLine, 'Line ranges are inclusive and ordered');
+const diffRange = z.strictObject({encoding: z.literal('DIFF_LINES_1_BASED'), startLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), endLine: z.number().int().positive().max(Number.MAX_SAFE_INTEGER)}).refine(value => value.endLine >= value.startLine, 'Select one complete diff hunk');
 export const selectedSourceV1Schema = z.discriminatedUnion('kind', [
   z.strictObject({...messageLocator, ...common, range: messageRange}),
   z.strictObject({...fileLocator, ...common, range: fileRange}),
@@ -39,10 +39,10 @@ export type SourceRefV1 = z.infer<typeof sourceRefV1Schema>;
 export const sourceRefsV1Schema = z.array(sourceRefV1Schema).max(WORKBENCH_LIMITS.maxSourceRefs).refine(refs => new Set(refs.map(ref => ref.captureId)).size === refs.length, 'A captured source may appear only once');
 export const sendModeV1Schema = z.enum(['NOW', 'AFTER_CURRENT']);
 export type SendModeV1 = z.infer<typeof sendModeV1Schema>;
-export const draftContextV1Schema = z.strictObject({draftId: id, logicalOwner: logicalOwnerV1Schema, revision: z.number().int().nonnegative(), text: z.string().max(100000), sourceRefs: sourceRefsV1Schema, sendMode: sendModeV1Schema, conflictState: z.enum(['NONE', 'CONFLICT', 'UNCERTAIN'])}).refine(value => value.sourceRefs.every(ref => sameLogicalOwner(value.logicalOwner, ref.source.logicalOwner)), 'Draft sources must belong to the destination owner');
+export const draftContextV1Schema = z.strictObject({draftId: id, logicalOwner: logicalOwnerV1Schema, revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), text: z.string().max(100000), sourceRefs: sourceRefsV1Schema, sendMode: sendModeV1Schema, conflictState: z.enum(['NONE', 'CONFLICT', 'UNCERTAIN'])}).refine(value => value.sourceRefs.every(ref => sameLogicalOwner(value.logicalOwner, ref.source.logicalOwner)), 'Draft sources must belong to the destination owner');
 export type DraftContextV1 = z.infer<typeof draftContextV1Schema>;
 const coordinate = z.number().finite().min(-1_000_000).max(1_000_000);
-export const workbenchViewV1Schema = z.strictObject({logicalOwner: logicalOwnerV1Schema, revision: z.number().int().nonnegative(), viewType: z.enum(['CONVERSATION', 'SOURCES', 'EVIDENCE', 'RUN']), selectedItem: id.nullable(), scrollAnchor: z.strictObject({itemId: id, offset: coordinate}).nullable(), panelGeometry: z.strictObject({x: coordinate, y: coordinate, width: z.number().finite().min(120).max(8192), height: z.number().finite().min(80).max(8192)}).optional(), deviceId: id, updatedAt: z.string().datetime()});
+export const workbenchViewV1Schema = z.strictObject({logicalOwner: logicalOwnerV1Schema, revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), viewType: z.enum(['CONVERSATION', 'SOURCES', 'EVIDENCE', 'RUN']), selectedItem: id.nullable(), scrollAnchor: z.strictObject({itemId: id, offset: coordinate}).nullable(), panelGeometry: z.strictObject({x: coordinate, y: coordinate, width: z.number().finite().min(120).max(8192), height: z.number().finite().min(80).max(8192)}).optional(), deviceId: id, updatedAt: z.string().datetime()});
 export type WorkbenchViewV1 = z.infer<typeof workbenchViewV1Schema>;
 
 export const sourceCandidateV1Schema = z.strictObject({locator: sourceLocatorV1Schema, label: z.string().min(1).max(300)});

@@ -39,6 +39,10 @@ host.registerPlugin(manifest, {
 	},
 });
 type Receipt = { documentId: string; revision: number; requestId: string };
+const edgeDisplayLabel = (label: string) => {
+	const characters = Array.from(label);
+	return characters.length > 48 ? `${characters.slice(0, 47).join("")}…` : label;
+};
 function VisualCanvas({
 	document,
 	selected,
@@ -56,12 +60,13 @@ function VisualCanvas({
 	viewRef.current = view;
 	const fit = useCallback(() => {
 		const rect = viewportRef.current?.getBoundingClientRect();
-		if (rect && rect.width > 0 && rect.height > 0)
+		if (rect && rect.width > 0 && rect.height > 0) {
+			const narrow = rect.width < 700;
 			setView({
 				x: 16,
 				y: 16,
 				zoom: Math.max(
-					0.2,
+					narrow ? 0.6 : 0.2,
 					Math.min(
 						1.5,
 						(rect.width - 32) / layout.width,
@@ -69,6 +74,7 @@ function VisualCanvas({
 					),
 				),
 			});
+		}
 	}, [layout.width, layout.height]);
 	useLayoutEffect(() => {
 		autoFit.current = true;
@@ -269,6 +275,8 @@ function VisualCanvas({
 						{document.edges.map((edge) => {
 							const a = layout.nodes[edge.from],
 								b = layout.nodes[edge.to],
+								displayLabel = edgeDisplayLabel(edge.label),
+								labelClamped = displayLabel !== edge.label,
 								path = `M${a.x + a.width},${a.y + a.height / 2} C${a.x + a.width + 50},${a.y + a.height / 2} ${b.x - 50},${b.y + b.height / 2} ${b.x},${b.y + b.height / 2}`;
 							return (
 								<g
@@ -293,12 +301,15 @@ function VisualCanvas({
 										}}
 									/>
 									{edge.label && (
-										<text
-											x={(a.x + a.width + b.x) / 2}
-											y={(a.y + a.height / 2 + b.y + b.height / 2) / 2 - 8}
-										>
-											{edge.label}
-										</text>
+										<>
+											{labelClamped && <title>{edge.label}</title>}
+											<text
+												x={(a.x + a.width + b.x) / 2}
+												y={(a.y + a.height / 2 + b.y + b.height / 2) / 2 - 8}
+											>
+												{displayLabel}
+											</text>
+										</>
 									)}
 								</g>
 							);

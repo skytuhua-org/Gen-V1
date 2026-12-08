@@ -1,9 +1,9 @@
 import { chromium } from '@playwright/test';
 import { createServer } from 'vite';
 import { mkdtemp, rm } from 'node:fs/promises';
-import { createHash } from 'node:crypto';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
+import {sha256Hex} from '../hashing.ts';
 import { writeCaptureFile, prepareCaptureOutput, parseArgs, normalizeMotion, isReducedOffender, motionKey, table, hasDistinctRecipe, imageStatus, coverageMatrix, type Motion, type CaptureEntry } from './helpers';
 import { screens, keyStates, captureWidths, type Action } from './screen-map';
 import { resolveScope } from './scope';
@@ -169,7 +169,7 @@ async function main() {
             const path = `screenshots/${screen.id}/${state}-${width}.png`;
             const bytes = await page.screenshot({ fullPage: true, timeout:20000 });
             await writeCaptureFile(out, path, bytes);
-            const hash = createHash('sha256').update(bytes).digest('hex');
+            const hash = sha256Hex(bytes);
             const baselineKey = `${screen.id}/${width}`;
             const status = state === 'default' ? 'captured' : imageStatus(defaults.get(baselineKey), hash);
             if (state === 'default') defaults.set(baselineKey, hash);

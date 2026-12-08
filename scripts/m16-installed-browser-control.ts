@@ -1,15 +1,12 @@
 import {execFileSync} from 'node:child_process';
-import {createHash} from 'node:crypto';
-import {createReadStream} from 'node:fs';
 import {readFile,realpath,stat} from 'node:fs/promises';
 import {isAbsolute,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
+import {sha256File as hashFile,sha256Hex as sha256Text} from './hashing.ts';
 import {m16BuildManifestIdentity,m16BuildReference} from './m16-installed-identity.ts';
 import {runInstalledBrowserControlScenario} from './m16-installed-control-scenario.ts';
 import {packageContentManifest,verifyInstalledDesktop,type InstalledVerifierBuildBinding} from './verify-installed-desktop.ts';
 
-async function hashFile(path:string){const hash=createHash('sha256');for await(const chunk of createReadStream(path))hash.update(chunk);return hash.digest('hex');}
-function sha256Text(value:string){return createHash('sha256').update(value).digest('hex');}
 function isSourceSha(value:unknown):value is string{return typeof value==='string'&&/^[0-9a-f]{40}$/.test(value);}
 
 export function m16BrowserControlSourceSha(cwd=process.cwd()){

@@ -1,9 +1,10 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import {sha256Hex as digest} from './hashing.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
 const version = '24.14.0'; // Node-API 8 is stable across the supported Node 24 runtimes.
@@ -13,7 +14,6 @@ const inputs = [
 ] as const;
 // An artifact's mtime is not proof that its native bytes match the source.
 // Keep the fingerprint in the ignored build cache, scoped to the exact output.
-const digest = (bytes: Buffer | string) => createHash('sha256').update(bytes).digest('hex');
 const stampPath = (artifact: string, cache: string) => join(cache, 'lease-' + digest(resolve(artifact)) + '.json');
 async function buildFingerprint(artifact: string, source: string, builder: string) {
   const [artifactBytes, sourceBytes, builderBytes] = await Promise.all([readFile(artifact), readFile(source), readFile(builder)]);
@@ -52,11 +52,11 @@ export async function buildWindowsCredentialLease(outputDirectory = join(root, '
   for (const [name, sha256] of inputs) {
     const target = join(cache, name.split('/').at(-1)!); let bytes: Buffer | undefined;
     try {bytes = await readFile(target);} catch { /* Download only pinned public build inputs. */ }
-    if (!bytes || createHash('sha256').update(bytes).digest('hex') !== sha256) {
+    if (!bytes || digest(bytes) !== sha256) {
       const response = await fetch(`https://nodejs.org/dist/v${version}/${name}`);
       if (!response.ok) throw Error('Pinned Node build input is unavailable.');
       bytes = Buffer.from(await response.arrayBuffer());
-      if (createHash('sha256').update(bytes).digest('hex') !== sha256) throw Error('Node build input checksum mismatch.');
+      if (digest(bytes) !== sha256) throw Error('Node build input checksum mismatch.');
       await writeFile(target, bytes);
     }
   }

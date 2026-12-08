@@ -379,6 +379,88 @@ class AutomaticContainmentFixture(unittest.TestCase):
         self.assertNotIn("_compress_context", vars(self.agent))
 
 
+class WorkerControlPlaneFixture(unittest.TestCase):
+    def setUp(self):
+        spec = importlib.util.spec_from_file_location("worker_control_plane_fixture", WORKER)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def test_main_routes_cancel_and_dispose_to_a_separate_control_executor(self):
+        module = self.module
+        created = []
+        submissions = []
+
+        class FakeExecutor:
+            def __init__(self, max_workers, thread_name_prefix):
+                self.max_workers = max_workers
+                self.thread_name_prefix = thread_name_prefix
+                self.shutdown_called = False
+                created.append(self)
+
+            def submit(self, fn, request):
+                submissions.append((self, fn, request))
+
+            def shutdown(self, wait=False, cancel_futures=True):
+                self.shutdown_called = True
+
+        lines = [
+            json.dumps({"id": 1, "method": "hello", "params": {}}) + "\n",
+            json.dumps({"id": 2, "method": "skills.list", "params": {}}) + "\n",
+            json.dumps({"id": 3, "method": "agent.cancel", "params": {}}) + "\n",
+            json.dumps({"id": 4, "method": "agent.dispose", "params": {}}) + "\n",
+            json.dumps({"id": 5, "method": "agent.cancelBackground", "params": {}}) + "\n",
+        ]
+        original_executor = module.ThreadPoolExecutor
+        original_stdin = sys.stdin
+        original_emit = module.emit
+        try:
+            module.ThreadPoolExecutor = FakeExecutor
+            sys.stdin = iter(lines)
+            module.emit = lambda frame: None
+            module.main()
+        finally:
+            module.ThreadPoolExecutor = original_executor
+            sys.stdin = original_stdin
+            module.emit = original_emit
+
+        self.assertEqual(len(created), 2)
+        rpc, control = created
+        self.assertEqual((rpc.max_workers, control.max_workers), (4, 2))
+        self.assertNotEqual(rpc.thread_name_prefix, control.thread_name_prefix)
+        self.assertTrue(rpc.shutdown_called)
+        self.assertTrue(control.shutdown_called)
+        routed = {request["method"]: executor for executor, _fn, request in submissions}
+        self.assertIs(routed["skills.list"], rpc)
+        self.assertIs(routed["agent.cancelBackground"], rpc)
+        self.assertIs(routed["agent.cancel"], control)
+        self.assertIs(routed["agent.dispose"], control)
+        self.assertNotIn("hello", routed)
+
+    def test_unanswered_host_call_has_a_finite_sanitized_timeout(self):
+        module = self.module
+        worker = module.Worker()
+        secret = "PRIVATE_HOST_CALL_SECRET"
+        original_emit = module.emit
+        had_timeout = hasattr(module, "HOST_CALL_TIMEOUT_SECONDS")
+        original_timeout = getattr(module, "HOST_CALL_TIMEOUT_SECONDS", None)
+        cancel_guard = threading.Timer(1.0, worker.cancelled.set)
+        try:
+            module.emit = lambda frame: None
+            module.HOST_CALL_TIMEOUT_SECONDS = 0.2
+            cancel_guard.start()
+            with self.assertRaises(RuntimeError) as raised:
+                worker.host_call("$transport.usage", {"secret": secret})
+        finally:
+            cancel_guard.cancel()
+            module.emit = original_emit
+            if had_timeout:
+                module.HOST_CALL_TIMEOUT_SECONDS = original_timeout
+            elif hasattr(module, "HOST_CALL_TIMEOUT_SECONDS"):
+                del module.HOST_CALL_TIMEOUT_SECONDS
+        self.assertEqual(str(raised.exception), "Host call timed out")
+        self.assertNotIn(secret, str(raised.exception))
+
+
 class WorkerFixture(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory(prefix="hermes-original-")

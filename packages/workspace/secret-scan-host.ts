@@ -95,9 +95,13 @@ export class SecretScanHost {
 
   prune(): void {
     const cutoff = Date.now() - PRUNE_AGE_MS;
-    for (const scan of this.store.all<StoredSecretScan & { key?: string }>(SCAN_KIND)) {
-      if (Date.parse(scan.expiresAt) < cutoff) this.store.privateDiagnosticTransaction(() => this.store.remove(SCAN_KIND, scan.scanId));
-    }
+    const scans = this.store.all<StoredSecretScan>(SCAN_KIND).filter((scan) => Date.parse(scan.createdAt) < cutoff);
+    const approvals = this.store.all<StoredSecretApproval>(APPROVAL_KIND).filter((approval) => Date.parse(approval.approvedAt) < cutoff);
+    if (!scans.length && !approvals.length) return;
+    this.store.privateDiagnosticTransaction(() => {
+      for (const scan of scans) this.store.remove(SCAN_KIND, scan.scanId);
+      for (const approval of approvals) this.store.remove(APPROVAL_KIND, approval.approvalId);
+    });
   }
 
   /** Enforcement decision (§3 flow). Throws SECRET_DETECTED storing the scan,
@@ -112,6 +116,7 @@ export class SecretScanHost {
     result: SecretScanResultV1;
     secretApprovalId?: string;
   }): void {
+    this.prune();
     const clean = input.result.findings.length === 0 && input.result.incomplete === false;
     if (clean) return;
     const scanId = randomUUID();
@@ -192,7 +197,10 @@ export class SecretScanHost {
     // v1 decision: approval is all-or-nothing per scan — no subset/superset.
     if (expected.length !== given.length || expected.some((fingerprint, index) => fingerprint !== given[index]))
       throw new HarnessError('INVALID_INPUT', 'The approval must cover exactly the findings of this scan.');
-    if (scan.result.findings.some((finding) => finding.confidence === 'high') && input.acknowledgedHigh !== true)
+    // A finding-capped scan may have dropped high-confidence findings the
+    // approver never saw, so capped scans always require the acknowledgement.
+    const capDropped = scan.result.incomplete !== false && scan.result.incomplete.reasons.includes('finding-cap');
+    if ((scan.result.findings.some((finding) => finding.confidence === 'high') || capDropped) && input.acknowledgedHigh !== true)
       throw new HarnessError('INVALID_INPUT', 'High-confidence findings require explicit acknowledgement.');
     const approvalId = randomUUID(), expiresAt = scan.expiresAt;
     const record: StoredSecretApproval = {

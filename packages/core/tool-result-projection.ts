@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import type { ToolResultHandleV1 } from '../contracts/request-context.ts';
 import { RESULT_CAP_BYTES, type EncodedContextResult } from './context-results.ts';
 
@@ -401,7 +401,7 @@ export function projectToolResult(input: ToolResultProjectionInput): ToolResultP
   const admitted = reference && handleShape.test(reference.handle) && reference.sourceInvocationId.length > 0 && reference.sourceInvocationId.length <= 512
     && boundedBytes && reference.bytes === boundedBytes.length
     && reference.bytes === encoded.totalBytes && reference.mediaType === encoded.mediaType
-    && reference.digest === createHash('sha256').update(boundedBytes).digest('hex');
+    && reference.digest === sha256Hex(boundedBytes);
   const source = admitted ? { handle: reference.handle, invocationId: reference.sourceInvocationId,
     digest: reference.digest, revision, totalBytes: reference.bytes } : null;
   if (source && value !== undefined) {

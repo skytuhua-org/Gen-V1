@@ -14,7 +14,7 @@ const nodeSchema:z.ZodType<SplitWorkspaceNode>=z.lazy(()=>z.discriminatedUnion('
  z.strictObject({kind:z.literal('pane'),paneId:splitWorkspaceIdSchema}),
  z.strictObject({kind:z.literal('split'),id:splitWorkspaceIdSchema,axis:z.enum(['horizontal','vertical']),ratio:z.number().finite().min(.05).max(.95),first:nodeSchema,second:nodeSchema}),
 ]));
-const recordSchema=z.strictObject({version:z.literal(2),id:splitWorkspaceIdSchema,revision:z.number().int().nonnegative(),root:nodeSchema,panes:z.record(splitWorkspaceIdSchema,paneSchema),views:z.record(splitWorkspaceIdSchema,surfaceRefSchema),parkedViewIds:z.array(splitWorkspaceIdSchema).max(SPLIT_WORKSPACE_LIMITS.views),focusedPaneId:splitWorkspaceIdSchema,undoDepth:z.number().int().min(0).max(SPLIT_WORKSPACE_LIMITS.history),redoDepth:z.number().int().min(0).max(SPLIT_WORKSPACE_LIMITS.history)});
+const recordSchema=z.strictObject({version:z.literal(2),id:splitWorkspaceIdSchema,revision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),root:nodeSchema,panes:z.record(splitWorkspaceIdSchema,paneSchema),views:z.record(splitWorkspaceIdSchema,surfaceRefSchema),parkedViewIds:z.array(splitWorkspaceIdSchema).max(SPLIT_WORKSPACE_LIMITS.views),focusedPaneId:splitWorkspaceIdSchema,undoDepth:z.number().int().min(0).max(SPLIT_WORKSPACE_LIMITS.history),redoDepth:z.number().int().min(0).max(SPLIT_WORKSPACE_LIMITS.history)});
 
 /** Check bounds before recursive schema parsing, including hostile cyclic objects. */
 function boundedTree(value:unknown,context:z.RefinementCtx){

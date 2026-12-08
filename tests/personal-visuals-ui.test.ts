@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { build } from "esbuild";
-import { chromium, type Frame } from "@playwright/test";
+import { chromium, type Frame, type Page } from "@playwright/test";
 import {
 	diagramDocumentSchema,
 	type DiagramDocument,
@@ -8,7 +8,7 @@ import {
 } from "../plugins/personal-visuals/src/contracts";
 import { resolve } from "node:path";
 
-async function visualFixture(record?: VisualDocumentRecord, presentation?: { introDismissed: boolean }) {
+async function visualFixture(record?: VisualDocumentRecord, presentation?: { introDismissed: boolean }, fixtureWidth = 1100) {
 	const root = process.cwd(),
 		plugin = resolve(root, "plugins/personal-visuals");
 	const shared = await build({
@@ -59,7 +59,7 @@ async function visualFixture(record?: VisualDocumentRecord, presentation?: { int
 		child = `<!doctype html><html><head><meta charset="utf-8"><meta name="gen-plugin-id" content="personal-visuals"><style>${css}</style></head><body><div id="root"></div><script>${script(shared.outputFiles[0].text)}</script><script>${script(bridge)}</script><script>${script(javascript)}</script></body></html>`;
 	const attribute = (value: string) =>
 		script(value).replaceAll("&", "&amp;").replaceAll('"', "&quot;");
-	let html = `<!doctype html><html><body style="margin:0"><iframe title="Personal Visuals fixture" sandbox="allow-scripts" style="width:1100px;height:760px;border:0" srcdoc="${child.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe></body></html>`;
+	let html = `<!doctype html><html><body style="margin:0"><iframe title="Personal Visuals fixture" sandbox="allow-scripts" style="width:${fixtureWidth}px;height:760px;border:0" srcdoc="${child.replaceAll("&", "&amp;").replaceAll('"', "&quot;")}"></iframe></body></html>`;
 	const channel =
 		process.env.GEN_TEST_BROWSER_CHANNEL === "chrome" ? "chrome" : undefined;
 	const browser = await chromium.launch({
@@ -335,6 +335,144 @@ async function worldView(frame: Frame) {
 		};
 	});
 }
+
+function wideDocument(): DiagramDocument {
+	const nodes = Array.from({ length: 16 }, (_, index) => ({
+		id: `wide-${index}`,
+		label: `Wide ${index}`,
+		kind: "service" as const,
+		sourceIds: [],
+	}));
+	return diagramDocumentSchema.parse({
+		version: 1,
+		title: "Wide fit boundary diagram",
+		kind: "architecture",
+		provenance: "provided",
+		nodes,
+		edges: nodes.slice(1).map((node, index) => ({
+			id: `wide-edge-${index}`,
+			from: nodes[index].id,
+			to: node.id,
+			sourceIds: [],
+		})),
+		sources: [],
+	});
+}
+
+function wideRecord(): VisualDocumentRecord {
+	return {
+		documentId: "main",
+		revision: 1,
+		document: wideDocument(),
+		draft: null,
+	};
+}
+
+async function setViewportWidth(
+	page: Page,
+	frame: Frame,
+	width: number,
+) {
+	const viewport = frame.locator(".pv-canvas-viewport");
+	for (let attempt = 0; attempt < 5; attempt++) {
+		const current = await viewport.evaluate(
+			(element) => element.getBoundingClientRect().width,
+		);
+		if (Math.abs(current - width) < 1) return;
+		await page.locator("iframe").evaluate(
+			(element, delta) => {
+				element.style.width = `${element.getBoundingClientRect().width + delta}px`;
+			},
+			width - current,
+		);
+		await frame.evaluate(
+			() =>
+				new Promise<void>((resolve) =>
+					requestAnimationFrame(() => requestAnimationFrame(() => resolve())),
+				),
+		);
+	}
+	throw Error(`Could not size viewport to ${width}px`);
+}
+
+it("uses the narrow automatic fit floor while preserving manual zoom and desktop fit", async () => {
+	const fixture = await visualFixture(wideRecord(), undefined, 360);
+	const { frame, page } = fixture;
+	try {
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		const initialZoom = (await worldView(frame)).zoom;
+		expect(initialZoom).toBeCloseTo(0.6, 5);
+		expect(
+			await frame.locator(".pv-canvas-tools > span").nth(1).textContent(),
+		).toBe("60%");
+		const labelSize = await frame
+			.locator(".pv-node strong")
+			.first()
+			.evaluate((element) => Number.parseFloat(getComputedStyle(element).fontSize));
+		expect(labelSize * initialZoom).toBeCloseTo(7.2, 5);
+		await setViewportWidth(page, frame, 500);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.6, 5);
+
+		const zoomOut = frame.getByRole("button", {
+			name: "Zoom out diagram",
+			exact: true,
+		});
+		for (let index = 0; index < 4; index++) await zoomOut.click();
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.2, 5);
+		expect(
+			await frame.locator(".pv-canvas-tools > span").nth(1).textContent(),
+		).toBe("20%");
+
+		await frame.getByRole("button", { name: "Fit", exact: true }).click();
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		await setViewportWidth(page, frame, 700);
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.2)",
+			),
+		);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.2, 5);
+		await setViewportWidth(page, frame, 699);
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.6, 5);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
+
+it("starts automatic fit at the narrow floor on a 500px first load", async () => {
+	const fixture = await visualFixture(wideRecord(), undefined, 500);
+	const { frame } = fixture;
+	try {
+		await frame.waitForFunction(() =>
+			(document.querySelector(".pv-world") as HTMLElement).style.transform.includes(
+				"scale(0.6)",
+			),
+		);
+		expect((await worldView(frame)).zoom).toBeCloseTo(0.6, 5);
+		expect(
+			await frame.locator(".pv-canvas-tools > span").nth(1).textContent(),
+		).toBe("60%");
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
 
 it("pans zooms and refits the diagram canvas from the keyboard", async () => {
 	const fixture = await visualFixture();
@@ -778,3 +916,116 @@ it("keeps a preexisting compact near-limit durable record and raw draft recovera
 		await fixture.close();
 	}
 });
+
+it("clips long node and edge labels while preserving full edge names and timeline labels", async () => {
+	const source = { id: "source", title: "Fixture source" },
+		longNodeLabel = "shared interface boundary ".repeat(7).trim(),
+		longEdgeLabel = `delegates ${"🚀".repeat(55)}`,
+		document = diagramDocumentSchema.parse({
+			version: 1,
+			title: "Long label clipping",
+			kind: "architecture",
+			provenance: "provided",
+			nodes: [
+				{ id: "a", label: longNodeLabel, kind: "service", sourceIds: ["source"] },
+				{ id: "b", label: "Short destination", kind: "data", sourceIds: ["source"] },
+			],
+			edges: [
+				{ id: "long", from: "a", to: "b", label: longEdgeLabel, sourceIds: ["source"] },
+				{ id: "short", from: "a", to: "b", label: "short", sourceIds: ["source"] },
+			],
+			sources: [source],
+		}),
+		expectedEdge = `${Array.from(longEdgeLabel).slice(0, 47).join("")}…`;
+	const fixture = await visualFixture({
+		documentId: "main",
+		revision: 1,
+		document,
+		draft: null,
+	});
+	try {
+		const { frame } = fixture,
+			node = frame.locator(".pv-node").first(),
+			strong = node.locator("strong"),
+			nodeBox = (await node.boundingBox())!,
+			strongBox = (await strong.boundingBox())!;
+		expect(strongBox.x).toBeGreaterThanOrEqual(nodeBox.x - 0.5);
+		expect(strongBox.x + strongBox.width).toBeLessThanOrEqual(
+			nodeBox.x + nodeBox.width + 0.5,
+		);
+		expect(strongBox.y + strongBox.height).toBeLessThanOrEqual(
+			nodeBox.y + nodeBox.height + 0.5,
+		);
+		const metrics = await strong.evaluate((element) => ({
+			scrollHeight: element.scrollHeight,
+			clientHeight: element.clientHeight,
+			display: getComputedStyle(element).display,
+		}));
+		expect(["-webkit-box", "flow-root"]).toContain(metrics.display);
+		// Chromium keeps unclamped content in scrollHeight; clientHeight is the clamped box.
+		expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+		expect(metrics.clientHeight).toBeLessThanOrEqual(33);
+		const texts = await frame.locator(".pv-connections text").allTextContents();
+		expect(texts).toContain(expectedEdge);
+		expect(texts).not.toContain(longEdgeLabel);
+		expect(
+			await frame.locator(".pv-connections g title").allTextContents(),
+		).toEqual([longEdgeLabel]);
+		const accessible = await frame
+			.locator(".pv-edge-hit")
+			.evaluateAll((elements) =>
+				elements.map((element) => element.getAttribute("aria-label")),
+			);
+		expect(accessible[0]).toContain(longEdgeLabel);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+
+	const timelineDocument = diagramDocumentSchema.parse({
+			version: 1,
+			title: "Timeline regression",
+			kind: "timeline",
+			provenance: "provided",
+			timeUnit: "days",
+			nodes: [
+				{ id: "start", label: "A timeline label that must remain beside its node", kind: "event", sourceIds: ["source"], start: 0, end: 2 },
+				{ id: "end", label: "Second event", kind: "event", sourceIds: ["source"], start: 3, end: 4 },
+			],
+			edges: [],
+			sources: [source],
+		}),
+		timeline = await visualFixture({
+			documentId: "main",
+			revision: 1,
+			document: timelineDocument,
+			draft: null,
+		});
+	try {
+		const metrics = await timeline.frame
+			.locator(".pv-timeline-node")
+			.first()
+			.evaluate((element) => {
+				const label = element.querySelector("strong")!,
+					nodeStyle = getComputedStyle(element),
+					labelStyle = getComputedStyle(label);
+				return {
+					nodeOverflow: nodeStyle.overflow,
+					whiteSpace: labelStyle.whiteSpace,
+					textOverflow: labelStyle.textOverflow,
+					labelOverflow: labelStyle.overflow,
+				};
+			});
+		expect(metrics).toEqual({
+			nodeOverflow: "visible",
+			whiteSpace: "nowrap",
+			textOverflow: "ellipsis",
+			labelOverflow: "hidden",
+		});
+		expect(timeline.errors).toEqual([]);
+		expect(timeline.unexpected).toEqual([]);
+	} finally {
+		await timeline.close();
+	}
+}, 20000);

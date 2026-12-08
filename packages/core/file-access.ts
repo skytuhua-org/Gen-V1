@@ -1,6 +1,7 @@
 import { spawn, spawnSync } from "node:child_process";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { fileURLToPath } from "node:url";
 import { open, lstat } from "node:fs/promises";
 import { closeSync, existsSync, fstatSync, mkdirSync, mkdtempSync, openSync, readFileSync, readSync, renameSync, rmSync, writeFileSync } from "node:fs";
@@ -268,7 +269,7 @@ export async function replaceOwnedFile(source: string, destination: string, iden
     // Catch edits since the capability read. Native verification repeats this
     // on one opened handle and denies in-place writes until the rename ends.
     // An external atomic save can still replace the destination pathname.
-    if(target&&createHash('sha256').update(await readBoundFile(destination,32*1024*1024)).digest('hex')!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
+    if(target&&sha256Hex(await readBoundFile(destination,32*1024*1024))!==expectedDestinationHash)throw new HarnessError('PRECONDITION_FAILED','File changed before guarded replacement');
     active(signal);
     // Race regression coverage injects inside custody, immediately before native commit.
     await beforeNativeReplace?.(destination);

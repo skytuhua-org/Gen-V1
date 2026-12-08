@@ -281,6 +281,21 @@ function storedWorkArtifacts(store: Store): WorkArtifact[] {
   });
 }
 
+function serializeArtifactValue(value: unknown): string {
+  if (typeof value === 'string') return value;
+  return JSON.stringify(value) ?? 'undefined';
+}
+function truncateUtf8ScalarSafe(value: string, maxBytes: number): string {
+  if (Buffer.byteLength(value, 'utf8') <= maxBytes) return value;
+  let bytes = 0, end = 0;
+  for (const char of value) {
+    const size = Buffer.byteLength(char, 'utf8');
+    if (bytes + size > maxBytes) break;
+    bytes += size; end += char.length;
+  }
+  return value.slice(0, end);
+}
+
 /** M09 typed multi-agent work coordinator. The host stays the sole SQLite
  * writer; children receive a strict authority subset computed as
  * parent grants ∩ role policy ∩ project/worktree binding, revalidated on
@@ -693,7 +708,7 @@ export class AgentWorkCoordinator {
 
   private artifact(workId: string, kind: WorkArtifact['kind'], value: unknown): WorkArtifact {
     const record: WorkArtifact = {id: `${kind}:${workId}:${randomUUID()}`, workId, kind,
-      value: (typeof value === 'string' ? value : JSON.stringify(value)).slice(0, AGENT_WORK_LIMITS.rawOutputBytes),
+      value: truncateUtf8ScalarSafe(serializeArtifactValue(value), AGENT_WORK_LIMITS.rawOutputBytes),
       createdAt: new Date().toISOString()};
     this.hooks.store.internal('agentWork.artifact', this.stored(workId)?.parentOwner.threadId ?? null,
       () => this.hooks.store.put(ARTIFACT_KIND, record.id, null, record));
