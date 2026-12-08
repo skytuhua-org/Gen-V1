@@ -20,6 +20,41 @@ Their authors retain the licenses distributed with those packages. Published
 provider runtimes and SDKs remain governed by their respective terms; their
 presence does not imply endorsement or account entitlement.
 
+## Bundled runtime and tooling
+
+The packaged desktop host bundles the following runtime and tooling components.
+Each retains its own license; the pinned archives are verified by digest in the
+packaging source.
+
+| Component | Version | License | Source |
+| --- | --- | --- | --- |
+| MinGit (Git for Windows, minimal) | `2.53.0.windows.1` | GPL-2.0; source at [git-for-windows/git](https://github.com/git-for-windows/git) | [pinned archive](https://github.com/git-for-windows/git/releases/download/v2.53.0.windows.1/MinGit-2.53.0-64-bit.zip) |
+| GitHub CLI (`gh`) | `2.87.3` | MIT | [pinned archive](https://github.com/cli/cli/releases/download/v2.87.3/gh_2.87.3_windows_amd64.zip) |
+| Node.js runtime | `24.22.2` | MIT | [nodejs.org](https://nodejs.org/) |
+| CPython runtime | `3.14` series | PSF-2.0 | [python.org](https://www.python.org/) |
+| Electron / Chromium shell | `45.5.0` | MIT (Electron); Chromium under BSD-3-Clause and its own third-party notices | [electronjs.org](https://www.electronjs.org/) |
+| Vespin adaptation | see inventory | Apache-2.0 | [license](third-party/vespin/LICENSE), [notices](third-party/vespin/NOTICE), [adaptation inventory](third-party/vespin/provenance.json) |
+
+## Vendored integrations
+
+The following integrations are vendored under `third-party/integrations/` with
+their upstream pins and licenses recorded in the
+[integration manifest](third-party/integrations/manifest.json). Each upstream
+project retains its own copyright and license terms.
+
+| Integration | Version/pin | License | Local path |
+| --- | --- | --- | --- |
+| Biome | `2.6.4` | MIT / Apache-2.0 | `third-party/integrations/biome` |
+| context7 | `4.4.4` | MIT | `third-party/integrations/context7` |
+| emil | `a81dbca` | MIT | `third-party/integrations/emil` |
+| graphify | `0.9.100` | Apache-2.0 / MIT | `third-party/integrations/graphify` |
+| humanizer | `3.1.0` | MIT | `third-party/integrations/humanizer` |
+| impeccable | `4.8.0` / engine `0.1.18` | Apache-2.0 | `third-party/integrations/impeccable` |
+| ponytail | `5.3.3` | MIT | `third-party/integrations/ponytail` |
+| promptfoo | `0.126.0` | MIT | `third-party/integrations/promptfoo` |
+| spec-kit | `1.2.5` | MIT | `third-party/integrations/spec-kit` |
+| superpowers | `7.0.1` | MIT | `third-party/integrations/superpowers` |
+
 The pinned MIT-licensed `node-pty` 1.1.0 package includes the reviewed
 [Windows cleanup patch](patches/node-pty-1.1.0.patch). It closes the owned ConPTY
 input socket and output worker when a terminal exits naturally. The patch applies

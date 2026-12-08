@@ -4861,6 +4861,7 @@
     "tests/terminal-script-intent.test.ts",
     "tests/theme-contrast.test.ts",
     "tests/thinking-level.test.ts",
+    "tests/third-party-notices.test.ts",
     "tests/thread-export-client.test.ts",
     "tests/thread-export-http.test.ts",
     "tests/thread-export-store.test.ts",
