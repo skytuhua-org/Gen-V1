@@ -18,9 +18,8 @@ const positive = (value: unknown): value is number => typeof value === 'number' 
 // Initial-tab precedence (issue #4129): Cost when any report has measured cost,
 // then Tokens, then Limits, deterministic Cost empty state otherwise. Never Requests.
 export function initialUsageTab(reports: readonly UsageProviderReport[]): typeof tabs[number] {
-  const extra = (report: UsageProviderReport, key: string) => (report as unknown as Record<string, unknown>)[key];
   if (reports.some(report => positive(report.cost?.amount))) return 'Cost';
-  if (reports.some(report => positive(report.inputTokens) || positive(report.cacheReadTokens) || positive(report.cacheWriteTokens) || positive(report.outputTokens) || positive(extra(report, 'totalTokens')) || positive(extra(report, 'contextTokens')))) return 'Tokens';
+  if (reports.some(report => positive(report.inputTokens) || positive(report.cacheReadTokens) || positive(report.cacheWriteTokens) || positive(report.outputTokens) || positive(report.totalTokens) || positive(report.contextTokens))) return 'Tokens';
   if (reports.some(report => report.limits?.some(limit => positive(limit.usedPercent)))) return 'Limits';
   return 'Cost';
 }

@@ -17,11 +17,11 @@ describe('initialUsageTab precedence (issue #4129 T01)',()=>{
   expect(initialUsageTab([base({cost:null,inputTokens:7})])).toBe('Tokens');
  });
  it('selects Tokens for positive defensive totalTokens or contextTokens shapes',()=>{
-  expect(initialUsageTab([base({totalTokens:5} as never)])).toBe('Tokens');
-  expect(initialUsageTab([base({contextTokens:5} as never)])).toBe('Tokens');
-  expect(initialUsageTab([base({totalTokens:0} as never)])).toBe('Cost');
-  expect(initialUsageTab([base({contextTokens:-1} as never)])).toBe('Cost');
-  expect(initialUsageTab([base({totalTokens:NaN} as never)])).toBe('Cost');
+  expect(initialUsageTab([base({totalTokens:5})])).toBe('Tokens');
+  expect(initialUsageTab([base({contextTokens:5})])).toBe('Tokens');
+  expect(initialUsageTab([base({totalTokens:0})])).toBe('Cost');
+  expect(initialUsageTab([base({contextTokens:-1})])).toBe('Cost');
+  expect(initialUsageTab([base({totalTokens:NaN})])).toBe('Cost');
  });
  it('cost precedence beats tokens',()=>{
   expect(initialUsageTab([base({cost:{amount:0.01},inputTokens:99})])).toBe('Cost');
@@ -60,5 +60,22 @@ describe('initialUsageTab precedence (issue #4129 T01)',()=>{
   initialUsageTab(reports);
   expect(JSON.stringify(reports)).toBe(snapshot);
   expect(reports[0]!.id).toBe('z');
+ });
+});
+
+describe('runtimeUsageReport producer propagation (issue #4129 review)',()=>{
+ it('propagates contextTokens from the real runtime usage path so Tokens precedence can observe it',async()=>{
+  const {runtimeUsageReport}=await import('../apps/web/src/usage-presentation.ts');
+  const {EMPTY_USAGE}=await import('../packages/contracts/index.ts');
+  const report=runtimeUsageReport({id:'t',title:'T',modelId:'p/m'},{...EMPTY_USAGE,contextTokens:5000});
+  expect(report?.contextTokens).toBe(5000);
+  expect(initialUsageTab([report!])).toBe('Tokens');
+ });
+ it('propagates null contextTokens as unavailable, keeping the deterministic Cost empty state',async()=>{
+  const {runtimeUsageReport}=await import('../apps/web/src/usage-presentation.ts');
+  const {EMPTY_USAGE}=await import('../packages/contracts/index.ts');
+  const report=runtimeUsageReport({id:'t',title:'T',modelId:'p/m'},EMPTY_USAGE);
+  expect(report?.contextTokens).toBeNull();
+  expect(initialUsageTab([report!])).toBe('Cost');
  });
 });
