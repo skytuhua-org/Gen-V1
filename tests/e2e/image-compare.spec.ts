@@ -23,6 +23,14 @@ async function fixture(page: Page, differentSizes = false) {
   return { ...host, requests: () => requests, deny() { denied = true; }, allow() { denied = false; }, hold() { delayed = new Promise<void>(resolve => { release = resolve; }); }, release() { release(); } };
 }
 const ready = async (page: Page) => { await bootstraps.get(page); await expect(page.locator('html')).toHaveAttribute('data-motion', /^(system|reduced|off)$/); await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toBeEnabled(); };
+
+test('malformed registry props render the existing fallback instead of throwing', async ({ page }) => {
+  const spec = { root: 'compare', elements: { compare: { type: 'ImageCompare', props: { beforeResourceId: null, afterResourceId: 'after', stateKey: 'comparison' } } } } as unknown as Parameters<typeof taskFixture>[0];
+  const snapshot = taskFixture(spec); await serveTaskFixture(page, snapshot); await page.goto('/');
+  await expect(page.getByRole('status').filter({ hasText: 'Choose two granted images to compare.' })).toBeVisible();
+  await expect(page.getByText('Choose two granted images to compare.', { exact: true })).toBeVisible();
+});
+
 test('another pointer losing capture cannot end the active comparison drag', async ({ page }) => {
   await fixture(page); await page.goto('/'); await ready(page);
   const stage = page.locator('.image-compare-stage'), slider = page.getByRole('slider', { name: 'Comparison position', exact: true });
