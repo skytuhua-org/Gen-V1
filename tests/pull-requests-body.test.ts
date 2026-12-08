@@ -202,6 +202,7 @@ it('uses token-backed neutral selection in dark and light themes', async () => {
   const background = (await read()).background;
   expect(background).toBe('rgb(31, 31, 31)');
   await page.close();
+});
 it('moves focus to the Title input after keyboard and pointer activation of New draft PR', async () => {
   const page = await mount(false, []);
   const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
@@ -253,5 +254,4 @@ it('keeps compact controls at least 28px high', async () => {
     expect(box!.height, name).toBeGreaterThanOrEqual(28);
   }
   await page.close();
-});
 });
