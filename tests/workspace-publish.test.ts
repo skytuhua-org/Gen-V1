@@ -378,3 +378,19 @@ it('adopts a journal-confirmed commit and resumes past the moved head',async()=>
  // The commit envelope never re-executed: only the pull request step ran.
  expect(vi.mocked(fixture.outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id)).toEqual(['publish-1:pr']);
 });
+
+it('refuses to continue when the staged content changed after the review',async()=>{
+ // The stage journal explains index drift, but the commit envelope pinned the
+ // exact post-staging revision: a later edit or restage must never publish.
+ const fixture=await uncertainFixture({status:'prepared',type:'project.commit'});
+ await fixture.publish.inspectOperation('project','thread');
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({revision:'e'.repeat(64),files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]}));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
+  if(id==='publish-1:commit')return{status:'prepared' as const,type:'project.commit',revision:stagedRevision};
+  return null;
+ });
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(execute).not.toHaveBeenCalled();
+});

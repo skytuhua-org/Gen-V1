@@ -311,6 +311,15 @@ export class PublishService {
         const stagedAlready = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'))?.status === 'confirmed';
         if (resumedStatus.head !== request.head || (!stagedAlready && resumedStatus.revision !== request.revision))
           throw new HarnessError('REVISION_CHANGED', 'The reviewed working copy changed. Refresh before publishing.');
+        if (stagedAlready) {
+          // Staging explains revision drift, but the commit envelope payload
+          // pinned the exact post-staging index state when the original run
+          // reached it: any later edit or restage moves the revision, and the
+          // retry must never commit content the review never covered.
+          const commitJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'commit'));
+          if (commitJournal?.revision !== undefined && resumedStatus.revision !== commitJournal.revision)
+            throw new HarnessError('REVISION_CHANGED', 'The staged content changed after the review. Refresh before publishing.');
+        }
         const paths = resumedStatus.files.map((file) => file.path);
         if (paths.length && (request.selectedPaths.length !== paths.length || !paths.every((path) => request.selectedPaths.includes(path))))
           throw new HarnessError('REVISION_CHANGED', 'The reviewed file selection does not match the working copy.');

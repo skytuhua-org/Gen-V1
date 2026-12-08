@@ -345,14 +345,15 @@ export class WorkspaceActionOutcomes {
    * executes, never inspects current diffs. Callers in the host trust domain
    * (publish recovery) use the journaled command itself, so no digest input is
    * needed; custody mismatches throw like every other journal read. */
-  journaled(projectId: string, threadId: string, id: string): { status: 'prepared' | 'started' | 'confirmed' | 'not-applied'; type: string; result?: unknown } | null {
+  journaled(projectId: string, threadId: string, id: string): { status: 'prepared' | 'started' | 'confirmed' | 'not-applied'; type: string; revision?: string; result?: unknown } | null {
     identifier.parse(projectId); identifier.parse(threadId); identifier.parse(id);
     const row = storedWorkspaceCustodyValue(this.store, kind, id);
     if (!row) return null;
     if (row.threadId !== threadId) invalidWorkspaceCustody();
     const intent = checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent;
     if ((intent.command.payload as { projectId?: unknown }).projectId !== projectId) invalidWorkspaceCustody();
-    return { status: intent.status, type: intent.command.type, ...(intent.result === undefined ? {} : { result: intent.result }) };
+    const payloadRevision = (intent.command.payload as { revision?: unknown }).revision;
+    return { status: intent.status, type: intent.command.type, ...(typeof payloadRevision === 'string' ? { revision: payloadRevision } : {}), ...(intent.result === undefined ? {} : { result: intent.result }) };
   }
 
   /** Read only: no commands, retries, current diff inspection, or remote review searches. */
