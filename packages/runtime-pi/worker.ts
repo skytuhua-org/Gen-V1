@@ -59,7 +59,7 @@ async function initialize(command: Command) {
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   bridge = new ToolBridge(context, send);
   checkpointBridge=new CheckpointBridge(context,send);
-  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true });
+  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: input.toolProfile === 'planning_child' ? 'planning_child' : 'full' });
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   const created = await sdk.createAgentSession({
@@ -69,7 +69,7 @@ async function initialize(command: Command) {
       requirement:input.memoryCheckpoint,binding:()=>({ctx:context!,sessionPath:session?.sessionFile??input.sessionPath??'',modelId:input.modelId,accountId:input.accountId??null}),
       request:(request,signal)=>checkpointBridge!.call(request,signal),assertCurrent:assertInputAuthority,
       onFailure:error=>normalizer?.emit('error',{code:error.code,message:error.message}),
-    },input.personalInstructions),
+    },input.personalInstructions,input.toolProfile === 'planning_child' ? 'planning_child' : 'full'),
     settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } }),
     tools: customTools.map(tool => tool.name), customTools,...(command.modelOnly?{noTools:'all' as const}:{}),
   });

@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostTools,hostSystemPrompt,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -89,6 +89,16 @@ describe('createHostTools',()=>{
    expect(createHostTools([],async()=>null).map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
   }finally{vi.unstubAllEnvs();}
  });
+ it('uses an authority-matching planning-child profile and omits child-only progress tools from parents',async()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false}),child=createHostTools(domain,async()=>null,[],{profile:'planning_child'}),childEnabled=createHostTools(domain,async()=>null,[],{profile:'planning_child',verificationWorkflow:true});
+  expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
+  expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
+  expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
+  expect(bytes(full)).toBe(30546);
+  expect(bytes(child)).toBe(5831);
+  expect(bytes(full)-bytes(child)).toBe(24715);
+ });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
   ['reserved name',[{name:'bash',description:'d',parameters:{type:'object'}}]],
@@ -156,5 +166,11 @@ describe('hostSystemPrompt',()=>{
   expect(policy).toContain('operation_execute can only execute the exact preapproved host intent');
   expect(policy).toContain('claim effects only from successful host receipts');
   expect(policy).toContain('Parent tool results and host-delivered inputs are authoritative');
+ });
+ it('uses the compact authority-matching child system prompt only for the planning-child profile',()=>{
+  const sdk={createExtensionRuntime:()=>({})} as never;
+  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
+  expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(12333);
  });
 });

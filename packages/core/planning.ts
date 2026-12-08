@@ -387,7 +387,7 @@ export class PlanningCoordinator {
       this.change(ctx, record.id, previous => ({ ...previous, status: 'working' }));
       const inputId = randomUUID();
       assertAccountAvailable(this.hooks.store,modelProvider(modelId),accountId);
-      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
+      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, toolProfile: 'planning_child', thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
       activeJob.input={...input,resources:resources.map(grant=>({...grant}))};activeJob.binding=this.followUpBinding(storedPlanningThread(this.hooks.store, ctx.threadId)!);
       const started = adapter.start(input).catch(error => { this.fail(activeJob, error); });
       // Settlement/cancellation may arrive during startup. It must still release the root RPC.

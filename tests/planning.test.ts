@@ -123,6 +123,11 @@ it('pins auxiliary readers to the parent account before asynchronous runtime cre
  try{expect(x.children[0].input).toMatchObject({accountId,modelId:'openai/model'});}finally{x.event(0,'settled');await pending;}
 });
 
+it('marks auxiliary reader inputs with the planning-child tool profile',async()=>{
+ const x=setup(),pending=x.coordinator.delegate(x.ctx,{commandId:'child-tool-profile',tasks:x.tasks()},x.controller.signal);await x.waitStarted();
+ try{expect(x.children[0].input).toMatchObject({toolProfile:'planning_child'});}finally{x.event(0,'settled');await pending;}
+});
+
 it('retains auxiliary account use after parent revocation until native cancellation completes',async()=>{
  const x=setup(),parent=x.store.get<Thread>('thread',x.ctx.threadId)!,factory=x.hooks.runtimeFactory!;let release!:()=>void;const gate=new Promise<void>(done=>{release=done;});
  x.store.internal('fixture.provider',parent.id,()=>x.store.put('thread',parent.id,parent.id,{...parent,modelId:'openai/model'}));
