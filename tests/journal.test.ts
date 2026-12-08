@@ -93,3 +93,13 @@ it('refuses all writes when a durable generation changed in another window',asyn
  const rows=atomicDatabase(),journal=await import('../apps/web/src/journal');rows.set('active',{value:'before',generation:'one',updatedAt:1});await journal.journalReadRecord('active');rows.set('active',{value:'concurrent',generation:'two',updatedAt:2});
  expect(await journal.journalCompareAndSwapMany([{key:'active',generation:'one',value:'restored'},{key:'library',generation:undefined,value:'backup'}])).toBe(false);expect(rows.get('active')?.value).toBe('concurrent');expect(rows.has('library')).toBe(false);
 });
+
+
+it('flushes an in-flight write before comparing a single CAS generation', async () => {
+ const rows = atomicDatabase();
+ const journal = await import('../apps/web/src/journal');
+ const write = journal.journalWrite('active', 'pending draft');
+ expect(await journal.journalCompareAndSwap('active', journal.journalGeneration('active'), '')).toBe(true);
+ await write;
+ expect(rows.get('active')?.value).toBe('');
+});

@@ -1,4 +1,4 @@
-import { copyFileSync, existsSync, mkdirSync, readdirSync, renameSync, rmSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, fsyncSync, mkdirSync, openSync, readdirSync, readSync, renameSync, rmSync, statSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename, join, resolve, sep } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -16,7 +16,7 @@ export interface Migration {
 const SCHEMA_VERSION = 1;
 
 const KEEP_BACKUPS = 5;
-const BACKUP_NAME = /^harness-v\d+-pre-v\d+-\d{8}T\d{6}(?:\d{3})?Z(?:-\d+)?\.sqlite$/;
+const BACKUP_NAME = /^harness-v\d+-pre-v\d+-\d{8}T\d{6}(?:\d{3})?Z(?:-(?:\d+|[0-9a-f]{8}))?\.sqlite$/;
 
 export function currentVersion(db: DatabaseSync): number {
   const row = db.prepare("SELECT COALESCE(MAX(version), 0) AS v FROM migrations").get() as { v: number };
@@ -62,15 +62,22 @@ export function backupDatabaseSync(db: DatabaseSync, dataDir: string, toVersion:
   const backupsDir = join(dataDir, "backups");
   try {
     mkdirSync(backupsDir, { recursive: true });
+    const sourceVersion = currentVersion(db);
+    checkpointWal(db);
     const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(".", "");
-    const base = `harness-v${currentVersion(db)}-pre-v${toVersion}-${stamp}`;
-    let sequence = 0, name = `${base}.sqlite`, target = join(backupsDir, name);
-    while (existsSync(target)) { sequence += 1; name = `${base}-${sequence}.sqlite`; target = join(backupsDir, name); }
+    const base = `harness-v${sourceVersion}-pre-v${toVersion}-${stamp}`;
+    let name: string, target: string;
+    do {
+      name = `${base}-${randomUUID().replace(/-/g, "").slice(0, 8)}.sqlite`;
+      target = join(backupsDir, name);
+    } while (existsSync(target));
     const temporary = join(backupsDir, `.${name}.${randomUUID()}.tmp`);
     try {
-      // VACUUM INTO is SQLite's consistent online snapshot; renaming the completed
-      // file keeps a process crash from publishing a partially copied backup.
+      // VACUUM INTO is SQLite's consistent online snapshot. It is still copied
+      // through a random non-matching temporary name, fsynced and verified before
+      // publication so a crash cannot create a partial valid-looking backup.
       db.exec(`VACUUM INTO '${temporary.replace(/'/g, "''")}'`);
+      verifyBackupSnapshot(temporary, sourceVersion);
       renameSync(temporary, target);
     } finally {
       if (existsSync(temporary)) rmSync(temporary);
@@ -82,6 +89,35 @@ export function backupDatabaseSync(db: DatabaseSync, dataDir: string, toVersion:
     if (error instanceof HarnessError) throw error;
     const message = error instanceof Error ? error.message : String(error);
     throw new HarnessError("BACKUP_FAILED", `Could not back up the store before migration: ${message}`, { cause: error });
+  }
+}
+
+function checkpointWal(db: DatabaseSync): void {
+  const row = db.prepare("PRAGMA wal_checkpoint(TRUNCATE)").get() as { busy?: unknown; log?: unknown; checkpointed?: unknown } | undefined;
+  if (!row || row.busy !== 0 || typeof row.log !== "number" || typeof row.checkpointed !== "number" || row.log !== row.checkpointed) {
+    throw new Error("WAL checkpoint did not complete before backup");
+  }
+}
+
+function verifyBackupSnapshot(path: string, expectedVersion: number): void {
+  const stat = statSync(path);
+  if (!stat.isFile() || stat.size < 100) throw new Error("backup snapshot is missing or truncated");
+  const handle = openSync(path, "r+");
+  try {
+    const header = Buffer.alloc(16);
+    if (readSync(handle, header, 0, 16, 0) !== 16 || header.toString("latin1") !== "SQLite format 3\0") throw new Error("backup snapshot does not have a SQLite header");
+    fsyncSync(handle);
+  } finally {
+    closeSync(handle);
+  }
+  let probe: DatabaseSync | undefined;
+  try {
+    probe = new DatabaseSync(path, { readOnly: true });
+    const checks = probe.prepare("PRAGMA quick_check").all() as { quick_check: string }[];
+    if (checks.length !== 1 || checks[0].quick_check !== "ok") throw new Error("backup snapshot integrity check failed");
+    if (currentVersion(probe) !== expectedVersion) throw new Error("backup snapshot schema version does not match the source store");
+  } finally {
+    try { probe?.close(); } catch { /* Preserve the snapshot verification error. */ }
   }
 }
 

@@ -655,7 +655,7 @@ export interface AppProps {registerDock?:(el:HTMLElement|null)=>void;onDirtyWidg
 export function App(props:AppProps={}) {
   const desktop=useDesktop();
   if(props.embeddedThreadId||desktop?.context.surface.kind==='thread'||desktop?.context.surface.kind==='navigation')return <ConversationWorkspace {...props}/>;
-  return <WorkspaceHost conversation={host=><ConversationWorkspace {...props} host={host}/>}/>;
+  return <WorkspaceHost conversation={host=><SurfaceBoundary resetKey="conversation-workspace" label="conversation workspace"><ConversationWorkspace {...props} host={host}/></SurfaceBoundary>}/>;
 }
 const LIVE_USAGE_OPEN_KEY = 'harness:task-tool-open:usage:v1';
 
@@ -1816,7 +1816,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const metadataDetail = [...metadataSegments.slice(1), metadataModel?.provider].filter(Boolean).join(' · ') || undefined;
   const metadataInline = thread ? [metadataSegments[0], threadStatus(thread)].filter(Boolean).join(' · ') : '';
   const renderConversationArtifact = (artifact: ArtifactRecord) => {
-    if (artifact.lifecycle === 'active') return <Artifact key={artifact.id} artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} onDirtyWidget={onDirtyWidget} suspended={threadHeld} active={thread?.id===resolvedMainId} animateEntry={liveEntries.current.has(artifact.id)} onArchived={noteArtifactArchived} />;
+    if (artifact.lifecycle === 'active') return <SurfaceBoundary key={artifact.id} resetKey={`${artifact.id}:${artifact.revision}`} label="artifact"><Artifact artifact={artifact} snapshot={snapshot} theme={theme} refresh={refresh} onDirtyWidget={onDirtyWidget} suspended={threadHeld} active={thread?.id===resolvedMainId} animateEntry={liveEntries.current.has(artifact.id)} onArchived={noteArtifactArchived} /></SurfaceBoundary>;
     const undo = archivedUndoRows[artifact.threadId];
     return undo?.id === artifact.id ? <ArtifactUndoRow key={artifact.id} artifact={artifact} focusUndo={undo.focusUndo} refresh={refresh} announce={announceArtifactRestore} onRestored={() => clearArchivedUndo(artifact.threadId)} onExpired={() => clearArchivedUndo(artifact.threadId)} /> : null;
   };
