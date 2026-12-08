@@ -39,6 +39,30 @@ const REPOSITORY_RECIPE_KIND = "workspaceRepositoryRecipe" as const;
 // Own temp files left behind by a killed writeRestored; see sweepRestoreTemps.
 const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
 
+/** Persist one directory's entries before reporting a file write complete. */
+async function syncDirectory(directory: string): Promise<void> {
+  const handle = await open(directory, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
+/** Persist a newly created file entry and any newly created parent chain. */
+async function syncDirectoryAndAncestors(directory: string, boundary: string): Promise<void> {
+  // Node exposes no portable directory flush on Windows; POSIX directory fsync
+  // is supported and required here before a durable success receipt is recorded.
+  if (process.platform === "win32") return;
+  const root = resolve(boundary);
+  let current = resolve(directory);
+  if (current !== root && !(root === sep ? current.startsWith(sep) : current.startsWith(root + sep))) {
+    await syncDirectory(current);
+    return;
+  }
+  for (;;) {
+    await syncDirectory(current);
+    if (current === root) return;
+    current = dirname(current);
+  }
+}
+
 function invalidCheckpointState(): never {
   throw new HarnessError('WORKSPACE_CHECKPOINT_STORE_INVALID', 'Durable workspace checkpoint state is invalid.');
 }
@@ -245,6 +269,24 @@ export function unifiedDiff(path: string, before: Buffer | null, after: Buffer |
   return { diff: diff === header ? null : diff, truncated };
 }
 
+async function readOpenBlob(file: Awaited<ReturnType<typeof open>>): Promise<Buffer> {
+  const info = await file.stat();
+  if (!info.isFile() || info.nlink !== 1) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob custody verification failed.");
+  if (info.size > CHECKPOINT_V1_LIMITS.fileBytes) throw new HarnessError("RESOURCE_LIMIT", "Resource exceeds its byte limit");
+  const bytes = Buffer.alloc(info.size + 1);
+  let length = 0;
+  while (length < bytes.length) {
+    const part = await file.read(bytes, length, bytes.length - length, length);
+    if (!part.bytesRead) break;
+    length += part.bytesRead;
+  }
+  const after = await file.stat();
+  if (length !== info.size || after.size !== info.size || after.nlink !== 1) {
+    throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
+  }
+  return bytes.subarray(0, length);
+}
+
 export class CheckpointService {
   constructor(private readonly store: Store) {}
 
@@ -259,14 +301,58 @@ export class CheckpointService {
     let previousHash: string | undefined;
     try {
       await lstat(target);
-      previousHash = await withPathGuard(
-        [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }],
-        signal,
-        async () => sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1)),
-      );
-      // Reuse verified bytes without a write lease or replacement. Another
-      // checkpoint reader may still hold a deny-delete pin on this blob.
-      if (previousHash === ref) return ref;
+      const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
+      previousHash = await withPathGuard(guard, signal, async () => {
+        const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
+        if (digest === ref && process.platform !== "win32") {
+          // POSIX fsync does not need write capability, so custody never drops there.
+          const file = await open(target, "r");
+          try { await file.sync(); } finally { await file.close(); }
+        }
+        return digest;
+      });
+      if (previousHash === ref && process.platform !== "win32") {
+        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
+        return ref;
+      }
+      if (previousHash === ref) {
+        // Windows fsync needs write capability, which a read-only pin denies even
+        // to this same process. Release only our pin, verify and fsync the opened
+        // object without mutating it, then pin/revalidate the pathname before reuse.
+        // If another reader still pins the blob, the open fails closed instead of
+        // weakening that reader's custody or claiming durability prematurely.
+        let file: Awaited<ReturnType<typeof open>>;
+        try {
+          file = await open(target, "r+");
+        } catch (error) {
+          if (["EBUSY", "EPERM", "EROFS", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
+            throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob is pinned by another reader; retry after the reader releases it.");
+          }
+          throw error;
+        }
+        let identity: { dev: bigint; ino: bigint };
+        try {
+          const before = await readOpenBlob(file);
+          if (sha256hex(before) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed before durability verification.");
+          const stat = await file.stat({ bigint: true });
+          identity = { dev: stat.dev, ino: stat.ino };
+          await file.sync();
+          const after = await readOpenBlob(file);
+          if (sha256hex(after) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
+        } finally {
+          await file.close();
+        }
+        previousHash = await withPathGuard(guard, signal, async () => {
+          const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
+          const stat = await lstat(target, { bigint: true });
+          if (digest !== ref || stat.dev !== identity.dev || stat.ino !== identity.ino) {
+            throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed after durability verification.");
+          }
+          return digest;
+        });
+        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
+        return ref;
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -309,6 +395,7 @@ export class CheckpointService {
         }
       },
     );
+    await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
     return ref;
   }
 
@@ -729,7 +816,7 @@ export class CheckpointService {
           continue;
         }
         try {
-          await this.writeRestored(absolute, blob, current, signal);
+          await this.writeRestored(absolute, blob, current, signal, input.root);
         } catch (error) {
           // The destination appeared between preview and apply.
           if (error instanceof HarnessError && error.code === "REVISION_CHANGED") {
@@ -771,8 +858,9 @@ export class CheckpointService {
           }
           if (entry.before === null) {
             await rm(absolute, { force: true });
+            await syncDirectoryAndAncestors(dirname(absolute), input.root);
           } else {
-            await this.writeRestored(absolute, entry.before, nowBytes, signal);
+            await this.writeRestored(absolute, entry.before, nowBytes, signal, input.root);
           }
           results.set(entry.path, "rolled_back");
         } catch {
@@ -882,7 +970,7 @@ export class CheckpointService {
     }
   }
 
-  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal): Promise<void> {
+  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal, syncBoundary: string): Promise<void> {
     const directory = dirname(absolute);
     const temp = join(directory, `.gen-restore-${randomUUID()}.tmp`);
     await mkdir(directory, { recursive: true });
@@ -897,6 +985,7 @@ export class CheckpointService {
           let tempIdentity: { dev: bigint; ino: bigint };
           try {
             await file.writeFile(bytes);
+            await file.sync();
             const info = await file.stat({ bigint: true });
             tempIdentity = { dev: info.dev, ino: info.ino };
           } finally {
@@ -925,6 +1014,7 @@ export class CheckpointService {
         }
       },
     );
+    await syncDirectoryAndAncestors(directory, syncBoundary);
   }
 
   /** Atomically move the plan out of PREVIEW; returns whether this call won. */
@@ -1005,7 +1095,7 @@ export class CheckpointService {
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await this.writeRestored(item.destination, item.data, before, signal);
+        await this.writeRestored(item.destination, item.data, before, signal, targetRoot);
         copied.push(item.path);
         entries.push({ path: item.path, copied: true });
       } catch (error) {
