@@ -511,7 +511,7 @@ async function startBackend():Promise<void>{
  }catch(error){
   if(backend===child)backend=undefined;
   try{await terminateBackendProcess(child,token);}catch{/* Startup cleanup is best effort; preserve the original startup failure. */}
-  if(child.exitCode===null&&!child.signalCode){
+  if(child.pid&&(child.exitCode===null&&!child.signalCode)){
    const failure=error instanceof Error?error:Error(String(error));
    (failure as Error&{retryable?:boolean}).retryable=false;
    throw failure;

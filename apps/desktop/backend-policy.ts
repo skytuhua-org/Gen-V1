@@ -96,7 +96,7 @@ export function requestBackendShutdown(child:Pick<ChildProcess,'connected'|'send
  try{child.send({type:'harness.shutdown',token},error=>{if(error)failed();});}catch{failed();}
 }
 export async function terminateBackendProcess(child:ChildProcess,token:string,forceKill?:()=>void|Promise<void>):Promise<boolean>{
- if(child.exitCode!==null||child.signalCode)return false;
+ if(child.exitCode!==null||child.signalCode||!child.pid)return false;
  let clean=true,acknowledged=false;
  const message=(value:unknown)=>{if(value&&typeof value==='object'&&(value as Record<string,unknown>).type==='harness.stopped'&&(value as Record<string,unknown>).token===token)acknowledged=true;};
  child.on('message',message);

@@ -100,6 +100,12 @@ describe('bounded backend startup cleanup',()=>{
   child.exitCode=1;child.emit('exit',1);
   await expect(outcome).resolves.toBe(false);expect(forced).toBe(false);clean(child);
  });
+ it('treats a spawn failure with no child process as already ownerless without waiting',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{pid:number|undefined};
+  child.pid=undefined;
+  await expect(terminateBackendProcess(child,token)).resolves.toBe(false);
+  expect(send).not.toHaveBeenCalled();expect(kill).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
+ });
  it('does not send another shutdown or force-kill when the startup child already exited',async()=>{
   const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{exitCode:number|null};
   child.exitCode=1;
