@@ -54,7 +54,7 @@ import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -138,6 +138,7 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const now = () => new Date().toISOString();
+const finiteTokenCount = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const boundedReadError = () => new Error('File changed or exceeded its byte limit.');
 async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<{bytes: Buffer; info: BigIntStats}> {
   const info = await file.stat({ bigint: true });
@@ -273,6 +274,7 @@ export class Service {
   private lastActivity=Date.now();
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
+  private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
   private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
@@ -2651,9 +2653,25 @@ export class Service {
           this.contextResultsHost.observer.forget(thread.id);
           if (lastRequest) { const { relevance: _retired, ...retained } = lastRequest; lastRequest = retained; }
         }
+        const eventUsage = typeof event.usage === "object" && event.usage !== null ? event.usage as Record<string, unknown> : undefined;
+        if (event.type === 'compaction.start') {
+          this.compactionOutcomeStarts.set(thread.id, { runId: event.runId, epoch: event.epoch,
+            beforeContextTokens: finiteTokenCount(eventUsage?.contextTokens) ?? finiteTokenCount(old.contextTokens) });
+        }
         const next = { ...old, ...(typeof event.usage === "object" ? event.usage : {}), lastRequest, inferenceBudget: old.inferenceBudget, hostProjection: old.hostProjection, compaction: old.compaction, ...(event.type === "compaction.start" ? { activity: "compacting" } : event.type === "compaction.end" ? { activity: "idle" } : {}) };
         this.store.put("usage", thread.id, thread.id, { id: thread.id, value: next });
-        return { runId: event.runId, usage: next };
+        if (event.type !== 'compaction.end') return { runId: event.runId, usage: next };
+        const start = this.compactionOutcomeStarts.get(thread.id);
+        const matchingStart = start?.runId === event.runId && start.epoch === event.epoch ? start : undefined;
+        this.compactionOutcomeStarts.delete(thread.id);
+        const failed = event.willRetry === true || event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
+        const outcome: CompactionOutcomeV1 = { version: 1,
+          status: event.aborted === true ? 'cancelled' : failed ? 'failed' : 'completed',
+          reason: typeof event.reason === 'string' ? event.reason : 'manual',
+          runId: event.runId, threadId: thread.id, completedAt: now(),
+          beforeContextTokens: matchingStart?.beforeContextTokens ?? null,
+          afterContextTokens: finiteTokenCount(eventUsage?.contextTokens) };
+        return { runId: event.runId, usage: next, compaction: outcome };
       }
       if (event.type === "model.observation" && capabilityEnabled("models.requestMetricsV1")) {
         const candidate = event.observation;
