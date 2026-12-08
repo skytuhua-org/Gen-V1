@@ -4,6 +4,10 @@ import {secretRefV1Schema,type SecretRefV1} from '../packages/contracts/executio
 import {hostFlagEnabled,HOST_FLAG_REGISTRY,HOST_FLAG_NAMES,type RegisteredHostFlag} from '../packages/core/host-flags';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {preferencesSchema} from '../packages/contracts/preferences';
+import {EnvironmentSettings} from '../packages/core/environment-settings.ts';
+import {mkdtemp,mkdir,readFile,rm,writeFile} from 'node:fs/promises';
+import {tmpdir} from 'node:os';
+import {join} from 'node:path';
 
 const EXEC_SHA='a'.repeat(64);
 const processRef=(over:Partial<SecretRefV1>={}):SecretRefV1=>secretRefV1Schema.parse({version:1,refId:'api-token',purpose:'call the example api',owner:'account-1',destination:{kind:'process-env',executableSha256:EXEC_SHA,envName:'API_TOKEN'},...over});
@@ -180,5 +184,43 @@ describe('host-owned security flags',()=>{
   for(const name of HOST_FLAG_NAMES){
    expect(preferencesSchema.safeParse({[name]:true}).success).toBe(false);
   }
+ });
+});
+
+describe('environment secret storage migration',()=>{
+ const codec={
+  protect:async(value:string)=>Buffer.from('encrypted:'+value).toString('base64'),
+  unprotect:async(value:string)=>{
+   const decoded=Buffer.from(value,'base64').toString();
+   if(!decoded.startsWith('encrypted:'))throw new HarnessError('SECRET_STORAGE_UNAVAILABLE','Protected secret storage is unavailable.');
+   return decoded.slice('encrypted:'.length);
+  },
+ };
+ const writeEntries=async(root:string,stored:string)=>{
+  await mkdir(join(root,'environment'),{recursive:true});
+  await writeFile(join(root,'environment','values.json'),JSON.stringify({version:1,revision:0,entries:[{scope:'device',name:'EXAMPLE_API_KEY',secret:true,stored,updatedAt:'2026-01-01T00:00:00.000Z'}]}),'utf8');
+ };
+ it('re-protects a legacy plaintext entry before resolving it',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-secret-migration-'));
+  try{
+   await writeEntries(root,'legacy-plaintext-secret');
+   const settings=new EnvironmentSettings(root,codec);
+   await expect(settings.resolve('project-a')).resolves.toEqual({EXAMPLE_API_KEY:'legacy-plaintext-secret'});
+   const stored=await readFile(join(root,'environment','values.json'),'utf8');
+   expect(stored).not.toContain('legacy-plaintext-secret');
+   expect(stored).toContain('protected:v1:');
+  }finally{await rm(root,{recursive:true,force:true});}
+ });
+ it('corrupted protected blobs fail closed and are never treated as plaintext',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-secret-migration-'));
+  try{
+   const corrupted='A'.repeat(88);
+   await writeEntries(root,corrupted);
+   const settings=new EnvironmentSettings(root,codec);
+   await expect(settings.resolve('project-a')).rejects.toMatchObject({code:'SECRET_STORAGE_UNAVAILABLE'});
+   const stored=await readFile(join(root,'environment','values.json'),'utf8');
+   expect(stored).toContain(corrupted);
+   expect(stored).not.toContain('protected:v1:');
+  }finally{await rm(root,{recursive:true,force:true});}
  });
 });

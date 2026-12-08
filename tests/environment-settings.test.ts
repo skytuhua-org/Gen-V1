@@ -9,7 +9,7 @@ afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursi
 describe('protected environment settings',()=>{
  it('rejects an oversized encrypted document before replacing the last readable revision',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);await mkdir(join(root,'environment'));
-  const entries=Array.from({length:32},(_,i)=>({scope:'device',name:'KEY_'+i,secret:true,stored:'x'.repeat(65000),updatedAt:new Date().toISOString()}));
+  const entries=Array.from({length:32},(_,i)=>({scope:'device',name:'KEY_'+i,secret:true,stored:'protected:v1:'+'x'.repeat(65000),updatedAt:new Date().toISOString()}));
   await writeFile(join(root,'environment','values.json'),JSON.stringify({version:1,revision:32,entries}));
   const settings=new EnvironmentSettings(root,{protect:async()=> 'y'.repeat(65536),unprotect:async()=>''});
   await expect(settings.save({scope:'device',name:'NEXT_KEY',value:'test-value',secret:true,baseRevision:32})).rejects.toThrow('limit');
