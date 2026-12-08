@@ -44,6 +44,13 @@ function ThreadHeaderSlot({paneId,onTarget,...props}:{paneId:string;onTarget:(pa
 const edgeLabel:Record<SplitDropEdge,string>={left:'Left',right:'Side by side',top:'Above',bottom:'Below',center:'Open as tab'};
 const defaultTitle=(view:SurfaceRef)=>view.kind==='thread'?'Conversation':view.kind.replaceAll('-',' ');
 
+
+/** Enqueue layout commands in order; only a directly adjacent resize is superseded. */
+export function enqueueSplitCommand<T extends {kind:'resize'|'op'}>(queued:readonly T[],entry:T):T[]{
+ if(entry.kind==='resize'&&queued.at(-1)?.kind==='resize')return [...queued.slice(0,-1),entry];
+ return [...queued,entry];
+}
+
 /** Clamp bounds a divider accepts along its axis: 5% floors, raised by each subtree's minimum size. */
 export function splitBounds(layout:SplitWorkspaceLayout,node:Extract<SplitWorkspaceNode,{kind:'split'}>,span:number):{low:number;high:number}{
  const horizontal=node.axis==='horizontal',first=minimumSplitSize(layout,node.first),second=minimumSplitSize(layout,node.second);
@@ -74,8 +81,12 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
  const strips=useRef(new Map<string,HTMLDivElement>()),[overflowed,setOverflowed]=useState<Record<string,boolean>>({}),lastActive=useRef<Record<string,string|undefined>>({});
  // Commands always carry the freshest committed revision, not the frozen prop
  // from the render that built them.
- const layoutRef=useRef(layout);layoutRef.current=layout;
- const queued=useRef<{action:()=>Promise<unknown>;flush:boolean;kind:'resize'|'op'}|null>(null),errorSeq=useRef(0);
+ const layoutRef=useRef(layout),commandRevision=useRef(layout.revision);
+ if(layoutRef.current.id!==layout.id)commandRevision.current=layout.revision;
+ else if(layout.revision>commandRevision.current)commandRevision.current=layout.revision;
+ layoutRef.current=layout;
+ const queued=useRef<{action:()=>Promise<unknown>;flush:boolean;kind:'resize'|'op';owner:string;generation:number}[]>([]),errorSeq=useRef(0),queueGeneration=useRef(0),queueAlive=useRef(true);
+ const queueCurrent=(entry:{owner:string;generation:number})=>queueAlive.current&&entry.owner===layoutRef.current.id&&entry.generation===queueGeneration.current;
  const revisionConflict=(cause:unknown)=>cause instanceof Error&&((cause as{code?:string}).code==='WORKSPACE_CHANGED'||/revision/i.test(cause.message));
  const pushError=(cause:unknown)=>{const raw=cause instanceof Error?cause.message:typeof cause==='string'?cause:'The layout could not be saved. Your views are retained.';const text=revisionConflict(cause)?"Couldn't apply that change because the layout changed. Try again.":raw;setErrors(list=>list.some(item=>item.text===text)?list:[...list,{id:++errorSeq.current,text}]);};
  const dropRef=useRef<{paneId:string;edge:SplitDropEdge;outer?:boolean;joinFrom?:string;label?:string}|null>(null);
@@ -182,10 +193,22 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   setSplitRects(current=>JSON.stringify(current)===JSON.stringify(splits)?current:splits);
  },[]);
  useLayoutEffect(()=>{measure();const observer=new ResizeObserver(measure);if(root.current)observer.observe(root.current);for(const slot of slots.current.values())observer.observe(slot);for(const el of splitEls.current.values())observer.observe(el);return()=>observer.disconnect();},[layout.root,layout.panes,narrow,measure]);
+ const clearQueuedCommands=useCallback(()=>{queueGeneration.current++;queued.current=[];},[]);
+ useEffect(()=>{queueAlive.current=true;return()=>{queueAlive.current=false;clearQueuedCommands();};},[clearQueuedCommands]);
+ const recordCommandResult=(result:unknown)=>{
+  if(!result||typeof result!=='object'||!('revision' in result)||typeof result.revision!=='number'||!('root' in result)||!('panes' in result))return;
+  if('id' in result&&result.id!==layoutRef.current.id)return;
+  commandRevision.current=Math.max(commandRevision.current,result.revision);
+ };
  const run=useCallback(async(action:()=>Promise<unknown>,flush=true,kind:'resize'|'op'='op')=>{
-  // Hold at most one queued op while a command is in flight: a newer resize
-  // replaces a queued resize; structural ops keep the first queued.
-  if(pending.current){if(!queued.current||(kind==='resize'&&queued.current.kind==='resize'))queued.current={action,flush,kind};return;}
+  const entry={action,flush,kind,owner:layoutRef.current.id,generation:queueGeneration.current};
+  // Preserve every structural command in FIFO order. Only adjacent resize
+  // commits coalesce, because their newest ratio supersedes the prior preview.
+  if(pending.current){
+   queued.current=enqueueSplitCommand(queued.current,entry);
+   return;
+  }
+  if(!queueCurrent(entry))return;
   pending.current=true;
   // Busy controls go :disabled, which drops their focus to <body>; restore it
   // to the element that was focused when the action began once busy clears.
@@ -193,16 +216,29 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   setBusy(true);
   try{
    if(flush)await prepare?.();
-   try{await action();}catch(cause){
+   try{recordCommandResult(await action());}catch(cause){
     // One automatic refresh + retry on a revision conflict; the action thunk
-    // re-reads layoutRef so the retry sends the new base.
-    if(revisionConflict(cause)){await prepare?.();await action();}else throw cause;
+    // re-reads the newest acknowledged revision so the retry sends the new base.
+    if(revisionConflict(cause)&&queueCurrent(entry)){await prepare?.();if(!queueCurrent(entry))throw cause;recordCommandResult(await action());}else throw cause;
    }
-  }catch(cause){pushError(cause);}
-  finally{pending.current=false;setBusy(false);setDrop(null);if(focusHost)requestAnimationFrame(()=>{if(document.activeElement===document.body&&focusHost.isConnected){focusRestoreInProgress.current=true;try{focusHost.focus({preventScroll:true});}finally{focusRestoreInProgress.current=false;}}});const held=queued.current;queued.current=null;if(held)void run(held.action,held.flush,held.kind);}
+  }catch(cause){if(queueAlive.current)pushError(cause);}
+  finally{
+   pending.current=false;
+   if(queueAlive.current){
+    setBusy(false);setDrop(null);
+    if(focusHost)requestAnimationFrame(()=>{if(document.activeElement===document.body&&focusHost.isConnected){focusRestoreInProgress.current=true;try{focusHost.focus({preventScroll:true});}finally{focusRestoreInProgress.current=false;}}});
+   }
+   let held:typeof entry|undefined;
+   while(queued.current.length){
+    const next=queued.current.shift()!;
+    if(queueCurrent(next)){held=next;break;}
+   }
+   if(held)void run(held.action,held.flush,held.kind);
+  }
  },[prepare]);
- const send=(type:string,payload:Record<string,unknown>,flush=true)=>{if(payload.preserveFocus===true)pendingFocus.current=null;return run(()=>onCommand(type,{...payload,baseRevision:layoutRef.current.revision}),flush,type==='pane.resize'?'resize':'op');};
- const cancel=useCallback(()=>{cancelAnimationFrame(resizeFrame.current);resizeFrame.current=0;if(resize.current){const clamped=Math.max(resize.current.minimum,Math.min(resize.current.maximum,resize.current.ratio));resize.current.splitEl?.style.setProperty('--split-ratio',String(resize.current.ratio));resize.current.element.setAttribute('aria-valuenow',String(percent(clamped)));}for(const gesture of [resize.current,corner.current]){if(gesture&&gesture.element.hasPointerCapture?.(gesture.pointerId))gesture.element.releasePointerCapture(gesture.pointerId);}resize.current=null;corner.current=null;if(keyTimer.current){clearTimeout(keyTimer.current);keyTimer.current=null;}keyPreview.current=null;if(keyboardDockTimer.current){clearTimeout(keyboardDockTimer.current);keyboardDockTimer.current=null;}setPreviewRatio(null);setDrop(null);setDragging(false);},[setDrop]);
+ const baseRevision=()=>Math.max(layoutRef.current.revision,commandRevision.current);
+ const send=(type:string,payload:Record<string,unknown>,flush=true)=>{if(payload.preserveFocus===true)pendingFocus.current=null;return run(()=>onCommand(type,{...payload,baseRevision:baseRevision()}),flush,type==='pane.resize'?'resize':'op');};
+ const cancel=useCallback(()=>{clearQueuedCommands();cancelAnimationFrame(resizeFrame.current);resizeFrame.current=0;if(resize.current){const clamped=Math.max(resize.current.minimum,Math.min(resize.current.maximum,resize.current.ratio));resize.current.splitEl?.style.setProperty('--split-ratio',String(resize.current.ratio));resize.current.element.setAttribute('aria-valuenow',String(percent(clamped)));}for(const gesture of [resize.current,corner.current]){if(gesture&&gesture.element.hasPointerCapture?.(gesture.pointerId))gesture.element.releasePointerCapture(gesture.pointerId);}resize.current=null;corner.current=null;if(keyTimer.current){clearTimeout(keyTimer.current);keyTimer.current=null;}keyPreview.current=null;if(keyboardDockTimer.current){clearTimeout(keyboardDockTimer.current);keyboardDockTimer.current=null;}setPreviewRatio(null);setDrop(null);setDragging(false);},[setDrop,clearQueuedCommands]);
  useEffect(()=>{const escape=(event:globalThis.KeyboardEvent)=>{if(event.key==='Escape'&&(resize.current||corner.current||drop||keyPreview.current)){event.preventDefault();cancel();}};const blur=()=>{if(resize.current||corner.current||keyPreview.current)cancel();};window.addEventListener('keydown',escape);window.addEventListener('blur',blur);return()=>{window.removeEventListener('keydown',escape);window.removeEventListener('blur',blur);};},[cancel,drop]);
  useEffect(()=>{cancel();},[layout.id,cancel]);
  // Overflow affordance: re-measure whenever the layout changes; the observer tracks
@@ -230,7 +266,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   const findHeader=()=>viewId?root.current?.querySelector<HTMLElement>(`[data-split-view="${CSS.escape(viewId)}"] .chat-view-header[aria-label]`)??root.current?.querySelector<HTMLElement>(`[data-split-pane="${CSS.escape(paneId)}"] .split-thread-header>.chat-view-header[aria-label]`):null;
   const previousWidth=findHeader()?.getBoundingClientRect().width??0;
   return run(async()=>{
-   await onCommand('pane.split',{paneId,newPaneId:'pane-'+crypto.randomUUID(),splitId:'split-'+crypto.randomUUID(),axis:edge==='left'||edge==='right'?'horizontal':'vertical',before:edge==='left'||edge==='top',...(view?{view}:{}),...(outer?{outer:true}:{}),baseRevision:layoutRef.current.revision});
+   await onCommand('pane.split',{paneId,newPaneId:'pane-'+crypto.randomUUID(),splitId:'split-'+crypto.randomUUID(),axis:edge==='left'||edge==='right'?'horizontal':'vertical',before:edge==='left'||edge==='top',...(view?{view}:{}),...(outer?{outer:true}:{}),baseRevision:baseRevision()});
    if(!previousWidth||(edge!=='left'&&edge!=='right')||readMotionPolicy()!=='full')return;
    // The portaled conversation header can remount when the layout changes, so the
    // observer must watch the stable pane element and re-query the live header.
@@ -285,8 +321,8 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   event.currentTarget.setPointerCapture(event.pointerId);resize.current={pointerId:event.pointerId,splitId:node.id,axis:node.axis,start:horizontal?event.clientX:event.clientY,span,ratio:effectiveRatio,currentRatio:effectiveRatio,minimum:low,maximum:high,revision:layout.revision,element:event.currentTarget,splitEl};setDragging(true);setPreviewRatio({id:node.id,ratio:effectiveRatio});
  };
  const moveResize=(event:ReactPointerEvent<HTMLDivElement>)=>{const gesture=resize.current;if(!gesture||gesture.pointerId!==event.pointerId)return;const delta=((gesture.axis==='horizontal'?event.clientX:event.clientY)-gesture.start)/gesture.span;gesture.currentRatio=Math.max(gesture.minimum,Math.min(gesture.maximum,gesture.ratio+delta));if(!resizeFrame.current)resizeFrame.current=requestAnimationFrame(()=>{resizeFrame.current=0;const g=resize.current;if(!g)return;g.splitEl?.style.setProperty('--split-ratio',String(g.currentRatio));g.element.setAttribute('aria-valuenow',String(percent(g.currentRatio)));const badge=g.element.querySelector('span');if(badge)badge.textContent=`${Math.round(g.currentRatio*100)}% ${g.axis==='horizontal'?'width':'height'}`;});};
- const endResize=(event:ReactPointerEvent<HTMLDivElement>)=>{const gesture=resize.current;if(!gesture||gesture.pointerId!==event.pointerId)return;cancelAnimationFrame(resizeFrame.current);resizeFrame.current=0;resize.current=null;const ratio=gesture.currentRatio;setPreviewRatio(null);setDragging(false);if(Math.abs(ratio-gesture.ratio)<1e-4)return;void run(()=>onCommand('pane.resize',{splitId:gesture.splitId,ratio,span:gesture.span,baseRevision:layoutRef.current.revision}),false,'resize');};
- const resetResize=(event:ReactPointerEvent<HTMLDivElement>|ReactMouseEvent<HTMLDivElement>,node:Extract<SplitWorkspaceNode,{kind:'split'}>)=>{if(busy)return;const region=event.currentTarget.parentElement?.getBoundingClientRect();if(!region)return;const horizontal=node.axis==='horizontal',span=(horizontal?region.width:region.height)-6,{low,high}=splitBounds(layout,node,span);if(low>high)return;const ratio=Math.max(low,Math.min(high,.5));void run(()=>onCommand('pane.resize',{splitId:node.id,ratio,span,baseRevision:layoutRef.current.revision}),false,'resize');};
+ const endResize=(event:ReactPointerEvent<HTMLDivElement>)=>{const gesture=resize.current;if(!gesture||gesture.pointerId!==event.pointerId)return;cancelAnimationFrame(resizeFrame.current);resizeFrame.current=0;resize.current=null;const ratio=gesture.currentRatio;setPreviewRatio(null);setDragging(false);if(Math.abs(ratio-gesture.ratio)<1e-4)return;void run(()=>onCommand('pane.resize',{splitId:gesture.splitId,ratio,span:gesture.span,baseRevision:baseRevision()}),false,'resize');};
+ const resetResize=(event:ReactPointerEvent<HTMLDivElement>|ReactMouseEvent<HTMLDivElement>,node:Extract<SplitWorkspaceNode,{kind:'split'}>)=>{if(busy)return;const region=event.currentTarget.parentElement?.getBoundingClientRect();if(!region)return;const horizontal=node.axis==='horizontal',span=(horizontal?region.width:region.height)-6,{low,high}=splitBounds(layout,node,span);if(low>high)return;const ratio=Math.max(low,Math.min(high,.5));void run(()=>onCommand('pane.resize',{splitId:node.id,ratio,span,baseRevision:baseRevision()}),false,'resize');};
  // Keyboard resize mirrors the drag path: presses accumulate into an
  // optimistic preview (reused --split-ratio tooltip + aria-valuenow) and
  // commits debounce so a pending op updates the preview instead of dropping
@@ -296,7 +332,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   const direction=node.axis==='horizontal'?event.key==='ArrowLeft'?-1:event.key==='ArrowRight'?1:0:event.key==='ArrowUp'?-1:event.key==='ArrowDown'?1:0;if(!direction&&event.key!=='Home'&&event.key!=='End')return;event.preventDefault();const rect=event.currentTarget.parentElement?.getBoundingClientRect();if(!rect)return;const span=(node.axis==='horizontal'?rect.width:rect.height)-6,{low,high}=splitBounds(layout,node,span);if(low>high)return;
   const base=keyPreview.current?.splitId===node.id?keyPreview.current.ratio:effectiveRatio,ratio=event.key==='Home'?low:event.key==='End'?high:Math.max(low,Math.min(high,base+direction*(event.shiftKey?.05:.01)));
   keyPreview.current={splitId:node.id,ratio};setPreviewRatio({id:node.id,ratio});
-  const commit=()=>{const sent=keyPreview.current?.ratio;if(sent===undefined||keyPreview.current?.splitId!==node.id)return;void run(()=>onCommand('pane.resize',{splitId:node.id,ratio:sent,span,baseRevision:layoutRef.current.revision}),false,'resize').then(()=>{if(keyPreview.current?.splitId===node.id&&keyPreview.current.ratio===sent){keyPreview.current=null;setPreviewRatio(current=>current?.id===node.id&&current.ratio===sent?null:current);}});};
+  const commit=()=>{const sent=keyPreview.current?.ratio;if(sent===undefined||keyPreview.current?.splitId!==node.id)return;void run(()=>onCommand('pane.resize',{splitId:node.id,ratio:sent,span,baseRevision:baseRevision()}),false,'resize').then(()=>{if(keyPreview.current?.splitId===node.id&&keyPreview.current.ratio===sent){keyPreview.current=null;setPreviewRatio(current=>current?.id===node.id&&current.ratio===sent?null:current);}});};
   if(event.key==='Home'||event.key==='End'){if(keyTimer.current){clearTimeout(keyTimer.current);keyTimer.current=null;}commit();return;}
   const arm=()=>{keyTimer.current=setTimeout(()=>{keyTimer.current=null;if(pending.current)arm();else commit();},150);};
   if(keyTimer.current)clearTimeout(keyTimer.current);arm();
