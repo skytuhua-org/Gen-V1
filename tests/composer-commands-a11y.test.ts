@@ -1,6 +1,6 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {createBundledBrowser, openBundledPage} from './fixtures/bundled-browser.ts';
-import type {Browser, Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
+import type {Page} from '@playwright/test';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -32,11 +32,8 @@ createRoot(document.getElementById('root')).render(<Fixture/>);
 type HarnessWindow = Window & {type(value: string): void};
 
 describe('slash-command palette combobox semantics', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => { ({ browser, script } = await createBundledBrowser(fixture)); });
-  afterAll(async () => {await browser?.close();});
-
-  const open = () => openBundledPage(browser, script);
+  const browserFixture = bundledBrowserFixture(fixture);
+  const open = browserFixture.open;
   const textarea = (page: Page) => page.locator('textarea[aria-label="Message"]');
 
   it('wires listbox aria while the palette is open and strips it on Escape', async () => {
@@ -58,20 +55,17 @@ describe('slash-command palette combobox semantics', () => {
     expect(await box.getAttribute('aria-controls')).toBeNull();
     expect(await box.getAttribute('aria-autocomplete')).toBeNull();
     expect(await box.getAttribute('aria-activedescendant')).toBeNull();
-    await page.close();
   });
   it('keeps the native textbox semantics before the palette ever opens', async () => {
     const page = await open();
     expect(await textarea(page).getAttribute('role')).toBeNull();
     expect(await textarea(page).getAttribute('aria-expanded')).toBeNull();
     expect(await textarea(page).getAttribute('aria-haspopup')).toBeNull();
-    await page.close();
   });
   it('documents Tab in the hint', async () => {
     const page = await open();
     await page.evaluate(() => (window as unknown as HarnessWindow).type('/mod'));
     await page.locator('.composer-command-option').first().waitFor({state: 'visible'});
     expect(await page.locator('.composer-command-hint').innerText()).toBe('↑↓ PgUp PgDn Navigate · Enter Tab Select · Esc Close');
-    await page.close();
   });
 });

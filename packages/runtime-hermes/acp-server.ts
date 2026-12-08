@@ -9,6 +9,8 @@ interface Options {input:Readable;output:Writable;brokerUrl:string;jobKey:string
 interface RpcMessage {jsonrpc:'2.0';id?:string|number|null;method:string;params?:Record<string,unknown>}
 class RpcError extends Error {constructor(readonly code:number,message:string){super(message);}}
 const object=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
+const validId=(value:unknown):value is RpcMessage['id']=>value===undefined||value===null||typeof value==='string'&&value.length<=300||typeof value==='number'&&Number.isFinite(value);
+const rpcMessage=(value:unknown):value is RpcMessage=>object(value)&&value.jsonrpc==='2.0'&&typeof value.method==='string'&&validId(value.id)&&(value.params===undefined||object(value.params));
 const model=(value:unknown):value is string=>typeof value==='string'&&/^[^\s\u0000]{1,300}$/.test(value);
 const invalid=()=>new RpcError(-32602,'Invalid model transport parameters.');
 function measuredUsage(value:unknown){
@@ -37,7 +39,7 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
    if((response.headers.get('content-type')??'').includes('application/json')){
     const chunks:Uint8Array[]=[];let bytes=0;
     try{while(true){const next=await reader.read();if(next.done)break;bytes+=next.value.byteLength;if(bytes>MODEL_ONLY_MAX_WIRE_BYTES){await reader.cancel();throw new RpcError(-32001,'The model broker response exceeded its bounded limit.');}chunks.push(next.value);}}finally{reader.releaseLock();}
-    const value:unknown=JSON.parse(Buffer.concat(chunks).toString('utf8'));
+    let value:unknown;try{value=JSON.parse(Buffer.concat(chunks).toString('utf8'));}catch{throw new RpcError(-32001,'The model broker returned invalid JSON.');}
     if(!object(value)||typeof value.content!=='string'||Buffer.byteLength(value.content)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid text response.');
     if(abort.signal.aborted)return{stopReason:'cancelled'};
     if(value.content)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text:value.content}}}});
@@ -47,7 +49,7 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
    const publish=(text:string)=>{if(text&&!abort.signal.aborted)send({jsonrpc:'2.0',method:'session/update',params:{sessionId:id,update:{sessionUpdate:'agent_message_chunk',content:{type:'text',text}}}});};
    const frame=(line:string)=>{
     if(!line.trim())return;
-    const value:unknown=JSON.parse(line);
+    let value:unknown;try{value=JSON.parse(line);}catch{throw new RpcError(-32001,'The model broker returned invalid JSON.');}
     if(!object(value)||typeof value.type!=='string')throw new RpcError(-32001,'The model broker returned an invalid stream frame.');
     if(value.type==='delta'){
      if(!Number.isSafeInteger(value.sequence)||value.sequence!==lastSequence+1||typeof value.text!=='string'||Buffer.byteLength(value.text)>MODEL_ONLY_MAX_WIRE_BYTES)throw new RpcError(-32001,'The model broker returned an invalid delta frame.');
@@ -98,8 +100,9 @@ export function createHermesAcpServer(options:Options):{closed:Promise<void>;clo
  const line=(text:string)=>{
   if(shuttingDown||!text.trim())return;
   let value:unknown;try{value=JSON.parse(text);}catch{fail(null,new RpcError(-32700,'Invalid JSON-RPC message.'));return;}
-  if(!object(value)||value.jsonrpc!=='2.0'||typeof value.method!=='string'||value.id!==undefined&&value.id!==null&&typeof value.id!=='string'&&typeof value.id!=='number'||value.params!==undefined&&!object(value.params)){fail(object(value)?value.id as RpcMessage['id']:null,new RpcError(-32600,'Invalid JSON-RPC request.'));return;}
-  const message=value as unknown as RpcMessage,work=handle(message).then(result=>reply(message.id,result)).catch(error=>fail(message.id,error));pending.add(work);void work.finally(()=>pending.delete(work));
+  const envelopeId=object(value)&&validId(value.id)?value.id:null;
+  if(!rpcMessage(value)){fail(envelopeId,new RpcError(-32600,'Invalid JSON-RPC request.'));return;}
+  const work=handle(value).then(result=>reply(value.id,result)).catch(error=>fail(value.id,error));pending.add(work);void work.finally(()=>pending.delete(work));
  };
  const data=(chunk:Buffer|string)=>{
   if(shuttingDown)return;buffer+=typeof chunk==='string'?chunk:decoder.write(chunk);let newline:number;

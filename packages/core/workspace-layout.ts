@@ -1,4 +1,5 @@
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {HarnessError,type HostCommand,type Thread} from '../contracts/index.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
@@ -24,7 +25,9 @@ function storedWorkspaceThread(store:Store,id:string):Thread|null{const row=work
 function storedWorkspaceThreads(store:Store):Thread[]{const rows=store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=?').all('thread') as {id:string;threadId:string|null;body:string}[];return rows.map(row=>checkedWorkspaceThread(workspaceJson(row.body),row.id,row.threadId));}
 function storedWorkspaceState(store:Store):WorkspaceState{const row=workspaceRow(store,'workspaceState','personal');if(!row)return initial();if(row.threadId!==null)invalidWorkspaceState();return checkedWorkspaceState(workspaceStateSchema,row.value);}
 const workspaceProjectStateSchema=z.strictObject({id:workspaceIdSchema,name:z.string().trim().min(1).max(100),authority:z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('local')}),z.strictObject({kind:z.literal('plugin'),pluginId:z.string().min(1),scopeId:z.string().min(1)})]),rootPath:z.string().min(1).max(32768).optional(),repository:z.string().max(1000).optional(),createdAt:z.string().datetime()});
-function storedWorkspaceProjects(store:Store):ProjectSummary[]{const rows=store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=?').all('workspaceProject') as {id:string;threadId:string|null;body:string}[];return rows.map(row=>{const project=checkedWorkspaceState(workspaceProjectStateSchema,workspaceJson(row.body));if(project.id!==row.id||row.threadId!==null)invalidWorkspaceState();return project;});}
+function checkedWorkspaceProject(value:unknown,id:string,threadId:string|null):ProjectSummary{const project=checkedWorkspaceState(workspaceProjectStateSchema,value);if(project.id!==id||threadId!==null)invalidWorkspaceState();return project;}
+function storedWorkspaceProject(store:Store,id:string):ProjectSummary|null{const row=workspaceRow(store,'workspaceProject',id);return row?checkedWorkspaceProject(row.value,id,row.threadId):null;}
+function storedWorkspaceProjects(store:Store):ProjectSummary[]{const rows=store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=?').all('workspaceProject') as {id:string;threadId:string|null;body:string}[];return rows.map(row=>checkedWorkspaceProject(workspaceJson(row.body),row.id,row.threadId));}
 
 export function createWorkspaceCanvas(preset:CanvasLayout['preset'],label:string,id:string=randomUUID(),binding?:PanelBinding):CanvasLayout{
  if(preset==='research'&&(!binding||binding.authority.kind!=='local'||!binding.threadId))throw new HarnessError('THREAD_REQUIRED','Choose a conversation before opening Research.');
@@ -37,7 +40,7 @@ export function createWorkspaceCanvas(preset:CanvasLayout['preset'],label:string
 
 function initial():WorkspaceState{const canvas=createWorkspaceCanvas('workspace','Workspace','workspace-default');return{version:1,revision:0,activeCanvasId:canvas.id,canvases:[canvas],profiles:[],disabledKinds:[],integrations:structuredClone(DEFAULT_INTEGRATIONS)};}
 function terminalReferences(state:WorkspaceState){
- for(const canvas of [...state.canvases,...state.profiles.flatMap(profile=>profile.canvases)])for(const panel of canvas.panels)if(panel.kind==='terminal'&&!panel.binding.terminalId)panel.binding.terminalId='terminal-'+createHash('sha256').update(panel.id).digest('hex').slice(0,32);
+ for(const canvas of [...state.canvases,...state.profiles.flatMap(profile=>profile.canvases)])for(const panel of canvas.panels)if(panel.kind==='terminal'&&!panel.binding.terminalId)panel.binding.terminalId='terminal-'+sha256Hex(panel.id).slice(0,32);
  return state;
 }
 
@@ -103,9 +106,9 @@ export class WorkspaceRepository{
    }else if(type==='profile.rename')profile(p.profileId).name=name.parse(p.name);
    else if(type==='profile.duplicate'){const saved=profile(p.profileId),stamp=now();state.profiles.push({...structuredClone(saved),id:randomUUID(),name:name.parse(p.name),createdAt:stamp,updatedAt:stamp});}
    else if(type==='profile.delete'){const saved=profile(p.profileId);state.profiles=state.profiles.filter(value=>value!==saved);}
-   else if(type==='project.rename'){const id=workspaceIdSchema.parse(p.projectId),value=this.store.get<ProjectSummary>('workspaceProject',id);if(!value||value.authority.kind!=='local')throw missing('project');this.store.put('workspaceProject',id,null,{...value,name:name.parse(p.name)});}
+   else if(type==='project.rename'){const id=workspaceIdSchema.parse(p.projectId),value=storedWorkspaceProject(this.store,id);if(!value||value.authority.kind!=='local')throw missing('project');this.store.put('workspaceProject',id,null,{...value,name:name.parse(p.name)});}
    else throw new HarnessError('INVALID_INPUT','Unknown workspace command.');
-   const next=terminalReferences(workspaceStateSchema.parse({...state,revision:state.revision+1}));this.store.put('workspaceState','personal',null,next);return{state:next,projects:this.store.all<ProjectSummary>('workspaceProject')};
+   const next=terminalReferences(workspaceStateSchema.parse({...state,revision:state.revision+1}));this.store.put('workspaceState','personal',null,next);return{state:next,projects:storedWorkspaceProjects(this.store)};
   });
  }
  /** Attach legacy labels to stable local IDs without guessing filesystem roots. */

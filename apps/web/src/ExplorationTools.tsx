@@ -3,7 +3,6 @@ import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@j
 import {ArrowDown,CalendarDays,Check,ChevronRight,Filter,Plus,Search,Trash2} from 'lucide-react';
 import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type ScheduleData} from '../../../packages/ui-catalog/exploration';
 import {imageLoadMessages} from './ArtifactImage';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {animateTask} from './task-motion';
@@ -13,7 +12,6 @@ import {clamp} from '../../../packages/ui-shell/format-utils';
 import './exploration-tools.css';
 
 const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="exploration-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="exploration-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 
 type Activation='pointer'|'keyboard';
@@ -155,7 +153,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   })}</div>}
   {Boolean(saved.selectedId)&&!selected&&<p role="status" className="schedule-change-notice">The selected window is no longer supplied. Choose another.</p>}
   {selected?.availability==='unavailable'&&<p role="status" className="schedule-change-notice">This window is no longer available. Choose another.</p>}
-  {p.actionId&&<footer className="exploration-footer schedule-proposal"><span className="exploration-footer-caption">Sends this window to the agent.</span><span className="schedule-proposal-selection">{action.busy?'':selected&&selected.availability!=='unavailable'?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)}`:'No time selected yet'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||selected.availability==='unavailable'} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send this time'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  {p.actionId&&<footer className="exploration-footer schedule-proposal"><span className="exploration-footer-caption">Sends this window to the agent.</span><span className="schedule-proposal-selection">{action.busy?'':selected&&selected.availability!=='unavailable'?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)}`:'No time selected yet'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||selected.availability==='unavailable'} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send this time'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}
  </section>;
 }
 
@@ -204,7 +202,7 @@ function LogExplorer({element:{props}}:ComponentRenderProps){
    </div>;
   })}</div></div>
   {hiddenId&&<p role="status" className="schedule-change-notice">{hiddenInSource?'Selected event is hidden by the current filters.':'This event is no longer supplied. Select another event.'}</p>}
-  {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}
  </section>;
 }
 export const EXPLORATION_REGISTRY:ComponentRegistry={ImageAnnotator,SchedulePicker,LogExplorer};

@@ -18,3 +18,10 @@ it('reuses the empty area left by a parked plan on a new plan publication',()=>{
  layout=applySplitWorkspaceCommand(layout,'pane.split',{paneId:'pane-main',newPaneId:'plan-area',splitId:'first',axis:'horizontal',view});layout=applySplitWorkspaceCommand(layout,'view.park',{viewId:view.id});
  const command=toolPlacementCommand(layout,view,'pane-main',true,{width:1352,height:900});expect(command.type).toBe('view.open');expect(command.payload.paneId).toBe('plan-area');expect(Object.keys(applySplitWorkspaceCommand(layout,command.type,command.payload).panes)).toHaveLength(2);
 });
+it('opens an editor additively as a tab in an occupied pane instead of replacing the visible view',()=>{
+ let layout=createSplitWorkspaceLayout();layout=applySplitWorkspaceCommand(layout,'view.open',{view:{id:'files:main',kind:'files' as const,binding:{authority:local}}});
+ const terminal={id:'terminal:main',kind:'terminal' as const,binding:{authority:local}},command=toolPlacementCommand(layout,terminal,'pane-main',false,{width:1352,height:900});
+ expect(command.type).toBe('view.open');expect(command.payload.placement).toBe('tab');
+ layout=applySplitWorkspaceCommand(layout,command.type,command.payload);
+ expect(layout.panes['pane-main'].viewIds).toEqual(['files:main','terminal:main']);expect(layout.parkedViewIds??[]).toEqual([]);
+});

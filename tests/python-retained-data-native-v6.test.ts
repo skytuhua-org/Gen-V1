@@ -20,6 +20,7 @@ import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 import type { ToolProgramResult } from '../packages/core/tool-programs.ts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import { pythonQualificationProfile } from './fixtures/python-qualification-profile.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 // M12-D06 retained-data accounting through the actual confined interpreter.
 // Ordinary owned fixture files only: logical length and allocated bytes are
@@ -152,7 +153,7 @@ async function serviceFixture() {
   };
   const provider = createPythonProgramProvider({ runtime, platformProof: proof, approved: true, configuration: async () => host });
   const store = new Store(join(directory, 'state'));
-  const adapter: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+  const adapter: RuntimeAdapter = testRuntimeAdapter();
   const service = new Service(store, adapter, { toolEffectFlags: { 'audit.effectsV1': true, 'security.authorityV1': true },
     toolEffectAuthenticator: testEffectAuthenticator(), toolPrograms: { flags: { 'tools.pythonKernelV1': true }, python: provider } });
   const thread: Thread = { id: owner.threadId, runId: owner.runId, epoch: owner.epoch, projectId: owner.projectId!, workspaceId: owner.workspaceId!,

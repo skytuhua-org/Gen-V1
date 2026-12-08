@@ -7,7 +7,7 @@ import { OperationExecutionAdviceHost } from '../packages/core/operation-executi
 import { withApprovedProjectContext } from '../packages/core/approved-project-context.ts';
 import { readCompactionModelRequests } from '../packages/core/compaction-model-requests.ts';
 import { ServiceContextResults } from '../packages/core/service-context-results.ts';
-import { scanExecutionOperations, storedExecutionTaskMemories } from '../packages/core/execution-context-state.ts';
+import { scanExecutionOperations, storedExecutionResources, storedExecutionTaskMemories } from '../packages/core/execution-context-state.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import type { Operation, ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 
@@ -39,6 +39,15 @@ it('rejects malformed resource grants before approved project-context admission'
   store.internal('fixture', 'thread', () => { store.put('thread', 'thread', 'thread', thread); store.put('resource', 'project', 'thread', { ...grant, writable: undefined }); });
   const input: StartRun = { threadId: 'thread', runId: 'run', epoch: 1, prompt: 'run', modelId: 'model', sessionPath: '/session', inputId: 'input', resources: [grant] };
   await expect(withApprovedProjectContext(store, input, new AbortController().signal, async () => 'done')).rejects.toMatchObject({ code: 'EXECUTION_CONTEXT_STORE_INVALID' });
+});
+
+it('rejects resource overflow before using a capped grant list as complete evidence', () => {
+  const { store } = state();
+  const grant = (index: number): ResourceGrant => ({ id: `grant-${String(index).padStart(3, '0')}`, threadId: 'thread', kind: 'file', path: `C:/project/${index}.ts`, label: `Grant ${index}`, writable: false, createdAt: '2026-01-01T00:00:00Z' });
+  store.internal('fixture', 'thread', () => { for (let index = 0; index < 256; index++) store.put('resource', grant(index).id, 'thread', grant(index)); });
+  expect(storedExecutionResources(store, 'thread')).toHaveLength(256);
+  store.internal('overflow', 'thread', () => store.put('resource', grant(256).id, 'thread', grant(256)));
+  expect(() => storedExecutionResources(store, 'thread')).toThrow(expect.objectContaining({ code: 'EXECUTION_CONTEXT_STORE_INVALID' }));
 });
 
 it('rejects malformed compaction admission rows before usage evidence reads', () => {

@@ -1,27 +1,21 @@
 import { z } from 'zod';
 import { HarnessError, type ArtifactRecord, type Thread } from '../contracts/index.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 
 /** Durable workspace/personal-authority rows are evidence for policy, layout
  * and ownership decisions. Validate interpreted fields and exact custody. */
 function invalidWorkspaceAuthorityState(): never {
   throw new HarnessError('WORKSPACE_AUTHORITY_STORE_INVALID', 'Durable workspace authority state is invalid.');
 }
-function workspaceJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidWorkspaceAuthorityState(); }
-}
 function row(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const found = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return found === undefined ? null : { threadId: found.threadId, value: workspaceJson(found.body) };
+  return durableStateRow(store, kind, id, invalidWorkspaceAuthorityState);
 }
 export function storedWorkspaceRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY id').all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(found => ({ id: found.id, threadId: found.threadId, value: workspaceJson(found.body) }));
+  return durableStateRows(store, kind, invalidWorkspaceAuthorityState, { orderBy: 'id' });
 }
 export function checkedWorkspaceState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidWorkspaceAuthorityState();
-  return parsed.data;
+  return checkedDurableState(schema, value, invalidWorkspaceAuthorityState);
 }
 export function storedWorkspaceValue(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
   return row(store, kind, id);

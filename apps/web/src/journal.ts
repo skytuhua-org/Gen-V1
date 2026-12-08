@@ -178,6 +178,7 @@ export const journalGeneration = (key: string) => memory.get(key)?.generation;
 // An acknowledgment from an older mount must never clear a later edit.
 export async function journalCompareAndSwap(key: string, generation: string | undefined, value: unknown, options: JournalMutationOptions = {}) {
   return observeJournalOperation([key],'cas',async()=>{
+  await journalFlush();
   if (memory.get(key)?.generation !== generation) return false;
   const db = await open();
   return new Promise<boolean>((resolve, reject) => {

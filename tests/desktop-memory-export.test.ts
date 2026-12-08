@@ -3,11 +3,10 @@ import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import type {DesktopMemoryExportResult, DesktopSurface} from '../packages/desktop-contract/index.ts';
+import type {DesktopSurface} from '../packages/desktop-contract/index.ts';
 import type {MemoryExport} from '../packages/contracts/project-memory.ts';
-import {createNativeExportFixture, documentUrl, nativeExportContractTests, NativeContents, NativeDownload} from './fixtures/native-export-download.ts';
+import {createNativeExportFixture, nativeExportContractTests, nativeExportCapacityTests} from './fixtures/native-export-download.ts';
 
-type Outcome = {result?: DesktopMemoryExportResult; error?: Error};
 const value = (): MemoryExport => ({scope: {projectId: 'project:alpha', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: null, bindingDigest: 'b'.repeat(64)}, redacted: true,
   items: [{id: 'memory-a', revision: 3, kind: 'CONSTRAINT', state: 'ACCEPTED', text: 'Use UTC. Literal <script> remains text.', sourceDigests: ['c'.repeat(64)]}], tombstones: []});
 const implementation = async () => {
@@ -23,34 +22,14 @@ async function fixture(surface: DesktopSurface = {kind: 'main'}) {
 beforeEach(() => vi.useFakeTimers());
 afterEach(() => {vi.useRealTimers(); vi.unstubAllGlobals();});
 
-nativeExportContractTests(fixture);
+nativeExportContractTests(fixture, 'Project memory export', {
+  filename: 'project-memory-project_alpha.json',
+  dialog: {title: 'Export project memory', defaultPath: 'project-memory-project_alpha.json', filters: [{name: 'JSON', extensions: ['json']}]},
+  verifyText: text => expect(JSON.parse(text)).toEqual(value()),
+});
 
 it('keeps an ordinary download denied without an explicit memory export request', async () => {
   const f = await fixture(), {event} = f.download(); expect(event.preventDefault).toHaveBeenCalledOnce();
-});
-
-it('admits canonical main-owned JSON once and acknowledges only a completed native save', async () => {
-  const f = await fixture(), pending = f.request(); let settled = false; void pending.then(() => {settled = true;});
-  await Promise.resolve();
-  const request = f.contents.requests[0], text = Buffer.from(request.url.split(',', 2)[1], 'base64').toString('utf8');
-  expect(JSON.parse(text)).toEqual(value()); expect(request.filename).toBe('project-memory-project_alpha.json');
-  expect(f.contents.scripts[0].worldId).not.toBe(0); expect(f.contents.scripts[0].worldId).not.toBe(999);
-  const {item, event} = f.download(); expect(event.preventDefault).not.toHaveBeenCalled();
-  expect(item.dialog).toMatchObject({title: 'Export project memory', defaultPath: 'project-memory-project_alpha.json', filters: [{name: 'JSON', extensions: ['json']}]});
-  await Promise.resolve(); expect(settled).toBe(false);
-  const replay = f.download(); expect(replay.event.preventDefault).toHaveBeenCalledOnce();
-  item.emit('done', {}, 'completed');
-  expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex')}});
-  expect(f.contents.listenerCount('destroyed')).toBe(0); expect(vi.getTimerCount()).toBe(0);
-});
-
-it.each(['origin', 'url', 'filename', 'chain', 'frame', 'contents'] as const)('does not consume the permit for a foreign %s', async field => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve();
-  const changes: Partial<NativeDownload> = field === 'origin' ? {origin: ''} : field === 'url' ? {url: 'https://example.com/file.json'} : field === 'filename' ? {filename: 'other.json'} : field === 'chain' ? {chain: ['https://example.com/redirect']} : {};
-  const denied = f.download(changes, field === 'contents' ? new NativeContents() : f.contents, field === 'frame' ? {url: documentUrl} : f.contents.mainFrame);
-  expect(denied.event.preventDefault).toHaveBeenCalledOnce();
-  const admitted = f.download(); expect(admitted.event.preventDefault).not.toHaveBeenCalled(); admitted.item.emit('done', {}, 'cancelled');
-  expect((await pending).result?.status).toBe('cancelled');
 });
 
 it('revokes navigation from the current Electron main-frame event details', async () => {
@@ -65,16 +44,6 @@ it('uses current frame details before deprecated navigation arguments', async ()
   f.contents.emit('did-start-navigation', {isMainFrame: false}, 'https://example.com', false, true);
   const {item, event} = f.download(); expect(event.preventDefault).not.toHaveBeenCalled();
   item.emit('done', {}, 'cancelled'); expect((await pending).result?.status).toBe('cancelled');
-});
-
-it.each(['origin', 'url', 'filename', 'chain', 'frame'] as const)('retains only a fixed %s refusal reason until admission expiry', async field => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve();
-  const privateValue = 'private-value-that-must-not-appear';
-  const changes: Partial<NativeDownload> = field === 'origin' ? {origin: privateValue} : field === 'url' ? {url: privateValue} : field === 'filename' ? {filename: privateValue} : field === 'chain' ? {chain: [privateValue]} : {};
-  expect(f.download(changes, f.contents, field === 'frame' ? {url: privateValue} : f.contents.mainFrame).event.preventDefault).toHaveBeenCalledOnce();
-  await vi.advanceTimersByTimeAsync(10_000);
-  expect((await pending).error?.message).toBe('Project memory export: the native download was not admitted before expiry (refusal=' + field.toUpperCase() + '_MISMATCH).');
-  expect(vi.getTimerCount()).toBe(0);
 });
 
 it('recovers a fully received interrupted save only at the exact user-selected target', async () => {
@@ -97,30 +66,7 @@ it('does not rewrite an interrupted save before the complete export was received
   item.emit('done', {}, 'interrupted'); expect((await pending).error).toBeInstanceOf(Error);
 });
 
-it('cleans the admitted export when the native received-byte getter throws', async () => {
-  const f = await fixture(), pending = f.request(); await Promise.resolve(); const {item} = f.download();
-  item.getReceivedBytes = () => {throw Error('private-native-getter-detail');};
-  expect(() => item.emit('done', {}, 'completed')).not.toThrow();
-  expect((await pending).error?.message).toBe('Project memory export: native save completion could not be verified.');
-  expect(item.cancelled).toBe(true); expect(vi.getTimerCount()).toBe(0); expect(item.listenerCount('done')).toBe(0);
-  expect(f.download().event.preventDefault).toHaveBeenCalledOnce();
-});
-
-it('bounds active exports across windows and releases capacity after terminal cancellation', async () => {
-  const policy = (await implementation()).createMemoryExportDownloads();
-  const entries = Array.from({length: 5}, (_, index) => {
-    const contents = new NativeContents(); contents.id += index; policy.guard(contents.session as never);
-    const owner = {contents, surface: {kind: 'main'}, documentUrl, isCurrent: () => true};
-    const request = (): Promise<Outcome> => policy.export(owner as never, JSON.stringify(value())).then(result => ({result}), error => ({error}));
-    return {contents, request};
-  });
-  const pending = entries.slice(0, 4).map(entry => entry.request()); await Promise.resolve();
-  expect((await entries[4].request()).error).toBeInstanceOf(Error); expect(entries[4].contents.requests).toHaveLength(0);
-  entries[0].contents.emit('destroyed'); expect((await pending[0]).error).toBeInstanceOf(Error);
-  const next = entries[4].request(); await Promise.resolve(); expect(entries[4].contents.requests).toHaveLength(1);
-  for (const entry of entries.slice(1)) entry.contents.emit('destroyed');
-  await Promise.all([...pending, next]); expect(vi.getTimerCount()).toBe(0);
-});
+nativeExportCapacityTests(async () => (await implementation()).createMemoryExportDownloads(), () => JSON.stringify(value()), (policy, owner, input) => policy.export(owner as never, input));
 
 it.each(['not JSON', JSON.stringify({...value(), redacted: false}), JSON.stringify({...value(), filename: '../escape.json'}), JSON.stringify({...value(), items: [{...value().items[0], sourceBody: 'unredacted'}]}), JSON.stringify({...value(), items: [{...value().items[0], text: 'client_secret=must-not-export'}]})])('rejects invalid or unredacted input before creating a grant', async serialized => {
   const f = await fixture(); expect((await f.request(serialized)).error).toBeInstanceOf(Error); expect(f.contents.requests).toHaveLength(0);

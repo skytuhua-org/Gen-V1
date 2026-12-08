@@ -19,14 +19,14 @@ export function replaceCommandToken(text: string, token: CommandToken) {
   return {text: head + (collapse ? tail.slice(1) : tail), caret: token.start};
 }
 export type CommandMode = 'plan' | 'build';
-export type BuiltinCommand = {id: 'model' | 'plan' | 'default' | 'snippets'; description: string};
+export interface BuiltinCommand {id: 'model' | 'plan' | 'build' | 'snippets'; description: string}
 /** `snippets` is offered only to callers that supplied the deferred D04 handoff. */
 export function builtinCommands(snippets: boolean): BuiltinCommand[] {
-  return [{id: 'model', description: 'Choose a model'}, {id: 'plan', description: 'Switch to Plan'}, {id: 'default', description: 'Switch to Build'}, ...(snippets ? [{id: 'snippets' as const, description: 'Insert a saved snippet'}] : [])];
+  return [{id: 'model', description: 'Choose a model'}, {id: 'plan', description: 'Switch to Plan'}, {id: 'build', description: 'Switch to Build'}, ...(snippets ? [{id: 'snippets' as const, description: 'Insert a saved snippet'}] : [])];
 }
-/** The already-active mode's command is a no-op: /plan maps to 'plan', /default to Build. */
+/** The already-active mode's command is a no-op: /plan maps to 'plan', /build to Build. */
 export function builtinOptions(query: string, mode?: CommandMode, snippets = false): BuiltinCommand[] {
-  const activeModeId = mode === 'plan' ? 'plan' : mode === 'build' ? 'default' : null;
+  const activeModeId = mode === 'plan' ? 'plan' : mode === 'build' ? 'build' : null;
   return builtinCommands(snippets).filter(item => item.id.includes(query.toLowerCase()) && item.id !== activeModeId);
 }
 export const skillBindingSchema = z.strictObject({

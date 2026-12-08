@@ -1,5 +1,7 @@
 The frozen `heldout-v1` set has 12 cases: 3 coding, 3 research/data, 2 documents, 2 planning, and 2 mandatory novel apps. `cases.ts` freezes case prompts/checks before execution; `CASESET_SHA256` travels in each report. Do not change held-out prompts/checks while tuning against results; version a new set instead. The tool catalog never imports these cases into the model's system context.
 
+Run the offline CI smoke from the repository root with `node --import tsx evals/smoke.ts`. It exercises each frozen case once against an in-memory host, creates real disposable fixtures and removes them afterwards. CI archives `test-results/offline-eval-smoke.json`, containing the case-set digest, expected and executed counts, fixture mode, schema version and pass flag. A missing dispatch or completed snapshot fails the check. For an intentional case-set revision, update the frozen version and digest in `cases.ts`. When changing host request or snapshot fields, update the matching fixture in `smoke.ts` and rerun the command. Live model quality runs remain manual.
+
 Create a pending report without any model call:
 
 ```powershell

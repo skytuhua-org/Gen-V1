@@ -14,7 +14,7 @@ const signingSpec = (fit?: 'width' | 'page'): TaskSpec => ({ root: 'pair', eleme
 test('generated mount preview stays local until explicitly used',async({page})=>{
  const fixture=await signingFixture(page,undefined,{step:'signature'});await page.goto('/');
  const signature=page.getByRole('region',{name:'Add your signature',exact:true}),use=signature.getByRole('button',{name:'Use this signature',exact:true});
- await expect(signature.getByText('Preview — choose "Use this signature" to save',{exact:true})).toBeVisible();
+ await expect(signature.getByText('Preview. Choose "Use this signature" to save',{exact:true})).toBeVisible();
  await expect(use).toBeVisible();
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  expect(fixture.images.size).toBe(0);

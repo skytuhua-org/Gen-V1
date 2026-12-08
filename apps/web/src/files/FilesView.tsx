@@ -66,6 +66,7 @@ export function FilesView({
 	preview,
 	selector,
 	download,
+	lineAttribution,
 	headerActions,
 	dirtyPath,
 	onPreviewKeyDown,
@@ -93,6 +94,7 @@ export function FilesView({
 	download?: string;
 	/** Manual-edit toolbar rendered in the preview header (T06); absent in view mode. */
 	headerActions?: ReactNode;
+	lineAttribution?: { action: ReactNode; inspector: ReactNode };
 	/** Selected row marked as having unsaved edits. */
 	dirtyPath?: string;
 	/** Scoped key handling for the preview region (files.edit on E). */
@@ -118,7 +120,7 @@ export function FilesView({
 	onRetryFolder: () => void;
 	onRetryFile: () => void;
 }) {
-	const previewElement = useRef<HTMLElement>(null),
+	const previewContentElement = useRef<HTMLDivElement>(null),
 		previewFocusRequested = useRef(false),
 		lastFocusNonce = useRef(previewFocusNonce);
 	useLayoutEffect(() => {
@@ -130,7 +132,7 @@ export function FilesView({
 			previewFocusRequested.current = true;
 		}
 		if (previewFocusRequested.current) {
-			previewElement.current?.focus({ preventScroll: true });
+			previewContentElement.current?.focus({ preventScroll: true });
 			previewFocusRequested.current = false;
 		}
 	});
@@ -259,7 +261,6 @@ export function FilesView({
 					<button
 						className="files-tree-toggle"
 						type="button"
-						aria-label="Toggle file list"
 						aria-controls={listId}
 						aria-expanded={treeOpen}
 						onClick={() => setTreeOpen((value) => !value)}
@@ -429,7 +430,6 @@ export function FilesView({
 											<button
 												type="button"
 												title={displayFilePath(entry.path)}
-												aria-label={displayFilePath(entry.name)}
 												aria-current={
 													selected?.path === entry.path ? "true" : undefined
 												}
@@ -466,7 +466,7 @@ export function FilesView({
 												) : (
 													<File size={15} />
 												)}
-												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span aria-hidden="true" className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
+												<span>{displayFilePath(entry.name)}</span>{entry.kind === "file" && /\.(ts|tsx|md|mdx)$/i.test(entry.name) && <span className={`file-type file-type-${/\.mdx?$/i.test(entry.name) ? "md" : "ts"}`}>{/\.mdx?$/i.test(entry.name) ? "MD" : "TS"}</span>}
 												{entry.path === dirtyPath && (
 													<span
 														className="files-dirty-dot"
@@ -481,6 +481,7 @@ export function FilesView({
 														{formatFileSize(entry.bytes)}
 													</small>
 												) : null}
+												<span className="sr-only">{entry.kind === "directory" ? "folder" : "file"}</span>
 											</button>
 											{terminalLaunch && entry.terminalDirectoryProof && (
 												<button
@@ -522,8 +523,6 @@ export function FilesView({
 				</nav>
 				<section
 					className="files-preview"
-					ref={previewElement}
-					tabIndex={-1}
 					aria-label="File content"
 					aria-busy={preview.pending}
 					onKeyDown={onPreviewKeyDown}
@@ -623,6 +622,7 @@ export function FilesView({
 									{displayFilePath(selected.name)}
 								</strong>
 								{preview.controls}
+								{lineAttribution?.action}
 								{projectPreviews && slots && (
 									<>
 										<button
@@ -708,8 +708,10 @@ export function FilesView({
 									/>
 								)}
 							</header>
+							{lineAttribution?.inspector}
 							<div
 								className="files-preview-content"
+								ref={previewContentElement}
 								tabIndex={0}
 								aria-label="File preview"
 							>

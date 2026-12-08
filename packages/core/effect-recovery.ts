@@ -3,6 +3,23 @@ import type { EffectState, ObservationFreshness, ToolEffectRecord } from "../con
 import type { RegistryEntry } from "./tool-authority.ts";
 import { storedRecoveryToolEffects, storedToolEffect, storedToolEffects, type ToolEffectLedger } from "./tool-effects.ts";
 import type { Store } from "../storage/store.ts";
+import { storedExecutionOperation, storedExecutionThread } from "./execution-context-state.ts";
+
+// Recovery quarantines malformed receipts as uncertain without blocking host startup.
+function recoveredOperation(store: Store, operationId: string): Operation | null {
+  try { return storedExecutionOperation(store, operationId); }
+  catch (error) {
+    if (error instanceof HarnessError && error.code === 'EXECUTION_CONTEXT_STORE_INVALID') return null;
+    throw error;
+  }
+}
+function recoveredThread(store: Store, threadId: string): Thread | null {
+  try { return storedExecutionThread(store, threadId); }
+  catch (error) {
+    if (error instanceof HarnessError && error.code === 'EXECUTION_CONTEXT_STORE_INVALID') return null;
+    throw error;
+  }
+}
 
 const now = () => new Date().toISOString();
 const appendTransition = (effect: ToolEffectRecord, to: EffectState, note: string): ToolEffectRecord => ({
@@ -26,11 +43,11 @@ export function recoverEffects(store: Store, ledger?: ToolEffectLedger | readonl
       // effect must genuinely be that operation's dispatch (same tool, thread
       // and revision) before the operation's outcome is inherited.
       const opMatch = /^operation:(.+)@(\d+)$/.exec(effect.invocationId);
-      const operation = opMatch ? store.get<Operation>("operation", opMatch[1]) : null;
+      const operation = opMatch ? recoveredOperation(store, opMatch[1]) : null;
       // Recompute the exact authenticated dispatch and consumed approval.
       // Without host custody, a matching name/precondition string is not proof.
       const bound = Boolean(operation && ledgers.some(item => item.matchesRecoveredOperationDispatch(
-        effect, operation, store.get<Thread>("thread", operation.threadId) ?? null)));
+        effect, operation, recoveredThread(store, operation.threadId))));
       const recorded = bound && ["succeeded", "failed", "cancelled"].includes(operation!.status)
         ? ({ succeeded: "SUCCEEDED", failed: "FAILED", cancelled: "CANCELLED" } as const)[operation!.status as "succeeded" | "failed" | "cancelled"]
         : null;

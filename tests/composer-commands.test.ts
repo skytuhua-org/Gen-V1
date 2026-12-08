@@ -42,11 +42,14 @@ it('never collapses tab or newline neighbors and never deletes more than one spa
 });
 it('hides the active mode command while keeping /model and query filtering', () => {
   expect(builtinOptions('', 'build').map(item => item.id)).toEqual(['model', 'plan']);
-  expect(builtinOptions('', 'plan').map(item => item.id)).toEqual(['model', 'default']);
-  expect(builtinOptions('def', 'build')).toEqual([]);
+  expect(builtinOptions('', 'plan').map(item => item.id)).toEqual(['model', 'build']);
+  expect(builtinOptions('build', 'plan').map(item => [item.id, item.description])).toEqual([['build', 'Switch to Build']]);
+  expect(builtinOptions('b', 'plan').map(item => item.id)).toEqual(['build']);
+  expect(builtinOptions('build', 'build')).toEqual([]);
+  expect(builtinOptions('default', 'plan')).toEqual([]);
   expect(builtinOptions('plan', 'plan')).toEqual([]);
   expect(builtinOptions('mod', 'build').map(item => item.id)).toEqual(['model']);
-  expect(builtinOptions('').map(item => item.id)).toEqual(['model', 'plan', 'default']);
+  expect(builtinOptions('').map(item => item.id)).toEqual(['model', 'plan', 'build']);
 });
 it('admits a bounded Personal selection identity without converting literal text into a skill', () => {
   const ref = {version: 1, scope: {kind: 'personal'}, sourceId: 'personal:test', skillId: 'id', locator: 'a'.repeat(64), revision: 'b'.repeat(64), digest: 'c'.repeat(64), sourceBinding: 'd'.repeat(64)};

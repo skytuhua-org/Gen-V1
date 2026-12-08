@@ -90,7 +90,7 @@ export const publishOperationV1Schema = z.strictObject({
     link: publishStepSchema,
   }),
   result: z
-    .strictObject({ url: z.string().max(2048), number: z.number().int().positive(), head: oid, repo })
+    .strictObject({ url: z.string().max(2048), number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), head: oid, repo })
     .optional(),
 });
 export interface PublishOperationV1 extends z.infer<typeof publishOperationV1Schema> {}

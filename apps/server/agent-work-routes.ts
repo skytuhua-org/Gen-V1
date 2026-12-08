@@ -1,12 +1,32 @@
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
-import {HarnessError, type DataRecord, type Thread} from '../../packages/contracts/index.ts';
+import {HarnessError, type Thread} from '../../packages/contracts/index.ts';
 import type {AgentWorkRole, AgentWorkV1} from '../../packages/contracts/agent-work.ts';
 import {PLANNING_PROVENANCE} from '../../packages/contracts/planning.ts';
+import {managedChildWorkspaceBindingV1Schema} from '../../packages/contracts/managed-child-workspace.ts';
 import type {Service} from '../../packages/core/service.ts';
+import type {Store} from '../../packages/storage/store.ts';
+import {readServerAgentInputs,readServerDataRecord,readServerResourceRows,readServerThread,readServerWorkspaceBinding,readServerWorkspaceProject} from './server-durable-state.ts';
 
 const id = z.string().min(1).max(200).regex(/^[\w:.-]+$/);
 const roles: AgentWorkRole[] = ['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'];
+function invalidAgentWorkReadState(): never {
+  throw new HarnessError('AGENT_WORK_READ_STORE_INVALID', 'Durable agent work read state is invalid.');
+}
+function checkedAgentWorkReadState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidAgentWorkReadState();
+  return parsed.data as T;
+}
+function agentWorkReadJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidAgentWorkReadState(); }
+}
+function storedRouteAllocations(store: Store, parentThreadId: string, workId: string) {
+  return (store.db.prepare('SELECT id, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all('managedChildWorkspace', parentThreadId) as {id: string; body: string}[])
+    .map(row => checkedAgentWorkReadState(managedChildWorkspaceBindingV1Schema, agentWorkReadJson(row.body)))
+    .filter(allocation => allocation.workId === workId);
+}
 
 /** M09 read-model routes. Mutations go through /api/commands as agentWork.*
  * commands so they share the host's session, authority and dedupe plumbing.
@@ -14,12 +34,12 @@ const roles: AgentWorkRole[] = ['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', '
 export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) {
   const store = service.store;
   const taskThread = (taskId: string): Thread => {
-    const thread = store.get<Thread>('thread', taskId);
+    const thread = readServerThread(store, taskId);
     if (!thread || thread.kind === 'delegate') throw new HarnessError('NOT_FOUND', 'Task unavailable');
     return thread;
   };
   const outputState = (work: AgentWorkV1) => {
-    const output = work.outputRef ? store.get<DataRecord>('data', work.outputRef.id) : null;
+    const output = work.outputRef ? readServerDataRecord(store, work.outputRef.id) : null;
     const current = output !== null && output.revision === work.outputRef?.revision;
     const value = current ? (output.value ?? {}) as {outcome?: unknown; evidenceRefs?: {id: string; revision: number}[]; requirementIds?: unknown} : null;
     const reportedOutcome = value?.outcome === 'COMPLETED' || value?.outcome === 'INCOMPLETE' || value?.outcome === 'BLOCKED' ? value.outcome : null;
@@ -38,7 +58,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
   const freshness = (work: AgentWorkV1) => {
     const state = outputState(work);
     const refs = state.current ? state.value?.evidenceRefs ?? [] : [];
-    const stale = refs.filter(ref => store.get<DataRecord>('data', ref.id)?.revision !== ref.revision).length;
+    const stale = refs.filter(ref => readServerDataRecord(store, ref.id)?.revision !== ref.revision).length;
     return {refs: refs.length, stale, outputRevision: state.current ? state.output!.revision : null};
   };
   const evidenceDetails = (work: AgentWorkV1) => {
@@ -46,7 +66,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     if (!state.current) return [];
     const declaredRequirements = Array.isArray(state.value?.requirementIds) ? state.value.requirementIds.filter((item): item is string => typeof item === 'string') : [];
     return (state.value?.evidenceRefs ?? []).map(ref => {
-      const record = store.get<DataRecord>('data', ref.id);
+      const record = readServerDataRecord(store, ref.id);
       const value = (record?.value ?? null) as {outcome?: unknown; requirementId?: unknown; requirementIds?: unknown} | null;
       const bound = value?.requirementId ?? value?.requirementIds;
       const requirementIds = Array.isArray(bound) ? bound.filter((item): item is string => typeof item === 'string') : typeof bound === 'string' ? [bound] : [];
@@ -67,17 +87,17 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
   const workRow = (work: AgentWorkV1) => {
     const grants = service.agentWork.dispatchedGrants(work.workId) ?? [];
     const output = outputState(work);
-    const childThread = store.get<Thread>('thread', work.childOwner.threadId);
+    const childThread = readServerThread(store, work.childOwner.threadId);
     const storedBinding = childThread?.workspaceId
-      ? store.get<{id: string; threadId: string; projectId: string; path: string; branch?: string}>('workspaceBinding', childThread.workspaceId)
+      ? readServerWorkspaceBinding(store, childThread.workspaceId)
       : null;
     const binding = childThread && storedBinding && storedBinding.id === childThread.workspaceId
       && storedBinding.threadId === childThread.id && storedBinding.projectId === childThread.projectId
       ? storedBinding : null;
     const project = childThread?.projectId
-      ? store.get<{id: string; name?: string}>('workspaceProject', childThread.projectId)
+      ? readServerWorkspaceProject(store, childThread.projectId)
       : null;
-    const allocation = store.all<{workId: string; state: string; revision: number}>('managedChildWorkspace').find(item => item.workId === work.workId) ?? null;
+    const allocation = storedRouteAllocations(store, work.parentOwner.threadId, work.workId)[0] ?? null;
     const writable = grants.find(grant => grant.writable)?.path ?? null;
     return {
       workId: work.workId, role: work.role, state: work.state, failureReason: work.failureReason ?? null,
@@ -112,7 +132,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
       roles: Object.fromEntries(await Promise.all(roles.map(async role => [role, role === 'CODE_WORKTREE' && !(service.managedChildProofAvailable ? await service.managedChildProofAvailable() : false) ? {available: false, reason: 'managed child execution proof unavailable'} : service.agentWork.roleAvailability({threadId: taskId, runId: '', epoch: 0}, role)]))),
       works: service.agentWork.listForParent(taskId).map(workRow),
       budget: {...service.agentWork.budgetLedger(), limits: service.agentWork.budgetLimits()},
-      resources: store.all<{id: string; label: string; writable: boolean}>('resource', taskId).map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
+      resources: readServerResourceRows(store, taskId).map(grant => ({id: grant.id, label: grant.label, writable: grant.writable})),
     };
   });
   app.get('/api/agent-work/output', async (request, reply) => {
@@ -132,7 +152,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     taskThread(taskId);
     // Queued entries plus the recent non-queued history so the UI shows the
     // actual delivery status — never an optimistic Delivered.
-    const all = (store.all<{inputId: string; taskId: string; targetOwner: {threadId: string}; kind: string; order: number; delivery: string; dedupeKey: string; error?: string; createdAt: string; updatedAt: string; revision: number}>('agentInputV1'))
+    const all = readServerAgentInputs(store)
       .filter(record => record.taskId === taskId && record.targetOwner.threadId === targetThreadId)
       .sort((a, b) => a.order - b.order || a.inputId.localeCompare(b.inputId))
       .slice(-24);
@@ -146,7 +166,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     reply.header('Cache-Control', 'no-store');
     const {taskId} = z.strictObject({taskId: id}).parse(request.query);
     taskThread(taskId);
-    const title = (threadId: string) => store.get<Thread>('thread', threadId)?.title ?? threadId;
+    const title = (threadId: string) => readServerThread(store, threadId)?.title ?? threadId;
     return {messages: service.agentWork.inbox.messages(taskId).map(message => ({
       messageId: message.messageId, taskId: message.taskId,
       senderOwner: {threadId: message.senderOwner.threadId}, recipientOwner: {threadId: message.recipientOwner.threadId},
@@ -161,7 +181,7 @@ export function registerAgentWorkRoutes(app: FastifyInstance, service: Service) 
     const planId = `plan:${taskId}`;
     const extension = service.planExtensions.get(planId);
     if (!extension) return {extension: false, planId};
-    const record = store.get<DataRecord>('data', planId);
+    const record = readServerDataRecord(store, planId);
     if (!record || record.provenance !== PLANNING_PROVENANCE || record.revision !== extension.canonicalRevision)
       return {extension: false, planId};
     const body = (record.value ?? {}) as {steps?: {id: string; status: string}[]; agents?: {id: string; status: string}[]};
