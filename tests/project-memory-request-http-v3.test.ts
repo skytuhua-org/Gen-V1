@@ -97,6 +97,16 @@ it('returns only captured requests from latest and does not start a runtime duri
   expect((await f.latest()).json()).toBeNull(); expect(f.starts).toEqual([]); expect(f.store.all('outbox')).toEqual([]);
 });
 
+it('uses admitted project vocabulary as a precision tie-breaker for query-relevant memory', async () => {
+  const f = await fixture();
+  const projectSpecific = f.accept('Original project uses SQLite persistence.');
+  const generic = f.accept('A project uses SQLite persistence.');
+  const prepared = await f.prepare();
+  expect(prepared.items.slice(0, 2).map(item => item.id)).toEqual([projectSpecific.id, generic.id]);
+  expect(prepared.recall.scores.find(score => score.itemId === projectSpecific.id)).toMatchObject({ projectOverlap: 1, symbolOverlap: 3 });
+  expect(prepared.recall.scores.find(score => score.itemId === generic.id)).toMatchObject({ projectOverlap: 0, symbolOverlap: 3 });
+});
+
 it('fences exclusion by exact route project, owner scope, context generation and selected revision', async () => {
   const f = await fixture(), prepared = await f.prepare(), body = f.exclusion(prepared);
   const url = f.prefix + '/' + prepared.requestId + '/exclude';
