@@ -13,7 +13,7 @@ const reserved=/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|C
 export const environmentName=z.string().min(1).max(100).regex(/^[A-Z][A-Z0-9_]*$/).refine(value=>!reserved.test(value),'This name is reserved for runtime or host configuration.');
 const scope=z.string().regex(/^(?:device|project:[A-Za-z0-9][A-Za-z0-9_.:-]{0,199})$/);
 const entry=z.strictObject({scope,name:environmentName,secret:z.boolean(),stored:z.string().max(65536),updatedAt:z.string().datetime()});
-const document=z.strictObject({version:z.literal(1),revision:z.number().int().nonnegative(),entries:z.array(entry).max(200)});
+const document=z.strictObject({version:z.literal(1),revision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),entries:z.array(entry).max(200)});
 type EnvironmentDocument=z.infer<typeof document>;
 export interface EnvironmentMetadata {revision:number;secretStorageAvailable:boolean;appliesTo:'new-project-terminals';entries:{scope:string;name:string;secret:boolean;configured:true;updatedAt:string}[]}
 const empty=():EnvironmentDocument=>({version:1,revision:0,entries:[]});
@@ -38,12 +38,12 @@ export class EnvironmentSettings {
   try{await writeFile(temporary,serialized,{encoding:'utf8',mode:0o600,flag:'wx'});await rename(temporary,this.file);}finally{await unlink(temporary).catch(()=>{});}
   return this.metadata(value);
  });this.queue=next;return next;}
- async save(raw:unknown){const input=z.strictObject({scope,name:environmentName,value:z.string().min(1).max(8192).refine(value=>!value.includes('\0')),secret:z.boolean(),baseRevision:z.number().int().nonnegative()}).parse(raw);return this.mutate(async current=>{
+ async save(raw:unknown){const input=z.strictObject({scope,name:environmentName,value:z.string().min(1).max(8192).refine(value=>!value.includes('\0')),secret:z.boolean(),baseRevision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)}).parse(raw);return this.mutate(async current=>{
   if(current.revision!==input.baseRevision)throw new HarnessError('ENVIRONMENT_CHANGED','Environment settings changed. Refresh before saving.');
   const stored=input.secret?await this.codec.protect(input.value):input.value;
   const entries=current.entries.filter(item=>item.scope!==input.scope||item.name!==input.name);entries.push({scope:input.scope,name:input.name,secret:input.secret,stored,updatedAt:new Date().toISOString()});return{version:1 as const,revision:current.revision+1,entries};
  });}
- async remove(raw:unknown){const input=z.strictObject({scope,name:environmentName,baseRevision:z.number().int().nonnegative()}).parse(raw);return this.mutate(async current=>{if(current.revision!==input.baseRevision)throw new HarnessError('ENVIRONMENT_CHANGED','Environment settings changed. Refresh before removing.');return{...current,revision:current.revision+1,entries:current.entries.filter(item=>item.scope!==input.scope||item.name!==input.name)};});}
+ async remove(raw:unknown){const input=z.strictObject({scope,name:environmentName,baseRevision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)}).parse(raw);return this.mutate(async current=>{if(current.revision!==input.baseRevision)throw new HarnessError('ENVIRONMENT_CHANGED','Environment settings changed. Refresh before removing.');return{...current,revision:current.revision+1,entries:current.entries.filter(item=>item.scope!==input.scope||item.name!==input.name)};});}
  /** Host use only; never exposed by the Settings HTTP endpoint or plug-in RPC. */
  async resolve(projectId:string):Promise<Record<string,string>>{scope.parse('project:'+projectId);await this.queue.catch(()=>{});const current=await this.load(),selected=new Map<string,EnvironmentDocument['entries'][number]>(),values:Record<string,string>={};for(const layer of ['device','project:'+projectId])for(const item of current.entries)if(item.scope===layer)selected.set(item.name,item);for(const item of selected.values())values[item.name]=item.secret?await this.codec.unprotect(item.stored):item.stored;return values;}
 }

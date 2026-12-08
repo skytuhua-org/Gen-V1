@@ -41,7 +41,8 @@ export const FILE_READ_MASK = (0x1200a9 | GENERIC_READ | GENERIC_EXECUTE) >>> 0;
 /** FILE_ADD_FILE: create a file in a directory (no subdirectories, no deletes). */
 export const FILE_ADD_FILE = 0x2;
 
-const aclEntrySchema = z.strictObject({sid: z.string(), allow: z.boolean(), rights: z.number().int(), inheritOnly: z.boolean(), objectInherit: z.boolean()});
+export const windowsAccessRightsSchema = z.number().int().min(-0x80000000).max(0xffffffff);
+const aclEntrySchema = z.strictObject({sid: z.string(), allow: z.boolean(), rights: windowsAccessRightsSchema, inheritOnly: z.boolean(), objectInherit: z.boolean()});
 type AclEntry = z.infer<typeof aclEntrySchema>;
 const securedObjectSchema = z.strictObject({path: z.string(), exists: z.boolean(), ownerSid: z.string().nullable().optional(), protected: z.boolean().optional(), reparsePoint: z.boolean().optional(), entries: z.array(aclEntrySchema).optional()});
 export interface SecuredObject {path: string; exists: boolean; ownerSid?: string | null; protected?: boolean; reparsePoint?: boolean; entries?: AclEntry[]}
