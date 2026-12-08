@@ -916,3 +916,116 @@ it("keeps a preexisting compact near-limit durable record and raw draft recovera
 		await fixture.close();
 	}
 });
+
+it("clips long node and edge labels while preserving full edge names and timeline labels", async () => {
+	const source = { id: "source", title: "Fixture source" },
+		longNodeLabel = "shared interface boundary ".repeat(7).trim(),
+		longEdgeLabel = `delegates ${"🚀".repeat(55)}`,
+		document = diagramDocumentSchema.parse({
+			version: 1,
+			title: "Long label clipping",
+			kind: "architecture",
+			provenance: "provided",
+			nodes: [
+				{ id: "a", label: longNodeLabel, kind: "service", sourceIds: ["source"] },
+				{ id: "b", label: "Short destination", kind: "data", sourceIds: ["source"] },
+			],
+			edges: [
+				{ id: "long", from: "a", to: "b", label: longEdgeLabel, sourceIds: ["source"] },
+				{ id: "short", from: "a", to: "b", label: "short", sourceIds: ["source"] },
+			],
+			sources: [source],
+		}),
+		expectedEdge = `${Array.from(longEdgeLabel).slice(0, 47).join("")}…`;
+	const fixture = await visualFixture({
+		documentId: "main",
+		revision: 1,
+		document,
+		draft: null,
+	});
+	try {
+		const { frame } = fixture,
+			node = frame.locator(".pv-node").first(),
+			strong = node.locator("strong"),
+			nodeBox = (await node.boundingBox())!,
+			strongBox = (await strong.boundingBox())!;
+		expect(strongBox.x).toBeGreaterThanOrEqual(nodeBox.x - 0.5);
+		expect(strongBox.x + strongBox.width).toBeLessThanOrEqual(
+			nodeBox.x + nodeBox.width + 0.5,
+		);
+		expect(strongBox.y + strongBox.height).toBeLessThanOrEqual(
+			nodeBox.y + nodeBox.height + 0.5,
+		);
+		const metrics = await strong.evaluate((element) => ({
+			scrollHeight: element.scrollHeight,
+			clientHeight: element.clientHeight,
+			display: getComputedStyle(element).display,
+		}));
+		expect(["-webkit-box", "flow-root"]).toContain(metrics.display);
+		// Chromium keeps unclamped content in scrollHeight; clientHeight is the clamped box.
+		expect(metrics.scrollHeight).toBeGreaterThan(metrics.clientHeight);
+		expect(metrics.clientHeight).toBeLessThanOrEqual(33);
+		const texts = await frame.locator(".pv-connections text").allTextContents();
+		expect(texts).toContain(expectedEdge);
+		expect(texts).not.toContain(longEdgeLabel);
+		expect(
+			await frame.locator(".pv-connections g title").allTextContents(),
+		).toEqual([longEdgeLabel]);
+		const accessible = await frame
+			.locator(".pv-edge-hit")
+			.evaluateAll((elements) =>
+				elements.map((element) => element.getAttribute("aria-label")),
+			);
+		expect(accessible[0]).toContain(longEdgeLabel);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+
+	const timelineDocument = diagramDocumentSchema.parse({
+			version: 1,
+			title: "Timeline regression",
+			kind: "timeline",
+			provenance: "provided",
+			timeUnit: "days",
+			nodes: [
+				{ id: "start", label: "A timeline label that must remain beside its node", kind: "event", sourceIds: ["source"], start: 0, end: 2 },
+				{ id: "end", label: "Second event", kind: "event", sourceIds: ["source"], start: 3, end: 4 },
+			],
+			edges: [],
+			sources: [source],
+		}),
+		timeline = await visualFixture({
+			documentId: "main",
+			revision: 1,
+			document: timelineDocument,
+			draft: null,
+		});
+	try {
+		const metrics = await timeline.frame
+			.locator(".pv-timeline-node")
+			.first()
+			.evaluate((element) => {
+				const label = element.querySelector("strong")!,
+					nodeStyle = getComputedStyle(element),
+					labelStyle = getComputedStyle(label);
+				return {
+					nodeOverflow: nodeStyle.overflow,
+					whiteSpace: labelStyle.whiteSpace,
+					textOverflow: labelStyle.textOverflow,
+					labelOverflow: labelStyle.overflow,
+				};
+			});
+		expect(metrics).toEqual({
+			nodeOverflow: "visible",
+			whiteSpace: "nowrap",
+			textOverflow: "ellipsis",
+			labelOverflow: "hidden",
+		});
+		expect(timeline.errors).toEqual([]);
+		expect(timeline.unexpected).toEqual([]);
+	} finally {
+		await timeline.close();
+	}
+}, 20000);
