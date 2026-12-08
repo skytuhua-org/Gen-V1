@@ -26,6 +26,10 @@ The packaged desktop host bundles the following runtime and tooling components.
 Each retains its own license; the pinned archives are verified by digest in the
 packaging source.
 
+The installed host carries the root license and this notice file at `host/LICENSE` and
+`host/THIRD_PARTY_NOTICES.md`, with the Vespin adaptation under `host/third-party/vespin`;
+packaging fails closed when any of these are absent.
+
 | Component | Version | License | Source |
 | --- | --- | --- | --- |
 | MinGit (Git for Windows, minimal) | `2.53.0.windows.1` | GPL-2.0; source at [git-for-windows/git](https://github.com/git-for-windows/git) | [pinned archive](https://github.com/git-for-windows/git/releases/download/v2.53.0.windows.1/MinGit-2.53.0-64-bit.zip) |
