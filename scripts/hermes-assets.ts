@@ -1,5 +1,6 @@
 import {execFile} from 'node:child_process';
 import {createHash} from 'node:crypto';
+import {sha256Hex as sha} from './hashing.ts';
 import {constants} from 'node:fs';
 import {copyFile,lstat,mkdir,readFile,readdir,writeFile} from 'node:fs/promises';
 import {dirname,isAbsolute,join,relative,resolve,sep} from 'node:path';
@@ -8,7 +9,6 @@ import {z} from 'zod';
 
 const COMMIT='c627ec84664d43e0b18b95d9d86d8963747d56c7';
 const MAX_FILES=15000,MAX_BYTES=256*1024*1024,MAX_FILE_BYTES=32*1024*1024;
-const sha=(bytes:Uint8Array|string)=>createHash('sha256').update(bytes).digest('hex');
 const normalized=(name:string)=>name.toLowerCase().replace(/[-_.]+/g,'-');
 const omitted=new Set(['__pycache__','site-packages','test','tests','idlelib','tkinter','turtledemo','ensurepip','venv']);
 const sha1Hex=z.string().regex(/^[a-f0-9]{40}$/);

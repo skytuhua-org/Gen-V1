@@ -1,9 +1,7 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as hash } from './hash.ts';
 import type { HostRequestProjectionV1 } from '../contracts/request-context.ts';
 import type { StartRun } from '../contracts/index.ts';
 import { createContextCompiler, type ContextSource } from './context-compiler.ts';
-
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
 
 /** Shadow projection of captured host fragments, never a prompt constructor. */
 export function projectHostRequest(input: StartRun, workspaceId: string, toolRegistryDigest: string,

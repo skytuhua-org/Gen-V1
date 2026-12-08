@@ -1,4 +1,4 @@
-import { sha256Hex as hash } from '../core/hash.ts';
+import { createHash } from 'node:crypto';
 import ts from 'typescript';
 
 export type RepoMappedFile = { path: string; mode: 'PARSED' | 'FILE_LIST_ONLY'; imports: string[]; exports: { name: string; line: number }[] };
@@ -97,6 +97,7 @@ type RepoMapSelection =
   | { readonly kind: 'lines'; readonly startLine: number; readonly endLine: number }
   | { readonly kind: 'symbol'; readonly name: string };
 const sha256 = /^[a-f0-9]{64}$/;
+const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 const MAX_SNIPPET_SOURCE_BYTES = 64 * 1024;
 
 function lineSpan(source: string, { startLine, endLine }: Extract<RepoMapSelection, { kind: 'lines' }>): SourceSpan | null {

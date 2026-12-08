@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { attemptUsageEvidenceV1Schema, attemptUsageInputV1Schema, type AttemptUsageEvidenceV1, type AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import type { Store } from '../storage/store.ts';
 import { aggregateAttemptUsage, upsertAttemptUsage } from './token-usage-normalization.ts';
@@ -135,7 +135,7 @@ const COVERAGE_KIND = 'privateTaskModelAttemptCoverage';
 const DEFAULT_TASK_LIMIT = 256;
 
 export function modelAttemptDigest(value: string): string {
-  return createHash('sha256').update(value).digest('hex');
+  return sha256Hex(value);
 }
 
 export type TaskAttemptRecordResult = 'inserted' | 'updated' | 'unchanged' | 'rejected' | 'overflow';

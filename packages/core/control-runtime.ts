@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { rmSync, writeFileSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -222,7 +222,7 @@ export class ControlRuntime {
       throw new HarnessError('CAPTURE_BOUNDS_EXCEEDED', 'The capture exceeded the approved driver bounds.');
     }
     const artifactId = `capture-${randomUUID()}`;
-    const sha = createHash('sha256').update(frame.data).digest('hex');
+    const sha = sha256Hex(frame.data);
     const relative = join('control-captures', threadId, `${artifactId}.png`);
     const absolute = join(this.deps.artifactRoot, relative);
     const capture = storedCaptureV1Schema.parse({

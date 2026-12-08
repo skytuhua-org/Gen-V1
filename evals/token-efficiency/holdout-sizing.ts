@@ -1,10 +1,9 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { z } from 'zod';
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const keyPart = z.string().min(1).max(200).regex(/^[\w./:@-]+$/);
 const nonnegative = z.number().finite().nonnegative();
 
