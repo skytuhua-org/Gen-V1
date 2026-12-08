@@ -250,7 +250,7 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
         if (closed) throw aborted();
         if (evidence && !currentEntry.native && messages.includes(wire.text)) emit({ type: 'receipt', sessionId: agent.agentId, uuid: wire.uuid, text: wire.text });
         if (output) emit({ type: 'assistant', uuid: wire.uuid, text: output });
-        usage ??= { inputTokens: result.usage?.inputTokens ?? null, outputTokens: result.usage?.outputTokens ?? null };
+        usage ??= { inputTokens: exactCounter(result.usage?.inputTokens), outputTokens: exactCounter(result.usage?.outputTokens) };
         emit({ type: 'usage', uuid: wire.uuid, ...usage });
         // The pinned SDK reports local turns and a cumulative run total. Neither
         // proves how many provider attempts executed, and summing both duplicates usage.

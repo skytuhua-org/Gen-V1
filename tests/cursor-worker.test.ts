@@ -372,6 +372,23 @@ describe('Cursor private SDK worker', () => {
     } finally { await controller!.close(); }
   });
 
+  it.each([
+    [{ inputTokens: 1.5, outputTokens: 0 }, { inputTokens: null, outputTokens: 0 }],
+    [{ inputTokens: -2, outputTokens: 3.5 }, { inputTokens: null, outputTokens: null }],
+  ] as const)('keeps non-exact final fallback usage counters unknown while preserving zero', async (finalUsage, expected) => {
+    const f = await fixture(); const native = nativeSdk(); const events: any[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() {},
+      wait: async () => ({ id: 'run-native', status: 'finished', usage: finalUsage }),
+    })) as unknown as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.filter(event => event.type === 'usage')).toEqual([{ type: 'usage', uuid: wire.uuid, ...expected }]);
+    } finally { await controller!.close(); }
+  });
+
   it('bounds pending MCP call identity and releases completed call custody', async () => {
     const f = await fixture(); const native = nativeSdk();
     native.agent.send = vi.fn(async () => ({
