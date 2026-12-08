@@ -83,10 +83,13 @@ const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
 const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
 const nullableFinite = z.number().finite().nullable();
 const snapshotUsageSchema = z.looseObject({
-  contextTokens: nullableFinite, contextWindow: nullableFinite, inputTokens: nullableFinite, outputTokens: nullableFinite,
-  cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite,
-  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']),
-  sessionPercent: nullableFinite, weeklyPercent: nullableFinite,
+  // Durable pre-ledger usage rows may carry only the counters they originally
+  // recorded. Validate every field that is present without requiring fields
+  // whose absence is already supported persisted state.
+  contextTokens: nullableFinite.optional(), contextWindow: nullableFinite.optional(), inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(),
+  cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
+  sessionPercent: nullableFinite.optional(), weeklyPercent: nullableFinite.optional(),
 });
 const snapshotSchema = z.looseObject({
   seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), threads: z.array(snapshotEntitySchema), messages: z.array(messageSchema), artifacts: z.array(snapshotThreadEntitySchema),
