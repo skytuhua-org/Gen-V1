@@ -289,7 +289,8 @@ export class CheckpointService {
         async () => {
           const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
           if (digest === ref) {
-            const file = await open(target, "r");
+            // Windows requires a write-capable handle for fsync; r+ does not truncate.
+            const file = await open(target, "r+");
             try { await file.sync(); } finally { await file.close(); }
           }
           return digest;
