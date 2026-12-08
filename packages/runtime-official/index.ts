@@ -45,7 +45,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
   let modelCache:ModelInfo[]|undefined,modelDiscovery:Promise<ModelInfo[]>|undefined;
   let modelCacheEpoch=0,modelDiscoveryEpoch=0,modelDiscoveryProvider:string|undefined;
   // An empty provider can be a fresh result or an invalidated cache slot.
-  const invalidatedProviders=new Set<string>();
+  const invalidatedProviders=new Set<string>(),cachedProviders=new Set<string>();
   const current = (authority: Authority) => !disposed && !authority.revoked && runs.get(authority.ctx.threadId) === authority;
   const assert = (authority: Authority) => { if (!current(authority)) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.'); };
   function serial<T>(key: string, action: () => Promise<T>): Promise<T> {
@@ -227,9 +227,15 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');
       if(modelDiscovery&&(options?.providerId!==modelDiscoveryProvider||modelCacheEpoch!==modelDiscoveryEpoch)){await modelDiscovery.catch(()=>{});return models(options);}
       if(!modelDiscovery){
-       if(modelCache&&!options?.refresh&&(!options?.providerId||!invalidatedProviders.has(options.providerId)))return structuredClone(options?.providerId?modelCache.filter(model=>model.provider===options.providerId):modelCache);
-       if(modelCache&&options?.providerId)invalidatedProviders.add(options.providerId);
-       modelCache=options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
+       if(modelCache&&!options?.refresh&&(options?.providerId
+        ?cachedProviders.has(options.providerId)&&!invalidatedProviders.has(options.providerId)
+        :invalidatedProviders.size===0&&OFFICIAL_RUNTIME_PROVIDER_IDS.every(provider=>!isConnectionProviderId(provider)||cachedProviders.has(provider))))return structuredClone(options?.providerId?modelCache.filter(model=>model.provider===options.providerId):modelCache);
+       if(options?.providerId){
+        invalidatedProviders.add(options.providerId);cachedProviders.delete(options.providerId);
+        modelCache=modelCache?.filter(model=>model.provider!==options.providerId);
+       }else{
+        modelCache=undefined;cachedProviders.clear();invalidatedProviders.clear();
+       }
        const epoch=modelCacheEpoch;modelDiscoveryEpoch=epoch;modelDiscoveryProvider=options?.providerId;
        modelDiscovery=(async()=>{
         const providers = OFFICIAL_RUNTIME_PROVIDER_IDS.filter(provider=>(!options?.providerId||provider===options.providerId)&&isConnectionProviderId(provider));
@@ -257,8 +263,12 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         if(teardown?.status==='rejected')throw teardown.reason;
         const result=values.flatMap(result=>result.status==='fulfilled'?result.value:[]);
         if(epoch===modelCacheEpoch){
-         modelCache=options?.providerId?(modelCache?[...modelCache,...result]:undefined):result;
-         if(options?.providerId)invalidatedProviders.delete(options.providerId);else invalidatedProviders.clear();
+         if(options?.providerId){
+          modelCache=[...(modelCache??[]),...result];cachedProviders.add(options.providerId);invalidatedProviders.delete(options.providerId);
+         }else{
+          modelCache=result;cachedProviders.clear();for(const provider of providers)cachedProviders.add(provider);
+          invalidatedProviders.clear();
+         }
         }
         return result;
        })().finally(()=>{modelDiscovery=undefined;});
@@ -267,8 +277,12 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     },
     async invalidateModels(options) {
       modelCacheEpoch++;
-      if(options?.providerId&&modelCache)invalidatedProviders.add(options.providerId);else invalidatedProviders.clear();
-      modelCache = options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
+      if(options?.providerId){
+       invalidatedProviders.add(options.providerId);cachedProviders.delete(options.providerId);
+       modelCache=modelCache?.filter(model=>model.provider!==options.providerId);
+      }else{
+       invalidatedProviders.clear();cachedProviders.clear();modelCache=undefined;
+      }
     },
     start(input) { return queue(input, false); },
     followUp(input) {
