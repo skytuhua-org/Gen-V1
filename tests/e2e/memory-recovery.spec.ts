@@ -796,3 +796,33 @@ test('a current delete still hands off focus when its removal snapshot precedes 
   await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
   await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeFocused();
 });
+
+test('byte-cap add control is inert at exactly 4096 bytes and re-enables after deletion (issue #4095 T03)', async ({ page }) => {
+  const pad = (total: number) => {
+    const base = Buffer.byteLength(JSON.stringify([{ key: 'cap', content: '' }]));
+    return { id: 'thread-a:cap', threadId: 'thread-a', key: 'cap', content: 'x'.repeat(total - base), revision: 1, author: 'user', updatedAt: '2026-11-07T00:00:00Z' } as Note;
+  };
+  const full = pad(4096);
+  expect(Buffer.byteLength(JSON.stringify([{ key: full.key, content: full.content }]))).toBe(4096);
+  await mount(page, { notes: [full] });
+  const add = page.getByRole('button', { name: 'Add memory note', exact: true });
+  await expect(add).toBeDisabled();
+  await expect(page.locator('#memory-byte-limit-note')).toHaveText('Thread notes are full. Remove or shorten a note to add another.');
+  await expect(add).toHaveAttribute('aria-describedby', 'memory-byte-limit-note');
+  await add.click({ force: true });
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('textbox', { name: /Note content/ })).toHaveCount(1); // only the existing note editor, no fresh form
+  await expect(page.locator('#memory-draft\\:thread-a\\:create')).toHaveCount(0);
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(add).toBeEnabled();
+});
+
+test('byte-cap add control stays enabled at 4095 bytes (issue #4095)', async ({ page }) => {
+  const base = Buffer.byteLength(JSON.stringify([{ key: 'cap', content: '' }]));
+  const under = { id: 'thread-a:cap', threadId: 'thread-a', key: 'cap', content: 'x'.repeat(4095 - base), revision: 1, author: 'user', updatedAt: '2026-11-07T00:00:00Z' } as Note;
+  expect(Buffer.byteLength(JSON.stringify([{ key: under.key, content: under.content }]))).toBe(4095);
+  await mount(page, { notes: [under] });
+  await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeEnabled();
+  await expect(page.locator('#memory-byte-limit-note')).toHaveCount(0);
+});

@@ -104,7 +104,6 @@ describe('Notes header counter and cap',()=>{
 
 describe('thread memory byte-cap add control (issue #4095)',()=>{
  it('disables Add memory note at exactly 4096 bytes with the byte-cap copy wired in',()=>{
-  const probe=[{key:'a',content:'x'.repeat(4000)}];
   const unit=Buffer.byteLength(JSON.stringify([{key:'a',content:''}]))-2; // per-note overhead excluding content
   const content=4096-unit-2; // array brackets
   const notes=[{id:'n1',threadId:'t1',key:'a',content:'x'.repeat(content),revision:1,author:'user',updatedAt:''}];
