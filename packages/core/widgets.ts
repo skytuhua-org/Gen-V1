@@ -1,7 +1,7 @@
 import Ajv from "ajv";
 import { HarnessError, type WidgetDefinition } from "../contracts/index.ts";
 import { serializedJsonBytes } from "../contracts/json-evidence.ts";
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 const ajv = new Ajv({ allErrors: true, strict: false, validateFormats: false });
 // Enable only after storage, startup, and browser responsiveness gates pass.
 export const GENERATED_APPS_ENABLED = true;
@@ -49,5 +49,5 @@ export function widgetDefinition(args: Record<string, unknown>): WidgetDefinitio
   if (typeof stateSchemaVersion !== "number" || !Number.isSafeInteger(stateSchemaVersion) || stateSchemaVersion < 1) {
     throw new HarnessError("INVALID_INPUT", "Widget stateSchemaVersion must be a positive safe integer");
   }
-  return { html: args.html, hash: createHash("sha256").update(args.html).digest("hex"), inputSchema: args.inputSchema as Record<string, unknown>, eventSchema: args.eventSchema as Record<string, unknown>, stateSchema: args.stateSchema as Record<string, unknown>, stateSchemaVersion };
+  return { html: args.html, hash: sha256Hex(args.html), inputSchema: args.inputSchema as Record<string, unknown>, eventSchema: args.eventSchema as Record<string, unknown>, stateSchema: args.stateSchema as Record<string, unknown>, stateSchemaVersion };
 }

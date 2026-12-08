@@ -34,8 +34,8 @@ export type RangeEncoding = z.infer<typeof rangeEncodingSchema>;
  * encoding is recorded so consumers never assume byte offsets equal UTF-16
  * positions. */
 const codePositionSchema = z.strictObject({
-  line: z.number().int().nonnegative(),
-  character: z.number().int().nonnegative(),
+  line: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  character: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 export type CodePosition = z.infer<typeof codePositionSchema>;
 
@@ -69,7 +69,7 @@ export const diagnosticObservationV1Schema = z.strictObject({
   language: nonEmpty,
   serverIdentity: nonEmpty,
   editInvocationId: z.string().max(256).nullable(),
-  documentVersion: z.number().int().nonnegative(),
+  documentVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   beforeDigest: sha256.nullable(),
   afterDigest: sha256,
   rangeEncoding: rangeEncodingSchema,
@@ -125,7 +125,7 @@ export const renamePlanV1Schema = z.strictObject({
   serverVersion: z.string().max(512),
   sourceVersions: z.array(z.strictObject({
     path: nonEmpty,
-    documentVersion: z.number().int().nonnegative(),
+    documentVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     digest: sha256,
   })).max(256),
   textEdits: z.array(z.strictObject({

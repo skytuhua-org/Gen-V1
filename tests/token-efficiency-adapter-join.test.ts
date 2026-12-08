@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import type { NativeAttemptUsageV1, RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts/index.ts';
+import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 import * as cursor from '../packages/runtime-official/cursor.ts';
 import { createOfficialRuntime } from '../packages/runtime-official/index.ts';
 import type { DriverContext, OfficialDriver, WireInput } from '../packages/runtime-official/internal.ts';
@@ -34,10 +35,7 @@ afterEach(async () => {
 
 function adapter() {
   let configured: RuntimeCallbacks | undefined;
-  const value: RuntimeAdapter = {
-    configure: callbacks => { configured = callbacks; }, models: async () => [], start: async () => {}, followUp: async () => {},
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const value: RuntimeAdapter = testRuntimeAdapter({configure: callbacks => { configured = callbacks; }});
   return { value, native: () => configured?.onNativeAttemptUsage };
 }
 

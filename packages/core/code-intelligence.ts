@@ -1,5 +1,6 @@
 import { spawn, type ChildProcess } from "node:child_process";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex as sha } from "./hash.ts";
 import { constants, lstat, mkdir, open, rename, unlink } from "node:fs/promises";
 import { dirname, join, resolve, sep } from "node:path";
 import { pathToFileURL, fileURLToPath } from "node:url";
@@ -25,8 +26,6 @@ import {
 import { readBoundFile, replaceOwnedFile } from "./file-access.ts";
 import { inside, canonical } from "./security.ts";
 import { hostFlagEnabled, type RegisteredHostFlag } from "./host-flags.ts";
-
-const sha = (value: string | Buffer) => createHash("sha256").update(value).digest("hex");
 
 function renameJournalDir(journalRoot: string, planId: string): string {
   if (!/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(planId))

@@ -48,6 +48,7 @@ else {
   // Execute the unchanged CLI source in an owned miniature checkout. Junctions
   // only supply its real imports; no browser, build, or repository tests run.
   copyFileSync(join(repository, 'scripts/research-baseline.ts'), join(root, 'scripts/research-baseline.ts'));
+  copyFileSync(join(repository, 'scripts/hashing.ts'), join(root, 'scripts/hashing.ts'));
   for (const name of ['packages', 'node_modules']) {
     const path = join(root, name);
     symlinkSync(join(repository, name), path, process.platform === 'win32' ? 'junction' : 'dir');

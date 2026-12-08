@@ -1,8 +1,9 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
-import {mkdtempSync,mkdirSync,symlinkSync,rmSync,renameSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
+import {mkdirSync,symlinkSync,renameSync,readdirSync,readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {dirname,join} from 'node:path';
 import { aggregate, prepareCaptureOutput, writeCaptureFile, captureOutputPath, parseArgs, normalizeMotion, isReducedOffender, motionKey, frameTag, paddedClip, type Motion, hasDistinctRecipe, imageStatus, coverageMatrix } from '../../scripts/capture-ui/helpers';
+import { captureTempDir } from './test-utils.ts';
 import { mapFile, screens, keyStates } from '../../scripts/capture-ui/screen-map';
 const writeSwap=vi.hoisted(()=>({beforeMkdir:undefined as (()=>void)|undefined,beforeOpen:undefined as (()=>void)|undefined,beforeWrite:undefined as (()=>void)|undefined}));
 vi.mock('node:fs/promises',async importOriginal=>{
@@ -106,67 +107,53 @@ it('marks equal images and does not count identical widths as captured in the ma
 });
 
 it('QA #130 rejects existing and missing output paths beneath an escaping symlink',()=>{
- const root=mkdtempSync(join(tmpdir(),'wo5-output-'));
- try{
-  symlinkSync(dirname(tmpdir()),join(root,'escape'),'dir');
-  for(const suffix of ['', 'not-created/captures'])expect(()=>parseArgs(['--out',join(root,'escape',suffix)])).toThrow('Capture output');
-  mkdirSync(join(root,'inside'));symlinkSync(join(root,'inside'),join(root,'safe'),'dir');
-  expect(parseArgs(['--out',join(root,'safe','new')]).out).toBe(join(root,'safe','new'));
- }finally{rmSync(root,{recursive:true,force:true});}
+ const root=captureTempDir('wo5-output-');
+ symlinkSync(dirname(tmpdir()),join(root,'escape'),'dir');
+ for(const suffix of ['', 'not-created/captures'])expect(()=>parseArgs(['--out',join(root,'escape',suffix)])).toThrow('Capture output');
+ mkdirSync(join(root,'inside'));symlinkSync(join(root,'inside'),join(root,'safe'),'dir');
+ expect(parseArgs(['--out',join(root,'safe','new')]).out).toBe(join(root,'safe','new'));
 });
 
 it('QA r2 refuses a directory swapped to an outside symlink after output validation',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-swap-')),root=join(temporary,'capture'),outside=join(temporary,'outside');
+ const temporary=captureTempDir('wo5-capture-swap-'),root=join(temporary,'capture'),outside=join(temporary,'outside');
  mkdirSync(root);mkdirSync(outside);mkdirSync(join(root,'screenshots'));
- try{
-  const validated=captureOutputPath(root);
-  renameSync(join(root,'screenshots'),join(root,'original-screenshots'));
-  symlinkSync(outside,join(root,'screenshots'),process.platform==='win32'?'junction':'dir');
-  await expect(writeCaptureFile(validated,'screenshots/proof.png',new Uint8Array([1,2,3]))).rejects.toThrow();
-  expect(readdirSync(outside)).toEqual([]);
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const validated=captureOutputPath(root);
+ renameSync(join(root,'screenshots'),join(root,'original-screenshots'));
+ symlinkSync(outside,join(root,'screenshots'),process.platform==='win32'?'junction':'dir');
+ await expect(writeCaptureFile(validated,'screenshots/proof.png',new Uint8Array([1,2,3]))).rejects.toThrow();
+ expect(readdirSync(outside)).toEqual([]);
 });
 it('QA r2 refuses a substituted output file without changing its target',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-file-swap-')),root=join(temporary,'capture'),target=join(temporary,'outside.txt');mkdirSync(root);writeFileSync(target,'unchanged');
- try{
-  const validated=captureOutputPath(root);symlinkSync(target,join(root,'manifest.json'));
-  await expect(writeCaptureFile(validated,'manifest.json','overwritten')).rejects.toThrow();expect(readFileSync(target,'utf8')).toBe('unchanged');
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const temporary=captureTempDir('wo5-capture-file-swap-'),root=join(temporary,'capture'),target=join(temporary,'outside.txt');mkdirSync(root);writeFileSync(target,'unchanged');
+ const validated=captureOutputPath(root);symlinkSync(target,join(root,'manifest.json'));
+ await expect(writeCaptureFile(validated,'manifest.json','overwritten')).rejects.toThrow();expect(readFileSync(target,'utf8')).toBe('unchanged');
 });
 
 it.skipIf(process.platform!=='linux')('writes reports and binary images once through the opened file',async()=>{
- const root=mkdtempSync(join(tmpdir(),'wo5-capture-write-'));
- try{
-  await writeCaptureFile(root,'report.json','{"ok":true}');await writeCaptureFile(root,'screenshots/nested/frame.png',new Uint8Array([0,1,2,255]));
-  expect(readFileSync(join(root,'report.json'),'utf8')).toBe('{"ok":true}');expect([...readFileSync(join(root,'screenshots/nested/frame.png'))]).toEqual([0,1,2,255]);
-  await expect(writeCaptureFile(root,'report.json','overwrite')).rejects.toThrow();expect(readFileSync(join(root,'report.json'),'utf8')).toBe('{"ok":true}');
-  await expect(writeCaptureFile(root,'../escape.txt','outside')).rejects.toThrow('escapes');
- }finally{rmSync(root,{recursive:true,force:true});}
+ const root=captureTempDir('wo5-capture-write-');
+ await writeCaptureFile(root,'report.json','{"ok":true}');await writeCaptureFile(root,'screenshots/nested/frame.png',new Uint8Array([0,1,2,255]));
+ expect(readFileSync(join(root,'report.json'),'utf8')).toBe('{"ok":true}');expect([...readFileSync(join(root,'screenshots/nested/frame.png'))]).toEqual([0,1,2,255]);
+ await expect(writeCaptureFile(root,'report.json','overwrite')).rejects.toThrow();expect(readFileSync(join(root,'report.json'),'utf8')).toBe('{"ok":true}');
+ await expect(writeCaptureFile(root,'../escape.txt','outside')).rejects.toThrow('escapes');
 });
 it('rejects a swapped capture root before creating output',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-root-')),root=join(temporary,'capture'),outside=join(temporary,'outside');mkdirSync(root);mkdirSync(outside);
- try{
-  const validated=captureOutputPath(root);renameSync(root,join(temporary,'original'));symlinkSync(outside,root,process.platform==='win32'?'junction':'dir');
-  await expect(writeCaptureFile(validated,'report.json','outside')).rejects.toThrow();expect(readdirSync(outside)).toEqual([]);
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const temporary=captureTempDir('wo5-capture-root-'),root=join(temporary,'capture'),outside=join(temporary,'outside');mkdirSync(root);mkdirSync(outside);
+ const validated=captureOutputPath(root);renameSync(root,join(temporary,'original'));symlinkSync(outside,root,process.platform==='win32'?'junction':'dir');
+ await expect(writeCaptureFile(validated,'report.json','outside')).rejects.toThrow();expect(readdirSync(outside)).toEqual([]);
 });
 it.skipIf(process.platform!=='linux')('pins the Linux parent when it is swapped between verification and open',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-open-race-')),root=join(temporary,'capture'),outside=join(temporary,'outside');mkdirSync(root);mkdirSync(outside);mkdirSync(join(root,'screenshots'));
- try{
-  writeSwap.beforeOpen=()=>{renameSync(join(root,'screenshots'),join(root,'original'));symlinkSync(outside,join(root,'screenshots'),'dir');};
-  await expect(writeCaptureFile(captureOutputPath(root),'screenshots/proof.png','outside')).rejects.toThrow();expect(readdirSync(outside)).toEqual([]);
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const temporary=captureTempDir('wo5-capture-open-race-'),root=join(temporary,'capture'),outside=join(temporary,'outside');mkdirSync(root);mkdirSync(outside);mkdirSync(join(root,'screenshots'));
+ writeSwap.beforeOpen=()=>{renameSync(join(root,'screenshots'),join(root,'original'));symlinkSync(outside,join(root,'screenshots'),'dir');};
+ await expect(writeCaptureFile(captureOutputPath(root),'screenshots/proof.png','outside')).rejects.toThrow();expect(readdirSync(outside)).toEqual([]);
 });
 it.skipIf(process.platform!=='linux')('a last-moment leaf swap cannot redirect the descriptor write',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-write-race-')),root=join(temporary,'capture'),outside=join(temporary,'outside.txt');mkdirSync(root);writeFileSync(outside,'unchanged');
- try{
-  writeSwap.beforeWrite=()=>{renameSync(join(root,'report.json'),join(root,'opened.json'));symlinkSync(outside,join(root,'report.json'));};
-  await expect(writeCaptureFile(captureOutputPath(root),'report.json','safe descriptor bytes')).rejects.toThrow();
-  expect(readFileSync(outside,'utf8')).toBe('unchanged');expect(readFileSync(join(root,'opened.json'),'utf8')).toBe('safe descriptor bytes');
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const temporary=captureTempDir('wo5-capture-write-race-'),root=join(temporary,'capture'),outside=join(temporary,'outside.txt');mkdirSync(root);writeFileSync(outside,'unchanged');
+ writeSwap.beforeWrite=()=>{renameSync(join(root,'report.json'),join(root,'opened.json'));symlinkSync(outside,join(root,'report.json'));};
+ await expect(writeCaptureFile(captureOutputPath(root),'report.json','safe descriptor bytes')).rejects.toThrow();
+ expect(readFileSync(outside,'utf8')).toBe('unchanged');expect(readFileSync(join(root,'opened.json'),'utf8')).toBe('safe descriptor bytes');
 });
 it.each(['win32','darwin'])('fails closed on %s before output setup or file creation',async platform=>{
- const descriptor=Object.getOwnPropertyDescriptor(process,'platform')!,root=mkdtempSync(join(tmpdir(),'wo5-capture-unsupported-'));
+ const descriptor=Object.getOwnPropertyDescriptor(process,'platform')!,root=captureTempDir('wo5-capture-unsupported-');
  try{
   Object.defineProperty(process,'platform',{value:platform});
   writeSwap.beforeMkdir=vi.fn();writeSwap.beforeOpen=vi.fn();
@@ -174,22 +161,20 @@ it.each(['win32','darwin'])('fails closed on %s before output setup or file crea
   await expect(writeCaptureFile(root,'nested/report.json','unsupported')).rejects.toThrow('requires Linux directory descriptors');
   expect(writeSwap.beforeMkdir).not.toHaveBeenCalled();expect(writeSwap.beforeOpen).not.toHaveBeenCalled();
   expect(readdirSync(root)).toEqual([]);
- }finally{Object.defineProperty(process,'platform',descriptor);rmSync(root,{recursive:true,force:true});}
+ }finally{Object.defineProperty(process,'platform',descriptor);}
 });
 
 it.skipIf(process.platform!=='linux')('QA r3 root creation cannot follow an ancestor swapped immediately before mkdir',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-root-mkdir-race-')),parent=join(temporary,'parent'),outside=join(temporary,'outside');
+ const temporary=captureTempDir('wo5-capture-root-mkdir-race-'),parent=join(temporary,'parent'),outside=join(temporary,'outside');
  mkdirSync(parent);mkdirSync(outside);
- try{
-  const out=captureOutputPath(join(parent,'nested','capture'));
-  writeSwap.beforeMkdir=()=>{renameSync(parent,join(temporary,'original'));symlinkSync(outside,parent,'dir');};
-  let rejected=false;try{await prepareCaptureOutput(out);}catch{rejected=true;}
-  expect(readdirSync(outside)).toEqual([]);
-  expect(rejected).toBe(true);
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const out=captureOutputPath(join(parent,'nested','capture'));
+ writeSwap.beforeMkdir=()=>{renameSync(parent,join(temporary,'original'));symlinkSync(outside,parent,'dir');};
+ let rejected=false;try{await prepareCaptureOutput(out);}catch{rejected=true;}
+ expect(readdirSync(outside)).toEqual([]);
+ expect(rejected).toBe(true);
 });
 it('QA r3 unsupported-platform parent swaps cannot create even an empty outside file',async()=>{
- const descriptor=Object.getOwnPropertyDescriptor(process,'platform')!,temporary=mkdtempSync(join(tmpdir(),'wo5-capture-fallback-open-race-'));
+ const descriptor=Object.getOwnPropertyDescriptor(process,'platform')!,temporary=captureTempDir('wo5-capture-fallback-open-race-');
  const root=join(temporary,'capture'),parent=join(root,'screenshots'),outside=join(temporary,'outside');
  mkdirSync(root);mkdirSync(parent);mkdirSync(outside);
  try{
@@ -197,26 +182,22 @@ it('QA r3 unsupported-platform parent swaps cannot create even an empty outside 
   writeSwap.beforeOpen=()=>{renameSync(parent,join(root,'original'));symlinkSync(outside,parent,'dir');};
   await expect(writeCaptureFile(root,'screenshots/proof.png','outside')).rejects.toThrow();
   expect(readdirSync(outside)).toEqual([]);
- }finally{Object.defineProperty(process,'platform',descriptor);rmSync(temporary,{recursive:true,force:true});}
+ }finally{Object.defineProperty(process,'platform',descriptor);}
 });
 
 it.skipIf(process.platform!=='linux')('creates a missing output root component by component and refuses nonempty reuse',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-prepare-')),out=join(temporary,'nested','capture');
- try{
-  expect(await prepareCaptureOutput(out)).toBe(out);expect(readdirSync(out)).toEqual([]);
-  await writeCaptureFile(out,'report.json','prepared');
-  await expect(prepareCaptureOutput(out)).rejects.toThrow('fresh, empty');
-  expect(readFileSync(join(out,'report.json'),'utf8')).toBe('prepared');
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ const temporary=captureTempDir('wo5-capture-prepare-'),out=join(temporary,'nested','capture');
+ expect(await prepareCaptureOutput(out)).toBe(out);expect(readdirSync(out)).toEqual([]);
+ await writeCaptureFile(out,'report.json','prepared');
+ await expect(prepareCaptureOutput(out)).rejects.toThrow('fresh, empty');
+ expect(readFileSync(join(out,'report.json'),'utf8')).toBe('prepared');
 });
 it.skipIf(process.platform!=='linux')('pins nested directory creation when a parent is swapped immediately before mkdir',async()=>{
- const temporary=mkdtempSync(join(tmpdir(),'wo5-capture-child-mkdir-race-')),root=join(temporary,'capture'),parent=join(root,'screenshots'),outside=join(temporary,'outside');
+ const temporary=captureTempDir('wo5-capture-child-mkdir-race-'),root=join(temporary,'capture'),parent=join(root,'screenshots'),outside=join(temporary,'outside');
  mkdirSync(root);mkdirSync(parent);mkdirSync(outside);
- try{
-  writeSwap.beforeMkdir=()=>{
-   renameSync(root,join(temporary,'original'));symlinkSync(outside,root,'dir');
-  };
-  await expect(writeCaptureFile(root,'screenshots/nested/proof.png','outside')).rejects.toThrow();
-  expect(readdirSync(outside)).toEqual([]);
- }finally{rmSync(temporary,{recursive:true,force:true});}
+ writeSwap.beforeMkdir=()=>{
+  renameSync(root,join(temporary,'original'));symlinkSync(outside,root,'dir');
+ };
+ await expect(writeCaptureFile(root,'screenshots/nested/proof.png','outside')).rejects.toThrow();
+ expect(readdirSync(outside)).toEqual([]);
 });

@@ -1,4 +1,5 @@
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {HarnessError,type HostCommand,type Thread} from '../contracts/index.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
@@ -39,7 +40,7 @@ export function createWorkspaceCanvas(preset:CanvasLayout['preset'],label:string
 
 function initial():WorkspaceState{const canvas=createWorkspaceCanvas('workspace','Workspace','workspace-default');return{version:1,revision:0,activeCanvasId:canvas.id,canvases:[canvas],profiles:[],disabledKinds:[],integrations:structuredClone(DEFAULT_INTEGRATIONS)};}
 function terminalReferences(state:WorkspaceState){
- for(const canvas of [...state.canvases,...state.profiles.flatMap(profile=>profile.canvases)])for(const panel of canvas.panels)if(panel.kind==='terminal'&&!panel.binding.terminalId)panel.binding.terminalId='terminal-'+createHash('sha256').update(panel.id).digest('hex').slice(0,32);
+ for(const canvas of [...state.canvases,...state.profiles.flatMap(profile=>profile.canvases)])for(const panel of canvas.panels)if(panel.kind==='terminal'&&!panel.binding.terminalId)panel.binding.terminalId='terminal-'+sha256Hex(panel.id).slice(0,32);
  return state;
 }
 

@@ -1,4 +1,5 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, unlinkSync, writeSync, type BigIntStats} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {crc32, inflateSync} from 'node:zlib';
@@ -234,7 +235,7 @@ export class VerificationArtifactStore {
       if (!retainedFile.isFile() || retainedFile.nlink !== 1n || !sameIdentity(written, identity(retainedFile)))
         throw denied('Verification artifact was replaced during publication.');
       const record = verificationArtifactRecordSchema.parse({version: 1, ref, owner, executionId: input.executionId, kind: input.kind,
-        mediaType: input.kind === 'LOG' ? 'text/plain; charset=utf-8' : 'image/png', sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length,
+        mediaType: input.kind === 'LOG' ? 'text/plain; charset=utf-8' : 'image/png', sha256: sha256Hex(bytes), byteLength: bytes.length,
         viewport: input.viewport ?? null, truncated: input.truncated ?? false, identity: written, createdAt: new Date().toISOString()});
       this.store.internal('verification.artifact', owner.threadId, () => {
         currentThread(this.store, owner, true); this.checkBudget(owner, input.executionId, bytes.length);
@@ -280,7 +281,7 @@ export class VerificationArtifactStore {
       const after = fstatSync(file, {bigint: true});
       if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs || after.nlink !== 1n ||
           !sameIdentity(metadata.identity, identity(lstatSync(path, {bigint: true}))) || digest(this.root(false)) !== digest(root) ||
-          createHash('sha256').update(bytes).digest('hex') !== metadata.sha256)
+          sha256Hex(bytes) !== metadata.sha256)
         throw denied('Verification artifact changed while being read.');
       return {metadata, bytes};
     } finally {closeSync(file);}

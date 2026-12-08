@@ -4,6 +4,7 @@ import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/con
 import { Store } from '../packages/storage/store.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
 import { MemoryExtractionCoordinator } from '../packages/core/memory-extraction.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 async function fixture() {
   const f = await memoryFixture(store => store.internal('fixture-model', 'thread', () => store.put('thread', 'thread', 'thread', {...store.get<Record<string, unknown>>('thread', 'thread')!, modelId: 'provider/model'})));
@@ -14,7 +15,7 @@ afterEach(() => {vi.useRealTimers();});
 const source = {threadId: 'thread', runId: 'run', epoch: 1};
 function adapter(run: (input: StartRun, callbacks: RuntimeCallbacks) => void | Promise<void>, dispose = async () => {}) {
   let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {configure: value => {callbacks = value;}, models: async () => [], start: async input => run(input, callbacks), followUp: async () => {throw new Error('No continuation');}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose};
+  const runtime: RuntimeAdapter = testRuntimeAdapter({configure: value => {callbacks = value;}, start: async input => run(input, callbacks), followUp: async () => {throw new Error('No continuation');}, dispose});
   return runtime;
 }
 

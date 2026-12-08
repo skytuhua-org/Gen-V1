@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Json } from './hash.ts';
 import { types } from 'node:util';
 import type { ContextRelevanceObservationV1 } from '../contracts/request-context.ts';
 import { createRelevanceObserver } from './context-relevance.ts';
@@ -83,7 +83,7 @@ export function createHostRelevanceObserver() {
       const retainedTailStart = sequence - LIMITS.recentRequests;
       const segments = state.results.filter(result => result.inputSequence < retainedTailStart).map(result => ({ ...result, protected: protect }));
       if (!segments.length) return undefined;
-      const cutId = createHash('sha256').update(JSON.stringify([owner.binding, segments, state.omitted])).digest('hex');
+      const cutId = sha256Json([owner.binding, segments, state.omitted]);
       if (cutId === state.report?.cutId) return state.report;
       const observation = state.observer.observe({ cutId, retainedTailStart, inspectionBudgetBytes: LIMITS.inspectionBytes, segments });
       if (!observation) return undefined;

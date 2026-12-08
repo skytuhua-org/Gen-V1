@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../../packages/core/hash.ts';
 import { execFileSync } from 'node:child_process';
 import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
@@ -75,7 +75,7 @@ const git = (args: string[], cwd = root) => execFileSync('git', args, { cwd, enc
 export function trackedSuiteMatchesCommit(repository = root): boolean {
   return git(['status', '--porcelain', '--untracked-files=all', '--', ...lockedSources], repository) === '';
 }
-export const sha256 = (content: string | Uint8Array) => createHash('sha256').update(content).digest('hex');
+export const sha256 = sha256Hex;
 const hashJson = (content: unknown) => sha256(JSON.stringify(content));
 async function hashes(paths: string[]) {
   return Object.fromEntries(await Promise.all(paths.map(async path => [path, sha256(await readFile(join(root, path)))])));

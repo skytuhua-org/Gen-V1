@@ -2,7 +2,7 @@
 // `storeThreadAttachment` is the shared attachment write extracted from the
 // `resource.upload` command so generated files and user uploads behave identically:
 // `wx` semantics, idempotent-by-id re-stores, and a DUPLICATE_COMMAND on byte drift.
-import { createHash } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { mkdir, writeFile } from "node:fs/promises";
 import { basename, resolve, sep } from "node:path";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
@@ -91,7 +91,7 @@ export function validateImageBytes(input: Uint8Array): ValidatedImage {
   const size = format === "png" ? pngSize(input) : format === "jpeg" ? jpegSize(input) : webpSize(input);
   if (!size || !format) throw new HarnessError("INVALID_OUTPUT", "Generated image is not a PNG, JPEG or WebP file");
   if (size.width > GENERATED_IMAGE_MAX_DIMENSION || size.height > GENERATED_IMAGE_MAX_DIMENSION) throw new HarnessError("INVALID_OUTPUT", "Generated image exceeds the 4096 pixel dimension limit");
-  return { format, width: size.width, height: size.height, bytes: input.length, sha256: createHash("sha256").update(input).digest("hex") };
+  return { format, width: size.width, height: size.height, bytes: input.length, sha256: sha256Hex(input) };
 }
 
 const safeName = (name: string) => basename(name).replace(/[^a-zA-Z0-9._ -]/g, "_");
@@ -155,7 +155,7 @@ export async function storeThreadAttachment(
   extra?: { id?: string; fileName?: string; provenance?: ResourceGrant["provenance"] },
 ): Promise<StoredAttachment> {
   const label = safeName(name);
-  const uploadKey = createHash("sha256").update(commandId).digest("hex");
+  const uploadKey = sha256Hex(commandId);
   return writeThreadAttachment(store, threadId, extra?.fileName ?? `${uploadKey}-${label}`, label, data, extra?.id ?? commandId, extra?.provenance);
 }
 

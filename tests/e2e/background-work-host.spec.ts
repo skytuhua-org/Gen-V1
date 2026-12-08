@@ -322,7 +322,7 @@ test('actual App keeps focus identity across schedule pause and output disclosur
   await expect.poll(() => page.evaluate(() => document.activeElement?.closest('.background-schedule')?.getAttribute('data-wakeup-id'))).toBe(wakeupId);
 
   const owned = card(page, seeded.work.workId);
-  const outputButton = owned.getByRole('button', { name: 'Output for' });
+  const outputButton = owned.getByRole('button', { name: 'Output for Blocked host step', exact: true });
   await outputButton.focus();
   await page.keyboard.press('Enter');
   await expect(owned.locator('.background-output')).toBeVisible();

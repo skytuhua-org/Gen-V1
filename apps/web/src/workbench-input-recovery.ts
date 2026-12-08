@@ -3,9 +3,24 @@ import {journalCompareAndSwap,journalEntries,journalFlush,journalReadRecord} fro
 
 type RecoveryReceipt={commandId:string;eventSeq:number;result:WorkbenchInputRecoveryResultV1};
 export const recoveryCommandKey=(owner:LogicalOwnerV1,inputId:string)=>`source-input-recovery:${encodeURIComponent(JSON.stringify([owner.threadId,owner.projectId,owner.workspaceId,inputId]))}`;
+const recoveryKeyTarget=(key:string):{owner:LogicalOwnerV1;inputId:string}|undefined=>{
+ if(!key.startsWith('source-input-recovery:'))return undefined;
+ try{
+  const decoded=JSON.parse(decodeURIComponent(key.slice('source-input-recovery:'.length))) as unknown;
+  if(!Array.isArray(decoded)||decoded.length!==4||decoded.some(value=>value!==null&&typeof value!=='string'))return undefined;
+  return {owner:{threadId:decoded[0] as string,projectId:decoded[1] as string|null,workspaceId:decoded[2] as string|null},inputId:decoded[3] as string};
+ }catch{return undefined;}
+};
 export async function pendingInputRecoveries(owner:LogicalOwnerV1):Promise<WorkbenchInputRecoveryRequestV1[]>{
  const pending:WorkbenchInputRecoveryRequestV1[]=[];
- for(const {key,record} of await journalEntries())if(key.startsWith('source-input-recovery:')&&record.value){const value=workbenchInputRecoveryRequestV1Schema.parse(record.value);if(sameLogicalOwner(value.logicalOwner,owner)&&key===recoveryCommandKey(owner,value.inputId))pending.push(value);}
+ for(const {key,record} of await journalEntries()){
+  const target=recoveryKeyTarget(key);
+  if(!target||!sameLogicalOwner(target.owner,owner)||!record.value)continue;
+  let value:WorkbenchInputRecoveryRequestV1;
+  try{value=workbenchInputRecoveryRequestV1Schema.parse(record.value);}
+  catch(cause){throw Error('The active recovery command is unreadable. Keep this window open and retry after the journal recovers.',{cause});}
+  if(sameLogicalOwner(value.logicalOwner,owner)&&key===recoveryCommandKey(owner,value.inputId))pending.push(value);
+ }
  return pending;
 }
 
@@ -22,7 +37,7 @@ export async function recoverWorkbenchInput(owner:LogicalOwnerV1,inputId:string,
    if(!await journalCompareAndSwap(key,record?.generation,request))continue;
    continue;
   }
-  const request=workbenchInputRecoveryRequestV1Schema.parse(record.value);
+  let request:WorkbenchInputRecoveryRequestV1;try{request=workbenchInputRecoveryRequestV1Schema.parse(record.value);}catch(cause){throw Error('The active recovery command is unreadable. Keep this window open and retry after the journal recovers.',{cause});}
   if(!sameLogicalOwner(request.logicalOwner,owner)||request.inputId!==inputId)throw Error('The recovery command owner changed.');
   if(request.action!==action)throw Error(`The earlier result is uncertain. Retry ${request.action} before choosing another action.`);
   let receipt:RecoveryReceipt;
