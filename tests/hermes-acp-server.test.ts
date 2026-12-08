@@ -1,12 +1,14 @@
 import {afterEach,expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import {PassThrough} from 'node:stream';
 import {createServer,type IncomingMessage,type Server,type ServerResponse} from 'node:http';
 import {createHermesAcpServer} from '../packages/runtime-hermes/acp-server.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../packages/runtime/model-only.ts';
 
+const finalFrame=(content:string,extra:Record<string,unknown>={})=>({type:'final',contentBytes:Buffer.byteLength(content),contentSha256:createHash('sha256').update(content,'utf8').digest('hex'),...extra});
 const owned:Server[]=[];afterEach(async()=>{for(const server of owned.splice(0)){server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));}});
 async function broker(handle:(request:IncomingMessage,response:ServerResponse)=>void){const server=createServer(handle);owned.push(server);await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));return`http://127.0.0.1:${(server.address() as {port:number}).port}/model`;}
-function client(url:string){const input=new PassThrough(),output=new PassThrough(),messages:{id?:unknown;method?:string;params:{update?:unknown};result:Record<string,unknown>;error:{code?:number}}[]=[];let pending='';output.setEncoding('utf8');output.on('data',chunk=>{pending+=chunk;let newline:number;while((newline=pending.indexOf('\n'))>=0){messages.push(JSON.parse(pending.slice(0,newline)));pending=pending.slice(newline+1);}});const server=createHermesAcpServer({input,output,brokerUrl:url,jobKey:'owned-job-key-1234567890',modelId:'openai/model'});let id=0;return{input,messages,server,async request(method:string,params:unknown){const current=++id;input.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');await vi.waitFor(()=>expect(messages.some(message=>message.id===current)).toBe(true));return messages.find(message=>message.id===current)!;}};}
+function client(url:string){const input=new PassThrough(),output=new PassThrough(),messages:{id?:unknown;method?:string;params:{update?:unknown};result:Record<string,unknown>;error:{code?:number;data?:unknown}}[]=[];let pending='';output.setEncoding('utf8');output.on('data',chunk=>{pending+=chunk;let newline:number;while((newline=pending.indexOf('\n'))>=0){messages.push(JSON.parse(pending.slice(0,newline)));pending=pending.slice(newline+1);}});const server=createHermesAcpServer({input,output,brokerUrl:url,jobKey:'owned-job-key-1234567890',modelId:'openai/model'});let id=0;return{input,messages,server,async request(method:string,params:unknown){const current=++id;input.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');await vi.waitFor(()=>expect(messages.some(message=>message.id===current)).toBe(true));return messages.find(message=>message.id===current)!;}};}
 it('runs the original ACP handshake and returns Hermes tool-call text verbatim after broker completion',async()=>{
  let received:unknown,authorization:string|undefined;const text='<tool_call>{"name":"skill_manage","arguments":{"action":"create"}}</tool_call>\n日本語';
  const url=await broker((request,response)=>{authorization=request.headers.authorization;let content='';request.on('data',(chunk:Buffer)=>{content+=chunk;});request.on('end',()=>{received=JSON.parse(content);response.setHeader('content-type','application/json');response.end(JSON.stringify({content:text,usage:{inputTokens:12,outputTokens:5,cost:null}}));});});
@@ -34,7 +36,7 @@ it('forwards ordered broker deltas incrementally without duplicating the final c
   response.write(JSON.stringify({type:'delta',sequence:1,text:'hel'})+'\n');
   setTimeout(()=>{
    response.write(JSON.stringify({type:'delta',sequence:2,text:'lo'})+'\n');
-   response.end(JSON.stringify({type:'final',content:'hello',usage:{inputTokens:3,outputTokens:2,cacheReadTokens:0,cacheWriteTokens:null,cost:null}})+'\n');
+   response.end(JSON.stringify(finalFrame('hello',{usage:{inputTokens:3,outputTokens:2,cacheReadTokens:0,cacheWriteTokens:null,cost:null}}))+'\n');
   },10);
  });
  const c=client(url);try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
@@ -46,12 +48,27 @@ it('forwards ordered broker deltas incrementally without duplicating the final c
 });
 it('rejects stream gaps and final content that does not exactly match transported deltas',async()=>{
  for(const frames of [
-  [{type:'delta',sequence:2,text:'x'},{type:'final',content:'x'}],
-  [{type:'delta',sequence:1,text:'x'},{type:'final',content:'xy'}],
+  [{type:'delta',sequence:2,text:'x'},finalFrame('x')],
+  [{type:'delta',sequence:1,text:'x'},finalFrame('xy')],
  ]){
   const c=client(await broker((_request,response)=>{response.writeHead(200,{'content-type':'application/x-ndjson'});response.end(frames.map(frame=>JSON.stringify(frame)).join('\n')+'\n');}));
   try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
    expect((await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]})).error?.code).toBe(-32001);
+  }finally{await c.server.close();}
+ }
+});
+it('preserves structured broker error codes without exposing internals',async()=>{
+ for(const [status,body,expected] of [
+  [413,{error:'The owned model request could not finish.',code:'HERMES_CONTEXT_BYTE_LIMIT'},'HERMES_CONTEXT_BYTE_LIMIT'],
+  [200,null,'HERMES_WIRE_BYTE_LIMIT'],
+ ] as const){
+  const c=client(await broker((_request,response)=>{
+   if(status===413){response.writeHead(413,{'content-type':'application/json'});response.end(JSON.stringify(body));}
+   else{response.writeHead(200,{'content-type':'application/x-ndjson'});response.end(JSON.stringify({type:'error',code:'HERMES_WIRE_BYTE_LIMIT',error:'The owned model request could not finish.'})+'\n');}
+  }));
+  try{await c.request('initialize',{protocolVersion:1});const session=(await c.request('session/new',{cwd:'x',mcpServers:[]})).result.sessionId;
+   const result=await c.request('session/prompt',{sessionId:session,prompt:[{type:'text',text:'hello'}]});
+   expect(result.error?.code).toBe(-32001);expect(result.error?.data).toEqual({code:expected});
   }finally{await c.server.close();}
  }
 });

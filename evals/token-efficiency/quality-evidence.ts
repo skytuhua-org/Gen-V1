@@ -5,6 +5,7 @@ import {
   qualityCaseSchema, sealedArmMappingSchema, qualityExecutionSchema,
   type QualityBatchInput, type QualityCase, type QualityExecution, type SealedArmMapping,
 } from './quality.ts';
+import { compareText } from './driver-common.ts';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const jsonValue: z.ZodType<unknown> = z.json();
@@ -159,10 +160,6 @@ function executionFor(slot: QualityEvidenceSlot, row: QualityEvidenceRow | undef
     taskRetries,
     artifactDigest: null,
   };
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 function exactTestDescription(check: z.infer<typeof checkSchema>) {

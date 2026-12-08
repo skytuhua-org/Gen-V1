@@ -62,8 +62,10 @@ async function canonicalProfile(dataDir: string): Promise<string> {
 const profileBinding = (profile: string) => profile.toLowerCase();
 
 /** Explicit first creation. Existing or partially initialized custody is never
- * overwritten. Ordinary reopen must use openEffectKey instead. */
-export async function initializeEffectKey(dataDir: string, options: Pick<KeyOptions, 'codec'> & { keyId?: string } = {}): Promise<EffectKeyCustody> {
+ * overwritten; the resume option only tolerates the already-created directory
+ * left by a crashed first initialization, while exclusive file creation still
+ * refuses any existing key. Ordinary reopen must use openEffectKey instead. */
+export async function initializeEffectKey(dataDir: string, options: Pick<KeyOptions, 'codec'> & { keyId?: string; resumeExistingDirectory?: boolean } = {}): Promise<EffectKeyCustody> {
   let key: Buffer | undefined;
   try {
     const profile = await canonicalProfile(dataDir), keyId = keyIdentity.parse(options.keyId ?? randomUUID());
@@ -72,7 +74,7 @@ export async function initializeEffectKey(dataDir: string, options: Pick<KeyOpti
     const protectedKey = await (options.codec ?? windowsSecretCodec()).protect(JSON.stringify({ version: 1, keyId, profile: profileBinding(profile), key: key.toString('hex') }));
     const serialized = JSON.stringify(envelope.parse({ version: 1, keyId, protectedKey }));
     await withPathGuard([{ path: profile, leaf: false, allowChildWrites: true }], new AbortController().signal, async () => {
-      await mkdir(directory, { mode: 0o700 });
+      await mkdir(directory, { mode: 0o700, recursive: options.resumeExistingDirectory === true });
       await withPathGuard([{ path: directory, leaf: false, allowChildWrites: true, childWriteRoot: profile }], new AbortController().signal, async () => {
         const file = await open(path, 'wx', 0o600);
         try { await file.writeFile(serialized, 'utf8'); await file.sync(); }

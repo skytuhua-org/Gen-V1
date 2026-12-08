@@ -5,6 +5,7 @@ import {
   CONTROL_MAX_OBSERVATION_AGE_MS,
   CONTROL_MIN_DISPATCH_INTERVAL_MS,
   CONTROL_QUEUE_CAP,
+  classifyControlAction,
   type ControlDriverRegistrationV1,
   type ControlTargetIdentityV1,
   type InteractiveGrantV1,
@@ -236,6 +237,42 @@ describe('M16-D05/S07 effect classification at the input boundary', () => {
     expect(codeOf(() => dispatcher.enqueue({ grant: grantValue, action: { action: 'NAVIGATE', redactedParameters: { url: 'https://app.example' } }, observation: observation(now.value) }))).toBe('APPROVAL_REQUIRED');
     expect(calls.dispatch).toHaveLength(0);
     await dispatcher.stop();
+  });
+
+  it('accepts only strict bounded TYPE text and never dispatches malformed input', async () => {
+    const { dispatcher, calls, now } = harness();
+    const grantValue = grant(now.value);
+    const valid = dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters: { text: 'hello' } }, observation: observation(now.value) });
+    await dispatcher['draining'];
+    expect(valid.outcome).toBe('DISPATCHED');
+    const longest = dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters: { text: 'x'.repeat(2000) } }, observation: observation(now.value) });
+    await dispatcher['draining'];
+    expect(longest.outcome).toBe('DISPATCHED');
+    expect(calls.dispatch).toHaveLength(2);
+
+    const invalid: Record<string, unknown>[] = [
+      {},
+      { text: undefined },
+      { text: 5 },
+      { text: '' },
+      { text: 'x'.repeat(2001) },
+      { text: 'hello', extra: true },
+    ];
+    for (const redactedParameters of invalid) {
+      expect(codeOf(() => dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters }, observation: observation(now.value) }))).toBe('INVALID_INPUT');
+    }
+    expect(calls.dispatch).toHaveLength(2);
+    await dispatcher.stop();
+  });
+
+  it('classifies malformed TYPE input as denial and scans credential terms through the full text', () => {
+    expect(classifyControlAction('TYPE', { text: 5 })).toBe('DENY');
+    expect(classifyControlAction('TYPE', { text: 'hello', extra: true })).toBe('DENY');
+    expect(classifyControlAction('TYPE', { password: 'hunter2' })).toBe('DENY');
+    const { dispatcher, now } = harness();
+    const grantValue = grant(now.value);
+    const lateCredential = `${'x'.repeat(41)} token`;
+    expect(codeOf(() => dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters: { text: lateCredential } }, observation: observation(now.value) }))).toBe('CAPABILITY_DENIED');
   });
 
   it('an action absent from the consent deny-defaults even when classified consented', async () => {
