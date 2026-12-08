@@ -260,7 +260,7 @@ for(const settled of [false,true])for(const outcome of ['accepted','rejected'] a
    await expect(options(page,'Selected conversation')).toBeFocused();
   }else{
    await page.evaluate(()=>window.sidebarPresentation.accept!());
-   await expect(page.getByRole('status').filter({hasText:settled?'returned to your threads':'settled'})).toHaveCount(1);
+   await expect(page.locator('.sr-only[role="status"]')).toHaveText(`"Selected conversation" ${settled?'restored to working':'settled'}`);
    await expect(settledRow).toHaveCount(settled?0:1);
    await expect(page.getByRole('button',{name:'Selected conversation Ready',exact:true})).toBeFocused();
   }
