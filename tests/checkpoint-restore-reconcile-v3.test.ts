@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { mkdir, mkdtemp, readFile, utimes, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, open, readFile, utimes, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
@@ -160,6 +160,44 @@ it("sweeps stale restore temp files a killed apply left behind", async () => {
   await expect(readFile(orphan)).rejects.toThrow();
   // A fresh temp may belong to a concurrent restore and is never touched.
   expect(await readFile(fresh, "utf8")).toBe("concurrent-writer\n");
+});
+
+it("flushes restore file bytes and directory entries before recording success", async () => {
+  const { root, project, service, owner } = await fixture();
+  await writeFile(join(project, "a.txt"), "a-old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+  await writeFile(join(project, "a.txt"), "a-new\n");
+  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["a.txt"], approvalId: "approval-durable" });
+  const probe = await open(join(root, "sync-probe"), "w");
+  const fileHandlePrototype = Object.getPrototypeOf(probe) as { sync: () => Promise<void> };
+  await probe.close();
+  const sync = vi.spyOn(fileHandlePrototype, "sync");
+  try {
+    const applied = await service.applyRestore(owner, { planId: plan.id, approvalId: "approval-durable", root: project });
+    expect(applied.state).toBe("APPLIED");
+    // POSIX: pre-restore blob file+directory sync, then restored file+directory sync.
+    // Windows has no portable directory flush through Node, so only the file syncs are required there.
+    expect(sync).toHaveBeenCalledTimes(process.platform === "win32" ? 2 : 4);
+  } finally {
+    sync.mockRestore();
+  }
+});
+
+it("flushes a reused checkpoint blob before reporting success", async () => {
+  const { root, project, service, owner } = await fixture();
+  await writeFile(join(project, "a.txt"), "same-bytes\n");
+  await service.create({ owner, root: project, paths: ["a.txt"] });
+  const probe = await open(join(root, "sync-probe"), "w");
+  const fileHandlePrototype = Object.getPrototypeOf(probe) as { sync: () => Promise<void> };
+  await probe.close();
+  const sync = vi.spyOn(fileHandlePrototype, "sync");
+  try {
+    const checkpoint = await service.create({ owner, root: project, paths: ["a.txt"] });
+    expect(checkpoint.id).toBeTruthy();
+    expect(sync).toHaveBeenCalledTimes(process.platform === "win32" ? 1 : 2);
+  } finally {
+    sync.mockRestore();
+  }
 });
 
 it("records a per-path receipt on the finished plan", async () => {

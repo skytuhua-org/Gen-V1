@@ -39,6 +39,15 @@ const REPOSITORY_RECIPE_KIND = "workspaceRepositoryRecipe" as const;
 // Own temp files left behind by a killed writeRestored; see sweepRestoreTemps.
 const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
 
+/** Persist the final directory entry state before reporting a file write complete. */
+async function syncDirectory(directory: string): Promise<void> {
+  // Node exposes no portable directory flush on Windows; POSIX directory fsync
+  // is supported and required here before a durable success receipt is recorded.
+  if (process.platform === "win32") return;
+  const handle = await open(directory, "r");
+  try { await handle.sync(); } finally { await handle.close(); }
+}
+
 function invalidCheckpointState(): never {
   throw new HarnessError('WORKSPACE_CHECKPOINT_STORE_INVALID', 'Durable workspace checkpoint state is invalid.');
 }
@@ -262,11 +271,21 @@ export class CheckpointService {
       previousHash = await withPathGuard(
         [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }],
         signal,
-        async () => sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1)),
+        async () => {
+          const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
+          if (digest === ref) {
+            const file = await open(target, "r");
+            try { await file.sync(); } finally { await file.close(); }
+          }
+          return digest;
+        },
       );
       // Reuse verified bytes without a write lease or replacement. Another
       // checkpoint reader may still hold a deny-delete pin on this blob.
-      if (previousHash === ref) return ref;
+      if (previousHash === ref) {
+        await syncDirectory(this.blobRoot);
+        return ref;
+      }
     } catch (error) {
       if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
     }
@@ -309,6 +328,7 @@ export class CheckpointService {
         }
       },
     );
+    await syncDirectory(this.blobRoot);
     return ref;
   }
 
@@ -771,6 +791,7 @@ export class CheckpointService {
           }
           if (entry.before === null) {
             await rm(absolute, { force: true });
+            await syncDirectory(dirname(absolute));
           } else {
             await this.writeRestored(absolute, entry.before, nowBytes, signal);
           }
@@ -897,6 +918,7 @@ export class CheckpointService {
           let tempIdentity: { dev: bigint; ino: bigint };
           try {
             await file.writeFile(bytes);
+            await file.sync();
             const info = await file.stat({ bigint: true });
             tempIdentity = { dev: info.dev, ino: info.ino };
           } finally {
@@ -925,6 +947,7 @@ export class CheckpointService {
         }
       },
     );
+    await syncDirectory(directory);
   }
 
   /** Atomically move the plan out of PREVIEW; returns whether this call won. */
