@@ -38,10 +38,14 @@ type CursorSdk = Pick<typeof import('@cursor/sdk'), 'Cursor' | 'Agent' | 'JsonlL
 const aborted = () => new HarnessError('OFFICIAL_RUN_ABORTED', 'Official Cursor run authority was revoked.');
 const invalid = () => new HarnessError('OFFICIAL_PROTOCOL_INVALID', 'Official Cursor returned invalid session or run evidence.');
 const sessionValid = (id: unknown): id is string => typeof id === 'string' && /^[A-Za-z0-9_-]{1,200}$/.test(id) && !id.startsWith('bc-');
+const exactCounter = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
+const boundedNativeString = (value: unknown, bytes = 200): value is string => typeof value === 'string' && value.length > 0 && Buffer.byteLength(value, 'utf8') <= bytes && !/[\u0000-\u001f\u007f-\u009f]/.test(value);
+const MAX_CATALOG_ROWS = 1000;
+const MAX_PENDING_MCP_CALLS = 128;
 const safeCodes = new Set(['ACCOUNT_IDENTITY_MISMATCH', 'OFFICIAL_SUBSCRIPTION_REQUIRED', 'OFFICIAL_MODEL_UNAVAILABLE', 'OFFICIAL_SESSION_MISMATCH', 'OFFICIAL_PROTOCOL_INVALID', 'OFFICIAL_RUN_ABORTED', 'OFFICIAL_TOOL_POLICY', 'OFFICIAL_WORKSPACE_UNSUPPORTED']);
 
 export function cursorUsageCounters(raw: Partial<Record<keyof CursorUsageCounters, unknown>> | null | undefined): CursorUsageCounters {
-  const counter = (value: unknown) => typeof value === 'number' && Number.isFinite(value) ? value : null;
+  const counter = exactCounter;
   return {
     input: counter(raw?.input), output: counter(raw?.output), cacheRead: counter(raw?.cacheRead),
     cacheWrite: counter(raw?.cacheWrite), reasoning: counter(raw?.reasoning),
@@ -54,11 +58,13 @@ export function cursorSafeError(error: unknown): { type: 'error'; code: string; 
   return { type: 'error', code, message };
 }
 function supportedSelection(row: ModelListItem): boolean {
-  return !row.parameters?.length && (!row.variants?.length || row.variants.some(variant => variant.isDefault && variant.params.length === 0 && !variant.isMaxMode));
+  const parameters = row.parameters, variants = row.variants;
+  if ((parameters !== undefined && (!Array.isArray(parameters) || parameters.length > 100)) || (variants !== undefined && (!Array.isArray(variants) || variants.length > 100))) return false;
+  return !parameters?.length && (!variants?.length || variants.some(variant => variant && typeof variant === 'object' && variant.isDefault && Array.isArray(variant.params) && variant.params.length === 0 && !variant.isMaxMode));
 }
 function catalogModels(rows: ModelListItem[]): ModelInfo[] {
-  if (!Array.isArray(rows)) throw invalid();
-  return rows.filter(row => typeof row.id === 'string' && /^[^\s\u0000]{1,200}$/.test(row.id) && typeof row.displayName === 'string' && supportedSelection(row)).map(row => ({ id: `cursor-sdk/${row.id}`, provider: 'cursor-sdk', name: row.displayName }));
+  if (!Array.isArray(rows) || rows.length > MAX_CATALOG_ROWS) throw invalid();
+  return rows.filter(row => row && typeof row === 'object' && boundedNativeString(row.id) && !/\s/.test(row.id) && boundedNativeString(row.displayName) && supportedSelection(row)).map(row => ({ id: `cursor-sdk/${row.id}`, provider: 'cursor-sdk', name: row.displayName }));
 }
 /** Canonical checkpoint history is distinct from a streamed input echo. */
 function canonicalUserText(row: AgentMessage, sessionId: string): string | undefined {
@@ -148,7 +154,7 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
   }
   if (!init.mcp || typeof init.systemPrompt !== 'string' || !init.systemPrompt.trim()) throw invalid();
   const url = new URL(init.mcp.url);
-  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/mcp' || url.username || url.password || url.search || url.hash || !url.port || Object.keys(init.mcp.headers).length !== 1 || !/^Bearer [^\s]+$/.test(init.mcp.headers.Authorization ?? init.mcp.headers.authorization ?? '') || !Array.isArray(init.mcp.names) || init.mcp.names.some(name => !/^[a-z][a-z0-9_]*$/.test(name))) throw invalid();
+  if (url.protocol !== 'http:' || url.hostname !== '127.0.0.1' || url.pathname !== '/mcp' || url.username || url.password || url.search || url.hash || !url.port || Object.keys(init.mcp.headers).length !== 1 || !/^Bearer [^\s]+$/.test(init.mcp.headers.Authorization ?? init.mcp.headers.authorization ?? '') || !Array.isArray(init.mcp.names) || init.mcp.names.some(name => !/^[a-z][a-z0-9_]{0,99}$/.test(name))) throw invalid();
   if((init.modelOnly!==undefined&&typeof init.modelOnly!=='boolean')||(init.modelOnly&&init.mcp.names.length))throw invalid();
   if (init.sessionId && !sessionValid(init.sessionId)) throw invalid();
   if (init.sessionId) await readHistory(init.sessionId);
@@ -210,14 +216,19 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
           // Task execution is excluded by the MCP-only tool capability above.
           if (frame.type === 'tool_call') {
             if(init.modelOnly)throw new HarnessError('MODEL_ONLY_TOOL_DENIED','The native model attempted to execute a tool.');
+            if (!boundedNativeString(frame.call_id) || !boundedNativeString(frame.name) || /\s/.test(frame.name) || !['running', 'completed', 'error'].includes(frame.status)) throw invalid();
             const allowed = new Set(init.mcp!.names.flatMap(name => [name, `host__${name}`, `mcp__host__${name}`]));
             const fields = frame.args as { providerIdentifier?: unknown; toolName?: unknown } | undefined;
             const args = { ...mcpCalls.get(frame.call_id), ...fields };
-            if (frame.name === 'mcp') mcpCalls.set(frame.call_id, args);
+            if (frame.name === 'mcp') {
+              if (!mcpCalls.has(frame.call_id) && mcpCalls.size >= MAX_PENDING_MCP_CALLS) throw invalid();
+              mcpCalls.set(frame.call_id, args);
+            }
             const knownIdentity = args.providerIdentifier === 'host' && typeof args.toolName === 'string' && init.mcp!.names.includes(args.toolName);
             const partialIdentity = frame.status === 'running' && (args.providerIdentifier === undefined || args.providerIdentifier === 'host') && (args.toolName === undefined || (typeof args.toolName === 'string' && init.mcp!.names.includes(args.toolName)));
             const nativeMcp = frame.name === 'mcp' && (knownIdentity || partialIdentity);
             if (!nativeMcp && !allowed.has(frame.name)) throw new HarnessError('OFFICIAL_TOOL_POLICY', 'Cursor exposed an unexpected tool.');
+            if (frame.name === 'mcp' && frame.status !== 'running') mcpCalls.delete(frame.call_id);
             evidence = true;
           }
           if (frame.type === 'assistant') {
@@ -225,7 +236,11 @@ export async function runCursorWorker(init: CursorWorkerInit, emit: (event: Curs
             if(init.purpose==='prediction'&&Buffer.byteLength(output)+Buffer.byteLength(text)>PREDICTION_MAX_OUTPUT_BYTES){await bounded(run.cancel(),500,'Prediction cancellation grace elapsed.').catch(()=>{});throw new HarnessError('PREDICTION_OUTPUT_LIMIT','The prediction exceeded its output limit.');}
             output += text; if (output) evidence = true;
           }
-          if (frame.type === 'usage') usage = { inputTokens: frame.usage.inputTokens, outputTokens: frame.usage.outputTokens };
+          if (frame.type === 'usage') {
+            const counters = (frame as { usage?: { inputTokens?: unknown; outputTokens?: unknown } }).usage;
+            if (!counters || typeof counters !== 'object') throw invalid();
+            usage = { inputTokens: exactCounter(counters.inputTokens), outputTokens: exactCounter(counters.outputTokens) };
+          }
         }
         const result = await run.wait();
         if (closed) throw aborted();
