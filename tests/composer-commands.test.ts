@@ -149,6 +149,8 @@ describe('slash-command palette', () => {
     const catalog = {scope: {kind: 'personal'}, sources: [source('one', 'Missing one')], skills: [], inventoryRevision: 'a'.repeat(64), nextCursor: null};
     const page = await openPage(catalog);
     try {
+      const {readFileSync} = await import('node:fs');
+      await page.addStyleTag({content: readFileSync('apps/web/src/composer-commands.css', 'utf8')});
       const area = page.locator('#ta');
       await area.click();
       await area.pressSequentially('/');
@@ -158,11 +160,16 @@ describe('slash-command palette', () => {
       await expect.poll(() => section.locator('.composer-command-unavailable-heading').textContent()).toBe('Skill sources unavailable');
       const metrics = await section.evaluate(node => {
         const heading = node.querySelector('.composer-command-unavailable-heading')!;
-        return {first: node.firstElementChild === heading, role: node.getAttribute('role'), label: node.getAttribute('aria-label')};
+        const cs = getComputedStyle(heading), row = getComputedStyle(node);
+        return {first: node.firstElementChild === heading, role: node.getAttribute('role'), label: node.getAttribute('aria-label'), padding: cs.padding, fontSize: cs.fontSize, transform: cs.textTransform, borderTop: row.borderTopWidth};
       });
       expect(metrics.first).toBe(true);
       expect(metrics.role).toBe('status');
       expect(metrics.label).toBe('Unavailable skill sources');
+      expect(metrics.padding).toBe('2px 0px 1px');
+      expect(metrics.fontSize).toBe('10px');
+      expect(metrics.transform).toBe('uppercase');
+      expect(metrics.borderTop).toBe('1px');
     } finally { await page.close(); }
   });
 
