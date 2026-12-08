@@ -63,6 +63,20 @@ describe('isolated actual-host recording fixtures', () => {
     expect(host.store.all('resource', thread('migration').id)).toHaveLength(1);
     expect(host.store.all('resource', thread('pr-dark').id)).toHaveLength(0);
   });
+  it('emits typed successful manual compaction outcome metadata in the context fixture', async () => {
+    await send('context');
+    const receipt = await command('context', 'run.compact', {});
+    const ctx = receipt.result as RunContext;
+    await expect.poll(() => host.service.thread(thread('context').id).runId, { timeout: process.platform === 'win32' ? 30_000 : 12_000, interval: 25 }).toBeNull();
+    const events = host.store.eventsAfter(0).filter(event => event.threadId === thread('context').id);
+    expect(events.filter(event => ['runtime.compaction.start', 'runtime.compaction.end'].includes(event.type)).map(event => event.type)).toEqual(['runtime.compaction.start', 'runtime.compaction.end']);
+    const end = events.filter(event => event.type === 'runtime.compaction.end').at(-1)!;
+    const result = (end.payload as { result: { usage: { contextTokens?: number; activity?: string; compaction?: unknown }; compaction?: Record<string, unknown> } }).result;
+    expect(result.compaction).toMatchObject({ version: 1, status: 'completed', reason: 'manual', runId: ctx.runId, threadId: thread('context').id, beforeContextTokens: 604100, afterContextTokens: 76700 });
+    expect(typeof result.compaction?.completedAt).toBe('string');
+    expect(result.usage).toMatchObject({ contextTokens: 76700, activity: 'idle' });
+    expect(result.usage.compaction).toBeUndefined();
+  });
   it('answers first and subsequent messages in a new conversation with no fixture grants', async () => {
     const base = 'http://127.0.0.1:4367';
     const bootstrap = await fetch(base+'/api/bootstrap');
