@@ -139,7 +139,7 @@ owners' products and are identified in [the reference inventory](docs/reference-
 They are reference material, not Gen V1 product screenshots. Current product
 screenshots and captioned demos are documented in [the current media index](docs/public/media/README.md). Earlier screenshots remain in `docs/screenshots/`; both collections describe their authored sample-data scope.
 
-The MIT-licensed `mysql2` 3.15.3 package provides the MySQL wire client for the
+The MIT-licensed `mysql2` 3.24.6 package provides the MySQL wire client for the
 database browser adapter (issue #1348, T03). Its upstream copyright and license
 remain included in the installed package (`mysql2/License`). The adapter uses
 short-lived request-owned connections and explicit read-only transactions;
