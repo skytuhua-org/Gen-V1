@@ -165,11 +165,11 @@ describe("M10-D03 clock movement", () => {
 
   it("keeps a newer interval claim intact when an older interval finishes", async () => {
     const f = storeFixture("m10-overlapping-slots-");
-    const anchor = f.now(), interval = 60_000;
+    const anchor = f.now(), interval = 10_000;
     let finishOld!: () => void, finishNew!: () => void;
     const old = new Promise<void>(resolve => { finishOld = resolve; });
     const next = new Promise<void>(resolve => { finishNew = resolve; });
-    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, limits: { leaseMs: interval * 3 },
+    const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now,
       deliver: async ({ occurrence }) => {
         await (occurrence.scheduledDueAtMs === anchor ? old : next);
         return { status: "DELIVERED" };
