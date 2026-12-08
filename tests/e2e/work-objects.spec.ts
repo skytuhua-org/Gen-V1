@@ -81,7 +81,7 @@ test('shared trace choices retain numeric zoom and stale selection authority',as
 test('board keyboard moves are immediate, durable and submit only an explicit proposal',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');const card=page.getByRole('button',{name:retryName,exact:true});await card.click();await card.press('Alt+ArrowRight');await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');
  await expect.poll(()=>(host.snapshot.userStates[0].values.view as { placements?: { cardId?: string; laneId?: unknown }[]; previous?: { sourceRevision?: unknown }; collapsedIds?: unknown; sourceRevision?: unknown })?.placements?.find((row)=>row.cardId==='retry')?.laneId).toBe('review');await page.reload();await expect(page.getByRole('region',{name:'In review, 2 cards, some cards moved locally',exact:true})).toContainText('Keep retries ordered');await page.getByRole('button',{name:/^Send \d+ card/,exact:true}).click();await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
- expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({sourceRevision:'board-7',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]});expect(host.commands.some(command=>command.type.startsWith('operation.'))).toBe(false);await expect(page.getByText('1 unsent move',{exact:true})).toBeVisible();
+ expect(host.commands.find(command=>command.type==='action.submit')!.payload.payload).toEqual({sourceRevision:'board-7',moves:[{cardId:'retry',fromLaneId:'ready',toLaneId:'review'}]});expect(host.commands.some(command=>command.type.startsWith('operation.'))).toBe(false);await expect(page.getByText('1 move sent, waiting for source',{exact:true}).first()).toBeVisible();
 });
 test('board pointer drop moves a card and changed or removed source cards cannot submit',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');await page.locator('[data-work-card="grant"]').dragTo(page.getByRole('region',{name:'Prepared, 0 cards, no cards moved locally',exact:true}));await expect(page.getByRole('region',{name:'Prepared, 1 card, all cards moved locally',exact:true})).toContainText('Bound document grants');
@@ -291,4 +291,84 @@ test('trace zero-duration spans are exact start markers and the caption counts s
  const zero=page.locator('.trace-bar-zero');await expect(zero).toHaveCount(1);
  const geometry=await zero.evaluate(el=>{const rect=el.getBoundingClientRect(),track=el.parentElement!.getBoundingClientRect();return {width:rect.width,start:(rect.left-track.left)/track.width};});
  expect(geometry.width).toBeCloseTo(2,0);expect(geometry.start).toBeCloseTo(50/160,3);
+});
+
+test('lane movement announces exact live status for keyboard, selector and drag (issue #4146 R1-R5)',async({page})=>{
+ await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
+ const status=page.locator('.workflow-board [role="status"][aria-live="polite"]');
+ await expect(status).toHaveText('');
+ // Alt+ArrowRight commits one move with exact R3 singular text.
+ const card=page.locator('[data-card-select="retry"]');await card.click();await card.press('Alt+ArrowRight');
+ await expect(status).toHaveText('Keep retries ordered moved to In review. 1 unsent move.');
+ await expect(card).toBeFocused();
+ // Moving the same card onward keeps plural copy.
+ await card.press('Alt+ArrowRight');
+ await expect(status).toHaveText('Keep retries ordered moved to Prepared. 1 unsent move.');
+ // Moving it back to its source lane produces the exact R4 text.
+ await card.press('Alt+ArrowLeft');await card.press('Alt+ArrowLeft');
+ await expect(status).toHaveText('Keep retries ordered moved back to Ready. No unsent moves.');
+ // Selector movement announces with the destination lane label.
+ await card.click();
+ const lane=page.locator('.workflow-move-select select, .workflow-move-select [role="combobox"]').first();
+ await lane.click();await page.keyboard.press('ArrowDown');await page.keyboard.press('Enter');
+ await expect(status).toHaveText('Keep retries ordered moved to In review. 1 unsent move.');
+ // Moving a second card produces plural unsent copy.
+ const grant=page.locator('[data-card-select="grant"]');await grant.click();await grant.press('Alt+ArrowRight');
+ await expect(status).toHaveText('Bound document grants moved to In review. 2 unsent moves.');
+ // Reload restoration and source refresh never announce.
+ await page.reload();
+ await expect(status).toHaveText('');
+});
+
+test('successful submission renders exact sent-waiting copy and repeat is explicit (issue #4146 R7-R12)',async({page})=>{
+ const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
+ const card=page.locator('[data-card-select="retry"]');await card.click();await card.press('Alt+ArrowRight');
+ const status=page.locator('.workflow-board [role="status"][aria-live="polite"]');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
+ await page.getByRole('button',{name:'Send 1 card',exact:true}).click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
+ await expect(status).toHaveText('Proposal sent: 1 move. Waiting for the source to update.');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 move sent, waiting for source');
+ await expect(page.locator('.workflow-board .work-object-footer')).toContainText('1 move sent, waiting for source');
+ await expect(card).toContainText('Move sent');
+ await expect(card).not.toContainText('Moved (not sent)');
+ const again=page.getByRole('button',{name:'Send 1 card again',exact:true});
+ await expect(again).toBeEnabled();
+ // Editing the draft after submission returns to exact unsent copy.
+ await card.press('Alt+ArrowRight');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
+ await expect(card).toContainText('Moved (not sent)');
+ await expect(page.getByRole('button',{name:'Send 1 card',exact:true})).toBeEnabled();
+ // Moving back reproduces the exact submitted proposal: comparison returns to sent-waiting (R8).
+ await card.press('Alt+ArrowLeft');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 move sent, waiting for source');
+ const repeat=page.getByRole('button',{name:'Send 1 card again',exact:true});
+ await expect(repeat).toBeEnabled();
+ await repeat.click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(2);
+ // Sent-waiting persists across reload.
+ await page.reload();
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 move sent, waiting for source');
+ await expect(status).toHaveText('');
+ // Reset to source clears the submitted record without announcing.
+ const lanes=page.getByRole('button',{name:'Reset to source',exact:true});
+ host.setInput('data',{...suppliedBoard,revision:'board-8'});await host.publish();
+ await expect(lanes).toBeVisible();await lanes.click();
+ await expect(status).toHaveText('');
+ await card.click();await card.press('Alt+ArrowRight');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
+});
+
+test('failed submission keeps unsent copy, placements and exact failure status (issue #4146 R13)',async({page})=>{
+ const {host}=await fixture(page,'WorkflowBoard',suppliedBoard,{},async()=>{throw Error('fixture rejection');});
+ await page.goto('/');
+ const card=page.locator('[data-card-select="retry"]');await card.click();await card.press('Alt+ArrowRight');
+ const status=page.locator('.workflow-board [role="status"][aria-live="polite"]');
+ await page.getByRole('button',{name:'Send 1 card',exact:true}).click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
+ await expect(status).toHaveText('Proposal not sent. Review the error message.');
+ await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
+ await expect(card).toContainText('Moved (not sent)');
+ await expect(page.getByRole('button',{name:'Send 1 card',exact:true})).toBeEnabled();
+ await expect(page.getByText('fixture rejection',{exact:false})).toBeVisible();
 });

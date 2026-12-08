@@ -39,6 +39,21 @@ describe('source-bound work objects',()=>{
   expect(restored.previous?.sourceRevision).toBe('r2');
   expect(boardProposal(restored,board)?.moves[0].toLaneId).toBe('doing');
  });
+ it('accepts a bounded optional submitted proposal and rejects invalid shapes (issue #4146 T01)',()=>{
+  const submitted={sourceRevision:'r1',moves:[{cardId:'one',fromLaneId:'todo',toLaneId:'doing'}]};
+  const withSubmitted={sourceRevision:'r1',selectedId:null,placements:[{cardId:'one',laneId:'doing'}],submitted};
+  expect(readBoardDraft(withSubmitted,board).submitted).toEqual(submitted);
+  expect(readBoardDraft({sourceRevision:'r1',selectedId:null,placements:[{cardId:'one',laneId:'doing'}]},board).submitted).toBeUndefined();
+  const invalid={sourceRevision:'r1',selectedId:null,placements:[{cardId:'one',laneId:'doing'}]};
+  for(const bad of [
+   {...invalid,submitted:{...submitted,extra:true}},
+   {...invalid,submitted:{...submitted,moves:[{cardId:'one',fromLaneId:'todo'}]}},
+   {...invalid,submitted:{...submitted,moves:[{cardId:'x'.repeat(161),fromLaneId:'todo',toLaneId:'doing'}]}},
+  ]){
+   const parsed=readBoardDraft(bad,board);
+   expect(parsed.submitted).toBeUndefined();
+  }
+ });
  it('rejects dangling architecture references, duplicate edges and raw URL fields',()=>{
   expect(WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(graph).success).toBe(true);
   for(const value of [{...graph,edges:[{from:'web',to:'missing'}]},{...graph,edges:[...graph.edges,...graph.edges]},{...graph,nodes:[{...graph.nodes[0],url:'https://example.test'}]}])expect(WORK_OBJECT_DATA_SCHEMAS.ArchitectureCanvas.safeParse(value).success).toBe(false);
