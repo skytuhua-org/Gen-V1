@@ -1,5 +1,6 @@
+import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
-import { isOfficialRuntimeProviderId } from '../contracts/connections.ts';
+import { isConnectionProviderId, isOfficialRuntimeProviderId } from '../contracts/connections.ts';
 import { accountAuthTargetSchema, unavailableIdentity, type AccountAuthStatus, type AccountAuthTarget } from '../contracts/authentication.ts';
 import { accountResolver, beginAccountLogin, endAccountLogin, holdAccountLogin, holdAccountUse, liveAccountLease } from '../core/accounts.ts';
 import type { Store } from '../storage/store.ts';
@@ -52,6 +53,56 @@ async function entitlement(providerId: AccountAuthTarget['providerId'], credenti
   if (providerId === 'github-copilot' && credential.type === 'oauth') return { label: 'GitHub Copilot', outcome: await probeCopilotEntitlement(credential, signal) };
   return undefined;
 }
+const accountUuidSchema = z.string().regex(/^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i);
+const leaseEvidenceBase = {
+  nonce: accountUuidSchema,
+  ownerPid: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+  shutdownUnconfirmed: z.boolean().optional(),
+};
+const loginLeaseEvidenceSchema = z.strictObject({
+  id: z.string().min(1).max(300),
+  ...leaseEvidenceBase,
+  expiresAt: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
+});
+const accountUseEvidenceSchema = z.strictObject({
+  id: accountUuidSchema,
+  ...leaseEvidenceBase,
+  providerId: z.string().refine(isConnectionProviderId),
+  accountId: accountUuidSchema.nullable(),
+});
+function invalidAccountAuthEvidence(): never {
+  throw new HarnessError('ACCOUNT_STORE_INVALID', 'Durable account state is invalid.');
+}
+function parseAccountAuthEvidence(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidAccountAuthEvidence(); }
+}
+function storedLoginLeaseEvidence(store: Store, targetId: string): z.infer<typeof loginLeaseEvidenceSchema> | null {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('accountLogin') as { id: string; threadId: string | null; body: string }[];
+  for (const row of rows) {
+    let value: unknown;
+    try { value = parseAccountAuthEvidence(row.body); }
+    catch (error) {
+      if (row.id === targetId) throw error;
+      continue;
+    }
+    const claimsTarget = row.id === targetId || Boolean(value && typeof value === 'object' && !Array.isArray(value) && (value as { id?: unknown }).id === targetId);
+    if (!claimsTarget) continue;
+    if (row.threadId !== null) invalidAccountAuthEvidence();
+    const parsed = loginLeaseEvidenceSchema.safeParse(value);
+    if (!parsed.success || parsed.data.id !== row.id) invalidAccountAuthEvidence();
+    return parsed.data;
+  }
+  return null;
+}
+function storedAccountUseEvidence(store: Store): z.infer<typeof accountUseEvidenceSchema>[] {
+  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('accountUse') as { id: string; threadId: string | null; body: string }[];
+  return rows.map(row => {
+    const parsed = accountUseEvidenceSchema.safeParse(parseAccountAuthEvidence(row.body));
+    if (row.threadId !== null || !parsed.success || parsed.data.id !== row.id) invalidAccountAuthEvidence();
+    return parsed.data;
+  });
+}
 const localSignout = (providerId: AccountAuthTarget['providerId']) => !isOfficialRuntimeProviderId(providerId) || providerId === 'cursor-sdk';
 const unconfirmed = (error: unknown) => ['PI_CANCEL_UNCONFIRMED', 'RUNTIME_TEARDOWN_FAILED'].includes(String((error as { code?: unknown })?.code));
 
@@ -59,8 +110,8 @@ export async function readAccountAuth(store: Store, target: AccountAuthTarget, i
   signal?.throwIfAborted();
   const account = resolveTarget(store, target), identity = unavailableIdentity();
   const base = { ...target, localSignout: localSignout(target.providerId), lastCheckedAt: new Date().toISOString() };
-  if (store.all<{providerId:string;accountId:string|null;shutdownUnconfirmed?:boolean}>('accountUse').some(use => use.providerId === target.providerId && use.accountId === target.accountId && use.shutdownUnconfirmed)) return { ...base, state: 'blocked', identity, message: 'Native account cleanup is unconfirmed. This account remains blocked.' };
-  const login = store.get<{expiresAt:number;ownerPid:number;shutdownUnconfirmed?:boolean}>('accountLogin', JSON.stringify([target.providerId, target.accountId]));
+  if (storedAccountUseEvidence(store).some(use => use.providerId === target.providerId && use.accountId === target.accountId && use.shutdownUnconfirmed)) return { ...base, state: 'blocked', identity, message: 'Native account cleanup is unconfirmed. This account remains blocked.' };
+  const login = storedLoginLeaseEvidence(store, JSON.stringify([target.providerId, target.accountId]));
   if (login?.shutdownUnconfirmed) return { ...base, state: 'blocked', identity, message: 'Native shutdown is unconfirmed. This account remains blocked.' };
   if (liveAccountLease(login)) return { ...base, state: 'signing-in', identity, message: 'A sign-in console owns this account. An expired or closed console does not establish native cleanup.' };
   const resolver = accountResolver(store), lease = resolver.claimUse!(target.providerId, target.accountId); let release = true;

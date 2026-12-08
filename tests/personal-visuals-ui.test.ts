@@ -347,6 +347,80 @@ it("oversized formatted import retains every previous state owner", async () => 
 	}
 });
 
+it("traps replacement confirmation focus and restores the correct owner", async () => {
+	const fixture = await visualFixture();
+	const { frame, page } = fixture;
+	try {
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await frame.getByRole("button", { name: "Edit", exact: true }).click();
+		const input = frame.locator("#pv-json"),
+			original = await input.inputValue(),
+			dirty = original + "\n";
+		await input.fill(dirty);
+		await frame.locator(".pv-status details summary").click();
+		const dependencies = frame.getByRole("button", {
+			name: "Dependencies",
+			exact: true,
+		});
+		await dependencies.click();
+		const dialog = frame.getByRole("dialog", {
+			name: "Replace the current draft?",
+			exact: true,
+		});
+		await dialog.waitFor();
+		const activeText = () =>
+			frame.evaluate(
+				() => (document.activeElement as HTMLElement | null)?.textContent,
+			);
+		await frame.waitForFunction(
+			() => document.activeElement?.textContent === "Keep editing",
+		);
+		expect(await dialog.getAttribute("aria-modal")).toBe("true");
+		expect(await dialog.getAttribute("aria-describedby")).toBe(
+			"pv-replace-copy",
+		);
+		expect(await frame.locator("#pv-replace-copy").textContent()).toContain(
+			"The committed document stays unchanged until you save.",
+		);
+		await page.keyboard.press("Tab");
+		expect(await activeText()).toBe("Replace draft");
+		await page.keyboard.press("Tab");
+		expect(await activeText()).toBe("Keep editing");
+		await page.keyboard.press("Shift+Tab");
+		expect(await activeText()).toBe("Replace draft");
+		await page.keyboard.press("Shift+Tab");
+		expect(await activeText()).toBe("Keep editing");
+		await page.keyboard.press("Escape");
+		expect(await dialog.count()).toBe(0);
+		expect(await input.inputValue()).toBe(dirty);
+		await frame.waitForFunction(
+			() => document.activeElement?.textContent === "Dependencies",
+		);
+
+		await dependencies.click();
+		await dialog.waitFor();
+		await frame.getByRole("button", { name: "Keep editing", exact: true }).click();
+		expect(await dialog.count()).toBe(0);
+		expect(await input.inputValue()).toBe(dirty);
+		await frame.waitForFunction(
+			() => document.activeElement?.textContent === "Dependencies",
+		);
+
+		await dependencies.click();
+		await dialog.waitFor();
+		await frame.getByRole("button", { name: "Replace draft", exact: true }).click();
+		expect(await dialog.count()).toBe(0);
+		await frame.waitForFunction(
+			() => document.activeElement === document.querySelector("#pv-json"),
+		);
+		expect(await input.inputValue()).not.toBe(dirty);
+		expect(fixture.errors).toEqual([]);
+		expect(fixture.unexpected).toEqual([]);
+	} finally {
+		await fixture.close();
+	}
+}, 15000);
+
 it("accepted import survives replacement confirmation autosave handoff reload save and export", async () => {
 	const fixture = await visualFixture();
 	let { frame } = fixture;
