@@ -9,6 +9,25 @@ const evidence=resolve('.harness-markdown-evidence');
 const spec=(text:string)=>({root:'document',elements:{document:{type:'Markdown',props:{text}}}});
 async function documentFixture(page:Page,text:string){const snapshot=taskFixture(spec(text));await serveTaskFixture(page,snapshot);await page.goto('/');const markdown=page.locator('[data-artifact-id="task-surface"] .markdown');await expect(markdown).toBeVisible();return markdown;}
 
+
+test('renders inline and display math through the bounded markdown pipeline',async({page})=>{
+ const markdown=await documentFixture(page,'Before **$x+1$** after.\n\n$$\na^2+b^2\n$$\n\nDone.');
+ await expect(markdown.locator('[data-markdown-math]')).toHaveCount(2);
+ await expect(markdown.locator('[data-source-transformed="true"]')).toHaveCount(2);
+ await expect(markdown.locator('strong').first().locator('annotation')).toHaveText('x+1');await expect(markdown.locator('annotation').nth(1)).toHaveText('a^2+b^2');
+ await expect(markdown.getByRole('region',{name:'Rendered formula',exact:true})).toBeVisible();
+});
+
+test('keeps hostile math as source and honors the per-document formula budget',async({page})=>{
+ const hostile='$\\htmlId{payload}{x}$',formulas=Array.from({length:65},(_,index)=>'$v_'+index+'$').join(' ');
+ const markdown=await documentFixture(page,'Hostile '+hostile+'\n\n'+formulas);
+ await expect(markdown.locator('[data-markdown-math]')).toHaveCount(64);
+ await expect(markdown.locator('[data-source-transformed="true"]')).toHaveCount(63);
+ await expect(markdown.locator('[data-markdown-math]').first().locator('.markdown-math-source')).toHaveText(hostile);
+ await expect(markdown.locator('p').nth(1)).toContainText('$v_64$');
+ expect(await markdown.locator('[id="payload"], [href], [src], script, iframe').count()).toBe(0);
+});
+
 test('renders the genuine Pi trace table with semantic headers and numeric alignment',async({page})=>{
  const markdown=await documentFixture(page,actualTraceTable),table=markdown.getByRole('table');
  await expect(table).toBeVisible();await expect(table.getByRole('columnheader')).toHaveText(['Span','Parent','Interval','Duration','Result']);

@@ -44,11 +44,18 @@ describe('math renderer',()=>{
   const first=await render('x+1','display'),second=await render('x+1','display');
   expect(first.result.kind).toBe('rendered');expect(second.result.kind).toBe('rendered');expect(first.html).toBe(second.html);expect(first.html).toContain('katex-display');
  });
- it.each([String.raw`\href{https://evil.example}{x}`,String.raw`\url{https://evil.example}`,String.raw`\includegraphics{x}`,String.raw`\htmlClass{evil}{x}`,String.raw`\htmlStyle{color:red}{x}`,String.raw`\htmlData{x}{y}`])('preserves source for hostile trust-gated command %s',async tex=>{
+ it.each([String.raw`\href{https://evil.example}{x}`,String.raw`\url{https://evil.example}`,String.raw`\includegraphics{x}`,String.raw`\htmlClass{evil}{x}`,String.raw`\htmlStyle{color:red}{x}`,String.raw`\htmlData{x}{y}`,String.raw`\htmlId{payload}{x}`])('preserves source for hostile trust-gated command %s',async tex=>{
   const out=await render(tex,'inline');expect(out.result).toEqual({kind:'source',reason:'parse'});expect(out.html).toBe('');expect(out.html).not.toContain('error');
  });
  it('rejects malformed TeX without raw error markup',async()=>{
   const out=await render(String.raw`\frac{`,'inline');expect(out.result).toEqual({kind:'source',reason:'parse'});expect(out.html).toBe('');
+ });
+ it.each([String.raw`\def\x{x}\x`,String.raw`\gdef\x{x}\x`,String.raw`\newcommand{\x}{x}\x`,String.raw`\renewcommand{\x}{x}\x`])('preserves source for user macro primitive %s',async tex=>{
+  const out=await render(tex,'inline');expect(out.result).toEqual({kind:'source',reason:'parse'});expect(out.html).toBe('');
+ });
+ it('admits no unsafe post-render DOM attributes on supported output',async()=>{
+  const out=await render(String.raw`\frac{a}{b}+\sum_{i=0}^{n} i`,'inline');
+  expect(out.result.kind).toBe('rendered');expect(out.html).not.toMatch(/\s(?:id|href|src|srcset|formaction|target|rel|data-[a-z-]+|on[a-z]+)=/i);expect(out.html).not.toMatch(/\sstyle="[^"]*(?:url|expression|javascript|vbscript|behavior|binding|\\)/i);expect(out.html).not.toMatch(/<(?:a|img|svg|script|iframe|object|embed|form|input|button|textarea|select|audio|video)[\s>]/i);
  });
  it('does not leak global definitions across expressions',async()=>{
   const first=await render(String.raw`\gdef\mthtwoleak{x}\mthtwoleak`,'inline'),second=await render(String.raw`\mthtwoleak`,'inline');
