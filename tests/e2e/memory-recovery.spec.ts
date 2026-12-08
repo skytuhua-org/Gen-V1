@@ -45,25 +45,40 @@ test('Thread memory empty state guides the first note (issue #3874)', async ({pa
   await expect(empty).toContainText('Save one durable decision for this thread. The agent sees saved notes in future requests.');
   const addVisible = empty.getByRole('button', {name: 'Add note', exact: true});
   await expect(addVisible).toBeVisible();
-  // pointer activation opens the create form, hides the empty state, focuses Note key
+  // pointer activation of the empty-state control opens the create form, hides the empty state, focuses Note key
   await addVisible.click();
   await expect(empty).toHaveCount(0);
   const keyInput = page.getByRole('textbox', {name: 'Note key', exact: true});
   await expect(keyInput).toBeFocused();
-  // cancel path: collapse back to the empty state, then keyboard activation from the header control
+  // cancel path: collapse returns the empty state unconditionally
   await page.keyboard.press('Escape');
-  const emptyAgain = page.locator('.memory-empty');
-  if (await emptyAgain.count()) {
-    await page.getByRole('button', {name: 'Add memory note', exact: true}).focus();
-    await page.keyboard.press('Enter');
-    await expect(emptyAgain).toHaveCount(0);
-    await expect(page.getByRole('textbox', {name: 'Note key', exact: true})).toBeFocused();
-  }
-  // save the first note: empty state stays gone once notes exist
-  await page.getByRole('textbox', {name: 'Note key', exact: true}).fill('first');
+  await expect(empty).toBeVisible();
+  // keyboard activation of the empty-state control
+  await addVisible.focus();
+  await page.keyboard.press('Enter');
+  await expect(empty).toHaveCount(0);
+  await expect(keyInput).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(empty).toBeVisible();
+  // keyboard activation of the header control
+  await page.getByRole('button', {name: 'Add memory note', exact: true}).focus();
+  await page.keyboard.press('Enter');
+  await expect(empty).toHaveCount(0);
+  await expect(keyInput).toBeFocused();
+  // save the first note: command sent, and once published the empty state stays gone
+  await keyInput.fill('first');
   await page.getByRole('textbox', {name: 'Note content: new thread note', exact: true}).fill('Durable decision.');
   await page.getByRole('button', {name: 'Add note', exact: true}).click();
   await expect.poll(() => commands.filter(command => command.type === 'memory.save').length).toBe(1);
+  await page.evaluate(saved => window.memoryFixture.publish([saved]), note('first', 1));
+  await expect(page.locator('.memory-empty')).toHaveCount(0);
+  // deleting the last note reappears the empty state immediately
+  const row = page.locator('.memory-note').filter({has: page.getByRole('textbox', {name: 'Note content: first', exact: true})});
+  await row.getByRole('button', {name: 'Forget first', exact: true}).click();
+  await row.getByRole('button', {name: /Confirm forget first/, exact: false}).click();
+  await expect.poll(() => commands.filter(command => command.type === 'memory.delete').length).toBe(1);
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(page.locator('.memory-empty')).toBeVisible();
 });
 
 test('Thread memory empty state fits a 320px layout without horizontal overflow (issue #3874)', async ({page}) => {
