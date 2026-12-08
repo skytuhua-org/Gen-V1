@@ -324,7 +324,7 @@ test('architecture nodes expose exact kind-label speech-compatible names (issue 
 });
 
 test('two identical trace artifacts produce zero duplicate ids and resolvable references (issue #4145 R8)',async({page})=>{
- const snapshot=taskFixture({root:'view',elements:{view:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
+ const snapshot=taskFixture({root:'view',elements:{view:{type:'Stack',props:{gap:'md'},children:['first','second']},first:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
  await serveTaskFixture(page,snapshot);await page.goto('/');
  const result=await page.evaluate(()=>{
   const ids=[...document.querySelectorAll('[id]')].map(node=>node.id);
