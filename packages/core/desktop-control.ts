@@ -6,6 +6,7 @@ import {
   CONTROL_QUEUE_CAP,
   classifyControlAction,
   controlActionV1Schema,
+  controlTypeParametersV1Schema,
   targetObservationV1Schema,
   type ControlActionV1,
   type ControlDriverRegistrationV1,
@@ -120,6 +121,12 @@ export class ControlDispatcher {
     if (this.stopped) throw new HarnessError('CANCELLED', 'Control input was stopped; request renewed consent.');
     if (grantState(input.grant, this.now(), this.generation) !== 'ACTIVE') throw new HarnessError('CAPABILITY_DENIED', 'The control grant is expired or revoked.');
     if (input.action.action === 'CAPTURE') throw new HarnessError('INVALID_INPUT', 'CAPTURE is an observation, not a queued input action.');
+    if (input.action.action === 'TYPE') {
+      // Credential-named fields remain a denial even though the strict TYPE
+      // schema also rejects them as malformed input.
+      if (Object.keys(input.action.redactedParameters).some(key => /pass|secret|credential|token|pin|otp|2fa|cvv|card/i.test(key))) throw new HarnessError('CAPABILITY_DENIED', 'This control action is not consented; credentials go through the secure human handoff.');
+      if (!controlTypeParametersV1Schema.safeParse(input.action.redactedParameters).success) throw new HarnessError('INVALID_INPUT', 'Typed text must be 1-2000 characters.');
+    }
     // D05/S07: every dispatch passes the host-classified effect risk. An
     // unclassified action denies; consequential operations keep their
     // separate exact approval; credential text is never typed (secure handoff).
