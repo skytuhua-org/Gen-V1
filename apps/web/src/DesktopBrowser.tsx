@@ -53,8 +53,8 @@ function DetachedBrowserSlot(){
  const desktop=useDesktop(),slot=useRef<HTMLDivElement>(null),attached=Boolean(desktop?.state.browser);
  useLayoutEffect(()=>{if(!desktop||!attached)return;let frame=0,last='';
   const update=()=>{cancelAnimationFrame(frame);frame=requestAnimationFrame(()=>{const element=slot.current;if(!element)return;const rect=element.getBoundingClientRect(),{left,top,right,bottom}=browserSlotRect(rect,{width:innerWidth,height:innerHeight},[]);const blocked=Boolean(element.closest('[inert],[hidden]'))||right<=left||bottom<=top;const value=blocked?{x:0,y:0,width:0,height:0}:{x:left,y:top,width:Math.max(0,right-left),height:Math.max(0,bottom-top)},key=JSON.stringify([devicePixelRatio,value]);if(key!==last){last=key;void desktop.bridge.browser({type:'bounds',bounds:value}).catch(()=>{});}});};
-  const observer=new ResizeObserver(update);observer.observe(slot.current!);const mutations=new MutationObserver(update);mutations.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['inert','open','class','hidden','style']});window.addEventListener('resize',update);update();
-  return()=>{cancelAnimationFrame(frame);observer.disconnect();mutations.disconnect();window.removeEventListener('resize',update);void desktop.bridge.browser({type:'bounds',bounds:{x:0,y:0,width:0,height:0}}).catch(()=>{});};
+  const observer=new ResizeObserver(update);observer.observe(slot.current!);const coalesced=throttleLatest(200,update);const mutations=new MutationObserver(()=>coalesced.queue());mutations.observe(document.documentElement,{subtree:true,childList:true,attributes:true,attributeFilter:['inert','open','class','hidden','style']});window.addEventListener('resize',update);update();
+  return()=>{cancelAnimationFrame(frame);coalesced.cancel();observer.disconnect();mutations.disconnect();window.removeEventListener('resize',update);void desktop.bridge.browser({type:'bounds',bounds:{x:0,y:0,width:0,height:0}}).catch(()=>{});};
  },[desktop?.bridge,attached]);
  return <div ref={slot} className="desktop-browser-native" aria-label="Isolated browser content"/>;
 }
