@@ -59,7 +59,7 @@ export function ComposerModelNotice({source,reasoningDropped,projectName,dropped
  return null;
 }
 
-// Tier-2 controls move into this overflow menu below the 560px composer
+// Tier-2 controls move into this overflow menu below the 720px composer
 // breakpoint (see composer-toolbar.css). The real controls stay mounted out of
 // flow so their state and anchored popovers survive; each row forwards a
 // click to the matching control, keeping behavior identical in both modes.
@@ -123,7 +123,7 @@ function ComposerOverflow({toolbar}:{toolbar:RefObject<HTMLDivElement|null>}){
  const firstEnabled=rows.findIndex(row=>!row.disabled);
  return <div className="composer-overflow">
   <button ref={trigger} type="button" className="icon-button composer-overflow-trigger" aria-label="More composer actions" title="More composer actions" aria-haspopup="menu" aria-expanded={open} onClick={openMenu}>{ellipsis}</button>
-  <Popover anchor={trigger} open={open} width={184} height={rows.length*32+8} preferredSide="above" align="end" role="menu" aria-label="More composer actions" className="composer-overflow-menu" onDismiss={dismiss} onKeyDown={navigation.onKeyDown} initialFocus={first}>
+  <Popover anchor={trigger} open={open} width={184} height={rows.length*32+14} preferredSide="above" align="end" role="menu" aria-label="More composer actions" className="composer-overflow-menu" onDismiss={dismiss} onKeyDown={navigation.onKeyDown} initialFocus={first}>
    {rows.map((row,index)=><button key={index} ref={element=>{navigation.rows.current[index]=element;if(index===firstEnabled)first.current=element;}} type="button" role="menuitem" className="composer-overflow-item" disabled={row.disabled} aria-pressed={row.pressed} title={row.title||undefined} onClick={()=>{trigger.current?.focus();row.target.click();dismiss();}} onFocus={()=>navigation.onFocus(index)}>{row.label}</button>)}
   </Popover>
  </div>;
