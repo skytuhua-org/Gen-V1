@@ -111,9 +111,16 @@ const SCOPED_FILE_PATH = /(?:^|\s)(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]
 const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
 const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
 const SCOPED_CODING_PREPARATION_GUIDANCE = 'Use only repository_read and file_replace_prepare with the granted resourceId. Read before preparing a replacement, include a concise changeSummary with file_replace_prepare, keep edits within the user-authorized file, never touch verification files or invent test results. After preparing a replacement, stop without claiming it was written. ';
-const SCOPED_CODING_RECEIPT_GUIDANCE = 'When a success write receipt arrives, the replacement is confirmed fact: report the outcome directly in user terms, stating which file was updated and what the change now does, concisely, without mentioning receipts, operations, approval mechanics, or inspection disclaimers. ';
 const SCOPED_CODING_RESULT_DISCIPLINE = 'Never claim independent inspection or tests; omit verification claims entirely rather than disclaiming them. You may note user-declared scope constraints respected, such as verification files left untouched. Do not request unavailable evidence. Stop.';
-const scopedCodingSystemPrompt = (receiptContinuation: boolean): string => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the scoped coding fix directly. ' + SKILL_CATALOG_GUIDANCE + (receiptContinuation ? SCOPED_CODING_RECEIPT_GUIDANCE : SCOPED_CODING_PREPARATION_GUIDANCE) + SCOPED_CODING_RESULT_DISCIPLINE;
+const SCOPED_CODING_RECEIPT_SYSTEM_PROMPT = 'The host receipt is authoritative. Report the scoped file-replacement outcome directly in user terms. For success, state which file was updated and what the change now does; otherwise state the host-attested status without claiming a write. Be concise. Never mention receipts, operations, approval mechanics, or unavailable evidence. Never claim independent inspection or tests; omit verification claims rather than disclaiming them. You may note user-declared scope constraints respected, such as verification files left untouched. Stop.';
+const scopedCodingSystemPrompt = (receiptContinuation: boolean): string => receiptContinuation ? SCOPED_CODING_RECEIPT_SYSTEM_PROMPT : DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the scoped coding fix directly. ' + SKILL_CATALOG_GUIDANCE + SCOPED_CODING_PREPARATION_GUIDANCE + SCOPED_CODING_RESULT_DISCIPLINE;
+
+function compactCodingReceiptPrompt(operation: Operation): string {
+  const args = operation.args;
+  const summary = typeof args.changeSummary === 'string' ? ' Model-authored change summary: ' + JSON.stringify(args.changeSummary.slice(0, 500)) + '.' : '';
+  const error = typeof operation.error === 'string' && operation.error ? ' Host error: ' + JSON.stringify(operation.error.slice(0, 500)) + '.' : '';
+  return 'Host receipt: approved file replacement finished with status ' + JSON.stringify(operation.status) + '. Path: ' + JSON.stringify(args.path) + '.' + summary + error;
+}
 
 export function plainAnswerText(prompt: string): string {
   const marker = /^Input [^\n]+:\n/m.exec(prompt);
@@ -181,20 +188,20 @@ function validCompletedWrite(input: StartRun, operationId: string): boolean {
 /** A scoped coding lane may continue only for the terminal receipt of the exact
  * approved file replacement it prepared. The receipt is host-generated custody
  * evidence, not a new user instruction or another write approval. */
-function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): boolean {
-  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return false;
+function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): Operation | null {
+  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return null;
   const operationId = input.inputId.slice('operation-result:'.length);
   const operation = store.get<Operation>('operation', operationId);
   if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
     || !['succeeded', 'failed', 'cancelled', 'unknown'].includes(operation.status)
-    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return null;
   const args = operation.args;
-  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string' || typeof args.changeSummary !== 'string') return null;
   const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
   const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
-  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT) return false;
+  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT) return null;
   return userTurns.length === 1 && scopedCodingText(userTurns[0] ?? '')
-    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId);
+    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId) ? operation : null;
 }
 
 /** Conservative eval-only lane for a first-turn explicitly scoped coding fix.
@@ -202,7 +209,7 @@ function codingReceiptContinuation(store: Store, input: StartRun, thread: Thread
  * the write surface. Only the authenticated operation receipt may continue the
  * lane; every other history, instruction or artifact keeps the full surface. */
 function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thread | null,
-  promptModules: boolean): boolean {
+  promptModules: boolean): true | Operation | false {
   if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
     || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
@@ -215,9 +222,10 @@ function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thr
   const priorMessages = priorConversationMessages(store, thread, input);
   const text = plainAnswerText(input.prompt);
   if (!priorMessages.length) {
-    return input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && scopedCodingText(text);
+    if (input.sessionPath !== null || input.completedWrites?.length || hasActiveArtifact(store, thread) || !scopedCodingText(text)) return false;
+    return true;
   }
-  return codingReceiptContinuation(store, input, thread, grant, priorMessages);
+  return codingReceiptContinuation(store, input, thread, grant, priorMessages) ?? false;
 }
 
 /** Conservative eval-only read-only repository lane. The explicit no-edit
@@ -334,18 +342,19 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const directLane=plain||repositoryLane||codingLane;
  const repositoryTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read'].includes(tool.name)).map(directLaneTool);
  const codingTools=hostTools.filter(tool=>['repository_read','file_replace_prepare'].includes(tool.name)).map(directLaneTool);
- const codingReceiptContinuation=codingLane&&input!.inputId.startsWith('operation-result:');
+ const receiptOperation=typeof codingLane==='object'?codingLane:undefined;
+ const codingReceiptContinuation=Boolean(receiptOperation);
  const laneTools=repositoryLane?repositoryTools:codingReceiptContinuation?[]:codingLane?codingTools:[];
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
  const repositoryInventory=repositoryLane?await compactRepositoryInventory(input!.resources[0].path):undefined;
- const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.'+(repositoryInventory??''):codingLane?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
+ const laneResourceSuffix=repositoryLane?'\n\nUse the granted read-only project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.'+(repositoryInventory??''):codingLane&&!codingReceiptContinuation?'\n\nUse the granted writable project resourceId '+JSON.stringify(input?.resources[0]?.id)+'.':'';
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane||hasActiveSkills,allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
   systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositoryLane?directLaneSystemPrompt(READ_ONLY_REPOSITORY_SYSTEM_PROMPT,hasActiveSkills):codingLane?directLaneSystemPrompt(scopedCodingSystemPrompt(codingReceiptContinuation),hasActiveSkills):plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),input?.personalInstructions),
   hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
-  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:(receiptOperation?compactCodingReceiptPrompt(receiptOperation):plainAnswerText(input!.prompt))+laneResourceSuffix}:{}),
  };
 }
