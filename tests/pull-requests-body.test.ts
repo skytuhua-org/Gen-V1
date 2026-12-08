@@ -218,6 +218,21 @@ it('opens the secret-check sheet when a create-with-push is refused', async () =
         result: { version: 1, rulesVersion: 2, scope: 'push', findings: [{ id: 'f1', ruleId: 'generic-api-key', ruleLabel: 'Generic API key', confidence: 'high', path: 'src/config.ts', line: 3, preview: 'sk-…abcd', fingerprint: '0'.repeat(32) }], skipped: [], incomplete: false },
       } },
     }) });
+  });
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await trigger.click();
+  const titleInput = page.locator('.pr-draft-form input').first();
+  await titleInput.fill('My draft');
+  await page.locator('.pr-draft-form input[type="checkbox"]').check();
+  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
+  await browserExpect(submit).toBeEnabled({ timeout: 8000 });
+  await submit.click();
+  const sheet = page.getByRole('dialog');
+  await browserExpect(sheet).toBeVisible({ timeout: 8000 });
+  await browserExpect(sheet.locator('.secret-check-path')).toHaveAttribute('title', 'src/config.ts');
+  await page.close();
+});
 it('moves focus to the Title input after keyboard and pointer activation of New draft PR', async () => {
   const page = await mount(false, []);
   const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
@@ -332,15 +347,6 @@ it('keeps focus on Create draft PR after a failed creation', async () => {
   await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
   await trigger.click();
   const titleInput = page.locator('.pr-draft-form input').first();
-  await titleInput.fill('My draft');
-  await page.locator('.pr-draft-form input[type="checkbox"]').check();
-  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
-  await browserExpect(submit).toBeEnabled({ timeout: 8000 });
-  await submit.click();
-  const sheet = page.getByRole('dialog');
-  await browserExpect(sheet).toBeVisible({ timeout: 8000 });
-  await browserExpect(sheet.locator('.secret-check-path')).toHaveAttribute('title', 'src/config.ts');
-  await browserExpect(titleInput).toBeFocused({ timeout: 8000 });
   await titleInput.fill('My draft');
   const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
   await browserExpect(submit).toBeEnabled({ timeout: 8000 });
