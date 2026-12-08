@@ -8,6 +8,7 @@ import {deleteSavedDraft,disabledReferenceValidation,loadSavedDrafts,planDraftRe
 import {SAVED_DRAFT_IDLE_DAYS} from './draft-limits';
 import './saved-drafts.css';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 type Dialog={kind:'save'}|{kind:'delete';draft:SavedDraft;generation:string|undefined}|{kind:'restore';plan:DraftRestorePlan};
 type BusyAction='save'|'insert'|'replace'|'delete';
 const busyCopy:Record<BusyAction,string>={save:'Saving draft…',insert:'Inserting saved text…',replace:'Replacing with saved text…',delete:'Deleting draft…'};
@@ -41,7 +42,7 @@ function SavedDraftsOwner({owner,input,disabled=false,resourceRefs=[]}:SavedDraf
  const current=()=>alive.current&&latest.current.key===key&&!latest.current.disabled&&!composing.current;
  const rememberCaret=()=>{caret.current=input.current?.selectionStart??0;};
  const close=(restoreCaret?:number)=>{setDialog(null);setError('');setNameError('');setBusyAction(null);setFocusRequest({caret:restoreCaret});};
- async function run(actionLabel:BusyAction|null,action:()=>Promise<void>){if(!current())return;setBusy(true);setBusyAction(actionLabel);setError('');try{await action();}catch(cause){if(alive.current){setError(cause instanceof Error?cause.message:'Saved draft could not be changed. Retry.');if(!dialog)setOpen(true);}}finally{if(alive.current){setBusy(false);setBusyAction(null);}}}
+ async function run(actionLabel:BusyAction|null,action:()=>Promise<void>){if(!current())return;setBusy(true);setBusyAction(actionLabel);setError('');try{await action();}catch(cause){if(alive.current){setError(errorMessage(cause, 'Saved draft could not be changed. Retry.'));if(!dialog)setOpen(true);}}finally{if(alive.current){setBusy(false);setBusyAction(null);}}}
  const submitName=()=>{
   if(!validName){setNameError('Enter a draft name.');nameInput.current?.focus({preventScroll:true});return;}
   if(busy)return;

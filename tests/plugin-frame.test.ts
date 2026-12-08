@@ -8,6 +8,11 @@ describe('isolated plugin frame protocol', () => {
     expect(parsePluginFrameRequest({...input,pluginId:'another-plugin'},'sample-plugin','session-123')).toBeNull();
     expect(parsePluginFrameRequest({...input,session:'old-session'},'sample-plugin','session-123')).toBeNull();
     expect(parsePluginFrameRequest({...input,operation:'../commands'},'sample-plugin','session-123')).toBeNull();
+    expect(parsePluginFrameRequest({...input,operation:'conversation_load'},'sample-plugin','session-123')).toEqual({...input,operation:'conversation_load'});
+    expect(parsePluginFrameRequest({...input,operation:'conversation:load'},'sample-plugin','session-123')).toBeNull();
+    expect(parsePluginFrameRequest({...input,operation:'a'.repeat(80)},'sample-plugin','session-123')).not.toBeNull();
+    expect(parsePluginFrameRequest({...input,operation:'a'.repeat(81)},'sample-plugin','session-123')).toBeNull();
+    expect(parsePluginFrameRequest({...input,operation:'constructor'},'sample-plugin','session-123')).toBeNull();
     expect(parsePluginFrameRequest({...input,token:'credential'},'sample-plugin','session-123')).toBeNull();
     expect(parsePluginFrameRequest({...input,input:'x'.repeat(1024*1024+1)},'sample-plugin','session-123')).toBeNull();
   });
