@@ -8,6 +8,7 @@ import {
   createAgentWork, prepareAgentChildAllocation, sendAgentInput, stopAgentWork, resumeAgentWork, cancelAgentInput, editAgentInput, reorderAgentInputs, postAgentMessage, openManagedChildWorkspace, reviewManagedChildWorkspace, deleteManagedChildWorkspace,
   type AgentWorkList, type AgentInputRow, type AgentMessageRow, type PlanProgress, type AgentWorkRow,
 } from '../agent-work-api.ts';
+import {errorMessage} from '../../../../packages/ui-shell/format-utils';
 
 const agentWorkRoleOrder = ['PLAN_READ', 'RESEARCH_READ', 'CODE_WORKTREE', 'QA'] as const;
 const agentWorkRoleLabels: Record<typeof agentWorkRoleOrder[number], string> = {PLAN_READ: 'Plan read', RESEARCH_READ: 'Research read', CODE_WORKTREE: 'Code worktree', QA: 'QA'};
@@ -58,7 +59,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         const firstAvailable = agentWorkRoleOrder.find(role => next.roles[role]?.available);
         return firstAvailable ? {...current, role: firstAvailable} : current;
       });
-    } catch (e) { if (!polling.disposed && !lifecycle.disposed) setError(e instanceof Error ? e.message : 'Agent work unavailable'); throw e; }
+    } catch (e) { if (!polling.disposed && !lifecycle.disposed) setError(errorMessage(e, 'Agent work unavailable')); throw e; }
     finally { busy.current = false; }
   }, [threadId, lifecycle]);
   usePolling(refresh, 4000);
@@ -69,7 +70,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
     const request = ++evidenceRequest.current;
     void getAgentWorkOutput(threadId, workId)
       .then(next => {if (request === evidenceRequest.current) setOutput(next);})
-      .catch(e => {if (request === evidenceRequest.current) setError(e instanceof Error ? e.message : 'Evidence unavailable');});
+      .catch(e => {if (request === evidenceRequest.current) setError(errorMessage(e, 'Evidence unavailable'));});
   };
   const closeEvidence = () => {
     evidenceRequest.current++;
@@ -88,7 +89,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         setDrafts(current => current[workId] === submitted ? {...current, [workId]: {text: ''}} : current);
         return refresh();
       })
-      .catch(e => setError(e instanceof Error ? e.message : 'Send failed'))
+      .catch(e => setError(errorMessage(e, 'Send failed')))
       .finally(() => setPendingInputs(current => {
         const next = new Set(current);
         next.delete(workId);
@@ -164,7 +165,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
         setPost(current => current === submitted ? {recipientThreadId: '', topic: '', text: ''} : current);
         return refresh();
       })
-      .catch(e => setError(e instanceof Error ? e.message : 'Post failed'))
+      .catch(e => setError(errorMessage(e, 'Post failed')))
       .finally(() => setPosting(false));
   };
   const stateLabel = (work: AgentWorkRow) => {
@@ -282,8 +283,8 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
           <span className="agents-work-state" data-state={work.state} data-verification={work.verification}>{stateLabel(work)}{work.blockedReason ? `: ${work.blockedReason}` : ''}</span>
           <span className="agents-work-meta">{budgetLabel(work)} · {evidenceLabel(work)}</span>
           <button type="button" className="agents-icon" aria-label={`Open evidence for ${work.workId}`} onClick={() => openEvidence(work.workId)}><Eye size={14}/></button>
-          {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Stop failed')); }}><Square size={13}/></button>}
-          {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Resume failed')); }}><Play size={13}/></button>}
+          {(work.state === 'RUNNING' || work.state === 'QUEUED') && <button type="button" className="agents-icon" aria-label={`Stop ${work.workId}`} onClick={() => { void stopAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(errorMessage(e, 'Stop failed'))); }}><Square size={13}/></button>}
+          {work.state === 'INTERRUPTED' && <button type="button" className="agents-icon" aria-label={`Resume ${work.workId}`} onClick={() => { void resumeAgentWork(threadId, work.workId).then(() => refresh()).catch(e => setError(errorMessage(e, 'Resume failed'))); }}><Play size={13}/></button>}
           {work.workspace?.retained && work.workspace.allocationState !== 'RELEASED' && <span className="agents-work-lifecycle">
             <button type="button" onClick={() => runChildAction(work, 'open')}>Open</button>
             <button type="button" onClick={() => runChildAction(work, 'review')}>Review</button>
@@ -310,7 +311,7 @@ export function AgentWorkPanel({threadId}: {threadId: string}) {
             <button type="button" className="agents-icon" aria-label="Move input earlier" onClick={() => moveInput(input, -1)}><ArrowUp size={13}/></button>
             <button type="button" className="agents-icon" aria-label="Move input later" onClick={() => moveInput(input, 1)}><ArrowDown size={13}/></button>
             <button type="button" className="agents-icon" aria-label="Edit input" onClick={() => setEditingInput({inputId: input.inputId, text: input.text ?? ''})}><Pencil size={13}/></button>
-            <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(e instanceof Error ? e.message : 'Cancel failed')); }}><Ban size={13}/></button>
+            <button type="button" className="agents-icon" aria-label="Cancel input" onClick={() => { void cancelAgentInput(threadId, input.targetOwner.threadId, input.inputId).then(() => refresh()).catch(e => setError(errorMessage(e, 'Cancel failed'))); }}><Ban size={13}/></button>
           </>}
         </div>)}
       </div>}

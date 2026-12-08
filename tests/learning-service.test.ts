@@ -111,7 +111,7 @@ it('curates managed skills weekly after idle time without starting inference',as
  }finally{await x?.service.dispose();vi.useRealTimers();}
 });
 it('reports blocked ownership when review cleanup cannot be confirmed',async()=>{
- const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0];x.expectCleanupFailure();vi.mocked(reviewer.runtime.dispose).mockRejectedValueOnce(new Error('Synthetic unconfirmed cleanup'));
+ const x=await fixture(),run=await x.start();for(let i=0;i<10;i++)await x.service.tool({name:'ui_discover',args:{}},run);x.settle(run);await vi.waitFor(()=>expect(x.reviews[0]?.starts).toHaveLength(1));const reviewer=x.reviews[0];x.expectCleanupFailure();vi.mocked(reviewer.runtime.dispose).mockRejectedValue(new Error('Synthetic unconfirmed cleanup'));
  reviewer.callbacks.onEvent({...reviewer.starts[0],type:'settled'});await vi.waitFor(()=>expect(x.store.snapshot().learning?.lastReview?.status).toBe('failed'));
  expect(x.service.learning.busy).toBe(true);expect(x.store.snapshot().learning).toMatchObject({status:'blocked',lastReview:{cleanupConfirmed:false}});
  await expect(x.send('message.send',{content:'Continue',modelId:run.modelId},run.threadId)).rejects.toMatchObject({code:'LEARNING_CLEANUP_FAILED'});

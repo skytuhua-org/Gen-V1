@@ -89,6 +89,62 @@ describe("secret-scan parsing", () => {
     expect(r.findings[0].ruleId).toBe("npm-token");
   });
 
+
+  it("parses quoted paths with spaces and attributes findings to the new-side path", () => {
+    const path = "my dir/config.ts";
+    const diff = `diff --git "a/${path}" "b/${path}"\n--- "a/${path}"\n+++ "b/${path}"\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0]).toMatchObject({ path, line: 1 });
+  });
+
+  it("preserves unquoted paths containing spaces", () => {
+    const path = "my dir/config.ts";
+    const diff = `diff --git a/${path} b/${path}\n--- a/${path}\n+++ b/${path}\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].path).toBe(path);
+  });
+
+  it("strips Git's trailing TAB from real unquoted space-containing patch paths", () => {
+    const path = "my dir/config.ts";
+    const diff = `diff --git a/${path} b/${path}\n--- a/${path}\t\n+++ b/${path}\t\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].path).toBe(path);
+  });
+
+  it("decodes quoted non-ASCII octal path bytes as UTF-8", () => {
+    const diff = `diff --git "a/caf\\303\\251.ts" "b/caf\\303\\251.ts"\n--- "a/caf\\303\\251.ts"\n+++ "b/caf\\303\\251.ts"\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].path).toBe("caf\u00e9.ts");
+  });
+
+  it("resets deletion skip state at the next diff boundary even when the next path is quoted", () => {
+    const path = "my dir/after-delete.ts";
+    const diff = `diff --git a/old.ts b/old.ts\n--- a/old.ts\n+++ /dev/null\n@@ -1,1 +0,0 @@\n-old\n` +
+      `diff --git "a/${path}" "b/${path}"\n--- "a/${path}"\n+++ "b/${path}"\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].path).toBe(path);
+  });
+
+  it("resets binary skip state at the next diff boundary even when the next path is quoted", () => {
+    const path = "my dir/after-binary.ts";
+    const diff = `diff --git a/logo.png b/logo.png\nindex 111..222 100644\nBinary files a/logo.png and b/logo.png differ\n` +
+      `diff --git "a/${path}" "b/${path}"\n--- "a/${path}"\n+++ "b/${path}"\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    const r = scanDiff(diff, OPTS);
+    expect(r.skipped).toEqual([{ path: "logo.png", reason: "binary" }]);
+    expect(r.findings).toHaveLength(1);
+    expect(r.findings[0].path).toBe(path);
+  });
+
+  it("treats malformed quoted boundaries literally without throwing", () => {
+    const diff = `diff --git "a/bad.ts "b/bad.ts\n--- "a/bad.ts\n+++ "b/bad.ts\n@@ -0,0 +1,1 @@\n+token = "ghp_${gen(36)}"\n`;
+    expect(() => scanDiff(diff, OPTS)).not.toThrow();
+  });
+
   it("records binary files as skipped", () => {
     const diff = `diff --git a/logo.png b/logo.png\nindex 111..222 100644\nBinary files a/logo.png and b/logo.png differ\n`;
     const r = scanDiff(diff, OPTS);
@@ -100,6 +156,54 @@ describe("secret-scan parsing", () => {
     const r = scanDiff(diffFor("big.ts", [big]), OPTS);
     expect(r.skipped).toEqual([{ path: "big.ts", reason: "too-large" }]);
     expect(r.incomplete).toEqual({ reasons: ["file-cap"] });
+  });
+});
+
+
+describe("secret-scan detector boundary fixes", () => {
+  it.each(["/", "+", "="])("detects AWS secrets ending in base64 terminator %s", (terminator) => {
+    const value = gen(39) + terminator;
+    const r = scanDiff(diffFor("src/aws.ts", [`aws_secret_key = "${value}"`]), OPTS);
+    expect(r.findings.map((f) => f.ruleId)).toContain("aws-secret-key");
+  });
+
+  it("rejects AWS secrets embedded in longer base64 runs", () => {
+    const value = gen(41);
+    const r = scanDiff(diffFor("src/aws.ts", [`aws_secret_key = "${value}"`]), OPTS);
+    expect(r.findings.map((f) => f.ruleId)).not.toContain("aws-secret-key");
+  });
+
+  it.each([
+    (value: string) => `SECRET=${value}`,
+    (value: string) => `secret: ${value}`,
+    (value: string) => `access_token = ${value}`,
+  ])("detects unquoted env/YAML/INI assignments", (line) => {
+    const r = scanDiff(diffFor("src/settings.ini", [line(gen(24))]), OPTS);
+    expect(r.findings.map((f) => f.ruleId)).toContain("generic-assignment");
+  });
+
+  it("keeps quoted assignment detection and filters placeholder values", () => {
+    const hit = scanDiff(diffFor("src/settings.ini", [`api_key = "${gen(24)}"`]), OPTS);
+    expect(hit.findings.map((f) => f.ruleId)).toContain("generic-assignment");
+    const miss = scanDiff(diffFor("src/settings.ini", [`SECRET=example-${gen(20)}`]), OPTS);
+    expect(miss.findings.map((f) => f.ruleId)).not.toContain("generic-assignment");
+  });
+
+  it("rejects low-entropy unquoted assignments", () => {
+    const r = scanDiff(diffFor("src/settings.ini", ["SECRET=aaaaaaaaaaaaaaaaaaaaaaaa"]), OPTS);
+    expect(r.findings.map((f) => f.ruleId)).not.toContain("generic-assignment");
+  });
+
+  it("marks long lines incomplete even when the unchecked tail hides every finding", () => {
+    const hidden = `ghp_${gen(36)}`;
+    const line = "x".repeat(4200) + hidden;
+    const r = scanDiff(diffFor("src/long.ts", [line]), OPTS);
+    expect(r.findings).toHaveLength(0);
+    expect(r.incomplete).toEqual({ reasons: ["long-line-truncated"] });
+  });
+
+  it("reports rules version 2", () => {
+    expect(scanDiff(diffFor("src/a.ts", ["const x = 1;"]), OPTS).rulesVersion).toBe(2);
   });
 });
 

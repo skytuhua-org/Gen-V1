@@ -67,6 +67,8 @@ describe('grammar rejection', () => {
 	it('rejects over-long rules and oversized rule sets', () => {
 		expect(agentFileRuleSchema.safeParse('a'.repeat(257)).success).toBe(false);
 		expect(agentFilePolicySchema.safeParse({ revision: 0, rules: Array(101).fill('x') }).success).toBe(false);
+		expect(agentFilePolicySchema.safeParse({ revision: Number.MAX_SAFE_INTEGER, rules: ['x'] }).success).toBe(true);
+		expect(agentFilePolicySchema.safeParse({ revision: Number.MAX_SAFE_INTEGER + 1, rules: ['x'] }).success).toBe(false);
 	});
 	it('parses editor text with blank lines, duplicates and line-numbered errors', () => {
 		const { rules, errors } = parseAgentFilePolicyRules('.env\n\n.env\n/etc/x\n*.pem\n');

@@ -126,7 +126,8 @@ test('actual App binds one human response to the exact background request', asyn
   const seeded = await seedHumanStep(host);
   await openBackgroundWork(page);
   const owned = card(page, seeded.work.workId);
-  await expect(owned).toContainText(seeded.requestId);
+  await expect(owned).not.toContainText(seeded.requestId);
+  await expect(owned).toContainText('Action needed');
   await expect(owned).toContainText('revision 1');
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
 

@@ -1,6 +1,6 @@
 /** Data-only bridge for a sandboxed frame. It never carries personal commands,
  * cookies, CSRF tokens, account identities or arbitrary destination URLs. */
-import {pluginIdSchema,pluginWorkspaceContributionSchema,type PluginWorkspaceContribution} from './contracts.ts';
+import {pluginIdSchema,isPluginOperationName,pluginWorkspaceContributionSchema,type PluginWorkspaceContribution} from './contracts.ts';
 import {serializedJsonBytes} from '../contracts/json-evidence.ts';
 /** One validated `gen.plugin.request` message posted by a plug-in frame:
  * the owning session, a unique request id, the plug-in id, the host operation
@@ -24,7 +24,7 @@ export function parsePluginFrameRequest(value:unknown,pluginId:string,session:st
   const frameKeys=['type','session','id','pluginId','operation','input'];
   if(Object.keys(item).length!==6||Object.getOwnPropertyNames(item).length!==6||Object.getOwnPropertySymbols(item).length!==0)return null;
   for(const key of frameKeys){const descriptor=Object.getOwnPropertyDescriptor(item,key);if(!descriptor?.enumerable||!('value'in descriptor))return null;}
-  if(item.type!=='gen.plugin.request'||item.pluginId!==pluginId||item.session!==session||typeof item.id!=='string'||!identity.test(item.id)||typeof item.operation!=='string'||!/^[a-z][a-zA-Z0-9.:-]{0,99}$/.test(item.operation)||!Object.hasOwn(item,'input'))return null;
+  if(item.type!=='gen.plugin.request'||item.pluginId!==pluginId||item.session!==session||typeof item.id!=='string'||!identity.test(item.id)||typeof item.operation!=='string'||!isPluginOperationName(item.operation)||!Object.hasOwn(item,'input'))return null;
   const serializedBytes=serializedJsonBytes(item);
   if(serializedBytes===null||serializedBytes>1024*1024)return null;
   return item as unknown as PluginFrameRequest;

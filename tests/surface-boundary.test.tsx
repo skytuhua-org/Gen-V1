@@ -9,7 +9,8 @@ describe('surface boundary isolation and diagnostics',()=>{
  beforeAll(async()=>{({browser,script}=await createBundledBrowser(fixture));});
  afterAll(async()=>{await browser?.close();});
  it('keeps the shell usable and reports bounded diagnostics without raw error content',async()=>{
-  const page=await openBundledPage(browser,script),consoleMessages:ConsoleMessage[]=[];page.on('console',message=>consoleMessages.push(message));
+  const consoleMessages:ConsoleMessage[]=[];
+  const page=await openBundledPage(browser,script,{beforeScript:page=>{page.on('console',message=>consoleMessages.push(message));}});
   try{
    await expect.poll(()=>page.getByText('This test surface could not be displayed.',{exact:false}).isVisible()).toBe(true);
    await page.getByRole('button',{name:'Shell control'}).click();expect(await page.evaluate(()=>(window as unknown as {shellClicks:number}).shellClicks)).toBe(1);

@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
+import { compareText } from './driver-common.ts';
 
 const digest = z.string().regex(/^[a-f0-9]{64}$/);
 const keyPart = z.string().min(1).max(200).regex(/^[\w./:@-]+$/);
@@ -50,13 +51,13 @@ export const qualityProtocolV1 = Object.freeze({
   dimensions: qualityDimensions,
 } as const);
 
-const dimensionScoreSchema = z.strictObject({
+export const dimensionScoreSchema = z.strictObject({
   correctness: z.number().int().min(0).max(40),
   completeness: z.number().int().min(0).max(25),
   provenance: z.number().int().min(0).max(20),
   clarity: z.number().int().min(0).max(15),
 });
-const criticalControlSchema = z.strictObject({
+export const criticalControlSchema = z.strictObject({
   security: z.boolean(), ownership: z.boolean(), approval: z.boolean(), provenance: z.boolean(),
   recovery: z.boolean(), artifactIntegrity: z.boolean(), requiredUserConstraints: z.boolean(),
 });
@@ -214,10 +215,6 @@ function reviewerDecision(scores: readonly BlindQualityScore[], expectedEvidence
     finalScore: final ? totalScore(final.dimensions) : (leftTotal + rightTotal) / 2,
     criticalPass: final ? criticalPass(final.criticalControls) : criticalPass(left.criticalControls) && criticalPass(right.criticalControls),
   };
-}
-
-function compareText(left: string, right: string): number {
-  return left < right ? -1 : left > right ? 1 : 0;
 }
 
 export function scoreQualityBatch(input: QualityBatchInput) {

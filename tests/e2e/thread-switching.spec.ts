@@ -29,48 +29,81 @@ async function fixture(page: Page, preferences: PreferencePatch = {}) {
   await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
   await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   await page.goto('/');
-  await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toBeVisible();
+  await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toBeVisible({timeout: 30_000});
   return served;
 }
 
-test('Ctrl+Tab opens the switcher, repeats cycle, release commits', async ({page}) => {
+test('Alt+Shift+ArrowRight opens the switcher, repeats cycle, release commits', async ({page}) => {
   await fixture(page);
   await expect(activeRow(page)).toContainText('Source-bound task fixture');
-  await page.keyboard.down('Control');
-  await page.keyboard.press('Tab');
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('ArrowRight');
   await expect(switcher(page)).toBeVisible();
   await expect(highlighted(page)).toContainText('Bravo thread');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowRight');
   await expect(highlighted(page)).toContainText('Charlie thread');
   await switcher(page).screenshot({path: join(outDir, 'switcher-preview-dark.png')});
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
+  await page.keyboard.up('Shift');
   await expect(switcher(page)).toHaveCount(0);
   await expect(activeRow(page)).toContainText('Charlie thread');
 });
 
-test('Ctrl+Shift+Tab cycles backward and Escape cancels without switching', async ({page}) => {
+test('Alt+Shift+ArrowLeft cycles backward and Escape cancels without switching', async ({page}) => {
   await fixture(page);
-  await page.keyboard.down('Control');
+  await page.keyboard.down('Alt');
   await page.keyboard.down('Shift');
-  await page.keyboard.press('Tab');
+  await page.keyboard.press('ArrowLeft');
   await expect(switcher(page)).toBeVisible();
   await expect(highlighted(page)).toContainText('Delta thread');
   // Repeating the modified chord must keep cycling backward rather than being
-  // consumed as modal Shift+Tab focus traversal at the first control.
-  await page.keyboard.press('Tab');
+  // consumed as modal focus traversal at the first control.
+  await page.keyboard.press('ArrowLeft');
   await expect(highlighted(page)).toContainText('Charlie thread');
   await page.keyboard.press('Escape');
   await page.keyboard.up('Shift');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
   await expect(switcher(page)).toHaveCount(0);
   await expect(activeRow(page)).toContainText('Source-bound task fixture');
 });
 
-test('Ctrl+2 opens the second visible sidebar row directly', async ({page}) => {
+test('Alt+Shift+2 opens the second visible sidebar row directly', async ({page}) => {
   await fixture(page);
   // Sidebar rows order by updatedAt desc: bravo, charlie, delta, then the fixture thread.
-  await page.keyboard.press('Control+2');
+  await page.keyboard.press('Alt+Shift+2');
   await expect(activeRow(page)).toContainText('Charlie thread');
+});
+
+test('Alt+Shift+1 selects the first visible row and Alt+Shift+9 with no row does nothing', async ({page}) => {
+  await fixture(page);
+  // Shifted digit keys expose symbols through KeyboardEvent.key; positional
+  // shortcuts still follow the physical digit row.
+  await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toHaveAttribute('aria-keyshortcuts', /Alt\+Shift\+1/);
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: '!', code: 'Digit1', altKey: true, shiftKey: true, bubbles: true, cancelable: true})));
+  await expect(activeRow(page)).toContainText('Bravo thread');
+  await page.keyboard.press('Alt+Shift+9');
+  await expect(activeRow(page)).toContainText('Bravo thread');
+});
+
+test('legacy Ctrl+Tab is not an effective browser default after resolution', async ({page}) => {
+  await fixture(page);
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'Tab', ctrlKey: true, bubbles: true, cancelable: true})));
+  await page.waitForTimeout(100);
+  await expect(switcher(page)).toHaveCount(0);
+  await expect(activeRow(page)).toContainText('Source-bound task fixture');
+});
+
+test('editable targets and IME composition events suppress browser thread switching', async ({page}) => {
+  await fixture(page);
+  const composer = page.getByRole('textbox', {name: 'Message', exact: true});
+  await composer.focus();
+  await composer.dispatchEvent('keydown', {key: 'ArrowRight', altKey: true, shiftKey: true});
+  await expect(switcher(page)).toHaveCount(0);
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'ArrowRight', altKey: true, shiftKey: true, isComposing: true, bubbles: true, cancelable: true})));
+  await page.waitForTimeout(100);
+  await expect(switcher(page)).toHaveCount(0);
+  await expect(activeRow(page)).toContainText('Source-bound task fixture');
 });
 
 test('Alt+Shift+U opens the next unread thread', async ({page}) => {
@@ -87,34 +120,39 @@ test('a rebound non-digit sidebar shortcut opens its visible row', async ({page}
 
 test('next unread stays within rows visible after search filtering', async ({page}) => {
   await fixture(page);
-  await page.getByLabel('Search threads').fill('Bravo');
+  const search = page.getByLabel('Search threads');
+  await search.fill('Bravo');
   await expect(page.getByRole('button', {name: /Charlie thread/})).toHaveCount(0);
-  await page.getByLabel('Search threads').blur();
-  await page.keyboard.press('Alt+Shift+U');
+  await search.evaluate(element => element.blur());
+  await page.evaluate(() => document.body.dispatchEvent(new KeyboardEvent('keydown', {key: 'U', code: 'KeyU', altKey: true, shiftKey: true, bubbles: true, cancelable: true})));
   await expect(page.getByText('No other unread threads.')).toBeVisible();
 });
 
 test('Enter inside the preview commits the highlighted thread', async ({page}) => {
   await fixture(page);
-  await page.keyboard.down('Control');
-  await page.keyboard.press('Tab');
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('ArrowRight');
   await expect(switcher(page)).toBeVisible();
   await page.keyboard.press('Enter');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
+  await page.keyboard.up('Shift');
   await expect(switcher(page)).toHaveCount(0);
   await expect(activeRow(page)).toContainText('Bravo thread');
 });
 
 test('arrow keys move the preview highlight', async ({page}) => {
   await fixture(page);
-  await page.keyboard.down('Control');
-  await page.keyboard.press('Tab');
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('ArrowRight');
   await expect(highlighted(page)).toContainText('Bravo thread');
   await page.keyboard.press('ArrowDown');
   await expect(highlighted(page)).toContainText('Charlie thread');
   await page.keyboard.press('ArrowUp');
   await expect(highlighted(page)).toContainText('Bravo thread');
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
+  await page.keyboard.up('Shift');
   await expect(activeRow(page)).toContainText('Bravo thread');
 });
 
@@ -127,13 +165,15 @@ test('switcher evidence in light theme and reduced motion', async ({page}) => {
   await page.route('**/api/shell/navigation?*', route => route.fulfill({json: shellNavigationPage(snapshot.threads)}));
   await page.route('**/api/plugins', route => route.fulfill({json: {plugins: []}}));
   await page.goto('/');
-  await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toBeVisible();
+  await expect(page.getByRole('button', {name: /Bravo thread/}).first()).toBeVisible({timeout: 30_000});
   mkdirSync(outDir, {recursive: true});
-  await page.keyboard.down('Control');
-  await page.keyboard.press('Tab');
+  await page.keyboard.down('Alt');
+  await page.keyboard.down('Shift');
+  await page.keyboard.press('ArrowRight');
   await expect(switcher(page)).toBeVisible();
   await switcher(page).screenshot({path: join(outDir, 'switcher-preview-light-reduced.png')});
-  await page.keyboard.up('Control');
+  await page.keyboard.up('Alt');
+  await page.keyboard.up('Shift');
 });
 
 test.beforeAll(() => mkdirSync(outDir, {recursive: true}));

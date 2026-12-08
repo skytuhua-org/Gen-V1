@@ -2,6 +2,8 @@ import { Fragment, memo, useEffect, useMemo, useRef, useState, type ReactNode } 
 import {SentenceReveal} from './SentenceReveal';
 import {CopyButton} from './CopyButton';
 import {highlightable, parseFenceLanguage} from './code-language';
+import {MarkdownMath,useMathRenderOwner,type MathRenderOwner} from './MarkdownMath';
+import {admitMath,findDisplayMath,findInlineMath,mathScanAllowed,type MathBudget,type MathSpan} from './markdown-math';
 import type {HighlightParser} from './code-highlight';
 import './markdown.css';
 
@@ -15,28 +17,90 @@ export interface MarkdownPolicy {
   image?: (target: string, alt: string) => ReactNode;
 }
 
-function inline(text: string, policy?: MarkdownPolicy): ReactNode {
+type InlineEnhancer=(value:string,keyPrefix:string)=>ReactNode;
+const plainEnhancer:InlineEnhancer=value=>value;
+function inlineBase(text: string, policy?: MarkdownPolicy, enhance:InlineEnhancer=plainEnhancer): ReactNode {
   if (!policy)
     return text.split(/(\*\*[^*]+\*\*|`[^`]+`|\[[^\]]+\]\((?:https?:\/\/[^\s)]+|#[^\s)]+)\))/g).map((part, index) => {
-      if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>;
+      if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{enhance(part.slice(2, -2),`${index}b`)}</strong>;
       if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;
       const link = part.match(/^\[([^\]]+)\]\((https?:\/\/[^\s)]+|#[^\s)]+)\)$/);
-      if (link) return <a key={index} href={link[2]} target={link[2].startsWith('#') ? undefined : '_blank'} rel="noreferrer">{link[1]}</a>;
-      return <Fragment key={index}>{part}</Fragment>;
+      if (link) return <a key={index} href={link[2]} target={link[2].startsWith('#') ? undefined : '_blank'} rel="noreferrer">{enhance(link[1]!,`${index}l`)}</a>;
+      return <Fragment key={index}>{enhance(part,`${index}p`)}</Fragment>;
     });
   return text.split(/(\*\*[^*]+\*\*|`[^`]+`|!\[[^\]]*\]\([^\s)]+\)|\[[^\]]+\]\([^\s)]+\))/g).map((part, index) => {
-    if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{part.slice(2, -2)}</strong>;
+    if (part.startsWith('**') && part.endsWith('**')) return <strong key={index}>{enhance(part.slice(2, -2),`${index}b`)}</strong>;
     if (part.startsWith('`') && part.endsWith('`')) return <code key={index}>{part.slice(1, -1)}</code>;
     const image = part.match(/^!\[([^\]]*)\]\(([^\s)]+)\)$/);
     if (image) return <Fragment key={index}>{policy.image ? policy.image(image[2]!, image[1]!) : part}</Fragment>;
     const link = part.match(/^\[([^\]]+)\]\(([^\s)]+)\)$/);
     if (link) {
       const target = link[2]!;
-      if (/^https?:\/\//i.test(target)) return <a key={index} href={target} target="_blank" rel="noreferrer">{link[1]}</a>;
-      return <Fragment key={index}>{policy.link ? policy.link(target, link[1]!) : part}</Fragment>;
+      if (/^https?:\/\//i.test(target)) return <a key={index} href={target} target="_blank" rel="noreferrer">{enhance(link[1]!,`${index}l`)}</a>;
+      return <Fragment key={index}>{policy.link ? policy.link(target, link[1]!) : enhance(part,`${index}p`)}</Fragment>;
     }
-    return <Fragment key={index}>{part}</Fragment>;
+    return <Fragment key={index}>{enhance(part,`${index}p`)}</Fragment>;
   });
+}
+
+interface MarkdownMathContext {
+ owner: MathRenderOwner;
+ ownerKey: string;
+ sourceRevision: number;
+ budget: MathBudget;
+ leaf: number;
+}
+
+function renderMathLeaf(span:MathSpan,context:MarkdownMathContext){
+ const leafKey=`leaf-${context.leaf++}`;
+ return <MarkdownMath key={leafKey} span={span} leafKey={leafKey} ownerKey={context.ownerKey} sourceRevision={context.sourceRevision} owner={context.owner}/>;
+}
+
+function inline(text:string,policy?:MarkdownPolicy,math?:MarkdownMathContext):ReactNode{
+ if(!math)return inlineBase(text,policy);
+ const admitted:MathSpan[]=[];
+ for(const span of findInlineMath(text))if(admitMath(span,math.budget))admitted.push(span);
+ if(!admitted.length)return inlineBase(text,policy);
+ // Mask formulas as private-use sentinel atoms before the deliberately small
+ // legacy inline grammar runs. This keeps surrounding emphasis and link labels
+ // intact while the scanner (not regex splitting) decides what is math.
+ let codepoint=0xe000,markerStart='';
+ do{markerStart=String.fromCharCode(codepoint++);}while(text.includes(markerStart));
+ const markerEnd=String.fromCharCode(codepoint++);
+ let masked='',cursor=0;
+ admitted.forEach((span,index)=>{
+  masked+=text.slice(cursor,span.start)+markerStart+index+markerEnd;cursor=span.end;
+ });
+ masked+=text.slice(cursor);
+ const enhance:InlineEnhancer=(value,keyPrefix)=>{
+  if(!value.includes(markerStart))return value;
+  const pieces:ReactNode[]=[];let offset=0,part=0;
+  while(offset<value.length){
+   const start=value.indexOf(markerStart,offset);
+   if(start<0)break;
+   const end=value.indexOf(markerEnd,start+markerStart.length);
+   if(end<0)break;
+   const span=admitted[Number(value.slice(start+markerStart.length,end))];
+   if(start>offset)pieces.push(<Fragment key={`${keyPrefix}t${part++}`}>{value.slice(offset,start)}</Fragment>);
+   if(span)pieces.push(renderMathLeaf(span,math));
+   offset=end+markerEnd.length;
+  }
+  if(offset<value.length)pieces.push(<Fragment key={`${keyPrefix}t${part++}`}>{value.slice(offset)}</Fragment>);
+  return pieces.length?pieces:value;
+ };
+ return inlineBase(masked,policy,enhance);
+}
+
+let markdownMathOwnerSequence=0;
+function useMarkdownMath(text:string){
+ const enabled=mathScanAllowed(text,/[\\$]/.test(text)),[ownerKey]=useState(()=>`markdown-${++markdownMathOwnerSequence}`);
+ const revision=useRef(0),previousText=useRef(text);
+ if(previousText.current!==text){revision.current++;previousText.current=text;}
+ const owner=useMathRenderOwner(ownerKey,revision.current,enabled);
+ return {enabled,owner,ownerKey,sourceRevision:revision.current};
+}
+function mathContextOf(base:{enabled:boolean;owner:MathRenderOwner;ownerKey:string;sourceRevision:number}):MarkdownMathContext|undefined{
+ return base.enabled?{owner:base.owner,ownerKey:base.ownerKey,sourceRevision:base.sourceRevision,budget:{expressions:64,sourceUnits:32768},leaf:0}:undefined;
 }
 
 export interface ReplyHeading {key:string;level:number;label:string}
@@ -114,7 +178,7 @@ const fence=(line:string)=>/^ {0,3}(`{3,}|~{3,})(.*)$/.exec(line);
 const numeric=(value:string)=>/^[+\-−]?\d[\d,]*(?:\.\d+)?(?:\s*(?:%|ms|s|bytes?|[kmg]i?b))?$/i.test(value);
 const startsList=(line:string)=>{const item=marker(line);return item!==null&&item.indent<4;};
 
-function list(lines:string[],start:number,key:string,depth=0,policy?:MarkdownPolicy):{node:ReactNode;next:number}{
+function list(lines:string[],start:number,key:string,depth=0,policy?:MarkdownPolicy,math?:MarkdownMathContext):{node:ReactNode;next:number}{
   const first=marker(lines[start]!)!,items:ReactNode[]=[];let index=start;
   while(index<lines.length){
     const current=marker(lines[index]!);if(!current||current.indent!==first.indent||current.ordered!==first.ordered)break;
@@ -129,12 +193,12 @@ function list(lines:string[],start:number,key:string,depth=0,policy?:MarkdownPol
       }
       if(next){
         if(next.indent<=first.indent)break;
-        if(depth<12){const nested=list(lines,index,`${key}-${items.length}-${children.length}`,depth+1,policy);children.push(nested.node);index=nested.next;continue;}
+        if(depth<12){const nested=list(lines,index,`${key}-${items.length}-${children.length}`,depth+1,policy,math);children.push(nested.node);index=nested.next;continue;}
       }
       if(heading(line)||fence(line)||tableStart(lines,index))break;
       text+='\n'+line.trim();index++;
     }
-    items.push(<li key={items.length}>{inline(text,policy)}{children}</li>);
+    items.push(<li key={items.length}>{inline(text,policy,math)}{children}</li>);
   }
   return {node:first.ordered?<ol key={key} className="markdown-list" start={first.start}>{items}</ol>:<ul key={key} className="markdown-list">{items}</ul>,next:index};
 }
@@ -143,8 +207,9 @@ function list(lines:string[],start:number,key:string,depth=0,policy?:MarkdownPol
  * When `headings` is supplied (opt-in reply outline), each emitted heading also
  * records a descriptor and gains a local target marker; prose output and keys
  * are otherwise unchanged. */
-function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],animate=false):ReactNode[]{
-  const lines=text.replaceAll('\r\n','\n').split('\n'),nodes:ReactNode[]=[];let index=0,tableCells=0;
+function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],animate=false,math?:MarkdownMathContext):ReactNode[]{
+  const source=text.replaceAll('\r\n','\n'),lines=source.split('\n'),nodes:ReactNode[]=[];let index=0,tableCells=0;
+  const lineStarts:number[]=[];let lineOffset=0;for(const line of lines){lineStarts.push(lineOffset);lineOffset+=line.length+1;}
   while(index<lines.length){
     if(!lines[index]!.trim()){index++;continue;}
     const key=String(index),opening=fence(lines[index]!);
@@ -155,11 +220,15 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
       const tag=parseFenceLanguage(opening[2]??'');
       nodes.push(<CodeBlock key={`${key}:${tag??''}`} code={code} tag={tag} animate={animate}/>);if(index<lines.length)index++;continue;
     }
+    const displayMath=math?findDisplayMath(source,lineStarts,index):null;
+    if(math&&displayMath&&admitMath(displayMath.span,math.budget)){
+      nodes.push(renderMathLeaf(displayMath.span,math));index=displayMath.nextLine;continue;
+    }
     const title=heading(lines[index]!);
     if(title){
       const Heading=`h${title[1]!.length}` as 'h1'|'h2'|'h3'|'h4'|'h5'|'h6',id=policy?.headingId?.(title[2]!);
       const focusable=id!==undefined||headings!==undefined;
-      nodes.push(<Heading key={key} {...(headings?{'data-outline-key':key}:{})} {...(id!==undefined?{id}:{})} {...(focusable?{tabIndex:-1}:{})}>{inline(title[2]!,policy)}</Heading>);
+      nodes.push(<Heading key={key} {...(headings?{'data-outline-key':key}:{})} {...(id!==undefined?{id}:{})} {...(focusable?{tabIndex:-1}:{})}>{inline(title[2]!,policy,math)}</Heading>);
       headings?.push({key,level:title[1]!.length,label:inlineLabel(title[2]!)});
       index++;continue;
     }
@@ -176,18 +245,19 @@ function blocks(text:string,policy?:MarkdownPolicy,headings?:ReplyHeading[],anim
       if(oversized){nodes.push(<p key={key} className="markdown-table-fallback">{lines.slice(start,index).join('\n')}</p>);continue;}
       tableCells+=(rowCount+1)*table.header.length;
       const align=table.align.map((value,column)=>value??(rows.some(row=>row[column])&&rows.every(row=>!row[column]||numeric(row[column]!))?'right':undefined));
-      nodes.push(<div key={key} className="markdown-table-scroll" role="region" aria-label="Table" tabIndex={0}><table className="markdown-table"><thead><tr>{table.header.map((cell,column)=><th key={column} scope="col" style={{textAlign:align[column]}}>{inline(cell,policy)}</th>)}</tr></thead><tbody>{rows.map((row,item)=><tr key={item}>{row.map((cell,column)=><td key={column} style={{textAlign:align[column]}}>{inline(cell,policy)}</td>)}</tr>)}</tbody></table></div>);continue;
+      nodes.push(<div key={key} className="markdown-table-scroll" role="region" aria-label="Table" tabIndex={0}><table className="markdown-table"><thead><tr>{table.header.map((cell,column)=><th key={column} scope="col" style={{textAlign:align[column]}}>{inline(cell,policy,math)}</th>)}</tr></thead><tbody>{rows.map((row,item)=><tr key={item}>{row.map((cell,column)=><td key={column} style={{textAlign:align[column]}}>{inline(cell,policy,math)}</td>)}</tr>)}</tbody></table></div>);continue;
     }
     const first=marker(lines[index]!);
-    if(first&&first.indent<4){const rendered=list(lines,index,key,0,policy);nodes.push(rendered.node);index=rendered.next;continue;}
+    if(first&&first.indent<4){const rendered=list(lines,index,key,0,policy,math);nodes.push(rendered.node);index=rendered.next;continue;}
     const paragraph=[lines[index++]!];
     while(index<lines.length&&lines[index]!.trim()&&!fence(lines[index]!)&&!heading(lines[index]!)&&!tableStart(lines,index)&&!startsList(lines[index]!))paragraph.push(lines[index++]!);
-    nodes.push(<p key={key}>{inline(paragraph.join('\n'),policy)}</p>);
+    nodes.push(<p key={key}>{inline(paragraph.join('\n'),policy,math)}</p>);
   }
   return nodes;
 }
 export const Markdown = memo(function Markdown({ text,animate=false,initialReveal=false,policy }: { text: string;animate?:boolean;initialReveal?:boolean;policy?:MarkdownPolicy }) {
-  const rendered = useMemo(() => blocks(text,policy,undefined,animate), [text,policy,animate]);
+  const math=useMarkdownMath(text);
+  const rendered = useMemo(() => blocks(text,policy,undefined,animate,mathContextOf(math)), [text,policy,animate,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
   return <SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{rendered}</SentenceReveal>;
 });
 
@@ -195,9 +265,10 @@ export const Markdown = memo(function Markdown({ text,animate=false,initialRevea
  * opt-in outline composed outside the prose root. Equal labels gain a
  * positional suffix in source order. */
 export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,initialReveal=false,renderOutline }: { text:string;animate?:boolean;initialReveal?:boolean;renderOutline?:(headings:ReplyHeading[])=>ReactNode }) {
+  const math=useMarkdownMath(text);
   const parsed = useMemo(() => {
     const headings:ReplyHeading[]=[];
-    const nodes=blocks(text,undefined,renderOutline?headings:undefined,animate);
+    const nodes=blocks(text,undefined,renderOutline?headings:undefined,animate,mathContextOf(math));
     if(renderOutline){
       const counts=new Map<string,number>(),seen=new Map<string,number>();
       for(const heading of headings)counts.set(heading.label,(counts.get(heading.label)??0)+1);
@@ -207,6 +278,6 @@ export const ReplyMarkdown = memo(function ReplyMarkdown({ text,animate=false,in
       }
     }
     return {nodes,headings};
-  }, [text,renderOutline,animate]);
+  }, [text,renderOutline,animate,math.enabled,math.owner,math.ownerKey,math.sourceRevision]);
   return <>{renderOutline?.(parsed.headings)}<SentenceReveal className="markdown" text={text} animate={animate} initialReveal={initialReveal}>{parsed.nodes}</SentenceReveal></>;
 });
