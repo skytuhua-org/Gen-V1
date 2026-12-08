@@ -4,10 +4,10 @@
 import { expect, test, type Page } from '@playwright/test';
 
 const cleanResult = {
-  version: 1, rulesVersion: 1, scope: 'commit', findings: [], skipped: [], incomplete: false,
+  version: 1, rulesVersion: 2, scope: 'commit', findings: [], skipped: [], incomplete: false,
 };
 const stillResult = {
-  version: 1, rulesVersion: 1, scope: 'commit',
+  version: 1, rulesVersion: 2, scope: 'commit',
   findings: [
     { id: 'f1', ruleId: 'github-token', ruleLabel: 'GitHub token', confidence: 'high', path: 'src/config.ts', line: 12, preview: 'ghp_…xxxx', fingerprint: 'a'.repeat(32) },
     { id: 'f2', ruleId: 'aws-access-key', ruleLabel: 'AWS access key', confidence: 'high', path: 'src/config.ts', line: 30, preview: 'AKIA…xxxx', fingerprint: 'b'.repeat(32) },

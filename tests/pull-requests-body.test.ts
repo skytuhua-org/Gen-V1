@@ -215,7 +215,7 @@ it('opens the secret-check sheet when a create-with-push is refused', async () =
       state: 'not-applied',
       error: { code: 'SECRET_DETECTED', message: 'Possible secrets found in the commits being pushed.', details: {
         state: 'not-applied', operationId, scanId: 'scan-1',
-        result: { version: 1, rulesVersion: 1, scope: 'push', findings: [{ id: 'f1', ruleId: 'generic-api-key', ruleLabel: 'Generic API key', confidence: 'high', path: 'src/config.ts', line: 3, preview: 'sk-…abcd', fingerprint: '0'.repeat(32) }], skipped: [], incomplete: false },
+        result: { version: 1, rulesVersion: 2, scope: 'push', findings: [{ id: 'f1', ruleId: 'generic-api-key', ruleLabel: 'Generic API key', confidence: 'high', path: 'src/config.ts', line: 3, preview: 'sk-…abcd', fingerprint: '0'.repeat(32) }], skipped: [], incomplete: false },
       } },
     }) });
   });

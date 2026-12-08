@@ -48,7 +48,7 @@ function Fixture(){
 }
 
 const secretScanFixture=(variant:string):SecretScanResult=>({
- version:1,rulesVersion:1,
+ version:1,rulesVersion:2,
  scope:variant==='push'?'push':'commit',
  findings:variant==='clean'?[]:[
   {id:'f1',ruleId:'github-token',ruleLabel:'GitHub token',confidence:'high',path:'src/config.ts',line:12,preview:'ghp_…xxxx',fingerprint:'a'.repeat(32),...(variant==='push'?{commit:{sha:'1a2b3c4d5e6f7a8b9c0d1e2f3a4b5c6d7e8f9a0b'}}:{})},
