@@ -12,7 +12,7 @@ import {createRoot} from 'react-dom/client';
 import {ControlConsentPanel} from './apps/web/src/ControlConsentPanel';
 import {PairedDevicesPanel} from './apps/web/src/PairedDevicesPanel';
 import {AgentFileProtection} from './apps/web/src/AgentFileProtection';
-window.commands=[];window.posts=[];window.postRequests=[];window.controlRequests=[];window.targetRequests=[];window.deviceRequests=[];window.policyRequests=[];window.controlFetches=0;
+window.commands=[];window.posts=[];window.postRequests=[];window.controlRequests=[];window.commandRequests=[];window.targetRequests=[];window.deviceRequests=[];window.policyRequests=[];window.controlFetches=0;
 window.jsonResponse=value=>({ok:true,status:200,json:async()=>value});
 window.fetch=(url,init={})=>{
  const text=String(url),method=init.method||'GET';
@@ -60,7 +60,7 @@ const apiStub = `
 export function authenticated(fn){return fn();}
 export const csrfToken='synthetic';
 export async function read(response){return response.json();}
-export async function command(type,payload,threadId){window.commands.push({type,payload,threadId});if(window.failControlStop&&type==='control.stop')throw new Error('stop failed');return {result:{control:window.commandControlModel??window.controlModel}};}
+export async function command(type,payload,threadId,commandId,isCurrent,signal){const record={type,payload,threadId,signal};window.commands.push(record);if(window.holdCommands)return new Promise(resolve=>window.commandRequests.push({...record,resolve}));if(window.failControlStop&&type==='control.stop')throw new Error('stop failed');return {result:{control:window.commandControlModel??window.controlModel}};}
 export class ApiError extends Error{constructor(code,message){super(message);this.code=code;}}
 `;
 
@@ -138,6 +138,24 @@ describe("web panel async ownership and consent", () => {
 		await browserExpect(panel.getByRole("alert")).toContainText("stop failed");
 		await expect.poll(() => page.evaluate(() => (window as any).controlFetches)).toBeGreaterThan(before);
 		await browserExpect(panel.getByRole("button", { name: "Stop" })).toBeEnabled();
+	});
+
+	it("keeps control stop independent from polling surface ownership", async () => {
+		const page = await open({ panel: "control", controlModel: controlModel(["CLICK"]) });
+		const panel = page.locator(".control-consent-panel");
+		await browserExpect(panel).toContainText("Controlled");
+		await page.evaluate(() => { (window as any).holdControl = true; (window as any).holdCommands = true; });
+		await expect.poll(() => page.evaluate(() => (window as any).controlRequests.length), { timeout: 6500 }).toBe(1);
+		await panel.getByRole("button", { name: "Stop" }).click();
+		await expect.poll(() => page.evaluate(() => (window as any).commandRequests.length)).toBe(1);
+		expect(await page.evaluate(() => (window as any).controlRequests[0]?.signal.aborted)).toBe(true);
+		expect(await page.evaluate(() => (window as any).commandRequests[0]?.signal.aborted)).toBe(false);
+		await resolveRequest(page, "controlRequests", 0, { seq: 2, control: controlModel(["CLICK"]) });
+		await expect.poll(() => page.evaluate(() => (window as any).controlRequests.length), { timeout: 6500 }).toBe(2);
+		expect(await page.evaluate(() => (window as any).commandRequests[0]?.signal.aborted)).toBe(false);
+		await page.evaluate(() => (window as any).commandRequests[0].resolve({ result: { control: (window as any).controlModel } }));
+		await expect.poll(() => page.evaluate(() => (window as any).controlRequests[1]?.signal.aborted)).toBe(true);
+		expect(await page.evaluate(() => (window as any).commandRequests[0]?.signal.aborted)).toBe(false);
 	});
 
 	it("shows consent decline failures as alerts without losing the pending consent", async () => {

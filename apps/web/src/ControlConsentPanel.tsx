@@ -47,13 +47,14 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
   const [note, setNote] = useState<{ text: string; alert: boolean } | null>(null);
   const [capture, setCapture] = useState<{ artifactRef: string; sha256: string } | null>(null);
   const lifecycle = useDisposal();
-  const modelSeq = useRef(0), targetSeq = useRef(0), captureSeq = useRef(0);
-  const modelAbort = useRef<AbortController | null>(null), targetAbort = useRef<AbortController | null>(null), captureAbort = useRef<AbortController | null>(null);
+  const modelSeq = useRef(0), mutationSeq = useRef(0), targetSeq = useRef(0), captureSeq = useRef(0);
+  const modelAbort = useRef<AbortController | null>(null), mutationAbort = useRef<AbortController | null>(null), targetAbort = useRef<AbortController | null>(null), captureAbort = useRef<AbortController | null>(null);
   useEffect(() => () => {
-    modelSeq.current += 1; targetSeq.current += 1; captureSeq.current += 1;
-    modelAbort.current?.abort(); targetAbort.current?.abort(); captureAbort.current?.abort();
+    modelSeq.current += 1; mutationSeq.current += 1; targetSeq.current += 1; captureSeq.current += 1;
+    modelAbort.current?.abort(); mutationAbort.current?.abort(); targetAbort.current?.abort(); captureAbort.current?.abort();
   }, []);
   const owns = (sequence: { current: number }, request: number) => !lifecycle.disposed && request === sequence.current;
+  const invalidateSurface = () => { modelSeq.current += 1; modelAbort.current?.abort(); };
   const failureMessage = (cause: unknown, fallback: string) => ({ text: cause instanceof Error ? cause.message : fallback, alert: true });
   const load = useCallback((polling: PollingTaskState) => {
     const { request, signal } = nextRequest(modelSeq, modelAbort);
@@ -105,19 +106,21 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
     const approve = () => {
       if (selected === null || visibleTargets?.[selected] === undefined) return;
       const target = visibleTargets[selected].target;
-      const { request, signal } = nextRequest(modelSeq, modelAbort);
+      invalidateSurface();
+      const { request, signal } = nextRequest(mutationSeq, mutationAbort);
       setBusy(true); setNote(null);
       void command('control.grant', { consentId: pending.consentId, target }, threadId, undefined, undefined, signal)
-        .then(receipt => { if (!owns(modelSeq, request)) return; setModel(validatedCommandControl(receipt.result)); setTargetState(null); })
-        .catch(cause => { if (owns(modelSeq, request)) setNote(failureMessage(cause, 'The consent could not be granted.')); })
+        .then(receipt => { if (!owns(mutationSeq, request)) return; invalidateSurface(); setModel(validatedCommandControl(receipt.result)); setTargetState(null); })
+        .catch(cause => { if (owns(mutationSeq, request)) setNote(failureMessage(cause, 'The consent could not be granted.')); })
         .finally(() => { if (!lifecycle.disposed) setBusy(false); });
     };
     const decline = () => {
-      const { request, signal } = nextRequest(modelSeq, modelAbort);
+      invalidateSurface();
+      const { request, signal } = nextRequest(mutationSeq, mutationAbort);
       setBusy(true); setNote(null);
       void command('control.stop', {}, threadId, undefined, undefined, signal)
-        .then(receipt => { if (!owns(modelSeq, request)) return; setModel(validatedCommandControl(receipt.result)); setTargetState(null); })
-        .catch(cause => { if (owns(modelSeq, request)) { setNote(failureMessage(cause, 'The consent could not be declined.')); refresh(); } })
+        .then(receipt => { if (!owns(mutationSeq, request)) return; invalidateSurface(); setModel(validatedCommandControl(receipt.result)); setTargetState(null); })
+        .catch(cause => { if (owns(mutationSeq, request)) { setNote(failureMessage(cause, 'The consent could not be declined.')); refresh(); } })
         .finally(() => { if (!lifecycle.disposed) setBusy(false); });
     };
     return (
@@ -152,11 +155,12 @@ function ControlConsentPanelForThread({ threadId }: { threadId: string }) {
   // Independent Stop (S04/U01): revokes the grant through the host command
   // path; only this thread's own control connection is closed (G03).
   const stop = () => {
-    const { request, signal } = nextRequest(modelSeq, modelAbort);
+    invalidateSurface();
+    const { request, signal } = nextRequest(mutationSeq, mutationAbort);
     setBusy(true); setNote(null);
     void command('control.stop', {}, threadId, undefined, undefined, signal)
-      .then(receipt => { if (owns(modelSeq, request)) setModel(validatedCommandControl(receipt.result)); })
-      .catch(cause => { if (owns(modelSeq, request)) { setNote(failureMessage(cause, 'The control session could not be stopped.')); refresh(); } })
+      .then(receipt => { if (!owns(mutationSeq, request)) return; invalidateSurface(); setModel(validatedCommandControl(receipt.result)); })
+      .catch(cause => { if (owns(mutationSeq, request)) { setNote(failureMessage(cause, 'The control session could not be stopped.')); refresh(); } })
       .finally(() => { if (!lifecycle.disposed) setBusy(false); });
   };
   const captureTarget = () => {
