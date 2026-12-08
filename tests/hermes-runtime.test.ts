@@ -328,8 +328,24 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
   await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:[]})+String.fromCharCode(10));
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
-  await writeValid();await writeFile(receipts,'{');
+  // Interior corruption stays fatal: a newline-terminated invalid row is a
+  // complete write, never a torn append.
+  await writeValid();await writeFile(receipts,'{'+String.fromCharCode(10));
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  // A torn trailing row (crash mid-append, never newline-terminated) is
+  // dropped without bricking the thread; valid rows are preserved.
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10)+'{"threadId":"tornfrag');
+  expect(await f.runtime.history(file,null)).toEqual(['kept']);
+  // A lone torn fragment leaves an empty but readable history.
+  await writeFile(receipts,'{');
+  expect(await f.runtime.history(file,null)).toEqual([]);
+  // Interior corruption followed by further rows is never mistaken for a tail.
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10)+'{bad'+String.fromCharCode(10)+JSON.stringify({threadId:'thread',accountId:null,inputIds:['after']})+String.fromCharCode(10));
+  await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_INVALID'});
+  // An unterminated tail that fully validates is complete content missing only
+  // its terminator: it is preserved, not dropped.
+  await writeValid();await writeFile(receipts,JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
+  expect(await f.runtime.history(file,null)).toEqual(['complete-tail']);
   await writeValid();let opened=unstableOpen(file,'growth');
   try{await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});}finally{restore(opened);}
   await writeValid();opened=unstableOpen(receipts,'short-read');
@@ -338,6 +354,81 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_LIMIT'});
   await writeValid();await truncate(receipts,32*1024*1024+1);
   await expect(f.runtime.history(file,null)).rejects.toMatchObject({code:'HERMES_SESSION_LIMIT'});
+ }finally{await f.runtime.dispose();}
+},30_000);
+
+it('repairs a torn receipt tail before the next append under the same ownership',async()=>{
+ const f=await fixture();
+ try{
+  await f.runtime.start(run());
+  f.event('model_request',{sequence:1,inputIds:['input']});
+  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  // Seed a torn garbage tail before the first append; the write chain must
+  // truncate it so old bytes never concatenate into a false interior row.
+  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+  await writeFile(receipts,valid+'{"threadId":"tornfrag');
+  n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
+  await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
+  const afterGarbage=await readFileBytes();
+  expect(afterGarbage.includes('tornfrag')).toBe(false);
+  expect(afterGarbage.endsWith(String.fromCharCode(10))).toBe(true);
+  n.callbacks.onEvent({...n.input,type:'settled'});
+  expect((await response).status).toBe(200);
+  await writeFile(session,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',ownership:{threadId:'thread',accountId:null,sessionPath:session,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
+  expect(await f.runtime.history(session,null)).toEqual(['kept','input']);
+ }finally{await f.runtime.dispose();}
+},30_000);
+
+it('truncates a schema-valid foreign-owner tail instead of reinstating it',async()=>{
+ // Wrong-owner tails parse cleanly but belong to another thread/account;
+ // terminating them would manufacture fatal interior corruption on next read.
+ for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']}),JSON.stringify({threadId:'thread',accountId:'someone-else',inputIds:['foreign-account']})]){
+  const f=await fixture();
+  try{
+   await f.runtime.start(run());
+   f.event('model_request',{sequence:1,inputIds:['input']});
+   const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+   const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+   await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+   const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+   const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+   await writeFile(receipts,valid+foreign);
+   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
+   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
+   const after=await readFileBytes();
+   expect(after.includes('foreign')).toBe(false);
+   expect(after.endsWith(String.fromCharCode(10))).toBe(true);
+   n.callbacks.onEvent({...n.input,type:'settled'});
+   expect((await response).status).toBe(200);
+  }finally{await f.runtime.dispose();}
+ }
+},30_000);
+
+it('reinstates a complete owner-valid unterminated tail instead of truncating it',async()=>{
+ const f=await fixture();
+ try{
+  await f.runtime.start(run());
+  f.event('model_request',{sequence:1,inputIds:['input']});
+  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  // A fully written row that lost only its terminator is complete content:
+  // the repair reinstates the newline rather than discarding the receipt.
+  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+  await writeFile(receipts,valid+JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
+  n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
+  await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
+  n.callbacks.onEvent({...n.input,type:'settled'});
+  expect((await response).status).toBe(200);
+  await writeFile(session,JSON.stringify({format:'hermes-source-session-v1',sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7',ownership:{threadId:'thread',accountId:null,sessionPath:session,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},messages:[]}));
+  expect(await f.runtime.history(session,null)).toEqual(['kept','complete-tail','input']);
  }finally{await f.runtime.dispose();}
 },30_000);
 

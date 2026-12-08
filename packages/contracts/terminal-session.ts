@@ -41,7 +41,8 @@ export const terminalReadResponseSchema = z.strictObject({
   start: terminalCursor,
   cursor: terminalCursor,
   exited: z.boolean(),
-  exitCode: z.number().int().max(Number.MAX_SAFE_INTEGER).nullable(),
+  // node-pty can expose a Windows DWORD exit code as either its signed or unsigned 32-bit value.
+  exitCode: z.number().int().min(-2147483648).max(4294967295).nullable(),
   name: terminalNameSchema.nullable().optional(),
   nameRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).optional(),
 }).refine(value => value.cursor === value.start + value.output.length, 'Terminal output and cursor window are inconsistent.');

@@ -285,6 +285,52 @@ test('duplicate create key explains the conflict and focuses the existing note',
   await expect(editor(page)).toBeFocused();
 });
 
+test('delete confirmation Cancel hides the confirmation and returns focus to the trash button (issue #4096)', async ({ page }) => {
+  await mount(page, {});
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+  await expect(confirm).toBeFocused();
+  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
+  await expect(cancel).toBeVisible();
+  await cancel.click();
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Forget decision', exact: true })).toBeFocused();
+  // re-arm and cancel through Escape on the confirmation button
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  await expect(confirm).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(confirm).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Forget decision', exact: true })).toBeFocused();
+});
+
+test('tabbing off the delete confirmation never strands focus on document.body (issue #4096)', async ({ page }) => {
+  await mount(page, {});
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+  await expect(confirm).toBeFocused();
+  // tab forward: the deferred blur must not unmount the confirmation mid-transition
+  await page.keyboard.press('Tab');
+  await page.waitForTimeout(120);
+  const landed = await page.evaluate(() => { const el = document.activeElement as HTMLElement; return (el?.tagName ?? '') + ':' + (el?.textContent ?? el?.getAttribute('aria-label') ?? '').slice(0, 30); });
+  expect(landed.startsWith('BODY')).toBe(false);
+  // confirmation either still open (focus moved within the footer) or focus landed on a real control
+  const openCount = await page.getByRole('button', { name: 'Confirm forget decision', exact: true }).count();
+  if (openCount === 0) {
+    const active = await page.evaluate(() => document.activeElement?.tagName);
+    expect(['BUTTON', 'TEXTAREA', 'INPUT']).toContain(active);
+  }
+});
+
+test('clicking a non-focusable panel region keeps the confirmation open (issue #4096)', async ({ page }) => {
+  await mount(page, {});
+  await page.getByRole('button', { name: 'Forget decision' }).click();
+  const confirm = page.getByRole('button', { name: 'Confirm forget decision', exact: true });
+  await expect(confirm).toBeFocused();
+  await page.locator('.task-memory header h2').click({ force: true });
+  await page.waitForTimeout(120);
+  await expect(confirm).toHaveCount(1);
+});
+
 test('Delete keeps the existing editor lock until its exact-revision acknowledgment', async ({ page }) => {
   const gate = deferred();
   const commands = await mount(page, {}, async (route, command) => { await gate.promise; await route.fulfill({ json: { commandId: command.id, seq: 2, result: {} } }); });
@@ -795,4 +841,34 @@ test('a current delete still hands off focus when its removal snapshot precedes 
   gate.resolve();
   await expect.poll(() => page.evaluate(key => window.memoryFixture.read(key), savedKey)).toBeNull();
   await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeFocused();
+});
+
+test('byte-cap add control is inert at exactly 4096 bytes and re-enables after deletion (issue #4095 T03)', async ({ page }) => {
+  const pad = (total: number) => {
+    const base = Buffer.byteLength(JSON.stringify([{ key: 'cap', content: '' }]));
+    return { id: 'thread-a:cap', threadId: 'thread-a', key: 'cap', content: 'x'.repeat(total - base), revision: 1, author: 'user', updatedAt: '2026-11-07T00:00:00Z' } as Note;
+  };
+  const full = pad(4096);
+  expect(Buffer.byteLength(JSON.stringify([{ key: full.key, content: full.content }]))).toBe(4096);
+  await mount(page, { notes: [full] });
+  const add = page.getByRole('button', { name: 'Add memory note', exact: true });
+  await expect(add).toBeDisabled();
+  await expect(page.locator('#memory-byte-limit-note')).toHaveText('Thread notes are full. Remove or shorten a note to add another.');
+  await expect(add).toHaveAttribute('aria-describedby', 'memory-byte-limit-note');
+  await add.click({ force: true });
+  await page.keyboard.press('Enter');
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('textbox', { name: /Note content/ })).toHaveCount(1); // only the existing note editor, no fresh form
+  await expect(page.locator('#memory-draft\\:thread-a\\:create')).toHaveCount(0);
+  await page.evaluate(() => window.memoryFixture.publish([]));
+  await expect(add).toBeEnabled();
+});
+
+test('byte-cap add control stays enabled at 4095 bytes (issue #4095)', async ({ page }) => {
+  const base = Buffer.byteLength(JSON.stringify([{ key: 'cap', content: '' }]));
+  const under = { id: 'thread-a:cap', threadId: 'thread-a', key: 'cap', content: 'x'.repeat(4095 - base), revision: 1, author: 'user', updatedAt: '2026-11-07T00:00:00Z' } as Note;
+  expect(Buffer.byteLength(JSON.stringify([{ key: under.key, content: under.content }]))).toBe(4095);
+  await mount(page, { notes: [under] });
+  await expect(page.getByRole('button', { name: 'Add memory note', exact: true })).toBeEnabled();
+  await expect(page.locator('#memory-byte-limit-note')).toHaveCount(0);
 });
