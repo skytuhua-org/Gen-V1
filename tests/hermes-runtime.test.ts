@@ -305,14 +305,17 @@ it('clears direct read duplicate suppression when scoped coding prepares a repla
  const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
  const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'src/solve.mjs'},provenance:'resource:grant/src/solve.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
- f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:{prepared:true},onBeforeInference:()=>{}});
+ const preparedOperation={id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/solve.mjs',expectedSha256:hash,content:'fixed large content',changeSummary:'fix'}};
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:preparedOperation,onBeforeInference:()=>{}});
  try{
   await f.runtime.start(run({resources:[grant]}));
   const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1},args={path:'src/solve.mjs'};
   await hostCall({id:'first',name:'repository_read',args,ctx});
   const duplicate=await hostCall({id:'second',name:'repository_read',args,ctx}) as {value:Record<string,unknown>};
   expect(duplicate.value.duplicateOfPriorResult).toBe(true);
-  await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx});
+  const prepared=await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx}) as Record<string,unknown>;
+  expect(prepared).toEqual({id:'operation',kind:'file.replace',status:'prepared',approved:false,path:'src/solve.mjs',expectedSha256:hash,changeSummary:'fix'});
+  expect(JSON.stringify(prepared)).not.toContain('fixed large content');
   await expect(hostCall({id:'after-prepare',name:'repository_read',args,ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'src/solve.mjs'}});
   await f.settle();
  }finally{await f.runtime.dispose();}
@@ -336,6 +339,25 @@ it('fails closed when an implicit direct resource grant is absent and leaves ful
   expect(result).toEqual(fullResult);
   await full.settle();
  }finally{await full.runtime.dispose();}
+});
+
+it('enforces the bounded project coding write-path allowlist and iteration budget',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/allowed.mjs']})});
+ const calls:Record<string,unknown>[]=[];
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push(call.args);return {id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:'a'.repeat(64),content:'large content'}};},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  expect(f.start()).toMatchObject({answerLane:'project-coding',maxIterations:8});
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
+  await expect(hostCall({id:'denied',name:'file_replace_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  const prepared=await hostCall({id:'allowed',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
+  expect(calls).toEqual([{path:'src/allowed.mjs',resourceId:'grant'}]);
+  expect(prepared).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(JSON.stringify(prepared)).not.toContain('large content');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
 });
 
 it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{

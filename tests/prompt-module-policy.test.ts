@@ -328,7 +328,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const provenanceDigest = createHash('sha256').update('scoped-coding-target' + String.fromCharCode(0) + primedEvidence).digest('hex');
   expect(JSON.parse(readFileSync(join(store.dataDir, 'hermes', 'host-evidence-provenance', provenanceDigest + '.json'), 'utf8'))).toMatchObject({ version: 1, kind: 'scoped-coding-target', path: 'src/solve.mjs', sha256: targetSha256 });
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(482);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(473);
   for (const tool of lane.hostTools ?? []) {
     expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
@@ -360,15 +360,19 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
 
   const multiFileTask = 'Repair this multi-file inventory reconciliation project. Implement every requirement in docs/reconcile-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing modules instead of bypassing the project structure. Keep input objects immutable. You may edit src/index.mjs, src/normalize.mjs, src/reconcile.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched.';
   const multiFile = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiFileTask }, optedIn);
-  expect(multiFile.plainAnswerLane).toBeUndefined();
-  expect(multiFile.answerLane).toBeUndefined();
-  expect(multiFile.hostTools?.length).toBeGreaterThan(3);
-  expect(multiFile.hostTools?.map(tool => tool.name)).toContain('file_replace_prepare');
+  expect(multiFile.plainAnswerLane).toBe(true);
+  expect(multiFile.answerLane).toBe('project-coding');
+  expect(multiFile.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
+  expect(multiFile.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(multiFile.systemPrompt).toContain('bounded multi-file coding repair');
+  expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
+  expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
+  expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
 
   const multiWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only; leave verification files untouched.';
   const multiWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiWriteTargetTask }, optedIn);
-  expect(multiWriteTarget.plainAnswerLane).toBeUndefined();
-  expect(multiWriteTarget.answerLane).toBeUndefined();
+  expect(multiWriteTarget.plainAnswerLane).toBe(true);
+  expect(multiWriteTarget.answerLane).toBe('project-coding');
 
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
@@ -431,6 +435,32 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
   store.internal('fixture.restoreHandoff', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
     ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.',
+  }));
+
+  store.internal('fixture.projectReceipt', input.threadId, () => {
+    store.put('message', 'first-coding-user', input.threadId, {
+      ...store.get<NonNullable<unknown>>('message', 'first-coding-user') as object, content: multiFileTask,
+    });
+    store.put('operation', 'operation', input.threadId, {
+      ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
+      args: { resourceId: project.id, path: 'src/index.mjs', content: 'fixed', expectedSha256: 'before' },
+    });
+  });
+  const projectReceiptLane = await hermesSettings(store, receiptInput, optedIn);
+  expect(projectReceiptLane.plainAnswerLane).toBe(true);
+  expect(projectReceiptLane.answerLane).toBe('project-coding');
+  expect(projectReceiptLane.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
+  expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
+  expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(projectReceiptLane.systemPrompt).toContain('Continue the remaining bounded repair');
+  expect(projectReceiptLane.systemPrompt).toContain('Prepare at most one further replacement');
+  store.internal('fixture.unauthorizedProjectOperationPath', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
+    args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreScopedUser', input.threadId, () => store.put('message', 'first-coding-user', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'first-coding-user') as object, content: task,
   }));
 
   store.internal('fixture.unfinishedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
