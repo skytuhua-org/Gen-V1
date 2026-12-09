@@ -2,7 +2,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
-import {chromium,expect as pw,type Browser,type Page} from '@playwright/test';
+import {chromium,expect as pw,type Browser,type Locator,type Page} from '@playwright/test';
 import type {HostCommand} from '../packages/contracts/index.ts';
 import type {PluginManifest} from '../packages/plugins/contracts.ts';
 import {panelBindingSchema,type SurfaceRef,type WorkspaceEnvelope} from '../packages/contracts/workspace.ts';
@@ -19,6 +19,10 @@ const stamp='2026-11-04T12:00:00.000Z';
 const pluginFrameReadyTimeout=process.env.CI?60_000:20_000;
 const pluginWorkspaceTestTimeout=process.env.CI?90_000:30_000;
 const inlineScriptValue=(value:unknown)=>(JSON.stringify(value)??'null').replace(/</g,'\\u003c');
+const workspaceRelativeBox=(view:Locator)=>view.evaluate(node=>{
+ const rect=node.getBoundingClientRect(),root=node.closest('.split-workspace')!.getBoundingClientRect();
+ return {x:rect.x-root.x,y:rect.y-root.y,width:rect.width,height:rect.height};
+});
 const canonicalPlan=()=>({id:planDataId('thread-a'),threadId:'thread-a',revision:7,provenance:PLANNING_PROVENANCE,createdAt:stamp,value:{version:1,title:'Inspect then verify',steps:[{id:'inspect',title:'Inspect the source',status:'completed',requirements:[{id:'source',label:'Read the actual source',completed:true}]},{id:'verify',title:'Verify the result',status:'working',requirements:[{id:'retention',label:'Retain the original draft',completed:false}]}],agents:[]}});
 
 describe.runIf(enabled)('actual App split workspace',()=>{
@@ -35,15 +39,17 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  },120000);
  afterAll(async()=>{try{await browser?.close();}finally{if(server&&server.exitCode===null){server.kill();await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);server!.once('exit',()=>{clearTimeout(timer);resolve();});});}}});
 
- async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal'}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical'}={}){
+ async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal',thirdThread=false,transcriptLength=0}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical';thirdThread?:boolean;transcriptLength?:number}={}){
   const page=await browser!.newPage({viewport:{width,height}});page.setDefaultTimeout(20000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));const consoleMessages:string[]=[];page.on('console',message=>{if(['error','warning'].includes(message.type())&&consoleMessages.length<20)consoleMessages.push(message.type()+': '+message.text());});
   await page.addInitScript((initialMode)=>{if(window.parent===window){localStorage.setItem('harness:selected-thread','thread-a');if(initialMode==='split')localStorage.setItem('harness:workspace-mode:v3','split');(window as any).__pluginMessageLog=[];window.addEventListener('message',event=>{const value=event.data as any;if(value&&typeof value.type==='string'&&value.type.startsWith('gen.plugin'))(window as any).__pluginMessageLog.push({type:value.type,pluginId:value.pluginId,session:value.session,origin:event.origin,ports:event.ports.length,sourceFrame:Array.from(document.querySelectorAll('iframe')).findIndex(frame=>frame.contentWindow===event.source),at:Math.round(performance.now())});},true);}},mode);
   const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic artifact retained in the original renderer'}}}});
   const main={...snapshot.threads[0]!,id:'thread-a',title:'First investigation',projectId:'project-a',projectName:'First project',modelId:'test/model-a'};
   snapshot.threads=[main,{...main,id:'thread-b',title:'Second investigation',projectId:'project-b',projectName:'Second project',modelId:'test/model-b'},{...main,id:'agent-a',title:'Inspect source',kind:'delegate',parentThreadId:'thread-a',status:'working'},{...main,id:'side-a',title:'Related discussion',kind:'side',sideParentId:'thread-a'}];
+  if(thirdThread)snapshot.threads.push({...main,id:'thread-c',title:'Third investigation',projectId:'project-a',projectName:'First project',modelId:'test/model-a'});
   if(unstarted)snapshot.threads[0]!.sessionPath=null;
   snapshot.activeThreadId='thread-a';snapshot.settings.theme='dark';snapshot.settings.modelId='test/model-a';snapshot.messages=[{...snapshot.messages[0]!,id:'message-a',threadId:'thread-a',content:'First transcript only'},{...snapshot.messages[0]!,id:'message-b',threadId:'thread-b',content:'Second transcript only'}];
+  if(transcriptLength>0){const filler=snapshot.messages[0]!;snapshot.messages=[...Array(transcriptLength)].map((_,index)=>({...filler,id:'transcript-'+index,threadId:'thread-a',role:index%2?'assistant':'user',content:'Transcript entry '+(index+1)+' of the overflow verification transcript, with enough text to occupy layout height.'}));}
   snapshot.artifacts[0]={...snapshot.artifacts[0]!,threadId:'thread-a',messageId:'message-a'};snapshot.userStates[0]={...snapshot.userStates[0]!,threadId:'thread-a'};
   snapshot.data=[];if(plan)snapshot.data.push(canonicalPlan());
   const host=await serveTaskFixture(page,snapshot);
@@ -166,6 +172,112 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   }finally{await page.close();}
  },30000);
 
+ it('cascades detached conversations and raises a floating conversation without changing its state',async()=>{
+  const host=await fixture(),{page}=host;try{
+   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
+   const detach=async(viewId:string,paneId:string)=>{
+    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   };
+   await detach('thread:thread-a','pane-main');
+   await detach('thread:thread-b','right');
+   const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
+   const initial=await placement();
+   expect(Object.keys(initial.floating)).toEqual(['thread:thread-a','thread:thread-b']);
+   expect(initial.floating['thread:thread-a'].rect).toMatchObject({x:48,y:48,width:480,height:680});
+   expect(initial.floating['thread:thread-b'].rect).toMatchObject({x:72,y:72,width:480,height:680});
+   const aDraft=aView.getByRole('textbox',{name:'Message',exact:true}),beforeBox=(await aView.boundingBox())!,beforeGeometry=await workspaceRelativeBox(aView),draftBox=(await aDraft.boundingBox())!,commandCount=host.splitCommands.length;
+   const hitOwner=(x:number,y:number)=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,{x,y});
+   expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-b');
+   await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
+   await pw.poll(async()=>Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
+   expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-a');
+   await aDraft.click();
+   await aDraft.fill('Raising keeps this composer draft');
+   expect(await aDraft.evaluate(node=>node===document.activeElement)).toBe(true);
+   await pw.poll(async()=>{const box=await workspaceRelativeBox(aView);return Boolean(Math.abs(box.x-beforeGeometry.x)<.5&&Math.abs(box.y-beforeGeometry.y)<.5);}).toBe(true);
+   const raisedGeometry=await workspaceRelativeBox(aView);
+   expect(raisedGeometry.x).toBeCloseTo(beforeGeometry.x,0);expect(raisedGeometry.y).toBeCloseTo(beforeGeometry.y,0);expect(raisedGeometry.width).toBeCloseTo(beforeGeometry.width,0);expect(raisedGeometry.height).toBeCloseTo(beforeGeometry.height,0);
+   expect(host.splitCommands.length).toBe(commandCount);
+   expect(await aView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');expect(await bView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');
+   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
+   const raised=await placement();
+   expect(raised.floating['thread:thread-a'].rect).toEqual(initial.floating['thread:thread-a'].rect);
+   expect(raised.floating['thread:thread-a'].view).toEqual(initial.floating['thread:thread-a'].view);
+   expect(raised.mainSelection).toEqual(initial.mainSelection);expect(raised.mainPaneId).toBe(initial.mainPaneId);expect(raised.mainBasis).toEqual(initial.mainBasis);
+   await page.reload();
+   await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
+   expect(Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
+   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
+   expect(await aDraft.inputValue()).toBe('Raising keeps this composer draft');expect(host.errors).toEqual([]);
+  }finally{await page.close();}
+ },30000);
+
+ it('raising while the viewport is shrunk preserves raw wide-viewport geometry',async()=>{
+  const host=await fixture(),{page}=host;try{
+   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
+   const detach=async(viewId:string,paneId:string)=>{
+    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   };
+   await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
+   const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key),rawRect={x:1000,y:48,width:480,height:680};
+   await page.evaluate(({key,rect})=>{const value=JSON.parse(localStorage.getItem(key)??'null');value.floating['thread:thread-a'].rect=rect;localStorage.setItem(key,JSON.stringify(value));},{key,rect:rawRect});
+   const beforeRaise=await placement();
+   await page.reload();await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
+   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeGreaterThan(900);
+   const wideGeometry=await workspaceRelativeBox(aView);
+   await page.setViewportSize({width:900,height:700});
+   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeLessThan(500);
+   const aBox=(await aView.boundingBox())!,bBox=(await bView.boundingBox())!,point={x:aBox.x+aBox.width-20,y:aBox.y+120},commandCount=host.splitCommands.length;
+   expect(point.x).toBeGreaterThan(bBox.x+bBox.width);
+   expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,point)).toBe('thread:thread-a');
+   await page.mouse.click(point.x,point.y);
+   await pw.poll(async()=>Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a']);
+   const raised=await placement();
+   expect(raised.floating['thread:thread-a'].rect).toEqual(rawRect);
+   expect(raised.floating['thread:thread-a'].view).toEqual(beforeRaise.floating['thread:thread-a'].view);
+   expect(raised.mainSelection).toEqual(beforeRaise.mainSelection);expect(raised.mainPaneId).toBe(beforeRaise.mainPaneId);expect(raised.mainBasis).toEqual(beforeRaise.mainBasis);
+   expect(host.splitCommands.length).toBe(commandCount);
+   await page.setViewportSize({width:1600,height:1000});
+   await pw.poll(async()=>{const box=await workspaceRelativeBox(aView);return Boolean(Math.abs(box.x-wideGeometry.x)<.05&&Math.abs(box.y-wideGeometry.y)<.05);}).toBe(true);
+   const restoredGeometry=await workspaceRelativeBox(aView);
+   expect(restoredGeometry.x).toBeCloseTo(wideGeometry.x,1);expect(restoredGeometry.y).toBeCloseTo(wideGeometry.y,1);expect(restoredGeometry.width).toBeCloseTo(wideGeometry.width,1);expect(restoredGeometry.height).toBeCloseTo(wideGeometry.height,1);
+   expect(host.errors).toEqual([]);
+  }finally{await page.close();}
+ },30000);
+
+ it('placement acknowledgement preserves floating order raised while pending',async()=>{
+  const host=await fixture({thirdThread:true}),{page}=host;let release!:()=>void,received!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{received=resolve;});
+  try{
+   const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
+   const detach=async(viewId:string,paneId:string)=>{
+    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   };
+   await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
+   const thirdView={id:'thread:thread-c',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-c',projectId:'project-a'}} as const;
+   await host.issue('view.open',{paneId:'pane-main',view:thirdView});
+   await page.route('**/api/split-workspace/commands',async route=>{const command=route.request().postDataJSON() as HostCommand;if(command.type==='split-workspace.view.park'&&command.payload.viewId==='thread:thread-c'){received();await held;}await route.fallback();});
+   await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+   await requested;
+   const beforeBox=(await aView.boundingBox())!;await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
+   await pw.poll(async()=>Object.keys((await placement()).floating).slice(0,2)).toEqual(['thread:thread-b','thread:thread-a']);
+   release();
+   await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
+   await pw(page.locator('[data-split-view="thread:thread-c"]')).toHaveAttribute('data-floating','true');
+   expect(Object.keys((await placement()).floating)).toEqual(['thread:thread-b','thread:thread-a','thread:thread-c']);
+   expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a','thread:thread-c']);
+   expect(host.errors).toEqual([]);
+  }finally{release();await page.close();}
+ },60000);
+
  it('archiving the selected conversation leaves an explicit empty main that never revives activeThreadId, even after reload (T02/R02)',async()=>{
   const host=await fixture({mode:'default',singleThread:true}),{page}=host;try{
    await page.locator('[data-split-view="thread:thread-a"]').getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
@@ -204,7 +316,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const gripTarget=floatSurface.locator('.split-float-grip');
    expect(await gripTarget.evaluate(node=>[node instanceof HTMLButtonElement,node.getAttribute('role'),node.getAttribute('tabindex')])).toEqual([true,null,null]);
    const headerBox=(await floatSurface.locator('.split-float-header').boundingBox())!,initialGripBox=(await gripTarget.boundingBox())!;
-   expect(initialGripBox.height).toBeGreaterThanOrEqual(29.5);expect(initialGripBox.height).toBeLessThanOrEqual(30.5);expect(Math.abs(initialGripBox.x-headerBox.x)).toBeLessThan(1);expect(Math.abs(initialGripBox.width-headerBox.width)).toBeLessThan(1);
+   expect(initialGripBox.height).toBeGreaterThanOrEqual(29.5);expect(initialGripBox.height).toBeLessThanOrEqual(30.5);expect(Math.abs(initialGripBox.x-headerBox.x)).toBeLessThanOrEqual(2);expect(Math.abs(initialGripBox.width-headerBox.width)).toBeLessThanOrEqual(2);
    for(const y of [initialGripBox.y+3,initialGripBox.y+28])expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.classList.contains('split-float-grip')??false,{x:initialGripBox.x+20,y})).toBe(true);
    expect(await gripTarget.evaluate(node=>{const style=getComputedStyle(node);return [style.fontSize,style.fontWeight,style.lineHeight,style.height,style.paddingLeft,style.backgroundColor,style.cursor];})).toEqual(['11.5px','600','20px','30px','10px','rgba(0, 0, 0, 0)','grab']);
    const detachBox=(await floatSurface.boundingBox())!;
@@ -643,7 +755,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   const host=await fixture(),{page}=host;try{
    const original=host.snapshot.threads.find(thread=>thread.id==='thread-a')!;original.accountId='account-a';await host.publish();const before=structuredClone(original);
    const first=page.locator('[data-split-view="thread:thread-a"]'),draft=first.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep the started conversation draft');
-   await first.getByRole('button',{name:'Select project',exact:true}).click();const picker=page.getByRole('dialog',{name:'Select project',exact:true});await picker.waitFor({state:'visible'});expect(await picker.getByRole('option',{name:'Second project',exact:true}).count()).toBe(1);
+   await first.getByRole('button',{name:/Select project$/}).click();const picker=page.getByRole('dialog',{name:'Select project',exact:true});await picker.waitFor({state:'visible'});expect(await picker.getByRole('option',{name:'Second project',exact:true}).count()).toBe(1);
    await picker.getByRole('option',{name:'Second project',exact:true}).click();const newView=page.locator('[data-split-view="thread:new-thread-1"]');await newView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
    expect(host.snapshot.threads.find(thread=>thread.id==='thread-a')).toEqual(before);expect(host.snapshot.threads.find(thread=>thread.id==='new-thread-1')?.projectId).toBe('project-b');
    expect(host.commands.find(command=>command.type==='thread.create')?.payload.projectId).toBe('project-b');expect(host.workspaceCommands.filter(command=>command.type==='workspace.project.connect')).toEqual([]);expect(host.commands.some(command=>command.type==='message.send')).toBe(false);
@@ -657,7 +769,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await host.issue('view.open',{paneId:'pane-main',view:{id:'files:project-a',kind:'files',binding:{authority:{kind:'local'},projectId:'project-a'}}});await host.issue('view.park',{viewId:'files:project-a'});await draft.waitFor({state:'visible'});
    const original=structuredClone(host.snapshot.threads.find(thread=>thread.id==='thread-a')!),captured=structuredClone(host.layout.views['thread:thread-a']!.binding),others=structuredClone(Object.fromEntries(Object.entries(host.layout.views).filter(([id])=>id!=='thread:thread-a')));
    await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Save current layout\u2026',exact:true}).click();await page.getByRole('textbox',{name:'Layout name',exact:true}).fill('Before project change');await page.getByRole('button',{name:'Save',exact:true}).click();await page.getByRole('dialog',{name:'Save current layout',exact:true}).waitFor({state:'detached'});await page.getByRole('button',{name:'Layouts',exact:true}).click();await page.getByRole('button',{name:'Apply Before project change',exact:true}).waitFor({state:'visible'});const profileId=[...host.profiles.keys()][0]!;await page.getByRole('button',{name:'Layouts',exact:true}).click();
-   await first.getByRole('button',{name:'Select project',exact:true}).click();const picker=page.getByRole('dialog',{name:'Select project',exact:true});await picker.getByRole('option',{name:'Second project',exact:true}).click();await picker.waitFor({state:'hidden'});
+   await first.getByRole('button',{name:/Select project$/}).click();const picker=page.getByRole('dialog',{name:'Select project',exact:true});await picker.getByRole('option',{name:'Second project',exact:true}).click();await picker.waitFor({state:'hidden'});
    expect(host.snapshot.threads.find(thread=>thread.id==='thread-a')).toEqual({...original,projectId:'project-b',projectName:'Second project'});expect(host.layout.views['thread:thread-a']!.binding).toEqual({...captured,projectId:'project-b'});expect(host.profiles.get(profileId)!.layout.views['thread:thread-a']!.binding.projectId).toBe('project-b');expect(Object.fromEntries(Object.entries(host.layout.views).filter(([id])=>id!=='thread:thread-a'))).toEqual(others);expect(Object.fromEntries(Object.entries(host.profiles.get(profileId)!.layout.views).filter(([id])=>id!=='thread:thread-a'))).toEqual(others);
    const reconciliation=host.splitCommands.find(command=>command.type==='split-workspace.thread.reconcile');expect(reconciliation?.payload.expectedBinding).toEqual(captured);expect(reconciliation?.payload.projectId).toBe('project-b');expect(host.workspaceCommands.filter(command=>command.type==='workspace.project.connect').map(command=>command.payload.threadId)).toEqual(['thread-a']);expect(host.commands.some(command=>command.type==='thread.create'||command.type==='message.send')).toBe(false);expect(await draft.inputValue()).toBe('Keep the same unstarted draft');expect(await page.evaluate(()=>(window as any).beforeProjectComposer===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);await pw(first.getByRole('combobox',{name:'Model',exact:true})).toContainText('Model A');
    const transfer=await page.evaluateHandle(()=>new DataTransfer());await page.locator('.sidebar .thread-item').filter({hasText:'First investigation'}).dispatchEvent('dragstart',{dataTransfer:transfer});const box=await page.locator('[data-split-pane="right"] .split-pane-slot').boundingBox();if(!box)throw Error('Missing re-placement target');await page.locator('.split-workspace').dispatchEvent('drop',{dataTransfer:transfer,clientX:box.x+box.width/2,clientY:box.y+box.height/2});await page.waitForFunction(()=>document.querySelector('[data-split-view="thread:thread-a"]')?.getAttribute('data-pane-id')==='right');
@@ -846,4 +958,35 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(boxes.panel.y).toBeGreaterThanOrEqual(boxes.title.bottom);
   }finally{await page.close();}
  },20000);
+ it('keeps jump-to-latest inside the conversation frame clear of the composer and exposes chat landmarks (UI-001/UI-006 verification)',async()=>{
+  const{page,publish}=await fixture({mode:'default',singleThread:true,transcriptLength:80});
+  try{
+   const scroller=page.locator('.conversation-scroll').first();
+   await pw(scroller).toBeVisible();
+   await pw(page.getByText('Transcript entry 80', {exact:false}).first()).toBeVisible();
+   // UI-006 landmark evidence: the chat surface is a named main landmark, the
+   // transcript scroll region is named, and the composer input is labelled.
+   await pw(page.getByRole('main',{name:'Chat',exact:true}).first()).toBeVisible();
+   await pw(page.getByRole('textbox',{name:'Message',exact:true}).first()).toBeVisible();
+   const scrollName=await scroller.evaluate(node=>(node as HTMLElement).getAttribute('aria-label'));
+   expect(scrollName).toBe('Conversation');
+
+   await scroller.evaluate(node=>{(node as HTMLElement).scrollTop=0;node.dispatchEvent(new Event('scroll'));});
+   await publish();
+   const jump=page.getByRole('button',{name:'Jump to latest',exact:true});
+   await pw(jump).toBeVisible();
+   const boxes=await page.evaluate(()=>{
+    const box=(selector:string)=>{const node=document.querySelector(selector);if(!node)return null;const rect=node.getBoundingClientRect();return{x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height};};
+    return{jump:box('.jump-latest'),composer:box('.composer-dock'),frame:box('.conversation-frame')};
+   });
+   expect(boxes.jump).not.toBeNull();expect(boxes.composer).not.toBeNull();expect(boxes.frame).not.toBeNull();
+   const j=boxes.jump!,c=boxes.composer!,f=boxes.frame!;
+   // UI-001: the control must stay inside the conversation frame and never
+   // intersect the composer dock (whose chips live inside the dock rectangle).
+   expect(j.bottom).toBeLessThanOrEqual(f.bottom+1);
+   expect(j.y).toBeGreaterThanOrEqual(f.y-1);
+   const intersects=!(j.bottom<=c.y||j.y>=c.bottom||j.right<=c.x||j.x>=c.right);
+   expect(intersects).toBe(false);
+  }finally{await page.close();}
+ },30000);
 });

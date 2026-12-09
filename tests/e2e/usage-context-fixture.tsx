@@ -112,9 +112,10 @@ function Fixture() {
   return <main style={{ padding: 12 }}><p>Synthetic usage/context fixture</p>
     <button onClick={() => setUsageOpen(true)}>Open Usage</button>
     <span className="context-anchor" style={{ position: 'fixed', top: 74, right: 12 }}>
-      <button ref={anchor} aria-label="Inspect context" onClick={() => setOpen(value => !value)}>Context</button>
+      <button ref={anchor} aria-label="Inspect context" aria-expanded={open} onClick={() => setOpen(value => !value)}>Context</button>
       <ContextInspector open={open} anchor={anchor} usage={usage} usageThreadId={query.has('no-usage-owner') ? undefined : query.has('foreign-usage-owner') ? 'foreign-thread' : threadId} thread={thread} compaction={compaction} close={() => setOpen(false)} refresh={async () => {}} />
     </span>
+    <button type="button">After context</button>
     <UsageFooter usage={usage} visible onOpenUsage={() => setUsageOpen(true)} />
     <UsageDialog open={usageOpen} onClose={() => setUsageOpen(false)} reports={reports} requests={requests} loading={mode === 'loading'} error={mode === 'error' ? 'Synthetic provider failure. Refresh to retry.' : undefined}
       onRefresh={async () => { if (mode === 'refresh-error') throw Error('Synthetic refresh failure'); }} />

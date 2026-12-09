@@ -6,6 +6,36 @@ import { taskMemories } from './task-memory.ts';
 import { threadData } from './ui-admission.ts';
 import { checkedWorkspaceState, invalidWorkspaceState, storedWorkspaceValue } from './workspace-authority-state.ts';
 
+const jsonBytes = (entry: unknown) => Buffer.byteLength(JSON.stringify(entry));
+const highSurrogate = (value: number) => value >= 0xd800 && value <= 0xdbff;
+const lowSurrogate = (value: number) => value >= 0xdc00 && value <= 0xdfff;
+
+function clipUtf8Evidence(value: string, maximumBytes: number): string {
+  if (jsonBytes(value) - 2 <= maximumBytes) return value;
+  let end = 0, bytes = 0;
+  for (const character of value) {
+    const width = jsonBytes(character) - 2;
+    if (bytes + width > maximumBytes - 3) break;
+    bytes += width; end += character.length;
+  }
+  return value.slice(0, end) + '…';
+}
+
+function clipUtf16Evidence(value: string, maximumUnits: number): string {
+  if (value.length <= maximumUnits) return value;
+  let end = maximumUnits;
+  if (end > 0 && end < value.length && highSurrogate(value.charCodeAt(end - 1)) && lowSurrogate(value.charCodeAt(end))) end--;
+  return value.slice(0, end);
+}
+
+function utf16EvidencePage(value: string, requestedOffset: number, requestedLength: number): { text: string; offset: number; end: number } {
+  let offset = requestedOffset;
+  if (offset > 0 && offset < value.length && lowSurrogate(value.charCodeAt(offset)) && highSurrogate(value.charCodeAt(offset - 1))) offset++;
+  let end = Math.min(value.length, offset + requestedLength);
+  if (end > offset && end < value.length && highSurrogate(value.charCodeAt(end - 1)) && lowSurrogate(value.charCodeAt(end))) end--;
+  return { text: value.slice(offset, end), offset, end };
+}
+
 function sourcePage(store: Store, threadId: string, args: Record<string, unknown>) {
   if (typeof args.dataId !== 'string' || args.revision !== undefined && (!Number.isSafeInteger(args.revision) || Number(args.revision) < 1)) throw new HarnessError('INVALID_DATA_REF', 'Choose a same-thread data ID and a valid revision.');
   const data = threadData(store, threadId, args.dataId, args.revision as number | undefined);
@@ -21,15 +51,15 @@ function sourcePage(store: Store, threadId: string, args: Record<string, unknown
   }
   const offset = args.offset ?? 0, limit = args.limit ?? (typeof value === 'string' ? 2000 : 30), maximum = typeof value === 'string' ? 4000 : 100;
   if (!Number.isSafeInteger(offset) || Number(offset) < 0 || !Number.isSafeInteger(limit) || Number(limit) < 1 || Number(limit) > maximum) throw new HarnessError('INVALID_INPUT', `Use a nonnegative offset and a limit of 1–${maximum}.`);
-  const size = (entry: unknown) => Buffer.byteLength(JSON.stringify(entry));
   const meta: { id: string; revision: number; provenance: string; pointer?: string } = { id: data.id, revision: data.revision, provenance: '', pointer };
   // Reserve enough space for paging metadata and at least a short value.
   // Large escaped pointer strings need not be echoed to page the same source.
-  if (size(meta) > 7000) delete meta.pointer;
-  let remainingMetaBytes = 7000 - size(meta);
-  for (const point of data.provenance) {
-    remainingMetaBytes -= size(point) - 2; // Exclude JSON's wrapping quotes.
-    if (remainingMetaBytes < 0 || meta.provenance.length + point.length > 1000) break;
+  if (jsonBytes(meta) > 7000) delete meta.pointer;
+  let remainingMetaBytes = 7000 - jsonBytes(meta);
+  for (const point of typeof data.provenance === 'string' ? data.provenance : '') {
+    const pointBytes = jsonBytes(point) - 2; // Exclude JSON's wrapping quotes.
+    if (remainingMetaBytes - pointBytes < 0 || meta.provenance.length + point.length > 1000) break;
+    remainingMetaBytes -= pointBytes;
     meta.provenance += point;
   }
   const result: Record<string, unknown> = { ...meta, value };
@@ -44,20 +74,30 @@ function sourcePage(store: Store, threadId: string, args: Record<string, unknown
     if (!page.length && Number(offset) < value.length) { delete result.nextOffset; result.detailQuery = `Extend the selected pointer through array index ${offset} to a smaller field.`; result.tooLarge = true; }
   } else if (typeof value === 'string') {
     let length = Math.min(Number(limit), Math.max(0, value.length - Number(offset)));
-    result.value = value.slice(Number(offset), Number(offset) + length); result.offset = offset; result.total = value.length; result.units = 'UTF-16 code units';
-    while (length > 1 && Buffer.byteLength(JSON.stringify(result)) > 8100) { length = Math.max(1, Math.floor(length / 2)); result.value = value.slice(Number(offset), Number(offset) + length); }
-    if (Number(offset) + length < value.length) result.nextOffset = Number(offset) + length;
-  } else if (Buffer.byteLength(JSON.stringify(result)) > 8192) {
+    let page = utf16EvidencePage(value, Number(offset), length);
+    result.value = page.text; result.offset = page.offset; result.total = value.length; result.units = 'UTF-16 code units';
+    while (length > 1 && jsonBytes(result) > 8100) {
+      length = Math.max(1, Math.floor(length / 2));
+      page = utf16EvidencePage(value, Number(offset), length);
+      result.value = page.text; result.offset = page.offset;
+    }
+    if (page.end < value.length && page.text.length) result.nextOffset = page.end;
+    if (!page.text && Number(offset) < value.length) {
+      result.tooLarge = true;
+      result.detailQuery = 'Use a Unicode code-point boundary and enough UTF-16 units for a whole character.';
+    }
+  } else if (jsonBytes(result) > 8192) {
     delete result.value; result.tooLarge = true;
     result.detailQuery = 'Choose a narrower pointer; full source data is retained.';
     if (value && typeof value === 'object') {
       const keys: string[] = []; result.keys = keys;
       for (const key of Object.keys(value).slice(0, 30)) {
-        keys.push(key.slice(0, 120));
-        if (size(result) > 8192) { keys.pop(); break; }
+        keys.push(clipUtf16Evidence(key, 120));
+        if (jsonBytes(result) > 8192) { keys.pop(); break; }
       }
     }
   }
+  if (jsonBytes(result) > 8192) throw new HarnessError('RESOURCE_LIMIT', 'Retained source metadata exceeds the bounded inspection evidence limit.');
   return result;
 }
 
@@ -122,16 +162,35 @@ export function inspectTask(store: Store, thread: Thread, plan: unknown, args: R
   const artifacts = metadata<Pick<ArtifactRecord,'id'|'title'|'revision'|'stateId'|'lifecycle'|'pinned'>>('artifact', ['id', 'title', 'revision', 'stateId', 'lifecycle', 'pinned'], inspectionSummarySchemas.artifact, ['threadId', 'kind']), requests = metadata<Pick<InputRequest,'id'|'title'|'revision'|'status'|'artifactId'>>('request', ['id', 'title', 'revision', 'status', 'artifactId'], inspectionSummarySchemas.request, ['threadId']), operations = metadata<Operation>('operation', ['id', 'revision', 'kind', 'description', 'status', 'approved'], inspectionSummarySchemas.operation, ['threadId']), resources = metadata<Pick<ResourceGrant,'id'|'label'|'kind'|'writable'>>('resource', ['id', 'label', 'kind', 'writable']), states = metadata<Pick<UserStateRecord,'id'|'revision'|'schemaVersion'>>('userState', ['id', 'revision', 'schemaVersion'], inspectionSummarySchemas.userState, ['threadId']), data = metadata<DataRecord>('data', ['id', 'revision', 'provenance']);
   // Explicit detail requests retain exact schemas/evidence needed for a valid revision.
   if (artifact || request || operation) return { thread, artifact, request, operation, userStates: artifact ? [own<UserStateRecord>('userState', artifact.stateId)].filter(Boolean) : [], resources };
-  const summary = { thread: { ...thread, error: thread.error?.slice(0, 1024) }, plan, artifacts, requests, resources, data: data.map(({ id, revision, provenance }) => ({ id, revision, provenance: provenance?.slice(0, 200) })), operations: operations.map(({ id, revision, kind, description, status, approved }) => ({ id, revision, kind, description: description?.slice(0, 160), status, approved })), userStates: states, memory: taskMemories(store, thread.id).map(({ key, revision }) => ({ key, revision })), counts: { artifacts: artifacts.length, requests: requests.length, operations: operations.length, resources: resources.length, data: data.length, userStates: states.length }, truncated: false, detailQuery: 'Use artifactId for its spec/current state, requestId for the exact question, operationId for the exact receipt; task_memory list reads notes.' };
+  const threadSummary: Record<string, unknown> = { ...thread };
+  for (const [key, value] of Object.entries(threadSummary)) {
+    if (typeof value !== 'string') continue;
+    const maximum = key === 'error' ? 1024 : key === 'title' || key === 'projectName' ? 512 : 0;
+    if (maximum) threadSummary[key] = clipUtf8Evidence(value, maximum);
+  }
+  const summary = { thread: threadSummary, plan, artifacts, requests, resources, data: data.map(({ id, revision, provenance }) => ({ id, revision, provenance: typeof provenance === 'string' ? clipUtf16Evidence(provenance, 200) : undefined })), operations: operations.map(({ id, revision, kind, description, status, approved }) => ({ id, revision, kind, description: typeof description === 'string' ? clipUtf16Evidence(description, 160) : description, status, approved })), userStates: states, memory: taskMemories(store, thread.id).map(({ key, revision }) => ({ key, revision })), counts: { artifacts: artifacts.length, requests: requests.length, operations: operations.length, resources: resources.length, data: data.length, userStates: states.length }, truncated: false, detailQuery: 'Use artifactId for its spec/current state, requestId for the exact question, operationId for the exact receipt; task_memory list reads notes.' };
   // Bound each list before measuring the response. Never repeatedly serialize
   // thousands of rows while removing one at a time on the host event loop.
   const arrays = [summary.artifacts, summary.requests, summary.resources, summary.data, summary.operations, summary.userStates];
   for (const items of arrays) if (items.length > 20) { items.splice(0, items.length - 20); summary.truncated = true; }
-  if (Buffer.byteLength(JSON.stringify(summary)) <= 8192) return summary;
+  if (jsonBytes(summary) <= 8192) return summary;
   summary.truncated = true; summary.plan = undefined;
-  while (Buffer.byteLength(JSON.stringify(summary)) > 8192) {
-    const longest = arrays.reduce((best, items) => JSON.stringify(items).length > JSON.stringify(best).length ? items : best, arrays[0]);
-    if (!longest.length) break; longest.splice(0, Math.max(1, Math.ceil(longest.length / 2)));
+  while (jsonBytes(summary) > 8192) {
+    const longest = arrays.reduce((best, items) => jsonBytes(items) > jsonBytes(best) ? items : best, arrays[0]);
+    if (!longest.length) break;
+    longest.splice(0, Math.max(1, Math.ceil(longest.length / 2)));
   }
+  const essentialThreadKeys = new Set(['id', 'title', 'projectName', 'createdAt', 'updatedAt', 'status', 'epoch', 'runId', 'modelId']);
+  while (jsonBytes(summary) > 8192) {
+    let largestKey: string | undefined, largestBytes = 0;
+    for (const [key, value] of Object.entries(threadSummary)) {
+      if (essentialThreadKeys.has(key) || value === undefined) continue;
+      const size = jsonBytes(value) + Buffer.byteLength(key);
+      if (size > largestBytes) { largestKey = key; largestBytes = size; }
+    }
+    if (!largestKey) break;
+    delete threadSummary[largestKey];
+  }
+  if (jsonBytes(summary) > 8192) throw new HarnessError('INVALID_INPUT', 'Thread identity exceeds the bounded inspection evidence limit.');
   return summary;
 }

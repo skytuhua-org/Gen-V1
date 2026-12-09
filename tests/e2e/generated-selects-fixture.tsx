@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {JSONUIProvider, Renderer, useStateStore} from '@json-render/react';
 import {registry, SchemaFields, schemaDefaults} from '../../apps/web/src/registry';
 import '../../apps/web/src/styles.css';
@@ -41,4 +41,4 @@ function Fixture() {
     <output aria-label="Submitted enums">{submitted}</output>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

@@ -12,7 +12,7 @@ export const integrationPreferencesSchema=z.partialRecord(integrationIdSchema,in
 export type IntegrationPreferences=z.infer<typeof integrationPreferencesSchema>;
 export const DEFAULT_INTEGRATIONS:IntegrationPreferences=Object.fromEntries(INTEGRATION_IDS.map(id=>[id,{enabled:true,...(id==='ponytail'?{mode:'full' as const}:{})}]));
 const integrationCapabilityList=z.array(z.string().min(1).max(200)).max(64);
-export const integrationStatusSchema=z.strictObject({
+const integrationStatusSchema=z.strictObject({
  id:integrationIdSchema,
  name:z.string().trim().min(1).max(100),
  version:z.string().trim().min(1).max(100),

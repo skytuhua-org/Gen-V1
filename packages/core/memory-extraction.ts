@@ -5,6 +5,7 @@ import { digest, type Store } from '../storage/store.ts';
 import type { MemoryAuxiliaryUsage } from './memory-consolidation.ts';
 import { ProjectMemory } from './project-memory.ts';
 import { storedMemoryThread } from './memory-state.ts';
+import { modelOnlyTransportSessionId } from '../runtime/model-only.ts';
 
 export interface MemoryExtractionJob { access: MemoryAccess; source: RunContext; modelId: string; thinkingLevel?: string | null; signal?: AbortSignal }
 export type MemoryExtractionAdmission = (job: Readonly<MemoryExtractionJob>, signal: AbortSignal) => Promise<() => void>;
@@ -25,7 +26,7 @@ interface Owner {
   cancel(): void;
 }
 const pendingByStore = new WeakMap<Store, Map<string, Owner>>();
-const emptyUsage = (): MemoryAuxiliaryUsage => ({modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cost: null});
+const emptyUsage = (): MemoryAuxiliaryUsage => ({modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null});
 const retryDelaysMs = [25, 100] as const;
 const pause = (ms: number) => new Promise<void>(resolve => {
   const timer = setTimeout(resolve, ms);
@@ -115,7 +116,7 @@ export class MemoryExtractionCoordinator {
       if (!sameRun(ctx, event) || this.pending.get(key) !== owner) return;
       if (event.type === 'usage' && event.usage && typeof event.usage === 'object') {
         const value = event.usage as Partial<RuntimeUsage>;
-        for (const key of ['inputTokens', 'outputTokens', 'cost'] as const) if (value[key] === null || typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key]! >= 0) usage[key] = value[key] ?? null;
+        for (const key of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cost'] as const) if (value[key] === null || typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key]! >= 0) usage[key] = value[key] ?? null;
       }
       if (owner.cancelled) return;
       if (event.type === 'assistant.delta' || event.type === 'assistant.message') {
@@ -160,7 +161,7 @@ export class MemoryExtractionCoordinator {
             assertModel();
           } catch (error) {usage.modelCalls = 0; usage.inputBytes = 0; throw error;}
           owner.dispatched = true;
-          return owner.adapter!.start({...ctx, modelId: job.modelId, accountId: job.access.accountId, thinkingLevel: job.thinkingLevel ?? null, sessionPath: null, inputId: id, inputIds: [id], resources: [], prompt});
+          return owner.adapter!.start({...ctx, modelId: job.modelId, accountId: job.access.accountId, thinkingLevel: job.thinkingLevel ?? null, sessionPath: null, transportSessionId: modelOnlyTransportSessionId('memory-extraction', [job.access.profileId, job.access.projectIdentity, job.access.accountId, job.modelId]), inputId: id, inputIds: [id], resources: [], prompt});
         });
         await Promise.all([owner.startup, completion]);
         if (owner.cancelled || toolDenied) return outcome(owner.stopReason ?? 'FAILED');

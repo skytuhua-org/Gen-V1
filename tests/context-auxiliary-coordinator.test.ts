@@ -7,6 +7,7 @@ import { ContextAuxiliaryCoordinator, CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES, type C
 import { SHADOW_OBSERVER_TIMEOUT_MS } from '../packages/core/context-relevance';
 import type { RuntimeAdapter, RuntimeCallbacks, StartRun } from '../packages/contracts';
 import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
+import { modelOnlyTransportSessionId } from '../packages/runtime/model-only.ts';
 
 type Script = (input: StartRun, callbacks: RuntimeCallbacks) => void | Promise<void>;
 interface Harness { store: Store; coordinator: ContextAuxiliaryCoordinator; starts: StartRun[]; cancels: number; disposals: number; toolErrors: unknown[] }
@@ -18,7 +19,7 @@ afterEach(() => {
 });
 
 const settle = (input: StartRun, callbacks: RuntimeCallbacks, text: string, usage = true) => {
-  if (usage) callbacks.onEvent({ ...input, type: 'usage', usage: { contextTokens: null, contextWindow: null, inputTokens: 7, outputTokens: 3, cost: null, activity: 'idle', sessionPercent: null, weeklyPercent: null } });
+  if (usage) callbacks.onEvent({ ...input, type: 'usage', usage: { contextTokens: null, contextWindow: null, inputTokens: 7, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 1, cost: null, activity: 'idle', sessionPercent: null, weeklyPercent: null } });
   callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'reply', content: text, inputIds: input.inputIds });
   callbacks.onEvent({ ...input, type: 'settled', aborted: false });
 };
@@ -101,7 +102,7 @@ it('times out the public shadow result at the fixed 6000 ms deadline while retai
   const settled = records(h.store);
   expect(settled).toHaveLength(1);
   expect(settled[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true });
-  expect(settled[0].modelRequest).toMatchObject({ outcome: 'completed', usage: { inputTokens: 7, outputTokens: 3 }, owner: { phase: 'background' } });
+  expect(settled[0].modelRequest).toMatchObject({ outcome: 'completed', usage: { inputTokens: 7, outputTokens: 3, cacheReadTokens: 5, cacheWriteTokens: 1 }, owner: { phase: 'background' } });
   await eventually(() => h.cancels === 0 && h.disposals === 1, 'late physical call was not torn down');
   await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: cut('cut-3') })).resolves.toMatchObject({ status: 'COMPLETED' });
   expect(h.starts).toHaveLength(2);
@@ -114,7 +115,8 @@ it('passes only the frozen metadata cut to the shadow model and rejects repeated
   expect(result).toMatchObject({ status: 'COMPLETED', observation: { candidateIds: ['host-result:1'], estimatedSavingsBytes: 900 } });
   const payload = JSON.parse(h.starts[0].prompt.slice(h.starts[0].prompt.indexOf('\n') + 1));
   expect(payload).toEqual(source);
-  expect(h.starts[0]).toMatchObject({ resources: [], sessionPath: null, modelId: 'local/fixture-model', accountId: null });
+  expect(h.starts[0]).toMatchObject({ resources: [], sessionPath: null, modelId: 'local/fixture-model', accountId: null, transportSessionId: modelOnlyTransportSessionId('context-auxiliary', ['shadow-relevance', 'thread', 'local/fixture-model', null]) });
+  expect(h.starts[0].transportSessionId).not.toBe(h.starts[0].inputId);
   await expect(h.coordinator.observeShadow({ threadId: 'thread', epoch: 1, cut: source })).resolves.toMatchObject({ status: 'OBSERVER_UNAVAILABLE' });
   expect(h.starts).toHaveLength(1);
 });

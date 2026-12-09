@@ -60,7 +60,7 @@ for(const policy of ['system','reduced','off'] as const)test(`copy, save and sen
 
 test('composer exposes concise project, changes and PR actions and only actual thinking levels',async({page})=>{
  await mount(page,'toolbar',props);const fixture=page.getByRole('region',{name:'Component fixture',exact:true});
- await fixture.getByRole('button',{name:'Select project',exact:true}).click();await fixture.getByRole('button',{name:'Inspect changes',exact:true}).click();await fixture.getByRole('button',{name:'Create PR',exact:true}).click();
+ await fixture.getByRole('button',{name:/Select project$/}).click();await fixture.getByRole('button',{name:'Inspect changes',exact:true}).click();await fixture.getByRole('button',{name:'Create PR',exact:true}).click();
  expect((await events(page)).map(item=>item.type)).toEqual(['project','changes','pr']);await expect(fixture).toContainText('+12');await expect(fixture).toContainText('−4');
  const model=fixture.getByRole('combobox',{name:'Model',exact:true});await model.click();const efforts=page.getByRole('radiogroup',{name:'Reasoning effort',exact:true});await expect(efforts.getByRole('radio')).toHaveText(['Default','Low','Medium','High']);await expect(efforts.getByRole('radio',{name:'Medium',exact:true})).toBeChecked();await efforts.getByRole('radio',{name:'High',exact:true}).click();expect((await events(page)).at(-1)).toMatchObject({type:'thinking',value:'high'});
  await update(page,{working:true});await expect(page.getByRole('dialog',{name:'Model and reasoning',exact:true})).not.toBeVisible();await expect(fixture.getByRole('combobox',{name:'Model',exact:true})).toBeDisabled();await expect(fixture.getByRole('button',{name:'Create PR',exact:true})).toBeDisabled();

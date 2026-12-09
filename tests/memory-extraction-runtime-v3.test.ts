@@ -5,6 +5,7 @@ import { Store } from '../packages/storage/store.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
 import { MemoryExtractionCoordinator } from '../packages/core/memory-extraction.ts';
 import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
+import { modelOnlyTransportSessionId } from '../packages/runtime/model-only.ts';
 
 async function fixture() {
   const f = await memoryFixture(store => store.internal('fixture-model', 'thread', () => store.put('thread', 'thread', 'thread', {...store.get<Record<string, unknown>>('thread', 'thread')!, modelId: 'provider/model'})));
@@ -125,7 +126,7 @@ it('uses a fresh tool-free pinned account/model request, publishes proposals and
     received = input;
     const cut = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1));
     callbacks.onEvent({...input, type: 'assistant.message', messageId: 'reply', content: JSON.stringify([{kind: 'DECISION', text: 'Use SQLite.', sourceRefs: [cut.sources[0].ref]}])});
-    callbacks.onEvent({...input, type: 'usage', usage: {inputTokens: 100, outputTokens: 30, cost: 0.004}});
+    callbacks.onEvent({...input, type: 'usage', usage: {inputTokens: 100, outputTokens: 30, cacheReadTokens: 64, cacheWriteTokens: 12, cost: 0.004}});
     callbacks.onEvent({...input, type: 'settled'});
   });
   const factory = vi.fn(async () => runtime);
@@ -133,10 +134,12 @@ it('uses a fresh tool-free pinned account/model request, publishes proposals and
   const result = await coordinator.extract({access: f.access, source, modelId: 'provider/model'});
   expect(result.status).toBe('PUBLISHED');
   expect(received).toMatchObject({accountId: 'account', modelId: 'provider/model', resources: [], sessionPath: null});
+  expect(received.transportSessionId).toBe(modelOnlyTransportSessionId('memory-extraction', [f.access.profileId, f.access.projectIdentity, f.access.accountId, 'provider/model']));
+  expect(received.transportSessionId).not.toBe(received.inputId);
   expect(received.memory).toBeUndefined(); expect(received.threadId).not.toBe('thread');
   expect(f.memory.read(f.access).items[0].item.state).toBe('PROPOSED');
   expect(f.memory.accepted(f.access)).toEqual([]);
-  expect(f.store.all<{settled?:boolean;status?:string;usage?:{modelCalls?:number;cost?:unknown;inputBytes?:number;inputTokens?:number;outputTokens?:number}}>('projectMemoryAuxiliaryUsage')[0]).toMatchObject({phase: 'EXTRACTION', settled: true, status: 'PUBLISHED', usage: {modelCalls: 1, inputTokens: 100, outputTokens: 30, cost: 0.004}});
+  expect(f.store.all<{settled?:boolean;status?:string;usage?:{modelCalls?:number;cost?:unknown;inputBytes?:number;inputTokens?:number;outputTokens?:number}}>('projectMemoryAuxiliaryUsage')[0]).toMatchObject({phase: 'EXTRACTION', settled: true, status: 'PUBLISHED', usage: {modelCalls: 1, inputTokens: 100, outputTokens: 30, cacheReadTokens: 64, cacheWriteTokens: 12, cost: 0.004}});
   expect((await coordinator.extract({access: f.access, source, modelId: 'provider/model'})).status).toBe('UNCHANGED');
   expect(factory).toHaveBeenCalledTimes(1);
 });

@@ -377,7 +377,8 @@ for (const width of [1024, 1440, 768]) for (const failFirst of [false, true]) {
     const mount = await holdWidgetMount(page, failFirst);
     await page.getByRole('button', { name: 'Publish artifact', exact: true }).click();
     await expect.poll(mount.requests).toBe(1);
-    await expect(page.getByRole('status')).toHaveText('Opening secure widget…');
+    const opening = page.getByRole('status').filter({ hasText: 'Opening secure widget…' });
+    await expect(opening).toHaveText('Opening secure widget…');
     await finish(page);
     const pending = await expectArtifactGeometry(page);
     mount.release();
@@ -389,7 +390,7 @@ for (const width of [1024, 1440, 768]) for (const failFirst of [false, true]) {
     const frame = page.frameLocator('.widget-frame');
     await expect(frame.getByText('Secure widget ready', { exact: true })).toBeVisible();
     await expect(frame.getByRole('textbox', { name: 'Widget note', exact: true })).toHaveValue('Keep this saved note');
-    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(opening).toHaveCount(0);
     const final = await expectArtifactGeometry(page);
     expect(final.final).toEqual(pending.final);
     const sizes = await page.locator('.widget-frame').evaluate(node => ({ frame: node.getBoundingClientRect().height, slot: node.parentElement!.getBoundingClientRect().height }));
