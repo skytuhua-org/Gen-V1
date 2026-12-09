@@ -160,7 +160,7 @@ async function serveProject(page:Page,value=projectSnapshot()){
 async function showPickerOverview(page:Page){
  await expect(page.locator('[data-split-view="thread:task-thread"]').getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:30000});
  const panel=page.getByRole('region',{name:'Project overview',exact:true});
- if(!await panel.isVisible())await page.getByRole('button',{name:'Select project',exact:true}).click();
+ if(!await panel.isVisible())await page.getByRole('button',{name:/Select project$/}).click();
  await expect(panel).toBeVisible();await expect(page.getByRole('combobox',{name:'Search projects',exact:true})).toBeFocused();return panel;
 }
 
@@ -187,7 +187,7 @@ test('picker overview sits above the project list without changing workspace geo
  expect(await panel.locator('.project-context-section,.project-context-plan-summary,.project-context-tools,.project-context-group').evaluateAll(nodes=>nodes.every(node=>['Top','Bottom','Left','Right'].every(side=>parseFloat(getComputedStyle(node).getPropertyValue('border-'+side.toLowerCase()+'-width'))===0)))).toBe(true);
  await expect(list.getByRole('option',{name:project.name,exact:true})).toHaveAttribute('aria-selected','true');await expect(list.getByRole('option',{name:'Other project',exact:true})).toBeVisible();
  expect(await stableWorkspaceWidth(page)).toBeCloseTo(beforeWidth,0);
- await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();expect(await stableWorkspaceWidth(page)).toBeCloseTo(beforeWidth,0);
+ await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();expect(await stableWorkspaceWidth(page)).toBeCloseTo(beforeWidth,0);
 });
 
 test('visible project actions preserve their payloads and recover after a failed commit',async({page})=>{
@@ -200,7 +200,7 @@ test('visible project actions preserve their payloads and recover after a failed
  await panel.getByRole('button',{name:'Add script',exact:true}).click();await panel.getByRole('textbox',{name:'Script name',exact:true}).fill('Check');await panel.getByRole('textbox',{name:'Command',exact:true}).fill('pnpm check');await panel.locator('form').getByRole('button',{name:'Add script',exact:true}).click();await expect(panel.getByRole('button',{name:'Commit',exact:true})).toBeEnabled();
  await panel.getByRole('button',{name:'Commit',exact:true}).click();await panel.getByRole('textbox',{name:'Commit message',exact:true}).fill('Review picker');await panel.getByRole('button',{name:'Commit changes',exact:true}).click();await expect(panel.getByRole('alert')).toContainText('Synthetic commit failure');
  expect(actions.map(({type,payload,threadId})=>({type,payload,threadId}))).toEqual([{type:'open-editor',payload:{},threadId:'task-thread'},{type:'run-script',payload:{scriptId:'test',expectedThreadEpoch:0},threadId:'task-thread'},{type:'add-script',payload:{name:'Check',command:'pnpm check'},threadId:'task-thread'},{type:'commit',payload:{message:'Review picker',expectedHead:projectHead,revision:'fixture-revision'},threadId:'task-thread'}]);
- await expect(panel.getByRole('button',{name:'Commit changes',exact:true})).toBeEnabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(panel.getByRole('button',{name:'Commit changes',exact:true})).toBeEnabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
 });
 
 test('overview dismissal keeps the composer draft and exposes no floating-window controls',async({page})=>{
@@ -221,7 +221,7 @@ test('overview actions retain their bound project, report failures, and remain k
  await plan.getByRole('button',{name:'main',exact:true}).click();await plan.getByRole('textbox',{name:'New branch',exact:true}).fill('review-picker');
  let action:unknown;await page.route('**/api/projects/*/actions',async route=>{action=route.request().postDataJSON();expect(new URL(route.request().url()).pathname).toBe('/api/projects/overview-project/actions');await route.fulfill({status:500,json:{error:{code:'INTERNAL',message:'Synthetic branch failure'}}});});
  await plan.getByRole('button',{name:'Create branch',exact:true}).click();await expect(plan.getByRole('alert')).toContainText('Synthetic branch failure');expect(action).toMatchObject({type:'branch',threadId:'task-thread',payload:{name:'review-picker',expectedHead:projectHead,revision:'fixture-revision'}});
- await expect(search).toBeEnabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(search).toBeEnabled();await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
  await showPickerOverview(page);await expect(plan.getByRole('button',{name:'Open full plan',exact:true})).toHaveCount(0);
  await plan.getByRole('button',{name:/^Uncommitted changes/}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeHidden();await expect(page.locator('[data-split-view="diff:task-thread"]')).toBeVisible();
 });
@@ -233,7 +233,7 @@ test('narrow picker stays within the viewport and returns keyboard access to com
  await picker.getByRole('button',{name:'Add project',exact:true}).press('Tab');
  await expect(picker.getByRole('button',{name:'Change color for Fieldwork',exact:true})).toBeFocused();
  await page.keyboard.press('Escape');
- await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
  for(const name of ['Message','Stop agent']){const el=name==='Message'?page.getByRole('textbox',{name,exact:true}):page.getByRole('button',{name,exact:true});expect(await el.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.x+r.width/2,r.y+r.height/2));})).toBe(true);}expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);
 });
 if(pickerCaptureDirectory)for(const mode of ['light','dark','mobile']as const)test('capture project picker '+mode,async({page})=>{
