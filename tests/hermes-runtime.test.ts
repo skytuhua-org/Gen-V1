@@ -227,6 +227,15 @@ it('passes scoped coding lane controls to the owned source',async()=>{
  }finally{await f.runtime.dispose();}
 });
 
+it('uses one source iteration only for a host-primed scoped coding lane without active skills',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding',scopedCodingPrimed:true})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:1,plainAnswerLane:true,prompt:'Fix src/solve.mjs.'});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('injects the implicit sole project grant and compacts direct read evidence without mutating it',async()=>{
  const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
  const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
