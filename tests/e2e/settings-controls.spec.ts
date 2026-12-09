@@ -471,17 +471,31 @@ test('nested settings search reaches collapsed disclosures and labeled controls'
   await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
 });
 
-test('browser task-notification controls stay disabled without permission requests and label platform delivery (T07)', async ({ page }) => {
-  const { dialog, nav } = await openSettings(page);
+test('browser notification delivery controls are disabled without permission requests or value rewrites', async ({ page }) => {
+  const { dialog, nav, commands } = await openSettings(page, 'dark', snapshot => {
+    snapshot.settings.preferences = { ...getPreferences({}), inAppNotifications: false, notificationPreview: 'private', notificationQuietHours: { enabled: true, start: '23:00', end: '07:00' } };
+  });
   await page.evaluate(() => {
     (window as unknown as { __notifRequests: number }).__notifRequests = 0;
     Object.defineProperty(window, 'Notification', { configurable: true, value: { requestPermission: async () => { (window as unknown as { __notifRequests: number }).__notifRequests++; return 'denied'; } } });
   });
   await nav.getByRole('tab', { name: 'Notifications & Usage', exact: true }).click();
-  await expect(dialog.getByText('Desktop notifications and sounds only work in the Windows app.').first()).toBeVisible();
+  await expect(dialog.getByText('Desktop notifications and sounds only work in the Windows app.')).toHaveCount(1);
+  await expect(dialog.getByText('These delivery preferences apply only in the Windows app. Inbox history remains available here.', { exact: true })).toHaveCount(1);
   await expect(dialog.getByRole('combobox', { name: 'Task notifications', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog.getByRole('slider', { name: 'Notification volume', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Preview sound', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: 'Notification preview privacy', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: 'Notification preview privacy', exact: true })).toContainText('Private · no content');
+  await expect(dialog.getByRole('switch', { name: 'Quiet hours', exact: true })).toBeDisabled();
+  await expect(dialog.locator('[aria-label="Quiet hours start"]')).toBeDisabled();
+  await expect(dialog.locator('[aria-label="Quiet hours start"]')).toHaveValue('23:00');
+  await expect(dialog.locator('[aria-label="Quiet hours end"]')).toBeDisabled();
+  await expect(dialog.locator('[aria-label="Quiet hours end"]')).toHaveValue('07:00');
   expect(await page.evaluate(() => (window as unknown as { __notifRequests: number }).__notifRequests)).toBe(0);
-  await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toBeEnabled();
+  expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(0);
 });
 
 test('dropdown popovers anchor to their trigger inside the settings dialog with default motion', async ({ page }) => {
