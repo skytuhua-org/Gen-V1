@@ -72,8 +72,11 @@ def scoped_prepare_handoff_terminal(result):
     if result.get("failed"):
         return False
     return reason.startswith("max_iterations_reached(") or reason.startswith("text_response(")
-def canonicalize_scoped_prepared_result(result):
-    if not scoped_prepare_handoff_terminal(result):
+def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=False):
+    # The upstream finalizer can overwrite session_persistence_failed to
+    # pending_tool_result after a trailing tool row; the live per-turn flag
+    # preserves that lossy failure custody.
+    if incremental_persistence_failed or not scoped_prepare_handoff_terminal(result):
         return False
     messages = result.get("messages") or []
     if not any(scoped_prepared_replacement(message) for message in messages):
@@ -1177,7 +1180,7 @@ class Worker:
                 finish_writes()
                 self.foreground_active = False
             if params.get("answerLane") == "scoped-coding":
-                canonicalize_scoped_prepared_result(result)
+                canonicalize_scoped_prepared_result(result, bool(getattr(self.agent, "_incremental_persistence_failed", False)))
             result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
             self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages
             data["result"] = result
