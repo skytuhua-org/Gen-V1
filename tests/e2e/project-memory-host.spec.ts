@@ -273,7 +273,7 @@ test('R10-M05 IME editor input and same-owner draft survive review navigation', 
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
   const row = review(page).getByRole('article', {name: `Memory ${proposed.id}`, exact: true});
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit and accept memory revision 1`, exact: true}).click();
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   const text = 'プロジェクト記憶ドラフト';
   await editor.fill(text);
@@ -301,7 +301,7 @@ test('R10-M05 IME editor input and same-owner draft survive review navigation', 
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit and accept memory revision 1`, exact: true}).click();
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(text);
   expect(memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length).toBe(writesBefore);
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
@@ -329,7 +329,7 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   await row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
   await expect(row).toContainText('Accepted · revision 2');
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit memory revision 2`, exact: true}).click();
   const unsent = 'Offline retry must preserve this unsent correction.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(unsent);
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(unsent);
@@ -384,7 +384,7 @@ test('R10-M05 cancel controls do not mutate memory or discard the composer draft
   await review(page).getByRole('button', {name: 'Close source', exact: true}).click();
   await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
 
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit and accept memory revision 1`, exact: true}).click();
   const cancelledEdit = 'This cancelled edit must never be saved.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(cancelledEdit);
   await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
@@ -834,8 +834,8 @@ test('real concurrent user corrections stay out of recall until explicitly resol
   try {
     await concurrent.goto(MEMORY_HOST_URL); await expect(composer(concurrent)).toBeVisible(); await openReview(concurrent);
     // Both actual editors capture revision 2. Neither tab has an intercepted API.
-    await row(page).getByRole('button', { name: `Edit ${proposed.id}`, exact: true }).click();
-    await row(concurrent).getByRole('button', { name: `Edit ${proposed.id}`, exact: true }).click();
+    await row(page).getByRole('button', { name: `Edit memory revision 2`, exact: true }).click();
+    await row(concurrent).getByRole('button', { name: `Edit memory revision 2`, exact: true }).click();
     const corrected = 'Use PostgreSQL for project persistence.', competing = 'Use MySQL for project persistence.';
     await review(page).getByRole('textbox', { name: 'Memory text', exact: true }).fill(corrected);
     await review(page).getByRole('button', { name: 'Save correction', exact: true }).click();
@@ -963,7 +963,7 @@ test('the repeated-task runner preserves control custody and unknown spend throu
   const { thread, proposed } = await createMemoryProject(page, memoryHost);
   await openReview(page); await review(page).getByRole('tab', { name: 'Proposals', exact: true }).click();
   const row = review(page).getByRole('article', { name: `Memory ${proposed.id}`, exact: true });
-  await row.getByRole('button', { name: `Edit ${proposed.id}`, exact: true }).click();
+  await row.getByRole('button', { name: `Edit and accept memory revision 1`, exact: true }).click();
   await review(page).getByRole('textbox', { name: 'Memory text', exact: true }).fill(MEMORY_STUDY_POLICY);
   await review(page).getByRole('button', { name: 'Accept edited memory', exact: true }).click();
   await review(page).getByRole('tab', { name: 'Accepted', exact: true }).click();
@@ -1010,7 +1010,7 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   await expect(row).toContainText('Accepted · revision 2');
   await expect(acceptedTab).toHaveAttribute('aria-selected', 'true');
 
-  const edit = row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true});
+  const edit = row.getByRole('button', {name: `Edit memory revision 2`, exact: true});
   await edit.focus();
   await expect(edit).toBeFocused();
   const refreshed = page.waitForResponse(response => response.request().method() === 'GET' && response.url().includes(`/api/projects/${thread.projectId}/memory?`));
@@ -1025,7 +1025,7 @@ test('R10-M05 focus identity survives list updates and deleted actions use an ow
   await review(page).getByRole('button', {name: 'Save correction', exact: true}).press('Enter');
   await expect(row).toContainText('Accepted · revision 3');
   await expect(row).toContainText(correction);
-  await expect(row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true})).toBeFocused();
+  await expect(row.getByRole('button', {name: `Edit memory revision 3`, exact: true})).toBeFocused();
 
   const forget = row.getByRole('button', {name: `Forget ${proposed.id}`, exact: true});
   await forget.focus();
@@ -1059,7 +1059,7 @@ test('R10-M05 stale revision refresh preserves the draft and admits a conflict w
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
   const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
   await expect(row).toContainText('Accepted · revision 2');
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit memory revision 2`, exact: true}).click();
   const unsent = 'Same-owner correction typed while another revision landed.';
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   await editor.fill(unsent);
@@ -1112,7 +1112,7 @@ test('R10-M05 missing pinned source blocks mutation but preserves review, draft 
   await expect(review(page).getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
 
   const unsent = 'Correction attempted after the pinned source disappeared.';
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit memory revision 2`, exact: true}).click();
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   await editor.fill(unsent);
   const writesBefore = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
@@ -1170,7 +1170,7 @@ test.describe('R10-M05 read-only workbench memory review', () => {
     const row = memory.locator(`[aria-label="Memory ${proposed.id}"]`);
     await expect(row.getByRole('button', {name: `Accept ${proposed.id}`, exact: true})).toBeDisabled();
     await expect(row.getByRole('button', {name: `Reject ${proposed.id}`, exact: true})).toBeDisabled();
-    await expect(row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true})).toBeDisabled();
+    await expect(row.getByRole('button', {name: `Edit and accept memory revision 1`, exact: true})).toBeDisabled();
     await row.getByRole('button', {name: `View source ${proposed.id} 1`, exact: true}).click();
     await expect(memory.getByRole('region', {name: 'Supporting source', exact: true})).toContainText(MEMORY_SOURCE);
     const writes = memoryHost.requests.filter(request => request.method === 'POST' && request.url.endsWith('/memory/actions')).length;
@@ -1191,7 +1191,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   await review(page).getByRole('button', {name: `Accept ${proposed.id}`, exact: true}).click();
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
   const row = review(page).locator(`[aria-label="Memory ${proposed.id}"]`);
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit memory revision 2`, exact: true}).click();
   const ownerOneDraft = 'Owner one unsent correction draft.';
   await review(page).getByRole('textbox', {name: 'Memory text', exact: true}).fill(ownerOneDraft);
   await review(page).getByRole('button', {name: 'Close dialog', exact: true}).click();
@@ -1205,7 +1205,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
 
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit memory revision 2`, exact: true}).click();
   const editor = review(page).getByRole('textbox', {name: 'Memory text', exact: true});
   await expect(editor).toHaveValue(MEMORY_CLAIM);
   await expect(editor).not.toHaveValue(ownerOneDraft);
@@ -1216,7 +1216,7 @@ test('R10-M05 owner changes never transfer an unsent memory correction draft', a
   await page.locator(`[data-thread-id="${thread.id}"] .thread-item`).click();
   await openReview(page);
   await review(page).getByRole('tab', {name: 'Accepted', exact: true}).click();
-  await row.getByRole('button', {name: `Edit ${proposed.id}`, exact: true}).click();
+  await row.getByRole('button', {name: `Edit memory revision 2`, exact: true}).click();
   await expect(review(page).getByRole('textbox', {name: 'Memory text', exact: true})).toHaveValue(ownerOneDraft);
   await review(page).getByRole('button', {name: 'Cancel edit', exact: true}).click();
   expect((await memoryHost.memory(thread.id)).items.find(value => value.item.id === proposed.id)!.item).toMatchObject({revision: 2, text: MEMORY_CLAIM});
