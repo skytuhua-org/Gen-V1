@@ -165,7 +165,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
 }
 
 type ScopedCodingTargetEvidence={path:string;evidence:string};
-const SCOPED_FILE_PATH_CAPTURE=/(?:^|[\s`])(\.\/|\/)?((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+)\b/g;
+const SCOPED_FILE_PATH_CAPTURE=/(?:^|[^\w/])(\.\/|\/)?((?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+)\b/g;
 function scopedCodingTargetPath(text:string):string|undefined{
  const paths=new Set<string>();
  for(const match of text.matchAll(new RegExp(SCOPED_FILE_PATH_CAPTURE.source, 'g'))){
@@ -306,7 +306,7 @@ const EVIDENCE_PRESENTATION = /\b(?:interactive|visual)\b|\b(?:create|present|bu
 const SCOPED_EDIT_ACTION = /\b(?:fix|implement|correct|update|change|modify)\b/i;
 const SCOPED_EDIT_CONSTRAINT = /\b(?:keep edits within|only edit|edit only|do not edit any other|leave (?:any |all )?(?:verification|test|other)[^\n]*untouched)\b/i;
 const SCOPED_EDIT_TARGET = /\b(?:file|function|source|code|project)\b/i;
-const SCOPED_FILE_PATH = /(?:^|[\s`])(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\b/;
+const SCOPED_FILE_PATH = /(?:^|[^\w/])(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]+\.[A-Za-z0-9]+\b/;
 const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
 const SCOPED_MULTI_FILE_TASK = /\b(?:multi-file|multiple files)\b|\bcoordinating\b[^\n.]*\bmodules?\b/i;
 
