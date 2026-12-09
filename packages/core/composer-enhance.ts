@@ -3,7 +3,7 @@ import {HarnessError,type RuntimeAdapter,type RunContext,type RuntimeEvent} from
 import {modelOnlyTransportSessionId} from '../runtime/model-only.ts';
 
 export const ENHANCE_LIMITS={draftBytes:8*1024,projectBytes:8*1024,frameBytes:40*1024,outputBytes:24*1024,timeoutMs:15000} as const;
-export type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
+type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
 export interface EnhanceRequest {draft:string;target:EnhanceTarget}
 export interface EnhanceResult {draft:string;usedProjectContext:boolean}
 export interface ProjectNote {filename:string;text:string}
