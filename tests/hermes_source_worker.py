@@ -149,6 +149,32 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
 
+    def test_incremental_prose_with_ordinary_braces_streams_before_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('if (x) {')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) ')
+        out.extend(parser.feed('x}'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) {x}')
+        self.assertEqual(parser.flush(), [])
+
+    def test_template_braces_stream_without_waiting_for_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('template {na')
+        out.extend(parser.feed('me} done'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'template {name} done')
+        self.assertEqual(parser.flush(), [])
+
+    def test_ordinary_brace_text_does_not_hide_a_later_bare_tool_call(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse(['ordinary {name} ', call[:24], call[24:], ' after'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {name}  after')
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_protocol_buffer_cap_still_rejects_oversized_unterminated_input(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        with self.assertRaisesRegex(ValueError, 'bounded limit'):
+            parser.feed('{"id":"' + ('x' * (1024 * 1024)))
+
     def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
         out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {"a":"<", "b":1} after')

@@ -136,6 +136,35 @@ class ACPStreamParser:
     def flush(self):
         return self._drain(final=True)
 
+    def _possible_bare_protocol_prefix(self, text):
+        """Whether incomplete text can still be the security-sensitive bare-call envelope.
+
+        The bare-call bridge only recognizes an object whose first meaningful key is
+        literally id or type. Other ordinary braces are prose and must not be held
+        hostage to a possible future JSON completion.
+        """
+        index = 1
+        while index < len(text) and text[index].isspace():
+            index += 1
+        if index == len(text):
+            return True
+        if text[index] != '"':
+            return False
+        key = ""
+        index += 1
+        while True:
+            if index == len(text):
+                return "id".startswith(key) or "type".startswith(key)
+            char = text[index]
+            if char == "\\":
+                return False
+            if char == '"':
+                return key in ("id", "type")
+            key += char
+            if not ("id".startswith(key) or "type".startswith(key)):
+                return False
+            index += 1
+
     def _emit_text_or_json(self, text, out, final):
         """Emit ordinary text immediately, but hold a possible bare-JSON call until complete."""
         while text:
@@ -157,7 +186,15 @@ class ACPStreamParser:
                     if not compact.startswith('{"id":') and not compact.startswith('{"type":"function"'):
                         out.append(("text", text))
                     return ""
-                return text
+                if self._possible_bare_protocol_prefix(text):
+                    return text
+                next_brace = text.find("{", 1)
+                if next_brace < 0:
+                    out.append(("text", text))
+                    return ""
+                out.append(("text", text[:next_brace]))
+                text = text[next_brace:]
+                continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
             if calls and not cleaned:
