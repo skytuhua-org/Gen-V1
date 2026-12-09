@@ -315,7 +315,6 @@
     "apps/web/src/draft-transfer.ts",
     "apps/web/src/editor-handoff.ts",
     "apps/web/src/empty-workspace.css",
-    "apps/web/src/entry-ornament.ts",
     "apps/web/src/everyday-data.css",
     "apps/web/src/exploration-tools.css",
     "apps/web/src/explorer-integration-settings.ts",
