@@ -274,12 +274,14 @@ const directLaneTool = <T extends { name: string; parameters: Record<string, unk
 
 const DIRECT_AUTHORITY_HISTORY_TASK = /\b(?:admissions?|admitted|admits?|admitting|approvals?|approved|approves?|approving|revocations?|revoked|revokes?|revoking|permissions?|permitted|permits?|permitting|denials?|denied|denies|denying|bindings?|recover(?:y|ies|ed|ing)?|scopes?|scoped|scoping|grants?|granted|granting|usable|invocations?|withdrawn|withdraws?|withdrawing|withdrawals?|interrupts?|interrupted|interrupting|interruptions?|resumes?|resumed|resuming|resumptions?|replays?|replayed|replaying|authorized|authorised|authorization|authorisation|authority|authorities)\b/i;
 const DIRECT_AUTHORITY_HISTORY_RULES = ' For admission/revocation/permission/binding/recovery evidence, distinguish current access and actual invocations from mentions, denied admissions and stale cache; admission decisions are not invocations; count only attempted uses; cached former-scope values are historical unless re-granted.';
+const DIRECT_SMALL_RECORD_CUSTODY_TASK = /\b(?:current owned evidence|receipts?|transitions?|admissions?|admitted|invocations?|permissions?|bindings?|recover(?:y|ies)|ownership|revocations?|stale revision|source inputs|final status|operation disposition|delivered)\b/i;
 const readOnlyRepositorySystemPrompt = (hasActiveSkills: boolean, taskText = '', primedEvidence = false, inventoryComplete = false, inventoryShape: { hasUnprimedCompact?: boolean; hasRetrieval?: boolean; hasLargeFiles?: boolean } = {}) => {
  const authorityHistory = DIRECT_AUTHORITY_HISTORY_TASK.test(taskText);
+ const smallRecordCustody = DIRECT_SMALL_RECORD_CUSTODY_TASK.test(taskText);
  const discovery = inventoryComplete
   ? ' Complete inventory replaces repository_files; if insufficient, fixed-string search the rarest exact key/identifier/structural token.'
   : ' Without an exact path, use repository_files once when target/structure is unknown or ' + (authorityHistory ? 'admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership' : 'receipt/transition/ownership') + ' evidence may matter; otherwise use bounded fixed-string repository_search for the rarest exact target/key/identifier/ordinal/structural token, probing a requested key or the rarest exact identifier first.';
- const smallRecordRule = inventoryShape.hasUnprimedCompact
+ const smallRecordRule = inventoryShape.hasUnprimedCompact && smallRecordCustody
   ? ' Before final evidence, authorization or current-state answers, repository_read once each explicitly identified standalone small event/receipt/revision/transition record and each other ' + (primedEvidence ? 'unprimed ' : '') + 'compact control-like or uncertain inventory file under 1 KiB; excerpts do not establish whole-file context.'
   : '';
  const largeFileRule = inventoryShape.hasRetrieval
