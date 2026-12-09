@@ -1,7 +1,8 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-export default defineConfig({expect:{timeout:15000},
- testDir:'.',testMatch:['chat-view-modes.spec.ts','chat-view-escape.spec.ts','chat-view-layer.spec.ts'],workers:1,timeout:30000,outputDir:resolve('test-results-chat-view-modes'),
- use:{baseURL:'http://127.0.0.1:5491',viewport:{width:1440,height:900},trace:'retain-on-failure'},
- webServer:{command:'pnpm exec vite --host 127.0.0.1 --port 5491 --strictPort',cwd:resolve(import.meta.dirname,'../..'),url:'http://127.0.0.1:5491',reuseExistingServer:false,env:{GEN_E2E:'1'}},reporter:'line',
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:['chat-view-modes.spec.ts','chat-view-escape.spec.ts','chat-view-layer.spec.ts'],timeout:30000,expectTimeout:15000,
+  output:{dir:'../../test-results-chat-view-modes'},
+  reporter:'line',
+  use:{baseURL:'http://127.0.0.1:5491',viewport:{width:1440,height:900},trace:'retain-on-failure'},
+  webServer:{port:5491,env:{GEN_E2E:'1'}},
 });

@@ -20,6 +20,7 @@ type WebServerOptions = {
   urlPath?: string;
   command?: string;
   serverTimeout?: number;
+  env?: Record<string, string>;
   cwd?: string;
 };
 
@@ -56,6 +57,7 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
     cwd: webServer.cwd ?? resolve(import.meta.dirname, '../..'),
     url: `http://127.0.0.1:${webServer.port}${webServer.urlPath ?? ''}`,
     reuseExistingServer: false,
+    ...(webServer.env ? { env: webServer.env } : {}),
     ...(webServer.serverTimeout ? { timeout: webServer.serverTimeout } : {}),
   };
   return defineConfig({
