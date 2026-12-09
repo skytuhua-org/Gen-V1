@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import type { ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 import { projectContextGrantDigest } from '../packages/core/approved-project-context.ts';
 import { discoverCapabilities } from '../packages/core/discovery.ts';
-import { PLAN_RUNTIME_GUIDANCE } from '../packages/core/planning-tools.ts';
+import { PLAN_RUNTIME_GUIDANCE, PLAN_UPDATE_TOOL_DESCRIPTION } from '../packages/core/planning-tools.ts';
 import { hermesSettings } from '../packages/runtime-hermes/settings.ts';
 import { PLAIN_ANSWER_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 import { projectContextSystemPrompt } from '../packages/runtime/project-context.ts';
@@ -53,7 +53,10 @@ it('keeps the default host prefix byte-identical and preserves the original tool
   expect(candidate.hostTools).toEqual(legacy.hostTools);
   expect(candidate.config).toEqual({...legacy.config,agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:{listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']}}});
   expect(candidate.skillPolicy).toEqual(legacy.skillPolicy);
-  expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
+  expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_UPDATE_TOOL_DESCRIPTION);
+  expect(Buffer.byteLength(PLAN_RUNTIME_GUIDANCE) - Buffer.byteLength(PLAN_UPDATE_TOOL_DESCRIPTION)).toBe(427);
+  expect(PLAN_UPDATE_TOOL_DESCRIPTION).toContain('host-owned');
+  expect(PLAN_UPDATE_TOOL_DESCRIPTION).toContain('plan mode is read-only');
 });
 
 it('keeps useful everyday UI and authority clauses without adding unsupported workflow examples', async () => {
@@ -135,7 +138,7 @@ it('preserves Plan read-only policy and the original prefix for stale or side ow
   expect(plan.skillPolicy?.allowWrites).toBe(false);
   expect(plan.systemPrompt).toContain('Plan mode remains read-only');
   expect(plan.systemPrompt).toContain('task_delegate can assign up to three independent read-only investigations');
-  expect(plan.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
+  expect(plan.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_UPDATE_TOOL_DESCRIPTION);
   const stale = await hermesSettings(store, { ...input, epoch: input.epoch + 1 }, optedIn);
   expect(createHash('sha256').update(stale.systemPrompt!).digest('hex')).toBe(controlDigest);
   store.internal('fixture.side', input.threadId, () => store.put('thread', input.threadId, input.threadId, {
