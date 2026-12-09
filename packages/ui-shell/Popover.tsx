@@ -119,11 +119,11 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   const ready = useRef(onReady); ready.current = onReady;
   const [placement, setPlacement] = useState<PopoverPlacement | null>(null);
   const [root, setRoot] = useState<HTMLElement | null>(null);
-  const origin = useRef('pointer'), activation = useRef('pointer'), previousOpen = useRef(false), initialFocusDone = useRef(false);
+  const origin = useRef('pointer'), activation = useRef('pointer'), previousOpen = useRef(false), initialFocusDone = useRef(false), readyDone = useRef(false);
   if (open && !previousOpen.current) {
     const modality = anchor.current ? inputModality(anchor.current.ownerDocument).value : 'pointer';
     const keyboard = modality === 'keyboard';
-    activation.current = keyboard ? 'keyboard' : 'pointer'; origin.current = keyboard ? 'keyboard' : modality; initialFocusDone.current = false;
+    activation.current = keyboard ? 'keyboard' : 'pointer'; origin.current = keyboard ? 'keyboard' : modality; initialFocusDone.current = false; readyDone.current = false;
   }
   previousOpen.current = open;
   // Without an owner-managed `present`, stay mounted until the CSS exit finishes.
@@ -201,21 +201,32 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   }, [open, root, placement, anchor, content]);
 
   useLayoutEffect(() => {
-    if (!open || !root || !placement || initialFocusDone.current) return;
-    initialFocusDone.current = true;
+    if (!open || !root || !placement) return;
+    const markReady = () => {
+      if (readyDone.current) return;
+      readyDone.current = true;
+      ready.current?.();
+    };
+    if (initialFocusDone.current) { markReady(); return; }
     if (anchor.current && restoredFocusAnchors.has(anchor.current)) {
       restoredFocusAnchors.delete(anchor.current);
-      ready.current?.();
+      initialFocusDone.current = true;
+      markReady();
       return;
     }
     if (focusMode === 'nonmodal') {
-      if (initialFocus?.current && activation.current === 'keyboard') {
+      if (activation.current !== 'keyboard') initialFocusDone.current = true;
+      else if (initialFocus?.current) {
+        initialFocusDone.current = true;
         const first = content.current ? nonmodalControls(content.current)[0] : undefined;
         if (first) first.focus();
         else { dismiss.current(); escapeFocusTarget(anchor.current)?.focus({ preventScroll: true }); }
       }
-    } else initialFocus?.current?.focus();
-    ready.current?.();
+    } else if (initialFocus?.current) {
+      initialFocusDone.current = true;
+      initialFocus.current.focus();
+    }
+    markReady();
   }, [open, root, placement, initialFocus, focusMode, anchor, content]);
 
   useEffect(() => {
