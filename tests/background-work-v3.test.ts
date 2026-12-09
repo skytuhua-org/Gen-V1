@@ -118,8 +118,8 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
     allowed: true as const,
     launch: {
       profileId: "direct-test-profile", profileVersion: 1,
-      executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd,
-      readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [],
+      executable: spec.executable, executableSha256: "0".repeat(64), executableIdentity: null, argv: [...spec.argv], cwd: spec.cwd,
+      readRoots: [spec.cwd], writeRoots: [], rootIdentities: [], networkPolicy: { mode: "none" as const }, secretRefs: [],
     },
     backend: directObservedBackend(),
   };
@@ -1263,7 +1263,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
       setTimeout(() => resolveWait({ exitCode: 0, termination: "NONE" }), 10).unref();
       return { pid: 4_000_000, tree: async () => [4_000_000], wait: () => waiting, terminate: async () => {}, log: async () => ({ text: "fast exit", truncated: false }), stdioClosed: waiting.then(() => {}), outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: [] }) };
     };
-    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
+    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), executableIdentity: null, argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], rootIdentities: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
     enable("jobs.backgroundV1");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "fast-null", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
     const started = await f.coordinator.startCommand(work.workId);
