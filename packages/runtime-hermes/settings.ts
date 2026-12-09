@@ -43,6 +43,7 @@ async function writeEvidenceProvenance(store:Store,kind:string,serialized:string
 }
 type RetrievalExcerpt={path:string;line:number;text:string;sha256:string;fileSha256:string;truncated?:true};
 
+const PROVENANCE_REQUEST_PATTERN=/\b(?:sha-?256|hash(?:es|ing)?|digest(?:s)?|checksum(?:s)?|provenance)\b/i;
 const RETRIEVAL_STOPWORDS=new Set(['about','after','artifact','before','center','current','exact','evidence','grounded','identifier','lines','locate','middle','only','report','result','return','source','task','using','with','without']);
 function retrievalTerms(taskText:string):string[]{
  return [...new Set((taskText.toLowerCase().match(/[a-z0-9_]{4,}/g)??[]).filter(token=>!RETRIEVAL_STOPWORDS.has(token)))].slice(0,24);
@@ -124,6 +125,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
  if(truncated||serialized.length>4096)return undefined;
  const inventory=`\n\nRepository inventory JSON (host metadata): ${serialized}`;
  const result:CompactRepositoryInventory={inventory,fileCount:Object.keys(files).length,primedCount:0,retrievedCount:0,hasUnprimedCompact:false,hasLargeFiles:Object.values(files).some(size=>size>8192)};
+ const exposeProvenance=PROVENANCE_REQUEST_PATTERN.test(taskText);
  const paths=Object.keys(files).filter(path=>files[path]<=1024),primedSmallPaths=new Set<string>();
  if(paths.length&&paths.length<=4&&paths.reduce((sum,path)=>sum+files[path],0)<=2048){
   const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -136,7 +138,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
     // Binary, unreadable, or changing files remain on the normal repository_read path.
    }
   }
-  const publicEvidenceFiles=Object.fromEntries(Object.entries(evidenceFiles).map(([path,evidence])=>[path,{text:evidence.text}]));
+  const publicEvidenceFiles=Object.fromEntries(Object.entries(evidenceFiles).map(([path,evidence])=>[path,exposeProvenance?{text:evidence.text,sha256:evidence.sha256}:{text:evidence.text}]));
   const evidenceSerialized=JSON.stringify({files:publicEvidenceFiles});
   if(Object.keys(evidenceFiles).length&&Buffer.byteLength(evidenceSerialized)<=4096){
    result.smallEvidence=`\n\nSmall-file evidence JSON (host-read exact contents): ${evidenceSerialized}`;
@@ -149,7 +151,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
  result.hasUnprimedCompact=paths.some(path=>!primedSmallPaths.has(path));
  const excerpts=await largeFileRetrievalExcerpts(store,grant,files,taskText);
  for(let count=excerpts.length;count>0;count--){
-  const publicExcerpts=excerpts.slice(0,count).map(({sha256:_sha256,fileSha256:_fileSha256,...excerpt})=>excerpt);
+  const publicExcerpts=excerpts.slice(0,count).map(({sha256,fileSha256,...excerpt})=>exposeProvenance?{...excerpt,sha256,fileSha256}:excerpt);
   const retrievalSerialized=JSON.stringify({excerpts:publicExcerpts});
   if(Buffer.byteLength(retrievalSerialized)<=2048){
    result.evidence=(result.evidence??'')+`\n\nRetrieval evidence JSON (host-read exact lines): ${retrievalSerialized}`;
