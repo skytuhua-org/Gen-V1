@@ -227,6 +227,60 @@ it('passes scoped coding lane controls to the owned source',async()=>{
  }finally{await f.runtime.dispose();}
 });
 
+it('injects the implicit sole project grant and compacts direct read evidence without mutating it',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
+ const f=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ const fullFiles={...full,value:{entries:[{path:'scenario.json',bytes:128}],truncated:false}};
+ const fullSearch={...full,value:{matches:[{path:'capture.log',line:42,text:'FAIL E_CUSTODY exitCode=19'}],matchCount:1,truncated:false,sources:[{path:'capture.log',bytes:1024,sha256:hash}],skippedFiles:1,previews:[{path:'capture.log',text:'prefix'}]}};
+ const calls:{name:string;args:Record<string,unknown>}[]=[];
+ let resultValue:unknown=full;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});return resultValue;},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall;
+  expect(hostCall).toBeDefined();
+  const result=await hostCall!({id:'host',name:'repository_read',args:{path:'scenario.json'},ctx:{threadId:'thread',runId:'run',epoch:1}});
+  expect(calls).toEqual([{name:'repository_read',args:{path:'scenario.json',resourceId:'grant'}}]);
+  expect(result).toEqual({value:{text:'source text',sha256:hash,path:'scenario.json'}});
+  expect(full.value).toMatchObject({resourceId:'grant',sha256:hash});
+  expect(full).toHaveProperty('provenance');
+
+  resultValue=fullFiles;
+  await expect(hostCall!({id:'files',name:'repository_files',args:{},ctx:{threadId:'thread',runId:'run',epoch:1}})).resolves.toEqual({value:fullFiles.value});
+  resultValue=fullSearch;
+  await expect(hostCall!({id:'search',name:'repository_search',args:{query:'exitCode'},ctx:{threadId:'thread',runId:'run',epoch:1}})).resolves.toEqual({value:fullSearch.value});
+  expect(calls.map(call=>[call.name,call.args.resourceId])).toEqual([
+   ['repository_read','grant'],['repository_files','grant'],['repository_search','grant'],
+  ]);
+
+  await hostCall!({id:'explicit',name:'repository_read',args:{path:'scenario.json',resourceId:'other'},ctx:{threadId:'thread',runId:'run',epoch:1}});
+  expect(calls.at(-1)?.args.resourceId).toBe('other');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('fails closed when an implicit direct resource grant is absent and leaves full-lane results canonical',async()=>{
+ const laneTools=[{name:'repository_read',description:'read',parameters:{type:'object'}}];
+ const direct=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ try{
+  await direct.runtime.start(run());
+  await expect(direct.source().options.onHostCall!({id:'missing',name:'repository_read',args:{path:'scenario.json'},ctx:{threadId:'thread',runId:'run',epoch:1}})).rejects.toMatchObject({code:'HERMES_IMPLICIT_RESOURCE_UNAVAILABLE'});
+  await direct.settle();
+ }finally{await direct.runtime.dispose();}
+
+ const fullResult={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:'a'.repeat(64),resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json',createdAt:'2026-01-01T00:00:00Z'};
+ const full=await fixture();
+ full.runtime.configure({onEvent:event=>full.events.push(event),onTool:async()=>fullResult,onBeforeInference:()=>{}});
+ try{
+  await full.runtime.start(run());
+  const result=await full.source().options.onHostCall!({id:'host',name:'host_task',args:{},ctx:{threadId:'thread',runId:'run',epoch:1}});
+  expect(result).toEqual(fullResult);
+  await full.settle();
+ }finally{await full.runtime.dispose();}
+});
+
 it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{
  const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
  try{

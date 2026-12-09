@@ -931,7 +931,7 @@ class Worker:
             schema.setdefault("parameters", {"type": "object", "properties": {}})
             def handler(args, _name=name, **kw):
                 result = self.host_call(_name, args)
-                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             self.registry.register(name=name, toolset="harness", schema=schema, handler=handler)
             self.host_names.add(name)
 

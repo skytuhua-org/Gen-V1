@@ -257,8 +257,13 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('scoped-coding');
   expect(lane.plainAnswerFreshSession).toBeUndefined();
-  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted writable project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(855);
+  for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters.properties).not.toHaveProperty('resourceId');
+    expect(tool.parameters.required ?? []).not.toContain('resourceId');
+  }
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
@@ -338,8 +343,13 @@ it('admits only an explicit first-turn read-only repository evidence request int
   const lane = await hermesSettings(store, repositoryInput, optedIn);
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
-  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted read-only project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(1226);
+  for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters.properties).not.toHaveProperty('resourceId');
+    expect(tool.parameters.required ?? []).not.toContain('resourceId');
+  }
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
