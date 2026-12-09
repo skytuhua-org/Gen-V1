@@ -18,7 +18,7 @@ const input: StartRun = {
   threadId: 'thread', runId: 'run', epoch: 1, modelId: 'openai/model', accountId: null,
   prompt: 'Help me choose a useful approach.', sessionPath: null, inputId: 'input', resources: [],
 };
-const controlDigest = '5ddfbb1985f6e47fb588bc6dee4e8dcbea0eb8bedfd5d58d292e39a6ae58dc7a';
+const controlDigest = 'a151cb3f16cde7cded5e0364cdbed1a63b124d205891e1d1fa96e93ff6bb62c2';
 const software = 'Software work can use Diagnostics';
 const visual = 'ReviewQueue attaches decisions/comments';
 const database = 'Inspect a granted database with database_inspect';
