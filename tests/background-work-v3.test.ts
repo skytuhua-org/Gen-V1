@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { drainFixtureCleanups } from "./fixtures/store-fixture-cleanup.ts";
 import { createHash, randomUUID } from "node:crypto";
 import * as childProcess from "node:child_process";
@@ -118,8 +118,8 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
     allowed: true as const,
     launch: {
       profileId: "direct-test-profile", profileVersion: 1,
-      executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd,
-      readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [],
+      executable: spec.executable, executableSha256: "0".repeat(64), executableIdentity: null, argv: [...spec.argv], cwd: spec.cwd,
+      readRoots: [spec.cwd], writeRoots: [], rootIdentities: [], networkPolicy: { mode: "none" as const }, secretRefs: [],
     },
     backend: directObservedBackend(),
   };
@@ -1187,6 +1187,52 @@ describe("M10-S07/G01 fork and service gates", () => {
     expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(f.work!.workId)).toBe(false);
   });
 
+  it("reconnects approved service work when a legacy root spelling canonicalizes to the same authority", async () => {
+    type Terminal = { exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" };
+    let resolveWait!: (value: Terminal) => void;
+    const waiting = new Promise<Terminal>(resolve => { resolveWait = resolve; });
+    const handle = {
+      pid: 4_000_201,
+      identityToken: "controlled-process:4_000_201",
+      tree: async () => [4_000_201],
+      wait: () => waiting,
+      terminate: async () => { resolveWait({ exitCode: null, termination: "CANCELLED" }); },
+      log: async () => ({ text: "", truncated: false }),
+      stdioClosed: waiting.then(() => undefined),
+      outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: [] }),
+    };
+    const job: SchedulerServiceJobMetadataV1 = { adapterId: "controlled-service-test", jobName: "legacy-root-spelling-job", specDigest: "1".repeat(64), registeredAt: new Date().toISOString() };
+    const reconnect = vi.fn(async () => handle);
+    const supervisor = {
+      proven: true,
+      launch: async () => { throw new Error("unused"); },
+      reconnect,
+      unregister: async () => true,
+    };
+    const f = fixture({ executionGate: allowObserved, serviceSupervisor: supervisor });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    mkdirSync(join(f.root, "legacy-alias"), { recursive: true });
+    const commandSpec = { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" };
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "legacy root spelling service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: commandSpec });
+    const now = new Date().toISOString();
+    f.store.internal("fixture.legacy-service-admission", null, () => f.store.put("backgroundWork", work.workId, f.owner.threadId, {
+      ...work,
+      state: "RUNNING",
+      processIdentity: { pid: handle.pid, creationToken: handle.identityToken ?? null, platform: process.platform, capturedAt: now },
+      launchAdmission: {
+        backendId: "direct-test-backend", backendConfigurationDigest: null, platformProofRef: "direct-test-proof",
+        profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64), argv: [...commandSpec.argv], cwd: commandSpec.cwd,
+        readRoots: [f.root + sep + "legacy-alias" + sep + ".."], writeRoots: [], networkPolicy: { mode: "none" }, secretRefs: [], admittedAt: now,
+        serviceJob: job,
+      },
+    }));
+    f.coordinator.recover();
+    await waitFor(() => reconnect.mock.calls.length === 1);
+    await waitFor(() => (f.coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId));
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    resolveWait({ exitCode: null, termination: "CANCELLED" });
+  });
+
   it.skipIf(process.platform !== "win32")("does not stop approved service work during application drain", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-drain-"));
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs") });
@@ -1263,7 +1309,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
       setTimeout(() => resolveWait({ exitCode: 0, termination: "NONE" }), 10).unref();
       return { pid: 4_000_000, tree: async () => [4_000_000], wait: () => waiting, terminate: async () => {}, log: async () => ({ text: "fast exit", truncated: false }), stdioClosed: waiting.then(() => {}), outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: [] }) };
     };
-    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
+    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), executableIdentity: null, argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], rootIdentities: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
     enable("jobs.backgroundV1");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "fast-null", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
     const started = await f.coordinator.startCommand(work.workId);

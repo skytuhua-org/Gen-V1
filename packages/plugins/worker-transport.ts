@@ -175,9 +175,9 @@ export function createBackendWorkerLauncher(options:BackendWorkerOptions):Worker
   await assertWritableNamespaceDisjoint([spec.packageDir,runtimeRoot],[spec.dataDir]);
   const launched=await backend.launchInteractive!({
    profileId:'ISOLATED_EXTENSION_NO_NETWORK',profileVersion:1,
-   executable,executableSha256:await digestFileSha256(executable),
+   executable,executableSha256:await digestFileSha256(executable),executableIdentity:null,
    argv:[options.entryPath,spec.packageDir,spec.dataDir,options.genVersion],cwd:spec.dataDir,
-   readRoots:[spec.packageDir,runtimeRoot],writeRoots:[spec.dataDir],
+   readRoots:[spec.packageDir,runtimeRoot],writeRoots:[spec.dataDir],rootIdentities:[],
    networkPolicy:{mode:'none'},secretRefs:[],
    environment:containerWorkerEnvironment(),
   });
