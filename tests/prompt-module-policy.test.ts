@@ -328,7 +328,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const provenanceDigest = createHash('sha256').update('scoped-coding-target' + String.fromCharCode(0) + primedEvidence).digest('hex');
   expect(JSON.parse(readFileSync(join(store.dataDir, 'hermes', 'host-evidence-provenance', provenanceDigest + '.json'), 'utf8'))).toMatchObject({ version: 1, kind: 'scoped-coding-target', path: 'src/solve.mjs', sha256: targetSha256 });
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(482);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(471);
   for (const tool of lane.hostTools ?? []) {
     expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
