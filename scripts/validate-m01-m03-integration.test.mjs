@@ -30,10 +30,12 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
     import { pinnedHarnessMarker } from '../packages/pinned-harness.ts';
     if (pinnedHarnessMarker !== 'validation-pin') throw new Error('integrated package snapshot imported');
     export const resolvePackageManager = () => ({file:process.execPath,prefix:['fixture-pnpm']});
-    export async function runRecordedCommand(file, [pnpm, task], { cwd }) {
+    export async function runRecordedCommand(file, [pnpm, task, ...rest], { cwd }) {
       const fault = process.env.FIXTURE_FAULT;
       let exitCode = 0;
-      if (task === 'exec') {
+      const warmup = task === 'exec' && rest[0] === 'tsx';
+      if (warmup) writeFileSync(process.env.M01_M03_WARMUP_MARKER, 'warm');
+      if (task === 'exec' && rest[0] === 'vitest') {
         const secretReport = fault === 'secret-report';
         const assertions = [secretReport
           ? {status:'failed',fullName:'password=integration-report-title-secret-20261125',failureMessages:['Authorization: Bearer integration-report-bearer-secret-20261125']}
@@ -52,7 +54,7 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
           stats:{expected:1,unexpected:fault==='browser-report'?1:0,flaky:0,skipped:0},suites:[{file:'a.spec.ts'}]}));
       }
       const secretOutput = fault === 'secret-output';
-      return {stdout:task==='--version'?'10.30.3':secretOutput?'password=integration-stdout-secret-20261125':'', stderr:secretOutput?'Authorization: Bearer integration-stderr-secret-20261125':'', termination:'NONE', exitCode, argv:[file,pnpm,task]};
+      return {stdout:task==='--version'?'10.30.3':warmup?'M01_M03_PATH_GUARD_WARMUP={"status":"acquired","compiledCache":true,"durationMs":1}':secretOutput?'password=integration-stdout-secret-20261125':'', stderr:secretOutput?'Authorization: Bearer integration-stderr-secret-20261125':'', termination:'NONE', exitCode, argv:[file,pnpm,task]};
     }
     export const statusFromObservation = o => o.exitCode === 0 ? 'PASS' : 'FAIL';
     export const writeCommandEvidence = (o, dir, name, status) => {
@@ -75,10 +77,10 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
     expectedTreeSha: wrongTree ? git('rev-parse', baseSha + '^{tree}') : tree, heads: [{ pr: 1, sha: repair }],
     tests: ['tests/a.test.ts'], browserSuite: 'root', releaseApproved: false }));
   const validationSha = commit('control checkout has the merged repair plus unrelated install input');
-  const evidence = join(temp, 'm01-m03-1-1'), output = join(temp, 'outputs');
+  const evidence = join(temp, 'm01-m03-1-1'), output = join(temp, 'outputs'), warmupMarker = join(temp, 'warmup-marker');
   const env = { ...process.env, GITHUB_ACTIONS: 'true', RUNNER_OS: 'Windows', GITHUB_REPOSITORY: repository,
     VALIDATION_SHA: validationSha, RUNNER_TEMP: temp, GITHUB_RUN_ID: '1', GITHUB_RUN_ATTEMPT: '1',
-    GITHUB_OUTPUT: output };
+    GITHUB_OUTPUT: output, M01_M03_WARMUP_MARKER: warmupMarker };
   const invoke = (args, extra) => {
     const result = spawnSync(process.execPath, args, { cwd: root, env: { ...env, ...extra }, encoding: 'utf8' });
     assert.ifError(result.error);
@@ -88,7 +90,7 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   const validate = fault => invoke([join(evidence, 'validate-m01-m03-integration.mjs'), 'validate'],
     { INTEGRATED_HEAD: readFileSync(output, 'utf8').trim().split('=')[1], FIXTURE_FAULT: fault });
   const receipt = name => JSON.parse(readFileSync(join(evidence, name + '.json')));
-  return { assemble, validate, git, receipt, tree, validationSha, root, evidence };
+  return { assemble, validate, git, receipt, tree, validationSha, root, evidence, warmupMarker };
 }
 
 test('a later control checkout cannot add merged main inputs to the original snapshot', t => {
@@ -102,6 +104,9 @@ test('a later control checkout cannot add merged main inputs to the original sna
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.equal(f.receipt('validation').status, 'PASS');
   assert.equal(f.receipt('validation').releaseApproved, false);
+  assert.equal(readFileSync(f.warmupMarker, 'utf8'), 'warm');
+  assert.equal(f.receipt('validation').commands.length, 8);
+  assert.equal(f.receipt('validation').commands[4].name, '15-path-guard-warmup');
 });
 
 test('a pinned harness import failure is typed, closed, and free of raw diagnostics', t => {
