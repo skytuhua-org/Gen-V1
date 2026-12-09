@@ -1,4 +1,4 @@
-import {lstat,readFile} from 'node:fs/promises';
+import {lstat,readFile,realpath} from 'node:fs/promises';
 import {isAbsolute,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
 import {sha256Hex} from './hashing.ts';
@@ -122,6 +122,8 @@ export async function hashSupplyChainFile(root:string,path:string,maxBytes=MAX_F
  if(inside==='..'||inside.startsWith('..'+sep)||isAbsolute(inside))throw failure('SUPPLY_CHAIN_PATH_INVALID','Supply-chain digest path leaves its root: '+path);
  const info=await lstat(target);
  if(info.isSymbolicLink()||!info.isFile()||info.nlink!==1||info.size>maxBytes)throw failure('SUPPLY_CHAIN_FILE_INVALID','Supply-chain digest input must be a bounded ordinary single-link file: '+path);
+ const baseReal=await realpath(base),targetReal=await realpath(target),realInside=relative(baseReal,targetReal);
+ if(realInside==='..'||realInside.startsWith('..'+sep)||isAbsolute(realInside))throw failure('SUPPLY_CHAIN_PATH_INVALID','Supply-chain digest path leaves its root through a link: '+path);
  const bytes=await readFile(target),after=await lstat(target);
  if(bytes.length!==info.size||after.size!==info.size||after.mtimeMs!==info.mtimeMs||after.ctimeMs!==info.ctimeMs)throw failure('SUPPLY_CHAIN_FILE_INVALID','Supply-chain digest input changed during inspection: '+path);
  return {path,bytes:bytes.length,sha256:sha256Hex(bytes)};

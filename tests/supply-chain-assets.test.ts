@@ -1,5 +1,5 @@
 import {afterEach,expect,it} from 'vitest';
-import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
+import {mkdtemp,mkdir,rm,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {sha256Hex} from '../scripts/hashing.ts';
@@ -36,6 +36,13 @@ it('hashes bounded ordinary manifest and lock files with exact digests',async()=
   {path:'locks/one.json',bytes:one.length,sha256:sha256Hex(one)},
   {path:'locks/two.json',bytes:two.length,sha256:sha256Hex(two)},
  ]);
+});
+
+it('rejects linked intermediate directories that escape the declared root',async()=>{
+ const root=await directory(),outside=await directory();
+ await writeFile(join(outside,'one.json'),'outside');
+ await symlink(outside,join(root,'locks'),'junction');
+ await expect(hashSupplyChainFile(root,'locks/one.json')).rejects.toThrowError(expect.objectContaining({code:'SUPPLY_CHAIN_PATH_INVALID'}));
 });
 
 it('rejects invalid hashes and negative counts',()=>{
