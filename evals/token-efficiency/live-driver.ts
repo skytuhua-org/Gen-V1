@@ -134,7 +134,14 @@ async function writeOAuthCredential(dataDir: string, credential: string): Promis
   const piDir = join(dataDir, 'pi');
   await mkdir(piDir, { recursive: true });
   const authPath = join(piDir, 'auth.json');
-  await writeFile(authPath, credential, { mode: 0o600 });
+  const temporary = authPath + '.tmp-' + randomUUID();
+  await writeFile(temporary, credential, { mode: 0o600 });
+  try {
+    await rename(temporary, authPath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
   return authPath;
 }
 
@@ -961,7 +968,12 @@ export async function runLiveSmoke(options: {
       if (!task || !supportsLiveCase(task) || (options.casePrefix && !slot.caseId.startsWith(options.casePrefix))) continue;
       const side = sides.get(slot.arm);
       if (!side) continue;
+      // OAuth refresh tokens rotate. Keep each isolated host copy synchronized
+      // through the central file around every row so a rotation by one arm cannot
+      // leave the other arm holding a stale refresh token.
+      await writeOAuthCredential(side.dataDir, readOAuthCredential(options.authFile));
       const executed = await runSlot(side, manifest, slot, options.modelId, options.timeoutMs, controller.signal, fixtureBase);
+      await persistRotatedOAuthCredential(side.authPath, options.authFile);
       const row = executed.row;
       rows.push(row); side.rows.push(row); cacheReceipts.push(executed.cacheReceipt);
       await new Promise(done => setTimeout(done, 750));
