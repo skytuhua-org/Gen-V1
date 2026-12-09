@@ -70,11 +70,15 @@ async function enumerate(root: string, limits: InventoryLimits): Promise<{candid
   const candidates: Candidate[] = [], coverage: DependencyCoverageItem[] = [];
   let entries = 0, truncated = false;
   const queue = ['.'];
-  while (queue.length) {
-    const dir = queue.shift()!;
+  let queueIndex = 0;
+  while (queueIndex < queue.length) {
+    const dir = queue[queueIndex++]!;
     let listing;
     try { listing = await readdir(join(root, dir), {withFileTypes: true}); }
-    catch { continue; }
+    catch {
+      coverage.push({relativePath: dir, format: 'unknown', status: 'unreadable', reason: 'directory-read-failed'});
+      continue;
+    }
     listing.sort((a, b) => a.name < b.name ? -1 : 1);
     for (const entry of listing) {
       if (++entries > limits.maxDirectoryEntries) {
@@ -173,7 +177,10 @@ function parseNpmLock(rel: string, json: unknown, manifestNames: Set<string> | n
     const e = asRecord(entry);
     if (!e) continue;
     if (e.link === true) continue;
-    const name = npmNameFromPath(path);
+    // npm records the real package name separately for aliases such as
+    // `alias` -> `npm:real-name@version`; the install path alone is the alias.
+    const pathName = npmNameFromPath(path);
+    const name = typeof e.name === 'string' && e.name ? e.name : pathName;
     const version = typeof e.version === 'string' ? e.version : null;
     if (!name || !version) continue;
     const resolved = typeof e.resolved === 'string' ? e.resolved : '';
@@ -183,7 +190,7 @@ function parseNpmLock(rel: string, json: unknown, manifestNames: Set<string> | n
       occurrenceId: occurrenceId(rel, undefined, name, version),
       ecosystem: 'npm',
       name, installedVersion: version,
-      directness: direct.size ? (direct.has(name) ? 'direct' : 'transitive') : 'unknown',
+      directness: direct.size ? (direct.has(name) || (pathName !== null && direct.has(pathName)) ? 'direct' : 'transitive') : 'unknown',
       lockPath: rel,
     }, limits);
   }
@@ -200,6 +207,27 @@ function stripPnpmPeerSuffix(key: string): {name: string; version: string} | nul
   return name && version ? {name, version} : null;
 }
 
+/** Resolve the actual installed package identity for a pnpm importer entry.
+ * Alias entries use the alias as the importer key while `version` and/or the
+ * `npm:` specifier identify the target package that OSV must receive. */
+function pnpmImporterPackageIdentity(importerName: string, specifier: string, resolvedVersion: string): {name: string; version: string} | null {
+  const base = resolvedVersion.split('(')[0];
+  if (!base) return null;
+  const alias = specifier.startsWith('npm:') ? specifier.slice('npm:'.length) : null;
+  if (alias) {
+    const at = alias.lastIndexOf('@');
+    if (at <= 0) return null;
+    const targetName = alias.slice(0, at);
+    if (!targetName) return null;
+    const versionIdentity = base.startsWith('npm:') ? base.slice('npm:'.length) : base;
+    const exact = versionIdentity.startsWith(targetName + '@') ? versionIdentity.slice(targetName.length + 1) : versionIdentity;
+    return exact ? {name: targetName, version: exact} : null;
+  }
+  const implicit = stripPnpmPeerSuffix(resolvedVersion);
+  if (implicit) return implicit;
+  return {name: importerName, version: base};
+}
+
 function isPublicPnpmTarball(tarball: unknown): boolean {
   if (typeof tarball !== 'string') return false;
   // Require an explicit HTTPS authority without userinfo. URL would otherwise
@@ -209,14 +237,15 @@ function isPublicPnpmTarball(tarball: unknown): boolean {
   catch { return false; }
 }
 
-function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink: OccurrenceSink, limits: InventoryLimits): {ok: boolean; privateRegistry: boolean} {
+function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink: OccurrenceSink, limits: InventoryLimits): {ok: boolean; privateRegistry: boolean; inconsistent?: boolean} {
   const start = sink.occurrences.length;
   const root = asRecord(doc.toJS());
   const lockfileVersion = root?.lockfileVersion;
   if (lockfileVersion !== 9 && String(lockfileVersion) !== '9.0') return {ok: false, privateRegistry: false};
-  let privateRegistry = false;
+  let privateRegistry = false, inconsistent = false;
   const importers = asRecord(root?.importers) ?? {};
   const directIds = new Set<string>();
+  const directPending: {canonicalId: string; occurrence: DependencyOccurrence}[] = [];
   for (const [importerPath, importer] of Object.entries(importers)) {
     const importerRecord = asRecord(importer);
     for (const section of ['dependencies', 'devDependencies', 'optionalDependencies'] as const) {
@@ -228,18 +257,21 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
         const specifier = typeof record?.specifier === 'string' ? record.specifier : '';
         if (!version) continue;
         if (specifier.startsWith('link:') || specifier.startsWith('file:') || specifier.startsWith('workspace:')) continue;
-        const clean = stripPnpmPeerSuffix(`${name}@${version}`);
+        const clean = pnpmImporterPackageIdentity(name, specifier, version);
         if (!clean) continue;
-        directIds.add(occurrenceId(rel, undefined, name, clean.version));
-        push(sink, {
-          occurrenceId: occurrenceId(rel, importerPath, name, clean.version),
-          ecosystem: 'npm', name, installedVersion: clean.version,
+        const canonicalId = occurrenceId(rel, undefined, clean.name, clean.version);
+        directIds.add(canonicalId);
+        directPending.push({canonicalId, occurrence: {
+          occurrenceId: occurrenceId(rel, importerPath, clean.name, clean.version),
+          ecosystem: 'npm', name: clean.name, installedVersion: clean.version,
           directness: 'direct', lockPath: rel, importerPath,
-        }, limits);
+        }});
       }
     }
   }
   const packages = asRecord(root?.packages) ?? {};
+  const registryPins: {id: string; occurrence: DependencyOccurrence}[] = [];
+  const registryPinIds = new Set<string>();
   for (const [key, entry] of Object.entries(packages)) {
     const parsed = stripPnpmPeerSuffix(key);
     if (!parsed) continue;
@@ -250,14 +282,26 @@ function parsePnpmLock(rel: string, doc: ReturnType<typeof parseDocument>, sink:
     if (resolution?.type && resolution.type !== 'registry') { privateRegistry = true; continue; }
     if (!integrity && !tarball) continue; // no registry provenance
     const id = occurrenceId(rel, undefined, parsed.name, parsed.version);
-    if (sink.occurrences.some(o => o.occurrenceId === id)) continue;
-    push(sink, {
+    if (registryPinIds.has(id)) continue;
+    registryPinIds.add(id);
+    registryPins.push({id, occurrence: {
       occurrenceId: id, ecosystem: 'npm', name: parsed.name, installedVersion: parsed.version,
-      directness: directIds.has(id) ? 'direct' : 'transitive',
-      lockPath: rel,
-    }, limits);
+      directness: 'transitive', lockPath: rel,
+    }});
   }
-  if (privateRegistry) sink.occurrences.length = start;
+  if (privateRegistry) {
+    sink.occurrences.length = start;
+    return {ok: true, privateRegistry};
+  }
+  for (const pending of directPending) {
+    if (!registryPinIds.has(pending.canonicalId)) {inconsistent = true; continue;}
+    push(sink, pending.occurrence, limits);
+  }
+  if (inconsistent) {
+    sink.occurrences.length = start;
+    return {ok: true, privateRegistry, inconsistent};
+  }
+  for (const pin of registryPins) push(sink, {...pin.occurrence, directness: directIds.has(pin.id) ? 'direct' : 'transitive'}, limits);
   return {ok: true, privateRegistry};
 }
 
@@ -362,8 +406,9 @@ export async function inventoryDependencies(root: string, options: DependencyInv
       try { doc = parseDocument(file.bytes.toString('utf8'), {uniqueKeys: true, logLevel: 'silent'}); }
       catch { coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'invalid-yaml'}); continue; }
       if (doc.errors.length) { coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'invalid-yaml'}); continue; }
-      const {ok, privateRegistry} = parsePnpmLock(c.relativePath, doc, sink, limits);
+      const {ok, privateRegistry, inconsistent} = parsePnpmLock(c.relativePath, doc, sink, limits);
       if (!ok) { coverage.push({relativePath: c.relativePath, format: c.format, status: 'unsupported', reason: 'unsupported-lockfile-version'}); continue; }
+      if (inconsistent) { coverage.push({relativePath: c.relativePath, format: c.format, status: 'unreadable', reason: 'inconsistent-lock-pin'}); continue; }
       if (privateRegistry) { coverage.push({relativePath: c.relativePath, format: c.format, status: 'private_registry', reason: 'non-default-resolution'}); continue; }
       coverage.push({relativePath: c.relativePath, format: c.format, status: 'scanned'});
     } else {

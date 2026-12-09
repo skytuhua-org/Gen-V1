@@ -6,7 +6,7 @@ import {CONTEXT_RESULT_READ} from '../core/context-result-tool.ts';
 import {createProgressiveToolSession} from '../core/context-tool-discovery.ts';
 import {CONTEXT_DISCOVER_TOOLS,CONTEXT_DESCRIBE_TOOL,contextDiscoverArgs,contextDescribeArgs,hermesContextExposure,isBoundedContextRead} from '../core/context-progressive-tools.ts';
 import {GENERATED_APPS_ENABLED} from '../core/widgets.ts';
-import {appendFile,lstat,realpath} from 'node:fs/promises';
+import {appendFile,lstat,realpath,truncate} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
 import {createRequire} from 'node:module';
@@ -93,7 +93,7 @@ function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunCon
 export function createHermesEngine(options:HermesEngineOptions,dependencies:HermesRuntimeDependencies={}):HermesEngine {
  const root=resolve(options.dataDir),home=resolve(options.home??join(root,'hermes')),sessions=join(home,'sessions');
  if(!within(root,home))throw error('HERMES_HOME_INVALID','Hermes must use an app-owned profile directory.');
- const nativeFactory=dependencies.createNativeRuntime??createRuntime,nativeOptions={dataDir:root,accounts:options.accounts,modelOnly:true,...(options.retryDisabled===true?{retryDisabled:true}:{})};
+ const nativeFactory=dependencies.createNativeRuntime??createRuntime,nativeOptions={dataDir:root,accounts:options.accounts,modelOnly:true,projectSemanticInput:true,...(options.retryDisabled===true?{retryDisabled:true}:{})};
  const catalog=options.nativeCatalog??nativeFactory(nativeOptions),makeClient=dependencies.createClient??(value=>new HermesClient(value));
  const checkpointCapabilities=new WeakMap<HermesSourceClient,boolean>();
  const compactionCapabilities=new WeakMap<HermesSourceClient,boolean>();
@@ -334,11 +334,45 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
    try{admitted(ticket);const result=await source.request<T>(method,{...params,...(owner.compactionProtection?{compactionContext:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch}}:{}),brokerURL:broker.url,jobKey:broker.key,modelId:previous.input.modelId,accountId:previous.input.accountId??null,sessionPath:previous.path,skillPolicy:captured.skillPolicy??{enabled:true,allowWrites:false},ctx:{threadId:previous.input.threadId,runId:previous.input.runId,epoch:previous.input.epoch,accountId:previous.input.accountId??null}});admitted(ticket);if(owner.compactionProtection&&(result as {compacted?:boolean}|null)?.compacted===true&&owner.compactionCommitAccepted!==true)throw error('HERMES_COMPACTION_UNCONFIRMED','The native source did not obtain protected host admission.');await finish(owner,{});return result;}catch(failure){if(owner.failure||ticket.revoked||disposed)await forceOwner(owner);else await finish(owner,{error:true});throw failure;}
   }catch(failure){if(!owner){reviewRelease?.();if(lease)options.accounts?.releaseUse?.(lease);if(curation)emitContext(curation,'hermes.cleanup.confirmed');}throw failure;}finally{ticket.finish();}
  }
- async function history(path:string,accountId?:string|null):Promise<string[]>{
+ // A crash mid-append can leave a trailing receipt row that was never
+// newline-terminated. Before the next append under this owner, a row whose
+// content fully validates is missing only its terminator; anything else is
+// torn and removed so old bytes never concatenate into a false interior row.
+async function repairTornReceiptTail(receiptPath:string,file:string,accountId:string|null):Promise<void>{
+ let bytes:Buffer;
+ try{bytes=(await readBoundFile(receiptPath,MODEL_ONLY_MAX_WIRE_BYTES)) as Buffer;}catch(failure){if((failure as NodeJS.ErrnoException).code==='ENOENT')return;throw failure;}
+ if(!bytes.length||bytes[bytes.length-1]===10)return;
+ const rows=bytes.toString('utf8').split('\n'),tail=rows[rows.length-1];
+ // The same ownership validation as history(): a tail is complete content
+ // only when schema, account and owning session path all match.
+ let valid=false;
+ try{
+  const parsed=hermesReceiptSchema.safeParse(JSON.parse(tail)),value=parsed.success?parsed.data:undefined;
+  valid=Boolean(value&&(value.accountId??null)===(accountId??null)&&pathFor({threadId:value.threadId,accountId:value.accountId??null})===file);
+ }catch{valid=false;}
+ if(valid)await appendFile(receiptPath,'\n');
+ else await truncate(receiptPath,bytes.lastIndexOf(10)+1);
+}
+async function history(path:string,accountId?:string|null):Promise<string[]>{
   const file=resolve(path);if(!within(sessions,file)){if(options.nativeCatalog)return options.nativeCatalog.history(path,accountId);throw error('HERMES_SESSION_INVALID','This is not an app-owned Hermes source session.');}
   await safeFile(file);const text=(await readBoundFile(file,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');sessionOwner(parseHermesJson(text),file,accountId??null);
   const receiptPath=file+'.inputs.jsonl';await safeFile(receiptPath);let lines:string;try{lines=(await readBoundFile(receiptPath,MODEL_ONLY_MAX_WIRE_BYTES)).toString('utf8');}catch(failure){if((failure as NodeJS.ErrnoException).code==='ENOENT')return[];throw failure;}
-  const ids=new Set<string>();for(const line of lines.split('\n')){if(!line.trim())continue;let raw:unknown;try{raw=JSON.parse(line);}catch{throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');}const parsed=hermesReceiptSchema.safeParse(raw),value=parsed.success?parsed.data:undefined;if(!value||(value.accountId??null)!==(accountId??null)||pathFor({threadId:value.threadId,accountId:value.accountId??null})!==file)throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');for(const id of value.inputIds)ids.add(id);}return[...ids];
+  const ids=new Set<string>();const rows=lines.split('\n'),complete=lines.length===0||lines.endsWith('\n');
+  for(let index=0;index<rows.length;index++){
+   const line=rows[index];if(!line.trim())continue;
+   // A crash mid-append leaves a trailing record that was never newline-
+   // terminated. Only that final unterminated row may be incomplete: recover
+   // it when it fully validates, otherwise drop it as torn. Interior rows are
+   // complete writes, so corruption there stays fatal.
+   const tail=!complete&&index===rows.length-1;
+   let raw:unknown,parseFailed=false;
+   try{raw=JSON.parse(line);}catch{parseFailed=true;}
+   if(parseFailed){if(tail)continue;throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');}
+   const parsed=hermesReceiptSchema.safeParse(raw),value=parsed.success?parsed.data:undefined;
+   if(!value||(value.accountId??null)!==(accountId??null)||pathFor({threadId:value.threadId,accountId:value.accountId??null})!==file){if(tail)continue;throw error('HERMES_SESSION_INVALID','The source input receipt is invalid.');}
+   for(const id of value.inputIds)ids.add(id);
+  }
+  return[...ids];
  }
  async function compactNative(ctx:RunContext,path:string,modelId:string,accountId:string|null,memoryCheckpoint?:StartRun['memoryCheckpoint'],expectedHistorySha256?:string,protection?:NativeCompactionEnvelopeV1):Promise<NativeCompactionReceiptV1|undefined>{
   activeSource();if(admission||active?.foreground)throw error('HERMES_SOURCE_BUSY','Wait for the foreground conversation before compacting.');if(active)await waitForOwner(active);
@@ -385,7 +419,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
      await admit({ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel??null,sequence:metadata.sequence,inputIds:[...metadata.inputIds]});
      check();
     };
-    try{const broker=await createHermesBroker({input,createRuntime:()=>nativeFactory(nativeOptions),beforeInference,...(options.requestBudget?{budget:options.requestBudget}:{}),...(contextRequested?{contextBudget:{scope:contextBinding?.bindingDigest??null,previous:lastBudgetAnchor},onContextBudget:budget=>{if(active===owner&&owner.foreground)emit(owner,'context.budget',{provider:'hermes',budget});},onBudgetAnchor:anchor=>{if(active===owner)lastBudgetAnchor=anchor;}}:{}),onInput:async ids=>{if(active!==owner)return;const fresh=ids.filter(id=>!owner.entered.has(id));if(!fresh.length)return;owner.writes=owner.writes.then(async()=>{await safeFile(path+'.inputs.jsonl');await appendFile(path+'.inputs.jsonl',JSON.stringify({threadId:input.threadId,accountId:input.accountId??null,inputIds:fresh})+'\n',{mode:0o600});for(const id of fresh)owner.entered.add(id);emit(owner,'input.processing',{inputIds:fresh});});await owner.writes;},onUsage:(value,metadata)=>{if(metadata.phase==='foreground')usage(owner,value);},onContextRequest:observation=>{if(active===owner&&owner.foreground){const view=owner.toolSnapshot;const {nativeContext,...observed}=observation;emit(owner,'context.request',{...observed,provider:'hermes',...(view?.sequence===observation.sequence?{toolSnapshot:view}:{}),...(nativeContext?.projection?{nativeSources:nativeContext.projection}:{}),...(nativeContext?.unavailableReason?{nativeSourcesUnavailable:nativeContext.unavailableReason}:{})});}},onStage:(stage,metadata)=>{if(active!==owner||metadata.phase!=='foreground')return;const activity=stageActivity[stage];if(activity)emit(owner,'usage',{usage:{activity}});},onObservation:value=>{emit(owner,'model.observation',{observation:value});},...(callbacks?.onAttemptUsage&&{onAttemptUsage:receipt=>{if(active===owner)callbacks?.onAttemptUsage?.(receipt);}})});
+    try{const broker=await createHermesBroker({input,createRuntime:()=>nativeFactory(nativeOptions),beforeInference,...(options.requestBudget?{budget:options.requestBudget}:{}),...(contextRequested?{contextBudget:{scope:contextBinding?.bindingDigest??null,previous:lastBudgetAnchor},onContextBudget:budget=>{if(active===owner&&owner.foreground)emit(owner,'context.budget',{provider:'hermes',budget});},onBudgetAnchor:anchor=>{if(active===owner)lastBudgetAnchor=anchor;}}:{}),onInput:async ids=>{if(active!==owner)return;const fresh=ids.filter(id=>!owner.entered.has(id));if(!fresh.length)return;owner.writes=owner.writes.then(async()=>{await safeFile(path+'.inputs.jsonl');await repairTornReceiptTail(path+'.inputs.jsonl',path,input.accountId??null);await appendFile(path+'.inputs.jsonl',JSON.stringify({threadId:input.threadId,accountId:input.accountId??null,inputIds:fresh})+'\n',{mode:0o600});for(const id of fresh)owner.entered.add(id);emit(owner,'input.processing',{inputIds:fresh});});await owner.writes;},onUsage:(value,metadata)=>{if(metadata.phase==='foreground')usage(owner,value);},onContextRequest:observation=>{if(active===owner&&owner.foreground){const view=owner.toolSnapshot;const {nativeContext,...observed}=observation;emit(owner,'context.request',{...observed,provider:'hermes',...(view?.sequence===observation.sequence?{toolSnapshot:view}:{}),...(nativeContext?.projection?{nativeSources:nativeContext.projection}:{}),...(nativeContext?.unavailableReason?{nativeSourcesUnavailable:nativeContext.unavailableReason}:{})});}},onStage:(stage,metadata)=>{if(active!==owner||metadata.phase!=='foreground')return;const activity=stageActivity[stage];if(activity)emit(owner,'usage',{usage:{activity}});},onObservation:value=>{emit(owner,'model.observation',{observation:value});},...(callbacks?.onAttemptUsage&&{onAttemptUsage:receipt=>{if(active===owner)callbacks?.onAttemptUsage?.(receipt);}})});
      try{admitted(ticket);}catch(failure){await broker.close();throw failure;}
      owner=active={contextRequested,contextBinding,progressiveTools,input,source,settings:captured,tools:admittedTools,path,broker,known,tickets:new Map(),entered:new Set(),lease,done,finish:release,foreground:true,review:false,uiSettled:false,writes:Promise.resolve(),usage:[],libraryCalls:new Set(),memoryCheckpoint:input.memoryCheckpoint};
      revokeCaptured(captured);integrationConfig=structuredClone(captured.integrations??{enabled:[],ponytailMode:'off'});integrationProject=captured.projectRoot;admitted(ticket);const result=await source.request<{accepted?:boolean}>('agent.start',{ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,accountId:input.accountId??null,...(options.readOnly&&input.executionPhase==='background_review'?{phase:'background_review'}:{})},modelId:input.modelId,accountId:input.accountId??null,...(input.memoryCheckpoint?{memoryCheckpoint:input.memoryCheckpoint}:{}),...(input.automaticCompactionProtection?{automaticCompactionProtection:input.automaticCompactionProtection}:{}),prompt:captured.plainAnswerLane===true&&typeof captured.plainAnswerPrompt==='string'?captured.plainAnswerPrompt:encodeInput(input),...(captured.answerLane?{answerLane:captured.answerLane}:{}),...(captured.answerLane==='scoped-coding'?{maxIterations:captured.skillPolicy?.enabled===true?3:2}:{}),...(captured.plainAnswerLane===true?{plainAnswerLane:true,...(captured.plainAnswerFreshSession===true?{plainAnswerFreshSession:true}:{})}:{}),...(options.approvedWriteHooks&&!options.readOnly?{completedWrites:completedWrites(input,captured)}:{}),inputIds:[...known],...(migrated?{history:migrated}:{}),integrations:integrationConfig,integrationRevision:settingsRevisions.get(captured)??integrationRevision,projectRoot:integrationProject,sessionId:input.threadId,sessionPath:path,thinkingLevel:input.thinkingLevel,systemPrompt,hostTools:tools,...(contextBinding?{contextCapture:{apiVersion:1,bindingDigest:contextBinding.bindingDigest}}:{}),...(progressiveTools?{progressiveTools:true}:{}),skillPolicy:captured.skillPolicy??{enabled:true,allowWrites:false},brokerURL:broker.url,jobKey:broker.key});admitted(ticket);if(result.accepted!==true)throw error('HERMES_SOURCE_REJECTED','The original source did not accept its conversation.');emit(owner,'session',{sessionPath:path,...(migrated?{migrated:true}:{})});

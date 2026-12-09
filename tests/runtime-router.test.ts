@@ -25,6 +25,13 @@ function fixture(accounts?:RuntimeAccountResolver){
  return {runtime,pi,official,callbacks};
 }
 
+it('passes model-only input projection only into the Pi native adapter',()=>{
+ const pi=adapter(),official=adapter(),piFactory=vi.fn(()=>pi.runtime),officialFactory=vi.fn(()=>official.runtime);
+ createRuntime({dataDir:root,modelOnly:true,projectSemanticInput:true},{pi:piFactory,official:officialFactory});
+ expect(piFactory).toHaveBeenCalledWith({dataDir:root,modelOnly:true,projectSemanticInput:true});
+ expect(officialFactory).toHaveBeenCalledExactlyOnceWith({dataDir:root,modelOnly:true});
+});
+
 it('passes eval retry parity only into the Pi native adapter',()=>{
  const pi=adapter(),official=adapter(),piFactory=vi.fn(()=>pi.runtime),officialFactory=vi.fn(()=>official.runtime);
  createRuntime({dataDir:root,retryDisabled:true},{pi:piFactory,official:officialFactory});

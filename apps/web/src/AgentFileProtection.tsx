@@ -12,8 +12,18 @@ type PolicyState = AgentFilePolicyResponse;
 interface ScopeOption {id:string;label:string}
 
 const messageOf=(error:unknown)=>error instanceof Error?error.message:'The request could not be completed.';
-const loadPolicy=(scope:string)=>authenticated(()=>fetch(`/api/agent-file-policy?scope=${encodeURIComponent(scope)}`,{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>checkedResponse(agentFilePolicyResponseSchema,value,'The agent file policy response is invalid.'));
-const putPolicy=(scope:string,baseRevision:number,rulesText:string)=>authenticated(()=>fetch('/api/agent-file-policy',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({scope,baseRevision,rulesText})}));
+const loadPolicy=(scope:string,signal?:AbortSignal)=>authenticated(()=>fetch(`/api/agent-file-policy?scope=${encodeURIComponent(scope)}`,{credentials:'same-origin',cache:'no-store',...(signal?{signal}:{})})).then(read<unknown>).then(value=>checkedResponse(agentFilePolicyResponseSchema,value,'The agent file policy response is invalid.'));
+const putPolicy=(scope:string,baseRevision:number,rulesText:string,signal?:AbortSignal)=>authenticated(()=>fetch('/api/agent-file-policy',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({scope,baseRevision,rulesText}),...(signal?{signal}:{})}));
+
+type RequestSequence={current:number};
+type RequestAbort={current:AbortController|null};
+const nextRequest=(sequence:RequestSequence,abort:RequestAbort)=>{
+  sequence.current+=1;
+  abort.current?.abort();
+  const controller=new AbortController();
+  abort.current=controller;
+  return {request:sequence.current,signal:controller.signal};
+};
 
 export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOption[];busy:boolean}) {
   const scopes:ScopeOption[]=[{id:'global',label:'All local projects'},...projects];
@@ -28,42 +38,63 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
   const [pendingScope,setPendingScope]=useState<string|null>(null);
   const [working,setWorking]=useState(false);
   const field=useRef<HTMLTextAreaElement>(null);
+  const requestSeq=useRef(0);
+  const requestAbort=useRef<AbortController|null>(null);
+  const mounted=useRef(true);
   const dirty=draft!==baseline;
 
   const apply=(target:string,next:PolicyState)=>{setScope(target);setPolicy(next);const text=next.rules.join('\n');setDraft(text);setBaseline(text);setErrors([]);setConflict(false);};
-  const open=async(target:string)=>{const next=await loadPolicy(target);apply(target,next);};
+  const active=(request:number)=>mounted.current&&request===requestSeq.current;
+  const open=async(target:string)=>{
+    const {request,signal}=nextRequest(requestSeq,requestAbort);
+    let next:PolicyState;
+    try{next=await loadPolicy(target,signal);}catch(cause){if(active(request))throw cause;return false;}
+    if(!active(request))return false;
+    if(target==='global')setGlobalRules(next.rules);
+    apply(target,next);
+    return true;
+  };
   const choose=(target:string)=>{if(dirty)setPendingScope(target);else void open(target).catch(cause=>setStatus(messageOf(cause)));};
 
   useEffect(()=>{
-    void loadPolicy('global').then(value=>{setGlobalRules(value.rules);apply('global',value);}).catch(cause=>setStatus(messageOf(cause)));
+    mounted.current=true;
+    return()=>{mounted.current=false;requestSeq.current+=1;requestAbort.current?.abort();};
+  },[]);
+
+  useEffect(()=>{
+    void open('global').catch(cause=>setStatus(messageOf(cause)));
   },[]);
 
   const save=async(rulesText:string)=>{
+    const {request,signal}=nextRequest(requestSeq,requestAbort),target=scope,baseRevision=policy.revision;
     setWorking(true);setStatus('');setConflict(false);
     try{
-      const response=await settingsOperation(()=>putPolicy(scope,policy.revision,rulesText));
+      const response=await settingsOperation(()=>putPolicy(target,baseRevision,rulesText,signal));
       if(!response.ok){
         const failure=await response.json().catch(()=>({})) as {error?:{code?:string;message?:string}};
+        if(!active(request))return false;
         if(failure.error?.code==='AGENT_FILE_POLICY_CHANGED'){setConflict(true);setStatus('These rules were changed in another window. Review the latest version before saving.');return false;}
         throw new Error(failure.error?.message??'The rules could not be saved.');
       }
       const saved=checkedResponse(agentFilePolicySaveResponseSchema,await read<unknown>(response),'The agent file policy save response is invalid.');
+      if(!active(request))return false;
       const rules=parseAgentFilePolicyRules(rulesText).rules;
       setPolicy({revision:saved.revision,rules,explicit:true});
       setBaseline(rulesText);setErrors([]);
-      if(scope==='global')setGlobalRules(rules);
+      if(target==='global')setGlobalRules(rules);
       setStatus('Rules saved.');
       return true;
-    }catch(cause){setStatus(messageOf(cause));return false;}
-    finally{setWorking(false);}
+    }catch(cause){if(active(request))setStatus(messageOf(cause));return false;}
+    finally{if(active(request))setWorking(false);}
   };
-  const submit=()=>{
+  const validDraft=()=>{
     const parsed=parseAgentFilePolicyRules(draft);
-    if(parsed.errors.length){setErrors(parsed.errors);field.current?.focus();setStatus('Some rules need attention before saving.');return;}
-    void save(draft);
+    if(parsed.errors.length){setErrors(parsed.errors);field.current?.focus();setStatus('Some rules need attention before saving.');return false;}
+    return true;
   };
+  const submit=()=>{if(validDraft())void save(draft);};
   const discard=()=>{setDraft(baseline);setErrors([]);setConflict(false);setStatus('');};
-  const reload=()=>{setWorking(true);void loadPolicy(scope).then(next=>{apply(scope,next);setStatus('Latest rules loaded.');}).catch(cause=>setStatus(messageOf(cause))).finally(()=>setWorking(false));};
+  const reload=()=>{setWorking(true);void open(scope).then(opened=>{if(opened)setStatus('Latest rules loaded.');}).catch(cause=>{if(mounted.current)setStatus(messageOf(cause));}).finally(()=>{if(mounted.current)setWorking(false);});};
 
   return <section className="settings-card afp" data-setting-id="agent-file-protection">
     <div className="afp-panel" key={scope}>
@@ -90,7 +121,7 @@ export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOpti
       <footer className="dialog-actions">
         <button type="button" className="quiet" onClick={()=>setPendingScope(null)}>Cancel</button>
         <button type="button" className="secondary" onClick={()=>{const target=pendingScope;setPendingScope(null);discard();void open(target).catch(cause=>setStatus(messageOf(cause)));}}>Discard changes</button>
-        <button type="button" className="primary" onClick={()=>{const target=pendingScope;setPendingScope(null);void save(draft).then(saved=>{if(saved)return open(target);}).catch(()=>undefined);}}>Save rules</button>
+        <button type="button" className="primary" onClick={()=>{if(!validDraft())return;const target=pendingScope;setPendingScope(null);void save(draft).then(saved=>{if(saved)return open(target);}).catch(()=>undefined);}}>Save rules</button>
       </footer>
     </Modal>}
   </section>;

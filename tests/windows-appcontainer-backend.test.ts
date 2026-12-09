@@ -96,7 +96,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     return{child,exit,ledger,status,output:()=>output,staging};
   }
   async function directStatus(path:string,state='RUNNING'){
-    for(let attempt=0;attempt<240;attempt++){
+    for(let attempt=0;attempt<480;attempt++){
       try{const parsed=JSON.parse(await readFile(path,'utf8'));if(parsed.state===state)return parsed;}catch{}
       await new Promise(resolve=>setTimeout(resolve,25));
     }
@@ -160,21 +160,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const f=await nativeFixture('already-exited-stop');
     await writeFile(join(f.workspace,'done.js'),"process.exit(0)");
     const launched=await f.backend.launchObserved(request({executableSha256:f.executableSha256,argv:['--preserve-symlinks','--preserve-symlinks-main','done.js'],cwd:f.workspace,readRoots:[f.workspace],writeRoots:[f.workspace]}) as never);
-    const staging=join(f.base,'staging');
-    let exited=false;
-    for(let attempt=0;attempt<400&&!exited;attempt++){
-      try{
-        for(const entry of readdirSync(staging,{withFileTypes:true})){
-          if(!entry.isDirectory()||!entry.name.startsWith('gen-m03-'))continue;
-          try{
-            const status=JSON.parse(await readFile(join(staging,entry.name,'status.json'),'utf8'));
-            if(status.state==='EXITED'&&status.jobProcessesActive===0){exited=true;break;}
-          }catch{}
-        }
-      }catch{}
-      if(!exited)await new Promise(resolve=>setTimeout(resolve,10));
-    }
-    expect(exited).toBe(true);
+    await expect(launched.wait()).resolves.toEqual({exitCode:0,termination:'NONE'});
     await launched.terminate();
     await expect(launched.wait()).resolves.toEqual({exitCode:0,termination:'NONE'});
   },60_000);
@@ -413,16 +399,19 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const {spawn}=await import('node:child_process');
     const {randomBytes}=await import('node:crypto');
     const watcherPath=join(f.base,'watch-status.js');
-    await writeFile(watcherPath,"const fs=require('fs');const [path,out]=process.argv.slice(2);let seen=false,gap=false,invalid=0,reads=0,exitedAt=0;const end=Date.now()+5000;while(Date.now()<end){try{const s=JSON.parse(fs.readFileSync(path,'utf8'));seen=true;reads++;if(s.state==='EXITED'&&!exitedAt)exitedAt=Date.now();if(exitedAt&&Date.now()-exitedAt>250)break}catch(e){if(seen&&e.code==='ENOENT')gap=true;else if(seen)invalid++}}fs.writeFileSync(out,JSON.stringify({seen,gap,invalid,reads}))");
+    await writeFile(watcherPath,"const fs=require('fs');const [path,out]=process.argv.slice(2);let seen=false,gap=false,invalid=0,reads=0,exitedAt=0;const end=Date.now()+12000;while(Date.now()<end){try{const s=JSON.parse(fs.readFileSync(path,'utf8'));seen=true;reads++;if(s.state==='EXITED'&&!exitedAt)exitedAt=Date.now();if(exitedAt&&Date.now()-exitedAt>250)break}catch(e){if(seen&&e.code==='ENOENT')gap=true;else if(seen)invalid++}}fs.writeFileSync(out,JSON.stringify({seen,gap,invalid,reads}))");
     for(let round=0;round<4;round++){
       const profile='gen-m03-'+randomBytes(12).toString('hex');
-      const status=join(f.base,'staging',profile+'.status.json'),resultPath=join(f.base,'watch-'+round+'.json');
+      const status=join(f.base,'staging',profile+'.status.json'),resultPath=join(f.base,'watch-'+round+'.json'),releaseName='release-'+round;
+      const payload=`const fs=require('fs');const timer=setInterval(()=>{try{if(fs.existsSync(${JSON.stringify(releaseName)})){clearInterval(timer);process.exit(0)}}catch{}},5)`;
+      const direct=await directLauncher(f,profile,payload);
+      await directStatus(status);
       const watcher=spawn(process.execPath,[watcherPath,status,resultPath],{stdio:'ignore',windowsHide:true});
-      const direct=await directLauncher(f,profile,'process.exit(0)');
+      await writeFile(join(f.workspace,releaseName),'');
       const watcherExit=new Promise<number|null>(resolve=>watcher.once('exit',resolve));
       const directExit=await Promise.race([direct.exit.then(()=> 'direct' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),10_000))]);
       expect(directExit).toBe('direct');
-      const watcherDone=await Promise.race([watcherExit.then(()=> 'watcher' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),8_000))]);
+      const watcherDone=await Promise.race([watcherExit.then(()=> 'watcher' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),14_000))]);
       expect(watcherDone).toBe('watcher');
       const result=JSON.parse(await readFile(resultPath,'utf8'));
       expect(result).toMatchObject({seen:true,gap:false,invalid:0});

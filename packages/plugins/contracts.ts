@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {pluginSkillsMetadataSchema} from '../contracts/skill-catalog.ts';
-import {extensionViewV1Schema} from '../contracts/plugin-worker.ts';
+import {extensionViewV1Schema,workerOperationNameSchema} from '../contracts/plugin-worker.ts';
 
 /** Package identity: 1–80 lowercase letters/digits with single hyphens between
  * segments, starting with a letter. `data`, `host`, `frontend`, `constructor`
@@ -11,6 +11,11 @@ const identity=z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/)
  * optional prerelease and build metadata. */
 export const pluginVersionSchema=z.string().max(100).regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
 const contributionId=z.string().min(1).max(100).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/).refine(value=>!['__proto__','constructor','prototype'].includes(value));
+/** Authoritative host operation grammar shared by plug-in activation, the
+ * sandboxed frame bridge and the authenticated RPC route. Underscores are
+ * valid; colons are not, and names remain bounded to 80 characters. */
+export const pluginOperationNameSchema=workerOperationNameSchema;
+export const isPluginOperationName=(value:string)=>pluginOperationNameSchema.safeParse(value).success;
 /** One workspace a plug-in contributes: a unique id, a title, an optional icon
  * and the registered entry view the host opens for it. */
 export const pluginWorkspaceContributionSchema=z.strictObject({id:contributionId,title:z.string().trim().min(1).max(100),icon:contributionId.optional(),entryView:contributionId,defaultLayout:contributionId.optional()});
