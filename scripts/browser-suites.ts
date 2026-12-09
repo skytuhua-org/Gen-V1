@@ -45,7 +45,8 @@ export const browserSuites:BrowserSuite[] = [
   suite('browser-action', ['browser-action.spec.ts', 'browser-bookmarks.spec.ts']),
   suite('background-work'),
   suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
-  suite('ui-shell-core',['project-picker.spec.ts','saved-layout-chooser.spec.ts','ui-shell-controls.spec.ts','ui-shell-overlays.spec.ts']),
+  suite('ui-shell-core-interaction',['ui-shell-controls.spec.ts','ui-shell-overlays.spec.ts']),
+  suite('ui-shell-core-pickers',['project-picker.spec.ts','saved-layout-chooser.spec.ts']),
   suite('dependency-check'),
   suite('file-checkpoints'),
   suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts','secret-check.spec.ts']),
@@ -89,7 +90,12 @@ export const browserSuites:BrowserSuite[] = [
   suite('clarity-software', ['clarity-software.spec.ts', 'software-clarity.spec.ts', 'software-development.spec.ts', 'task-software.spec.ts']),
   suite('clarity-review-parameters', ['clarity-review-parameters.spec.ts', 'interaction-tools.spec.ts', 'task-reviewing.spec.ts']),
   suite('clarity-schedule-logs', ['clarity-schedule-logs.spec.ts', 'exploration-ui.spec.ts', 'task-scheduling.spec.ts']),
-  suite('app-core',['frontend.spec.ts','everyday-ui.spec.ts','graph-fidelity.spec.ts','signing-fidelity.spec.ts','planning-ui.spec.ts','document-preview.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','plan-presentation.spec.ts','history-menu.spec.ts','resume-interruption.spec.ts','t3-centered.spec.ts','task-interface.spec.ts','network-proxy-settings.spec.ts']),
+  // The app-core groups sort adjacently, so round-robin shard assignment separates
+  // them; their lexicographic order places lighter groups where the ui-shell pairs land.
+  suite('app-core-flow',['plan-presentation.spec.ts','history-menu.spec.ts','resume-interruption.spec.ts','network-proxy-settings.spec.ts']),
+  suite('app-core-media',['graph-fidelity.spec.ts','signing-fidelity.spec.ts','planning-ui.spec.ts','operational-smoothness.spec.ts','image-compare.spec.ts','t3-centered.spec.ts']),
+  suite('app-core-shell',['frontend.spec.ts']),
+  suite('app-core-tasks',['document-preview.spec.ts','everyday-ui.spec.ts','task-interface.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
   suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
   suite('pasted-text'),
