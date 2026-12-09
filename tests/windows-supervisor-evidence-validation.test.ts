@@ -147,7 +147,12 @@ it('does not replace terminal evidence when a completed bootstrap task is run ag
     expect(await new Promise(resolve=>processHandle.once('close',resolve))).toBe(0);
   };
   await runBootstrap();
-  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  const terminalEvidence=()=>{
+    try{return existsSync(receiptPath)&&existsSync(statusPath)&&JSON.parse(readFileSync(statusPath,'utf8')).state==='exited';}
+    catch{return false;}
+  };
+  for(let attempt=0;attempt<100&&!terminalEvidence();attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(terminalEvidence()).toBe(true);
   const firstReceipt=JSON.parse(readFileSync(receiptPath,'utf8'));
   const firstStatus=JSON.parse(readFileSync(statusPath,'utf8'));
   const firstOutput=readFileSync(stdoutPath,'utf8');

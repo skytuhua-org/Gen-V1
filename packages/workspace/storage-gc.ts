@@ -3,7 +3,7 @@ import { createReadStream } from "node:fs";
 import { lstat, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import type { Store } from "../storage/store.ts";
-import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal.ts";
+import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal-blobs.ts";
 
 // #3700 (audit H14a,L-WS1) — production collection of expired checkpoint and
 // edit-journal blob data. Blob roots are content-addressed: a digest-named

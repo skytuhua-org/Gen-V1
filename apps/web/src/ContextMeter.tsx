@@ -73,7 +73,7 @@ function Category({ item, total, id, open, committed, anyOpen, onPreview, onClea
       <i aria-hidden="true" style={{ '--context-color': categoryColor(item.label) } as CSSProperties} /><span>{item.label}</span><strong>{contextNumber(item.tokens)}</strong><ChevronDown className="context-category-chevron" size={14} strokeWidth={2} aria-hidden="true" />
     </button>
     <Popover anchor={anchor} contentRef={detail} open={open} getBoundary={()=>workareaBoundary(anchor.current)} width={220} height={Math.min(360, 90 + (item.subitems?.length ?? (item.label === 'Reserved' ? 1 : 0)) * 28)}
-      role="region" aria-label={`${item.label} context breakdown`} id={id} className="context-category-detail" onDismiss={() => {}}>
+      role="region" aria-label={`${item.label} context breakdown`} id={id} className="context-category-detail" data-popover-motion onDismiss={() => {}}>
       <strong>{item.label}</strong><span>{detailFormatter.format(item.tokens)} tokens · {(item.tokens / total * 100).toFixed(1)}%</span>
       <div className="context-subitems">{item.subitems?.map((child, index) => <div className="context-subitem" key={index}><span>{child.label}</span><span>{detailFormatter.format(child.tokens)}</span></div>)}</div>
       {item.label === 'Reserved' && !item.subitems?.length && <span>Capacity reserved by the runtime.</span>}

@@ -9,11 +9,11 @@ import {sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
 import { selectSubscriptionModel, subscriptionModels,thinkingForModel } from "./models.ts";
 import { safeError } from "./sdk.ts";
 import {isSubscriptionProviderId} from '../contracts/connections.ts';
-import { openTaskSession, taskPaths } from "./session.ts";
+import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -52,13 +52,15 @@ async function initialize(command: Command) {
     if (event.type === "settled") { settled = true; projection?.clearPending(); session?.clearQueue(); }
     send({ type: "event", event, ctx: context });
   });
-  const paths = taskPaths(command.dataDir, input.threadId);
+  // Ephemeral model-only runs share a stable cwd-shaped cache prefix within their
+  // host-owned transport scope; they have no filesystem or project authority there.
+  const paths = taskPaths(command.dataDir, piTaskPathIdentity(input, command.purpose));
   const { sdk, runtime, model } = await selectSubscriptionModel(paths.authPath, input.modelId);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   bridge = new ToolBridge(context, send);
   checkpointBridge=new CheckpointBridge(context,send);
-  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools);
-  const sessionManager = prediction||enhance?sdk.SessionManager.inMemory(paths.taskDir):await openTaskSession(command.dataDir, input,command.purpose);
+  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true });
+  const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   const created = await sdk.createAgentSession({
     cwd: paths.taskDir, agentDir: paths.agentDir, modelRuntime: runtime, model,
@@ -74,7 +76,7 @@ async function initialize(command: Command) {
   session = created.session;
   if (command.modelOnly && command.projectSemanticInput === true) {
     const owner = context;
-    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown);
+    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, command.purpose !== undefined);
   }
   if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
   if (command.measureAttemptUsage === true) {
