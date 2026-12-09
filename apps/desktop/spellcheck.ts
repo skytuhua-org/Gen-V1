@@ -1,7 +1,7 @@
 import type {DesktopSpellcheckLanguages,DesktopSpellcheckState} from '../../packages/desktop-contract/index.ts';
 import type {MenuItemConstructorOptions} from 'electron';
 
-export const spellcheckLanguageTag=/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
+const spellcheckLanguageTag=/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 const maxLanguageLength=35;
 
 export function parseSpellcheckState(value:unknown):DesktopSpellcheckState{
@@ -19,6 +19,15 @@ export function resolveSpellcheckLanguages(preferred:string[],available:string[]
  const set=new Set(available);
  const chosen=preferred.filter(tag=>set.has(tag));
  return chosen.length>0?chosen:['en-US'];
+}
+
+// A stored language can disappear when dictionaries change or a profile moves
+// machines. Keep the stored preference intact, but apply the same system
+// fallback as Match system rather than rejecting the whole spellcheck update.
+export function resolveAppliedSpellcheckLanguages(language:string|null,preferred:string[],available:string[],platform:string):string[]|null{
+ if(platform==='darwin')return null;
+ if(language&&available.includes(language))return [language];
+ return resolveSpellcheckLanguages(preferred,available,platform);
 }
 
 export function spellcheckLanguagesInfo(platform:string,spellSession:{availableSpellCheckerLanguages:string[]}):DesktopSpellcheckLanguages{

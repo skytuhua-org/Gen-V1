@@ -1,6 +1,6 @@
 import {deferred} from './fixtures/deferred.ts';
 import {afterEach,expect,it,vi} from 'vitest';
-import {ComposerPredictions,predictionContext,parsePrediction,PREDICTION_LIMITS,type PredictionBasis} from '../packages/core/composer-prediction.ts';
+import {ComposerPredictions,predictionContext,parsePrediction,PREDICTION_LIMITS,PREDICTION_PROMPT_FRAME,type PredictionBasis} from '../packages/core/composer-prediction.ts';
 import type {Message,RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import type {ReadOptionalInferencePolicy} from '../packages/core/optional-inference-policy.ts';
 import {modelOnlyTransportSessionId} from '../packages/runtime/model-only.ts';
@@ -37,6 +37,17 @@ it('keeps cache affinity stable when ephemeral prediction owner IDs change',asyn
  const a=first.models[0].starts[0],b=second.models[0].starts[0];
  expect(a.transportSessionId).toBe(b.transportSessionId);
  expect(a.threadId).not.toBe(b.threadId);expect(a.runId).not.toBe(b.runId);expect(a.inputId).not.toBe(b.inputId);
+});
+it('sends only the stable data frame in the prediction prompt',async()=>{
+ const x=fixture();x.predictions.settled(x.current!);const result=request(x);
+ await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));
+ const prompt=x.models[0].starts[0].prompt;
+ expect(prompt).toBe(PREDICTION_PROMPT_FRAME+x.current!.context);
+ expect(prompt.startsWith(PREDICTION_PROMPT_FRAME)).toBe(true);
+ expect(prompt).not.toContain('Return ONLY strict JSON');
+ expect(prompt).not.toContain('Do not invent facts');
+ expect(prompt).not.toContain('No tools or actions');
+ x.models[0].settle();await result;
 });
 it('does not cancel another caller when one disappears, but cancels when all disappear',async()=>{
  const x=fixture();x.predictions.settled(x.current!);const gone=new AbortController(),live=new AbortController(),first=request(x,gone.signal),second=request(x,live.signal);await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));gone.abort();expect(await first).toMatchObject({suggestion:null});expect(x.models[0].runtime.cancel).not.toHaveBeenCalled();live.abort();expect(await second).toMatchObject({suggestion:null});await vi.waitFor(()=>expect(x.models[0].runtime.dispose).toHaveBeenCalled());expect(await request(x)).toMatchObject({suggestion:null});expect(x.models).toHaveLength(1);

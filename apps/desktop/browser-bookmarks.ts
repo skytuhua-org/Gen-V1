@@ -3,8 +3,8 @@ import type {DesktopBrowserBookmark} from '../../packages/desktop-contract/index
 
 export const BOOKMARK_LIMIT=200;
 export const BOOKMARK_STORE_MAX_BYTES=256*1024;
-export const BOOKMARK_TITLE_MAX=120;
-export const BOOKMARK_URL_MAX=2048;
+const BOOKMARK_TITLE_MAX=120;
+const BOOKMARK_URL_MAX=2048;
 const UUID=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ISO=/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:?\d{2})$/;
 export type BookmarkError='limit'|'duplicate'|'missing'|'invalid';
