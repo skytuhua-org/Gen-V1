@@ -30,7 +30,7 @@ it('guides object-specific composition within the current inline constraints wit
 it('keeps task-specific mechanics discoverable without repeating them in every legacy prompt',async()=>{
  for(const phrase of ['member hours','site visit may combine','Review draft • Notices','PR creation, merge conflicts','Document presentation'])expect(PRESENTATION_POLICY).not.toContain(phrase);
  const examples=Object.fromEntries(COMPOSITION_EXAMPLES.map(example=>[example.id,example]));
- expect(examples['visit-facts'].purpose).toMatch(/hours.*deadlines.*guest\/safety.*booking/);
+ expect(examples['visit-facts'].purpose).toMatch(/member hours.*visitor windows.*reservation limits.*deadlines.*guest\/safety.*booking/);
  expect(examples['kit-comparison'].purpose).toMatch(/concrete totals.*one chooser/);
  expect(examples['time-visits'].components).toEqual(expect.arrayContaining(['MapView','SchedulePicker']));
  expect(examples['review-copy'].components).toContain('ReviewQueue');
