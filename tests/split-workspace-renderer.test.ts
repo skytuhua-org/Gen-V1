@@ -281,6 +281,7 @@ it('cancels unsent keyboard resize before a pointer resize takes ownership',asyn
  const tab=await page();try{
   await tab.clock.install();await tab.clock.pauseAt(new Date());
   const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  await browserExpect(divider).toHaveClass(/is-dragging/);
   const box=(await divider.boundingBox())!;await tab.mouse.move(box.x+box.width/2,box.y+120);await tab.mouse.down();
   await tab.clock.runFor(300);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
