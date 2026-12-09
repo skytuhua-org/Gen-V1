@@ -1,5 +1,7 @@
 import {dialog, type BrowserWindow} from 'electron';
-import {writeFile} from 'node:fs/promises';
+import {randomUUID} from 'node:crypto';
+import {open,rename,rm} from 'node:fs/promises';
+import {dirname,join} from 'node:path';
 
 const MAX_BYTES=8*1024*1024,MAX_PENDING=4;
 const FILENAME=/^terminal-output-\d{8}-\d{6}Z\.txt$/;
@@ -7,6 +9,23 @@ const ALLOWED_SURFACES=new Set(['main','thread','workspace']);
 
 export interface TerminalOutputSaveReceipt {status:'saved'|'cancelled';bytes?:number}
 export interface TerminalOutputSaveOwner {window:BrowserWindow;kind:string;isCurrent:()=>boolean}
+
+/** Replace a chooser-selected file only after the complete replacement bytes
+ * are written and synchronized in the same directory. A failed write or
+ * publish leaves any pre-existing target untouched; the unique draft is never
+ * a user-visible partial replacement. */
+export async function writeTerminalOutputFileAtomically(path:string,data:Uint8Array):Promise<void>{
+ const temporary=join(dirname(path),`.terminal-output-${randomUUID()}.tmp`);
+ try{
+  const handle=await open(temporary,'wx');
+  try{await handle.writeFile(data);await handle.sync();}
+  finally{await handle.close();}
+  await rename(temporary,path);
+ }catch(error){
+  try{await rm(temporary,{force:true});}catch{/* Best-effort draft cleanup. */}
+  throw error;
+ }
+}
 
 /** Trusted native save path for user-reviewed terminal text: strict payload
  * validation, authorized surfaces only, OS chooser, exact UTF-8 write, bounded
@@ -16,7 +35,7 @@ export function createTerminalOutputSaver(deps:{choose?:(window:BrowserWindow,fi
   const result=await dialog.showSaveDialog(window,{title:'Save terminal output',defaultPath:filename,filters:[{name:'Text',extensions:['txt']}],properties:['showOverwriteConfirmation']});
   return result.canceled?undefined:result.filePath;
  });
- const persist=deps.write??((path:string,data:Uint8Array)=>writeFile(path,data));
+ const persist=deps.write??writeTerminalOutputFileAtomically;
  let pending=0;const busyWindows=new Set<number>();
  return async function saveTerminalOutput(owner:TerminalOutputSaveOwner,value:unknown):Promise<TerminalOutputSaveReceipt>{
   if(!ALLOWED_SURFACES.has(owner.kind))throw Error('This window cannot save terminal output.');

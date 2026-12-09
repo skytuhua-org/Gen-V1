@@ -1,4 +1,5 @@
 import {describe,expect,it} from 'vitest';
+import {Terminal} from '@xterm/xterm';
 import {captureTerminalOutput,terminalOutputFilename,TerminalOutputBufferUnavailable,TerminalOutputTooLarge,TERMINAL_OUTPUT_MAX_BYTES,type TerminalSaveOutcome,saveTerminalOutput} from '../apps/web/src/terminal-output-export';
 
 function fakeBuffer(rows:{text:string;wrapped?:boolean}[],cursorY=0){
@@ -24,6 +25,26 @@ describe('captureTerminalOutput',()=>{
  it('concatenates wrapped rows without a line feed',()=>{
   const snapshot=captureTerminalOutput(fakeBuffer([{text:'long ',wrapped:false},{text:'tail',wrapped:true},{text:'next'}]));
   expect(snapshot.text).toBe('long tail\nnext');expect(snapshot.rows).toBe(3);expect(snapshot.lines).toBe(2);
+ });
+ it('drops empty wide-wrap padding but preserves an explicit trailing space',()=>{
+  const custom=(trailing:'empty'|'explicit')=>{
+   const line=(text:string,wrapped:boolean)=>({isWrapped:wrapped,length:text.length,translateToString:(trim?:boolean)=>trim?text.replace(/ +$/,''):text,getCell:(x:number)=>{
+    if(x===text.length-1&&trailing==='empty')return{getWidth:()=>0,getChars:()=>''};
+    if(x===text.length-1&&trailing==='explicit')return{getWidth:()=>1,getChars:()=> ' '};
+    return{getWidth:()=>1,getChars:()=>text[x]??''};
+   }});
+   const rows=[line('ab ',false),line('',true)];
+   const normal={type:'normal' as const,length:rows.length,baseY:0,cursorY:0,getLine:(index:number)=>rows[index]};
+   return captureTerminalOutput({cols:3,buffer:{normal,active:normal}}).text;
+  };
+  expect(custom('empty')).toBe('ab');expect(custom('explicit')).toBe('ab ');
+ });
+ it('reconstructs a real wide-character soft wrap without renderer padding',async()=>{
+  const terminal=new Terminal({cols:5,rows:5});
+  try{
+   await new Promise<void>(resolve=>terminal.write('abcd\u4e2dxy',()=>resolve()));
+   expect(captureTerminalOutput(terminal).text).toBe('abcd\u4e2dxy');
+  }finally{terminal.dispose();}
  });
  it('preserves a trailing line feed when the cursor sits on an empty row',()=>{
   const snapshot=captureTerminalOutput(fakeBuffer([{text:'done'},{text:''}],1));

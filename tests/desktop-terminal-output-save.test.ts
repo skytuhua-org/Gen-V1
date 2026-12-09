@@ -1,8 +1,11 @@
 import {describe,expect,it,vi} from 'vitest';
+import {mkdtemp,readFile,readdir,rm,writeFile} from 'node:fs/promises';
+import {join} from 'node:path';
+import {tmpdir} from 'node:os';
 
 vi.mock('electron',()=>({dialog:{}}));
 
-import {createTerminalOutputSaver} from '../apps/desktop/terminal-output-save.ts';
+import {createTerminalOutputSaver,writeTerminalOutputFileAtomically} from '../apps/desktop/terminal-output-save.ts';
 
 const filename='terminal-output-20261123-010203Z.txt';
 const payload=(overrides:Record<string,unknown>={})=>({text:'hello 🌍\n',filename,...overrides});
@@ -51,5 +54,14 @@ describe('createTerminalOutputSaver',()=>{
   await expect(save(owner() as never,payload())).rejects.toThrow('still in progress');
   release(undefined);await expect(first).resolves.toEqual({status:'cancelled'});
   await expect(save(owner() as never,payload())).resolves.toEqual({status:'cancelled'});
+ });
+
+ it('atomically replaces an existing file with exact bytes and leaves no draft',async()=>{
+  const directory=await mkdtemp(join(tmpdir(),'terminal-output-save-'));
+  try{
+   const target=join(directory,'terminal-output.txt');await writeFile(target,'previous contents');
+   const data=new TextEncoder().encode('replacement 🌍\n');await writeTerminalOutputFileAtomically(target,data);
+   expect(await readFile(target)).toEqual(Buffer.from(data));expect((await readdir(directory)).filter(entry=>entry.endsWith('.tmp'))).toEqual([]);
+  }finally{await rm(directory,{recursive:true,force:true});}
  });
 });
