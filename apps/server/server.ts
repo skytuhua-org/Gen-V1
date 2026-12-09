@@ -1,4 +1,4 @@
-import Fastify, {type FastifyReply} from "fastify";
+import Fastify, {type FastifyReply, type FastifyRequest} from "fastify";
 import fastifyRateLimit from "@fastify/rate-limit";
 import type { Socket } from "node:net";
 import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
@@ -101,6 +101,11 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   const sessions = new Map<string, { csrf: string; expiresAt: number; budgetKey: string }>();
   const sessionReplacements = new Map<string, string>();
+  const sessionCookie = (header: string | undefined) => /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(header ?? "")?.[1];
+  const liveSession = (request: FastifyRequest) => {
+    const token = sessionCookie(request.headers.cookie), session = token ? sessions.get(token) : undefined;
+    return session && session.expiresAt >= Date.now() ? session : undefined;
+  };
   let snapshotCache: { seq: number; json: string } | undefined;
   const credentials=new SessionCredentials(service.store);
   app.addHook('onClose',async()=>{snapshotCache=undefined;return credentials.dispose();});
@@ -140,9 +145,8 @@ export async function buildServer(service: Service, options: ServerOptions) {
     // The production static fallback can match unknown API URLs. It must not
     // turn those requests into authenticated desktop-budget work.
     const protectedGroup = group !== 'static' ? group : undefined;
-    const cookie = /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(request.headers.cookie ?? "")?.[1];
-    const session = cookie ? sessions.get(cookie) : undefined;
-    if (!session || session.expiresAt < Date.now()) {
+    const session = liveSession(request);
+    if (!session) {
       const retry = protectedGroup ? rejectedRequests.retryAfter(socketKey, 20) : null;
       if (retry !== null) return tooManyRequests(reply, retry);
       return reply.code(401).send({ error: { code: "AUTH_REQUIRED", message: "Reconnect to the local host" } });
@@ -171,7 +175,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
       const supplied = typeof presented === "string" ? Buffer.from(presented) : Buffer.alloc(0);
       if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return reply.code(403).send({ error: { code: "LAUNCH_TOKEN_REQUIRED", message: "Open Gen V1 from its desktop app to connect to this host." } });
     }
-    const existing = /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(request.headers.cookie ?? "")?.[1];
+    const existing = sessionCookie(request.headers.cookie);
     let token = existing, session = token ? sessions.get(token) : undefined;
     if ((!session || session.expiresAt < Date.now()) && existing) {
       // A restart can make several in-flight bootstraps present the same lost cookie;
@@ -191,7 +195,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header("Set-Cookie", "harness_session=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400").header("Cache-Control", "no-store");
     return { csrfToken: session.csrf, widgetOrigin: "http://localhost:" + widgetPort };
   });
-  registerPluginRoutes(app,options.plugins,'http://127.0.0.1:'+options.port,()=>service.store.snapshot().settings.theme,options.pluginError,options.admitPluginRequest,options.isolatedExtensions);
+  registerPluginRoutes(app,options.plugins,'http://127.0.0.1:'+options.port,()=>service.store.snapshot().settings.theme,options.pluginError,options.admitPluginRequest,options.isolatedExtensions,request=>liveSession(request)!==undefined);
   app.get('/api/shell-settings',async(_request,reply)=>{
     reply.header('Cache-Control','no-store');
     const settings=service.store.get<Snapshot['settings']>('settings','global')??{theme:'dark',modelId:null};

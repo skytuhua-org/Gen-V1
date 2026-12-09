@@ -220,7 +220,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    instance.onSelectionChange(()=>queueMicrotask(()=>{
     if(!canCapture()||!confirmedId||!threadId)return;
     const text=instance!.getSelection();
-    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text}):null);
+    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text,...(termName?{terminalName:termName}:{})}):null);
    }));
    instance.attachCustomKeyEventHandler(event=>{
     if(!event.isComposing&&ownerCurrent()&&search&&event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();latest.current.openFind('terminal');}return false;}

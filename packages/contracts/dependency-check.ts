@@ -8,19 +8,14 @@ import { z } from 'zod';
 
 const dependencyScanStatuses = ['prepared', 'running', 'complete', 'partial', 'unavailable', 'cancelled', 'stale'] as const;
 export type DependencyScanStatus = typeof dependencyScanStatuses[number];
-const dependencyUpgradeStatuses = ['prepared', 'resolving', 'preview', 'applying', 'applied', 'stale', 'rejected', 'failed', 'uncertain'] as const;
-export type DependencyUpgradeStatus = typeof dependencyUpgradeStatuses[number];
 const dependencyDirectness = ['direct', 'transitive', 'unknown'] as const;
-export type DependencyDirectness = typeof dependencyDirectness[number];
 const dependencySeverities = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
 export type DependencySeverity = typeof dependencySeverities[number];
 const dependencyEcosystems = ['npm', 'pypi', 'crates.io', 'go'] as const;
-export type DependencyEcosystem = typeof dependencyEcosystems[number];
 /** Lockfile/dependency manifest grammars the inventory recognizes; only npm-lock-v2/v3 and pnpm-lock-v9 are scannable in v1. */
 const dependencyFormats = ['npm-lock-v2', 'npm-lock-v3', 'pnpm-lock-v9', 'yarn-lock-v1', 'yarn-berry', 'poetry-lock', 'uv-lock', 'requirements-txt', 'cargo-lock', 'go-sum', 'unknown'] as const;
 export type DependencyFormat = typeof dependencyFormats[number];
 const dependencyCoverageStatuses = ['scanned', 'unsupported', 'oversized', 'unreadable', 'ambiguous_root', 'private_registry', 'excluded'] as const;
-export type DependencyCoverageStatus = typeof dependencyCoverageStatuses[number];
 
 const relPath = z.string().min(1).max(1024);
 const digest = z.string().regex(/^[0-9a-f]{64}$/);
@@ -48,7 +43,6 @@ export const dependencyScanBasisSchema = z.strictObject({
   /** Display-only origin for the optional GitHub source; not a credential or URL. */
   githubOrigin: z.strictObject({ owner: z.string().min(1).max(128), repo: z.string().min(1).max(128) }).optional(),
 });
-export type DependencyScanBasis = z.input<typeof dependencyScanBasisSchema>;
 
 /** One exact pinned registry occurrence; private/unverified registry pins never appear here. */
 const dependencyOccurrenceSchema = z.strictObject({

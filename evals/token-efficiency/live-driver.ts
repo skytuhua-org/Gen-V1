@@ -12,7 +12,7 @@ import type { CommandReceipt, HostCommand, Snapshot } from '../../packages/contr
 import { Store } from '../../packages/storage/store.ts';
 import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.ts';
 import { cases, type TaskCase } from './cases.ts';
-import { codingVerifierSource } from './verifiers.ts';
+import { runCodingVerifier, trustedEvalChildEnv } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
@@ -240,7 +240,7 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
   const authPath = join(dataDir, 'pi', 'auth.json');
   const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
-    cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
   let stderr = '';
   child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4000); });
@@ -341,40 +341,6 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
     };
   }
   return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
-}
-
-async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const root = resolve(fixtureRoot);
-  const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
-  try {
-    const output = execFileSync(process.execPath, ['--test', harness], {
-      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      // The verifier imports model-written source: it must not inherit evaluator
-      // credentials. Only the minimal process variables needed to start node and
-      // locate temp/system paths are passed through.
-      env: {
-        TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root,
-        PATH: process.env.PATH ?? '',
-        SystemRoot: process.env.SystemRoot ?? '',
-        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
-        TEMP: process.env.TEMP ?? '',
-        TMP: process.env.TMP ?? '',
-      },
-    });
-    // The verifier prints one JSON summary line regardless of per-vector test failures.
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (!line) return {};
-    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
-  } catch (error) {
-    // node --test exits nonzero when a vector fails; its stdout still carries the JSON summary.
-    const output = (error as { stdout?: string }).stdout ?? '';
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
-    return {};
-  } finally {
-    await rm(harness, { force: true }).catch(() => undefined);
-  }
 }
 
 export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {

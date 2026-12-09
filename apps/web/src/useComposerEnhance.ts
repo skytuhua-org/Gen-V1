@@ -17,7 +17,7 @@ export const enhanceText = {
 } as const;
 
 export type EnhancePhase = 'idle' | 'pending' | 'applied' | 'unchanged' | 'error' | 'cancelled';
-export type ComposerEnhanceTarget = { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string };
+type ComposerEnhanceTarget = { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string };
 
 interface EnhanceOptions {
   journalKey: string;

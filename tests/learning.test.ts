@@ -29,6 +29,8 @@ it('reserves a separate account-pinned learning session and publishes only after
  const x=await setup(),source=job();expect(await x.coordinator.start(source)).toBe(true);
  const input=x.runtime.inputs[0];expect(input).toMatchObject({modelId:source.modelId,accountId:source.accountId,resources:[],sessionPath:null});
  expect(input.threadId).not.toBe(source.source.threadId);expect(input.runId).not.toBe(source.source.runId);expect(input.prompt).toContain(source.prompt);expect(input.prompt).toContain('quoted');
+ expect(input.prompt).toContain('fresh-read update targets');expect(input.prompt).toContain('pending approval is not applied');expect(input.prompt.match(/No change is valid/g)).toHaveLength(1);
+ expect(Buffer.byteLength(input.prompt)-Buffer.byteLength(source.prompt)).toBeLessThan(1000);
  expect(x.coordinator.busy).toBe(true);expect(x.result).not.toHaveBeenCalled();
  x.runtime.event('settled');await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.runtime.disposed).toBe(1);expect(x.coordinator.busy).toBe(false);
  expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',toolCalls:0,appliedChanges:0});
@@ -78,8 +80,8 @@ it('bounds cumulative host tool text without passing an oversized response to th
 it('counts only trusted applied changes and reported usage without forwarding private runtime events',async()=>{
  const x=await setup({tool:()=>({value:{staged:true},appliedChanges:0})});await x.coordinator.start(job());const input=x.runtime.inputs[0];
  await x.runtime.callbacks.onTool({name:'skill_manage',args:{}},input);x.tool.mockImplementationOnce(()=>({value:{changes:['saved']},appliedChanges:1}));await x.runtime.callbacks.onTool({name:'skill_manage',args:{}},input);
- x.runtime.event('usage',{usage:{inputTokens:12,outputTokens:4,cost:null,contextTokens:-5,private:'not recorded'}});x.runtime.event('session',{sessionPath:'PRIVATE profile'});x.runtime.event('assistant.message',{content:'PRIVATE review prose'});x.runtime.event('settled');
- await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',appliedChanges:1,usage:{inputTokens:12,outputTokens:4,cost:null}});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');expect(x.result.mock.calls[0][1].usage).not.toHaveProperty('contextTokens');
+ x.runtime.event('usage',{usage:{inputTokens:12,outputTokens:4,cacheReadTokens:8,cacheWriteTokens:2,cost:null,contextTokens:-5,private:'not recorded'}});x.runtime.event('session',{sessionPath:'PRIVATE profile'});x.runtime.event('assistant.message',{content:'PRIVATE review prose'});x.runtime.event('settled');
+ await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',appliedChanges:1,usage:{inputTokens:12,outputTokens:4,cacheReadTokens:8,cacheWriteTokens:2,cost:null}});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');expect(x.result.mock.calls[0][1].usage).not.toHaveProperty('contextTokens');
 });
 it('cancels generation on its deadline and closes the owned adapter',async()=>{
  vi.useFakeTimers();const x=await setup();await x.coordinator.start(job());await vi.advanceTimersByTimeAsync(60_000);

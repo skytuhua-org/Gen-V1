@@ -454,67 +454,31 @@ export class CheckpointService {
     return entry;
   }
 
-  /** Capture the listed project-relative paths under root through a read-only guard. */
-  async create(input: {
-    owner: CheckpointScope;
-    root: string;
-    paths: string[];
-    label?: string;
-    provenance?: StoredCheckpoint["provenance"];
-    signal?: AbortSignal;
-  }): Promise<StoredCheckpoint> {
-    const owner = checkpointScopeSchema.parse(input.owner);
-    const signal = input.signal ?? new AbortController().signal;
-    const files: CheckpointV1["files"] = [];
-    const exclusions: CheckpointV1["exclusions"] = [];
-    let total = 0;
-    const paths = [...new Set(input.paths)];
-    if (paths.length > CHECKPOINT_V1_LIMITS.files) throw new HarnessError("RESOURCE_LIMIT", `Checkpoints capture at most ${CHECKPOINT_V1_LIMITS.files} files.`);
-    await withPathGuard([{ path: input.root, leaf: false }], signal, async () => {
-      for (const path of paths) {
-        if (exclusions.length >= CHECKPOINT_V1_LIMITS.exclusions) break;
-        const target = join(input.root, ...path.split("/"));
-        let data: Buffer | null = null;
-        let size = 0;
-        let dev: string | null = null;
-        let ino: string | null = null;
-        try {
-          const info = await lstat(target, { bigint: true });
-          if (info.isSymbolicLink() || !info.isFile()) {
-            exclusions.push({ path, reason: "unsupported" });
-            continue;
-          }
-          size = Number(info.size);
-          dev = String(info.dev);
-          ino = String(info.ino);
-          const reason = exclusionReason(path, null, size);
-          if (reason) {
-            exclusions.push({ path, reason });
-            continue;
-          }
-          data = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1, { dev: String(info.dev), ino: String(info.ino), size: Number(info.size) });
-        } catch (error) {
-          if ((error as NodeJS.ErrnoException).code === "ENOENT") {
-            exclusions.push({ path, reason: "unsupported" });
-            continue;
-          }
-          throw error;
-        }
-        const reason = exclusionReason(path, data, size);
-        if (reason) {
-          exclusions.push({ path, reason });
-          continue;
-        }
-        total += data.length;
-        if (total > CHECKPOINT_V1_LIMITS.totalBytes) {
-          exclusions.push({ path, reason: "too_large" });
-          continue;
-        }
-        const digest = sha256hex(data);
-        const blobRef = await this.writeBlob(data, signal);
-        files.push({ path, identity: dev && ino ? { dev, ino } : null, digest, blobRef });
-      }
-    });
+  /** Admit one captured file: exclusion policy first, then the cumulative byte
+   *  budget, then the blob write. Shared by create() and createFromBytes(). */
+  private async admitBytes(
+    item: { path: string; data: Buffer; identity: { dev: string; ino: string } | null },
+    admission: { total: number; files: CheckpointV1["files"]; exclusions: CheckpointV1["exclusions"] },
+    signal: AbortSignal,
+  ): Promise<void> {
+    const reason = exclusionReason(item.path, item.data, item.data.length);
+    if (reason) { admission.exclusions.push({ path: item.path, reason }); return; }
+    admission.total += item.data.length;
+    if (admission.total > CHECKPOINT_V1_LIMITS.totalBytes) { admission.exclusions.push({ path: item.path, reason: "too_large" }); return; }
+    const digest = sha256hex(item.data);
+    const blobRef = await this.writeBlob(item.data, signal);
+    admission.files.push({ path: item.path, identity: item.identity, digest, blobRef });
+  }
+
+  /** Assemble the bounded stored record from admitted files and exclusions, then
+   *  persist it under the owner's thread. Shared by create() and createFromBytes(). */
+  private persistCheckpoint(
+    owner: CheckpointScope,
+    files: CheckpointV1["files"],
+    exclusions: CheckpointV1["exclusions"],
+    label: string | undefined,
+    provenance: StoredCheckpoint["provenance"] | undefined,
+  ): StoredCheckpoint {
     if (files.length + exclusions.length > ADAPTER_FILE_CAP)
       throw new HarnessError("RESOURCE_LIMIT", `Checkpoints list at most ${ADAPTER_FILE_CAP} files for the review surface.`);
     const stored: StoredCheckpoint = {
@@ -528,14 +492,64 @@ export class CheckpointService {
         exclusions,
         retention: "AVAILABLE",
       }),
-      label: input.label ?? "Checkpoint",
-      provenance: input.provenance ?? { kind: "guarded_write", operationId: "chk-" + randomUUID() },
+      label: label ?? "Checkpoint",
+      provenance: provenance ?? { kind: "guarded_write", operationId: "chk-" + randomUUID() },
       expiresAt: null,
     };
     this.store.internal("workspace.checkpoint.created", owner.threadId, () => {
       this.store.put(CHECKPOINT_KIND, stored.id, owner.threadId, stored);
     });
     return stored;
+  }
+
+  /** Capture the listed project-relative paths under root through a read-only guard. */
+  async create(input: {
+    owner: CheckpointScope;
+    root: string;
+    paths: string[];
+    label?: string;
+    provenance?: StoredCheckpoint["provenance"];
+    signal?: AbortSignal;
+  }): Promise<StoredCheckpoint> {
+    const owner = checkpointScopeSchema.parse(input.owner);
+    const signal = input.signal ?? new AbortController().signal;
+    const admission = { total: 0, files: [] as CheckpointV1["files"], exclusions: [] as CheckpointV1["exclusions"] };
+    const paths = [...new Set(input.paths)];
+    if (paths.length > CHECKPOINT_V1_LIMITS.files) throw new HarnessError("RESOURCE_LIMIT", `Checkpoints capture at most ${CHECKPOINT_V1_LIMITS.files} files.`);
+    await withPathGuard([{ path: input.root, leaf: false }], signal, async () => {
+      for (const path of paths) {
+        if (admission.exclusions.length >= CHECKPOINT_V1_LIMITS.exclusions) break;
+        const target = join(input.root, ...path.split("/"));
+        let data: Buffer | null = null;
+        let size = 0;
+        let dev: string | null = null;
+        let ino: string | null = null;
+        try {
+          const info = await lstat(target, { bigint: true });
+          if (info.isSymbolicLink() || !info.isFile()) {
+            admission.exclusions.push({ path, reason: "unsupported" });
+            continue;
+          }
+          size = Number(info.size);
+          dev = String(info.dev);
+          ino = String(info.ino);
+          const reason = exclusionReason(path, null, size);
+          if (reason) {
+            admission.exclusions.push({ path, reason });
+            continue;
+          }
+          data = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1, { dev: String(info.dev), ino: String(info.ino), size: Number(info.size) });
+        } catch (error) {
+          if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+            admission.exclusions.push({ path, reason: "unsupported" });
+            continue;
+          }
+          throw error;
+        }
+        await this.admitBytes({ path, data, identity: dev && ino ? { dev, ino } : null }, admission, signal);
+      }
+    });
+    return this.persistCheckpoint(owner, admission.files, admission.exclusions, input.label, input.provenance);
   }
 
   /** Record a checkpoint from bytes the caller already bound (e.g. a preimage
@@ -551,40 +565,12 @@ export class CheckpointService {
     const owner = checkpointScopeSchema.parse(input.owner);
     const signal = input.signal ?? new AbortController().signal;
     if (input.files.length > CHECKPOINT_V1_LIMITS.files) throw new HarnessError("RESOURCE_LIMIT", `Checkpoints capture at most ${CHECKPOINT_V1_LIMITS.files} files.`);
-    const files: CheckpointV1["files"] = [];
-    const exclusions: CheckpointV1["exclusions"] = [];
-    let total = 0;
+    const admission = { total: 0, files: [] as CheckpointV1["files"], exclusions: [] as CheckpointV1["exclusions"] };
     for (const item of input.files) {
       checkpointPathSchema.parse(item.path);
-      const reason = exclusionReason(item.path, item.data, item.data.length);
-      if (reason) { exclusions.push({ path: item.path, reason }); continue; }
-      total += item.data.length;
-      if (total > CHECKPOINT_V1_LIMITS.totalBytes) { exclusions.push({ path: item.path, reason: "too_large" }); continue; }
-      const digest = sha256hex(item.data);
-      const blobRef = await this.writeBlob(item.data, signal);
-      files.push({ path: item.path, identity: item.identity ?? null, digest, blobRef });
+      await this.admitBytes({ path: item.path, data: item.data, identity: item.identity ?? null }, admission, signal);
     }
-    if (files.length + exclusions.length > ADAPTER_FILE_CAP)
-      throw new HarnessError("RESOURCE_LIMIT", `Checkpoints list at most ${ADAPTER_FILE_CAP} files for the review surface.`);
-    const stored: StoredCheckpoint = {
-      ...checkpointV1Schema.parse({
-        version: 1,
-        id: "chk-" + randomUUID(),
-        scope: owner,
-        sourceCut: sha256hex(JSON.stringify([owner.binding, files.map((file) => [file.path, file.digest]), exclusions])),
-        createdAt: now(),
-        files,
-        exclusions,
-        retention: "AVAILABLE",
-      }),
-      label: input.label ?? "Checkpoint",
-      provenance: input.provenance ?? { kind: "guarded_write", operationId: "chk-" + randomUUID() },
-      expiresAt: null,
-    };
-    this.store.internal("workspace.checkpoint.created", owner.threadId, () => {
-      this.store.put(CHECKPOINT_KIND, stored.id, owner.threadId, stored);
-    });
-    return stored;
+    return this.persistCheckpoint(owner, admission.files, admission.exclusions, input.label, input.provenance);
   }
 
   private adapterCheckpoint(entry: StoredCheckpoint, signal: AbortSignal) {
