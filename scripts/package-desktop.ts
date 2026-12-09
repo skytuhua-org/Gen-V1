@@ -1,9 +1,10 @@
 import {mkdir,readFile,writeFile,copyFile,readdir,lstat} from 'node:fs/promises';
+import {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin} from './electron-release-identity.ts';
 import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {sha256Hex} from './hashing.ts';
 import {build,type Configuration} from 'electron-builder';
-import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,REQUIRED_RUNTIME_FILES,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
+import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,assertRequiredRuntimeFiles,stageLegalFiles,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
 import {collectHermesPayload,discoverHermesPython,stageHermesPayload,verifyHermesPayload,verifyRelocatedHermesPython} from './hermes-assets.ts';
 import {collectIntegrationPayload,stageIntegrationPayload,verifyIntegrationPayload,verifyRelocatedIntegrations} from './integration-assets.ts';
 import {collectGitTools,stageGitTools} from './git-assets.ts';
@@ -39,7 +40,9 @@ await copyFile(resolve('scripts/prove-windows-container-backend.ts'),resolve(hos
 const appContainer=await stageWindowsAppContainerPayload(root,host);
 await copyTree(resolve('dist/web'),resolve(host,'dist/web'));await copyTree(resolve('dist/widget-runtime'),resolve(host,'dist/widget-runtime'));
 await copyTree(resolve('dist/desktop-app'),resolve(stage,'desktop-app'));
+assertPackagedElectronPin(resolve('package.json'));
 await copyTree(resolve('third-party/t3code'),resolve(host,'third-party/t3code'));
+await stageLegalFiles(root,host);
 await stageHermesPayload(host,hermes);
 await stageGitTools(root,host);
 await stageRuntimeInstall(root,host);
@@ -60,10 +63,10 @@ const config=desktopBuilderConfig(stage);config.directories.output=release;
 const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),config:{...config,afterPack:async(context:import('electron-builder').AfterPackContext)=>{
  const resources=resolve(context.appOutDir,'resources');
  await writeControlDriverPackageTrust(resources,controlAddonSha256);
- for(const file of REQUIRED_RUNTIME_FILES){if(!(await lstat(resolve(resources,file))).isFile())throw Error('Packaged runtime is incomplete: '+file);}
+ await assertRequiredRuntimeFiles(resources);
  const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyWindowsAppContainerPayload(packagedHost,appContainer);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
 }} as Configuration};
 const result=await build(options);
 const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};
-await writeFile(resolve(release,'build-manifest.json'),JSON.stringify({createdAt:new Date().toISOString(),nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion:'45.2.0',integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))},null,2),{flag:'wx'});
+await writeFile(resolve(release,'build-manifest.json'),JSON.stringify({createdAt:new Date().toISOString(),nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion:PACKAGED_ELECTRON_VERSION,integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))},null,2),{flag:'wx'});
 console.log(JSON.stringify({artifacts:result}));

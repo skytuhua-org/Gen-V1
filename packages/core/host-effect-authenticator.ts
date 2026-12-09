@@ -66,8 +66,12 @@ export function createEffectAuthenticator(bytes: Uint8Array, keyId: string): Rev
 }
 
 async function canonicalProfile(dataDir: string): Promise<string> {
-  // The existing Linux guard does not implement read-only leaf custody. Do not
-  // turn a codec injection or an ordinary filesystem check into a fallback.
+  // Effect-key custody is intentionally Windows-only because the protected key
+  // envelope is bound to current-user DPAPI and the owned-path guards. Linux and
+  // macOS therefore fail closed with EFFECT_KEY_UNAVAILABLE rather than falling
+  // back to plaintext or a weaker filesystem-only key. The existing Linux guard
+  // does not implement read-only leaf custody. Do not turn a codec injection or
+  // an ordinary filesystem check into a fallback.
   if (process.platform !== 'win32') throw keyFailure('CUSTODY_UNSUPPORTED');
   if (!dataDir.trim()) throw unavailable();
   const path = resolve(dataDir), info = await lstat(path), actual = await realpath(path);

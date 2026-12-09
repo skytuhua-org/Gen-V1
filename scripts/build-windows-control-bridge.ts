@@ -7,10 +7,11 @@ import { spawnSync } from 'node:child_process';
 import {sha256Hex as digest} from './hashing.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const version = '45.2.0'; // Packaged Electron — the addon must match its import lib, not Node's.
+import {PACKAGED_ELECTRON_VERSION,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT} from './electron-release-identity.ts';
+const version = PACKAGED_ELECTRON_VERSION; // Packaged Electron — the addon must match its import lib, not Node's.
 const inputs = [
-  [`node-v${version}-headers.tar.gz`, '42eaab65c533d5bb3189a39f6d653138362d4ad1dfcb94cba9b713d77e873c72'],
-  ['win-x64/node.lib', 'c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156'],
+  [ELECTRON_HEADERS_INPUT.name, ELECTRON_HEADERS_INPUT.sha256],
+  [ELECTRON_NODE_LIB_INPUT.name, ELECTRON_NODE_LIB_INPUT.sha256],
 ] as const;
 
 function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {

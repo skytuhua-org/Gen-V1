@@ -91,9 +91,8 @@ export const projectPullRequestListResponseSchema=z.strictObject({
   state:z.enum(['OPEN','CLOSED','MERGED']),
  })).max(1000),
 }).refine(value=>new Set(value.items.map(item=>item.number)).size===value.items.length&&value.items.every(item=>item.url.toLowerCase()===`https://github.com/${value.repo.toLowerCase()}/pull/${item.number}`));
-export type ProjectPullRequestListResponse=z.infer<typeof projectPullRequestListResponseSchema>;
 export type ProjectScriptRunner='pnpm'|'npm'|'yarn';
-export const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
+const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
 const projectScriptSuggestionSchema=z.strictObject({name:boundedText(200),body:z.string().max(8192),command:boundedText(2000)});
 export type ProjectScriptSuggestion=z.infer<typeof projectScriptSuggestionSchema>;
 export const projectScriptSuggestionsSchema=z.strictObject({
