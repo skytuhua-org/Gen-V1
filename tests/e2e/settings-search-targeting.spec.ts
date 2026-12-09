@@ -62,8 +62,7 @@ test('settings search focuses exact nested appearance controls by pointer and ke
   await expectCenteredInSettings(dialog, '[data-setting-id="appearance-save-color"]');
 
   await activateResult(dialog, 'quiet hours', 'Quiet hours', 'space');
-  await expect(dialog.locator('[data-setting-id="notification-quiet-hours"]')).toBeDisabled();
-  await expect(dialog.locator('[data-setting-id="harness-notification-controls"]')).toBeFocused();
+  await expect(dialog.locator('[data-setting-id="notification-quiet-hours"]')).toBeFocused();
 
   await activateResult(dialog, 'deny rules', 'Deny rules (one pattern per line)', 'enter');
   await expect(dialog.locator('[data-setting-id="agent-file-deny-rules"]')).toBeFocused();
