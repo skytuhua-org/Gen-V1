@@ -235,7 +235,7 @@ it('preserves read-only automatic skill admission in a direct lane when active s
   expect(repositoryLane.answerLane).toBe('readonly-repository');
   expect(repositoryLane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false });
   expect(repositoryLane.systemPrompt).toContain('skill_view');
-  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(2549);
+  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(2363);
 
   const codingTask = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
   const codingLane = await hermesSettings(store, { ...input, prompt: 'Input input:\n' + codingTask, resources: [grant('project', true)] }, optedIn);
@@ -276,7 +276,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerFreshSession).toBeUndefined();
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted writable project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(784);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(708);
   for (const tool of lane.hostTools ?? []) {
     expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
@@ -400,15 +400,19 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted read-only project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(1075);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(968);
   for (const tool of lane.hostTools ?? []) {
     expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
     expect(tool.parameters.required ?? []).not.toContain('resourceId');
   }
+  const searchProperties = lane.hostTools?.find(tool => tool.name === 'repository_search')?.parameters.properties as Record<string, Record<string, unknown>> | undefined;
+  expect(searchProperties?.path).not.toHaveProperty('maxLength');
+  expect(searchProperties?.query).toMatchObject({ maxLength: 200 });
+  expect(searchProperties?.maxMatches).toMatchObject({ minimum: 1, maximum: 100 });
   expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['path']));
   expect(lane.systemPrompt).not.toContain('skill_view');
-  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(2422);
+  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(2236);
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -492,18 +496,17 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  expect(lane.systemPrompt).toContain('Use supplied initial repository inventory JSON instead of repository_files unless absent or insufficient');
+  expect(lane.systemPrompt).toContain('Use supplied inventory instead of repository_files unless absent or insufficient');
   expect(lane.systemPrompt).toContain('excerpts do not establish provenance');
   expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
-  expect(lane.systemPrompt).toContain('relying on secondary evidence or answering');
-  expect(lane.systemPrompt).toContain('even if the requested value appears elsewhere');
+  expect(lane.systemPrompt).toContain('Before relying on secondary evidence or answering, repository_read once each explicitly identified');
+  expect(lane.systemPrompt).toContain('each other compact control-like or uncertain inventory file');
   expect(lane.systemPrompt).toContain('compact control-like or uncertain inventory file under 1 KiB');
-  expect(lane.systemPrompt).toContain('read any compact control-like');
   expect(lane.systemPrompt).toContain('target/structure is unknown');
   expect(lane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
-  expect(lane.systemPrompt).toContain('rare exact target or identifier');
+  expect(lane.systemPrompt).toContain('rarest exact target/key/identifier/ordinal/structural token');
   expect(lane.systemPrompt).toContain('evidence over 8 KiB');
-  expect(lane.systemPrompt).toContain('including embedded records');
+  expect(lane.systemPrompt).toContain('or embedded records');
   expect(lane.systemPrompt).toContain('probe first a requested key or the rarest single exact identifier token');
   expect(lane.systemPrompt).toContain('Never use generic severity labels, multi-word natural-language phrases, whitespace fragments');
   expect(lane.systemPrompt).toContain('repeated zero-match probes or synonym chains');
@@ -511,7 +514,7 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('never read larger files merely to confirm');
   expect(lane.systemPrompt).toContain('do not search or read again');
   expect(lane.systemPrompt).toContain('Before declaring evidence missing');
-  expect(lane.systemPrompt).toContain('distinct structural or severity search');
+  expect(lane.systemPrompt).toContain('distinct structural/severity search');
   expect(lane.systemPrompt).toContain('separate current accessible facts and actual invocations');
   expect(lane.systemPrompt).toContain('denied admissions and stale cache');
   expect(lane.systemPrompt).toContain('Admission decisions are not invocations');
