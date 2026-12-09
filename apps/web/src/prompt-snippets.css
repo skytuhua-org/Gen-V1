@@ -48,4 +48,11 @@
 @container composer-box (max-width: 900px) {
   .composer-project-controls .prompt-snippets-trigger-label { display: none; }
   .composer-project-controls .prompt-snippets-trigger { gap: 1px; padding-inline: 5px; }
+  /* The project pill's 112px min-width floor otherwise saturates the row and
+   * forces even the chevron-only trigger onto a second line; the pill truncates
+   * with ellipsis in this band instead. */
+  .composer-footer-main .composer-project-controls { flex-grow: 1; }
+  .composer-toolbar .composer-enhance { width: 32px; justify-content: center; padding: 5px; }
+  .composer-toolbar .composer-enhance .composer-enhance-text { display: none; }
+  .composer-project-controls .composer-tool.composer-project { min-width: 0; max-width: 100px; padding-inline: 6px; }
 }
