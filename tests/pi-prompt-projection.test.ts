@@ -212,7 +212,7 @@ it('uses an explicit host transport session as provider cache affinity', async (
 it('uses host transport identity for ephemeral model-only sessions', async () => {
   const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-transport-'));
   try {
-    for (const purpose of ['prediction', 'composer-enhance', 'memory-extraction'] as const) {
+    for (const purpose of ['prediction', 'composer-enhance', 'memory-extraction', 'context-auxiliary'] as const) {
       const id = purpose + '-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
       const manager = await openTaskSession(dataDir, { threadId: 'thread-' + purpose, sessionPath: null, transportSessionId: id }, purpose);
       expect(manager.getSessionId()).toBe(id);
