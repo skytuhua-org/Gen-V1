@@ -243,9 +243,9 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
       }
     };
     const anchorTab = (event: KeyboardEvent) => {
-      if (focusMode !== 'nonmodal' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey || event.target !== anchor.current) return;
+      if (focusMode !== 'nonmodal' || event.defaultPrevented || event.ctrlKey || event.altKey || event.metaKey) return;
       if (event.key === 'Escape' && !event.isComposing && event.keyCode !== 229) {
-        event.preventDefault(); dismiss.current(); anchor.current?.focus({ preventScroll: true }); return;
+        event.preventDefault(); dismiss.current(); escapeFocusTarget(anchor.current)?.focus({ preventScroll: true }); return;
       }
       if (event.key !== 'Tab' || event.shiftKey) return;
       const first = content.current ? nonmodalControls(content.current)[0] : undefined;
@@ -253,16 +253,20 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
       if (first) first.focus();
       else { dismiss.current(); nonmodalReceiver(anchor.current)?.focus({ preventScroll: true }); }
     };
+    const effectiveAnchorKeydown = (event: KeyboardEvent) => {
+      if (event.target !== anchor.current && event.target !== escapeFocusTarget(anchor.current)) return;
+      anchorTab(event);
+    };
     document.addEventListener('pointerdown', outside);
     document.addEventListener('focusin', outside);
-    anchor.current.addEventListener('keydown', anchorTab);
+    document.addEventListener('keydown', effectiveAnchorKeydown);
     // A focused control that disables drops focus to <body>; contained popovers
     // pull it back inside. Nonmodal control owners own that recovery instead.
     const release = focusMode === 'nonmodal' ? undefined : retainFocus(document, () => content.current);
     return () => {
       document.removeEventListener('pointerdown', outside);
       document.removeEventListener('focusin', outside);
-      anchor.current?.removeEventListener('keydown', anchorTab);
+      document.removeEventListener('keydown', effectiveAnchorKeydown);
       release?.();
     };
   }, [open, anchor, content, focusMode]);
