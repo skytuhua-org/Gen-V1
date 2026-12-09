@@ -67,13 +67,16 @@ test('Project overview keyboard traversal enters, exits, and restores without a 
   expect((await new AxeBuilder({page}).include('.project-overview-popover').analyze()).violations).toEqual([]);
   await expect(overview.locator('button:not([disabled])')).toHaveCount(1);
   await page.keyboard.press('Tab');
-  await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-layouts-trigger')).toBeFocused();
+  await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-panel-toggle')).toBeFocused();
   expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
   const collapsed=page.locator('.workspace-overview-trigger');
   await collapsed.focus();await page.keyboard.press('Enter');
   await expect(connect).toBeFocused();await page.keyboard.press('Shift+Tab');
   await expect(overview).toHaveCount(0);await expect(collapsed).toBeFocused();
   expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+  await page.evaluate(()=>{const trigger=document.querySelector('.workspace-overview-trigger');const next=document.createElement('button');next.id='overview-next-focus-test';next.type='button';next.textContent='Temporary next control';trigger?.insertAdjacentElement('afterend',next);});
+  await collapsed.focus();await page.keyboard.press('Enter');await expect(connect).toBeFocused();
+  await page.keyboard.press('Tab');await expect(overview).toHaveCount(0);await expect(page.locator('#overview-next-focus-test')).toBeFocused();
 });
 
 test('Project overview pointer opening keeps trigger focus and Tab enters the first action',async({page})=>{
@@ -155,7 +158,7 @@ for(const fallback of [
 
 test('Connect project cancellation from Project picker restores the picker',async({page})=>{
   await host(page,{mode:'empty'});
-  await page.getByRole('button',{name:'Select project',exact:true}).click();
+  await page.getByRole('button',{name:/Select project$/}).click();
   const picker=page.getByRole('dialog',{name:'Select project',exact:true});
   await picker.getByRole('button',{name:'Add project'}).click();
   const connect=page.getByRole('dialog',{name:'Connect project',exact:true});
@@ -313,7 +316,7 @@ for(const [width,motion] of [[1280,'reduce'],[420,'off']] as const)test(`Connect
   expect(await dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);
   finish();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Select project',exact:true})).toHaveText(connected.name);
+  await expect(page.getByRole('button',{name:/Select project$/})).toHaveText(connected.name);
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeFocused();
   const overview=page.getByRole('button',{name:'Expand Project overview',exact:true});
   if(await overview.count())await overview.click();
@@ -327,13 +330,13 @@ test('Connect project from the picker continues its empty draft into the new pro
   const h=await host(page,{mode:'empty'});
   const message=page.getByRole('textbox',{name:'Message',exact:true});
   await message.fill('My unsubmitted draft');
-  await page.getByRole('button',{name:'Select project',exact:true}).click();
+  await page.getByRole('button',{name:/Select project$/}).click();
   await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('button',{name:'Add project'}).click();
   const connect=page.getByRole('dialog',{name:'Connect project',exact:true});
   await enterProject(connect);
   await connect.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(connect).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Select project',exact:true})).toHaveText(connected.name);
+  await expect(page.getByRole('button',{name:/Select project$/})).toHaveText(connected.name);
   await expect(message).toHaveValue('My unsubmitted draft');
   await expect(message).toBeFocused();
   expect(await message.evaluate((element:HTMLTextAreaElement)=>element.selectionStart)).toBe('My unsubmitted draft'.length);
@@ -349,7 +352,7 @@ test('Connect project attaches the overview owner without creating a second conv
   await enterProject(dialog);
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Select project',exact:true})).toHaveText(connected.name);
+  await expect(page.getByRole('button',{name:/Select project$/})).toHaveText(connected.name);
   await expect(message).toHaveValue('Keep this draft');
   await expect(message).toBeFocused();
   expect(h.commands.find(command=>command.type==='workspace.project.connect')?.payload.threadId).toBe('task-thread');
@@ -363,10 +366,10 @@ test('global Connect project keeps an already bound owner and offers the new pro
   await enterProject(dialog);
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('.composer').getByRole('button',{name:'Select project',exact:true})).toHaveText(p.name);
+  await expect(page.locator('.composer').getByRole('button',{name:/Select project$/})).toHaveText(p.name);
   const notice=page.getByRole('region',{name:'Notifications'}).getByRole('status').filter({hasText:'Project connected'});
   await expect(notice).toContainText('Project connected');
-  const select=notice.getByRole('button',{name:'Select project',exact:true});
+  const select=notice.getByRole('button',{name:/Select project$/});
   await expect(select).toBeFocused();
   await select.press('Enter');
   await expect(page.getByRole('option',{name:connected.name,exact:true})).toHaveAttribute('data-active','true');

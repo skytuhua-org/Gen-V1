@@ -97,6 +97,14 @@ function qaRuntime(script: (callbacks: RuntimeCallbacks, input: import('../packa
 const qaRequest = {prompt: 'Run the approved checks and give an advisory review.', budget: {tokens: 1000, ms: 10_000}};
 const qaOutput = {outcome: 'COMPLETED', summary: 'Advisory review only', evidenceRefs: [], requirementIds: ['tests-pass'], observations: []};
 
+/** Shorthand for the dominant dispatch patterns in this suite. */
+async function expectReconciliationRequired(f: { service: { dispatchOperation(id: string): Promise<unknown> } }, operation: { id: string }) {
+  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+}
+async function approveAndDispatch(f: { approve(operation: { id: string }): Promise<unknown>; service: { dispatchOperation(id: string): Promise<unknown> } }, operation: { id: string }) {
+  await f.approve(operation); await f.service.dispatchOperation(operation.id);
+}
+
 it('managed repair recovery accounts for a stopped repair whose dispatched cleanup was interrupted', async () => {
   const qa = qaRuntime(async (callbacks, ctx) => {
     await callbacks.onTool({name: 'qa_run', args: {}}, ctx);
@@ -163,7 +171,7 @@ it('managed repair recovery retains measured QA overrun captured before repair s
     return value;
   });
   try {
-    await f.approve(operation); await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+    await f.approve(operation); await expectReconciliationRequired(f, operation);
     expect(captured).toBe(true); spy.mockRestore();
     recovered = new Store(directory);
     expect(recovered.get('verificationRepair', intent.repair!.planId)).toMatchObject({attempts: [{outcome: 'RUNNING', reservedTokens: 1000}], chargedTokens: 0});
@@ -197,7 +205,7 @@ it.each([
     expect(intent.recipe).toEqual(baselineIntent.recipe); expect(intent.requirements).toEqual(baselineIntent.requirements);
     expect(intent.repair).toMatchObject({planId, attempt: index + 1});
     expect(f.launched).toHaveLength(index + 1);
-    await f.approve(operation); await f.service.dispatchOperation(operation.id);
+    await approveAndDispatch(f, operation);
   }
   const plan = f.store.get<VerificationRepairPlan>('verificationRepair', planId)!;
   expect(plan).toMatchObject({stopped: stop, pendingOperationId: null, chargedTokens: 0});
@@ -316,7 +324,7 @@ it('rejects QA source reads and structured findings outside the exact approved s
     await expect(callbacks.onTool({name: 'qa_observe', args: {finding: {findingId: 'outside', path: 'not-approved.ts', line: null, observation: 'Claim', impact: 'Claim', reproduction: null}}}, ctx)).rejects.toMatchObject({code: 'QA_SCOPE_CHANGED'});
     await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);
   });
-  const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation); await f.service.dispatchOperation(operation.id);
+  const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await approveAndDispatch(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)?.status).toBe('succeeded'); expect(f.store.all('securityFinding')).toEqual([]);
 });
 
@@ -326,7 +334,7 @@ it.skipIf(process.platform === 'win32')('keeps the native QA source leaf guard u
     await expect(callbacks.onTool({name: 'qa_observe', args: {finding: {findingId: 'review', path: 'app.ts', line: 1, observation: 'Claim', impact: 'Claim', reproduction: null}}}, ctx)).rejects.toMatchObject({code: 'CAPABILITY_DENIED'});
     await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);
   });
-  const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation); await f.service.dispatchOperation(operation.id);
+  const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await approveAndDispatch(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)?.status).toBe('succeeded'); expect(f.store.all('securityFinding')).toEqual([]);
 });
 
@@ -338,7 +346,7 @@ it('rejects a QA finding when its approved source changes before capture', async
     await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);
   });
   f = await fixture({qaRuntimeFactory: runtime.factory}); const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(f.store.all('securityFinding')).toEqual([]); expect(f.launched).toEqual([]);
 });
 
@@ -352,7 +360,7 @@ it.skipIf(process.platform !== 'win32')('records a source-bound advisory through
     expect(await callbacks.onTool({name: 'qa_observe', args: {finding: {findingId: 'review', path: 'app.ts', line: 1, observation: 'Advisory review', impact: 'Review impact', reproduction: null}}}, ctx)).toMatchObject({finding: {findingId: 'review', evidenceQuality: 'ADVISORY', status: 'OPEN', blobSha: (source as {blobSha: string}).blobSha}});
     await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);
   });
-  const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: {...qaRequest, budget: {...qaRequest.budget, ms: 180_000}}}); await f.approve(operation); await f.service.dispatchOperation(operation.id);
+  const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: {...qaRequest, budget: {...qaRequest.budget, ms: 180_000}}}); await approveAndDispatch(f, operation);
   const intent = operation.args.intent as VerificationIntent;
   expect(f.store.all('securityFinding')).toEqual([expect.objectContaining({status: 'OPEN', evidenceQuality: 'ADVISORY', source: {path: 'app.ts', line: 1, blobSha: expect.stringMatching(/^[0-9a-f]{40}$/)}, provenance: {owner: intent.owner, executionId: intent.executionId, ...intent.sourceCut}})]);
   expect(f.store.all('resource')).toEqual([]);
@@ -375,7 +383,7 @@ it('does not turn a QA model completion into executed evidence or allow tools ou
     await callbacks.onTool({name: 'qa_result', args: {output: {...qaOutput, observations: [{checkId: 'invented-pass', outcome: 'PASS', evidenceRef: null}]}}}, ctx);
   });
   const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown', error: 'The advisory QA result contains no observed execution.'});
   expect(f.launched).toEqual([]); expect(f.store.all('checkObservation')).toEqual([]); expect((await f.service.verificationPanel(f.thread.id)).label).not.toBe('VERIFIED');
   expect(f.store.all('verificationQaReview')).toEqual([expect.objectContaining({evidenceQuality: 'ADVISORY'})]);
@@ -390,7 +398,7 @@ it('holds the QA budget and model selection inside the exact approval commitment
 it('stops an over-budget QA child before it can launch the approved recipe', async () => {
   const runtime = qaRuntime(async (callbacks, ctx) => {await callbacks.onTool({name: 'qa_run', args: {}}, ctx);}, {usage: {inputTokens: 1000, outputTokens: 1}});
   const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown', error: 'The approved QA token budget is exhausted.'});
   expect(f.launched).toEqual([]); expect(runtime.created[0].disposed).toBe(1);
   expect(f.service.agentWork.budgetLedger().spentTokens).toBe(1001);
@@ -402,7 +410,7 @@ it('denies a forged or previously consumed QA work intent without creating anoth
   const intent = operation.args.intent as import('../packages/contracts/verification-workflow.ts').VerificationIntent;
   await expect(f.service.agentWork.admit(f.ctx, intent.qa!.admission, new AbortController().signal)).rejects.toMatchObject({code: 'APPROVAL_REQUIRED'});
   expect(runtime.factory).not.toHaveBeenCalled();
-  await f.approve(operation); await f.service.dispatchOperation(operation.id);
+  await approveAndDispatch(f, operation);
   await expect(f.service.agentWork.admit(f.ctx, intent.qa!.admission, new AbortController().signal)).rejects.toMatchObject({code: 'APPROVAL_REQUIRED'});
   await expect(f.service.agentWork.resume(f.ctx, intent.qa!.admission.workId)).rejects.toThrow();
   expect(runtime.factory).toHaveBeenCalledTimes(1); expect(f.launched).toHaveLength(1);
@@ -431,7 +439,7 @@ it('owns a QA runtime created after cancellation and never starts that late work
 it('keeps executed PASS historical but blocks clean completion when the QA runtime cannot close', async () => {
   const runtime = qaRuntime(async (callbacks, ctx) => {await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);}, {cleanupFailure: true});
   const f = await fixture({qaRuntimeFactory: runtime.factory}), operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown', error: 'Owned QA runtime cleanup could not be confirmed.'});
   expect(f.store.all<CheckObservationV1>('checkObservation').some(value => value.phase === 'TEST' && value.outcome === 'PASS')).toBe(true);
   expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({state: 'FAILED', cleanupConfirmed: false})]);
@@ -449,7 +457,7 @@ it.each([false, true])('cleans the owned QA runtime after durable work-stop book
     return internal(type, threadId, apply);
   });
   const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(runtime.created).toHaveLength(1); expect(runtime.created[0].cancelled).toBe(1); expect(runtime.created[0].disposed).toBe(1);
   expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown'});
   expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({state: 'FAILED', cleanupConfirmed: !cleanupFailure, stopReason: 'RECONCILIATION_REQUIRED'})]);
@@ -462,7 +470,7 @@ it('ends an idle QA worker at its approved deadline without launching or restart
   vi.useFakeTimers({toFake: ['Date', 'setTimeout', 'clearTimeout']});
   await f.approve(operation); await vi.waitFor(() => expect(runtime.created[0]?.input).toBeDefined());
   await vi.advanceTimersByTimeAsync(1001);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)).toMatchObject({status: 'unknown', error: 'The approved QA deadline expired.'});
   expect(runtime.created[0].disposed).toBe(1); expect(f.launched).toEqual([]);
 });
@@ -487,7 +495,7 @@ it('prepares a reviewable manifest and reaches the observed executor only throug
   expect(operation).toMatchObject({kind: 'verification.run', status: 'prepared', approved: false}); expect(f.launched).toHaveLength(0); expect(f.store.all('approval')).toHaveLength(0); expect(f.store.all('verificationRecipe')).toHaveLength(0);
   expect(operation.args).toMatchObject({intent: {owner: {...f.ctx, projectId: 'project', workspaceId: null, accountBinding: null}, binding: {backendId: f.backend.backendId}, recipe: {phases: f.input.phases}, requirements: f.input.requirements}});
   await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'APPROVAL_REQUIRED'}); expect(f.launched).toHaveLength(0);
-  await f.approve(operation); await f.service.dispatchOperation(operation.id);
+  await approveAndDispatch(f, operation);
   expect(f.store.get<Operation>('operation', operation.id)?.status).toBe('succeeded'); expect(f.launched).toHaveLength(1); expect(f.terminated).toEqual([101]);
   const effect = f.store.get<ToolEffectRecord>('toolEffect', 'operation:' + operation.id + '@1')!;
   expect(effect.state).toBe('SUCCEEDED'); expect(effect.approvalId).not.toBeNull(); expect(f.store.get<ApprovalV1>('approval', effect.approvalId!)?.issuer).toBe('authenticated_user');
@@ -588,7 +596,7 @@ it('rejects a host profile revocation during asynchronous source preparation', a
 
 it('source changes after preparation are rejected before approval consumption or external launch', async () => {
   const f = await fixture(), operation = await f.prepare(); writeFileSync(join(f.root, 'lock.yaml'), 'changed after preparation\n');
-  await f.approve(operation); await f.service.dispatchOperation(operation.id);
+  await approveAndDispatch(f, operation);
   expect(f.launched).toHaveLength(0); expect(f.store.get<Operation>('operation', operation.id)?.status).toBe('failed');
   expect(f.store.all<ApprovalV1>('approval').every(value => value.remainingUses === 1)).toBe(true); expect(f.store.all('verificationRecipe')).toHaveLength(0);
 });
@@ -625,7 +633,7 @@ it.each([{lifetime: 10_000, outcome: 'PASS'}, {lifetime: 3_000, outcome: 'FAIL'}
 
 it('closes an opened executor when the recipe rejects its initial source cut before any process launch', async () => {
   const f = await fixture({browser: true, changeSourceDuringOpen: true}), operation = await f.prepare();
-  await f.approve(operation); await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await f.approve(operation); await expectReconciliationRequired(f, operation);
   expect(f.launched).toHaveLength(0); expect(f.events).toEqual(['driver-created', 'driver-close']);
   expect(f.store.get<Operation>('operation', operation.id)?.status).toBe('unknown');
   expect(f.store.get<{status: string}>('verificationManaged', f.thread.id)?.status).toBe('unknown');
@@ -649,12 +657,12 @@ it('shows a later source edit as stale without rewriting the retained passing ch
 it('recovers a genuinely dispatched settlement fault without replay when legacy global effect flags are disabled', async () => {
   const f = await fixture(), operation = await f.prepare();
   __setEffectFaultHookForTests(at => {if (at === 'settlement') throw Error('Injected settlement crash');});
-  await f.approve(operation); await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await f.approve(operation); await expectReconciliationRequired(f, operation);
   __setEffectFaultHookForTests(null);
   const id = 'operation:' + operation.id + '@1'; expect(f.store.get<ToolEffectRecord>('toolEffect', id)?.state).toBe('DISPATCHED');
   await f.service.recover();
   expect(f.store.get<ToolEffectRecord>('toolEffect', id)?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   expect(f.launched).toHaveLength(1); expect(f.store.all<ApprovalV1>('approval').every(value => value.remainingUses === 0)).toBe(true);
 });
 
@@ -669,7 +677,7 @@ it('an observed cleanup failure remains an unknown operation and cannot become c
   const f = await fixture(), launch = f.backend.launchObserved.bind(f.backend);
   f.backend.launchObserved = async request => {const process = await launch(request); return {...process, terminate: async () => {await process.terminate(); throw Error('fixture cleanup could not be confirmed');}};};
   const operation = await f.prepare(); await f.approve(operation);
-  await expect(f.service.dispatchOperation(operation.id)).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
+  await expectReconciliationRequired(f, operation);
   const saved = f.store.get<Operation>('operation', operation.id)!;
   expect(saved.status).toBe('unknown'); expect((saved.result as {cleanupFailures: string[]}).cleanupFailures.length).toBeGreaterThan(0);
   expect(f.store.get<ToolEffectRecord>('toolEffect', 'operation:' + operation.id + '@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');

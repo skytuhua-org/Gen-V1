@@ -119,7 +119,7 @@ test('composer controls move into overflow before compression and keep inline mi
   expect(control?.width??0,key).toBeGreaterThanOrEqual(width);
   expect(control?.height??0,key).toBeGreaterThanOrEqual(height);
  }
- await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeVisible();
+ await expect(page.getByRole('button',{name:/Select project$/})).toBeVisible();
  await expect(page.getByRole('button',{name:'More composer actions',exact:true})).toBeHidden();
 });
 
@@ -293,18 +293,18 @@ test('composer removes repeated captions and toggles Build Plan without changing
  await page.emulateMedia({reducedMotion:'reduce'});expect(await page.locator('.composer').evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
  await page.screenshot({path:'.harness-frontend-refinement/shell-desktop.png'});
  await page.setViewportSize({width:390,height:844});await expect(draft).toHaveValue('Keep this thought');await expect(toggle).toBeVisible();await expect(toggle).toHaveAttribute('aria-label','Task mode: Build. Switch to Plan.');
- const send=await page.getByRole('button',{name:'Send message',exact:true}).boundingBox();expect(send!.x+send!.width).toBeLessThanOrEqual(390);await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeVisible();
+ const send=await page.getByRole('button',{name:'Send message',exact:true}).boundingBox();expect(send!.x+send!.width).toBeLessThanOrEqual(390);await expect(page.getByRole('button',{name:/Select project$/})).toBeVisible();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);await page.screenshot({path:'.harness-frontend-refinement/shell-narrow.png'});
 });
 test('project selection uses the explicit local host binding and leaves attachments on plus',async({page})=>{
  const host=await fixture(page),draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Unsent draft');
- await page.getByRole('button',{name:'Select project',exact:true}).click();const dialog=page.getByRole('dialog',{name:'Select project',exact:true});await expect(dialog).toBeVisible();await expect(dialog.getByText('Other authority',{exact:true})).toHaveCount(0);
+ await page.getByRole('button',{name:/Select project$/}).click();const dialog=page.getByRole('dialog',{name:'Select project',exact:true});await expect(dialog).toBeVisible();await expect(dialog.getByText('Other authority',{exact:true})).toHaveCount(0);
  await dialog.getByRole('option',{name:'Second project',exact:true}).click();await expect(dialog).toHaveCount(0);
  expect(host.workspaceCommands.find(value=>value.type==='workspace.project.connect')?.payload).toMatchObject({threadId:'task-thread',name:'Second project',path:'C:/fixture/second'});await expect(draft).toHaveValue('Unsent draft');expect(host.snapshot.threads[0].projectId).toBe('second');
  const choosing=page.waitForEvent('filechooser');await page.getByRole('button',{name:'Attach files',exact:true}).click();expect((await choosing).isMultiple()).toBe(true);
 });
 test('started chat opens an explicitly new project chat and retains its original binding and draft',async({page})=>{
- const host=await fixture(page,true);await page.getByRole('textbox',{name:'Message',exact:true}).fill('Original draft stays here');await page.getByRole('button',{name:'Select project',exact:true}).click();
+ const host=await fixture(page,true);await page.getByRole('textbox',{name:'Message',exact:true}).fill('Original draft stays here');await page.getByRole('button',{name:/Select project$/}).click();
  await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('option',{name:'Second project',exact:true}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toHaveCount(0);
  const created=host.snapshot.threads.find(value=>value.id==='new-thread');expect(created?.projectId).toBe('second');expect(created?.projectName).toBe('Second project');expect(host.snapshot.threads[0].projectId).toBe('first');
  await page.getByRole('button',{name:'Original chat Ready',exact:true}).click();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Original draft stays here');
@@ -398,4 +398,46 @@ test('enhance control stays reachable at narrow widths',async({page})=>{
  const enhance=page.getByRole('button',{name:'Enhance prompt',exact:true});await expect(enhance).toBeVisible();await expect(enhance).toBeEnabled();
  const bounds=await enhance.boundingBox();expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for (const step of ['immediate', 'blur', 'enhance-and-restore', 'journal-round-trip']) test('paste collapse undo respects ' + step, async ({page}) => {
+  await fixture(page,false,false,'ready','openai/model');
+  const draft = page.getByRole('textbox',{name:'Message',exact:true});
+  const enhancement = page.getByRole('button',{name:'Enhance prompt',exact:true});
+  const chip = page.locator('.pasted-text-chip').first();
+  const inputText = Array.from({length:45},(_,i)=>'paste row '+i).join('\n');
+  await draft.fill('rough thought');
+  await expect(enhancement).toBeEnabled();
+  await draft.focus();
+  await draft.evaluate((node,value)=>{
+    const dt = new DataTransfer(); dt.setData('text/plain',value);
+    node.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:dt}));
+  },inputText);
+  await expect(chip).toBeVisible();
+  if (step==='blur') { await enhancement.focus(); await draft.focus(); }
+  if (step==='enhance-and-restore') {
+    await page.route('**/api/composer-enhance', route=>route.fulfill({json:{draft:'rewritten draft',usedProjectContext:false}}));
+    await enhancement.click();
+    await expect(draft).toHaveValue('rewritten draft');
+    await page.getByRole('status').filter({hasText:'Draft enhanced.'}).getByRole('button',{name:'Undo',exact:true}).click();
+    await expect(draft).toHaveValue('rough thought');
+    await expect(draft).toBeFocused();
+  }
+  if (step === 'journal-round-trip') {
+    await draft.evaluate(async () => {
+      const path = '/src/journal.ts', journal = await import(path);
+      await journal.journalWrite('draft:task-thread', 'temporary draft');
+      await journal.journalWrite('draft:task-thread', 'rough thought');
+    });
+    await expect(draft).toHaveValue('rough thought');
+    await expect(draft).toBeFocused();
+  }
+  await draft.press('Control+z');
+  if(step==='immediate') {
+    await expect(chip).toBeHidden();
+    await expect(draft).toHaveValue('rough thought'+inputText);
+  } else {
+    await expect(chip).toBeVisible();
+    expect(await draft.inputValue()).not.toContain(inputText);
+  }
 });

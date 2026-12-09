@@ -96,7 +96,7 @@ type ObservedBackend = ExecutionBackend & {
 };
 type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
 
-export interface ServiceJobMetadataV1 {
+interface ServiceJobMetadataV1 {
   adapterId: string; jobName: string; specDigest: string; registeredAt: string;
 }
 export interface ServiceSupervisorAdapter {
@@ -1560,7 +1560,10 @@ export class BackgroundWorkCoordinator {
     let cancelled = 0, uncertain = wakeups.uncertain;
     this.store.internal("background.work.draining", null, () => {
       for (const work of storedWorks(this.store)) {
-        if (work.state === "QUEUED" || work.state === "WAITING_EVENT") {
+        const pending = work.state === "QUEUED" || work.state === "WAITING_EVENT";
+        // Pending idle work has not started external execution for this
+        // occurrence; its durable wakeup is the restart recovery authority.
+        if (pending && work.idleProfileId === null) {
           this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "Cancelled during shutdown." });
           cancelled++;
         }

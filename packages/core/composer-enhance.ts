@@ -3,7 +3,7 @@ import {HarnessError,type RuntimeAdapter,type RunContext,type RuntimeEvent,type 
 import {modelOnlyTransportSessionId} from '../runtime/model-only.ts';
 
 export const ENHANCE_LIMITS={draftBytes:8*1024,projectBytes:8*1024,frameBytes:40*1024,outputBytes:24*1024,timeoutMs:15000} as const;
-export type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
+type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
 export interface EnhanceRequest {draft:string;target:EnhanceTarget}
 export interface EnhanceResult {draft:string;usedProjectContext:boolean;usage?:Partial<RuntimeUsage>}
 export interface ProjectNote {filename:string;text:string}
@@ -12,11 +12,11 @@ export interface ProjectNote {filename:string;text:string}
 export interface EnhanceBasis {modelId:string;accountId:string|null;assertCurrent():void;capture(signal:AbortSignal):Promise<ProjectNote[]|undefined>}
 interface Owner {context:RunContext;control:AbortController;basis?:EnhanceBasis;capturing?:Promise<ProjectNote[]|undefined>;usedProjectContext:boolean;creating?:Promise<RuntimeAdapter>;startup?:Promise<void>;closed:boolean;timedOut:boolean;closing?:Promise<void>;failure?:HarnessError;text:string;usage:Partial<RuntimeUsage>;result:Promise<EnhanceResult>;resolve(value:EnhanceResult):void;reject(error:unknown):void;timer:ReturnType<typeof setTimeout>}
 const same=(left:RunContext,right:RunContext)=>left.threadId===right.threadId&&left.runId===right.runId&&left.epoch===right.epoch;
-export const ENHANCE_INVALID_DRAFT='Enhancement requires a nonblank draft of at most 8 KiB.';
-export function assertEnhanceDraft(draft:string):void{if(typeof draft!=='string'||!draft.trim()||Buffer.byteLength(draft)>ENHANCE_LIMITS.draftBytes)throw new HarnessError('ENHANCE_INVALID_DRAFT',ENHANCE_INVALID_DRAFT);}
+const ENHANCE_INVALID_DRAFT='Enhancement requires a nonblank draft of at most 8 KiB.';
+function assertEnhanceDraft(draft:string):void{if(typeof draft!=='string'||!draft.trim()||Buffer.byteLength(draft)>ENHANCE_LIMITS.draftBytes)throw new HarnessError('ENHANCE_INVALID_DRAFT',ENHANCE_INVALID_DRAFT);}
 
 /** Strict single-key {"draft":"..."}; no fences, extra keys or control text. */
-export function parseEnhancement(text:string):string|null {
+function parseEnhancement(text:string):string|null {
  try{const output:unknown=JSON.parse(text);
   if(!/^\s*\{\s*"draft"\s*:\s*"(?:[^"\\]|\\.)*"\s*\}\s*$/u.test(text)||!output||typeof output!=='object'||Array.isArray(output)||Object.keys(output).length!==1)return null;
   const value=(output as {draft:unknown}).draft;

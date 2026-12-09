@@ -67,7 +67,12 @@ const widgetMountSchema = z.object({
   token: nonEmpty, mountId: nonEmpty, revision: z.number().int().nonnegative(),
 });
 const credentialMetadataSchema = z.object({ present: z.boolean(), version: z.number().int().nonnegative(), expiresAt: z.number().nullable() });
-const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty });
+const nullableFinite = z.number().finite().nullable();
+const composerPredictionUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty, usage: composerPredictionUsageSchema.optional() });
+export type ComposerPredictionResult = z.infer<typeof composerPredictionSchema>;
 const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional() });
 const modelsResponseSchema = z.object({ models: z.array(modelInfoSchema), error: z.string().optional() });
 const resourceTreeSchema = z.object({
@@ -81,7 +86,6 @@ const threadSearchSchema = z.object({ threadIds: z.array(nonEmpty) });
 const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional() });
 const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
 const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
-const nullableFinite = z.number().finite().nullable();
 const snapshotUsageSchema = z.looseObject({
   // Durable pre-ledger usage rows may carry only the counters they originally
   // recorded. Validate every field that is present without requiring fields
@@ -168,7 +172,7 @@ export function commandIdentity() {
 
 export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);
 export const getShellSettings = () => authenticated(() => fetch('/api/shell-settings', { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(shellSettingsSchema)) as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
-export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal) {
+export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal): Promise<ComposerPredictionResult> {
   return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
 }
 const composerEnhanceUsageSchema = z.object({
