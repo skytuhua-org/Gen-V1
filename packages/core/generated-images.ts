@@ -12,7 +12,7 @@ import { readBoundFile } from "./file-access.ts";
 export const ATTACHMENT_MAX_BYTES = 20 * 1024 * 1024;
 export const GENERATED_IMAGE_MAX_DIMENSION = 4096;
 
-export type GeneratedImageFormat = "png" | "jpeg" | "webp";
+type GeneratedImageFormat = "png" | "jpeg" | "webp";
 
 export interface ValidatedImage {
   format: GeneratedImageFormat;
@@ -186,7 +186,7 @@ export async function storeThreadAttachment(
   return writeThreadAttachment(store, threadId, extra?.fileName ?? `${uploadKey}-${label}`, label, data, extra?.id ?? commandId, extra?.provenance);
 }
 
-export interface GeneratedImageProvenance {
+interface GeneratedImageProvenance {
   model: string;
   promptSha256: string;
   size: string;

@@ -81,7 +81,7 @@ test('directory navigation rejects a file response from the previous selection',
  await expect(panel.locator('.live-files .panel-toolbar')).toContainText('next');await expect(panel.getByRole('region',{name:'File content'})).not.toContainText('Content from the previous directory');
 });
 
-async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean;malformedList?:boolean;review?:boolean}={}){
+async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean;malformedList?:boolean;review?:boolean;rightPanel?:boolean}={}){
  const state={head:'a'.repeat(40),revision:'c'.repeat(64),gitWrite:options.gitWrite??true,remoteHead:'a'.repeat(40)},actions:Record<string,any>[]=[],lists:string[]=[];
  let pendingCreate:Route|undefined,pendingReview:Route|undefined,holdCreate=false,holdReview=false;
  const receipts=new Map<string,{command:Record<string,any>;receipt:unknown}>();
@@ -91,8 +91,10 @@ async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWr
  await page.route('**/api/projects/project-one/pull-requests?*',route=>{lists.push(route.request().url());const items=[12,13].map(number=>({number,title:'PR '+number,url:'https://github.com/fixture/project/pull/'+number,state:'OPEN'}));return route.fulfill({json:options.malformedList?{repo:'fixture/project',items:[{...items[0],foreignEvidence:true}]}:{repo:'fixture/project',items}});});
  await page.route('**/api/projects/project-one/pull-requests/*?*',route=>{const number=Number(new URL(route.request().url()).pathname.split('/').at(-1));return route.fulfill({json:{item:{number,title:'PR '+number,headRefOid:state.remoteHead,state:'OPEN',files:[],statusCheckRollup:[]},head:state.head,revision:state.revision,canReview:true}});});
  await page.route('**/api/projects/project-one/actions',async route=>{const command=route.request().postDataJSON();actions.push(command);if(command.type==='create-pr'&&holdCreate){pendingCreate=route;return;}if(command.type==='review-pr'&&holdReview){pendingReview=route;return;}if(options.loseAcknowledgment){if(!receipts.has(command.id)){receipts.set(command.id,{command,receipt:receiptFor(command)});if(receipts.size===1)return route.fulfill({status:200,contentType:'application/json',body:'{"commandId":'});}const stored=receipts.get(command.id)!;expect(command).toEqual(stored.command);return route.fulfill({json:stored.receipt});}await route.fulfill({json:receiptFor(command)});});
- await page.goto('/shared-panels-check?project=1&pr-panels='+(options.kind??'pull-request')+(options.runActive?'&run-active=1':''));
- const panel=page.getByRole('region',{name:'first PR panel',exact:true});if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();else if(options.kind!=='diff'&&!options.malformedList)await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
+ await page.goto('/shared-panels-check?project=1'+(options.rightPanel?'':'&pr-panels='+(options.kind??'pull-request'))+(options.runActive?'&run-active=1':''));
+ const panel=options.rightPanel?page.getByRole('complementary',{name:'Workspace panel',exact:true}):page.getByRole('region',{name:'first PR panel',exact:true});
+ if(options.rightPanel)await openSurface(page,panel,options.kind==='diff'?'Diff':'Pull request');
+ if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();else if(options.kind!=='diff'&&!options.malformedList)await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
  return{panel,state,actions,lists,get effects(){return receipts.size;},holdCreate:()=>{holdCreate=true;},holdReview:()=>{holdReview=true;},releaseCreate:async()=>{await expect.poll(()=>Boolean(pendingCreate)).toBe(true);await pendingCreate!.fulfill({json:receiptFor(pendingCreate!.request().postDataJSON())});},releaseReview:async()=>{await expect.poll(()=>Boolean(pendingReview)).toBe(true);await pendingReview!.fulfill({json:receiptFor(pendingReview!.request().postDataJSON())});}};
 }
 
@@ -260,6 +262,26 @@ test('a tracked row without per-file review metadata stays visible but cannot be
  await expect(row).toContainText('Review identity is unavailable.');
 });
 
+test('the right workspace panel pressed Unviewed filter uses the active treatment',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'tracked.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true,rightPanel:true});
+ const filter=panel.getByRole('button',{name:'Unviewed',exact:true});
+ await expect(filter).toBeEnabled();
+ await expect(filter).toHaveAttribute('aria-pressed','false');
+ await filter.click();
+ await expect(filter).toHaveAttribute('aria-pressed','true');
+ const pressed=await filter.evaluate(element=>{const style=getComputedStyle(element);return {backgroundColor:style.backgroundColor,color:style.color,borderColor:style.borderColor,minHeight:style.minHeight};});
+ const expected=await page.evaluate(()=>{
+  const probe=document.createElement('div');probe.style.backgroundColor='var(--selection-bg)';probe.style.color='var(--text)';probe.style.borderColor='var(--accent-fg)';document.body.append(probe);
+  const style=getComputedStyle(probe),value={backgroundColor:style.backgroundColor,color:style.color,borderColor:style.borderColor};probe.remove();return value;
+ });
+ expect(pressed.backgroundColor).toBe(expected.backgroundColor);
+ expect(pressed.color).toBe(expected.color);
+ expect(pressed.borderColor).toBe(expected.borderColor);
+ expect(pressed.minHeight).toBe('28px');
+});
+
 test('viewed marks propagate across open panels without erasing another panel’s mark',async({page})=>{
  const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
  const files=[
@@ -291,12 +313,12 @@ test('reopened rows fade only for a new reopening in the mounted panel',async({p
  await expect(panel.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('b');
  state.revision='d'.repeat(64);
- await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+ await panel.locator('button[title="Refresh the changed-file list"]').click();
  await expect(row).toContainText('Changed since viewed');
  await expect(row).toHaveClass(/viewed-reopened/);
  expect(await row.evaluate(node=>getComputedStyle(node).animationName)).toBe('viewed-reopen-in');
  state.revision='e'.repeat(64);
- await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+ await panel.locator('button[title="Refresh the changed-file list"]').click();
  await expect(row).not.toHaveClass(/viewed-reopened/);
  await page.reload();
  await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();
@@ -314,7 +336,7 @@ test('reduced motion suppresses even a newly reopened row fade',async({page})=>{
  await expect(panel.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('b');
  state.revision='d'.repeat(64);
- await panel.getByRole('button',{name:'Refresh',exact:true}).click();
+ await panel.locator('button[title="Refresh the changed-file list"]').click();
  await expect(row).toContainText('Changed since viewed');
  await expect(row).toHaveClass(/viewed-reopened/);
  expect(await row.evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
@@ -329,7 +351,7 @@ test('a stale panel cannot reopen or erase a mark written from a refreshed panel
  await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('b');
  state.revision='d'.repeat(64);
- await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await second.locator('button[title="Refresh the changed-file list"]').click();
  await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await second.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
  await expect(second.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
@@ -347,7 +369,7 @@ test('an older panel’s mark is invalidated durably and does not reappear after
  await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('b');
  state.revision='d'.repeat(64);
- await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await second.locator('button[title="Refresh the changed-file list"]').click();
  await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
  await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
@@ -355,7 +377,7 @@ test('an older panel’s mark is invalidated durably and does not reappear after
  await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('a');
  state.revision='e'.repeat(64);
- await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await second.locator('button[title="Refresh the changed-file list"]').click();
  await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
  await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
@@ -369,14 +391,14 @@ test('a stale-panel mark cannot revive after the newer edit is reverted',async({
  await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('b');
  state.revision='d'.repeat(64);
- await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await second.locator('button[title="Refresh the changed-file list"]').click();
  await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
  await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
  await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
  files[0]!.review!.unstaged!.fingerprint=fp('a');
  state.revision='e'.repeat(64);
- await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await second.locator('button[title="Refresh the changed-file list"]').click();
  await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
  await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
@@ -395,18 +417,18 @@ test('a failed refresh does not gain causal authority over a newer viewed mark',
   return route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',gitWrite:state.gitWrite,files,diff:'',stagedDiff:'',truncated:false,review:{version:1,owner:'owner-fixture'}}});
  });
  failNext=true;
- await first.getByRole('button',{name:'Refresh',exact:true}).click();
+ await first.locator('button[title="Refresh the changed-file list"]').click();
  await expect(first.locator('.error-text[role="status"]').filter({hasText:'Synthetic refresh failure'})).toBeVisible();
  files.push({path:'b.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('b')}}});
  state.revision='d'.repeat(64);
- await second.getByRole('button',{name:'Refresh',exact:true}).click();
+ await second.locator('button[title="Refresh the changed-file list"]').click();
  await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await expect(second.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
  await second.getByRole('checkbox',{name:'Mark b.txt as viewed',exact:true}).click();
  await expect(second.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
  await page.waitForTimeout(100);
  state.revision='e'.repeat(64);
- await first.getByRole('button',{name:'Refresh',exact:true}).click();
+ await first.locator('button[title="Refresh the changed-file list"]').click();
  await expect(first.locator('.review-revision')).toHaveAttribute('title',state.revision);
  await expect(first.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
 });

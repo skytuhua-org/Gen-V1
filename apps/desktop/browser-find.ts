@@ -1,6 +1,6 @@
 import type {DesktopBrowserFindState} from '../../packages/desktop-contract/index.ts';
 
-export interface BrowserFindResult {matches:number;activeMatchOrdinal:number;finalUpdate:boolean}
+interface BrowserFindResult {matches:number;activeMatchOrdinal:number;finalUpdate:boolean}
 export interface BrowserFindNative {
  findInPage(text:string,options:{findNext:boolean;forward:boolean}):number;
  stopFindInPage(action:'clearSelection'|'keepSelection'):void;
@@ -66,4 +66,3 @@ export function createBrowserFind(native:BrowserFindNative,alive:()=>boolean,emi
   },
  };
 }
-export function closedBrowserFindState(openRequest=0):DesktopBrowserFindState{return {...closed,openRequest};}
