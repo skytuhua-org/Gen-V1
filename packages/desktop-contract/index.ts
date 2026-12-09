@@ -55,7 +55,7 @@ export interface DesktopSettingsExportResult {status:'saved'|'cancelled';admitte
 export type ExplorerIntegrationState='enabled'|'disabled'|'partial'|'unknown';
 export interface ExplorerIntegrationStatus {state:ExplorerIntegrationState;enabled:boolean;marker:0|1|null}
 export type DesktopThreadExportResult = DesktopMemoryExportResult;
-export interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
+interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
 export interface DesktopLoginItemState {available:boolean;openAtLogin:boolean;enabledByWindows:boolean;startHidden:boolean}
 export interface DesktopLoginItemChange {openAtLogin:boolean;startHidden:boolean}
 export interface DesktopSpellcheckState {enabled:boolean;language:string|null}
