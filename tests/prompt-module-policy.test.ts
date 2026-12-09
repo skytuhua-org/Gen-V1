@@ -342,6 +342,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(receiptLane.plainAnswerPrompt).not.toContain('resourceId');
   expect(receiptLane.plainAnswerPrompt).not.toContain('Inspect evidence data');
   expect(receiptLane.plainAnswerPrompt).not.toContain('operation ledger');
+  expect(receiptLane.plainAnswerPrompt).not.toContain('Original scoped task');
 
   store.internal('fixture.failedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
     ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'failed', error: 'Write conflict.',
@@ -360,7 +361,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const missingSummaryLane = await hermesSettings(store, receiptInput, optedIn);
   expect(missingSummaryLane.plainAnswerLane).toBe(true);
   expect(missingSummaryLane.hostTools).toEqual([]);
-  expect(missingSummaryLane.plainAnswerPrompt).toBe('Host receipt: approved file replacement finished with status "succeeded". Path: "src/solve.mjs".');
+  expect(missingSummaryLane.plainAnswerPrompt).toBe('Host receipt: approved file replacement finished with status "succeeded". Path: "src/solve.mjs". Original scoped task: ' + JSON.stringify(task) + '.');
   store.internal('fixture.malformedChangeSummary', input.threadId, () => store.put('operation', 'operation', input.threadId, {
     ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
     args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before', changeSummary: 42 },
