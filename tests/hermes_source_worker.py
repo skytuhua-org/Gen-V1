@@ -175,6 +175,47 @@ class ACPStreamParserFixture(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, 'bounded limit'):
             parser.feed('{"id":"' + ('x' * (1024 * 1024)))
 
+    def test_terminal_complete_tool_json_recovers_missing_close_delimiter(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"path": "scenario.json"})}})
+        out = self.parse(['safe <tool_call>' + body])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.name, 'repository_read')
+        self.assertEqual(calls[0].function.arguments, '{"path": "scenario.json"}')
+
+    def test_missing_close_delimiter_does_not_recover_malformed_or_nonterminal_json(self):
+        valid = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}})
+        nonterminal = self.parse(['safe <tool_call>' + valid + ' trailing'])
+        self.assertEqual(''.join(value for kind, value in nonterminal if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in nonterminal if kind == 'tool_call'])
+        incomplete = self.parse(['safe <tool_call>' + valid[:-1]])
+        self.assertEqual(''.join(value for kind, value in incomplete if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in incomplete if kind == 'tool_call'])
+        invalid_call = valid.replace('"repository_read"', '7')
+        malformed = self.parse(['safe <tool_call>' + invalid_call])
+        self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
+    def test_missing_close_delimiter_rejects_wrapped_tool_call_envelopes(self):
+        call = {"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}}
+        for body in (json.dumps([call]), json.dumps({"tool_calls": [call]})):
+            out = self.parse(['safe <tool_call>' + body])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_tool_example_inside_quoted_replacement_does_not_break_xml_call(self):
+        example = '<tool_call>{"id":"demo","type":"function","function":{"name":"example","arguments":"{}"}}</tool_call>'
+        arguments = json.dumps({"path": "src/solve.mjs", "content": "replace with " + example})
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": arguments}})
+        for close in ('', '</tool_call>'):
+            out = self.parse(['safe <tool_call>' + body + close])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            calls = [value for kind, value in out if kind == 'tool_call']
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0].function.name, 'file_replace_prepare')
+            self.assertEqual(calls[0].function.arguments, arguments)
+
     def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
         out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {"a":"<", "b":1} after')
