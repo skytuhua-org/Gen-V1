@@ -1,5 +1,5 @@
 import { defineConfig, type PlaywrightTestConfig, type ReporterDescription } from '@playwright/test';
-import { resolve } from 'node:path';
+import { isAbsolute, relative, resolve, sep } from 'node:path';
 
 type Config = PlaywrightTestConfig;
 type Use = NonNullable<Config['use']>;
@@ -43,11 +43,18 @@ type E2eConfigOptions = {
 
 export function e2ePlaywrightConfig(options: E2eConfigOptions) {
   const { output, webServer } = options;
-  const rawOutputDir = output.dirEnv ? process.env[output.dirEnv] ?? output.dir : output.dir;
+  const outputOverride = output.dirEnv ? process.env[output.dirEnv] : undefined;
+  if (outputOverride !== undefined && outputOverride.trim() === '') throw new Error(`${output.dirEnv} must name a non-blank Playwright output directory.`);
+  const rawOutputDir = outputOverride ?? output.dir;
   // Resolve beneath the config directory so consumers importing the config
   // (e.g. the output-boundary contract test) observe the same absolute path
   // Playwright computes at runtime.
-  const outputDir = resolve(import.meta.dirname, rawOutputDir);
+  const configDir = resolve(import.meta.dirname);
+  const outputDir = resolve(configDir, rawOutputDir);
+  const comparePath = (path: string) => process.platform === 'win32' ? path.toLowerCase() : path;
+  const outputToConfig = relative(comparePath(outputDir), comparePath(configDir));
+  const outsideOutput = outputToConfig === '..' || outputToConfig.startsWith('..' + sep) || isAbsolute(outputToConfig);
+  if (!outsideOutput) throw new Error('The Playwright output directory must not contain the e2e config and test source directory.');
   const reporter: Config['reporter'] = output.jsonEnv
     ? [['list'], ['json', { outputFile: process.env[output.jsonEnv] ?? `${output.dir}/results.json` }]] as ReporterDescription[]
     : options.reporter;
