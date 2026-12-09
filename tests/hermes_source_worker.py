@@ -236,6 +236,22 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_nested_tool_call_json_example_remains_public_across_chunks(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + '} done'
+        pieces = [raw[index:index + 7] for index in range(0, len(raw), 7)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_nested_function_json_example_without_id_remains_public_across_chunks(self):
+        nested = json.dumps({"function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + '} done'
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_malformed_closed_tool_block_is_withheld_without_swallowing_answer(self):
         raw = '<tool_call>{"id":"x","type":"function","function":{"arguments":"{}"}}</tool_call>answer'
         out = self.parse([raw])

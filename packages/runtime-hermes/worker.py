@@ -140,7 +140,7 @@ class ACPStreamParser:
         """Whether incomplete text can still be the security-sensitive bare-call envelope.
 
         The bare-call bridge only recognizes an object whose first meaningful key is
-        literally id or type. Other ordinary braces are prose and must not be held
+        literally id or type. Unquoted ordinary braces are prose and must not be held
         hostage to a possible future JSON completion.
         """
         index = 1
@@ -165,8 +165,20 @@ class ACPStreamParser:
                 return False
             index += 1
 
+    def _quoted_json_key_prefix(self, text):
+        """Whether incomplete text is inside an object whose first key is quoted.
+
+        Nested braces in such an object belong to that object until raw_decode finds
+        its end; rescanning them as fresh candidates can misclassify nested examples
+        as top-level protocol.
+        """
+        index = 1
+        while index < len(text) and text[index].isspace():
+            index += 1
+        return index < len(text) and text[index] == '"'
+
     def _emit_text_or_json(self, text, out, final):
-        """Emit ordinary text immediately, but hold a possible bare-JSON call until complete."""
+        """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
         while text:
             brace = text.find("{")
             if brace < 0:
@@ -186,15 +198,10 @@ class ACPStreamParser:
                     if not compact.startswith('{"id":') and not compact.startswith('{"type":"function"'):
                         out.append(("text", text))
                     return ""
-                if self._possible_bare_protocol_prefix(text):
+                if self._possible_bare_protocol_prefix(text) or self._quoted_json_key_prefix(text):
                     return text
-                next_brace = text.find("{", 1)
-                if next_brace < 0:
-                    out.append(("text", text))
-                    return ""
-                out.append(("text", text[:next_brace]))
-                text = text[next_brace:]
-                continue
+                out.append(("text", text))
+                return ""
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
             if calls and not cleaned:
