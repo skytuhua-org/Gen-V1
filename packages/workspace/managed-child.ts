@@ -36,7 +36,7 @@ function validRelativePath(value){
  if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
  if(/^[a-zA-Z]:/.test(value)||/^[\\/]/.test(value))return false;
  const parts=value.split(/[\\/]/);
- if(parts.some(part=>!part||part==='.'||part==='..'||part!==part.trim()||part.endsWith('.')))return false;
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')))return false;
  return !parts.some(part=>{const lower=part.toLowerCase();return lower==='.git'||lower==='.harness-directory-guard';});
 }
 function verifyParentChain(root,parts){
@@ -274,7 +274,7 @@ export function validManagedChildRelativePath(value:string):boolean{
  if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
  if(/^[a-zA-Z]:/.test(value)||/^[\\/]/.test(value))return false;
  const parts=value.split(/[\\/]/);
- if(parts.some(part=>!part||part==='.'||part==='..'||part!==part.trim()||part.endsWith('.')))return false;
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')))return false;
  return !parts.some(part=>{const lower=part.toLowerCase();return lower==='.git'||lower==='.harness-directory-guard';});
 }
 /** Production M08 managed-child seam. The proof hook allocates/validates the

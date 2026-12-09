@@ -26,7 +26,7 @@ describe('managed child host path validation', () => {
     expect(validManagedChildRelativePath(value)).toBe(false);
   });
 
-  it.each(['file.txt', 'dir/file.txt', 'dir\\file.txt', '.gitx/file.txt', 'nested/normal.txt'])('accepts ordinary relative path %j', (value) => {
+  it.each(['file.txt', 'dir/file.txt', 'dir\\file.txt', '.gitx/file.txt', 'nested/normal.txt', ' leading-space.txt', 'nbspace-end\u00a0'])('accepts ordinary relative path %j', (value) => {
     expect(validManagedChildRelativePath(value)).toBe(true);
   });
 
@@ -46,6 +46,17 @@ describe.skipIf(process.platform !== 'win32')('managed child embedded worker rea
       expect(read.status, read.stderr).toBe(0);
       expect(read.stdout).toContain('"text":"abc"');
       expect(read.stdout).toContain('ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad');
+    } finally { rmSync(join(writeRoot, name), { force: true }); }
+  });
+
+  it('round-trips a filename ending in a nonbreaking space', () => {
+    const name = `bounded-${randomUUID()}\u00a0`;
+    try {
+      const write = runWorker({ operation: 'write', path: name, text: 'abc' });
+      expect(write.status, write.stderr).toBe(0);
+      const read = runWorker({ operation: 'read', path: name });
+      expect(read.status, read.stderr).toBe(0);
+      expect(read.stdout).toContain('"text":"abc"');
     } finally { rmSync(join(writeRoot, name), { force: true }); }
   });
 
@@ -82,13 +93,18 @@ describe.skipIf(process.platform !== 'win32')('managed child embedded worker rea
   });
 
   it.each([
-    '.git', '.git/config', '.git ', '.git.', 'nested/.git/config', '.harness-directory-guard', '.', '..', '../x', 'x/../y', '.. ', 'x/.. /y', '/absolute/path', 'C:/outside', 'C:relative',
+    '.git', '.git/config', '.git ', '.git.', 'nested/.git/config', '.harness-directory-guard', '.', '..', '../x', 'x/../y', '.. ', 'x/.. /y', 'file ', '/absolute/path', 'C:/outside', 'C:relative',
   ])('rejects embedded unsafe path %j before any effect', (value) => {
-    const result = runWorker({ operation: 'write', path: value, text: 'must-not-write' });
-    expect(result.status).toBe(2);
-    expect(result.stderr).toContain('invalid path');
-    expect(result.stdout).not.toContain('GEN_RESULT');
-    rmSync('C:/outside', { force: true });
+    const probe = `C:/managed-child-probe-${randomUUID()}`;
+    const attempted = value === 'C:/outside' ? probe : value;
+    try {
+      const result = runWorker({ operation: 'write', path: attempted, text: 'must-not-write' });
+      expect(result.status).toBe(2);
+      expect(result.stderr).toContain('invalid path');
+      expect(result.stdout).not.toContain('GEN_RESULT');
+    } finally {
+      if (attempted === probe) rmSync(probe, { force: true });
+    }
   });
 
   it('rejects nested metadata and dot-segment writes without creating their public targets', () => {
