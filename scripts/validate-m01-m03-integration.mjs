@@ -209,16 +209,13 @@ async function validate() {
   };
   const pathGuardWarmupScript = [
     "import {withPathGuard,warmWindowsPathGuardCache} from './packages/core/file-access.ts';",
-    "import {existsSync,mkdirSync,readdirSync,rmSync} from 'node:fs';",
-    "import {join} from 'node:path';",
-    "import {tmpdir} from 'node:os';",
+    "import {mkdirSync,rmSync} from 'node:fs';",
     "void(async()=>{const started=performance.now(),probe=process.env.M01_M03_PATH_GUARD_PROBE;",
     "const warmed=warmWindowsPathGuardCache(120000);",
     "let status='unavailable';",
     "try{mkdirSync(probe,{recursive:true});await withPathGuard([{path:probe,leaf:false}],new AbortController().signal,async()=>{},undefined,{startupAcquisition:true});status='acquired';}catch{status='acquisition-failed'}",
     "finally{rmSync(probe,{recursive:true,force:true});}",
-    "const cache=join(process.env.LOCALAPPDATA??tmpdir(),'Gen','path-guard');",
-    "const compiledCache=warmed||(existsSync(cache)&&readdirSync(cache).some(name=>name.endsWith('.exe')));",
+    "const compiledCache=warmed;",
     "console.log('M01_M03_PATH_GUARD_WARMUP='+JSON.stringify({status,compiledCache,durationMs:Math.round(performance.now()-started)}));})();",
   ].join('');
   const version = await run('00-package-manager', ['--version'], 30_000);
