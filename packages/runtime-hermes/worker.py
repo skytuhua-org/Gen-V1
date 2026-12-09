@@ -283,6 +283,29 @@ class ACPStreamParser:
         except Invalid:
             return "invalid", None
 
+    def _invalid_protocol_shape(self, text):
+        """Recognize malformed bare-call envelopes without mistaking set/prose examples for protocol."""
+        compact = "".join(text.split())
+        if compact.startswith('{"id":') or compact.startswith('{"type":"function"'):
+            return True
+        match = re.match(r'^\{\s*"(id|type)"', text)
+        if not match:
+            return False
+        index = match.end()
+        while index < len(text) and text[index] in " \t\r\n":
+            index += 1
+        if index >= len(text) or text[index] in ",}":
+            # Set notation such as {"id", "type"} is prose, not a key/value object.
+            return False
+        if match.group(1) == "id":
+            return ('"type":"function"' in compact or '"type":function' in compact
+                    or '"type""function"' in compact)
+        if index < len(text) and text[index] == ":":
+            index += 1
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+        return text.startswith('"function"', index) or text.startswith('function', index)
+
     def _scan_invalid_object(self, text):
         """Consume the balanced shape of an already invalid object candidate.
 
@@ -354,11 +377,7 @@ class ACPStreamParser:
                     out.append(("text", "{"))
                     text = text[1:]
                     continue
-                compact = "".join(text.split())
-                # Only a key/value prefix with protocol shape is hidden. Python-set
-                # notation such as {"id", "type"} is ordinary prose even though
-                # its first quoted word resembles a protocol key.
-                suppress = compact.startswith('{"id":') or compact.startswith('{"type":"function"')
+                suppress = self._invalid_protocol_shape(text)
                 self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress}
                 continue
             raw = text[:end]
