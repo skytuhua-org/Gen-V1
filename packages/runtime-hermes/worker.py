@@ -285,26 +285,19 @@ class ACPStreamParser:
 
     def _invalid_protocol_shape(self, text):
         """Recognize malformed bare-call envelopes without mistaking set/prose examples for protocol."""
-        compact = "".join(text.split())
-        if compact.startswith('{"id":') or compact.startswith('{"type":"function"'):
-            return True
-        match = re.match(r'^\{\s*"(id|type)"', text)
-        if not match:
-            return False
-        index = match.end()
-        while index < len(text) and text[index] in " \t\r\n":
-            index += 1
-        if index >= len(text) or text[index] in ",}":
-            # Set notation such as {"id", "type"} is prose, not a key/value object.
-            return False
-        if match.group(1) == "id":
-            return ('"type":"function"' in compact or '"type":function' in compact
-                    or '"type""function"' in compact)
-        if index < len(text) and text[index] == ":":
-            index += 1
-            while index < len(text) and text[index] in " \t\r\n":
-                index += 1
-        return text.startswith('"function"', index) or text.startswith('function', index)
+        # The bare upstream call envelope has one canonical top-level order:
+        # id?, type=function, then function. Malformed typo variants are internal
+        # only when those same top-level fields remain adjacent. A nested or
+        # later type marker is example content, and an unquoted token such as
+        # functionName is an ordinary JavaScript/prose value rather than the
+        # exact protocol literal.
+        string = r'"(?:\\.|[^"\\])*"'
+        function_value = r'(?:"function"|function(?=[\s,}]|$))'
+        id_first = (r'^\{\s*"id"\s*:?\s*' + string + r'\s*,?\s*"type"\s*:?\s*'
+                    + function_value + r'\s*,?\s*"function"\s*:')
+        type_first = (r'^\{\s*"type"\s*:?\s*' + function_value
+                      + r'\s*,?\s*"function"\s*:')
+        return re.match(id_first, text) is not None or re.match(type_first, text) is not None
 
     def _scan_invalid_object(self, text):
         """Consume the balanced shape of an already invalid object candidate.

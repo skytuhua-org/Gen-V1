@@ -307,6 +307,25 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_javascript_type_identifier_example_remains_public(self):
+        example = '{"type": functionName}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_type_marker_after_closed_id_example_does_not_hide_the_example(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        example = '{"id" "x"} '
+        out = self.parse([example + call])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_nested_type_marker_inside_id_example_does_not_hide_the_example(self):
+        example = '{"id" "x","nested":{"type":"function","function":{"name":"skill_view"}}}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_malformed_bare_protocol_never_leaks_across_chunks(self):
         malformed = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"},}'
         parser = self.worker_module.ACPStreamParser(self.extract)
