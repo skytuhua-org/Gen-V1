@@ -1154,7 +1154,7 @@ class Worker:
             if self.cancelled.is_set():
                 data["cancelled"] = True
                 return
-            if params.get("answerLane") == "scoped-coding" and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
+            if params.get("answerLane") in ("scoped-coding", "project-coding") and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
                 original_budget_fallback = self.agent._handle_max_iterations
                 def scoped_budget_fallback(messages, api_call_count, _original=original_budget_fallback):
                     last = messages[-1] if messages else None
@@ -1179,7 +1179,7 @@ class Worker:
             finally:
                 finish_writes()
                 self.foreground_active = False
-            if params.get("answerLane") == "scoped-coding":
+            if params.get("answerLane") in ("scoped-coding", "project-coding"):
                 canonicalize_scoped_prepared_result(result, bool(getattr(self.agent, "_incremental_persistence_failed", False)))
             result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
             self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages

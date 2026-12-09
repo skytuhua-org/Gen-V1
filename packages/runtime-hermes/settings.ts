@@ -98,7 +98,7 @@ async function largeFileRetrievalExcerpts(store:Store,grant:ResourceGrant,files:
  return selected.sort((a,b)=>b.score-a.score||a.excerpt.path.localeCompare(b.excerpt.path)||a.excerpt.line-b.excerpt.line).slice(0,4).map(candidate=>candidate.excerpt);
 }
 
-async function compactRepositoryInventory(store:Store,grant:ResourceGrant,threadId:string,taskText=''):Promise<CompactRepositoryInventory|undefined>{
+async function compactRepositoryInventory(store:Store,grant:ResourceGrant,threadId:string,taskText='',forceProvenance=false):Promise<CompactRepositoryInventory|undefined>{
  const root=grant.path;
  const projectId=store.get<Thread>('thread',threadId)?.projectId??null;
  const filePolicy=agentFilePolicyMatchers(store,projectId);
@@ -126,7 +126,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
  if(truncated||serialized.length>4096)return undefined;
  const inventory=`\n\nRepository inventory JSON (host metadata): ${serialized}`;
  const result:CompactRepositoryInventory={inventory,fileCount:Object.keys(files).length,primedCount:0,retrievedCount:0,hasUnprimedCompact:false,hasLargeFiles:Object.values(files).some(size=>size>8192)};
- const exposeProvenance=PROVENANCE_REQUEST_PATTERN.test(taskText);
+ const exposeProvenance=forceProvenance||PROVENANCE_REQUEST_PATTERN.test(taskText);
  const paths=Object.keys(files).filter(path=>files[path]<=1024),primedSmallPaths=new Set<string>();
  if(paths.length&&paths.length<=4&&paths.reduce((sum,path)=>sum+files[path],0)<=2048){
   const decoder=new TextDecoder('utf-8',{fatal:true});
@@ -228,6 +228,8 @@ const DIRECT_TOOL_DESCRIPTIONS: Record<string, string> = {
  repository_files: 'List granted project files; bounded, no symlinks.',
  repository_search: 'Fixed-string search granted UTF-8 files; bounded excerpts and hashes.',
  repository_read: 'Read one granted UTF-8 file with SHA-256 provenance.',
+ file_replace_prepare: 'Prepare one existing UTF-8 file replacement conditional on exact SHA-256; execution requires approval.',
+ repository_test_prepare: 'Prepare exactly node --test -- one named test file; approval executes project code.',
 };
 
 function implicitSoleProjectTool(tool: NonNullable<HermesSettings['hostTools']>[number]): NonNullable<HermesSettings['hostTools']>[number] {
@@ -266,7 +268,7 @@ const directLaneTool = <T extends { name: string; parameters: Record<string, unk
   const parameters = { ...tool.parameters };
   delete parameters.$schema;
   const required = Array.isArray(parameters.required) ? [...parameters.required] : [];
-  const exactKeys = tool.name === 'file_replace_prepare' ? ['path', 'changeSummary'] : tool.name === 'repository_read' ? ['path'] : [];
+  const exactKeys = tool.name === 'file_replace_prepare' ? ['path', 'changeSummary'] : tool.name === 'repository_read' ? ['path'] : tool.name === 'repository_search' ? ['query'] : tool.name === 'repository_test_prepare' ? ['testFile'] : [];
   for (const key of exactKeys) if (!required.includes(key)) required.push(key);
   if (required.length) parameters.required = required;
   return { ...tool, parameters };
@@ -310,13 +312,16 @@ const SCOPED_FILE_PATH = /(?:^|\s)(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9_.-]
 const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
 const SCOPED_MULTI_FILE_TASK = /\b(?:multi-file|multiple files)\b|\bcoordinating\b[^\n.]*\bmodules?\b/i;
 
-function hasMultipleAuthorizedWritePaths(text: string): boolean {
+function authorizedWritePaths(text: string): string[] {
+  const paths = new Set<string>();
   for (const authorization of text.matchAll(/\b(?:may|can|are\s+allowed\s+to)\s+edit\b([\s\S]{0,800}?)(?:\bonly\b|[;\n!?]|$)/gi)) {
-    const paths = new Set<string>();
     for (const match of authorization[1].matchAll(new RegExp(SCOPED_FILE_PATH_CAPTURE.source, 'g'))) if (match[2]) paths.add(match[2]);
-    if (paths.size > 1) return true;
   }
-  return false;
+  return [...paths];
+}
+
+function hasMultipleAuthorizedWritePaths(text: string): boolean {
+  return authorizedWritePaths(text).length > 1;
 }
 const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
 const SCOPED_CODING_PREPARATION_SUFFIX = ' include a concise changeSummary with file_replace_prepare, keep edits within the user-authorized file, never touch verification files or invent test results. After preparing a replacement, stop without claiming it was written.';
@@ -324,6 +329,11 @@ const scopedCodingPreparationGuidance = (primedTarget: boolean) => (primedTarget
 const SCOPED_CODING_RECEIPT_GUIDANCE = ' When a success write receipt arrives, the replacement is confirmed fact: report the outcome directly in user terms, stating which file was updated and what the change now does, without mentioning receipts, operations, approval mechanics or inspection disclaimers.';
 const SCOPED_CODING_RESULT_DISCIPLINE = ' Never claim independent inspection or tests; omit verification claims entirely rather than disclaiming them. You may note user-declared scope constraints respected, such as verification files left untouched. Do not request unavailable evidence. Stop.';
 const scopedCodingSystemPrompt = (hasActiveSkills: boolean, receiptContinuation: boolean, primedTarget = false) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the scoped coding fix directly' + (receiptContinuation ? '' : ' using only ' + (primedTarget ? 'file_replace_prepare' : 'repository_read and file_replace_prepare') + ' with the implicit grant') + '.' + directSkillGuidance(hasActiveSkills) + (receiptContinuation ? SCOPED_CODING_RECEIPT_GUIDANCE : scopedCodingPreparationGuidance(primedTarget)) + SCOPED_CODING_RESULT_DISCIPLINE;
+const PROJECT_CODING_ACTION = /\b(?:repair|implement|fix|correct|update|modify)\b/i;
+const PROJECT_CODING_SCOPE_CONSTRAINT = /\b(?:may|can|are\s+allowed\s+to)\s+edit\b[\s\S]{0,800}?\bonly\b|\bkeep edits within\b|\bedit only\b|\bonly edit\b/i;
+const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant existing files before writing. Keep writes within user-authorized paths and never touch verification files. Prepare at most one file replacement in a turn with file_replace_prepare, exact current SHA-256, complete content and concise changeSummary. After preparing a replacement, stop without claiming it was written. If no visible authorized test file exists, continue the implementation anyway; never invent verification or refuse solely because verification is unavailable.';
+const PROJECT_CODING_RECEIPT_GUIDANCE = ' A success write receipt confirms one prepared replacement. Continue the remaining bounded repair without repeating completed writes. Prepare at most one further replacement in a turn; when no further change is needed, report the outcome honestly without inventing verification.';
+const projectCodingSystemPrompt = (hasActiveSkills: boolean, receiptContinuation: boolean) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the bounded multi-file coding repair directly using only the supplied project tools and implicit grant.' + directSkillGuidance(hasActiveSkills) + (receiptContinuation ? PROJECT_CODING_RECEIPT_GUIDANCE : PROJECT_CODING_PREPARATION_GUIDANCE) + ' Never claim independent inspection, execution or tests unless a host receipt proves them.';
 
 export function plainAnswerText(prompt: string): string {
   const marker = /^Input [^\n]+:\n/m.exec(prompt);
@@ -370,6 +380,12 @@ function scopedCodingText(text: string): boolean {
   return Boolean(text) && text.length <= 1200 && SCOPED_EDIT_ACTION.test(text)
     && SCOPED_EDIT_CONSTRAINT.test(text) && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text)
     && !SCOPED_VERIFICATION_EXECUTION.test(text) && !SCOPED_MULTI_FILE_TASK.test(text) && !hasMultipleAuthorizedWritePaths(text);
+}
+
+function projectCodingText(text: string): boolean {
+  return Boolean(text) && text.length <= 2400 && PROJECT_CODING_ACTION.test(text)
+    && SCOPED_EDIT_TARGET.test(text) && SCOPED_FILE_PATH.test(text) && PROJECT_CODING_SCOPE_CONSTRAINT.test(text)
+    && (SCOPED_MULTI_FILE_TASK.test(text) || hasMultipleAuthorizedWritePaths(text));
 }
 
 function currentInputMessages(store: Store, input: StartRun): Set<string> {
@@ -428,6 +444,52 @@ function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thr
     return input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && scopedCodingText(text);
   }
   return codingReceiptContinuation(store, input, thread, grant, priorMessages);
+}
+
+/** A bounded multi-file coding lane may continue across exact approved file
+ * replacement receipts. Later user turns must be host executor receipts only;
+ * any real user steering returns to the full surface. */
+function projectCodingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): false | { writePaths: string[] } {
+  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return false;
+  const operationId = input.inputId.slice('operation-result:'.length);
+  const operation = store.get<Operation>('operation', operationId);
+  if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
+    || !['succeeded', 'failed', 'cancelled', 'unknown'].includes(operation.status)
+    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+  const args = operation.args;
+  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+  const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
+  const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
+  if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT || !projectCodingText(userTurns[0] ?? '')) return false;
+  const writePaths = authorizedWritePaths(userTurns[0] ?? '');
+  if (!writePaths.length || !writePaths.includes(args.path)) return false;
+  return userTurns.slice(1).every(turn => /^Executor receipt: operation /.test(turn.trim()))
+    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId) ? { writePaths } : false;
+}
+
+/** Conservative bounded multi-file coding lane for first-turn project repairs
+ * with an explicit write-path allowlist. It keeps dynamic tool search and
+ * generic skills out of the write loop while preserving one-operation-at-a-time
+ * approval custody. */
+function projectCodingLane(store: Store, input: StartRun | undefined, thread: Thread | null,
+  promptModules: boolean): false | { writePaths: string[] } {
+  if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
+    || thread.mode === 'plan' || (thread.status !== 'working' && thread.status !== 'awaiting_input')
+    || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
+    || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
+    || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
+    || (input.inputIds ?? [input.inputId]).length !== 1 || input.resources.length !== 1) return false;
+  const [grant] = input.resources;
+  if (grant.kind !== 'project' || grant.writable !== true || grant.threadId !== thread.id
+    || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
+  const priorMessages = priorConversationMessages(store, thread, input);
+  const text = plainAnswerText(input.prompt);
+  if (!priorMessages.length) {
+    if (!(input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && projectCodingText(text))) return false;
+    const writePaths = authorizedWritePaths(text);
+    return writePaths.length ? { writePaths } : false;
+  }
+  return projectCodingReceiptContinuation(store, input, thread, grant, priorMessages);
 }
 
 /** Conservative eval-only read-only repository lane. The explicit no-edit
@@ -559,8 +621,10 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const plain=plainAnswerEveryday(store,input,thread,hostTools,options?.promptModules===true&&!work);
  const repositoryLane=readOnlyRepositoryLane(store,input,thread,options?.promptModules===true&&!work);
  const codingLane=scopedCodingLane(store,input,thread,options?.promptModules===true&&!work);
- const directLane=plain||repositoryLane||codingLane;
+ const projectLane=projectCodingLane(store,input,thread,options?.promptModules===true&&!work);
+ const directLane=plain||repositoryLane||codingLane||projectLane;
  const repositoryInventory=repositoryLane?await compactRepositoryInventory(store,input!.resources[0],input!.threadId,plainAnswerText(input!.prompt ?? '')):undefined;
+ const projectInventory=projectLane?await compactRepositoryInventory(store,input!.resources[0],input!.threadId,plainAnswerText(input!.prompt ?? ''),true):undefined;
  const primedEvidence=Boolean(repositoryInventory?.smallEvidence),retrievalEvidence=Boolean(repositoryInventory?.retrievedCount);
  const completeSnapshot=Boolean(repositoryInventory?.smallEvidence)&&repositoryInventory!.fileCount>0&&repositoryInventory!.fileCount===repositoryInventory!.primedCount;
  const inventoryComplete=Boolean(repositoryInventory);
@@ -569,17 +633,20 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const codingTargetEvidence=codingLane&&!codingReceiptContinuation&&!hasActiveSkills?await scopedCodingTargetEvidence(store,input!.resources[0],input!.threadId,plainAnswerText(input!.prompt ?? '')):undefined;
  const codingPrimed=Boolean(codingTargetEvidence);
  const codingTools=hostTools.filter(tool=>(codingPrimed?['file_replace_prepare']:['repository_read','file_replace_prepare']).includes(tool.name)).map(directLaneTool);
- const laneTools=(repositoryLane?repositoryTools:codingReceiptContinuation?[]:codingLane?codingTools:[]).map(implicitSoleProjectTool);
+ const projectReceiptContinuation=projectLane&&input!.inputId.startsWith('operation-result:');
+ const projectTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read','file_replace_prepare','repository_test_prepare'].includes(tool.name)).map(directLaneTool);
+ const laneTools=(repositoryLane?repositoryTools:codingReceiptContinuation?[]:codingLane?codingTools:projectLane?projectTools:[]).map(implicitSoleProjectTool);
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
- const laneResourceSuffix=repositoryLane?(completeSnapshot?'\n\nComplete repository snapshot evidence is host-supplied.':'\n\nRepository tools use the sole granted read-only project implicitly.'+(repositoryInventory?.inventory??''))+(repositoryInventory?.evidence??''):codingLane?(codingPrimed?'\n\nThe sole writable project grant is implicit.':'\n\nRepository tools use the sole granted writable project implicitly.')+(codingTargetEvidence?.evidence??''):'';
+ const laneResourceSuffix=repositoryLane?(completeSnapshot?'\n\nComplete repository snapshot evidence is host-supplied.':'\n\nRepository tools use the sole granted read-only project implicitly.'+(repositoryInventory?.inventory??''))+(repositoryInventory?.evidence??''):codingLane?(codingPrimed?'\n\nThe sole writable project grant is implicit.':'\n\nRepository tools use the sole granted writable project implicitly.')+(codingTargetEvidence?.evidence??''):projectLane?'\n\nRepository tools use the sole granted writable project implicitly.'+(projectInventory?.inventory??'')+(projectInventory?.evidence??''):'';
  const repositorySystemPrompt=repositoryLane?(completeSnapshot?completeSnapshotRepositorySystemPrompt(hasActiveSkills,plainAnswerText(input?.prompt ?? '')):readOnlyRepositorySystemPrompt(hasActiveSkills,plainAnswerText(input?.prompt ?? ''),primedEvidence,inventoryComplete,{hasUnprimedCompact:repositoryInventory?.hasUnprimedCompact??true,hasRetrieval:retrievalEvidence,hasLargeFiles:repositoryInventory?.hasLargeFiles??true}))+directMemorySuffix(repositoryLane.memory):undefined;
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane||hasActiveSkills,allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):plain?plainAnswerSystemPrompt(plain.memory):hostSystemPrompt(input?.memory,modules)),input?.personalInstructions),
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):projectLane?projectCodingSystemPrompt(hasActiveSkills,projectReceiptContinuation):plain?plainAnswerSystemPrompt(plain.memory):hostSystemPrompt(input?.memory,modules)),input?.personalInstructions),
   hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
-  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),...(codingLane&&codingPrimed?{scopedCodingPrimed:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
+  ...(projectLane?{projectCodingWritePaths:projectLane.writePaths}:{}),
+  ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':projectLane?'project-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),...(codingLane&&codingPrimed?{scopedCodingPrimed:true}:{}),plainAnswerPrompt:plainAnswerText(input!.prompt)+laneResourceSuffix}:{}),
  };
 }
