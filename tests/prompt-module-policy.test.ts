@@ -232,7 +232,7 @@ it('preserves read-only automatic skill admission in a direct lane when active s
   expect(repositoryLane.answerLane).toBe('readonly-repository');
   expect(repositoryLane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false });
   expect(repositoryLane.systemPrompt).toContain('skill_view');
-  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(2415);
+  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(2363);
 
   const codingTask = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
   const codingLane = await hermesSettings(store, { ...input, prompt: 'Input input:\n' + codingTask, resources: [grant('project', true)] }, optedIn);
@@ -363,7 +363,7 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(searchProperties?.query).toMatchObject({ maxLength: 200 });
   expect(searchProperties?.maxMatches).toMatchObject({ minimum: 1, maximum: 100 });
   expect(lane.systemPrompt).not.toContain('skill_view');
-  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(2288);
+  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(2236);
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -448,10 +448,9 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('Use supplied inventory instead of repository_files unless absent or insufficient');
   expect(lane.systemPrompt).toContain('excerpts do not establish provenance');
   expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
-  expect(lane.systemPrompt).toContain('Before relying on secondary evidence or answering, always repository_read an explicitly identified');
-  expect(lane.systemPrompt).toContain('even if the requested value appears elsewhere');
+  expect(lane.systemPrompt).toContain('Before relying on secondary evidence or answering, repository_read once each explicitly identified');
+  expect(lane.systemPrompt).toContain('each other compact control-like or uncertain inventory file');
   expect(lane.systemPrompt).toContain('compact control-like or uncertain inventory file under 1 KiB');
-  expect(lane.systemPrompt).toContain('read once any compact control-like');
   expect(lane.systemPrompt).toContain('target/structure is unknown');
   expect(lane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
   expect(lane.systemPrompt).toContain('rarest exact target/key/identifier/ordinal/structural token');
