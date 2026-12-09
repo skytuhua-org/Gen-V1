@@ -41,3 +41,11 @@
   .prompt-snippets-item[aria-selected=true] { background:Highlight; color:HighlightText; }
   .prompt-snippets-item[aria-selected=true] .prompt-snippets-preview { color:HighlightText; }
 }
+
+/* The composer footer's inline budget is saturated between the tier-2 collapse
+ * (720px) and roughly 900px: the trigger keeps only its chevron there, mirroring the
+ * mode-toggle label compression, so mid-width composers keep their single-row geometry. */
+@container composer-box (max-width: 900px) {
+  .composer-project-controls .prompt-snippets-trigger-label { display: none; }
+  .composer-project-controls .prompt-snippets-trigger { gap: 1px; padding-inline: 5px; }
+}

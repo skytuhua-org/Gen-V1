@@ -298,7 +298,7 @@ export function PromptSnippetsTrigger({ snippets, disabled }: { snippets: Prompt
     title="Insert reusable text at the cursor"
     disabled={disabled}
     onClick={snippets.toggle}
-  >Snippets<ChevronDown size={14} /></button>;
+  ><span className="prompt-snippets-trigger-label">Snippets</span><ChevronDown size={14} /></button>;
 }
 
 export function PromptSnippetsReceipt({ snippets }: { snippets: PromptSnippetsState }) {
