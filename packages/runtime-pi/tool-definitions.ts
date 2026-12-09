@@ -72,7 +72,9 @@ export function createHostTools(domain: readonly ToolMetadata[], call: (toolCall
   const planningChild = capabilities.profile === 'planning_child';
   const verificationWorkflow = capabilities.verificationWorkflow ?? hostFlagEnabled('verification.workflowV1');
   const verificationTools = !planningChild && verificationWorkflow ? [VERIFICATION_DECLARE, SECURITY_FINDING_RECORD] : [];
-  const planningTools = PLANNING_TOOLS.filter(tool => planningChild ? tool.name === 'agent_progress' : tool.name !== 'agent_progress');
+  // Omitted capabilities preserve the legacy cross-runtime catalog; Pi passes an explicit authority profile.
+  const explicitFull = capabilities.profile === 'full';
+  const planningTools = PLANNING_TOOLS.filter(tool => planningChild ? tool.name === 'agent_progress' : !explicitFull || tool.name !== 'agent_progress');
   const metadata = planningChild
     ? [...planningTools, TASK_FINISH, ...SKILL_TOOLS.filter(tool => planningChildTools.has(tool.name)), ...domain.filter(tool => planningChildTools.has(tool.name))]
     : [...UI_TOOLS, ...planningTools, TASK_FINISH, ...verificationTools, OPERATION_EXECUTE, TASK_MEMORY,...SKILL_TOOLS, REPOSITORY_MAP, ...domain, ...selectProgramTools(programTools)];

@@ -80,6 +80,7 @@ describe('official Claude SDK runtime', () => {
       await runtime.start(run());
       await expect(fake.options.canUseTool!('mcp__host__verification_declare', {}, {})).resolves.toMatchObject({ behavior });
       await expect(fake.options.canUseTool!('mcp__host__security_finding_record', {}, {})).resolves.toMatchObject({ behavior });
+      await expect(fake.options.canUseTool!('mcp__host__agent_progress', {}, {})).resolves.toMatchObject({ behavior: 'allow' });
     } finally {
       await runtime.dispose();
       vi.unstubAllEnvs();

@@ -91,13 +91,16 @@ describe('createHostTools',()=>{
  });
  it('uses an authority-matching planning-child profile and omits child-only progress tools from parents',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
-  const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false}),child=createHostTools(domain,async()=>null,[],{profile:'planning_child'}),childEnabled=createHostTools(domain,async()=>null,[],{profile:'planning_child',verificationWorkflow:true});
+  const domain=await loadDomainTools(),legacy=createHostTools(domain,async()=>null,[],{verificationWorkflow:false}),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),child=createHostTools(domain,async()=>null,[],{profile:'planning_child'}),childEnabled=createHostTools(domain,async()=>null,[],{profile:'planning_child',verificationWorkflow:true});
+  expect(legacy.map(tool=>tool.name)).toContain('agent_progress');
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(bytes(full)).toBe(30546);
-  expect(bytes(child)).toBe(5831);
-  expect(bytes(full)-bytes(child)).toBe(24715);
+  expect(bytes(legacy)).toBe(29280);
+  expect(bytes(legacy)-bytes(full)).toBe(625);
+  expect(bytes(full)).toBe(28655);
+  expect(bytes(child)).toBe(5063);
+  expect(bytes(full)-bytes(child)).toBe(23592);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
@@ -171,6 +174,6 @@ describe('hostSystemPrompt',()=>{
   const sdk={createExtensionRuntime:()=>({})} as never;
   expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(12333);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(11834);
  });
 });
