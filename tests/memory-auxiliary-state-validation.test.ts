@@ -4,6 +4,7 @@ import { digest } from '../packages/storage/store.ts';
 import { MemoryConsolidator } from '../packages/core/memory-consolidation.ts';
 import { MemoryExtractionCoordinator } from '../packages/core/memory-extraction.ts';
 import { ProjectMemoryHost } from '../packages/core/project-memory-host.ts';
+import { storedMemoryAuxiliaryUsage } from '../packages/core/memory-state.ts';
 
 const fixture = memoryFixture;
 const stamp = '2026-11-15T12:00:00.000Z';
@@ -56,6 +57,34 @@ it('treats legacy derived-index rows as recompute input but rejects malformed le
   const leaseId = 'memory-consolidation:' + key;
   f.store.internal('fixture.bad-lease', null, () => f.store.put('projectMemoryLease', leaseId, null, { id: leaseId, expiresAt: Date.now() + 1000 }));
   await expect(consolidator.consolidate(f.access)).rejects.toMatchObject({ code: 'MEMORY_AUXILIARY_STORE_INVALID' });
+});
+
+it('round-trips provider cache usage through durable auxiliary validation', async () => {
+  const f = await fixture();
+  for (const cache of [
+    { suffix: 'integer', cacheReadTokens: 24, cacheWriteTokens: 6 },
+    { suffix: 'unknown', cacheReadTokens: null, cacheWriteTokens: null },
+  ]) {
+    const id = 'memory-usage-cache-roundtrip-' + cache.suffix;
+    const row = {
+      id, phase: 'EXTRACTION' as const, profileId: f.access.profileId, projectId: f.access.projectId, projectIdentity: f.access.projectIdentity, accountId: f.access.accountId,
+      status: 'PUBLISHED', settled: true, startedAt: stamp, finishedAt: stamp,
+      usage: { modelCalls: 1, inputBytes: 128, outputBytes: 64, inputTokens: 40, outputTokens: 12, cacheReadTokens: cache.cacheReadTokens, cacheWriteTokens: cache.cacheWriteTokens, cost: 0.002 },
+    };
+    f.store.internal('fixture.usage-cache-roundtrip-' + cache.suffix, null, () => f.store.put('projectMemoryAuxiliaryUsage', id, null, row));
+    expect(storedMemoryAuxiliaryUsage(f.store, id)).toEqual(row);
+  }
+  const legacyId = 'memory-usage-cache-roundtrip-legacy';
+  const legacyRow = {
+    id: legacyId, phase: 'EXTRACTION' as const, profileId: f.access.profileId, projectId: f.access.projectId, projectIdentity: f.access.projectIdentity, accountId: f.access.accountId,
+    status: 'PUBLISHED', settled: true, startedAt: stamp, finishedAt: stamp,
+    usage: { modelCalls: 1, inputBytes: 128, outputBytes: 64, inputTokens: 40, outputTokens: 12, cost: 0.002 },
+  };
+  f.store.internal('fixture.usage-cache-roundtrip-legacy', null, () => f.store.put('projectMemoryAuxiliaryUsage', legacyId, null, legacyRow));
+  expect(storedMemoryAuxiliaryUsage(f.store, legacyId)).toEqual(legacyRow);
+  const invalidId = 'memory-usage-cache-roundtrip-invalid';
+  f.store.internal('fixture.usage-cache-roundtrip-invalid', null, () => f.store.put('projectMemoryAuxiliaryUsage', invalidId, null, { ...legacyRow, id: invalidId, usage: { ...legacyRow.usage, cacheReadTokens: 1.5, cacheWriteTokens: null } }));
+  expect(() => storedMemoryAuxiliaryUsage(f.store, invalidId)).toThrow('Durable project-memory auxiliary state is invalid.');
 });
 
 it('rejects malformed source-thread rows before extraction ownership decisions', async () => {

@@ -83,7 +83,7 @@ test('actual App color save merges current profile overrides and sends validated
  const h=await host(page);h.snapshot.settings.preferences={projectColors:{'["local","other"]':'#4F6EFF'}};await h.publish();
  await page.getByRole('button',{name:/Select project$/}).click();
  await page.getByRole('combobox',{name:'Search projects',exact:true}).press('ArrowDown');
- await page.getByRole('button',{name:'Color for Alpha',exact:true}).click();
+ await page.getByRole('button',{name:'Change color for Alpha',exact:true}).click();
  await page.getByRole('textbox',{name:'Custom color'}).fill('#123abc');await page.getByRole('button',{name:'Save color',exact:true}).click();
  await expect.poll(()=>h.commands.find(c=>c.type==='settings.update')?.payload).toEqual({preferences:{projectColors:{'["local","other"]':'#4F6EFF','["local","project-a"]':'#123abc'}}});
  expect(h.commands.filter(c=>c.type==='thread.create')).toHaveLength(0);

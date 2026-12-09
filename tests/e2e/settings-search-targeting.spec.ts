@@ -21,7 +21,7 @@ async function openSettings(page: Page, width = 1440) {
   await page.goto('/');
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
-  if (width < 760) await composer.press('Control+,');
+  if (width < 760) { await composer.blur(); await page.keyboard.press('Control+,'); }
   else { await page.getByRole('button', { name: 'App controls', exact: true }).click(); await page.getByRole('menuitem', { name: 'Settings', exact: true }).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
