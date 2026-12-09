@@ -320,6 +320,40 @@ test('lane movement announces exact live status for keyboard, selector and drag 
  await expect(status).toHaveText('');
 });
 
+test('dropping a card into its current lane does not announce another move (issue #4146 review)',async({page})=>{
+ await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
+ const status=page.locator('.workflow-board [role="status"][aria-live="polite"]'),card=page.locator('[data-work-card="retry"]'),lanes=page.locator('.workflow-lane');
+ await card.dragTo(lanes.nth(1));
+ await expect(status).toHaveText('Keep retries ordered moved to In review. 1 unsent move.');
+ await status.evaluate(node=>{
+  (window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations=0;
+  new MutationObserver(mutations=>{(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations=(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations!+mutations.length;}).observe(node,{childList:true,characterData:true,subtree:true});
+ });
+ await card.dragTo(lanes.nth(1));
+ await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+ expect(await page.evaluate(()=>(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations??0)).toBe(0);
+ await expect(status).toHaveText('Keep retries ordered moved to In review. 1 unsent move.');
+ await card.dragTo(lanes.nth(2));
+ await expect(status).toHaveText('Keep retries ordered moved to Prepared. 1 unsent move.');
+ expect(await page.evaluate(()=>(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations??0)).toBeGreaterThan(0);
+});
+
+test('repeat identical submissions mutate the live region again (issue #4146 review)',async({page})=>{
+ const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
+ const card=page.locator('[data-card-select="retry"]'),status=page.locator('.workflow-board [role="status"][aria-live="polite"]');
+ await card.click();await card.press('Alt+ArrowRight');await page.getByRole('button',{name:'Send 1 card',exact:true}).click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(1);
+ await expect(status).toHaveText('Proposal sent: 1 move. Waiting for the source to update.');
+ await status.evaluate(node=>{
+  (window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations=0;
+  new MutationObserver(mutations=>{(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations=(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations!+mutations.length;}).observe(node,{childList:true,characterData:true,subtree:true});
+ });
+ await page.getByRole('button',{name:'Send 1 card again',exact:true}).click();
+ await expect.poll(()=>host.commands.filter(command=>command.type==='action.submit').length).toBe(2);
+ await expect.poll(()=>page.evaluate(()=>(window as unknown as {__workflowLiveMutations?:number}).__workflowLiveMutations??0)).toBeGreaterThan(0);
+ await expect(status).toHaveText('Proposal sent: 1 move. Waiting for the source to update.');
+});
+
 test('successful submission renders exact sent-waiting copy and repeat is explicit (issue #4146 R7-R12)',async({page})=>{
  const {host}=await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  const card=page.locator('[data-card-select="retry"]');await card.click();await card.press('Alt+ArrowRight');
@@ -336,11 +370,13 @@ test('successful submission renders exact sent-waiting copy and repeat is explic
  await expect(again).toBeEnabled();
  // Editing the draft after submission returns to exact unsent copy.
  await card.press('Alt+ArrowRight');
+ await expect(status).toHaveText('Keep retries ordered moved to Prepared. 1 unsent move.');
  await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 unsent move');
  await expect(card).toContainText('Moved (not sent)');
  await expect(page.getByRole('button',{name:'Send 1 card',exact:true})).toBeEnabled();
- // Moving back reproduces the exact submitted proposal: comparison returns to sent-waiting (R8).
+ // Moving back reproduces the exact submitted proposal: comparison and announcement both return to sent-waiting (R8).
  await card.press('Alt+ArrowLeft');
+ await expect(status).toHaveText('Keep retries ordered moved to In review. 1 move already sent, waiting for the source to update.');
  await expect(page.locator('.workflow-board header').first()).toContainText('3 cards · 1 move sent, waiting for source');
  const repeat=page.getByRole('button',{name:'Send 1 card again',exact:true});
  await expect(repeat).toBeEnabled();
