@@ -79,6 +79,28 @@ const assets = fileURLToPath(new URL("../..", import.meta.url));
 const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
 const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
+/** Production shell policy: no wildcard source, no plugin-controlled host, and
+ * frame admission limited to the currently installed plugin frame routes plus
+ * the fixed widget mount. Inline style remains necessary because the built
+ * HTML carries a small inline theme bootstrap. */
+export function productionHtmlCsp(host: string, pluginIds: readonly string[], widgetPort: number): string {
+  const origin = 'http://' + host;
+  const frames = [...pluginIds.map(id => `${origin}/plugins/${id}/frame`), `http://localhost:${widgetPort}/widget/`];
+  return [
+    "default-src 'self'",
+    "script-src 'self'",
+    "style-src 'self' 'unsafe-inline'",
+    "img-src 'self' data: blob:",
+    "connect-src 'self'",
+    "font-src 'self' data:",
+    "form-action 'none'",
+    "frame-ancestors 'none'",
+    "object-src 'none'",
+    "base-uri 'self'",
+    `frame-src ${frames.join(' ')}`,
+  ].join('; ');
+}
+
 export async function buildServer(service: Service, options: ServerOptions) {
   const app = Fastify({ logger: false, bodyLimit: 29 * 1024 * 1024 });
   // Node's server.close() ends only sockets idle after a completed request. A
@@ -525,8 +547,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
       if(type==='text/html'){
         // frame-src on the embedding document governs self-navigation of its
         // opaque children. A plug-in's own frame-src only governs grandchildren.
-        const origin='http://'+String(request.headers.host),frames=(options.plugins?.list()??[]).map(plugin=>`${origin}/plugins/${plugin.id}/frame`);
-        reply.header('Content-Security-Policy',`frame-src ${[...frames,`http://localhost:${widgetPort}/widget/`].join(' ')}; object-src 'none'; base-uri 'self'`);
+        reply.header('Content-Security-Policy',productionHtmlCsp(String(request.headers.host),(options.plugins?.list()??[]).map(plugin=>plugin.id),widgetPort));
       }
       return reply.type(type).send(await readBoundFile(path, STATIC_WEB_ASSET_MAX_BYTES));
     } catch { return reply.code(503).type("text/plain").send("Build the application with pnpm build, or use pnpm dev."); }

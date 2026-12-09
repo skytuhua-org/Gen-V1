@@ -5,7 +5,7 @@ import { syncBuiltinESMExports } from "node:module";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
 import { randomUUID } from "node:crypto";
-import { buildWidgetServer } from "../apps/server/server.ts";
+import { buildWidgetServer, productionHtmlCsp } from "../apps/server/server.ts";
 import { readArtifactAuthority, readArtifactVersionAuthority, readResourceGrantAuthority } from "../apps/server/server-durable-state.ts";
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import { WIDGET_WORKER_CSP } from "../packages/widgets/protocol.ts";
@@ -101,6 +101,35 @@ it("rejects foreign origins and DNS rebinding hosts",async()=>{
  const {app}=await setup();
  expect((await app.inject({url:"/api/bootstrap",headers:{host:"evil.example:4317"}})).statusCode).toBe(403);
  expect((await app.inject({url:"/api/bootstrap",headers:{host:"127.0.0.1:4317",origin:"https://evil.example"}})).statusCode).toBe(403);
+});
+it('serves a complete deterministic production shell CSP without wildcard sources',async()=>{
+ const registry={
+  list:()=>[{id:'alpha-plugin',name:'Alpha',version:'1.0.0',apiVersion:1,compatibleGenVersions:'^0.6.3',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'}],
+  validateSurface:async()=>true,
+  readAsset:async()=>({bytes:Buffer.from(''),contentType:'text/plain'}),
+  dispatch:async()=>null,
+ } as unknown as PluginRegistry;
+ const {app}=await serverTestApp('harness-http-csp-',{authenticate:false,removeRoot:true,serverOptions:{dev:false,plugins:registry,widgetPort:4399}});
+ const response=await app.inject({url:'/',headers:{host:'127.0.0.1:4317'}});
+ expect([200,503]).toContain(response.statusCode);
+ const expected=productionHtmlCsp('127.0.0.1:4317',['alpha-plugin'],4399);
+ expect(response.headers['content-security-policy']).toBe(expected);expect(expected).not.toContain('*');
+ const directives=Object.fromEntries(expected.split('; ').map(part=>{const split=part.indexOf(' ');return [part.slice(0,split),part.slice(split+1)];}));
+ expect(directives).toEqual({
+  'default-src':"'self'",
+  'script-src':"'self'",
+  'style-src':"'self' 'unsafe-inline'",
+  'img-src':"'self' data: blob:",
+  'connect-src':"'self'",
+  'font-src':"'self' data:",
+  'form-action':"'none'",
+  'frame-ancestors':"'none'",
+  'object-src':"'none'",
+  'base-uri':"'self'",
+  'frame-src':'http://127.0.0.1:4317/plugins/alpha-plugin/frame http://localhost:4399/widget/',
+ });
+ expect(directives['script-src']).not.toContain('unsafe-inline');expect(directives['script-src']).not.toContain('unsafe-eval');
+ expect(productionHtmlCsp('localhost:4317',[],4399)).toContain('frame-src http://localhost:4399/widget/');
 });
 it("serves emitted module workers as JavaScript under nosniff",async()=>{
  const root=resolve('dist/web/assets');mkdirSync(root,{recursive:true});
