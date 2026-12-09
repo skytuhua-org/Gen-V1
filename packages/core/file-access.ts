@@ -73,13 +73,13 @@ export function pathGuardRpcDeadline(command: unknown, metadataImport: boolean, 
 // child custody while avoiding PowerShell startup and repeated Add-Type work.
 // The cache key is the exact source digest, compilation uses a unique draft and
 // atomic rename, and the PowerShell script remains the compatible fallback.
-type WindowsGuardCommand = { executable: string; args: string[] };
+type WindowsGuardCommand = { executable: string; args: string[]; compiled: boolean };
 let cachedWindowsGuardCommand: WindowsGuardCommand | undefined;
-function windowsPathGuardCommand(): WindowsGuardCommand {
+function windowsPathGuardCommand(compileTimeoutMs = 30_000): WindowsGuardCommand {
   if (cachedWindowsGuardCommand) return cachedWindowsGuardCommand;
   const script = fileURLToPath(new URL("./windows-path-guard.ps1", import.meta.url));
   const executable = join(process.env.SystemRoot ?? "C:\\Windows", "System32", "WindowsPowerShell", "v1.0", "powershell.exe");
-  cachedWindowsGuardCommand = { executable, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script] };
+  cachedWindowsGuardCommand = { executable, args: ["-NoLogo", "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-File", script], compiled: false };
   try {
     const root = process.env.SystemRoot ?? "C:\\Windows";
     const compiler = [join(root, "Microsoft.NET", "Framework64", "v4.0.30319", "csc.exe"), join(root, "Microsoft.NET", "Framework", "v4.0.30319", "csc.exe")].find(existsSync);
@@ -97,11 +97,12 @@ function windowsPathGuardCommand(): WindowsGuardCommand {
       const manifest = join(directory, "windows-path-guard.exe.manifest");
       writeFileSync(manifest, manifestXml);
       try {
-        // A cold hosted Windows runner can exceed ten seconds compiling this
-        // small fixed helper. Keep the one-time cache build bounded, but leave
-        // enough margin for the compiled fast path instead of falling back to
-        // repeated slow PowerShell startup in every later guard process.
-        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 30_000 });
+        // A cold hosted Windows runner can exceed ordinary desktop compiler
+        // startup by an order of magnitude. Keep the one-time cache build
+        // bounded, but let validation warmup supply a larger explicit budget
+        // instead of falling back to repeated slow PowerShell compilation in
+        // every later guard process.
+        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: compileTimeoutMs });
         if (!compiled.error && compiled.status === 0 && existsSync(draft)) {
           try { renameSync(draft, output); } catch (error) { if (!existsSync(output)) throw error; }
         }
@@ -111,9 +112,18 @@ function windowsPathGuardCommand(): WindowsGuardCommand {
     }
     // Never delete other digest-named executables here: another long-lived host can
     // still have that exact path cached, and removal would break its later operations.
-    if (existsSync(output)) cachedWindowsGuardCommand = { executable: output, args: [] };
+    if (existsSync(output)) cachedWindowsGuardCommand = { executable: output, args: [], compiled: true };
   } catch { /* The fixed PowerShell helper remains the compatible fallback. */ }
   return cachedWindowsGuardCommand;
+}
+
+/** Build the fixed Windows guard helper cache with an explicit bounded budget.
+ * Validation uses this before spawning concurrent test workers; normal guard
+ * creation keeps the smaller default budget. */
+export function warmWindowsPathGuardCache(compileTimeoutMs = 120_000): boolean {
+  if (process.platform !== "win32") return false;
+  cachedWindowsGuardCommand = undefined;
+  return windowsPathGuardCommand(compileTimeoutMs).compiled;
 }
 function active(signal: AbortSignal) { if (signal.aborted) throw new HarnessError("CANCELLED", "Filesystem operation cancelled"); }
 

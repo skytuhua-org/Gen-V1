@@ -107,6 +107,9 @@ test('a later control checkout cannot add merged main inputs to the original sna
   assert.equal(readFileSync(f.warmupMarker, 'utf8'), 'warm');
   assert.equal(f.receipt('validation').commands.length, 8);
   assert.equal(f.receipt('validation').commands[4].name, '15-path-guard-warmup');
+  const validationSource = readFileSync(join(f.evidence, 'validate-m01-m03-integration.mjs'), 'utf8');
+  assert.equal(validationSource.includes('warmWindowsPathGuardCache(120000)'), true);
+  assert.equal(validationSource.includes("await run('15-path-guard-warmup', ['exec', 'tsx', '-e', pathGuardWarmupScript], 180_000"), true);
 });
 
 test('a pinned harness import failure is typed, closed, and free of raw diagnostics', t => {

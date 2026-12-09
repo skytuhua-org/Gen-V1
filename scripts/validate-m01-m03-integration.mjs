@@ -208,16 +208,17 @@ async function validate() {
     return observation;
   };
   const pathGuardWarmupScript = [
-    "import {withPathGuard} from './packages/core/file-access.ts';",
+    "import {withPathGuard,warmWindowsPathGuardCache} from './packages/core/file-access.ts';",
     "import {existsSync,mkdirSync,readdirSync,rmSync} from 'node:fs';",
     "import {join} from 'node:path';",
     "import {tmpdir} from 'node:os';",
     "void(async()=>{const started=performance.now(),probe=process.env.M01_M03_PATH_GUARD_PROBE;",
+    "const warmed=warmWindowsPathGuardCache(120000);",
     "let status='unavailable';",
     "try{mkdirSync(probe,{recursive:true});await withPathGuard([{path:probe,leaf:false}],new AbortController().signal,async()=>{},undefined,{startupAcquisition:true});status='acquired';}catch{status='acquisition-failed'}",
     "finally{rmSync(probe,{recursive:true,force:true});}",
     "const cache=join(process.env.LOCALAPPDATA??tmpdir(),'Gen','path-guard');",
-    "const compiledCache=existsSync(cache)&&readdirSync(cache).some(name=>name.endsWith('.exe'));",
+    "const compiledCache=warmed||(existsSync(cache)&&readdirSync(cache).some(name=>name.endsWith('.exe')));",
     "console.log('M01_M03_PATH_GUARD_WARMUP='+JSON.stringify({status,compiledCache,durationMs:Math.round(performance.now()-started)}));})();",
   ].join('');
   const version = await run('00-package-manager', ['--version'], 30_000);
@@ -228,7 +229,7 @@ async function validate() {
     const observation = await run(task.replaceAll(':', '-'), [task]);
     requireValue(statusFromObservation(observation) === 'PASS', 'Required build failed: ' + task);
   }
-  await run('15-path-guard-warmup', ['exec', 'tsx', '-e', pathGuardWarmupScript], 90_000, { M01_M03_PATH_GUARD_PROBE: join(evidence, 'path-guard-probe') });
+  await run('15-path-guard-warmup', ['exec', 'tsx', '-e', pathGuardWarmupScript], 180_000, { M01_M03_PATH_GUARD_PROBE: join(evidence, 'path-guard-probe') });
   await run('20-typecheck', ['typecheck']);
   const reportPath = join(evidence, 'targeted-tests.json');
   const rawReportPath = join(evidence, '.raw-targeted-tests.json');
