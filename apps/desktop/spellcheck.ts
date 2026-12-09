@@ -1,7 +1,7 @@
 import type {DesktopSpellcheckLanguages,DesktopSpellcheckState} from '../../packages/desktop-contract/index.ts';
 import type {MenuItemConstructorOptions} from 'electron';
 
-export const spellcheckLanguageTag=/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
+const spellcheckLanguageTag=/^[A-Za-z]{2,3}(?:-[A-Za-z0-9]{2,8}){0,3}$/;
 const maxLanguageLength=35;
 
 export function parseSpellcheckState(value:unknown):DesktopSpellcheckState{

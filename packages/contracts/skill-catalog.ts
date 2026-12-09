@@ -3,7 +3,7 @@ import { Sha256Hex } from './hashing.ts';
 
 const identity=z.string().min(1).max(240);
 const hash=Sha256Hex;
-export const skillCatalogScopeSchema=z.discriminatedUnion('kind',[
+const skillCatalogScopeSchema=z.discriminatedUnion('kind',[
  z.strictObject({kind:z.literal('personal')}),
  z.strictObject({kind:z.literal('provider'),providerId:identity,scopeId:identity}),
 ]);
@@ -11,12 +11,12 @@ export type SkillCatalogScope=z.infer<typeof skillCatalogScopeSchema>;
 export const skillReferenceSchema=z.strictObject({version:z.literal(1),scope:skillCatalogScopeSchema,sourceId:identity,skillId:z.string().min(1).max(305),locator:hash,revision:hash,digest:hash,sourceBinding:hash});
 /** Data identity only. This reference conveys no read, tool, account or execution authority. */
 export type SkillReference=z.infer<typeof skillReferenceSchema>;
-export const skillAvailabilitySchema=z.discriminatedUnion('status',[
+const skillAvailabilitySchema=z.discriminatedUnion('status',[
  z.strictObject({status:z.literal('available')}),
  z.strictObject({status:z.literal('unavailable'),reason:z.enum(['disabled','disconnected','unsupported','denied','changed','limit','invalid','missing'])}),
 ]);
 export type SkillAvailability=z.infer<typeof skillAvailabilitySchema>;
-export const skillSourceKindSchema=z.enum(['harness','bundled','personal','project','app']);
+const skillSourceKindSchema=z.enum(['harness','bundled','personal','project','app']);
 export type SkillSourceKind=z.infer<typeof skillSourceKindSchema>;
 export const skillCatalogSourceSchema=z.strictObject({id:identity,kind:skillSourceKindSchema,label:z.string().min(1).max(200),availability:skillAvailabilitySchema});
 export type SkillCatalogSource=z.infer<typeof skillCatalogSourceSchema>;
