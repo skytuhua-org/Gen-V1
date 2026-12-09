@@ -58,7 +58,9 @@ function ConvertFrom-DistinguishedNameValue {
 
   $text = $Value.Trim()
   $quoted = $text.Length -ge 2 -and $text[0] -eq '"' -and $text[$text.Length - 1] -eq '"'
-  if ($quoted) { $text = $text.Substring(1, $text.Length - 2) }
+  if ($quoted) {
+    $text = $text.Substring(1, $text.Length - 2).Replace('""', '"')
+  }
   $decoded = New-Object System.Text.StringBuilder
   $index = 0
   while ($index -lt $text.Length) {

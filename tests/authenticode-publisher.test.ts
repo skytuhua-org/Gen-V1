@@ -15,6 +15,7 @@ describe.runIf(process.platform==='win32')('Authenticode publisher validation (i
  it('matches only the exact certificate CN value',()=>{
   expect(verify('CN=Example Org,O=Example','Example Org').status).toBe(0);
   expect(verify('CN="Example Org, LLC",O=Example','Example Org, LLC').status).toBe(0);
+  expect(verify('CN="Example ""Org""",O=Example','Example "Org"').status).toBe(0);
  });
  it('rejects substring, suffix, and organization-only publisher matches',()=>{
   for(const [subject,publisher] of [
