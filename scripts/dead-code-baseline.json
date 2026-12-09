@@ -1,0 +1,49 @@
+{
+  "inflight-round3-4251": [
+    "exports|packages/core/capability-flags.ts|MEDIA_FLAG_KEYS",
+    "exports|packages/core/capability-flags.ts|SECRET_SCAN_FLAG_KEYS",
+    "exports|packages/core/composer-enhance.ts|ENHANCE_INVALID_DRAFT",
+    "exports|packages/core/composer-enhance.ts|assertEnhanceDraft",
+    "exports|packages/core/composer-enhance.ts|parseEnhancement",
+    "exports|packages/core/environment-settings.ts|platformSecretCodec",
+    "types|packages/contracts/code-intelligence.ts|NavigationResult",
+    "types|packages/contracts/dependency-check.ts|DependencyScanStatus"
+  ],
+  "public-plugin-api-contract": [
+    "types|packages/plugins/contracts.ts|ArtifactActionInput",
+    "types|packages/plugins/contracts.ts|Capability",
+    "types|packages/plugins/contracts.ts|ConversationMessage",
+    "types|packages/plugins/contracts.ts|ConversationRef",
+    "types|packages/plugins/contracts.ts|ConversationView",
+    "types|packages/plugins/contracts.ts|MessageInput",
+    "types|packages/plugins/contracts.ts|PluginHostContext",
+    "types|packages/plugins/frontend.ts|PluginRegistration"
+  ],
+  "desktop-bridge-contract": [
+    "types|apps/desktop/explorer-integration.ts|ExplorerIntegrationState",
+    "types|apps/desktop/explorer-integration.ts|ExplorerIntegrationStatus",
+    "types|packages/desktop-contract/index.ts|DesktopBrowserBookmarks",
+    "types|packages/desktop-contract/index.ts|DesktopProjectPathAction",
+    "types|packages/desktop-contract/index.ts|DesktopThreadExportRequest"
+  ],
+  "test-consumed-exports": [
+    "exports|apps/web/src/WorkspaceSurfaceBody.tsx|PullRequestsBody",
+    "exports|apps/web/src/files/line-attribution.tsx|previewLineFromPointer",
+    "exports|packages/ui-shell/Popover.tsx|nextNonmodalFocusable"
+  ],
+  "string-referenced-fixture-entry": [
+    "file|tests/e2e/ui-shell-overlays-entry.tsx|"
+  ],
+  "workspace-component-props-reexport": [
+    "types|apps/web/src/agents-workspace/index.ts|AgentsWorkspaceProps"
+  ],
+  "consumed-across-packages": [
+    "types|apps/web/src/session-branch-api.ts|CancelOutcome",
+    "types|apps/web/src/session-branch-api.ts|CommitOutcome",
+    "types|packages/core/background-work.ts|ServiceJobMetadataV1"
+  ],
+  "hermes-runtime-boundary": [
+    "types|packages/runtime-hermes/index.ts|HermesIntegrationConfig",
+    "types|packages/runtime-hermes/index.ts|HermesLibraryAuthority"
+  ]
+}
