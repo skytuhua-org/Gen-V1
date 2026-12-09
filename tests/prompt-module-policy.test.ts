@@ -262,11 +262,14 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerFreshSession).toBeUndefined();
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted writable project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(741);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(784);
   for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
     expect(tool.parameters.required ?? []).not.toContain('resourceId');
   }
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['path']));
+  expect(lane.hostTools?.find(tool => tool.name === 'file_replace_prepare')?.parameters.required).toEqual(expect.arrayContaining(['path', 'content', 'expectedSha256', 'changeSummary']));
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
@@ -351,11 +354,13 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted read-only project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(1055);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(1075);
   for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
     expect(tool.parameters.required ?? []).not.toContain('resourceId');
   }
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['path']));
   expect(lane.systemPrompt).not.toContain('skill_view');
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
@@ -421,8 +426,10 @@ it('primes only compact complete repository inventory metadata for the read-only
   const lane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toContain('Initial repository inventory JSON');
-  expect(lane.plainAnswerPrompt).toContain('\"path\":\"scenario.json\"');
-  expect(lane.plainAnswerPrompt).toContain('\"path\":\"nested/evidence.log\"');
+  const inventory = JSON.parse(lane.plainAnswerPrompt!.split('Initial repository inventory JSON (host-generated metadata only, not file contents): ')[1]) as { files: Record<string, number>; truncated: boolean };
+  expect(inventory.truncated).toBe(false);
+  expect(inventory.files['scenario.json']).toBe(Buffer.byteLength('{"event":"admit_read"}'));
+  expect(inventory.files['nested/evidence.log']).toBe(Buffer.byteLength('Evidence E-1'));
   expect(lane.plainAnswerPrompt).not.toContain('evidence E-1');
 
   for (let index = 0; index < 129; index++) writeFileSync(join(project.path, `file-${String(index).padStart(3, '0')}.txt`), '');
