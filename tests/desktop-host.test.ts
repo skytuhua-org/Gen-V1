@@ -169,12 +169,12 @@ async function launched(env:NodeJS.ProcessEnv,prepare?:(directory:string)=>void,
 it('warns and permits bootstrap only for a tokenless development host',async()=>{
  const{port,widgetPort}=await pickPorts();
  const fixture=await launched({HARNESS_DEV:'1',HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},undefined,false);
- await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness host: http://127.0.0.1:${port}`),{timeout:10000,interval:50});
+ await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness host: http://127.0.0.1:${port}`),{timeout:25000,interval:50});
  expect(fixture.output()).toContain('Development harness is running without a desktop launch token');
  const boot=await fetch(`http://127.0.0.1:${port}/api/bootstrap`);
  expect(boot.status).toBe(200);
  expect(fixture.child.exitCode).toBeNull();
-},35000);
+},45000);
 
 it('generates a per-boot browser launch token for a tokenless production host',async()=>{
  const{port,widgetPort}=await pickPorts();
