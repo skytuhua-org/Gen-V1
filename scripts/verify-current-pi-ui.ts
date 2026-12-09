@@ -113,7 +113,7 @@ async function verifyCurrentPiUi(options:ReturnType<typeof parseCurrentPiArgumen
   const uploaded=await send('resource.upload',{name:SOURCE_NAME,base64:SYNTHETIC_TRACE_BASE64},threadId),resourceId=(uploaded.result as {id:string}).id,prompt=buildCurrentPiPrompt(resourceId);
   await writeFile(join(directory,'prompt.txt'),prompt);
   await boundedJson(join(directory,'identity.json'),{...lifecycle,directory,pid:process.pid,origin:host.origin,widgetOrigin:host.widgetOrigin,threadId,resourceId,stopPath,catalogComponents:discovery.components.length,selectedModel:{id:model.id,provider:model.provider,name:model.name}});
-  console.log(JSON.stringify({directory,pid:process.pid,origin:host.origin,threadId,stopPath,expiresAt:new Date(expiresAt).toISOString(),sourceAttached:true}));
+  console.log(JSON.stringify({directory,pid:process.pid,origin:host.origin,browserUrl:`${host.origin}/#launch=${launchToken}`,threadId,stopPath,expiresAt:new Date(expiresAt).toISOString(),sourceAttached:true}));
   if(stopping||Date.now()>=expiresAt||await stopRequested(stopPath)){lifecycle.initialOutcome='not-started';lifecycle.closeReason='stopped-before-inference';return {directory};}
   const sent=await send('message.send',{content:prompt,modelId:options.modelId},threadId);initialInputId=sent.commandId;
   lifecycle.phase='observing-own-task';

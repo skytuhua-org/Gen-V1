@@ -64,13 +64,14 @@ describe("held-out runner", () => {
    expect(JSON.parse(result.stdout)).toMatchObject({ status: "pending", completed: 0, expected: CASES.length * 3 });
  });
 
- function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void) {
+ function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void, onRequest?: (path: string, launchToken: string | null) => void) {
    const commands: string[] = [];
    vi.spyOn(fixtures, "createFixtures").mockImplementation(async root => ({
      root, repository: root, database: root, pdf: root, sources: [], files: {}, limitations: [], version: 1,
    }));
    vi.spyOn(globalThis, "fetch").mockImplementation(async (url, init) => {
      const path = new URL(String(url)).pathname;
+     onRequest?.(path, new Headers(init?.headers).get("x-harness-launch"));
      if (path === "/api/bootstrap") return Response.json({ csrfToken: "synthetic" });
      if (path === "/api/models") return Response.json({ models: [{ id: modelId }] });
      if (path === "/api/commands") {
@@ -95,6 +96,16 @@ describe("held-out runner", () => {
    expect(commands.filter(c => c === "message.send")).toHaveLength(CASES.length * 2);
    expect(commands).not.toContain("run.stop");
    expect(report.results.map(r => [r.caseId, r.repetition])).toEqual(CASES.flatMap(c => [[c.id, 1], [c.id, 2]]));
+ });
+
+ it("sends an exact launch token only while bootstrapping the live host", async () => {
+   const requests: [string, string | null][] = [], token = "a".repeat(64);
+   fakeHost("completed", undefined, undefined, (path, launchToken) => requests.push([path, launchToken]));
+   await runEvals({ destination: join(root, "authenticated"), host, modelId, repetitions: 1, launchToken: token });
+   expect(requests.filter(([, value]) => value === token)).toEqual([["/api/bootstrap", token]]);
+   expect(requests.some(([path, value]) => path !== "/api/bootstrap" && value !== null)).toBe(false);
+   await expect(runEvals({ destination: join(root, "bad-token"), host, modelId, launchToken: "bad" })).rejects.toThrow("launch token");
+   expect(existsSync(join(root, "bad-token"))).toBe(false);
  });
 
  it("stops every timed-out run even when the host has not yet reported working", async () => {

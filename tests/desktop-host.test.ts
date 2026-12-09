@@ -176,6 +176,19 @@ it('warns and permits bootstrap only for a tokenless development host',async()=>
  expect(fixture.child.exitCode).toBeNull();
 },35000);
 
+it('generates a per-boot browser launch token for a tokenless production host',async()=>{
+ const{port,widgetPort}=await pickPorts();
+ const fixture=await launched({HARNESS_DEV:'0',HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},undefined,false);
+ const ready=await nextMessage(fixture.child,'harness.ready'),token=String(ready.token),origin=String(ready.origin);
+ expect(token).toMatch(/^[a-f0-9]{64}$/);
+ await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness browser URL: ${origin}/#launch=${token}`),{timeout:10000,interval:50});
+ const denied=await fetch(origin+'/api/bootstrap');
+ expect(denied.status).toBe(403);
+ const boot=await fetch(origin+'/api/bootstrap',{headers:{'x-harness-launch':token}});
+ expect(boot.status).toBe(200);
+ const stopped=nextMessage(fixture.child,'harness.stopped');fixture.child.send({type:'harness.shutdown',token});expect(await stopped).toEqual({type:'harness.stopped',token});expect((await fixture.exited).code).toBe(0);
+},35000);
+
 it('captures the desktop launch token before scrubbing it from process environment',()=>{
  const source=readFileSync(resolve('apps/server/main.ts'),'utf8'),capture=source.indexOf('startupEnv={...process.env}'),scrub=source.indexOf('delete process.env.HARNESS_DESKTOP_LAUNCH_TOKEN'),options=source.indexOf('readHostOptions(startupEnv)');
  expect(capture).toBeGreaterThanOrEqual(0);expect(scrub).toBeGreaterThan(capture);expect(options).toBeGreaterThan(scrub);
