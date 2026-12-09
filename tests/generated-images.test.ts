@@ -1,5 +1,5 @@
 import { afterEach, expect, it } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync, existsSync, mkdirSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -113,6 +113,8 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   const uploadKey = createHash('sha256').update('cmd-9').digest('hex');
   expect(grant.path.endsWith(join('t1', `${uploadKey}-My File.png`))).toBe(true);
   expect(grant.path).not.toContain('cmd-9');
+  expect(readFileSync(grant.path)).toEqual(png());
+  expect(readdirSync(join(dataDir, 'attachments', 't1')).filter((entry) => entry.endsWith('.tmp'))).toEqual([]);
   const same = await storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', png());
   expect(same.created).toBe(false);
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', jpeg())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });
@@ -121,6 +123,18 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   const hostileId = await storeThreadAttachment({ dataDir }, 't1', '../escape', 'x.png', png());
   expect(hostileId.grant.path).not.toContain('escape');
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-12', 'x.png', png(), { fileName: '../escape.png' })).rejects.toMatchObject({ code: 'INVALID_INPUT' });
+});
+
+it('preserves mismatched final bytes instead of overwriting or accepting a partial upload', async () => {
+  const dataDir = tempDir();
+  const uploadKey = createHash('sha256').update('cmd-partial').digest('hex');
+  const folder = join(dataDir, 'attachments', 't1');
+  const finalPath = join(folder, `${uploadKey}-x.png`);
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(finalPath, Buffer.from('partial'));
+  await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-partial', 'x.png', png())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });
+  expect(readFileSync(finalPath)).toEqual(Buffer.from('partial'));
+  expect(readdirSync(folder).filter((entry) => entry.endsWith('.tmp'))).toEqual([]);
 });
 
 it('fails closed as a duplicate when an existing upload cannot be bounded and compared', async () => {

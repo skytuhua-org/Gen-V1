@@ -7,6 +7,7 @@ import {useListNavigation} from '../../../packages/ui-shell/list-navigation';
 import {ModelPicker,type ModelPickerHandle} from './ModelPicker';
 import {useComposerPointerPress} from './composer-pointer-press';
 import './composer-toolbar.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export interface ComposerToolbarProps {
  modelPickerRef?:Ref<ModelPickerHandle>;
  models:ModelInfo[];modelId:string;onModelChange:(id:string)=>void;
@@ -44,7 +45,7 @@ export const showTaskActions=(threadProjectId:string|null|undefined)=>threadProj
 export function ComposerTaskActions({changeSummary,onChanges,onCreatePR,disabled=false,working=false}:Pick<ComposerToolbarProps,'changeSummary'|'onChanges'|'onCreatePR'|'disabled'|'working'>){
  const pointerPress=useComposerPointerPress();
  const [error,setError]=useState(''),counts=validCounts(changeSummary);
- async function invoke(action:()=>void|Promise<void>){setError('');try{await action();}catch(reason){setError(reason instanceof Error?reason.message:'The action could not finish. Try again.');}}
+ async function invoke(action:()=>void|Promise<void>){setError('');try{await action();}catch(reason){setError(errorMessage(reason, 'The action could not finish. Try again.'));}}
  return <div className="composer-secondary-actions" role="group" aria-label="Task actions" {...pointerPress}>
   <button type="button" className="composer-context-chip composer-changes" aria-label="Inspect changes" title="Inspect recorded changes" disabled={disabled} onClick={()=>void invoke(onChanges)}>{changes}{counts&&counts.added+counts.removed>0?<span className="composer-change-counts"><span>+{counts.added}</span><span>−{counts.removed}</span></span>:<span>Changes</span>}</button>
   <button type="button" className="composer-context-chip composer-pr" aria-label="Create PR" title={working?'Wait for the active run to finish':'Ask the agent to prepare a pull request'} disabled={disabled||working} onClick={()=>void invoke(onCreatePR)}>{branch}<span>Create PR</span></button>
@@ -156,7 +157,7 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
   recognition.onend=()=>{if(owns()){session.current=null;setListening(false);}};
   try{recognition.start();setListening(true);}catch{revoke();setListening(false);setError('Voice input could not start. Try again.');}
  }
- async function invoke(action:()=>void|Promise<void>){setError('');try{await action();}catch(reason){setError(reason instanceof Error?reason.message:'The action could not finish. Try again.');}}
+ async function invoke(action:()=>void|Promise<void>){setError('');try{await action();}catch(reason){setError(errorMessage(reason, 'The action could not finish. Try again.'));}}
  const toolbar=useRef<HTMLDivElement>(null),taskActionFocus=useRef(false);
  useEffect(()=>{
   function onFocusIn(event:FocusEvent){const target=event.target,root=toolbar.current?.closest('.composer');taskActionFocus.current=target instanceof HTMLElement&&Boolean(root?.contains(target)&&target.closest('.composer-secondary-actions'));}
@@ -173,7 +174,7 @@ export function ComposerToolbar({modelPickerRef,models,modelId,onModelChange,thi
   {!separateActions&&showTaskActions(threadProjectId)&&<ComposerTaskActions changeSummary={changeSummary} onChanges={onChanges} onCreatePR={onCreatePR} disabled={disabled} working={working}/>}
   <div className="composer-footer-main">
    <div className="composer-project-controls" role="group" aria-label="Project and runtime">
-    {leading}<button type="button" className="composer-tool composer-project" aria-label="Select project" title={projectLabel?'Select project · '+projectLabel:'Select project'} disabled={disabled} onClick={()=>void invoke(onProject)}>{folder}<span>{projectLabel??'Select project'}</span></button>{runtime}
+    {leading}<button type="button" className="composer-tool composer-project" aria-label={projectLabel?projectLabel+', Select project':'Select project'} title={projectLabel?'Select project · '+projectLabel:'Select project'} disabled={disabled} onClick={()=>void invoke(onProject)}>{folder}<span>{projectLabel??'Select project'}</span></button>{runtime}
    </div>
    <div className="composer-runtime-controls" role="group" aria-label="Model, voice and draft tools">
     <ModelPicker ref={modelPickerRef} models={models} modelId={modelId} thinkingLevel={thinkingLevel} onThinkingChange={onThinkingChange} disabled={locked} onChange={onModelChange} scopeHint={modelScopeHint} onNewTask={onModelNewTask} onOpenSettings={onModelSettings} source={modelSource} projectColor={modelProjectColor} projectName={modelProjectName}/>

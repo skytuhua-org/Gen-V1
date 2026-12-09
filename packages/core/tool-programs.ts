@@ -1,7 +1,5 @@
 import { randomBytes, randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import { HarnessError, type Thread, type ToolCall } from '../contracts/index.ts';
-import { Sha256Hex } from '../contracts/hashing.ts';
 import type { ToolEffectRecord, ToolOwner } from '../contracts/tool-effects.ts';
 import { TOOL_RESULT_LIMITS, type ToolResultGrantV1 } from '../contracts/tool-results.ts';
 import {
@@ -10,12 +8,15 @@ import {
   type ProgramError, type ProgramExecutor, type ProgramToolDelivery,
 } from '../contracts/tool-program.ts';
 import { digest, type Store } from '../storage/store.ts';
-import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import { authorize, type ToolAuthority, type RegistryEntry } from './tool-authority.ts';
 import { ToolEffectLedger } from './tool-effects.ts';
 import { ToolDisclosure, toolDefinitionDigest } from './tool-disclosure.ts';
 import { PrivateToolResults } from './tool-results.ts';
 import type { M12FlagKey } from './capability-flags.ts';
+import {
+  checkedNestedCall, sameProgramOwner, storedExecutionProgram, storedNestedCall, storedNestedCalls, storedPrivateProgram, storedProgramJournal,
+  storedToolProgram, storedToolPrograms, toolProgramStoreRow, type PrivateProgram,
+} from './tool-programs-state.ts';
 
 export interface ToolProgramOptions {
   authority: ToolAuthority;
@@ -38,69 +39,6 @@ export interface PrepareToolProgram {
   limits?: Partial<ProgramLimits>;
 }
 interface PythonRetainedState { retainedGrants: ToolResultGrantV1[] }
-const digestHexSchema = Sha256Hex;
-const privateProgramSchema = z.strictObject({
-  source: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 128 * 1024),
-  requestedAggregate: z.string().min(1).refine(value => Buffer.byteLength(value, 'utf8') <= 2048),
-  definitions: z.record(z.string().min(1).max(200), digestHexSchema).refine(value => Object.keys(value).length <= 64),
-  attempts: z.number().int().nonnegative(),
-});
-type PrivateProgram = z.infer<typeof privateProgramSchema>;
-function invalidProgramState(): never { throw new HarnessError('PROGRAM_STORE_INVALID', 'Durable tool-program state is invalid.'); }
-function checkedProgramState<T>(schema: z.ZodType<T>, value: unknown): T {
-  return checkedDurableState(schema, value, invalidProgramState);
-}
-export function toolProgramStoreRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  return durableStateRow(store, kind, id, invalidProgramState);
-}
-export function toolProgramStoreRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
-  return durableStateRows(store, kind, invalidProgramState, {threadId});
-}
-function checkedToolProgram(value: unknown, programId: string, threadId: string | null): ToolProgramV1 {
-  const program = checkedProgramState(toolProgramV1Schema, value);
-  if (program.programId !== programId || program.owner.threadId !== threadId) invalidProgramState();
-  return program;
-}
-function storedToolProgram(store: Store, programId: string): ToolProgramV1 | null {
-  const row = toolProgramStoreRow(store, 'toolProgram', programId);
-  return row === null ? null : checkedToolProgram(row.value, programId, row.threadId);
-}
-export function storedToolPrograms(store: Store, threadId?: string): ToolProgramV1[] {
-  return toolProgramStoreRows(store, 'toolProgram', threadId).map(({ id, threadId: storedThreadId, value }) => checkedToolProgram(value, id, storedThreadId));
-}
-function storedPrivateProgram(store: Store, programId: string, owner: ToolOwner): PrivateProgram {
-  const row = toolProgramStoreRow(store, 'toolProgramPrivate', programId);
-  if (row === null || row.threadId !== owner.threadId) invalidProgramState();
-  return checkedProgramState(privateProgramSchema, row!.value);
-}
-function storedProgramJournal(store: Store, programId: string, owner: ToolOwner): ProgramJournalV1 | null {
-  const row = toolProgramStoreRow(store, 'programJournal', programId);
-  if (row === null) return null;
-  const journal = checkedProgramState(programJournalV1Schema, row.value);
-  if (row.threadId !== owner.threadId) invalidProgramState();
-  return journal;
-}
-function checkedNestedCall(value: unknown, invocationId: string, threadId: string | null): NestedCallV1 {
-  const call = checkedProgramState(nestedCallV1Schema, value);
-  if (call.invocationId !== invocationId || call.owner.threadId !== threadId) invalidProgramState();
-  return call;
-}
-function storedNestedCall(store: Store, invocationId: string): NestedCallV1 | null {
-  const row = toolProgramStoreRow(store, 'nestedCall', invocationId);
-  return row === null ? null : checkedNestedCall(row.value, invocationId, row.threadId);
-}
-function storedNestedCalls(store: Store, threadId?: string): NestedCallV1[] {
-  return toolProgramStoreRows(store, 'nestedCall', threadId).map(({ id, threadId: storedThreadId, value }) => checkedNestedCall(value, id, storedThreadId));
-}
-
-const executionProgramSchema = toolProgramV1Schema.extend({ inputRefs: z.array(z.string().min(1).max(160)).max(128) });
-function storedExecutionProgram(store: Store, programId: string, owner: ToolOwner): ToolProgramV1 {
-  const row = toolProgramStoreRow(store, 'toolProgram', programId);
-  if (row === null || row.threadId !== owner.threadId) throw new HarnessError('PROGRAM_NOT_FOUND', 'The program is unavailable to this owner');
-  const program = checkedProgramState(executionProgramSchema, row.value) as ToolProgramV1;
-  if (program.programId !== programId || !sameOwner(program.owner, owner)) throw new HarnessError('PROGRAM_NOT_FOUND', 'The program is unavailable to this owner');
-  return program;
-}
 
 export interface ToolProgramResult {
   programId: string;
@@ -140,7 +78,6 @@ function boundProgramResult<T extends ToolProgramResult>(result: T, maxOutputByt
 const activeStates = new Set(['PREPARED', 'RUNNING', 'WAITING_TOOL']);
 const forbiddenArguments = new Set(['accountId', 'accountBinding', 'workspaceId', 'projectId', 'threadId', 'runId', 'epoch', 'commandId', 'invocationId']);
 const cancelled = () => new HarnessError('PROGRAM_CANCELLED', 'Program cancelled; dispatched reads retain their receipts');
-const sameOwner = (left: ToolOwner, right: ToolOwner) => digest(left) === digest(right);
 const now = () => Date.now();
 // Backend errors can contain guest-controlled messages, including private tool
 // values. Preserve only known codes and host-authored public descriptions.
@@ -192,11 +129,11 @@ export class ToolPrograms {
     let current: ToolOwner;
     try { current = this.host.currentOwner(owner.threadId); }
     catch { throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program owner is no longer active'); }
-    if (!sameOwner(owner, current)) throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program account, workspace or run owner changed');
+    if (!sameProgramOwner(owner, current)) throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program account, workspace or run owner changed');
   }
   private require(programId: string, owner: ToolOwner): ToolProgramV1 {
     const program = storedToolProgram(this.store, programId);
-    if (!program || !sameOwner(program.owner, owner)) throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program is unavailable for this exact owner');
+    if (!program || !sameProgramOwner(program.owner, owner)) throw new HarnessError('PROGRAM_OWNER_REVOKED', 'Program is unavailable for this exact owner');
     return program;
   }
   private checkBackend(executor: ProgramExecutor, language: ToolProgramV1['language'], limits: ProgramLimits): void {
@@ -253,7 +190,7 @@ export class ToolPrograms {
     if (this.active.has(programId)) throw new HarnessError('PROGRAM_BUSY', 'The program already has an owned executor');
     if ([...this.active.keys()].some(id => {
       const other = storedToolProgram(this.store, id);
-      return other && sameOwner(other.owner, owner);
+      return other && sameProgramOwner(other.owner, owner);
     })) throw new HarnessError('PROGRAM_BUSY', 'This owner already has an active bounded program');
     if (this.admissionStopped || !this.host.enabled(this.flag(program.language))) throw new HarnessError('PROGRAM_DISABLED', 'Program admission is disabled');
     this.checkBackend(executor, program.language, program.limits);
@@ -365,7 +302,7 @@ export class ToolPrograms {
             throw diverged(`The retained identity for ${key} is invalid`);
           }
           if (call.parentProgramId !== programId || call.invocationId !== `${programId}:${key}` || call.stableCallKey !== key
-            || !sameOwner(call.owner, owner) || !program.allowedTools.includes(call.toolName)
+            || !sameProgramOwner(call.owner, owner) || !program.allowedTools.includes(call.toolName)
             || call.definitionDigest !== privateProgram.definitions[call.toolName])
             throw diverged(`The retained identity for ${key} differs from its program owner or definition`);
           calls.set(key, call);
@@ -521,7 +458,7 @@ export class ToolPrograms {
         let nested: NestedCallV1;
         if (replayJournal && issued < replayJournal.committedIssuedCount) {
           const prior = storedNestedCall(this.store, `${programId}:${key}`);
-          if (!prior || replayJournal.issuedCallKeys[issued] !== key || prior.toolName !== name || prior.argumentsCommitment !== commitment || !sameOwner(prior.owner, owner) || prior.definitionDigest !== toolDefinitionDigest(definition))
+          if (!prior || replayJournal.issuedCallKeys[issued] !== key || prior.toolName !== name || prior.argumentsCommitment !== commitment || !sameProgramOwner(prior.owner, owner) || prior.definitionDigest !== toolDefinitionDigest(definition))
             throw diverged(`Call ${key} changed its tool, arguments, owner or definition`);
           nested = nestedCallV1Schema.parse(prior);
         } else {
@@ -683,7 +620,7 @@ export class ToolPrograms {
     return { program, calls: this.calls(programId, owner), sourceRefs: this.sourceRefs(programId, owner) };
   }
   list(owner: ToolOwner): ReturnType<ToolPrograms['inspect']>[] {
-    return storedToolPrograms(this.store, owner.threadId).filter(program => sameOwner(program.owner, owner)).map(program => this.inspect(program.programId, owner));
+    return storedToolPrograms(this.store, owner.threadId).filter(program => sameProgramOwner(program.owner, owner)).map(program => this.inspect(program.programId, owner));
   }
   async cancel(programId: string, owner: ToolOwner): Promise<void> {
     this.require(programId, owner);
@@ -708,19 +645,19 @@ export class ToolPrograms {
         if (!effect.invocationId.startsWith(prefix)) continue;
         const suffix = effect.invocationId.slice(prefix.length), attempt = Number(suffix);
         if (!/^[1-9][0-9]*$/.test(suffix) || !Number.isSafeInteger(attempt) || attempt > attempts ||
-          effect.threadId !== owner.threadId || !sameOwner(effect.owner, owner) || effect.parentInvocationId !== null ||
+          effect.threadId !== owner.threadId || !sameProgramOwner(effect.owner, owner) || effect.parentInvocationId !== null ||
           effect.toolId !== definition.id || effect.definitionDigest !== definition.schemaDigest ||
           effect.privateArgumentCommitment !== this.host.effects.privateArgumentCommitment({ name: definition.id, args: { sourceDigest: program.sourceDigest } })) continue;
         parents.set(effect.invocationId, { effect, attempt });
       }
       for (const call of storedNestedCalls(this.store, owner.threadId)) {
         if (call.parentProgramId !== programId || call.invocationId !== `${programId}:${call.stableCallKey}` ||
-          !sameOwner(call.owner, owner) || !program.allowedTools.includes(call.toolName) ||
+          !sameProgramOwner(call.owner, owner) || !program.allowedTools.includes(call.toolName) ||
           call.definitionDigest !== privateProgram?.definitions?.[call.toolName]) continue;
         const effect = this.host.effects.get(call.invocationId);
         let callDefinition: RegistryEntry | undefined;
         try { callDefinition = this.host.authority.require(call.toolName); } catch { callDefinition = undefined; }
-        const bound = effect && effect.threadId === owner.threadId && sameOwner(effect.owner, owner) &&
+        const bound = effect && effect.threadId === owner.threadId && sameProgramOwner(effect.owner, owner) &&
           effect.invocationId === call.invocationId && effect.toolId === call.toolName &&
           effect.definitionDigest === callDefinition?.schemaDigest && effect.privateArgumentCommitment === call.argumentsCommitment &&
           effect.parentInvocationId !== null && parents.has(effect.parentInvocationId);

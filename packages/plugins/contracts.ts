@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import {pluginSkillsMetadataSchema} from '../contracts/skill-catalog.ts';
-import {extensionViewV1Schema} from '../contracts/plugin-worker.ts';
+import {extensionViewV1Schema,workerOperationNameSchema} from '../contracts/plugin-worker.ts';
 
 /** Package identity: 1–80 lowercase letters/digits with single hyphens between
  * segments, starting with a letter. `data`, `host`, `frontend`, `constructor`
@@ -11,6 +11,11 @@ const identity=z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/)
  * optional prerelease and build metadata. */
 export const pluginVersionSchema=z.string().max(100).regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
 const contributionId=z.string().min(1).max(100).regex(/^[A-Za-z0-9][A-Za-z0-9_.:-]*$/).refine(value=>!['__proto__','constructor','prototype'].includes(value));
+/** Authoritative host operation grammar shared by plug-in activation, the
+ * sandboxed frame bridge and the authenticated RPC route. Underscores are
+ * valid; colons are not, and names remain bounded to 80 characters. */
+export const pluginOperationNameSchema=workerOperationNameSchema;
+export const isPluginOperationName=(value:string)=>pluginOperationNameSchema.safeParse(value).success;
 /** One workspace a plug-in contributes: a unique id, a title, an optional icon
  * and the registered entry view the host opens for it. */
 export const pluginWorkspaceContributionSchema=z.strictObject({id:contributionId,title:z.string().trim().min(1).max(100),icon:contributionId.optional(),entryView:contributionId,defaultLayout:contributionId.optional()});
@@ -55,17 +60,17 @@ export const pluginSurfaceSchema=z.strictObject({kind:z.literal('plugin'),plugin
 export type PluginSurface=z.infer<typeof pluginSurfaceSchema>;
 /** An adapter capability: either available, or unavailable with the real
  * human-readable reason that must stay visible. */
-export type Capability={available:true}|{available:false;reason:string};
+type Capability={available:true}|{available:false;reason:string};
 /** Scoped conversation identity: the plug-in, its scope and the conversation. */
-export interface ConversationRef {pluginId:string;scopeId:string;conversationId:string}
+interface ConversationRef {pluginId:string;scopeId:string;conversationId:string}
 /** One source conversation message exposed to the plug-in adapter. */
-export interface ConversationMessage {id:string;role:'user'|'assistant'|'system';content:string}
+interface ConversationMessage {id:string;role:'user'|'assistant'|'system';content:string}
 /** A loaded conversation plus which adapter operations are currently usable. */
-export interface ConversationView {ref:ConversationRef;title:string;messages:ConversationMessage[];capabilities:{send:Capability;submitArtifactAction:Capability;cancel:Capability}}
+interface ConversationView {ref:ConversationRef;title:string;messages:ConversationMessage[];capabilities:{send:Capability;submitArtifactAction:Capability;cancel:Capability}}
 /** User message content plus the caller-owned request identity used for outcome tracking. */
-export interface MessageInput {content:string;requestId:string}
+interface MessageInput {content:string;requestId:string}
 /** Artifact action invocation: target ids, expected revision, opaque payload and caller-owned request identity. */
-export interface ArtifactActionInput {artifactId:string;actionId:string;revision:number;payload:unknown;requestId:string}
+interface ArtifactActionInput {artifactId:string;actionId:string;revision:number;payload:unknown;requestId:string}
 /** Conversation operations a plug-in implements itself. The host only passes
  * scoped references; each method honors the supplied AbortSignal. */
 export interface ConversationAdapter {
@@ -76,7 +81,7 @@ export interface ConversationAdapter {
 }
 /** Everything the host hands `activate`: the plug-in's own private persistent
  * directory and the running Gen version. No store, accounts or credentials. */
-export interface PluginHostContext {dataDir:string;genVersion:string}
+interface PluginHostContext {dataDir:string;genVersion:string}
 /** The live host object returned by `activate`. `operations` is the dispatch
  * table for frame requests; `validateSurface`/`isBusy` are optional; `close`
  * must release owned resources before the host shuts the plug-in down. */

@@ -56,6 +56,7 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
  const[navigation,setNavigation]=useState<NavigationResult|null>(null);
  const suffix='?'+query.toString(),loadKey=base+suffix;
  const loadFence=useRef({key:'',generation:0,inFlight:false});
+ const pollController=useRef<AbortController|null>(null);
  const load=useCallback(async(signal?:AbortSignal)=>{
   const fence=loadFence.current;
   if(fence.key!==loadKey){fence.key=loadKey;fence.generation++;fence.inFlight=false;}
@@ -77,10 +78,12 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
   }catch(cause){if(current())setError(errorText(cause));}
   finally{if(loadFence.current.key===loadKey&&loadFence.current.generation===generation)loadFence.current.inFlight=false;}
  },[base,suffix,loadKey]);
- useEffect(()=>{if(!active)return;const controller=new AbortController(),fence=loadFence.current;void load(controller.signal);const timer=setInterval(()=>void load(),5000);return()=>{fence.inFlight=false;fence.generation++;controller.abort();clearInterval(timer);};},[active,load]);
- if(!capability&&!error)return null;
- if(error)return <section className="code-intelligence-panel" aria-label="Code intelligence"><h3>Code intelligence</h3><p role="status" className="error-text">{error}</p></section>;
- if(!capability)return null;
+ useEffect(()=>{if(!active)return;const controller=new AbortController(),fence=loadFence.current;pollController.current=controller;void load(controller.signal);const timer=setInterval(()=>void load(controller.signal),5000);return()=>{if(pollController.current===controller)pollController.current=null;fence.inFlight=false;fence.generation++;controller.abort();clearInterval(timer);};},[active,load]);
+ const refresh=()=>void load(pollController.current?.signal);
+ if(!capability){
+  if(!error)return null;
+  return <section className="code-intelligence-panel" aria-label="Code intelligence"><header><h3>Code intelligence</h3><button type="button" onClick={refresh}>Refresh</button></header><p role="status" className="error-text">{error}</p></section>;
+ }
  const introduced=problems.flatMap(record=>record.introduced.map(diagnostic=>({record,diagnostic})));
  const existing=problems.flatMap(record=>record.existing.map(diagnostic=>({record,diagnostic})));
  const stale=problems.filter(record=>record.observation.state==='STALE');
@@ -117,7 +120,8 @@ export function CodeIntelligencePanel({base,query,active}:{base:string;query:URL
   catch(cause){setActionError(errorText(cause));}finally{setBusy(false);}
  };
  return <section className="code-intelligence-panel" aria-label="Code intelligence">
-  <header><h3>Code intelligence</h3><button type="button" onClick={()=>void load()}>Refresh</button></header>
+  <header><h3>Code intelligence</h3><button type="button" onClick={refresh}>Refresh</button></header>
+  {error&&<p role="status" className="error-text">{error}</p>}
   {actionError&&<p role="alert" className="error-text">{actionError}</p>}
   {serverMissing.length>0&&<p className="panel-note">Language server unavailable for {serverMissing.join(', ')}; diagnostics remain unsupported rather than using a fallback.</p>}
   {capability.executionBackend!=='available'&&<p className="panel-note">Approved execution backend unavailable ({capability.executionBackend}); live language-server and debugger execution are disabled.</p>}

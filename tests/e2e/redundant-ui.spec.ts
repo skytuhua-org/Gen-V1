@@ -80,9 +80,9 @@ test('a parked conversation float resizes with the focused keyboard handle',asyn
  await page.keyboard.press('ArrowRight');
  await expect.poll(geometry).toEqual({...start,width:start.width+8});
  await page.keyboard.press('Shift+ArrowDown');
- await expect.poll(geometry).toEqual({...start,width:start.width+8,height:start.height+24});
+ await expect.poll(geometry).toEqual({...start,width:start.width+8,height:start.height+32});
  await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowUp');
- const resized={...start,height:start.height+16};
+ const resized={...start,height:start.height+24};
  await expect.poll(geometry).toEqual(resized);
  await page.keyboard.press('Enter');await page.keyboard.press('Space');
  expect(await geometry()).toEqual(resized);
@@ -286,7 +286,11 @@ for(const width of [1440,620])test(`keyboard moves a conversation between areas 
   await expect(page.getByRole('option',{name:'Audit the workspace',exact:true})).toBeFocused();
   await page.keyboard.press('Enter');
  }
- await actions.focus();await page.keyboard.press('Enter');
+ await actions.focus();
+ await expect.poll(async()=>source.evaluate(node=>node.classList.contains('is-focused'))).toBe(true);
+ await expect(page.locator('.split-workspace')).not.toHaveAttribute('aria-busy','true');
+ await expect(actions).toBeEnabled();
+ await page.keyboard.press('Enter');
  await expect(move).toBeEnabled();
  await page.keyboard.press('Home');
  for(let step=0;step<4 && !await move.evaluate(node=>node===document.activeElement);step++) await page.keyboard.press('ArrowDown');

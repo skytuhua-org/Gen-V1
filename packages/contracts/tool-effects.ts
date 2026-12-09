@@ -4,6 +4,10 @@ import { Sha256Hex } from "./hashing.ts";
 /** M02 execution-ledger contracts: one authority, a recoverable ToolEffect
  * ledger and single-use approvals. Append-only transitions are retained on the
  * record; the store's own event log is the durability boundary. */
+const safeInteger = z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER);
+const safeNonnegativeInteger = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const safePositiveInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
+
 const toolRiskSchema = z.enum(["READ", "WORKSPACE_WRITE", "HOST_EXECUTE", "NETWORK_WRITE"]);
 export type ToolRisk = z.infer<typeof toolRiskSchema>;
 const replayClassSchema = z.enum(["READ_RETRYABLE", "PROVIDER_IDEMPOTENT", "PROCESS_BOUND", "NONREPLAYABLE"]);
@@ -18,7 +22,7 @@ export type ObservationFreshness = z.infer<typeof observationFreshnessSchema>;
 export const toolOwnerSchema = z.strictObject({
   threadId: z.string(),
   runId: z.string().nullable(),
-  epoch: z.number().int(),
+  epoch: safeInteger,
   projectId: z.string().nullable(),
   workspaceId: z.string().nullable(),
   accountBinding: z.string().nullable(),
@@ -39,7 +43,7 @@ export type ToolDefinitionV1 = z.infer<typeof toolDefinitionSchema>;
 export const toolEffectSchema = z.strictObject({
   effectId: z.string(),
   invocationId: z.string(),
-  attemptId: z.number().int().positive(),
+  attemptId: safePositiveInteger,
   parentInvocationId: z.string().nullable(),
   owner: toolOwnerSchema,
   toolId: z.string(),
@@ -69,7 +73,7 @@ export const approvalSchema = z.strictObject({
   targetPreconditions: z.array(z.string()),
   issuedAt: z.string(),
   expiresAt: z.string(),
-  remainingUses: z.number().int().min(0),
+  remainingUses: safeNonnegativeInteger,
   issuer: z.string(),
   hostAuthenticator: hostApprovalAuthenticatorSchema.optional(),
 });
@@ -97,7 +101,7 @@ const responseOwnerSchema = z.strictObject({
   accountBinding: responseId.nullable(),
 });
 const responseOutcomeSchema = z.strictObject({value: z.unknown().optional(), error: responseText.optional()});
-export const toolEffectPublicRecordResponseSchema = z.strictObject({
+const toolEffectPublicRecordResponseSchema = z.strictObject({
   effectId: responseId,
   invocationId: responseId,
   attemptId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -115,7 +119,7 @@ export const toolEffectPublicRecordResponseSchema = z.strictObject({
   transitions: z.array(z.strictObject({from: effectStateSchema.nullable(), to: effectStateSchema, at: responseIsoDate, note: z.string().max(2048).optional()})).max(200),
   outcome: responseOutcomeSchema.optional(),
 });
-export const toolEffectApprovalResponseSchema = z.strictObject({
+const toolEffectApprovalResponseSchema = z.strictObject({
   approvalId: responseId,
   operationId: responseId,
   owner: responseOwnerSchema,

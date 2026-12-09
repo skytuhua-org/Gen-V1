@@ -49,6 +49,7 @@ import { useThreadMove } from './sidebar-thread-move';
 import { downloadThreadMarkdown } from './thread-export-api';
 import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
@@ -70,7 +71,7 @@ export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
 /** Display title capped for one-line screen-reader transition announcements (#2201). */
-export const announcementTitle = (thread: Thread) => {
+const announcementTitle = (thread: Thread) => {
   const title = displayThreadTitle(thread);
   return title.length > 60 ? `${title.slice(0, 57)}…` : title;
 };
@@ -164,6 +165,7 @@ export function ShellSidebar({
   onConnectProject,
   ensureManualOrder,
   pageControls,
+  positionalShortcuts = false,
 }: {
   elementRef: RefObject<HTMLElement | null>;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -201,6 +203,8 @@ export function ShellSidebar({
   archive: (id: string) => void;
   /** Switch sidebar ordering to manual so a drag reorder becomes visible; resolves true when it changed. */
   ensureManualOrder?: () => Promise<boolean>;
+  /** Advertise the owner window's positional row shortcuts on each visible row. */
+  positionalShortcuts?: boolean;
 }) {
   const workspace = useWorkspace();
   const desktop = useDesktop();
@@ -475,7 +479,7 @@ export function ShellSidebar({
             onSelect: async () => { const next = !item.presentation?.unread; if (await presentation(item, {unread: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`); }},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(errorMessage(cause, 'Thread presentation could not save.'), {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
@@ -488,6 +492,9 @@ export function ShellSidebar({
     const showStatus = Boolean(item.runId) || item.status !== 'ready';
     const copy=item.kind==='side'||item.kind==='delegate'?null:item.workspaceId??null;
     const scope:ThreadHoverScope={authority:{kind:'local'},threadId:item.id,projectId:item.projectId??null,workingCopyId:copy,revision:item.threadRevision??threadNavigationRevision(item)};
+    const positionalIndex = navigableIndexes.get(item.id);
+    const positionalShortcut = positionalShortcuts && positionalIndex !== undefined && positionalIndex < 9 ? ariaKeyShortcuts([`thread-sidebar-${positionalIndex + 1}`], preferences.keybindings) : '';
+    const rowAriaShortcuts = [rowShortcuts, positionalShortcut].filter(Boolean).join(' ');
 
 
     return (
@@ -519,7 +526,7 @@ export function ShellSidebar({
             reorder.begin(item);
           }}
           onDragEnd={reorder.end}
-          aria-keyshortcuts={rowShortcuts}
+          aria-keyshortcuts={rowAriaShortcuts}
           aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
             let hoverKeyHandled = false;
