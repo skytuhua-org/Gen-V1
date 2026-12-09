@@ -228,7 +228,7 @@ const DIRECT_TOOL_DESCRIPTIONS: Record<string, string> = {
  repository_files: 'List granted project files; bounded, no symlinks.',
  repository_search: 'Fixed-string search granted UTF-8 files; bounded excerpts and hashes.',
  repository_read: 'Read one granted UTF-8 file with SHA-256 provenance.',
- file_replace_prepare: 'Prepare one existing UTF-8 file replacement conditional on exact SHA-256; execution requires approval.',
+ file_replace_prepare: 'Prepare one UTF-8 file replacement at exact SHA-256; approval executes.',
  repository_test_prepare: 'Prepare exactly node --test -- one named test file; approval executes project code.',
 };
 
