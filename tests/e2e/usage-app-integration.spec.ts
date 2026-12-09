@@ -158,6 +158,7 @@ const openCompactionInspector=async(page:Page)=>{
 };
 test('actual App completed compaction keeps exact receipt copy, focus, toast ownership, and close/reopen persistence',async({page})=>{
  const h=await host(page,{theme:'dark',contextTokens:604100,contextWindow:800000});await installCompactionCommands(page,h);
+ await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeFocused();
  await page.locator('.context-button').first().focus();await page.keyboard.press('Enter');
  const popup=page.getByRole('dialog',{name:'Context inspector'}),status=popup.locator('footer [role="status"]'),compact=popup.locator('footer button');
  await expect(status).toHaveCount(1);

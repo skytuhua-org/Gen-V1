@@ -133,8 +133,9 @@ test('the context bands remain inside a narrow viewport and category detail is k
   const inspector = page.getByRole('dialog', { name: 'Context inspector' });
   const bounds = await inspector.boundingBox(); expect(bounds!.x).toBeGreaterThanOrEqual(8); expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(382);
   await inspector.locator('.context-category-row', { hasText: 'System' }).focus();
-  await expect(page.getByRole('tooltip')).toContainText('32,900 tokens');
-  await expect(page.getByRole('tooltip')).toContainText('3.3%');
+  const detail = page.getByRole('region', { name: 'System context breakdown', exact: true });
+  await expect(detail).toContainText('32,900 tokens');
+  await expect(detail).toContainText('3.3%');
   await inspector.evaluate(async node => { await Promise.all(node.getAnimations({ subtree: true }).map(animation => animation.finished.catch(() => {}))); });
   await page.screenshot({ path: test.info().outputPath('context-narrow.png') });
 });

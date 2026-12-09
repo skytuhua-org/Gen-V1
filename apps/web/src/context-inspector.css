@@ -19,11 +19,13 @@
 .context-category-row[data-open] .context-category-chevron { transform:rotate(180deg); }
 .context-inspector :is(button):focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-2px; }
 .context-category-row:focus-visible { outline:2px solid var(--accent); outline-offset:2px; box-shadow:none; }
-.context-category-detail.ui-popover { display:grid; align-content:start; gap:6px; box-sizing:border-box; padding:12px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--muted); box-shadow:var(--elevation); font-size:12px; line-height:1.5; z-index:calc(var(--ui-popup-layer) + 1); overflow:auto; scrollbar-width:thin; pointer-events:none; animation:context-detail-in var(--ui-motion-popup-exit) var(--ui-ease-enter); }
+.context-category-detail.ui-popover { display:grid; align-content:start; gap:6px; box-sizing:border-box; padding:12px; background:var(--surface); border:1px solid var(--border); border-radius:10px; color:var(--muted); box-shadow:var(--elevation); font-size:12px; line-height:1.5; z-index:calc(var(--ui-popup-layer) + 1); overflow:auto; scrollbar-width:thin; pointer-events:none; }
 .context-category-detail strong { color:var(--text); font-weight:500; }
 .context-category-detail :is(span,strong) { overflow-wrap:anywhere; }
 .context-subitems { display:grid; grid-template-columns:minmax(0,max-content) max-content; gap:6px 8px; }
-.context-subitem { display:contents; }
+/* Subgrid keeps each row's two spans on the parent tracks while giving the row a
+   real box the shared popover row animation can paint (display:contents has none). */
+.context-subitem { display:grid; grid-column:1/-1; grid-template-columns:subgrid; }
 .context-subitem>span:last-child { color:var(--text); font-weight:600; white-space:nowrap; font-variant-numeric:tabular-nums; }
 .context-categories-note { color:var(--muted); font-size:12px; line-height:1.5; margin:8px 0 0; }
 .context-meter-unknown { height:10px; border:1px dashed var(--border); border-radius:3px; }
@@ -41,14 +43,12 @@
 .context-memory-recall button {min-height:32px;margin-top:4px;padding:5px 7px;font:inherit;}
 .context-receipt-pulse { animation:context-accepted-pulse var(--ui-motion-success) var(--ui-ease-enter); }
 .context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:var(--ui-motion-receipt); }
-@keyframes context-detail-in { from { opacity:.35; transform:translateY(var(--ui-popover-shift,0)) scale(.98); } to { opacity:1; transform:translateY(0) scale(1); } }
-@keyframes context-detail-reduced { from,to { opacity:1; } }
 @keyframes context-shell-enter { from { opacity:.35; transform:translateY(4px) scale(.95); } to { opacity:1; transform:translateY(0) scale(1); } }
 @keyframes context-busy-sweep { from { background-position:180% 0; } to { background-position:-180% 0; } }
 @keyframes context-accepted-pulse { 50% { color:var(--text); } }
 @keyframes context-compaction-outcome-pulse { 50% { opacity:.35; } }
 [data-density="touch"] .context-inspector :is(button) { min-height:44px; }
-@media(prefers-reduced-motion:reduce) { .context-inspector.ui-popover { animation:none; } .context-category-detail.ui-popover { animation:context-detail-reduced 1ms linear both; } .context-category-chevron { transition-duration:1ms; } .context-compaction-shimmer { display:none; animation:none; } .context-measurement-accepted .context-segment { transition:none; } .context-receipt-pulse { animation:none; } .context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:1ms; } }
+@media(prefers-reduced-motion:reduce) { .context-inspector.ui-popover { animation:none; } .context-category-chevron { transition-duration:1ms; } .context-compaction-shimmer { display:none; animation:none; } .context-measurement-accepted .context-segment { transition:none; } .context-receipt-pulse { animation:none; } .context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:1ms; } }
 html[data-motion="reduced"] :is(.context-inspector,.context-category-detail),html[data-motion="off"] :is(.context-inspector,.context-category-detail) { animation:none; }
 html[data-motion="reduced"] .context-compaction-shimmer,html[data-motion="off"] .context-compaction-shimmer { display:none; animation:none; }
 html[data-motion="reduced"] .context-receipt-pulse,html[data-motion="off"] .context-receipt-pulse { animation:none; }

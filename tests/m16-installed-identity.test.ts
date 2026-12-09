@@ -6,7 +6,8 @@ import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {M16_BROWSER_SCENARIO_REVIEW,M16_CONTROL_ADDON_EXPORTS,assertM16CheckedOutSource,assertM16IdentityVerificationReceipt,assertM16ModuleLoadReceipt,m16BuildManifestIdentity,m16BuildReference,m16ModuleLoadEnvironment,m16RunReference,parseM16ModuleLoadOutput,readM16Owner} from '../scripts/m16-installed-identity.ts';
 
-const sha='a'.repeat(64),source='b'.repeat(40),electron='45.2.0';
+import {PACKAGED_ELECTRON_VERSION} from '../scripts/electron-release-identity.ts';
+const sha='a'.repeat(64),source='b'.repeat(40),electron=PACKAGED_ELECTRON_VERSION;
 const env={GITHUB_SHA:source,GITHUB_SERVER_URL:'https://github.com',GITHUB_REPOSITORY:'skytuhua-org/Gen-V1',GITHUB_RUN_ID:'44530352725',GITHUB_RUN_ATTEMPT:'2'};
 const exports=Object.fromEntries(M16_CONTROL_ADDON_EXPORTS.map(name=>[name,'function']));
 const moduleReceipt=parseM16ModuleLoadOutput(JSON.stringify({status:'LOADED',versions:{electron,node:'24.1.0',modules:'137',napi:'10',platform:'win32',arch:'x64'},exports,missing:[]}),electron);

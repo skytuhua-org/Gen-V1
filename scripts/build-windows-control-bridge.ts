@@ -5,13 +5,12 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {sha256Hex as digest} from './hashing.ts';
+import {packagedElectronBuildInput} from './electron-release-identity.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-const version = '45.2.0'; // Packaged Electron — the addon must match its import lib, not Node's.
-const inputs = [
-  [`node-v${version}-headers.tar.gz`, '42eaab65c533d5bb3189a39f6d653138362d4ad1dfcb94cba9b713d77e873c72'],
-  ['win-x64/node.lib', 'c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156'],
-] as const;
+// Packaged Electron — the addon must match its import lib, not Node's.
+const electronInput = packagedElectronBuildInput(join(root, 'package.json'));
+const inputs = [electronInput.headers, electronInput.nodeLib] as const;
 
 function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {
   const result = spawnSync(file, args, { cwd, env, windowsHide: true, windowsVerbatimArguments: /[\\/]cmd\.exe$/i.test(file), stdio: 'inherit' });
@@ -21,7 +20,7 @@ function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv =
 const stampPath = (artifact: string, cache: string) => join(cache, 'bridge-' + digest(resolve(artifact)) + '.json');
 async function controlBridgeInputs(source: string, script: string) {
   const [sourceBytes, scriptBytes] = await Promise.all([readFile(source), readFile(script)]);
-  return { version: 1, electron: version, platform: process.platform, arch: process.arch,
+  return { version: 1, electron: electronInput.version, platform: process.platform, arch: process.arch,
     sourceDigest: digest(sourceBytes), scriptDigest: digest(scriptBytes) };
 }
 
@@ -59,18 +58,18 @@ export async function buildWindowsControlBridge(outputDirectory = join(root, 'pa
   if (await controlBridgeCacheCurrent(artifact, source, script, cache)) return artifact;
   const compileInputs = await controlBridgeInputs(source, script);
   await mkdir(cache, { recursive: true });
-  for (const [name, sha256] of inputs) {
-    const target = join(cache, name.split('/').at(-1)!); let bytes: Buffer | undefined;
+  for (const input of inputs) {
+    const target = join(cache, input.name.split('/').at(-1)!); let bytes: Buffer | undefined;
     try { bytes = await readFile(target); } catch { /* Download only pinned public build inputs. */ }
-    if (!bytes || digest(bytes) !== sha256) {
-      const response = await fetch(`https://artifacts.electronjs.org/headers/dist/v${version}/${name}`);
+    if (!bytes || digest(bytes) !== input.sha256) {
+      const response = await fetch(input.url);
       if (!response.ok) throw Error('Pinned Electron build input is unavailable.');
       bytes = Buffer.from(await response.arrayBuffer());
-      if (digest(bytes) !== sha256) throw Error('Electron build input checksum mismatch.');
+      if (digest(bytes) !== input.sha256) throw Error('Electron build input checksum mismatch.');
       await writeFile(target, bytes);
     }
   }
-  run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-xzf', join(cache, inputs[0][0])], cache);
+  run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-xzf', join(cache, inputs[0].name)], cache);
   const include = join(cache, 'node_headers/include/node'), library = join(cache, 'node.lib');
   if (!existsSync(join(include, 'node_api.h')) || !existsSync(library)) throw Error('Pinned Electron build inputs did not stage.');
   const vswhere = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft Visual Studio/Installer/vswhere.exe');

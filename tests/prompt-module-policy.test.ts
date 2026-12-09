@@ -6,7 +6,7 @@ import { afterEach, expect, it } from 'vitest';
 import type { ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 import { projectContextGrantDigest } from '../packages/core/approved-project-context.ts';
 import { discoverCapabilities } from '../packages/core/discovery.ts';
-import { PLAN_RUNTIME_GUIDANCE } from '../packages/core/planning-tools.ts';
+import { PLAN_RUNTIME_GUIDANCE, PLAN_UPDATE_TOOL_DESCRIPTION } from '../packages/core/planning-tools.ts';
 import { hermesSettings } from '../packages/runtime-hermes/settings.ts';
 import { PLAIN_ANSWER_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 import { projectContextSystemPrompt } from '../packages/runtime/project-context.ts';
@@ -18,7 +18,7 @@ const input: StartRun = {
   threadId: 'thread', runId: 'run', epoch: 1, modelId: 'openai/model', accountId: null,
   prompt: 'Help me choose a useful approach.', sessionPath: null, inputId: 'input', resources: [],
 };
-const controlDigest = '5ddfbb1985f6e47fb588bc6dee4e8dcbea0eb8bedfd5d58d292e39a6ae58dc7a';
+const controlDigest = '4e4190853c67ba6d3874e1c35c01016a0401addfa21c9c0bb80a3e4ee25594cf';
 const software = 'Software work can use Diagnostics';
 const visual = 'ReviewQueue attaches decisions/comments';
 const database = 'Inspect a granted database with database_inspect';
@@ -53,7 +53,10 @@ it('keeps the default host prefix byte-identical and preserves the original tool
   expect(candidate.hostTools).toEqual(legacy.hostTools);
   expect(candidate.config).toEqual({...legacy.config,agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:{listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']}}});
   expect(candidate.skillPolicy).toEqual(legacy.skillPolicy);
-  expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
+  expect(candidate.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_UPDATE_TOOL_DESCRIPTION);
+  expect(Buffer.byteLength(PLAN_RUNTIME_GUIDANCE) - Buffer.byteLength(PLAN_UPDATE_TOOL_DESCRIPTION)).toBe(427);
+  expect(PLAN_UPDATE_TOOL_DESCRIPTION).toContain('host-owned');
+  expect(PLAN_UPDATE_TOOL_DESCRIPTION).toContain('plan mode is read-only');
 });
 
 it('keeps useful everyday UI and authority clauses without adding unsupported workflow examples', async () => {
@@ -135,7 +138,7 @@ it('preserves Plan read-only policy and the original prefix for stale or side ow
   expect(plan.skillPolicy?.allowWrites).toBe(false);
   expect(plan.systemPrompt).toContain('Plan mode remains read-only');
   expect(plan.systemPrompt).toContain('task_delegate can assign up to three independent read-only investigations');
-  expect(plan.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_RUNTIME_GUIDANCE);
+  expect(plan.hostTools?.find(tool => tool.name === 'plan_update')?.description).toBe(PLAN_UPDATE_TOOL_DESCRIPTION);
   const stale = await hermesSettings(store, { ...input, epoch: input.epoch + 1 }, optedIn);
   expect(createHash('sha256').update(stale.systemPrompt!).digest('hex')).toBe(controlDigest);
   store.internal('fixture.side', input.threadId, () => store.put('thread', input.threadId, input.threadId, {
@@ -206,7 +209,7 @@ it('admits only a first-turn self-contained structured answer into the eval ever
 });
 
 it('preserves read-only automatic skill admission in a direct lane when active skills exist', async () => {
-  const { store } = host();
+  const { store, grant } = host();
   const skill = (name: string, enabled = true) => ({
     name, description: 'Use for the release readiness marker format.', category: 'general', revision: 1,
     state: 'active', enabled, protected: false, origin: 'user', managed: false, author: 'user',
@@ -226,6 +229,20 @@ it('preserves read-only automatic skill admission in a direct lane when active s
   expect(lane.hostTools).toEqual([]);
   expect(lane.config?.skills).toMatchObject({ creation_nudge_interval: 0 });
   expect(lane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false, disabledNames: ['disabled-sibling'] });
+
+  const task = 'Find the symbol and exact line that fixes capacity at 14. Return an answer artifact with exactly path, symbol, line, revision, and source. Do not edit files.';
+  const repositoryLane = await hermesSettings(store, { ...input, prompt: 'Input input:\n' + task, resources: [grant('project')] }, optedIn);
+  expect(repositoryLane.answerLane).toBe('readonly-repository');
+  expect(repositoryLane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false });
+  expect(repositoryLane.systemPrompt).toContain('skill_view');
+  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(2549);
+
+  const codingTask = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
+  const codingLane = await hermesSettings(store, { ...input, prompt: 'Input input:\n' + codingTask, resources: [grant('project', true)] }, optedIn);
+  expect(codingLane.answerLane).toBe('scoped-coding');
+  expect(codingLane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false });
+  expect(codingLane.systemPrompt).toContain('skill_view');
+  expect(Buffer.byteLength(codingLane.systemPrompt ?? '')).toBe(848);
 });
 
 it('admits an exact self-contained lane continuation without reopening host capabilities', async () => {
@@ -257,10 +274,21 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('scoped-coding');
   expect(lane.plainAnswerFreshSession).toBeUndefined();
-  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted writable project resourceId "project".');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted writable project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
-  expect(lane.systemPrompt).toContain('skill_view');
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(784);
+  for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters).not.toHaveProperty('$schema');
+    expect(tool.parameters.properties).not.toHaveProperty('resourceId');
+    expect(tool.parameters.required ?? []).not.toContain('resourceId');
+  }
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['path']));
+  expect(lane.hostTools?.find(tool => tool.name === 'file_replace_prepare')?.parameters.required).toEqual(expect.arrayContaining(['path', 'content', 'expectedSha256', 'changeSummary']));
+  expect(lane.systemPrompt).not.toContain('skill_view');
+  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(721);
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
+  expect(lane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
+  expect(lane.systemPrompt).not.toContain('When a success write receipt arrives');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
   expect((await hermesSettings(store, codingInput)).plainAnswerLane).toBeUndefined();
@@ -298,9 +326,10 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(receiptLane.plainAnswerLane).toBe(true);
   expect(receiptLane.answerLane).toBe('scoped-coding');
   expect(receiptLane.plainAnswerFreshSession).toBe(true);
-  expect(receiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
+  expect(receiptLane.hostTools).toEqual([]);
   expect(receiptLane.systemPrompt).toContain('report the outcome directly in user terms');
-  expect(receiptLane.systemPrompt).toContain('include a concise changeSummary with file_replace_prepare');
+  expect(receiptLane.systemPrompt).not.toContain('include a concise changeSummary with file_replace_prepare');
+  expect(receiptLane.systemPrompt).not.toContain('repository_read and file_replace_prepare');
   expect(receiptLane.systemPrompt).toContain('Never claim independent inspection or tests');
   expect(receiptLane.systemPrompt).toContain('Do not request unavailable evidence');
 
@@ -330,9 +359,17 @@ it('admits only an explicit first-turn read-only repository evidence request int
   const lane = await hermesSettings(store, repositoryInput, optedIn);
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
-  expect(lane.plainAnswerPrompt).toBe(task + '\n\nUse the granted read-only project resourceId "project".');
+  expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted read-only project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  expect(lane.systemPrompt).toContain('skill_view');
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(1075);
+  for (const tool of lane.hostTools ?? []) {
+    expect(tool.parameters).not.toHaveProperty('$schema');
+    expect(tool.parameters.properties).not.toHaveProperty('resourceId');
+    expect(tool.parameters.required ?? []).not.toContain('resourceId');
+  }
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.parameters.required).toEqual(expect.arrayContaining(['path']));
+  expect(lane.systemPrompt).not.toContain('skill_view');
+  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(2422);
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -394,8 +431,10 @@ it('primes only compact complete repository inventory metadata for the read-only
   const lane = await hermesSettings(store, { ...input, prompt: 'Input input:' + String.fromCharCode(10) + task, resources: [project] }, optedIn);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toContain('Initial repository inventory JSON');
-  expect(lane.plainAnswerPrompt).toContain('\"path\":\"scenario.json\"');
-  expect(lane.plainAnswerPrompt).toContain('\"path\":\"nested/evidence.log\"');
+  const inventory = JSON.parse(lane.plainAnswerPrompt!.split('Initial repository inventory JSON (host-generated metadata only, not file contents): ')[1]) as { files: Record<string, number>; truncated: boolean };
+  expect(inventory.truncated).toBe(false);
+  expect(inventory.files['scenario.json']).toBe(Buffer.byteLength('{"event":"admit_read"}'));
+  expect(inventory.files['nested/evidence.log']).toBe(Buffer.byteLength('Evidence E-1'));
   expect(lane.plainAnswerPrompt).not.toContain('evidence E-1');
 
   for (let index = 0; index < 129; index++) writeFileSync(join(project.path, `file-${String(index).padStart(3, '0')}.txt`), '');
@@ -414,27 +453,27 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  expect(lane.systemPrompt).toContain('use it instead of repository_files unless it is absent or insufficient');
-  expect(lane.systemPrompt).toContain('search excerpts are insufficient because the record establishes provenance');
+  expect(lane.systemPrompt).toContain('Use supplied initial repository inventory JSON instead of repository_files unless absent or insufficient');
+  expect(lane.systemPrompt).toContain('excerpts do not establish provenance');
   expect(lane.systemPrompt).toContain('standalone small event/receipt/revision/transition record');
-  expect(lane.systemPrompt).toContain('before relying on secondary evidence or answering');
-  expect(lane.systemPrompt).toContain('even if the requested value is visible elsewhere');
-  expect(lane.systemPrompt).toContain('compact control-like or uncertain file under 1 KiB');
-  expect(lane.systemPrompt).toContain('read it once for provenance');
-  expect(lane.systemPrompt).toContain('target or file structure is unknown');
+  expect(lane.systemPrompt).toContain('relying on secondary evidence or answering');
+  expect(lane.systemPrompt).toContain('even if the requested value appears elsewhere');
+  expect(lane.systemPrompt).toContain('compact control-like or uncertain inventory file under 1 KiB');
+  expect(lane.systemPrompt).toContain('read any compact control-like');
+  expect(lane.systemPrompt).toContain('target/structure is unknown');
   expect(lane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
   expect(lane.systemPrompt).toContain('rare exact target or identifier');
   expect(lane.systemPrompt).toContain('evidence over 8 KiB');
-  expect(lane.systemPrompt).toContain('records embedded in larger files');
-  expect(lane.systemPrompt).toContain('first probe a requested key or the rarest single exact identifier token');
-  expect(lane.systemPrompt).toContain('never use generic severity labels, multi-word natural-language phrases or whitespace fragments');
-  expect(lane.systemPrompt).toContain('Do not repeat zero-match probes or try synonym chains');
+  expect(lane.systemPrompt).toContain('including embedded records');
+  expect(lane.systemPrompt).toContain('probe first a requested key or the rarest single exact identifier token');
+  expect(lane.systemPrompt).toContain('Never use generic severity labels, multi-word natural-language phrases, whitespace fragments');
+  expect(lane.systemPrompt).toContain('repeated zero-match probes or synonym chains');
   expect(lane.systemPrompt).toContain('under 8 KiB');
-  expect(lane.systemPrompt).toContain('never read larger files whole merely for confirmation');
-  expect(lane.systemPrompt).toContain('do not repeat searches or add confirmation reads');
+  expect(lane.systemPrompt).toContain('never read larger files merely to confirm');
+  expect(lane.systemPrompt).toContain('do not search or read again');
   expect(lane.systemPrompt).toContain('Before declaring evidence missing');
   expect(lane.systemPrompt).toContain('distinct structural or severity search');
-  expect(lane.systemPrompt).toContain('distinguish current accessible facts and actual invocations');
+  expect(lane.systemPrompt).toContain('separate current accessible facts and actual invocations');
   expect(lane.systemPrompt).toContain('denied admissions and stale cache');
   expect(lane.systemPrompt).toContain('Admission decisions are not invocations');
   expect(lane.systemPrompt).toContain('Cached former-scope values are historical');
