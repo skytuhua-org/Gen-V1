@@ -128,6 +128,10 @@ it("keeps only the newest exact compaction outcome and ignores stale run or sess
   const malformedEnd = reduceCompactionFeeds(malformedStart.feeds, end("run-1"), thread);
   expect(malformedEnd.outcome).toBeUndefined();
   expect(malformedEnd.feeds).toBe(malformedStart.feeds);
+  const wrongVisibleRun = reduceCompactionFeeds({}, end("run-1"), { sessionPath: "/session", runId: "run-other" });
+  expect(wrongVisibleRun.outcome).toBeUndefined();
+  const earlyFailure = reduceCompactionFeeds({}, end("run-early"), { sessionPath: "/session", runId: "run-early" });
+  expect(earlyFailure.outcome?.runId).toBe("run-early");
   const started = reduceCompactionFeeds({}, start("run-1"), thread);
   expect(started.feeds.t1).toMatchObject({ activeRunId: "run-1", sessionPath: "/session" });
   const stale = reduceCompactionFeeds(started.feeds, end("run-old"), thread);

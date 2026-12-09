@@ -53,7 +53,7 @@ export interface CompactionFeed { activeRunId?: string; sessionPath?: string | n
 export interface CompactionFeedReduction { feeds: Record<string, CompactionFeed>; outcome?: CompactionOutcomeV1 }
 
 /** Reduce compaction lifecycle events into exact per-thread ephemeral outcome state. */
-export function reduceCompactionFeeds(current: Record<string, CompactionFeed>, event: WorkspaceEvent, thread?: { sessionPath?: string | null }): CompactionFeedReduction {
+export function reduceCompactionFeeds(current: Record<string, CompactionFeed>, event: WorkspaceEvent, thread?: { sessionPath?: string | null; runId?: string | null }): CompactionFeedReduction {
   if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return { feeds: current };
   const threadId = event.threadId;
   if (event.type === 'runtime.compaction.start') {
@@ -65,8 +65,10 @@ export function reduceCompactionFeeds(current: Record<string, CompactionFeed>, e
   const outcome = compactionOutcomeFromRuntimeEvent(event);
   if (!outcome) return { feeds: current };
   const active = current[threadId];
-  if (!active?.activeRunId || active.activeRunId !== outcome.runId) return { feeds: current };
-  if (active.sessionPath !== thread?.sessionPath) return { feeds: current };
+  const activeRunId = active ? active.activeRunId : thread?.runId;
+  const sessionPath = active ? active.sessionPath : thread?.sessionPath;
+  if (!activeRunId || activeRunId !== outcome.runId) return { feeds: current };
+  if (sessionPath !== thread?.sessionPath) return { feeds: current };
   return { feeds: { ...current, [threadId]: { sessionPath: thread?.sessionPath, outcome } }, outcome };
 }
 
