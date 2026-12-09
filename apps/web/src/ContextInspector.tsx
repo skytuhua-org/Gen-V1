@@ -247,7 +247,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       {memoryPreparation && (recalled || memoryPreparation.error) && <button type="button" disabled={memoryPreparation.pending || memoryPreparation.disabled} onClick={memoryPreparation.refresh}>Refresh prepared context</button>}
       {recalled && <MemoryRecallDetails key={JSON.stringify([recalled.requestId, recalled.contextGeneration])} value={recalled}/>}
     </div>
-    <footer><span role="status" aria-live="polite" className={playingOutcome || playingReceipt ? 'context-receipt-pulse' : undefined}>{activity}</span>
+    <footer><span role="status" aria-live="polite" className={playingOutcome || playingReceipt ? `context-receipt-pulse${playingOutcome ? ' context-compaction-outcome-pulse' : ''}` : undefined}>{activity}</span>
       <button ref={action} type="button" disabled={!thread?.sessionPath || Boolean(thread.runId) || compacting || Boolean(unavailable) || !contextData}
         title={unavailable?.reason ?? (!thread?.sessionPath ? 'Start a session before compacting context.' : !contextData ? 'Nothing to compact' : undefined)} aria-description={unavailable?.reason}
         aria-disabled={!thread?.sessionPath || Boolean(thread.runId) || Boolean(unavailable) || !contextData || undefined} aria-busy={compacting || undefined}
