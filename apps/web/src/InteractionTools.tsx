@@ -8,7 +8,7 @@ import {object} from './artifact-shared';
 import {Select} from '../../../packages/ui-shell/Select';
 import {useSecureArtifact} from './secure-artifact-context';
 import './interaction-tools.css';
-import {object} from './entry-ornament';
+import {object} from './artifact-shared';
 
 const own=(value:Record<string,unknown>,key:string,fallback:unknown)=>Object.hasOwn(value,key)?value[key]:fallback;
 const show=(value:unknown)=>value===null||value===undefined||value===''?'Not set':typeof value==='boolean'?value?'Yes':'No':String(value);

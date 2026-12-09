@@ -4,7 +4,7 @@ import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,La
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
-import {object,accent,useEntryOrnament} from './entry-ornament';
+import {object,accent,useEntryOrnament} from './artifact-shared';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
 import {object,accent,useEntryOrnament} from './artifact-shared';
 import {Select} from '../../../packages/ui-shell/Select';
