@@ -285,8 +285,8 @@ it('cancels unsent keyboard resize before a pointer resize takes ownership',asyn
   const box=(await divider.boundingBox())!;await tab.mouse.move(box.x+box.width/2,box.y+120);await tab.mouse.down();
   await tab.clock.runFor(300);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
-  await tab.mouse.move(box.x+35,box.y+120);await tab.clock.runFor(20);
-  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuenow'))).toBeGreaterThan(51.5);
+  await tab.mouse.move(box.x+35,box.y+120);
+  await expect.poll(async()=>{await tab.clock.runFor(20);return Number(await divider.getAttribute('aria-valuenow'));}).toBeGreaterThan(51.5);
   await tab.mouse.up();
   await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
  }finally{await tab.close();}
