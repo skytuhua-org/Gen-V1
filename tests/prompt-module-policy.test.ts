@@ -365,6 +365,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
   expect(multiFile.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(multiFile.systemPrompt).toContain('bounded multi-file coding repair');
+  expect(multiFile.systemPrompt).toContain('repository_read({path})');
+  expect(multiFile.systemPrompt).toContain('file_replace_prepare({path,expectedSha256,content,changeSummary})');
   expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
