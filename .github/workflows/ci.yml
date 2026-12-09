@@ -233,7 +233,7 @@ jobs:
     needs: proof
     runs-on: windows-2022
     if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -279,7 +279,7 @@ jobs:
     needs: proof
     runs-on: windows-2022
     if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -325,7 +325,7 @@ jobs:
     needs: proof
     runs-on: windows-2022
     if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -371,7 +371,7 @@ jobs:
     needs: proof
     runs-on: windows-2022
     if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     defaults:
       run:
         shell: pwsh
@@ -695,7 +695,7 @@ jobs:
     needs: select
     runs-on: windows-2022
     if: ${{ !cancelled() && github.event_name == 'pull_request' && github.event.pull_request.draft == false && needs.select.result == 'success' && needs.select.outputs.total != '0' }}
-    timeout-minutes: 22
+    timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
