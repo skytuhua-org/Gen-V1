@@ -3,7 +3,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, expect, it } from 'vitest';
-import type { ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
+import type { CompletedWriteReceipt, ResourceGrant, StartRun, Thread } from '../packages/contracts/index.ts';
 import { saveAgentFilePolicy } from '../packages/core/agent-file-policy-store.ts';
 import { projectContextGrantDigest } from '../packages/core/approved-project-context.ts';
 import { discoverCapabilities } from '../packages/core/discovery.ts';
@@ -318,6 +318,26 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     prompt: 'Input input:\n' + task,
     resources: [project],
   };
+  const succeededWrite = (operationId: string): CompletedWriteReceipt => ({
+    operationId,
+    revision: 1,
+    inputId: 'operation-result:' + operationId,
+    origin: {
+      threadId: input.threadId,
+      runId: 'write-run',
+      epoch: input.epoch - 1,
+      sessionPath: 'settled-session',
+      modelId: input.modelId,
+      accountId: null,
+      projectId: project.id,
+      workspaceId: 'workspace',
+      projectRoot: project.path,
+    },
+    path: join(project.path, 'src', 'solve.mjs'),
+    sha256: 'a'.repeat(64),
+    bytes: 5,
+    delivery: { threadId: input.threadId, runId: input.runId, epoch: input.epoch },
+  });
   const lane = await hermesSettings(store, codingInput, optedIn);
   expect(lane.plainAnswerLane).toBe(true);
   expect(lane.answerLane).toBe('scoped-coding');
@@ -377,6 +397,18 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiWriteTarget.plainAnswerLane).toBe(true);
   expect(multiWriteTarget.answerLane).toBe('project-coding');
 
+  const backtickWriteTargetTask = 'Implement the project repair in `src/index.mjs`. You may edit `src/index.mjs` and `src/helper.mjs` only; leave verification files untouched.';
+  const backtickWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + backtickWriteTargetTask }, optedIn);
+  expect(backtickWriteTarget.plainAnswerLane).toBe(true);
+  expect(backtickWriteTarget.answerLane).toBe('project-coding');
+  expect(backtickWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
+
+  const mixedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and `src/helper.mjs` only; leave verification files untouched.';
+  const mixedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + mixedWriteTargetTask }, optedIn);
+  expect(mixedWriteTarget.plainAnswerLane).toBe(true);
+  expect(mixedWriteTarget.answerLane).toBe('project-coding');
+  expect(mixedWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
+
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
   expect(deniedCoding.answerLane).toBe('scoped-coding');
@@ -418,6 +450,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const receiptInput: StartRun = {
     ...codingInput,
     inputId: 'operation-result:operation', inputIds: ['operation-result:operation'], sessionPath: 'settled-session',
+    completedWrites: [succeededWrite('operation')],
     prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
   };
   const receiptLane = await hermesSettings(store, receiptInput, optedIn);
@@ -464,6 +497,16 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
   store.internal('fixture.restoreScopedUser', input.threadId, () => store.put('message', 'first-coding-user', input.threadId, {
     ...store.get<NonNullable<unknown>>('message', 'first-coding-user') as object, content: task,
+  }));
+
+  expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).plainAnswerLane).toBeUndefined();
+  expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.failedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'failed',
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreSucceededOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'succeeded',
   }));
 
   store.internal('fixture.unfinishedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
