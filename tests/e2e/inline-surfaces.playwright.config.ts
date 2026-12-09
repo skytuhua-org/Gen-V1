@@ -1,8 +1,7 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-
-export default defineConfig({expect:{timeout:15000},
-  testDir:'.',testMatch:'inline-surfaces.spec.ts',workers:1,timeout:45000,
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'inline-surfaces.spec.ts',timeout:45000,expectTimeout:15000,
+  output:{dir:'test-results'},
   use:{baseURL:'http://127.0.0.1:5457',viewport:{width:1440,height:1000},trace:'retain-on-failure'},
-  webServer:{command:'pnpm exec vite --host 127.0.0.1 --port 5457 --strictPort',cwd:resolve(import.meta.dirname,'../..'),url:'http://127.0.0.1:5457',reuseExistingServer:false},
+  webServer:{port:5457},
 });
