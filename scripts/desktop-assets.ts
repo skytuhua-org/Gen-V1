@@ -1,5 +1,5 @@
 import {publicRuntimeSourceAllowed} from './public-source.ts';
-import {PACKAGED_ELECTRON_VERSION} from './electron-release-identity.ts';
+import {assertPackagedElectronPin} from './electron-release-identity.ts';
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile,readdir} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
@@ -158,7 +158,11 @@ export function runtimeSourceAllowed(path:string){return publicRuntimeSourceAllo
 export const EXPLORER_INTEGRATION_NSH='explorer-integration.nsh';
 
 export function validateNodeArchive(bytes:Uint8Array,expected=NODE_ARCHIVE_SHA256){if(createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Bundled Node archive checksum mismatch');}
-export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_RELEASE_CHANNEL,signing=process.env.HARNESS_WINDOWS_SIGNING){
+export function desktopBuildManifest<IntegrationPython,Hermes,FileEntry>(input:{nodeVersion:string;nodeArchiveSha256:string;electronVersion:string;integrationPython:IntegrationPython;hermes:Hermes;files:FileEntry[]}){
+ return {createdAt:new Date().toISOString(),nodeVersion:input.nodeVersion,nodeArchiveSha256:input.nodeArchiveSha256,electronVersion:input.electronVersion,integrationPython:input.integrationPython,hermes:input.hermes,files:input.files};
+}
+
+export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_RELEASE_CHANNEL,signing=process.env.HARNESS_WINDOWS_SIGNING,prevalidatedElectronVersion=assertPackagedElectronPin().version){
  if(channel!==undefined&&channel!=='stable'&&channel!=='prerelease')throw Error('HARNESS_RELEASE_CHANNEL must be stable or prerelease.');
  if(signing!==undefined&&signing!=='azure')throw Error('HARNESS_WINDOWS_SIGNING must be azure or unset.');
  const root=dist.replaceAll('\\','/').replace(/\/$/,'');
@@ -170,7 +174,7 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
   // The TrustedSigning PowerShell module reads the AZURE_* credentials from the environment; repository code never sees them.
   win.azureSignOptions={publisherName:azure.publisherName[1]!,endpoint:azure.endpoint[1]!,codeSigningAccountName:azure.codeSigningAccountName[1]!,certificateProfileName:azure.certificateProfileName[1]!};
  }
- return {appId:'local.generativeharness.desktop',productName:'Gen V1',electronVersion:PACKAGED_ELECTRON_VERSION,asar:true,npmRebuild:false,forceCodeSigning:signing==='azure',
+ return {appId:'local.generativeharness.desktop',productName:'Gen V1',electronVersion:prevalidatedElectronVersion,asar:true,npmRebuild:false,forceCodeSigning:signing==='azure',
   publish:[{provider:'github' as const,owner:'skytuhua-org',repo:'Gen-V1',releaseType:'release' as const,channel:channel==='prerelease'?'beta':'latest'}],
   directories:{app:root+'/desktop-app',output:root+'/desktop-release'},files:['main.mjs','preload.cjs','startup.html','icon.ico','icon.png','package.json','!node_modules/**/*'],
   extraResources:[{from:root+'/desktop-host',to:'host'},{from:root+'/desktop-host/node_modules',to:'host/node_modules',filter:['**/*']},{from:root+'/desktop-host/.harness-hermes-python-deps',to:'host/.harness-hermes-python-deps',filter:['**/*']},{from:root+'/desktop-host/.harness-integrations-python-deps',to:'host/.harness-integrations-python-deps',filter:['**/*']},{from:root+'/desktop-host/.harness-tool-bundles',to:'host/.harness-tool-bundles',filter:['**/*']},{from:root+'/desktop-node',to:'node'}],
