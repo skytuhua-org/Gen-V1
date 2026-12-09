@@ -456,6 +456,13 @@ it('primes compact complete inventory metadata and bounded tiny evidence for the
   const smallDigest = createHash('sha256').update('small-files' + String.fromCharCode(0) + smallSerialized).digest('hex');
   const smallProvenance = JSON.parse(readFileSync(join(store.dataDir, 'hermes', 'host-evidence-provenance', smallDigest + '.json'), 'utf8')) as { files: Record<string, { sha256: string }> };
   expect(smallProvenance.files['scenario.json'].sha256).toBe(createHash('sha256').update('{"event":"admit_read"}').digest('hex'));
+  const hashLane = await hermesSettings(store, { ...primingInput, prompt: 'Input input:' + String.fromCharCode(10) + 'Read-only: inspect the file scenario.json and return its exact SHA-256. Do not edit files.' }, optedIn);
+  expect(hashLane.answerLane).toBe('readonly-repository');
+  expect(hashLane.hostTools).toEqual([]);
+  const hashSerialized = hashLane.plainAnswerPrompt!.split('Small-file evidence JSON (host-read exact contents): ')[1];
+  const hashEvidence = JSON.parse(hashSerialized) as { files: Record<string, { text: string; sha256?: string }> };
+  expect(hashEvidence.files['scenario.json'].sha256).toBe(createHash('sha256').update('{"event":"admit_read"}').digest('hex'));
+  expect(JSON.parse(readFileSync(join(store.dataDir, 'hermes', 'host-evidence-provenance', createHash('sha256').update('small-files' + String.fromCharCode(0) + hashSerialized).digest('hex') + '.json'), 'utf8'))).toMatchObject({ version: 1, kind: 'small-files' });
   expect(lane.systemPrompt).toContain('supplied complete repository snapshot');
   expect(lane.systemPrompt).not.toContain('Use supplied inventory instead of repository_files');
   expect(lane.systemPrompt).not.toContain('standalone small event/receipt/revision/transition record');
@@ -504,6 +511,9 @@ it('primes compact complete inventory metadata and bounded tiny evidence for the
     sha256: createHash('sha256').update('FAIL E_TEST exitCode=7').digest('hex'),
     fileSha256: createHash('sha256').update(largeBody).digest('hex'),
   }]);
+  const largeHashLane = await hermesSettings(store, { ...primingInput, prompt: 'Input input:' + String.fromCharCode(10) + 'Read-only: inspect large.log and return its exact SHA-256. Do not edit files.' }, optedIn);
+  const largeHashRetrieval = JSON.parse(largeHashLane.plainAnswerPrompt!.split('Retrieval evidence JSON (host-read exact lines): ')[1]) as { excerpts: { path: string; fileSha256?: string }[] };
+  expect(largeHashRetrieval.excerpts.find(excerpt => excerpt.path === 'large.log')?.fileSha256).toBe(createHash('sha256').update(largeBody).digest('hex'));
   expect(largeLane.systemPrompt).toContain('Complete inventory replaces repository_files');
   expect(largeLane.systemPrompt).toContain('If excerpts are insufficient, search exact tokens');
   expect(largeLane.systemPrompt).not.toContain('standalone small event/receipt/revision/transition record');
