@@ -310,10 +310,12 @@ const SCOPED_FILE_PATH = /(?:^|[^\w/])(?:\.?\/)?(?:[A-Za-z0-9_.-]+\/)+[A-Za-z0-9
 const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the\s+)?(?:tests?|test\s+suite|verification|verifier|pytest|npm\s+test)\b|\b(?:test|verify|validate)\s+(?:the\s+|your\s+)?(?:fix|change|implementation|work|solution|it|this)\b|\bmake\s+sure\b[^\n]*\b(?:tests?|verification|validation)\b/i;
 const SCOPED_MULTI_FILE_TASK = /\b(?:multi-file|multiple files)\b|\bcoordinating\b[^\n.]*\bmodules?\b/i;
 
+const AUTHORIZED_WRITE_PATH_CAPTURE=/(?:^|[^\w/])(?:\.\/|\/)?((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[A-Za-z][A-Za-z0-9]*)\b/g;
+
 function hasMultipleAuthorizedWritePaths(text: string): boolean {
   for (const authorization of text.matchAll(/\b(?:may|can|are\s+allowed\s+to)\s+edit\b([\s\S]{0,800}?)(?:\bonly\b|[;\n!?]|$)/gi)) {
     const paths = new Set<string>();
-    for (const match of authorization[1].matchAll(new RegExp(SCOPED_FILE_PATH_CAPTURE.source, 'g'))) if (match[2]) paths.add(match[2]);
+    for (const match of authorization[1].matchAll(new RegExp(AUTHORIZED_WRITE_PATH_CAPTURE.source, 'g'))) if (match[1]) paths.add(match[1]);
     if (paths.size > 1) return true;
   }
   return false;
