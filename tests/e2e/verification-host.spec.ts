@@ -44,7 +44,7 @@ async function createProject(page: Page, host: VerificationHostFixture, prompt =
   await connection.getByRole('textbox', {name: 'Local folder', exact: true}).fill(host.projectPath);
   await connection.getByRole('button', {name: 'Connect project', exact: true}).click();
   await expect(connection).toHaveCount(0);
-  await expect(page.locator('.composer').getByRole('button', {name: 'Select project', exact: true})).toHaveText('Verification contract project');
+  await expect(page.locator('.composer').getByRole('button', {name: /Select project$/})).toHaveText('Verification contract project');
   await expect(page.getByRole('dialog', {name: 'Select project', exact: true})).toHaveCount(0);
   await expect.poll(() => host.store.snapshot().threads.length).toBe(1);
   const thread = host.store.snapshot().threads[0]!;
