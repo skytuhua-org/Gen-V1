@@ -479,6 +479,19 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(authorityLane.systemPrompt).toContain('Cached former-scope values are historical');
   expect(Buffer.byteLength(authorityLane.systemPrompt ?? '')).toBe(2236);
 
+  for (const authorityTask of [
+    'Report current permissions from the current evidence by exact key.',
+    'Using read-only source evidence, inspect prior grants before answering.',
+    'Account for multiple revocations in the source evidence.',
+    'Using currently authorized evidence, report the current decision.',
+    'Report the authority records in the evidence by exact key.',
+    'Using read-only source evidence, inspect prior approvals before answering.',
+  ]) {
+    const inflectedLane = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + authorityTask }, optedIn);
+    expect(inflectedLane.answerLane).toBe('readonly-repository');
+    expect(inflectedLane.systemPrompt).toContain('Admission decisions are not invocations');
+  }
+
   const guidedLane = await hermesSettings(store, { ...synthesisInput, prompt: 'Host guidance mentioning approval, permission, scope and granted authority.\n' + inputMarker + task }, optedIn);
   expect(guidedLane.answerLane).toBe('readonly-repository');
   expect(Buffer.byteLength(guidedLane.systemPrompt ?? '')).toBe(1829);
