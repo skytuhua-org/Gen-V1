@@ -250,12 +250,14 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(result['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertTrue(result['completed'])
         self.assertFalse(result['failed'])
-        persistence_failure = {'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True,
-                               'interrupted': False, 'partial': False, 'completed': False, 'final_response': 'persistence failed'}
-        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(persistence_failure))
-        self.assertEqual(persistence_failure['final_response'], 'persistence failed')
+        upstream_silent_stop = 'No reply: the turn stopped while a tool result was still pending. Send `continue` to let the model summarize.'
+        persistence_failure = {'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                               'interrupted': False, 'partial': False, 'completed': False, 'final_response': upstream_silent_stop}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(persistence_failure, incremental_persistence_failed=True))
+        self.assertEqual(persistence_failure['final_response'], upstream_silent_stop)
         self.assertTrue(persistence_failure['failed'])
         self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
 
 class ContextCaptureFixture(unittest.TestCase):
