@@ -75,14 +75,15 @@ describe('UI tool descriptions',()=>{
  it('keeps invocation semantics while deduplicating always-on presentation policy',()=>{
   const descriptions=Object.fromEntries(UI_TOOLS.map(tool=>[tool.name,tool.description]));
   const total=UI_TOOLS.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0);
-  expect(total).toBe(2276);
+  expect(total).toBe(2320);
   expect(descriptions.ui_present).toContain('full flat {root,elements} spec');
   expect(descriptions.ui_present).toContain('/elements/... or /root');
   expect(descriptions.ui_present).toContain('artifactId/current baseRevision');
   expect(descriptions.ui_present).toContain('DataRecord.value');
   expect(descriptions.ui_present).toContain('payloadFromState');
   expect(descriptions.ui_present).toContain('not implementation commentary or a generic report card');
-  expect(descriptions.ui_present).toContain('/value selects that object');
+  expect(descriptions.ui_present).toContain('/value selects only the nested payload');
+  expect(descriptions.ui_present).toContain('/title and /sources for metadata');
   expect(descriptions.ui_request_input).toContain('unchanged responseSchema and existing option IDs');
   expect(descriptions.ui_request_input).toContain('never authorizes an operation');
   expect(descriptions.ui_create_widget).toContain('window.harness');
