@@ -22,12 +22,15 @@ const retryingDisposal=(operation:()=>Promise<void>):(()=>Promise<void>)=>{
 const tieFallbackDisposal=(service:Service,host:WorkspaceHost)=>{
  host.terminals.dispose=retryingDisposal(host.terminals.dispose.bind(host.terminals));
  host.projects.dispose=retryingDisposal(host.projects.dispose.bind(host.projects));
- const disposeService=retryingDisposal(service.dispose.bind(service));
- service.dispose=async()=>{
-  const settled=await Promise.allSettled([disposeService(),host.terminals.dispose(),host.projects.dispose()]);
-  const failures=settled.flatMap(result=>result.status==='rejected'?[result.reason]:[]);
-  if(failures.length)throw new AggregateError(failures,'The workspace host could not be closed completely.');
- };
+ const dispose=service.dispose;
+ if(typeof dispose==='function') {
+  const disposeService=retryingDisposal(dispose.bind(service));
+  service.dispose=async()=>{
+   const settled=await Promise.allSettled([disposeService(),host.terminals.dispose(),host.projects.dispose()]);
+   const failures=settled.flatMap(result=>result.status==='rejected'?[result.reason]:[]);
+   if(failures.length)throw new AggregateError(failures,'The workspace host could not be closed completely.');
+  };
+ }
 };
 export function workspaceHost(service:Service):WorkspaceHost{let host=hosts.get(service);if(!host){host={projects:new ProjectTools(service.store),terminals:null!};host.terminals=new TerminalHost(host.projects);hosts.set(service,host);tieFallbackDisposal(service,host);}return host;}
 export function registerWorkspaceHost(service:Service,host:WorkspaceHost){if(hosts.has(service))throw Error('Workspace host is already registered.');hosts.set(service,host);}

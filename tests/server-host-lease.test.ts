@@ -8,10 +8,10 @@ import { registerWorkspaceHost, workspaceHost } from '../apps/server/workspace-h
 import { HarnessError } from '../packages/contracts/index.ts';
 import { TerminalHost } from '../packages/workspace/terminal.ts';
 import { ProjectTools } from '../packages/workspace/tools.ts';
+import type { Service } from '../packages/core/service.ts';
 
 const roots: string[] = [];
-afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); });
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => { for (const root of roots.splice(0)) rmSync(root, { recursive: true, force: true }); vi.restoreAllMocks(); });
 function fixture() { const root = mkdtempSync(join(tmpdir(), 'server-lease-')); roots.push(root); return root; }
 const runtime = { configure() {}, async models() { return []; }, async history() { return []; }, async followUp() { throw new Error('unused'); }, async compact() { throw new Error('unused'); }, async cancel() {}, async dispose() {}, async start() {} };
 
@@ -55,6 +55,17 @@ it('creates a lazy workspace host for an unregistered service', async () => {
     expect(host.projects).toBeDefined();
     expect(host.terminals).toBeDefined();
     expect(workspaceHost(service)).toBe(host);
+  } finally { await close(); }
+});
+
+it('creates a lazy workspace host for a partial route test service without dispose', async () => {
+  const { store, close } = serviceTestFixture('server-lease-', { runtime, storePath: root => join(root, 'state-partial'), removeRoot: true, disposeService: false });
+  try {
+    const partial = { store } as Service;
+    const host = workspaceHost(partial);
+    expect(host.projects).toBeDefined();
+    expect(host.terminals).toBeDefined();
+    expect(workspaceHost(partial)).toBe(host);
   } finally { await close(); }
 });
 
