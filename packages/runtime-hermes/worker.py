@@ -124,6 +124,7 @@ class ACPStreamParser:
         self.decoder = json.JSONDecoder()
         self.buffer = ""
         self.in_tool = False
+        self.suppressed_bare_protocol = False
 
     def feed(self, text):
         if not isinstance(text, str) or not text:
@@ -284,6 +285,8 @@ class ACPStreamParser:
 
     def _emit_text_or_json(self, text, out, final):
         """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
+        if self.suppressed_bare_protocol:
+            return ""
         while text:
             brace = text.find("{")
             if brace < 0:
@@ -306,11 +309,23 @@ class ACPStreamParser:
                 status, _end = self._json_object_status(text)
                 if status == "incomplete":
                     return text
-                next_brace = text.find("{", 1)
-                if next_brace >= 0:
-                    out.append(("text", text[:next_brace]))
-                    text = text[next_brace:]
+                first = 1
+                while first < len(text) and text[first] in " \t\r\n":
+                    first += 1
+                if first < len(text) and text[first] != '"':
+                    # Brace prose is not an object candidate at all. Re-scanning after
+                    # the brace preserves a later top-level call in the same chunk.
+                    out.append(("text", "{"))
+                    text = text[1:]
                     continue
+                if text.startswith('"id"', first) or text.startswith('"type"', first):
+                    # A malformed object that recognizably starts as bare tool protocol
+                    # has no reliable public boundary. Fail closed for the rest of this
+                    # stream rather than letting later chunks leak protocol fragments.
+                    self.suppressed_bare_protocol = True
+                    return ""
+                # Do not rescan inside malformed object-shaped text: nested braces were
+                # object content, not top-level protocol, even if the object is invalid.
                 out.append(("text", text))
                 return ""
             raw = text[:end]
