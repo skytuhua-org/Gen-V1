@@ -152,6 +152,7 @@ test('retains the exact correction draft when the reviewed revision is stale', a
 
 test('exposes expired-memory editing as reactivation before and after save', async ({page}) => {
   const fixture = await host(page, {expired: true});
+  await page.addInitScript(() => {const realNow = Date.now(); let offset = 0; (window as unknown as {__memoryAdvanceTime: (ms: number) => void}).__memoryAdvanceTime = ms => {offset += ms;}; Date.now = () => realNow + offset;});
   await page.setViewportSize({width: 1440, height: 1000}); await page.goto('/project-memory');
   await page.getByRole('button', {name: 'Project memory', exact: true}).focus(); await page.keyboard.press('Enter');
   const panel = modal(page), row = panel.locator('.project-memory-row').filter({hasText: 'Cache offline project exports.'});
@@ -168,6 +169,10 @@ test('exposes expired-memory editing as reactivation before and after save', asy
   await edit.focus(); await page.keyboard.press('Enter');
   const save = panel.getByRole('button', {name: 'Save and reactivate', exact: true}); await expect(save).toBeEnabled();
   await expiry.fill('2020-01-01T00:00'); await expect(save).toBeDisabled(); await expect(panel.getByRole('alert')).toContainText('Choose a future expiry date or leave expiry blank'); expect(fixture.writes).toEqual([]);
+  await expiry.fill(''); await expect(save).toBeEnabled();
+  const futureExpiry = await page.evaluate(() => {const value = new Date(Date.now() + 120000); value.setSeconds(0, 0); return value.toISOString().slice(0, 16);});
+  await expiry.fill(futureExpiry); await expect(save).toBeEnabled(); await page.evaluate(() => (window as unknown as {__memoryAdvanceTime: (ms: number) => void}).__memoryAdvanceTime(180000)); await save.click();
+  await expect(panel.getByRole('alert')).toContainText('Choose a future expiry date or leave expiry blank'); await expect(save).toBeDisabled(); expect(fixture.writes).toEqual([]);
   await expiry.fill(''); await expect(save).toBeEnabled(); await save.focus(); await page.keyboard.press('Enter');
   await expect(panel.getByText('Memory reactivated and updated.', {exact: true})).toBeVisible();
   expect(fixture.writes[0].operation).toMatchObject({action: 'edit', itemId: 'expired', baseRevision: 3, text: 'Cache offline project exports.', expiresAt: null});

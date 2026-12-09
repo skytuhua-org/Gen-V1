@@ -203,11 +203,12 @@ function MemoryRow({row, projectName, disabled, readOnly, onAction, onFocusActio
 }
 function MemoryEditor({item, text, onTextChange, disabled, onCancel, onSave}: {item: MemoryItemV1; text: string; onTextChange: (text: string) => void; disabled: boolean; onCancel: () => void; onSave: (operation: MemoryAction) => Promise<boolean>}) {
   const [expiry, setExpiry] = useState(item.state === 'EXPIRED' ? '' : item.expiresAt?.slice(0, 16) ?? '');
-  const [preference, setPreference] = useState(false);
+  const [preference, setPreference] = useState(false), [validationNow, setValidationNow] = useState(() => Date.now());
   const bytes = new TextEncoder().encode(text).length;
   const reactivates = item.state === 'EXPIRED';
-  const expiryDate = expiry ? new Date(expiry + 'Z') : null, validExpiry = (!expiryDate || Number.isFinite(expiryDate.getTime()) && expiryDate.getUTCFullYear() <= 9999) && (!reactivates || !expiryDate || expiryDate.getTime() > Date.now());
-  return <form className="project-memory-detail" aria-label="Edit memory" onSubmit={event => {event.preventDefault(); if (disabled || !validExpiry || !text.trim() || bytes > PROJECT_MEMORY_LIMITS.textBytes) return; const revision = {itemId: item.id, baseRevision: item.revision, text, expiresAt: expiryDate?.toISOString() ?? null}; void onSave(preference ? {action: 'confirm-preference', confirmation: 'PROJECT_ONLY', ...revision} : {action: 'edit', ...revision});}}>
+  const validExpiryAt = (date: Date | null, now: number) => (!date || Number.isFinite(date.getTime()) && date.getUTCFullYear() <= 9999) && (!reactivates || !date || date.getTime() > now);
+  const expiryDate = expiry ? new Date(expiry + 'Z') : null, validExpiry = validExpiryAt(expiryDate, validationNow);
+  return <form className="project-memory-detail" aria-label="Edit memory" onSubmit={event => {event.preventDefault(); if (disabled) return; const submitNow = Date.now(); if (!validExpiryAt(expiryDate, submitNow)) {setValidationNow(submitNow); return;} if (!text.trim() || bytes > PROJECT_MEMORY_LIMITS.textBytes) return; const revision = {itemId: item.id, baseRevision: item.revision, text, expiresAt: expiryDate?.toISOString() ?? null}; void onSave(preference ? {action: 'confirm-preference', confirmation: 'PROJECT_ONLY', ...revision} : {action: 'edit', ...revision});}}>
     <h3>{reactivates ? 'Edit and reactivate memory' : item.state === 'PROPOSED' ? 'Edit and accept' : 'Correct memory'} · revision {item.revision}</h3>
     {reactivates && <p className="project-memory-caption">Saving reactivates this memory for recall.</p>}
     <label>Memory text<textarea autoFocus rows={5} value={text} maxLength={2048} disabled={disabled} required onChange={event => onTextChange(event.target.value)}/></label><p className={bytes > PROJECT_MEMORY_LIMITS.textBytes ? 'error-text' : 'project-memory-caption'}>{bytes} of 2048 UTF-8 bytes</p>
