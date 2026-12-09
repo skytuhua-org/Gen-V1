@@ -30,11 +30,12 @@ async function clickLiveUsage(scope:Page|Locator,page:Page,label:'Show live usag
  await expect(item).toBeVisible();await item.click();
 }
 
-async function host(page:Page,{split=false,mode='split'}:{split?:boolean;mode?:'missing'|'v2-chat'|'v3-chat'|'split'}={}){
+async function host(page:Page,{split=false,mode='split',theme,contextTokens=8000,contextWindow=10000}:{split?:boolean;mode?:'missing'|'v2-chat'|'v3-chat'|'split';theme?:'light'|'dark';contextTokens?:number;contextWindow?:number}={}){
  const s=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic Usage App integration'}}}});
  s.artifacts=[];s.data=[];s.messages=[];s.userStates=[];
  s.threads[0].sessionPath='/fixture/pi/tasks/task-thread/sessions/session.jsonl';
- s.usage={'task-thread':{contextTokens:8000,contextWindow:10000,inputTokens:7,outputTokens:null,cost:null,activity:'idle',sessionPercent:null,weeklyPercent:null}};
+ s.usage={'task-thread':{contextTokens,contextWindow,inputTokens:7,outputTokens:null,cost:null,activity:'idle',sessionPercent:null,weeklyPercent:null}};
+ if(theme)s.settings.theme=theme;
  s.settings.preferences={showUsageFooter:true,showComposerContext:true};
  if(split){s.threads.push({...s.threads[0],id:'other',title:'Other synthetic owner'});s.usage.other={...s.usage['task-thread'],inputTokens:999};}
  s.memory=[{id:'note',threadId:'task-thread',key:'preserved',content:'Keep the existing source decision.',revision:3,author:'user',updatedAt:'2026-11-05T00:00:00.000Z'}];
@@ -118,6 +119,104 @@ test('actual App context portal protects IME, retains its owner command, and nev
  await compact.click();await expect(popup).toBeVisible();await expect.poll(()=>h.commands.filter(x=>x.type==='run.compact').map(x=>x.threadId)).toEqual(['task-thread']);
  h.snapshot.usage['task-thread'].contextTokens=4000;await h.publish();await expect(popup).not.toContainText('Freed');
  await page.keyboard.press('Escape');await expect(opener).toBeFocused();
+});
+
+type FixtureHost=Awaited<ReturnType<typeof serveTaskFixture>>;
+type CompactionOutcomeStatus='completed'|'cancelled'|'failed';
+const compactionUsage=(activity:'compacting'|'idle',contextTokens:number)=>({contextTokens,contextWindow:800000,inputTokens:21000,outputTokens:14200,cost:null,activity,sessionPercent:69,weeklyPercent:null});
+const compactionOutcome=(status:CompactionOutcomeStatus,runId:string)=>({version:1 as const,status,reason:'manual',runId,threadId:'task-thread',completedAt:`2026-12-09T00:00:${runId.endsWith('2')?'02':'01'}.000Z`,beforeContextTokens:604100,afterContextTokens:status==='completed'?76700:null});
+const emitWorkspaceEvent=async(page:Page,h:FixtureHost,event:Record<string,unknown>)=>{
+ h.snapshot.seq++;
+ const record={seq:h.snapshot.seq,id:`fixture-event-${h.snapshot.seq}`,occurredAt:new Date().toISOString(),...event};
+ await page.evaluate(detail=>window.dispatchEvent(new CustomEvent('task-fixture-update',{detail})),record);
+};
+const installCompactionCommands=async(page:Page,h:FixtureHost)=>{
+ await page.waitForFunction(()=>((window as unknown as {__fixtureEventSourceOpenCount?:number}).__fixtureEventSourceOpenCount??0)>0);
+ await page.route('**/api/commands',async route=>{
+  const command=route.request().postDataJSON();
+  if(command.type!=='run.compact')return route.fallback();
+  h.commands.push(command);
+  const thread=h.snapshot.threads[0],runId='compact-run',epoch=thread.epoch+1;
+  h.snapshot.threads[0]={...thread,runId,epoch,status:'working',updatedAt:new Date().toISOString()};
+  h.snapshot.usage[thread.id]={...h.snapshot.usage[thread.id],activity:'compacting'};
+  await route.fulfill({json:{commandId:command.id,seq:h.snapshot.seq,result:{threadId:thread.id,runId,epoch}}});
+ });
+};
+const emitCompactionStart=(page:Page,h:FixtureHost,runId='compact-run')=>emitWorkspaceEvent(page,h,{type:'runtime.compaction.start',threadId:'task-thread',payload:{result:{runId,usage:compactionUsage('compacting',604100)}}});
+const emitCompactionEnd=async(page:Page,h:FixtureHost,status:CompactionOutcomeStatus,runId='compact-run')=>{
+ await emitWorkspaceEvent(page,h,{type:'runtime.compaction.end',threadId:'task-thread',payload:{result:{runId,usage:compactionUsage('idle',status==='completed'?76700:604100),compaction:compactionOutcome(status,runId)}}});
+ const thread=h.snapshot.threads[0];
+ h.snapshot.threads[0]={...thread,runId:null,status:'ready',updatedAt:new Date().toISOString()};
+ h.snapshot.usage['task-thread']=compactionUsage('idle',status==='completed'?76700:604100);
+ await emitWorkspaceEvent(page,h,{type:'runtime.settled',threadId:'task-thread',payload:{result:{runId,aborted:status==='cancelled'}}});
+};
+const openCompactionInspector=async(page:Page)=>{
+ const direct=page.locator('.context-button').first();
+ if(await direct.isVisible()){await direct.click();return;}
+ const overflow=page.getByRole('button',{name:'More composer actions',exact:true});
+ await overflow.click();await page.getByRole('menuitem',{name:'Inspect context usage',exact:true}).click();
+};
+test('actual App completed compaction keeps exact receipt copy, focus, toast ownership, and close/reopen persistence',async({page})=>{
+ const h=await host(page,{theme:'dark',contextTokens:604100,contextWindow:800000});await installCompactionCommands(page,h);
+ await page.locator('.context-button').first().focus();await page.keyboard.press('Enter');
+ const popup=page.getByRole('dialog',{name:'Context inspector'}),status=popup.locator('footer [role="status"]'),compact=popup.locator('footer button');
+ await expect(status).toHaveCount(1);
+ await status.evaluate(node=>{const records:string[]=[];(window as unknown as {__compactionLiveRecords?:string[]}).__compactionLiveRecords=records;new MutationObserver(()=>{const text=node.textContent??'';if(records.at(-1)!==text)records.push(text);}).observe(node,{childList:true,characterData:true,subtree:true});});
+ await compact.focus();await page.keyboard.press('Enter');
+ await expect(status).toHaveText('Compacting');await expect(compact).toBeDisabled();
+ await emitCompactionStart(page,h);await emitCompactionEnd(page,h,'completed');
+ await expect(status).toHaveText('Context compacted — freed 527.4K tokens');
+ await expect(status).toHaveCount(1);
+ expect(await page.evaluate(()=>(window as unknown as {__compactionLiveRecords?:string[]}).__compactionLiveRecords)).toEqual(['Compacting','Context compacted — freed 527.4K tokens']);
+ const receipt=page.locator('.ui-toast').filter({hasText:'Context compacted — freed 527.4K tokens'});
+ await expect(receipt).toHaveCount(1);await expect(receipt).toContainText('Context inspector');await expect(receipt).toHaveAttribute('data-tone','info');expect(await receipt.getAttribute('role')).toBeNull();
+ await expect(compact).toBeFocused();
+ await page.keyboard.press('Escape');await expect(popup).toHaveCount(0);
+ await page.locator('.context-button').first().click();
+ await expect(popup.locator('footer [role="status"]')).toHaveText('Context compacted — freed 527.4K tokens');
+ expect(h.commands.filter(command=>command.type==='run.compact').map(command=>command.threadId)).toEqual(['task-thread']);
+});
+for(const theme of ['light','dark'] as const)test(`actual App compaction receipt remains contained at 390px in ${theme}`,async({page})=>{
+ await page.setViewportSize({width:390,height:700});const h=await host(page,{theme,contextTokens:604100,contextWindow:800000});await installCompactionCommands(page,h);
+ await expect(page.locator('html')).toHaveAttribute('data-theme',theme);await openCompactionInspector(page);const popup=page.getByRole('dialog',{name:'Context inspector'}),compact=popup.getByRole('button',{name:'Compact now',exact:true});
+ await compact.click();await emitCompactionStart(page,h);await emitCompactionEnd(page,h,'completed');
+ await expect(popup.locator('footer [role="status"]')).toHaveText('Context compacted — freed 527.4K tokens');
+ const geometry=await popup.evaluate(node=>{const box=node.getBoundingClientRect(),button=node.querySelector('footer button')!.getBoundingClientRect(),status=node.querySelector('footer [role="status"]')!,style=getComputedStyle(status);return {width:box.width,right:box.right,buttonRight:button.right,scrollWidth:node.scrollWidth,clientWidth:node.clientWidth,documentOverflow:document.documentElement.scrollWidth>innerWidth,textOverflow:style.textOverflow,whiteSpace:style.whiteSpace,statusScrollWidth:status.scrollWidth,statusClientWidth:status.clientWidth};});
+ expect(geometry.width).toBeLessThanOrEqual(328);expect(geometry.buttonRight).toBeLessThanOrEqual(geometry.right);expect(geometry.scrollWidth).toBeLessThanOrEqual(geometry.clientWidth);expect(geometry.documentOverflow).toBe(false);
+ expect(geometry.textOverflow).toBe('ellipsis');expect(geometry.whiteSpace).toBe('nowrap');expect(geometry.statusScrollWidth).toBeGreaterThan(geometry.statusClientWidth);
+});
+for(const [status,text] of [['cancelled','Context compaction cancelled'],['failed','Context compaction failed']] as const)test(`actual App ${status} compaction renders exact outcome copy without success`,async({page})=>{
+ const h=await host(page,{theme:'dark',contextTokens:604100,contextWindow:800000});await installCompactionCommands(page,h);
+ await page.locator('.context-button').first().click();const popup=page.getByRole('dialog',{name:'Context inspector'});
+ await popup.getByRole('button',{name:'Compact now',exact:true}).click();await emitCompactionStart(page,h);await emitCompactionEnd(page,h,status);
+ await expect(popup.locator('footer [role="status"]')).toHaveText(text);
+ const receipt=page.locator('.ui-toast').filter({hasText:text});
+ await expect(receipt).toHaveCount(1);await expect(receipt).toHaveAttribute('data-tone',status==='failed'?'error':'info');
+ await expect(popup.locator('footer [role="status"]')).not.toContainText('freed');
+});
+test('actual App ignores stale compaction outcomes and a newer compaction replaces the prior receipt',async({page})=>{
+ const h=await host(page,{theme:'dark',contextTokens:604100,contextWindow:800000});await installCompactionCommands(page,h);
+ await page.locator('.context-button').first().click();const popup=page.getByRole('dialog',{name:'Context inspector'}),status=popup.locator('footer [role="status"]');
+ await popup.getByRole('button',{name:'Compact now',exact:true}).click();await emitCompactionStart(page,h);
+ await emitWorkspaceEvent(page,h,{type:'runtime.compaction.end',threadId:'other-thread',payload:{result:{runId:'compact-run',usage:compactionUsage('compacting',604100),compaction:{...compactionOutcome('completed','compact-run'),threadId:'other-thread'}}}});
+ await emitWorkspaceEvent(page,h,{type:'runtime.compaction.end',threadId:'task-thread',payload:{result:{runId:'stale-run',usage:compactionUsage('compacting',604100),compaction:compactionOutcome('completed','stale-run')}}});
+ await expect(status).toHaveText('Compacting');await expect(page.locator('.ui-toast').filter({hasText:'Context compacted'})).toHaveCount(0);
+ await emitCompactionEnd(page,h,'completed');
+ await expect(status).toHaveText('Context compacted — freed 527.4K tokens');
+ h.snapshot.threads[0]={...h.snapshot.threads[0],runId:'compact-run-2',status:'working',updatedAt:new Date().toISOString()};
+ h.snapshot.usage['task-thread']={...h.snapshot.usage['task-thread'],activity:'compacting'};
+ await emitCompactionStart(page,h,'compact-run-2');
+ await expect(status).toHaveText('Compacting');
+ await emitCompactionEnd(page,h,'completed','compact-run-2');
+ await expect(status).toHaveText('Context compacted — freed 527.4K tokens');
+ expect(h.commands.filter(command=>command.type==='run.compact')).toHaveLength(1);
+});
+test('actual App reduced motion suppresses the completion pulse but not the outcome update',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});const h=await host(page,{theme:'light',contextTokens:604100,contextWindow:800000});await installCompactionCommands(page,h);
+ await page.locator('.context-button').first().click();const popup=page.getByRole('dialog',{name:'Context inspector'}),status=popup.locator('footer [role="status"]');
+ await popup.getByRole('button',{name:'Compact now',exact:true}).click();await emitCompactionStart(page,h);await emitCompactionEnd(page,h,'completed');
+ await expect(status).toHaveText('Context compacted — freed 527.4K tokens');
+ await expect.poll(()=>status.evaluate(node=>parseFloat(getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.001);
 });
 test('actual App captured usage scope does not switch to another thread on snapshots',async({page})=>{
  const h=await host(page);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
