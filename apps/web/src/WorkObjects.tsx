@@ -1,14 +1,14 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type RefObject} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
+import {object,accent,useEntryOrnament} from './entry-ornament';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
 import {Select} from '../../../packages/ui-shell/Select';
 import './work-objects.css';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 function Heading({title,caption}:{title?:string;caption:string}){
  const outer=useContext(ArtifactTitle);
  return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}<span>{caption}</span></header>;
@@ -16,34 +16,6 @@ function Heading({title,caption}:{title?:string;caption:string}){
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
 
 type Cause='pointer'|'keyboard'|'program';
-/** Exact duration on the repository enter curve; animateTask owns policy/speed. */
-const accent=(element:Element|null|undefined,frames:Keyframe[],ms:number)=>animateTask(element??null,frames,ms,{duration:'--ui-motion-none',easing:'--ui-ease-enter'});
-
-/** One first-publication ornament per surface. Runs only while the owning artifact
- * is in its host "entering" phase under full effective motion, cancels on first
- * input, policy downgrade, source swap or unmount. */
-function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decorate:(root:HTMLElement)=>Animation[]){
- const done=useRef(false),decorateRef=useRef(decorate);decorateRef.current=decorate;
- useLayoutEffect(()=>{
-  if(!enabled||done.current)return;
-  let animations:Animation[]=[],stopObserving=()=>{};
-  const frame=requestAnimationFrame(()=>{
-   const element=ref.current;
-   if(!element||done.current)return;
-   const artifact=element.closest('.artifact');
-   if(artifact?.getAttribute('data-entry-phase')!=='entering'||readMotionPolicy()!=='full')return;
-   done.current=true;
-   animations=decorateRef.current(element);
-   const stop=()=>animations.forEach(item=>item.cancel());
-   const stopAll=()=>{artifact.removeEventListener('pointerdown',stop);artifact.removeEventListener('focusin',stop);stopObserving();};
-   stopObserving=observeMotionPolicy(policy=>{if(policy!=='full')stop();});
-   artifact.addEventListener('pointerdown',stop,{once:true});
-   artifact.addEventListener('focusin',stop,{once:true});
-   Promise.allSettled(animations.map(item=>item.finished)).then(stopAll);
-  });
-  return()=>{cancelAnimationFrame(frame);stopObserving();animations.forEach(item=>item.cancel());};
- },[enabled,ref]);
-}
 
 /** Pending local move: rect snapshot taken before the store write, consumed by the
  * first committed layout carrying the expected revision and destination. Only a
