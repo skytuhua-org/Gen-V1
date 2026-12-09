@@ -26,7 +26,7 @@ interface Owner {
   cancel(): void;
 }
 const pendingByStore = new WeakMap<Store, Map<string, Owner>>();
-const emptyUsage = (): MemoryAuxiliaryUsage => ({modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cost: null});
+const emptyUsage = (): MemoryAuxiliaryUsage => ({modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null});
 const retryDelaysMs = [25, 100] as const;
 const pause = (ms: number) => new Promise<void>(resolve => {
   const timer = setTimeout(resolve, ms);
@@ -116,7 +116,7 @@ export class MemoryExtractionCoordinator {
       if (!sameRun(ctx, event) || this.pending.get(key) !== owner) return;
       if (event.type === 'usage' && event.usage && typeof event.usage === 'object') {
         const value = event.usage as Partial<RuntimeUsage>;
-        for (const key of ['inputTokens', 'outputTokens', 'cost'] as const) if (value[key] === null || typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key]! >= 0) usage[key] = value[key] ?? null;
+        for (const key of ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'cost'] as const) if (value[key] === null || typeof value[key] === 'number' && Number.isFinite(value[key]) && value[key]! >= 0) usage[key] = value[key] ?? null;
       }
       if (owner.cancelled) return;
       if (event.type === 'assistant.delta' || event.type === 'assistant.message') {

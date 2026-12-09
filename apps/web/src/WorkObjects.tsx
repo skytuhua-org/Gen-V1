@@ -1,14 +1,14 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type RefObject} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
+import {object,accent,useEntryOrnament} from './artifact-shared';
 import {Select} from '../../../packages/ui-shell/Select';
 import './work-objects.css';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 function Heading({title,caption}:{title?:string;caption:string}){
  const outer=useContext(ArtifactTitle);
  return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}<span>{caption}</span></header>;
@@ -16,34 +16,7 @@ function Heading({title,caption}:{title?:string;caption:string}){
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
 
 type Cause='pointer'|'keyboard'|'program';
-/** Exact duration on the repository enter curve; animateTask owns policy/speed. */
-const accent=(element:Element|null|undefined,frames:Keyframe[],ms:number)=>animateTask(element??null,frames,ms,{duration:'--ui-motion-none',easing:'--ui-ease-enter'});
 
-/** One first-publication ornament per surface. Runs only while the owning artifact
- * is in its host "entering" phase under full effective motion, cancels on first
- * input, policy downgrade, source swap or unmount. */
-function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decorate:(root:HTMLElement)=>Animation[]){
- const done=useRef(false),decorateRef=useRef(decorate);decorateRef.current=decorate;
- useLayoutEffect(()=>{
-  if(!enabled||done.current)return;
-  let animations:Animation[]=[],stopObserving=()=>{};
-  const frame=requestAnimationFrame(()=>{
-   const element=ref.current;
-   if(!element||done.current)return;
-   const artifact=element.closest('.artifact');
-   if(artifact?.getAttribute('data-entry-phase')!=='entering'||readMotionPolicy()!=='full')return;
-   done.current=true;
-   animations=decorateRef.current(element);
-   const stop=()=>animations.forEach(item=>item.cancel());
-   const stopAll=()=>{artifact.removeEventListener('pointerdown',stop);artifact.removeEventListener('focusin',stop);stopObserving();};
-   stopObserving=observeMotionPolicy(policy=>{if(policy!=='full')stop();});
-   artifact.addEventListener('pointerdown',stop,{once:true});
-   artifact.addEventListener('focusin',stop,{once:true});
-   Promise.allSettled(animations.map(item=>item.finished)).then(stopAll);
-  });
-  return()=>{cancelAnimationFrame(frame);stopObserving();animations.forEach(item=>item.cancel());};
- },[enabled,ref]);
-}
 
 /** Pending local move: rect snapshot taken before the store write, consumed by the
  * first committed layout carrying the expected revision and destination. Only a
@@ -106,7 +79,7 @@ export function WorkflowBoard({element:{props}}:ComponentRenderProps){
     return <section key={lane.id} role="region" aria-label={`${lane.label}, ${cards.length} ${cards.length===1?'card':'cards'}, ${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?'all cards moved locally':cards.some(card=>placements.get(card.id)!==card.laneId)?'some cards moved locally':'no cards moved locally'}`} className="workflow-lane" data-drop-target={dropLane===lane.id} onDragOver={event=>{if(!dragged.current||stale)return;event.preventDefault();event.dataTransfer.dropEffect='move';setDropLane(lane.id);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setDropLane(null);}} onDrop={event=>{event.preventDefault();const cardId=dragged.current;dragged.current=null;setDropLane(null);if(cardId)move(cardId,lane.id,'pointer');}}>
      <header><span className={`workflow-lane-mark mark-${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?2:cards.some(card=>placements.get(card.id)!==card.laneId)?1:0}`} aria-hidden="true"/><h4>{lane.label}</h4>{' '}<span className="workflow-lane-count">{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
      <div className="workflow-lane-cards">{cards.map(card=><article key={card.id} className="workflow-card" data-work-card={card.id} data-selected={selected?.id===card.id} draggable={!stale} onDragStart={event=>{if(stale){event.preventDefault();return;}dragged.current=card.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);select(card.id);}} onDragEnd={()=>{dragged.current=null;setDropLane(null);}}>
-      <button type="button" className="workflow-card-select" data-card-select={card.id} aria-labelledby={`${cardPrefix}-${card.id}-tag ${cardPrefix}-${card.id}-title ${cardPrefix}-${card.id}-owner${placements.get(card.id)!==card.laneId?` ${cardPrefix}-${card.id}-moved`:''}`} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag" id={`${cardPrefix}-${card.id}-tag`}>{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span><strong id={`${cardPrefix}-${card.id}-title`}>{card.title}</strong><span className="workflow-card-owner">{card.owner?<><span className="workflow-avatar" aria-hidden="true">{card.owner.slice(0,1).toUpperCase()}</span><span id={`${cardPrefix}-${card.id}-owner`}>{card.owner}</span></>:<span id={`${cardPrefix}-${card.id}-owner`}>Unassigned</span>}{placements.get(card.id)!==card.laneId&&<span className="workflow-local" id={`${cardPrefix}-${card.id}-moved`}>Moved (not sent)</span>}</span></button>
+      <button type="button" className="workflow-card-select" data-card-select={card.id} aria-labelledby={`${cardPrefix}-${card.id}-tag ${cardPrefix}-${card.id}-title ${cardPrefix}-${card.id}-owner`} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag" id={`${cardPrefix}-${card.id}-tag`}>{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span>{' '}<strong id={`${cardPrefix}-${card.id}-title`}>{card.title}</strong>{' '}<span className="workflow-card-owner" id={`${cardPrefix}-${card.id}-owner`}>{card.owner?<><span className="workflow-avatar" aria-hidden="true" data-initial={card.owner.slice(0,1).toUpperCase()}/><span>{card.owner}</span></>:<span>Unassigned</span>}{' '}{placements.get(card.id)!==card.laneId&&<span className="workflow-local">Moved (not sent)</span>}</span></button>
      </article>)}{!cards.length&&<p className="workflow-lane-empty">Drop a card here</p>}</div>
     </section>;
    })}
@@ -184,7 +157,7 @@ function ArchitectureCanvas({element:{props}}:ComponentRenderProps){
     const route=vertical?`M${from.x+72} ${fromY} C${from.x+72} ${middle},${to.x+72} ${middle},${to.x+72} ${toY}`:`M${start} ${from.y+33} C${start+(forward?curve:-curve)} ${from.y+33},${end-(forward?curve:-curve)} ${to.y+33},${end} ${to.y+33}`;
     return <g key={JSON.stringify([edge.from,edge.to])} data-focused={connected} data-dimmed={focus&&selected&&!connected?'true':'false'}><title>{data.nodes.find(node=>node.id===edge.from)!.label} to {data.nodes.find(node=>node.id===edge.to)!.label}{edge.label?`: ${edge.label}`:''}</title><path className="architecture-edge" d={route} markerEnd={`url(#${markerId})`}/></g>;
    })}</svg>
-   {data.nodes.map((node,index)=>{const position=layout.positions.get(node.id)!,Icon=nodeIcons[node.kind];return <button type="button" className={`architecture-node is-${node.kind}`} data-architecture-node={node.id} data-dimmed={focus&&selected&&!neighbors.has(node.id)?'true':'false'} key={node.id} style={{left:position.x,top:position.y}} aria-labelledby={`${nodePrefix}-${node.id}-kind ${nodePrefix}-${node.id}-label`} aria-pressed={selected?.id===node.id} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')} onKeyDown={event=>keyboard(event,index)}><Icon size={17} aria-hidden="true"/><span><small id={`${nodePrefix}-${node.id}-kind`}>{node.kind}</small><strong id={`${nodePrefix}-${node.id}-label`}>{node.label}</strong></span></button>;})}
+   {data.nodes.map((node,index)=>{const position=layout.positions.get(node.id)!,Icon=nodeIcons[node.kind];return <button type="button" className={`architecture-node is-${node.kind}`} data-architecture-node={node.id} data-dimmed={focus&&selected&&!neighbors.has(node.id)?'true':'false'} key={node.id} style={{left:position.x,top:position.y}} aria-labelledby={`${nodePrefix}-${node.id}-kind ${nodePrefix}-${node.id}-label`} aria-pressed={selected?.id===node.id} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')} onKeyDown={event=>keyboard(event,index)}><Icon size={17} aria-hidden="true"/><span><small id={`${nodePrefix}-${node.id}-kind`}>{node.kind}</small>{' '}<strong id={`${nodePrefix}-${node.id}-label`}>{node.label}</strong></span></button>;})}
   </div></div>
   <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="architecture-detail"><div className="architecture-detail-copy"><h4>{selected.label}</h4>{selected.detail&&<p>{selected.detail}</p>}{selected.facts&&<dl>{selected.facts.map((fact,index)=><div key={index}><dt>{fact.label}</dt><dd>{fact.value}</dd></div>)}</dl>}</div><div className="architecture-connections"><h5 className="architecture-connections-label">Connected nodes</h5>{data.edges.filter(edge=>edge.from===selected.id||edge.to===selected.id).map(edge=>{const outgoing=edge.from===selected.id,node=data.nodes.find(node=>node.id===(outgoing?edge.to:edge.from))!;return <button type="button" key={JSON.stringify([edge.from,edge.to])} onClick={event=>select(node.id,event.detail>0?'pointer':'keyboard')}><span>{node.label}<small>{edge.label?`${outgoing?'\u2192':'\u2190'} ${edge.label}`:outgoing?'\u2192 outgoing':'\u2190 incoming'}</small></span><ArrowRight size={13}/></button>;})}{!data.edges.some(edge=>edge.from===selected.id||edge.to===selected.id)&&<p>No connections in the supplied map.</p>}</div></div>}</MotionRegion>
   {!data.nodes.length&&<p className="work-object-empty">No architecture nodes were supplied.</p>}
@@ -260,6 +233,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const labelWidth=inline?Math.min(220,Math.max(120,viewportWidth*.45)):220;
  const errorCount=data.spans.filter(span=>span.status==='error').length;
  const range=layout.end>layout.start?layout.end-layout.start:1,tabEntry=layout.rows.some(row=>row.span.id===selected?.id)?selected?.id:layout.rows[0]?.span.id,trackWidth=inline?Math.max(1,viewportWidth-labelWidth):Math.max(360,viewportWidth-220)*zoom;
+ // Filtering never clears the saved selection, but a filtered-out step must not
+ // keep its detail or its action alive while the list says it is absent.
+ const visibleSelected=selected&&layout.rows.some(row=>row.span.id===selected.id)?selected:undefined,hiddenSelected=Boolean(selected&&!visibleSelected);
  return <section className="work-object trace-waterfall" aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
   <header className="work-object-heading trace-heading">
    {data.title?<h3>{data.title}</h3>:<span/>}
@@ -270,7 +246,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
     <span className="trace-count">{layout.filtering?`${layout.rows.length} of ${data.spans.length} steps`:`${data.spans.length} steps in this trace`}</span>
    </div>
   </header>
-  <div className="trace-toolbar"><label className="trace-filter"><Search size={13}/><input type="search" aria-label="Filter spans" placeholder="Filter spans..." value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>
+  <div className="trace-toolbar"><label className="trace-filter"><Search size={13}/><input type="search" aria-label="Filter spans" placeholder="Filter spans..." value={query} maxLength={200} onChange={event=>{detailMotion.current=false;save({query:event.target.value});}}/></label><Select aria-label="Span status" value={status} onValueChange={status=>{detailMotion.current=false;save({status});}} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>
   <div className="trace-scroll" ref={scroll} onScroll={event=>{const node=event.currentTarget,top=node.getBoundingClientRect().top,visible=[...node.querySelectorAll<HTMLElement>('[data-trace-span]')].find(entry=>entry.getBoundingClientRect().bottom>=top-1);anchor.current=visible?{id:visible.dataset.traceSpan!,top:visible.getBoundingClientRect().top}:null;}}><div className="trace-timeline" style={{minWidth:labelWidth+trackWidth}}>
    <div className="trace-ruler"><span>Span / service</span><div style={{width:trackWidth}}>{layout.timed?[0,.25,.5,.75,1].map(tick=><span key={tick} style={{left:`${tick*100}%`}}>{milliseconds(layout.start+(layout.end-layout.start)*tick)}</span>):<span className="trace-no-time">No timing in this record</span>}</div></div>
    <div className="trace-tree" role="tree" aria-label="Steps in this trace" ref={tree}>{layout.rows.map(({span,depth,hasChildren,expanded},index)=>{
@@ -280,8 +256,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
    })}</div>
    {!layout.rows.length&&<p className="work-object-empty">{data.spans.length?'No steps match these filters.':'No steps in this trace record.'}</p>}
   </div></div>
-  <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="trace-detail"><div><h4>{selected.name}</h4>{selected.service&&<span className="trace-detail-service">{selected.service}</span>}{selected.detail&&<p>{selected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${selected.status}`}>{selected.status}</dd></div><div><dt>Relative start</dt><dd>{selected.startMs===undefined?'No timing in this record':milliseconds(selected.startMs)}</dd></div><div><dt>Duration</dt><dd>{selected.durationMs===undefined?'No timing in this record':milliseconds(selected.durationMs)}</dd></div></dl></div>}</MotionRegion>
-  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':'Times come from the trace record.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
+  {hiddenSelected&&<p className="trace-filtered-selection" role="status">The selected step is hidden by the current filters. Clear the filters to inspect it.</p>}
+  <MotionRegion open={Boolean(visibleSelected)} animate={detailMotion.current}>{visibleSelected&&<div className="trace-detail"><div><h4>{visibleSelected.name}</h4>{visibleSelected.service&&<span className="trace-detail-service">{visibleSelected.service}</span>}{visibleSelected.detail&&<p>{visibleSelected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${visibleSelected.status}`}>{visibleSelected.status}</dd></div><div><dt>Relative start</dt><dd>{visibleSelected.startMs===undefined?'No timing in this record':milliseconds(visibleSelected.startMs)}</dd></div><div><dt>Duration</dt><dd>{visibleSelected.durationMs===undefined?'No timing in this record':milliseconds(visibleSelected.durationMs)}</dd></div></dl></div>}</MotionRegion>
+  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':hiddenSelected?'Selected step hidden by filters.':visibleSelected?'Times come from the trace record.':'Select a step to inspect its timing.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!visibleSelected||saved.sourceRevision!==data.revision||!data.spans.some(span=>span.id===visibleSelected?.id)} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
   <ActionError error={selectionError||action.error}/>
  </section>;
 }
