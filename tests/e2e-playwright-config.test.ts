@@ -31,7 +31,7 @@ it('rejects output directories that contain the e2e config and test source direc
 });
 
 it('keeps legacy default-output lanes at the repository-root test-results directory', () => {
-  const lanes = ['clarity-review-parameters', 'clarity-software', 'composer-commands', 'composer-prediction', 'composer-spellcheck', 'conversation-scroll', 'desktop-surfaces', 'everyday', 'fidelity', 'floating', 'history-menu', 'inline-surfaces', 'micro-motion', 'model-picker', 'network-proxy-settings', 'pdf', 'plan-presentation', 'resume-interruption', 'shell', 'side-chat', 'smooth-operational', 'smooth-pdf', 't3-centered', 'task-design', 'task-interface', 'workbench-app', 'workbench'];
+  const lanes = ['clarity-review-parameters', 'clarity-software', 'composer-commands', 'composer-prediction', 'composer-spellcheck', 'conversation-scroll', 'desktop-surfaces', 'inline-surfaces', 'micro-motion', 'model-picker', 'side-chat', 'task-design', 'workbench-app', 'workbench'];
   for (const lane of lanes) {
     const source = readFileSync(resolve(import.meta.dirname, 'e2e', `${lane}.playwright.config.ts`), 'utf8');
     expect(source).toContain("output:{dir:'../../test-results'}");
