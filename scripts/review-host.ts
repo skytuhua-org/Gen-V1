@@ -44,9 +44,9 @@ export class ReviewRuntime implements RuntimeAdapter {
   async cancel(ctx: RunContext) { this.controllers.get(ctx.runId)?.abort(); }
   async dispose() { this.controllers.forEach(controller => controller.abort()); }
   async compact(ctx: RunContext) {
-    this.callbacks.onEvent({ ...ctx, type: 'usage', usage: { activity: 'compacting' } });
+    this.callbacks.onEvent({ ...ctx, type: 'compaction.start', reason: 'manual', usage: { contextTokens: 604100 } });
     await pause(1800); this.service.assertRun(ctx);
-    this.callbacks.onEvent({ ...ctx, type: 'usage', usage: { contextTokens: 76700, inputTokens: 21000, outputTokens: 14200, contextBreakdown: [{ label: 'System', tokens: 18000 }, { label: 'Tools', tokens: 15500 }, { label: 'Skills', tokens: 12000 }, { label: 'Messages', tokens: 14200 }, { label: 'Reserved', tokens: 17000 }], sessionPercent: 69, activity: 'idle' } });
+    this.callbacks.onEvent({ ...ctx, type: 'compaction.end', reason: 'manual', aborted: false, usage: { contextTokens: 76700, inputTokens: 21000, outputTokens: 14200, contextBreakdown: [{ label: 'System', tokens: 18000 }, { label: 'Tools', tokens: 15500 }, { label: 'Skills', tokens: 12000 }, { label: 'Messages', tokens: 14200 }, { label: 'Reserved', tokens: 17000 }], sessionPercent: 69, activity: 'idle' } });
     this.callbacks.onEvent({ ...ctx, type: 'settled', aborted: false });
   }
   private event(input: StartRun, type: string, extra: Record<string, unknown> = {}) { this.callbacks.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...extra }); }

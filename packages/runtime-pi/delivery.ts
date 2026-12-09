@@ -41,10 +41,21 @@ function leadingText(message: UserMessage): string | undefined {
   return leading?.type === "text" ? leading.text : undefined;
 }
 
+function projectedSemantic(wire: string, rawPrompt: boolean): string {
+  // This delimiter comes from encodeInput's exact admitted wire.
+  const semantic = wire.slice(wire.indexOf("\n") + 1);
+  if (!rawPrompt) return semantic;
+  try {
+    const parsed = JSON.parse(semantic) as { prompt?: unknown; resources?: unknown };
+    if (typeof parsed?.prompt === "string" && Array.isArray(parsed.resources) && !parsed.resources.length) return parsed.prompt;
+  } catch { /* Malformed input cannot occur in an admitted wire; retain the exact semantic body. */ }
+  return semantic;
+}
+
 /** Project only new messages that entered from this worker's exact staged wire.
  * The original objects remain the SDK/history authority; imported context and
  * the separately serialized native summarization lane keep their existing form. */
-export function installInputProjection(session: AgentSession, current: () => boolean) {
+export function installInputProjection(session: AgentSession, current: () => boolean, rawPrompt = false) {
   const staged = new Map<string, symbol>();
   const owned = new WeakMap<AgentMessage, { wire: string; semantic: string }>();
   const agent = session.agent;
@@ -75,8 +86,7 @@ export function installInputProjection(session: AgentSession, current: () => boo
       if (!current() || message.role !== "user") return;
       const wire = leadingText(message);
       if (wire === undefined || !staged.delete(wire)) return;
-      // This delimiter comes from encodeInput's exact admitted wire.
-      owned.set(message, { wire, semantic: wire.slice(wire.indexOf("\n") + 1) });
+      owned.set(message, { wire, semantic: projectedSemantic(wire, rawPrompt) });
     },
   };
 }

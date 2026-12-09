@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {resolve,join} from 'node:path';
 import {chromium,expect,type Browser,type Page} from '@playwright/test';
+import {snapshotServed} from '../tests/e2e/app-ready.ts';
 import {serveTaskFixture,taskFixture} from '../tests/e2e/task-interface-fixture.ts';
 import {createWorkspaceCanvas} from '../packages/core/workspace-layout.ts';
 import {planDataId,PLANNING_PROVENANCE,type PlanRecord} from '../packages/contracts/planning.ts';
@@ -37,7 +38,7 @@ function snapshot(theme:'dark'|'light',withPlan:boolean):Snapshot{
  const value=taskFixture({root:'investigation',elements:{investigation:{type:'Stack',props:{gap:'md'},children:['trace','options']},trace:{type:'TraceWaterfall',props:{dataBinding:'trace',stateKey:'traceView'}},options:{type:'Comparison',props:{dataBinding:'alternatives',stateKey:'choice'}}}},{trace,alternatives},{choice:{selectedId:'single',differencesOnly:false}});
  value.settings={theme,modelId:models[0].id,preferences:{fontSize:14,learningEnabled:true,learningApproval:true,learningInterval:10,panelAnimations:true}};
  const base={...value.threads[0],modelId:models[0].id,sessionPath:null,createdAt:created,updatedAt:created};
- value.threads=[{...base,title:'Investigate payment retries',projectId:'checkout',projectName:'Checkout sample'},{...base,id:'release-thread',title:'Prepare a release checklist',projectId:'release',projectName:'Release sample'},{...base,id:'migration-thread',title:'Review a migration plan',projectId:'release',projectName:'Release sample'}];
+ value.threads=[{...base,title:'Investigate payment retries',...(!withPlan&&{projectId:'checkout',projectName:'Checkout sample'})},{...base,id:'release-thread',title:'Prepare a release checklist',projectId:'release',projectName:'Release sample'},{...base,id:'migration-thread',title:'Review a migration plan',projectId:'release',projectName:'Release sample'}];
  value.messages=[{id:'question',threadId:'task-thread',role:'user',content:'Check the checkout retry timing and compare two ways to meet the 1.2 s budget.',runId:null,createdAt:created},{id:'reply',threadId:'task-thread',role:'assistant',content:'**Sample UI.** This supplied trace finishes in **620 ms**, but its second payment attempt begins **1.8 s too early**. Compare a single attempt with an asynchronous continuation before choosing a change.',runId:null,createdAt:created}];
  Object.assign(value.artifacts[0],{title:'Checkout retry investigation',purpose:'Inspect one supplied sample and compare the next steps.',actions:{}});
  if(withPlan)value.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,value:structuredClone(plan),createdAt:created});
@@ -56,19 +57,28 @@ async function open(page:Page,theme:'dark'|'light',withPlan=false){
  await page.route('**/api/skills/**',route=>route.fulfill({json:decodeURIComponent(new URL(route.request().url()).pathname.split('/').pop()??'')==='verify-release'?detail:{...detail,skill:{...skill,name:'trace-retry-budget'}}}));
  await page.route('**/api/workspace',route=>route.fulfill({json:{projects,state:{version:1,revision:0,activeCanvasId:'main',canvases:[createWorkspaceCanvas('workspace','Workspace','main')],profiles:[],disabledKinds:[],integrations:{}}}}));
  await page.route('**/api/projects/*/context?*',route=>{const id=new URL(route.request().url()).pathname.split('/')[3];return route.fulfill({json:{project:projects.find(p=>p.id===id)??projects[0],threadId:'task-thread',machineName:'Sample machine',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:null,removed:null,files:null},lineage:[],scripts:[],capabilities:{git:false,terminal:false,pullRequests:false}}});});
+ const served=snapshotServed(page);
  await page.goto('/');
+ await served;
+ const navigation=page.getByRole('button',{name:'Open navigation',exact:true});
+ if(await navigation.isVisible())await navigation.click();
+ await page.getByRole('button',{name:'Investigate payment retries Ready',exact:true}).click();
  await expect(page).toHaveTitle('Gen V1');await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
- await expect(page.locator('[data-artifact-id="task-surface"]')).toBeVisible();await expect(page.getByText('Checkout latency',{exact:true})).toBeVisible();await page.evaluate(()=>document.fonts.ready);
+ const artifact=page.locator('[data-artifact-id="task-surface"]');
+ await expect(artifact.locator('.trace-stat-total')).toHaveText('620 ms');
+ await expect(artifact.getByRole('radio',{name:/^Single attempt/})).toBeVisible();
+ await expect(artifact.getByRole('table',{name:'Compare options'})).toBeVisible();
+ await expect(artifact.getByText('Source',{exact:true})).toHaveCount(0);
+ await page.evaluate(()=>document.fonts.ready);
 }
-const expandOverview=async(page:Page)=>{await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();await page.waitForTimeout(400);};
 const [port]=await verificationPorts(),origin=`http://127.0.0.1:${port}`;
-const server=spawn(process.execPath,[join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'});let browser:Browser|undefined;
+const server=spawn(process.execPath,[join(root,'node_modules/vite/bin/vite.js'),'--host','127.0.0.1','--port',String(port),'--strictPort'],{cwd:root,env:{...process.env,GEN_E2E:'1'},windowsHide:true,stdio:'ignore',detached:process.platform!=='win32'});let browser:Browser|undefined;
 try{
  await expect.poll(async()=>{if(server.exitCode!==null)throw Error('The capture server exited.');try{return(await fetch(origin,{signal:AbortSignal.timeout(1000)})).ok;}catch{return false;}},{timeout:30000}).toBe(true);
  browser=await chromium.launch({headless:true});
  const run=async(file:string,viewport:{width:number;height:number},theme:'dark'|'light',act:(page:Page)=>Promise<void>,withPlan=false)=>{
   const context=await browser!.newContext({viewport,deviceScaleFactor:1,reducedMotion:'reduce',baseURL:origin,locale:'en-US',timezoneId:'America/Los_Angeles'});
-  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.continue():route.abort());
+  await context.route('**/*',route=>new URL(route.request().url()).origin===origin?route.fallback():route.abort());
   const page=await context.newPage(),errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
   await open(page,theme,withPlan);await act(page);await page.waitForTimeout(300);
   await page.screenshot({path:join(media,file),animations:'disabled'});
@@ -79,8 +89,8 @@ try{
  await run('workspace-light.png',desktop,'light',async()=>{});
  await run('models.png',desktop,'dark',async page=>{await page.getByRole('combobox',{name:'Model',exact:true}).click();await expect(page.getByRole('listbox',{name:'Available models',exact:true})).toBeVisible();});
  await run('projects.png',desktop,'dark',async page=>{await page.locator('.composer').getByRole('button',{name:'Select project'}).click();await expect(page.getByRole('dialog',{name:'Select project'})).toBeVisible();});
- await run('plan-context.png',desktop,'dark',async page=>{await expandOverview(page);await expect(page.getByRole('region',{name:'Project overview window',exact:true}).getByText('Checkout retry investigation',{exact:true})).toBeVisible();},true);
- await run('skills.png',desktop,'dark',async page=>{await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('button',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail.content);await page.getByRole('heading',{name:'Saved skills',exact:true}).evaluate(element=>element.scrollIntoView({block:'start'}));});
+ await run('plan-context.png',desktop,'dark',async page=>{const overview=page.getByRole('button',{name:'Collapse Project overview',exact:true});if(await overview.isVisible())await overview.click();await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeVisible();await expect(page.getByRole('region',{name:'Task plan: Checkout retry investigation',exact:true})).toBeVisible();await expect(page.getByText('signal is aborted without reason',{exact:true})).toHaveCount(0);},true);
+ await run('skills.png',desktop,'dark',async page=>{await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click();await page.getByRole('tab',{name:'Skills & Integrations',exact:true}).click();await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail.content);await page.getByRole('heading',{name:'Saved skills',exact:true}).evaluate(element=>element.scrollIntoView({block:'start'}));});
  await run('narrow.png',{width:390,height:844},'dark',async()=>{});
 }finally{
  try{await browser?.close();}finally{await terminateProcessTree(server);}

@@ -273,8 +273,9 @@ test('settings inventory is searchable across all sections and unavailable capab
   }
   await expect(settings.getByRole('tab', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
-  await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
-  await settings.getByRole('button', { name: /^Send shortcut/ }).click();
+  const sendShortcutResult = settings.getByRole('button', { name: /^Send shortcut/ });
+  await expect(sendShortcutResult).toBeVisible();
+  await sendShortcutResult.click();
   await expect(settings.getByRole('searchbox', { name: 'Search all settings' })).toHaveValue('');
   await expect(settings.locator('[data-setting-id="send-shortcut"]')).toBeVisible();
   await expect(settings.getByRole('combobox', { name: 'Send shortcut', exact: true })).toBeFocused();
@@ -438,8 +439,11 @@ test('reported context categories and accepted compaction remain anchored and ke
   await expect(inspector.getByRole('progressbar', { name: 'Context used' })).toHaveAttribute('value', '26');
   await expect(inspector).toContainText('Category breakdown not reported');
   expect(state.commands.filter(item => item.type === 'run.compact')).toHaveLength(1);
+  await anchor.focus();
+  await expect(anchor).toBeFocused();
   state.snapshot.threads[0]!.runId = 'active-keyboard-run'; state.snapshot.threads[0]!.status = 'working'; state.snapshot.seq += 10; await emit(page, state.snapshot.seq);
   await expect(page.getByRole('button', { name: 'Stop agent', exact: true })).toBeVisible();
+  await expect(anchor).toBeFocused();
   await inspector.focus();
   await page.keyboard.press('Escape');
   await expect(inspector).toHaveCount(0); await expect(anchor).toBeFocused();
@@ -1652,7 +1656,7 @@ test('sidebar thread search completes a keyboard loop without leaking Escape', a
   const second = page.getByRole('button', { name: 'Second task Ready' });
 
   await input.fill('quiet');
-  await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+  await page.getByRole('button', { name: 'New thread', exact: true }).focus();
   await page.keyboard.press('Control+k');
   await expect(input).toBeFocused();
   await page.keyboard.type('x');
@@ -1679,6 +1683,11 @@ test('sidebar thread search completes a keyboard loop without leaking Escape', a
   await page.keyboard.press('Enter');
   await expect(second).toHaveAttribute('aria-current', 'page');
 
+  const details = page.getByRole('dialog', { name: 'Thread details: Second task', exact: true });
+  await expect(details).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  await expect(second).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(input).toBeFocused();
   await input.fill('task');

@@ -10,6 +10,7 @@ import { readArtifactAuthority, readArtifactVersionAuthority, readResourceGrantA
 import { widgetDefinition } from "../packages/core/widgets.ts";
 import { WIDGET_WORKER_CSP } from "../packages/widgets/protocol.ts";
 import { serverTestApp } from './fixtures/server-test-app.ts';
+import type {PluginRegistry} from '../packages/plugins/host.ts';
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup()});
 async function setup(){
@@ -50,6 +51,45 @@ it('rejects a multibyte CSRF token as forbidden instead of failing the host',asy
  const {app,store}=await setup(),boot=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}}),cookie=String(boot.headers['set-cookie']).split(';')[0];
  const result=await app.inject({method:'POST',url:'/api/commands',headers:{host:'127.0.0.1:4317',cookie,'x-harness-csrf':String.fromCharCode(233).repeat(64)},payload:{id:'invalid-csrf',type:'thread.create',payload:{}}});
  expect(result.statusCode).toBe(403);expect(result.json().error.code).toBe('CSRF_REQUIRED');expect(store.all('thread')).toEqual([]);
+});
+it('requires a valid harness session for plugin frame, asset, and runtime routes',async()=>{
+ const seen:string[]=[],registry={
+  list:()=>[{id:'sample-plugin',name:'Sample',version:'1.0.0',apiVersion:1,compatibleGenVersions:'^0.6.3',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'}],
+  validateSurface:async()=>true,
+  readAsset:async(_id:string,path:string)=>{seen.push(path);return {bytes:Buffer.from('<html><head></head><body>Private UI</body></html>'),contentType:'text/html'};},
+  dispatch:async()=>null,
+ } as unknown as PluginRegistry;
+ const {app,host}=await serverTestApp('harness-http-plugin-',{authenticate:false,removeRoot:true,serverOptions:{plugins:registry}});
+ for(const url of ['/plugins/sample-plugin/frame','/plugins/sample-plugin/frame?session=frame-session','/plugins/sample-plugin/app.js','/plugin-runtime/runtime.js']){
+  const denied=await app.inject({url,headers:host});expect(denied.statusCode).toBe(401);expect(denied.body).not.toContain('Private UI');
+ }
+ expect(seen).toEqual([]);
+ const boot=await app.inject({url:'/api/bootstrap',headers:host}),cookie=String(boot.headers['set-cookie']).split(';')[0],csrf=boot.json().csrfToken,authenticated={...host,cookie};
+ const frame=await app.inject({url:'/plugins/sample-plugin/frame?session=frame-session',headers:authenticated});
+ expect(frame.statusCode).toBe(200);expect(frame.headers['content-security-policy']).toContain('sandbox allow-scripts');expect(frame.headers['content-security-policy']).toContain("connect-src 'none'");expect(frame.body).toContain('Private UI');expect(seen).toEqual(['frontend/index.html']);
+ const proof=/gen-plugin-bootstrap" content="([^"]+)"/.exec(frame.body)?.[1];expect(proof).toBeTruthy();
+ expect((await app.inject({method:'POST',url:'/api/plugins/sample-plugin/frame-bootstrap',headers:{...authenticated,'x-harness-csrf':csrf},payload:{session:'frame-session',token:proof}})).statusCode).toBe(200);
+ expect((await app.inject({method:'POST',url:'/api/plugins/sample-plugin/frame-bootstrap',headers:{...authenticated,'x-harness-csrf':csrf},payload:{session:'frame-session',token:proof}})).statusCode).toBe(403);
+ expect((await app.inject({url:'/plugins/sample-plugin/frame',headers:{...host,cookie:'harness_session=0000000000000000000000000000000000000000000000000000000000000000'}})).statusCode).toBe(401);
+ const originalOpen=fs.open,content=Buffer.from('trusted runtime'),fake={
+  stat:async()=>({size:content.length,nlink:1,isFile:()=>true}),
+  read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+   if(position>=content.length)return{bytesRead:0,buffer};const count=Math.min(length,content.length-position);content.copy(buffer,offset,position,position+count);return{bytesRead:count,buffer};
+  },
+  close:async()=>{},
+ },opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+  if(String(path).replace(/\\/g,'/').endsWith('/dist/plugin-runtime/runtime.js'))return fake;
+  return originalOpen(path,'r');
+ }) as never);syncBuiltinESMExports();
+ try{
+  const runtime=await app.inject({url:'/plugin-runtime/runtime.js',headers:authenticated});
+  expect(runtime.statusCode).toBe(200);expect(runtime.body).toBe('trusted runtime');
+ }finally{opened.mockRestore();syncBuiltinESMExports();}
+ vi.useFakeTimers({toFake:['Date']});
+ try{
+  vi.setSystemTime(Date.now()+24*60*60*1000+1);
+  expect((await app.inject({url:'/plugins/sample-plugin/frame',headers:authenticated})).statusCode).toBe(401);
+ }finally{vi.useRealTimers();}
 });
 it('bounds valid browser sessions and retains the most recently opened session',async()=>{
  const {app}=await setup(),headers={host:'127.0.0.1:4317'};let first='',last='';

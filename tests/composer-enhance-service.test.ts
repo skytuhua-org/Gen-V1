@@ -8,6 +8,7 @@ import {ENHANCE_LIMITS} from '../packages/core/composer-enhance.ts';
 import {Store} from '../packages/storage/store.ts';
 import {buildServer} from '../apps/server/server.ts';
 import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
+import {modelOnlyTransportSessionId} from '../packages/runtime/model-only.ts';
 
 const custody=vi.hoisted(()=>({active:0,readOnly:0,readOnlyCalls:0}));
 // Portable custody stand-in: real native guards have dedicated win32 cases.
@@ -39,9 +40,10 @@ it('rewrites a draft for a bound thread without touching store, outbox or native
  const x=await fixture(),run=await x.start(),threadId=x.settle(run),sequence=x.store.sequence;
  const result=x.service.composerEnhance({draft:'make it formal',target:{kind:'thread',threadId}});
  await vi.waitFor(()=>expect(x.enhancements[0]?.starts).toHaveLength(1));
- const request=x.enhancements[0].starts[0];expect(request.sessionPath).toBeNull();expect(request.resources).toEqual([]);expect(request.modelId).toBe('openai/prediction-test');expect(request.prompt).toContain('make it formal');
+ const request=x.enhancements[0].starts[0];expect(request.sessionPath).toBeNull();expect(request.resources).toEqual([]);expect(request.modelId).toBe('openai/prediction-test');expect(request.transportSessionId).toBe(modelOnlyTransportSessionId('composer-enhance',['thread',threadId,'openai/prediction-test',null]));expect(request.transportSessionId).not.toBe(request.inputId);expect(request.prompt).toContain('make it formal');
+ x.enhancements[0].callbacks.onEvent({...request,type:'usage',usage:{inputTokens:9,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:1,cost:0.002,sessionPercent:NaN,activity:'running'}});
  enhance(x,request,'{"draft":"Please formally review the release."}');
- expect(await result).toEqual({draft:'Please formally review the release.',usedProjectContext:false});
+ expect(await result).toEqual({draft:'Please formally review the release.',usedProjectContext:false,usage:{inputTokens:9,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:1,cost:0.002}});
  expect(x.store.sequence).toBe(sequence);expect(x.store.snapshot().messages).toHaveLength(2);
  await x.reopen();expect(x.enhancements).toHaveLength(1);
 });
