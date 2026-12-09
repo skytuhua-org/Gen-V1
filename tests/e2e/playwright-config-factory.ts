@@ -28,6 +28,8 @@ type E2eConfigOptions = {
   projects?: Config['projects'];
   grep?: Config['grep'];
   globalSetup?: Config['globalSetup'];
+  workers?: Config['workers'];
+  fullyParallel?: Config['fullyParallel'];
   timeout?: number;
   expectTimeout?: number | null;
   output: OutputOptions;
@@ -61,7 +63,8 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
     ...(options.projects ? { projects: options.projects } : { testMatch: options.testMatch }),
     ...(options.grep ? { grep: options.grep } : {}),
     ...(options.globalSetup ? { globalSetup: options.globalSetup } : {}),
-    workers: 1,
+    workers: options.workers ?? 1,
+    ...(options.fullyParallel !== undefined ? { fullyParallel: options.fullyParallel } : {}),
     timeout: options.timeout ?? 30_000,
     ...(options.expectTimeout === null ? {} : { expect: { timeout: options.expectTimeout ?? 3_500 } }),
     outputDir,
