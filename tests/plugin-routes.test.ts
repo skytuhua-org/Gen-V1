@@ -90,7 +90,7 @@ describe('installed plugin routes',()=>{
     expect((await app.inject(`/plugin-assets/sample-plugin/${token}/host/main.mjs`)).statusCode).toBe(404);
     expect((await app.inject(`/plugin-assets/other-plugin/${token}/main.js`)).statusCode).toBe(401);
     expect((await app.inject(`/plugin-assets/sample-plugin/${crypto.randomUUID()}/main.js`)).statusCode).toBe(401);
-    const script=/<script src="([^"]+)"><\/script>/.exec(frame.body)?.[1];expect(script).toBe(`/plugin-runtime/${token}/runtime.js`);
+    const script=`/plugin-runtime/${token}/runtime.js`;expect(frame.body).toContain(`<script src="${script}"></script>`);
     const originalOpen=fs.open,content=Buffer.from('trusted runtime'),fake={
       stat:async()=>({size:content.length,nlink:1,isFile:()=>true}),
       read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
