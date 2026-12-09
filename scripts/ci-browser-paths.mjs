@@ -7,9 +7,13 @@ const validPath = value => typeof value === 'string' && !/[\\\x00-\x1f]/.test(va
 const statuses = new Set(['added', 'removed', 'modified', 'renamed', 'copied', 'changed', 'unchanged']);
 
 function affectsBrowser(path) {
-  return /^(?:apps\/(?:web|desktop|server)|packages\/(?:ui-shell|widgets|contracts)|tests\/(?:e2e|browser|fixtures?)|fixtures?)\//i.test(path)
+  // packages/core is imported directly by both split-browser tests and transitively
+  // by the server the browser lanes boot; the split tests at the tests/ root are
+  // executed by the Browser job itself, and the shared setup action shapes every lane.
+  return /^(?:apps\/(?:web|desktop|server)|packages\/(?:ui-shell|widgets|contracts|core)|tests\/(?:e2e|browser|fixtures?)|fixtures?)\//i.test(path)
+    || /^tests\/split-[^/]*\.test\.ts$/i.test(path)
     || (/^tests\//i.test(path) && /[-_/.]fixtures?(?:[-_/.]|$)/i.test(path))
-    || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|\.nvmrc|vite\.config\.[cm]?[jt]s|playwright\.config\.[cm]?[jt]s|scripts\/(?:build\.mjs|build-widgets\.mjs|build-plugin-runtime\.mjs|build-plugin-worker\.mjs|test-browser\.ts|browser-suites\.ts|ci-browser-paths\.mjs)|\.github\/workflows\/ci\.yml)$/i.test(path);
+    || /^(?:package\.json|pnpm-(?:lock|workspace)\.yaml|\.npmrc|\.nvmrc|vite\.config\.[cm]?[jt]s|playwright\.config\.[cm]?[jt]s|scripts\/(?:build\.mjs|build-widgets\.mjs|build-plugin-runtime\.mjs|build-plugin-worker\.mjs|test-browser\.ts|browser-suites\.ts|ci-browser-paths\.mjs)|\.github\/actions\/setup\/action\.yml|\.github\/workflows\/ci\.yml)$/i.test(path);
 }
 
 function affectsAgentsEvidence(path) {
