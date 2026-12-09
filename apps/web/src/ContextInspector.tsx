@@ -80,6 +80,14 @@ export function compactionOutcomeText(outcome: CompactionOutcomeV1): string {
 export function visibleCompactionOutcomeText(error: string, outcome: CompactionOutcomeV1 | undefined): string | undefined {
   return error ? undefined : outcome ? compactionOutcomeText(outcome) : undefined;
 }
+
+export function compactionErrorAfterOutcome(error: string, outcomeKey: string | undefined, previousOutcomeKey: string | undefined): string {
+  return outcomeKey && outcomeKey !== previousOutcomeKey ? '' : error;
+}
+
+export function compactionRejectionIsSynchronous(startOutcomeKey: string | undefined, latestOutcomeKey: string | undefined): boolean {
+  return startOutcomeKey === latestOutcomeKey;
+}
 export interface ContextInspectorProps {
   usage: ContextUsage | undefined; thread: Thread | undefined;
   /** Key used by the caller to select this row from the current host snapshot. */
@@ -150,6 +158,13 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
   const outcome = ownedCompactionOutcome(thread, compactionOutcome);
   const outcomeKey = outcome ? `${outcome.threadId}:${outcome.runId}:${outcome.completedAt}` : undefined;
   const lastOutcome = useRef(outcomeKey);
+  const previousOutcomeKey = useRef(outcomeKey);
+  const latestOutcomeKey = useRef(outcomeKey);
+  useEffect(() => {
+    setError(current => compactionErrorAfterOutcome(current, outcomeKey, previousOutcomeKey.current));
+    previousOutcomeKey.current = outcomeKey;
+    latestOutcomeKey.current = outcomeKey;
+  }, [outcomeKey]);
   useEffect(() => {
     if (!outcomeKey || outcome?.status !== 'completed') { setAnimateOutcome(false); return; }
     if (lastOutcome.current === outcomeKey) return;
@@ -189,12 +204,14 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     if (!thread?.sessionPath || thread.runId || locked.current || compacting || unavailable || !contextData) return;
     restoreActionFocus.current = action.current?.ownerDocument.activeElement === action.current;
     locked.current = true; setSubmitting(true); setError(''); setRequested(false);
+    const startOutcomeKey = outcomeKey;
     try {
       await command('run.compact', {}, thread.id);
       if (!active.current) return;
       await refresh(); setRequested(true);
     } catch (cause) {
       if (!active.current) return;
+      if (!compactionRejectionIsSynchronous(startOutcomeKey, latestOutcomeKey.current)) { setError(''); return; }
       const message = errorMessage(cause, 'Context could not be compacted. Try again.');
       setError(message); toast("Couldn't compact. Try again", { tone: 'error' }); onError?.(message);
     } finally { if (active.current) { locked.current = false; setSubmitting(false); } }
