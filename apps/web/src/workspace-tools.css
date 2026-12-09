@@ -90,7 +90,7 @@
 .viewed-reopened{animation:viewed-reopen-in var(--ui-motion-insert) var(--ui-ease-enter);}
 @keyframes viewed-reopen-in{from{opacity:0;}to{opacity:1;}}
 @media (prefers-reduced-motion: reduce){.viewed-progress,.viewed-reopen,.live-change-list li>.viewed-check{transition:none;}.viewed-reopened{animation:none;}}
-@media (max-width:360px){.viewed-progress{display:block;width:100%;}}
+@media (max-width:360px){.viewed-progress{display:block;width:100%;}.live-change-list li{flex-wrap:wrap;}.live-change-list li>.viewed-path{flex-basis:160px;}}
 
 .live-pull-requests{container-type:inline-size}
 .live-pull-requests .live-change-list{min-width:0;overflow-x:hidden}

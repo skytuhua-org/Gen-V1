@@ -30,6 +30,7 @@ const panel = (page: Page) => page.locator('aside.workspace-right');
 
 test('chord delivers focus into the panel landmark and returns it to the toggle', async ({page}) => {
   await fixture(page);
+  await toggle(page).focus();
   await page.keyboard.press('Control+Shift+B');
   await expect(panel(page)).toBeVisible();
   // Opening via the chord moves focus onto the panel landmark container itself.
@@ -56,6 +57,7 @@ test('pointer opening does not steal focus but pointer close still rescues it', 
 
 test('stacked narrow layout delivers and rescues focus identically', async ({page}) => {
   await fixture(page, 480, 700);
+  await toggle(page).focus();
   await page.keyboard.press('Control+Shift+B');
   await expect(panel(page)).toBeVisible();
   await expect(panel(page)).toBeFocused();
