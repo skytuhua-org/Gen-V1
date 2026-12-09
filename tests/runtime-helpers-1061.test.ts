@@ -75,7 +75,7 @@ describe('UI tool descriptions',()=>{
  it('keeps invocation semantics while deduplicating always-on presentation policy',()=>{
   const descriptions=Object.fromEntries(UI_TOOLS.map(tool=>[tool.name,tool.description]));
   const total=UI_TOOLS.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0);
-  expect(total).toBe(2320);
+  expect(total).toBe(2356);
   expect(descriptions.ui_present).toContain('full flat {root,elements} spec');
   expect(descriptions.ui_present).toContain('/elements/... or /root');
   expect(descriptions.ui_present).toContain('artifactId/current baseRevision');
@@ -88,6 +88,7 @@ describe('UI tool descriptions',()=>{
   expect(descriptions.ui_request_input).toContain('never authorizes an operation');
   expect(descriptions.ui_create_widget).toContain('window.harness');
   expect(descriptions.ui_create_widget).toContain('never inject a second bridge');
+  expect(descriptions.ui_create_widget).toContain('beyond trusted-catalog compositions');
   expect(descriptions.ui_create_widget).toContain('trusted catalog for PDF/signature');
   expect(descriptions.ui_inspect).toContain('Do not reread unrelated data/logs');
  });
