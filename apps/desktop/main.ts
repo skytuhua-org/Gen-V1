@@ -15,7 +15,7 @@ import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSur
 import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
 import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,externalLinkUrl,pluginDesktopRequiresGrant,nativeTitlebarOptions,nativeTitlebarTheme,needsEditorHandoff,desktopSurfaceAllowed,isTrustedDesktopSender,parseBrowserCommand,remoteBrowserUrl,surfaceSize,trustedDesktopUrl,trustedDesktopSubframe,type DesktopBounds} from './window-policy.ts';
-import {buildSpellcheckMenuTemplate,parseSpellcheckState,resolveSpellcheckLanguages,spellcheckLanguagesInfo} from './spellcheck.ts';
+import {buildSpellcheckMenuTemplate,parseSpellcheckState,resolveAppliedSpellcheckLanguages,spellcheckLanguagesInfo} from './spellcheck.ts';
 import {createBrowserProxy,type BrowserProxy} from './browser-proxy.ts';
 import {createBackendRestartSupervisor,createBackendStderrTail,createStartupOutputCapture,finishBackendStartup,nodeSidecarArguments,startupErrorDiagnostic,terminateBackendProcess,waitForBackendReady,writeStartupDiagnostic,type StartupDiagnostic,type StartupObservation} from './backend-policy.ts';
 import {releaseOwnedBrowsers,detachOwnedBrowser} from './browser-lifecycle.ts';
@@ -32,6 +32,7 @@ import {createAccountLoginFlows} from './account-login.ts';
 import {workspaceEvents} from './workspace-events.ts';
 import {applyNativeLayout,requestNativeClose,type NativeCloseOwner} from './layout-transaction.ts';
 import {createPersistenceQueue,reconcileSavedWindows} from './persistence.ts';
+import {createTerminalOutputSaver} from './terminal-output-save.ts';
 import {createMemoryExportDownloads} from './memory-export.ts';
 import {createSettingsExportDownloads} from './settings-export.ts';
 import {createThreadExportDownloads} from './thread-export.ts';
@@ -225,6 +226,7 @@ function secureBrowserSession(value:Session){
  const ready=(async()=>{const proxy=await (proxyPromise??=createBrowserProxy());await value.setProxy({mode:'fixed_servers',proxyRules:'http=127.0.0.1:'+proxy.port+';https=127.0.0.1:'+proxy.port,proxyBypassRules:'<-loopback>'});await value.closeAllConnections();})();configuredBrowserSessions.set(value,ready);return ready;
 }
 const memoryExports=createMemoryExportDownloads();
+const terminalOutputSave=createTerminalOutputSaver();
 const settingsExports=createSettingsExportDownloads(memoryExports);
 const threadExports=createThreadExportDownloads();
 function secureSessionDownloads(value:Session){memoryExports.guard(value);threadExports.guard(value);}
@@ -468,9 +470,10 @@ function registerIpc(){
   }});
  });
  handle(channels.memoryExport,(record,value)=>memoryExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
+ handle(channels.terminalOutputSave,(record,value)=>terminalOutputSave({window:record.window,kind:record.surface.kind,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.threadExport,(record,value)=>threadExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.theme,(record,value)=>{const theme=nativeTitlebarTheme(value);if(process.platform==='win32')record.window.setTitleBarOverlay(theme);});
- handle(channels.spellcheck,(record,value)=>{if(record.surface.kind==='plugin')throw Error('This action is unavailable in a plug-in window.');const state=parseSpellcheckState(value),spellSession=record.window.webContents.session;spellSession.setSpellCheckerEnabled(state.enabled);if(process.platform!=='darwin'&&state.enabled)spellSession.setSpellCheckerLanguages(state.language?[state.language]:resolveSpellcheckLanguages(app.getPreferredSystemLanguages(),spellSession.availableSpellCheckerLanguages,process.platform));appliedSpellcheck=state;});
+ handle(channels.spellcheck,(record,value)=>{if(record.surface.kind==='plugin')throw Error('This action is unavailable in a plug-in window.');const state=parseSpellcheckState(value),spellSession=record.window.webContents.session;spellSession.setSpellCheckerEnabled(state.enabled);const languages=resolveAppliedSpellcheckLanguages(state.language,app.getPreferredSystemLanguages(),spellSession.availableSpellCheckerLanguages,process.platform);if(state.enabled&&languages)spellSession.setSpellCheckerLanguages(languages);appliedSpellcheck=state;});
  handle(channels.spellcheckLanguages,record=>spellcheckLanguagesInfo(process.platform,record.window.webContents.session));
  handle(channels.update,async(_record,value)=>{if(value!=='check'&&value!=='restart')throw Error('Invalid update action.');if(value==='check')return updater?await updater.check():updateStatus;if(updateStatus.state!=='ready'&&updateStatus.state!=='deferred')return updateStatus;if(osSessionEnding||signInFlows.isBusy()||(await backendRequest('harness.update.readiness')).idle!==true){updateStatus={state:'deferred',message:'Finish the current work before restarting to update.'};broadcast();return updateStatus;}restartForUpdate=true;app.quit();return updateStatus;});
  handle(channels.ready,record=>{if(!record.ready){try{if(record.surface.kind==='browser')moveBrowser(browserRecord(record.surface.browserId),record,false);record.ready=true;record.settled=true;clearTimeout(record.readyTimer);if(record.visible){if(record.trayRestorePending)showTrayWorkspaceWindow(record);else record.window.show();}delete record.trayRestorePending;record.resolveReady(info(record));remember(record);broadcast();}catch(error){record.settled=true;clearTimeout(record.readyTimer);record.rejectReady(error instanceof Error?error:Error(String(error)));loseBrowserOwner(record);record.window.destroy();throw error;}}return context(record);});

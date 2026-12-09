@@ -530,8 +530,8 @@ it('denies evidence assembled across an account change', async () => {
 });
 
 it('uses the existing authenticated host and CSRF boundaries for captures and source reads', async () => {
-  const f = fixture(); f.workbench(); const {buildServer} = await import('../apps/server/server.ts'); const app = await buildServer(f.service, {port: 4317, dev: false}); cleanup.push(() => app.close());
-  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: host});
+  const f = fixture(); f.workbench(); const {buildServer} = await import('../apps/server/server.ts'); const app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)}); cleanup.push(() => app.close());
+  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
   const headers = {...host, cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
   const url = '/api/workbench/sources/capture', payload = {commandId: 'http-capture', source: f.source};
   expect((await app.inject({method: 'POST', url, headers: host, payload})).statusCode).toBe(401);
@@ -543,8 +543,8 @@ it('uses the existing authenticated host and CSRF boundaries for captures and so
 
 it('composes unrelated host routes without exposing workbench APIs when its owning service is absent', async () => {
   const f = fixture(), {buildServer} = await import('../apps/server/server.ts');
-  const app = await buildServer({store: f.store, models: f.runtime.models} as unknown as Service, {port: 4317, dev: false}); cleanup.push(() => app.close());
-  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: host});
+  const app = await buildServer({store: f.store, models: f.runtime.models} as unknown as Service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)}); cleanup.push(() => app.close());
+  const host = {host: '127.0.0.1:4317'}, boot = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
   const headers = {...host, cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
   expect((await app.inject({url: '/api/models', headers})).statusCode).toBe(200);
   expect((await app.inject({url: '/api/workbench/threads/' + f.thread.id, headers})).statusCode).toBe(404);

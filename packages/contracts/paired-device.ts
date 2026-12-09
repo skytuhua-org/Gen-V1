@@ -98,7 +98,7 @@ export type DeviceGrantV1 = z.infer<typeof deviceGrantV1Schema>;
 /** Host management-surface read model. It intentionally omits verifier,
  * device-token digest, user binding and approver session digest while retaining
  * disclosure-safe fingerprint/scope state. */
-export const deviceSurfaceRowSchema = z.strictObject({
+const deviceSurfaceRowSchema = z.strictObject({
   grantId: nonEmpty.max(200),
   deviceId: nonEmpty.max(200),
   label: z.string().max(160).nullable(),
@@ -113,7 +113,7 @@ export const deviceSurfaceRowSchema = z.strictObject({
   state: z.enum(['active', 'expired', 'revoked']),
 });
 export type DeviceSurfaceRow = z.infer<typeof deviceSurfaceRowSchema>;
-export const deviceSurfacePendingSchema = z.strictObject({
+const deviceSurfacePendingSchema = z.strictObject({
   pairingId: nonEmpty.max(200),
   deviceIdentity: deviceIdentityV1Schema.nullable(),
   requestedScopes: z.array(deviceScopeSchema).max(3),
@@ -134,7 +134,6 @@ export const devicePairingChallengeResponseSchema = z.strictObject({
   challenge: z.string().length(PAIRING_CHALLENGE_BYTES * 2).regex(/^[0-9a-f]+$/),
   expiresAt: isoDate,
 });
-export type DevicePairingChallengeResponse = z.infer<typeof devicePairingChallengeResponseSchema>;
 
 /** C02: the signed sync cursor payload. `owner` is the grant identity the
  * cursor was issued under; `filterDigest` commits the exact scope/project

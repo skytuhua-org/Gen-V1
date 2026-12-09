@@ -6,6 +6,8 @@ import './terminal-read.css';
 import {ariaKeyShortcuts} from './keyboard-bindings';
 import {TerminalFind} from './TerminalFind';
 import {captureTerminalExcerpt,type TerminalExcerpt} from './terminal-excerpts';
+import {captureTerminalOutputBarrier,saveTerminalOutput,type TerminalOutputSnapshot} from './terminal-output-export';
+import {TerminalOutputReview} from './TerminalOutputReview';
 import {openWebLink} from './open-web-link';
 import {terminalLinkHint,terminalLinkModifier,terminalLinkUrl} from './terminal-links';
 import {terminalNameHasForbidden,terminalReadResponseSchema,TERMINAL_NAME_MAX,TERMINAL_NAME_RAW_MAX,type TerminalReadResponse} from '../../../packages/contracts/terminal-session.ts';
@@ -35,6 +37,7 @@ const post=(url:string,body:unknown,isCurrent:()=>boolean)=>authenticated(()=>{
 
 export function TerminalBody({projectId,threadId,terminalId,active,openAnother,isCurrent,excerptComposer,onConnect,connectable=true,attachOnly}:{projectId:string;threadId?:string;terminalId?:string;active:boolean;openAnother?:()=>void|Promise<void>;isCurrent?:()=>boolean;excerptComposer?:TerminalExcerptComposer;onConnect?:()=>void;connectable?:boolean;attachOnly?:boolean}){
  const [selection,setSelection]=useState<TerminalExcerpt|null>(null),[adding,setAdding]=useState(false);
+ const [snapshot,setSnapshot]=useState<TerminalOutputSnapshot|null>(null),[exporting,setExporting]=useState(false),[saveError,setSaveError]=useState(''),[saveNotice,setSaveNotice]=useState(''),[capturing,setCapturing]=useState(false),[altBuffer,setAltBuffer]=useState(false),[captureReady,setCaptureReady]=useState(false);
  const element=useRef<HTMLDivElement>(null),root=useRef<HTMLDivElement>(null),newTerminalButton=useRef<HTMLButtonElement>(null);
  const lifecycleSequence=useRef(0),lifecycleFocus=useRef<{sequence:number;target:'new-terminal'|'terminal-input'}|null>(null);
  const [linkHint,setLinkHint]=useState<'hint'|'failed'|null>(null);
@@ -47,12 +50,12 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
  const nameRevRef=useRef(0),nameInput=useRef<HTMLInputElement>(null),renameButton=useRef<HTMLButtonElement>(null);
  const showError=(cause:unknown)=>{setError(message(cause));setErrorCode(cause instanceof ApiError?cause.code:'');},clearError=()=>{setError('');setErrorCode('');};
  const key=storageKeyFor.terminal(projectId,threadId,terminalId);
- const latest=useRef({projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind});
+ const latest=useRef({projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind,termName});
  // Only a committed render may move ownership: a suspended concurrent render
  // must never lend its isCurrent guard to in-flight terminal work.
- useLayoutEffect(()=>{latest.current={projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind};});
+ useLayoutEffect(()=>{latest.current={projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind,termName};});
  const pendingId=useRef<{key:string;id:string}|null>(null);
- const actions=useRef<{current:()=>boolean;retry:()=>void;stop:()=>Promise<void>;rename:(text:string)=>Promise<void>;find:(query:string,caseSensitive:boolean,direction:'next'|'previous'|'refresh'|'type')=>void;clearFind:()=>void;focusTerminal:()=>void}|null>(null);
+ const actions=useRef<{current:()=>boolean;retry:()=>void;stop:()=>Promise<void>;rename:(text:string)=>Promise<void>;capture:()=>Promise<void>;find:(query:string,caseSensitive:boolean,direction:'next'|'previous'|'refresh'|'type')=>void;clearFind:()=>void;focusTerminal:()=>void}|null>(null);
  const renameFocusOwner=useRef<(()=>boolean)|null>(null);
  useLayoutEffect(()=>{if(editing)return;const current=renameFocusOwner.current;renameFocusOwner.current=null;if(current&&current===actions.current?.current&&current()&&!renameButton.current?.disabled)renameButton.current?.focus({preventScroll:true});},[editing]);
  useEffect(()=>()=>clearTimeout(findDebounce.current),[]);
@@ -80,7 +83,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
   let disposed=false,confirmedId:string|undefined,cursor=0,ended=false,interrupted=false,reading=false,stopPending=false,readSequence=0;
   let timer:ReturnType<typeof setTimeout>|undefined,hintTimer:ReturnType<typeof setTimeout>|undefined,observer:ResizeObserver|undefined,instance:import('@xterm/xterm').Terminal|undefined;
   let search:import('@xterm/addon-search').SearchAddon|undefined;
-  let resizeThrottle:{queue():void;cancel():void}|undefined,sentCols=-1,sentRows=-1,hoveredLink:string|null=null,suppressLinkClick=false;
+  let resizeThrottle:{queue():void;cancel():void}|undefined,sentCols=-1,sentRows=-1,hoveredLink:string|null=null,suppressLinkClick=false,capturePending=false;
   const controller=new AbortController();
   const ownerCurrent=()=>!disposed&&latest.current.active&&latest.current.projectId===projectId&&latest.current.threadId===threadId&&latest.current.terminalId===terminalId&&latest.current.generation===generation&&(!latest.current.isCurrent||latest.current.isCurrent());
   const openLink=(url:string)=>{
@@ -132,7 +135,16 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
     reading=false;if(ownerCurrent()&&sequence===readSequence)setRetrying(false);
    }
   };
-  const ownedActions={current:ownerCurrent,find:(query:string,caseSensitive:boolean,direction:'next'|'previous'|'refresh'|'type')=>{
+  const ownedActions={current:ownerCurrent,capture:async()=>{
+   if(!ownerCurrent()||capturePending)return;
+   capturePending=true;setCapturing(true);
+   try{
+    const captured=await captureTerminalOutputBarrier(instance!);
+    if(!ownerCurrent())return;
+    setSaveError('');setSaveNotice('');setSnapshot(captured);
+   }catch(error){if(ownerCurrent())setSaveError(message(error));}
+   finally{capturePending=false;if(ownerCurrent())setCapturing(false);}
+  },find:(query:string,caseSensitive:boolean,direction:'next'|'previous'|'refresh'|'type')=>{
    if(!ownerCurrent()||!search||!query)return;
    try{
     const options={caseSensitive,regex:false,wholeWord:false,incremental:direction==='refresh'||direction==='type',decorations:FIND_DECORATIONS};
@@ -166,7 +178,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    finally{if(ownerCurrent())setSaving(false);}
   }};
   actions.current=ownedActions;
-  setSelection(null);setAdding(false);setPhase('starting');setLinkHint(null);clearError();setAcknowledged(false);setRetrying(false);setStopping(false);
+  setSelection(null);setAdding(false);setSnapshot(null);setSaveError('');setSaveNotice('');setCapturing(false);setAltBuffer(false);setCaptureReady(false);setPhase('starting');setLinkHint(null);clearError();setAcknowledged(false);setRetrying(false);setStopping(false);
   nameRevRef.current=0;setTermName(null);setEditing(false);setDraft('');setSaving(false);setRenameError('');setNameNotice('');
   setFindOpen(false);setFindQuery('');setFindCaseSensitive(false);setFindResult(null);setFindAvailable(false);
   void(async()=>{
@@ -220,7 +232,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    instance.onSelectionChange(()=>queueMicrotask(()=>{
     if(!canCapture()||!confirmedId||!threadId)return;
     const text=instance!.getSelection();
-    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text,...(termName?{terminalName:termName}:{})}):null);
+    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text,...(latest.current.termName?{terminalName:latest.current.termName}:{})}):null);
    }));
    instance.attachCustomKeyEventHandler(event=>{
     if(!event.isComposing&&ownerCurrent()&&search&&event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();latest.current.openFind('terminal');}return false;}
@@ -230,6 +242,10 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
     return true;
    });
    instance.onData(data=>{if(ownerCurrent()&&!ended&&!stopPending)void command({type:'input',data}).catch(fail);});
+   if(ownerCurrent()){
+    setCaptureReady(true);setAltBuffer(instance.buffer.active.type!=='normal');
+    instance.buffer.onBufferChange(buffer=>{if(ownerCurrent())setAltBuffer(buffer.type!=='normal');});
+   }
    observer=new ResizeObserver(()=>{
     if(!ownerCurrent()||!instance||ended||stopPending)return;
     fit.fit();resizeThrottle?.queue();
@@ -258,7 +274,21 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
  const draftError=draft.length>TERMINAL_NAME_RAW_MAX?'Use 256 characters or fewer.':draftCount>TERMINAL_NAME_MAX?'Use 64 characters or fewer.':terminalNameHasForbidden(draft)?'Use a single-line name without control characters.':'';
  const canRename=active&&acknowledged&&(phase==='running')&&!stopping&&!!actions.current?.current();
  const canStop=active&&acknowledged&&phase!=='ended'&&!stopping&&!!actions.current?.current();
+ const canSave=active&&captureReady&&!altBuffer&&!capturing&&!!actions.current?.current();
+ const confirmSave=async()=>{
+  const owner=actions.current,current=snapshot;
+  if(!current||!owner?.current()||exporting)return;
+  setExporting(true);setSaveError('');
+  try{
+   const outcome=await saveTerminalOutput(current,window.harnessDesktop);
+   if(!owner.current())return;
+   if(outcome==='saved'){setSnapshot(null);setSaveNotice('Saved.');}
+   else if(outcome==='started'){setSnapshot(null);setSaveNotice('Download started. Your browser controls where the file is saved.');}
+   else setSaveNotice('Save cancelled.');
+  }catch(error){if(owner.current())setSaveError(message(error));}
+  finally{if(owner.current())setExporting(false);}
+ };
  const label=stopping?'Stopping':({starting:'Starting',running:'Running','read-interrupted':'Read interrupted',ended:'Ended',unconfirmed:'Awaiting confirmation'} as const)[phase];
  if(errorCode==='PROJECT_NOT_CONNECTED')return <div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect} connectable={connectable}/></div>;
- return <div ref={root} className="live-terminal terminal-read"><div className="panel-toolbar"><span className="terminal-name">{editing?<><label className="sr-only" htmlFor="terminal-name-input">Terminal name</label><input id="terminal-name-input" ref={nameInput} className="terminal-name-input" value={draft} placeholder="Terminal" disabled={saving} aria-invalid={!!(draftError||renameError)} aria-describedby="terminal-name-help terminal-name-error" onChange={event=>{setDraft(event.target.value);setRenameError('');}} onKeyDown={event=>{event.stopPropagation();if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();if(!draftError&&!saving)void actions.current?.rename(draft);}else if(event.key==='Escape'){event.preventDefault();cancelRename();}}}/><button disabled={!!draftError||saving} aria-busy={saving} onClick={()=>void actions.current?.rename(draft)}>{saving?'Saving…':'Save'}</button><button disabled={saving} onClick={()=>{cancelRename();}}>Cancel</button>{termName!==null&&<button disabled={saving} onClick={()=>setDraft('')}>Reset name</button>}<span id="terminal-name-help" className="terminal-name-help">Up to 64 characters. Leave blank to use Terminal. ({draftCount}/{TERMINAL_NAME_MAX})</span>{(draftError||renameError)&&<span id="terminal-name-error" className="error-text" role="alert">{draftError||renameError}</span>}</>:<><strong className="terminal-name-heading" title={termName??'Terminal'}>{termName??'Terminal'}</strong><button ref={renameButton} className="terminal-rename" disabled={!canRename} onClick={()=>{setDraft(termName??'');setRenameError('');setEditing(true);}}>Rename</button></>}</span><span role="status">{label}</span>{linkHint&&<span className="terminal-link-hint" aria-live="polite" data-state={linkHint==='failed'?'failed':undefined}>{linkHint==='failed'?'Could not open link':terminalLinkHint(navigator.platform)}</span>}<span className="sr-only" aria-live="polite">{nameNotice}</span>{findAvailable&&<button type="button" ref={findToggle} className="quiet terminal-find-toggle" aria-label="Find in terminal" title="Find in terminal (Ctrl+F)" aria-expanded={findOpen} aria-controls={findRowId} onClick={()=>{findOpen?closeFind('button'):openFind('button');}}><Search size={14}/></button>}<button disabled={!canStop} onClick={()=>void actions.current?.stop()}>Stop</button>{phase==='read-interrupted'&&<button disabled={!active||retrying||stopping||!actions.current?.current()} aria-busy={retrying} onClick={()=>actions.current?.retry()}>Retry</button>}{(phase==='ended'||(error&&acknowledged))&&(!terminalId||openAnother?<button disabled={!active||stopping||!actions.current?.current()} ref={newTerminalButton} onClick={()=>void restart()}>New terminal</button>:<span>Open a new terminal from the workspace.</span>)}</div>{error&&<p className="error-text" role="alert">{error}</p>}{findOpen&&<TerminalFind id={findRowId} query={findQuery} caseSensitive={findCaseSensitive} result={findResult} limit={FIND_HIGHLIGHT_LIMIT} inputRef={findInput} onQuery={value=>{setFindQuery(value);clearTimeout(findDebounce.current);if(value===''){actions.current?.clearFind();return;}findDebounce.current=setTimeout(()=>actions.current?.find(value,findCaseSensitive,'type'),120);}} onCaseSensitive={value=>{setFindCaseSensitive(value);if(findQuery)actions.current?.find(findQuery,value,'type');}} onNext={()=>findNext('next')} onPrevious={()=>findNext('previous')} onClose={closeFindRow}/>}<div className="xterm-host" ref={element} aria-label="Terminal output" aria-keyshortcuts={ariaKeyShortcuts(['terminal-find'])}/>{canAdd&&<div className="terminal-selection-actions"><button type="button" className="secondary" disabled={!selection||adding} onPointerDown={event=>event.preventDefault()} onClick={()=>void addSelection()}>Add selection to prompt</button><p>{selection?.truncated?`Selection truncated from ${selection.originalBytes} bytes. Review before sending.`:'Selection stays editable before sending. Ctrl+Shift+A selects output.'}</p></div>}</div>;
+ return <div ref={root} className="live-terminal terminal-read"><div className="panel-toolbar"><span className="terminal-name">{editing?<><label className="sr-only" htmlFor="terminal-name-input">Terminal name</label><input id="terminal-name-input" ref={nameInput} className="terminal-name-input" value={draft} placeholder="Terminal" disabled={saving} aria-invalid={!!(draftError||renameError)} aria-describedby="terminal-name-help terminal-name-error" onChange={event=>{setDraft(event.target.value);setRenameError('');}} onKeyDown={event=>{event.stopPropagation();if(event.nativeEvent.isComposing)return;if(event.key==='Enter'){event.preventDefault();if(!draftError&&!saving)void actions.current?.rename(draft);}else if(event.key==='Escape'){event.preventDefault();cancelRename();}}}/><button disabled={!!draftError||saving} aria-busy={saving} onClick={()=>void actions.current?.rename(draft)}>{saving?'Saving…':'Save'}</button><button disabled={saving} onClick={()=>{cancelRename();}}>Cancel</button>{termName!==null&&<button disabled={saving} onClick={()=>setDraft('')}>Reset name</button>}<span id="terminal-name-help" className="terminal-name-help">Up to 64 characters. Leave blank to use Terminal. ({draftCount}/{TERMINAL_NAME_MAX})</span>{(draftError||renameError)&&<span id="terminal-name-error" className="error-text" role="alert">{draftError||renameError}</span>}</>:<><strong className="terminal-name-heading" title={termName??'Terminal'}>{termName??'Terminal'}</strong><button ref={renameButton} className="terminal-rename" disabled={!canRename} onClick={()=>{setDraft(termName??'');setRenameError('');setEditing(true);}}>Rename</button></>}</span><span role="status">{label}</span>{linkHint&&<span className="terminal-link-hint" aria-live="polite" data-state={linkHint==='failed'?'failed':undefined}>{linkHint==='failed'?'Could not open link':terminalLinkHint(navigator.platform)}</span>}<span className="sr-only" aria-live="polite">{nameNotice}</span>{findAvailable&&<button type="button" ref={findToggle} className="quiet terminal-find-toggle" aria-label="Find in terminal" title="Find in terminal (Ctrl+F)" aria-expanded={findOpen} aria-controls={findRowId} onClick={()=>{findOpen?closeFind('button'):openFind('button');}}><Search size={14}/></button>}<button disabled={!canStop} onClick={()=>void actions.current?.stop()}>Stop</button><button className="secondary" disabled={!canSave} aria-busy={capturing} onClick={()=>void actions.current?.capture()}>{capturing?'Preparing…':'Save output…'}</button>{altBuffer&&<small className="terminal-buffer-note">Leave the full-screen terminal application to save primary-buffer output.</small>}{phase==='read-interrupted'&&<button disabled={!active||retrying||stopping||!actions.current?.current()} aria-busy={retrying} onClick={()=>actions.current?.retry()}>Retry</button>}{(phase==='ended'||(error&&acknowledged))&&(!terminalId||openAnother?<button disabled={!active||stopping||!actions.current?.current()} ref={newTerminalButton} onClick={()=>void restart()}>New terminal</button>:<span>Open a new terminal from the workspace.</span>)}</div>{error&&<p className="error-text" role="alert">{error}</p>}{findOpen&&<TerminalFind id={findRowId} query={findQuery} caseSensitive={findCaseSensitive} result={findResult} limit={FIND_HIGHLIGHT_LIMIT} inputRef={findInput} onQuery={value=>{setFindQuery(value);clearTimeout(findDebounce.current);if(value===''){actions.current?.clearFind();return;}findDebounce.current=setTimeout(()=>actions.current?.find(value,findCaseSensitive,'type'),120);}} onCaseSensitive={value=>{setFindCaseSensitive(value);if(findQuery)actions.current?.find(findQuery,value,'type');}} onNext={()=>findNext('next')} onPrevious={()=>findNext('previous')} onClose={closeFindRow}/>}<div className="xterm-host" ref={element} aria-label="Terminal output" aria-keyshortcuts={ariaKeyShortcuts(['terminal-find'])}/>{canAdd&&<div className="terminal-selection-actions"><button type="button" className="secondary" disabled={!selection||adding} onPointerDown={event=>event.preventDefault()} onClick={()=>void addSelection()}>Add selection to prompt</button><p>{selection?.truncated?`Selection truncated from ${selection.originalBytes} bytes. Review before sending.`:'Selection stays editable before sending. Ctrl+Shift+A selects output.'}</p></div>}{snapshot&&<TerminalOutputReview snapshot={snapshot} busy={exporting} confirmLabel={window.harnessDesktop!==undefined?'Save text…':'Download text'} error={saveError} notice={saveNotice} onCancel={()=>{if(!exporting){setSnapshot(null);setSaveError('');setSaveNotice('');}}} onConfirm={()=>void confirmSave()}/>}</div>;
 }

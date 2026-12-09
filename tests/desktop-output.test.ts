@@ -21,7 +21,7 @@ it('reserves each release once and preserves an existing release and receipt',as
  const next=await reserveDesktopRelease(join(root,'other-releases'),'0.5.2');expect(next).not.toBe(release);
 });
 it.skipIf(process.platform!=='win32'||process.arch!=='x64')('rejects an occupied explicit release before creating staging files or invoking package installation',async()=>{
- const root=await directory(),output=join(root,'chosen-output'),release=join(output,'desktop-release-1.2.3');await mkdir(release,{recursive:true});await writeFile(join(root,'package.json'),JSON.stringify({version:'1.2.3'}));await writeFile(join(release,'receipt.txt'),'preserve this release');
+ const root=await directory(),output=join(root,'chosen-output'),release=join(output,'desktop-release-1.2.3');await mkdir(release,{recursive:true});await writeFile(join(root,'package.json'),JSON.stringify({version:'1.2.3',devDependencies:{electron:'45.5.0'}}));await writeFile(join(release,'receipt.txt'),'preserve this release');
  const env={...process.env};delete env.npm_execpath;
  const result=await promisify(execFile)(process.execPath,['--import',pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href,resolve('scripts/package-desktop.ts'),'--output-root',output],{cwd:root,env,windowsHide:true,maxBuffer:65536}).then(value=>({code:0,...value}),error=>({code:error.code as number,stdout:String(error.stdout),stderr:String(error.stderr)}));
  expect(result.code).not.toBe(0);expect(result.stderr).toMatch(/already exists|overwrite/i);expect(await readdir(root)).toEqual(['chosen-output','package.json']);expect(await readdir(output)).toEqual(['desktop-release-1.2.3']);expect(await readFile(join(release,'receipt.txt'),'utf8')).toBe('preserve this release');

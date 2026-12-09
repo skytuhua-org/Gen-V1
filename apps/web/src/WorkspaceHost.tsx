@@ -223,6 +223,10 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   const latestAttention = useRef(openConversation); latestAttention.current = openConversation;
   const latestFailure = useRef(fail); latestFailure.current = fail;
   useEffect(() => desktop?.bridge.onAttentionOpen?.(id => latestFailure.current(() => latestAttention.current(id))), [desktop?.bridge]);
+  useEffect(() => {
+    if (!desktop || desktop.context.surface.kind === 'plugin') return;
+    void desktop.bridge.setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage }).catch(() => {});
+  }, [desktop?.bridge, desktop?.context.surface.kind, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
   const workspaceRef = useRef(workspace); workspaceRef.current = workspace;
   const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
   if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({
@@ -359,7 +363,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     await navigation.refresh();
   });
   return <div className="app-shell workspace-host" data-sidebar-collapsed={layout.sidebarCollapsed} data-panel-animations={preferences.panelAnimations} style={{'--sidebar-width': layout.sidebarWidth + 'px'} as CSSProperties} inert={desktop?.closing}>
-    <a href="#workspace-host-main-workarea" className="skip-link">Skip to main content</a>
+    <a href="#workspace-host-main-workarea" className="skip-link" onClick={event=>{event.preventDefault();const target=document.getElementById('workspace-host-main-workarea');target?.scrollIntoView();target?.focus({preventScroll:true});}}>Skip to main content</a>
     {open && <button ref={scrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
     <SurfaceBoundary resetKey="shell-sidebar" label="navigation sidebar"><ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
       matching={navigation.page?.items ?? []} loaded={Boolean(navigation.page)} creating={false} search={search} setSearch={setSearch}
@@ -381,7 +385,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
         onChoosePreset={choosePreset} toolsVisible={false} pluginWorkspaces={pluginWorkspaces} onSelectPluginWorkspace={(pluginId,workspaceId)=>fail(()=>openConversation(undefined,'plugin-workspace',{pluginId,workspaceId}))} pluginCatalogError={pluginCatalogError} onRetryPluginCatalog={pluginCatalog.retry} addPanel={async () => {throw Error('Choose Workspace to open tools.');}} updatePanel={async () => {throw Error('Choose Workspace to arrange tools.');}}/>
       {error && <div className="workspace-error" role="status">{error}<button className="icon-button" aria-label="Dismiss error" onClick={dismissError}><X size={15}/></button></div>}
       <div className="workspace-host-content" inert={settingsOpen}><SurfaceBoundary resetKey="agents-workspace" label="agents workspace"><AgentsWorkspace controller={controller} composers={composers} hasConversations={Boolean(navigation.page?.items.length)} projects={workspace.envelope?.projects.filter(project => project.authority.kind === 'local')}
-        preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors}}
+        preferences={{density: preferences.density === 'compact' ? 'compact' : 'comfortable', projectColors: preferences.projectColors, composerSpellcheck: preferences.composerSpellcheck}}
         onOpenConversation={(id,kind) => fail(() => openConversation(id,kind))} onNewConversation={() => action('new-thread')} newThreadShortcut={preferences.keybindings.newThread}/></SurfaceBoundary></div>
     </div>
     <Modal open={settingsOpen} title="Settings" className="settings-dialog" onClose={closeSettingsGuarded} titleRef={settingsHeading}>

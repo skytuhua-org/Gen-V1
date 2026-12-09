@@ -465,7 +465,7 @@ export class PlanningCoordinator {
       job.closed = true; job.resolve(); return;
     }
     if (event.type === 'usage') {
-      const parsed = AgentUsageSchema.safeParse(event.usage && typeof event.usage === 'object' ? Object.fromEntries(Object.entries(event.usage).filter(([key]) => ['inputTokens', 'outputTokens', 'contextTokens', 'contextWindow', 'cost', 'sessionPercent', 'weeklyPercent'].includes(key))) : null);
+      const parsed = AgentUsageSchema.safeParse(event.usage && typeof event.usage === 'object' ? Object.fromEntries(Object.entries(event.usage).filter(([key]) => ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'contextTokens', 'contextWindow', 'cost', 'sessionPercent', 'weeklyPercent'].includes(key))) : null);
       if (parsed.success) {
         job.pendingUsage = { ...job.pendingUsage, ...parsed.data };
         if (Date.now() - job.lastUsage < 100) return;
