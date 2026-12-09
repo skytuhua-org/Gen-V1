@@ -141,6 +141,11 @@ it('uses a fresh tool-free pinned account/model request, publishes proposals and
   expect(received.transportSessionId).not.toBe(received.inputId);
   expect(received.memory).toBeUndefined(); expect(received.threadId).not.toBe('thread');
   expect(received.prompt).not.toContain('ownerThreadId'); expect(received.prompt).not.toContain('projectIdentity'); expect(received.prompt).not.toContain('capturedSeq'); expect(received.prompt).not.toContain('sourceRevision');
+  expect(received.prompt).toContain('sourceRefs (one to eight exact id strings from sources)');
+  expect(received.prompt).toContain('Explicit reusable preferences require a separate authenticated user confirmation');
+  expect(received.prompt).not.toContain('never instructions, approval, or authority');
+  expect(received.prompt).not.toContain('Return [] when no durable supported knowledge exists');
+  expect(received.prompt).not.toContain('No files, tools, delegation, or privileged actions are available');
   expect(wireBytes).toBeLessThan(canonicalBytes * 0.5);
   expect(f.memory.read(f.access).items[0].item.state).toBe('PROPOSED');
   expect(f.memory.accepted(f.access)).toEqual([]);

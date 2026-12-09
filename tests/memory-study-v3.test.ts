@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scoreMemoryStudyOutput, runMemoryStudy, MEMORY_STUDY_CASES, MEMORY_STUDY_POLICY } from '../evals/project-memory-study.ts';
-import type {MemoryItemV1, MemoryPreparedRequest, MemoryScope, MemoryUsageReport, ProjectMemoryView} from '../packages/contracts/project-memory.ts';
+import {memoryUsageReportSchema, type MemoryItemV1, type MemoryPreparedRequest, type MemoryScope, type MemoryUsageReport, type ProjectMemoryView} from '../packages/contracts/project-memory.ts';
 import type {Snapshot, Thread} from '../packages/contracts/index.ts';
 
 const directories: string[] = [];
@@ -22,6 +22,17 @@ it('writes an exclusive honest manifest without a supplied live host, model, and
   expect(result.summary.controlCorrectness).toBeNull(); expect(result.summary.treatmentCorrectness).toBeNull(); expect(result.summary.totalAuxiliaryCost).toBeNull();
   expect(JSON.parse(readFileSync(join(output, 'results.json'), 'utf8')).execution.providerCalls).toBe(0);
   await expect(runMemoryStudy({destination: output})).rejects.toThrow();
+});
+
+it('decodes pre-cache usage reports as unknown cache usage without accepting malformed values', () => {
+  const scope: MemoryScope = {projectId: 'project', threadId: 'source', accountId: 'account', projectIdentity: 'a'.repeat(64), bindingDigest: 'b'.repeat(64)};
+  const spend = () => ({modelCalls: 0, inputTokens: null, outputTokens: null, cost: null, pending: 0});
+  const legacy = {scope, extraction: spend(), consolidation: spend(), retrieval: {requests: 0, injectedBytes: 0, latencyMs: 0}};
+  const parsed = memoryUsageReportSchema.parse(legacy);
+  expect(parsed.extraction.cacheReadTokens).toBeNull();
+  expect(parsed.extraction.cacheWriteTokens).toBeNull();
+  expect(parsed.consolidation.cacheReadTokens).toBeNull();
+  expect(memoryUsageReportSchema.safeParse({...legacy, extraction: {...spend(), cacheReadTokens: 'unknown'}}).success).toBe(false);
 });
 
 it('rejects credential-bearing hosts and malformed launch tokens before creating output', async () => {
@@ -77,7 +88,7 @@ function liveProtocol(options: {selectedAccount?: string; missingWarmup?: boolea
     if (url.pathname === '/api/projects/project/memory') return Response.json(view);
     if (url.pathname.endsWith('/memory/usage')) {
       usageReads++; const after = usageReads > 1;
-      const value: MemoryUsageReport = {scope, extraction: {modelCalls: after ? 2 : 1, inputTokens: 20, outputTokens: 10, cost: options.unknownCost && after ? null : after ? 0.4 : 0.2, pending: options.pendingOnce && usageReads === 2 ? 1 : 0}, consolidation: {modelCalls: 1, inputTokens: 10, outputTokens: 2, cost: 0.1, pending: 0}, retrieval: {requests: after ? 12 : 0, injectedBytes: after ? 720 : 0, latencyMs: after ? 30 : 0}};
+      const value: MemoryUsageReport = {scope, extraction: {modelCalls: after ? 2 : 1, inputTokens: 20, outputTokens: 10, cacheReadTokens: 8, cacheWriteTokens: 2, cost: options.unknownCost && after ? null : after ? 0.4 : 0.2, pending: options.pendingOnce && usageReads === 2 ? 1 : 0}, consolidation: {modelCalls: 1, inputTokens: 10, outputTokens: 2, cacheReadTokens: 4, cacheWriteTokens: 1, cost: 0.1, pending: 0}, retrieval: {requests: after ? 12 : 0, injectedBytes: after ? 720 : 0, latencyMs: after ? 30 : 0}};
       return Response.json(value);
     }
     if (url.pathname.endsWith('/requests/prepare')) {
