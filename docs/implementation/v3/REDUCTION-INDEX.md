@@ -6,7 +6,7 @@ to the files that remain load-bearing.
 
 ## What was removed
 
-3,525 uncited machine-generated log and artifact files (~56 MB, ~582k lines)
+3,514 uncited machine-generated log and artifact files (~56 MB, ~582k lines)
 under `m05-logs/`, `m15-logs/`, `logs/`, `m05-review-inputs/` and the uncited
 portion of `m15-artifacts/`. These were session transcripts, command logs and
 run artifacts generated during milestone execution. Git history preserves every
@@ -23,6 +23,8 @@ in place, including:
 - `m01-current-*` snapshot directories referenced by compatibility verification.
 - `m12-artifacts/` and `m14/` referenced by exact name in tests and scripts.
 - `m15-artifacts/` entries cited by evidence-verification scripts and tests.
+- Eleven `logs/m04-*.log` files cited by the durable
+  `docs/implementation/v6/M04/M04-verification-handoff.json` evidence handoff.
 - `audits/` heads referenced by the m01-m03 audit workflows.
 
 ## Controls
