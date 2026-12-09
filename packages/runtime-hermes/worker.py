@@ -1155,8 +1155,7 @@ class Worker:
             finally:
                 finish_writes()
                 self.foreground_active = False
-            exit_reason = str(result.get("turn_exit_reason") or "")
-            if params.get("answerLane") == "scoped-coding" and (exit_reason == "pending_tool_result" or exit_reason.startswith("max_iterations_reached(")):
+            if params.get("answerLane") == "scoped-coding":
                 messages = result.get("messages") or []
                 prepared = any(scoped_prepared_replacement(message) for message in messages)
                 if prepared:

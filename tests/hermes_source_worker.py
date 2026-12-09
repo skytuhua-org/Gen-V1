@@ -715,6 +715,21 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(saved["messages"][0]["content"], "SCOPED_WRITE_FIXTURE")
         self.assertEqual(saved["messages"][-2]["content"], "SCOPED_RECEIPT_FIXTURE")
 
+    def test_scoped_coding_lane_canonicalizes_prepared_normal_completion(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "scoped-write-normal-completion"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 3, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertTrue(result["completed"])
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+
     def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
         self.scoped_prepare_failed = True
