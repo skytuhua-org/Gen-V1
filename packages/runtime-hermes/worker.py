@@ -191,12 +191,19 @@ class ACPStreamParser:
                 close_at = json_end
                 while close_at < len(self.buffer) and self.buffer[close_at].isspace():
                     close_at += 1
+                raw = self.buffer[:json_end]
                 if not self.buffer.startswith(self.CLOSE, close_at):
                     if final:
-                        # A complete object without its protocol close is still internal syntax.
+                        # A terminal complete object can lose only its protocol close when the
+                        # backend ends generation early. Recover that exact shape; malformed
+                        # JSON and objects followed by any non-whitespace remain internal
+                        # protocol and are never reclassified as calls or public prose.
+                        if close_at == len(self.buffer):
+                            calls, _cleaned = self.extract_tool_calls(self.OPEN + raw + self.CLOSE)
+                            for call in calls:
+                                out.append(("tool_call", call))
                         self.buffer = ""
                     break
-                raw = self.buffer[:json_end]
                 calls, _cleaned = self.extract_tool_calls(self.OPEN + raw + self.CLOSE)
                 # Valid calls are typed. Malformed closed blocks are consumed as protocol
                 # either way; text after the close delimiter remains public.
