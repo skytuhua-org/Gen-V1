@@ -6,7 +6,8 @@ import {execFileSync} from 'node:child_process';
 import {chmodSync,copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
 
 describe('desktop distribution custody',()=>{
  it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
@@ -229,4 +230,93 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
  }finally{
   rmSync(root,{recursive:true,force:true});
  }
+});
+
+describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>{
+ it('stages and verifies required legal entries fail-closed (T04 negative custody)',async()=>{
+  const {assertRequiredRuntimeFiles}=await import('../scripts/desktop-assets.ts');
+  const dir=mkdtempSync(join(tmpdir(),'legal-stage-'));
+  try{
+   for(const file of REQUIRED_RUNTIME_FILES){
+    const target=join(dir,file);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,'staged');
+   }
+   await expect(assertRequiredRuntimeFiles(dir)).resolves.toBeUndefined();
+   rmSync(join(dir,'host/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+   writeFileSync(join(dir,'host/LICENSE'),'staged');
+   rmSync(join(dir,'host/third-party/vespin/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+   rmSync(join(dir,'node/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+  }finally{
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+ it('stages the real legal payloads through stageLegalFiles and the verifier guards them (T04 seam)',async()=>{
+  const {stageLegalFiles,assertRequiredRuntimeFiles}=await import('../scripts/desktop-assets.ts');
+  const dir=mkdtempSync(join(tmpdir(),'legal-seam-')),source=join(dir,'source'),resources=join(dir,'resources'),host=join(resources,'host');
+  try{
+   mkdirSync(join(source,'third-party/vespin'),{recursive:true});
+   writeFileSync(join(source,'LICENSE'),'root-license-body');
+   writeFileSync(join(source,'THIRD_PARTY_NOTICES.md'),'notices-body');
+   writeFileSync(join(source,'third-party/vespin/LICENSE'),'vespin-license-body');
+   writeFileSync(join(source,'third-party/vespin/NOTICE'),'vespin-notice-body');
+   mkdirSync(host,{recursive:true});
+   // Synthesize only the non-legal required entries; the four legal payloads must arrive through the real copy seam.
+   const legal=new Set(['host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE']);
+   for(const file of REQUIRED_RUNTIME_FILES){
+    if(legal.has(file))continue;
+    const target=join(resources,file);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,'staged');
+   }
+   await stageLegalFiles(source,host);
+   // Positive: the real copy seam lands exact payload bytes in the host layout.
+   expect(readFileSync(join(host,'LICENSE'),'utf8')).toBe('root-license-body');
+   expect(readFileSync(join(host,'THIRD_PARTY_NOTICES.md'),'utf8')).toBe('notices-body');
+   expect(readFileSync(join(host,'third-party/vespin/LICENSE'),'utf8')).toBe('vespin-license-body');
+   expect(readFileSync(join(host,'third-party/vespin/NOTICE'),'utf8')).toBe('vespin-notice-body');
+   // Positive: with the seam staged, the afterPack verifier accepts the resources layout.
+   await expect(assertRequiredRuntimeFiles(resources)).resolves.toBeUndefined();
+   // Negative: deleting any seam-staged legal payload trips the same verifier.
+   for(const file of ['LICENSE','THIRD_PARTY_NOTICES.md','third-party/vespin/LICENSE','third-party/vespin/NOTICE']){
+    const target=join(host,file),body=readFileSync(target,'utf8');
+    rmSync(target);
+    await expect(assertRequiredRuntimeFiles(resources),file).rejects.toThrow('Packaged runtime is incomplete');
+    writeFileSync(target,body);
+   }
+   // Negative: a missing source payload fails staging instead of silently skipping it.
+   rmSync(join(source,'THIRD_PARTY_NOTICES.md'));
+   const second=join(dir,'host2');mkdirSync(second,{recursive:true});
+   await expect(stageLegalFiles(source,second)).rejects.toThrow();
+  }finally{
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+ it('requires the seven legal/runtime entries',()=>{
+  expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining([
+   'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE',
+   'host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE'
+  ]));
+ });
+ it('keeps builder, manifest constant and package pin in agreement',async()=>{
+  const {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT}=await import('../scripts/electron-release-identity.ts');
+  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(PACKAGED_ELECTRON_VERSION);
+  expect(()=>assertPackagedElectronPin(fileURLToPath(new URL('../package.json',import.meta.url)))).not.toThrow();
+  expect(PACKAGED_ELECTRON_VERSION).toBe('45.5.0');
+  expect(ELECTRON_HEADERS_INPUT.name).toBe('node-v45.5.0-headers.tar.gz');
+  expect(ELECTRON_NODE_LIB_INPUT.sha256).toBe('c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156');
+ });
+ it('fails closed when the package pin disagrees',async()=>{
+  const {assertPackagedElectronPin}=await import('../scripts/electron-release-identity.ts');
+  const {writeFileSync,mkdtempSync}=await import('node:fs');
+  const {join}=await import('node:path');
+  const {tmpdir}=await import('node:os');
+  const dir=mkdtempSync(join(tmpdir(),'electron-pin-'));
+  const target=join(dir,'package.json');
+  writeFileSync(target,JSON.stringify({devDependencies:{electron:'45.2.0'}}));
+  expect(()=>assertPackagedElectronPin(target)).toThrow(/must equal 45\.5\.0/);
+ });
 });

@@ -6,7 +6,7 @@ import {imageLoadMessages} from './ArtifactImage';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {animateTask} from './task-motion';
-import {object,accent,useEntryOrnament} from './entry-ornament';
+import {object,accent,useEntryOrnament} from './artifact-shared';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {clamp} from '../../../packages/ui-shell/format-utils';
 import './exploration-tools.css';
@@ -16,6 +16,7 @@ function Heading({title,detail}:{title?:string;detail?:string}){const outer=useC
 type Activation='pointer'|'keyboard';
 /** Pointer clicks carry a positive detail; keyboard/assistive activation is immediate. */
 const activationOf=(detail:number|undefined):Activation=>typeof detail==='number'&&detail>0?'pointer':'keyboard';
+
 
 type AnnotatorProps={resourceId:string;alt:string;stateKey:string;title?:string;actionId?:string;actionLabel?:string};
 function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:AnnotationState;read:()=>AnnotationState;change:(value:AnnotationState)=>void}){

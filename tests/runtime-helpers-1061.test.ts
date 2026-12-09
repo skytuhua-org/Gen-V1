@@ -130,4 +130,16 @@ describe('hostSystemPrompt',()=>{
  it('carries the durable-task and approval policy statements',()=>{
   expect(hostSystemPrompt()).toMatch(/Never invent approval|durable task|ui_discover/);
  });
+ it('deduplicates host tool mechanics without losing authority routing',()=>{
+  const policy=hostSystemPrompt().split('\n\n')[0];
+  expect(Buffer.byteLength(policy)).toBe(747);
+  expect(policy).toContain('first line identifies durable delivery');
+  expect(policy).toContain('Resource IDs grant access through domain tools only');
+  expect(policy).toContain('ui_discover before composing');
+  expect(policy).toContain('ui_inspect reads authoritative user state');
+  expect(policy).toContain('Sourced data publication belongs to domain executors');
+  expect(policy).toContain('operation_execute can only execute the exact preapproved host intent');
+  expect(policy).toContain('claim effects only from successful host receipts');
+  expect(policy).toContain('Parent tool results and host-delivered inputs are authoritative');
+ });
 });

@@ -101,7 +101,7 @@ const responseOwnerSchema = z.strictObject({
   accountBinding: responseId.nullable(),
 });
 const responseOutcomeSchema = z.strictObject({value: z.unknown().optional(), error: responseText.optional()});
-export const toolEffectPublicRecordResponseSchema = z.strictObject({
+const toolEffectPublicRecordResponseSchema = z.strictObject({
   effectId: responseId,
   invocationId: responseId,
   attemptId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
@@ -119,7 +119,7 @@ export const toolEffectPublicRecordResponseSchema = z.strictObject({
   transitions: z.array(z.strictObject({from: effectStateSchema.nullable(), to: effectStateSchema, at: responseIsoDate, note: z.string().max(2048).optional()})).max(200),
   outcome: responseOutcomeSchema.optional(),
 });
-export const toolEffectApprovalResponseSchema = z.strictObject({
+const toolEffectApprovalResponseSchema = z.strictObject({
   approvalId: responseId,
   operationId: responseId,
   owner: responseOwnerSchema,
