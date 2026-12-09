@@ -225,6 +225,17 @@ class ACPStreamParserFixture(unittest.TestCase):
         visible += self.worker_module.scrub_stream_text(scrubber, '', flush=True)
         self.assertEqual(visible, 'İstanbul answer')
 
+    def test_scoped_prepare_handoff_terminal_gate_preserves_failure_custody(self):
+        allowed = self.worker_module.scoped_prepare_handoff_terminal
+        for reason in ('text_response(finish_reason=stop)', 'pending_tool_result', 'max_iterations_reached(2/2)'):
+            self.assertTrue(allowed({'turn_exit_reason': reason, 'failed': False, 'interrupted': False, 'partial': False}), reason)
+        self.assertFalse(allowed({'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'pending_tool_result', 'interrupted': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'max_iterations_reached(2/2)', 'partial': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'local_processing_error(disk)', 'failed': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'interrupted_by_user', 'interrupted': True}))
+
 
 class ContextCaptureFixture(unittest.TestCase):
     def setUp(self):
