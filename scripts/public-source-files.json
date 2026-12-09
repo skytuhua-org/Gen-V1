@@ -2621,6 +2621,7 @@
     "scripts/validate-m01-m03-integration.mjs",
     "scripts/validate-m01-m03-integration.test.mjs",
     "scripts/vendor-integrations.ts",
+    "scripts/verify-authenticode-publisher.ps1",
     "scripts/verify-current-pi-ui.ts",
     "scripts/verify-desktop.ts",
     "scripts/verify-installed-desktop.ts",
