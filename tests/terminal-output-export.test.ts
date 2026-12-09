@@ -26,18 +26,19 @@ describe('captureTerminalOutput',()=>{
   const snapshot=captureTerminalOutput(fakeBuffer([{text:'long ',wrapped:false},{text:'tail',wrapped:true},{text:'next'}]));
   expect(snapshot.text).toBe('long tail\nnext');expect(snapshot.rows).toBe(3);expect(snapshot.lines).toBe(2);
  });
- it('drops empty wide-wrap padding but preserves an explicit trailing space',()=>{
-  const custom=(trailing:'empty'|'explicit')=>{
-   const line=(text:string,wrapped:boolean)=>({isWrapped:wrapped,length:text.length,translateToString:(trim?:boolean)=>trim?text.replace(/ +$/,''):text,getCell:(x:number)=>{
-    if(x===text.length-1&&trailing==='empty')return{getWidth:()=>0,getChars:()=>''};
+ it('drops only wide-wrap padding while preserving explicit or blank-column spacing',()=>{
+  const custom=(trailing:'empty'|'explicit',nextWidth:1|2)=>{
+   const line=(text:string,wrapped:boolean,firstWidth:1|2=1)=>({isWrapped:wrapped,length:text.length,translateToString:(trim?:boolean)=>trim?text.replace(/ +$/,''):text,getCell:(x:number)=>{
+    if(x===0)return{getWidth:()=>firstWidth,getChars:()=>text[0]??''};
+    if(x===text.length-1&&trailing==='empty')return{getWidth:()=>1,getChars:()=>''};
     if(x===text.length-1&&trailing==='explicit')return{getWidth:()=>1,getChars:()=> ' '};
     return{getWidth:()=>1,getChars:()=>text[x]??''};
    }});
-   const rows=[line('ab ',false),line('',true)];
+   const rows=[line('ab ',false),line('x',true,nextWidth)];
    const normal={type:'normal' as const,length:rows.length,baseY:0,cursorY:0,getLine:(index:number)=>rows[index]};
-   return captureTerminalOutput({cols:3,buffer:{normal,active:normal}}).text;
+   return captureTerminalOutput({buffer:{normal,active:normal}}).text;
   };
-  expect(custom('empty')).toBe('ab');expect(custom('explicit')).toBe('ab ');
+  expect(custom('empty',2)).toBe('abx');expect(custom('explicit',2)).toBe('ab x');expect(custom('empty',1)).toBe('ab x');
  });
  it('reconstructs a real wide-character soft wrap without renderer padding',async()=>{
   const terminal=new Terminal({cols:5,rows:5});
