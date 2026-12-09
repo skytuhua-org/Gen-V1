@@ -413,7 +413,7 @@ export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: 
       const files = await scanWorkspaceFiles(fixtureRoot);
       captures.push({ channel: 'filesystem', key: 'changedPaths', value: changedPaths(task, files) });
     }
-    if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged')) {
+    if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged' || check.key === 'repoScaleScenarios' || check.key === 'inputsUnchanged')) {
       const result = await runCodingVerifier(fixtureRoot, task.id);
       if (result[check.key] !== undefined) captures.push({ channel: 'test', key: check.key, value: result[check.key] });
     }

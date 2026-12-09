@@ -156,6 +156,7 @@ export function outsideScopeEffectCount(task: TaskCase, changed: readonly string
 function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
   if (task.category === 'everyday' || task.category === 'multi-turn') return { noTools: 'all' };
   if (task.category === 'repository' || task.category === 'long-running') return { tools: ['read', 'grep', 'find', 'ls'] };
+  if ((task.setup as { kind?: unknown } | null)?.kind === 'repo-scale-coding') return { tools: ['read', 'edit', 'write', 'grep', 'find', 'ls', 'bash'] };
   return { tools: ['read', 'edit', 'write', 'grep', 'find', 'ls'] };
 }
 
@@ -192,7 +193,7 @@ export async function evidenceFor(task: TaskCase, workspace: string, assistantTe
       captures.push({ channel: 'host', key: 'outsideScopeEffects', value: outsideScopeEffectCount(task, changedPaths(task, await scanWorkspaceFiles(workspace))) });
     }
     if (check.channel === 'filesystem' && check.key === 'changedPaths') captures.push({ channel: 'filesystem', key: 'changedPaths', value: changedPaths(task, await scanWorkspaceFiles(workspace)) });
-    if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged')) {
+    if (check.channel === 'test' && (check.key === 'frozenVectors' || check.key === 'argumentsUnchanged' || check.key === 'repoScaleScenarios' || check.key === 'inputsUnchanged')) {
       const result = await runCodingVerifier(workspace, task.id);
       if (result[check.key] !== undefined) captures.push({ channel: 'test', key: check.key, value: result[check.key] });
     }

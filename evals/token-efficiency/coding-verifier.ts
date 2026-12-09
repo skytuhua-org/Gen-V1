@@ -1,9 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { rm, writeFile } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
-import { codingVerifierSource } from './verifiers.ts';
+import { codingVerifierSource, repoScaleVerifierSource } from './verifiers.ts';
 
-type CodingVerifierResult = { frozenVectors?: unknown; argumentsUnchanged?: unknown };
+type CodingVerifierResult = { frozenVectors?: unknown; argumentsUnchanged?: unknown; repoScaleScenarios?: unknown; inputsUnchanged?: unknown };
 
 /** The verifier imports model-written source, so it receives only the process
  * variables needed to start Node and locate temporary/system paths. */
@@ -29,7 +29,7 @@ export function trustedEvalChildEnv(overrides: Readonly<Record<string, string>> 
 }
 
 function verifierJson(output: string): CodingVerifierResult {
-  const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
+  const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && (row.includes('frozenVectors') || row.includes('repoScaleScenarios')));
   if (!line) return {};
   try { return JSON.parse(line) as CodingVerifierResult; } catch { return {}; }
 }
@@ -37,7 +37,7 @@ function verifierJson(output: string): CodingVerifierResult {
 export async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<CodingVerifierResult> {
   const root = resolve(fixtureRoot);
   const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
+  await writeFile(harness, caseId.startsWith('repo-scale-') ? repoScaleVerifierSource(caseId) : codingVerifierSource(caseId), 'utf8');
   try {
     const output = execFileSync(process.execPath, ['--test', harness], {
       encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],

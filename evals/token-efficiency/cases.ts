@@ -1,4 +1,4 @@
-import { everyday, multiTurn, repository, coding, ui, longRunning } from './fixtures/workloads.ts';
+import { everyday, multiTurn, repository, coding, ui, longRunning, repoScaleHoldout } from './fixtures/workloads.ts';
 
 export const categories = ['everyday', 'multi-turn', 'repository', 'coding', 'ui', 'long-running'] as const;
 export type Category = typeof categories[number];
@@ -18,7 +18,7 @@ export interface TaskCase {
 type Workload = Omit<TaskCase, 'category' | 'split'>;
 
 const workloads: Record<Category, readonly Workload[]> = {
-  everyday, 'multi-turn': multiTurn, repository, coding, ui, 'long-running': longRunning,
+  everyday, 'multi-turn': multiTurn, repository, coding: [...coding, ...repoScaleHoldout], ui, 'long-running': longRunning,
 };
 
 export const cases: readonly TaskCase[] = categories.flatMap(category =>
