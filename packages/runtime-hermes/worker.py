@@ -136,46 +136,151 @@ class ACPStreamParser:
     def flush(self):
         return self._drain(final=True)
 
-    def _possible_bare_protocol_prefix(self, text):
-        """Whether incomplete text can still be the security-sensitive bare-call envelope.
+    def _json_object_status(self, text):
+        """Classify text starting at `{` as a complete, incomplete, or invalid JSON object prefix."""
+        class NeedMore(Exception):
+            pass
+        class Invalid(Exception):
+            pass
 
-        The bare-call bridge only recognizes an object whose first meaningful key is
-        literally id or type. Unquoted ordinary braces are prose and must not be held
-        hostage to a possible future JSON completion.
-        """
-        index = 1
-        while index < len(text) and text[index].isspace():
+        def need(index):
+            if index >= len(text):
+                raise NeedMore()
+
+        def skip(index):
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
+
+        def string(index):
             index += 1
-        if index == len(text):
-            return True
-        if text[index] != '"':
-            return False
-        key = ""
-        index += 1
-        while True:
-            if index == len(text):
-                return "id".startswith(key) or "type".startswith(key)
+            while True:
+                need(index)
+                char = text[index]
+                if char == '"':
+                    return index + 1
+                if char == "\\":
+                    index += 1
+                    need(index)
+                    escape = text[index]
+                    if escape in '"\\/bfnrt':
+                        index += 1
+                        continue
+                    if escape == "u":
+                        for digit in range(index + 1, index + 5):
+                            need(digit)
+                            if text[digit] not in "0123456789abcdefABCDEF":
+                                raise Invalid()
+                        index += 5
+                        continue
+                    raise Invalid()
+                if ord(char) < 32:
+                    raise Invalid()
+                index += 1
+
+        def number(index):
+            if text[index] == "-":
+                index += 1
+                need(index)
+            if text[index] == "0":
+                index += 1
+            elif text[index] in "0123456789":
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            else:
+                raise Invalid()
+            if index < len(text) and text[index] == ".":
+                index += 1
+                need(index)
+                if text[index] not in "0123456789":
+                    raise Invalid()
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            if index < len(text) and text[index] in "eE":
+                index += 1
+                if index < len(text) and text[index] in "+-":
+                    index += 1
+                need(index)
+                if text[index] not in "0123456789":
+                    raise Invalid()
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            return index
+
+        def literal(index, word):
+            for offset, char in enumerate(word):
+                need(index + offset)
+                if text[index + offset] != char:
+                    raise Invalid()
+            return index + len(word)
+
+        def value(index, depth):
+            if depth > 100:
+                raise NeedMore()
+            index = skip(index)
+            need(index)
             char = text[index]
-            if char == "\\":
-                return False
             if char == '"':
-                return key in ("id", "type")
-            key += char
-            if not ("id".startswith(key) or "type".startswith(key)):
-                return False
-            index += 1
+                return string(index)
+            if char == "{":
+                return obj(index, depth + 1)
+            if char == "[":
+                return array(index, depth + 1)
+            if char == "t":
+                return literal(index, "true")
+            if char == "f":
+                return literal(index, "false")
+            if char == "n":
+                return literal(index, "null")
+            if char == "-" or char in "0123456789":
+                return number(index)
+            raise Invalid()
 
-    def _quoted_json_key_prefix(self, text):
-        """Whether incomplete text is inside an object whose first key is quoted.
+        def obj(index, depth):
+            index = skip(index + 1)
+            need(index)
+            if text[index] == "}":
+                return index + 1
+            while True:
+                index = skip(index)
+                need(index)
+                if text[index] != '"':
+                    raise Invalid()
+                index = string(index)
+                index = skip(index)
+                need(index)
+                if text[index] != ":":
+                    raise Invalid()
+                index = value(index + 1, depth)
+                index = skip(index)
+                need(index)
+                if text[index] == "}":
+                    return index + 1
+                if text[index] != ",":
+                    raise Invalid()
+                index += 1
 
-        Nested braces in such an object belong to that object until raw_decode finds
-        its end; rescanning them as fresh candidates can misclassify nested examples
-        as top-level protocol.
-        """
-        index = 1
-        while index < len(text) and text[index].isspace():
-            index += 1
-        return index < len(text) and text[index] == '"'
+        def array(index, depth):
+            index = skip(index + 1)
+            need(index)
+            if text[index] == "]":
+                return index + 1
+            while True:
+                index = value(index, depth)
+                index = skip(index)
+                need(index)
+                if text[index] == "]":
+                    return index + 1
+                if text[index] != ",":
+                    raise Invalid()
+                index += 1
+
+        try:
+            return "complete", obj(0, 0)
+        except NeedMore:
+            return "incomplete", None
+        except Invalid:
+            return "invalid", None
 
     def _emit_text_or_json(self, text, out, final):
         """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
@@ -198,8 +303,14 @@ class ACPStreamParser:
                     if not compact.startswith('{"id":') and not compact.startswith('{"type":"function"'):
                         out.append(("text", text))
                     return ""
-                if self._possible_bare_protocol_prefix(text) or self._quoted_json_key_prefix(text):
+                status, _end = self._json_object_status(text)
+                if status == "incomplete":
                     return text
+                next_brace = text.find("{", 1)
+                if next_brace >= 0:
+                    out.append(("text", text[:next_brace]))
+                    text = text[next_brace:]
+                    continue
                 out.append(("text", text))
                 return ""
             raw = text[:end]

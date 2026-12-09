@@ -252,6 +252,23 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_bare_tool_call_after_invalid_brace_prose_in_same_chunk_is_not_lost(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('if (x) { then ' + call[:24])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) { then ')
+        out.extend(parser.feed(call[24:]))
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+        self.assertEqual(parser.flush(), [])
+
+    def test_invalid_quoted_brace_example_streams_without_waiting_for_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('example {"foo",')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'example {"foo",')
+        out.extend(parser.feed(' after'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'example {"foo", after')
+        self.assertEqual(parser.flush(), [])
+
     def test_malformed_closed_tool_block_is_withheld_without_swallowing_answer(self):
         raw = '<tool_call>{"id":"x","type":"function","function":{"arguments":"{}"}}</tool_call>answer'
         out = self.parse([raw])
