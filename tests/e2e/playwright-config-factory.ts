@@ -43,7 +43,11 @@ type E2eConfigOptions = {
 
 export function e2ePlaywrightConfig(options: E2eConfigOptions) {
   const { output, webServer } = options;
-  const outputDir = output.dirEnv ? process.env[output.dirEnv] ?? output.dir : output.dir;
+  const rawOutputDir = output.dirEnv ? process.env[output.dirEnv] ?? output.dir : output.dir;
+  // Resolve beneath the config directory so consumers importing the config
+  // (e.g. the output-boundary contract test) observe the same absolute path
+  // Playwright computes at runtime.
+  const outputDir = resolve(import.meta.dirname, rawOutputDir);
   const reporter: Config['reporter'] = output.jsonEnv
     ? [['list'], ['json', { outputFile: process.env[output.jsonEnv] ?? `${output.dir}/results.json` }]] as ReporterDescription[]
     : options.reporter;
