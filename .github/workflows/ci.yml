@@ -153,6 +153,10 @@ jobs:
         with:
           python: 'true'
 
+      - name: Audit production dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm audit:supply-chain
+
       - name: Build and verify the public plug-in API package
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
