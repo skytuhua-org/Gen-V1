@@ -5,7 +5,7 @@ import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {platformSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
 import {readBoundFile} from './file-access.ts';
-export {platformSecretCodec,windowsSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
+export {windowsSecretCodec,type SecretCodec} from '../storage/secret-codec.ts';
 
 // These values are for project tools. Subscription runtimes retain their own
 // pinned environments, authentication homes, model selection and billing route.
