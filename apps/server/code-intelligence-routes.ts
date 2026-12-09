@@ -1,7 +1,5 @@
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
-import { execFileSync } from 'node:child_process';
 import { sha256Hex as sha } from '../../packages/core/hash.ts';
-import { accessSync, constants as fsConstants, statSync } from 'node:fs';
 import { z } from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type { Service } from '../../packages/core/service.ts';
@@ -17,20 +15,21 @@ import { hasCurrentPlatformProof, selectBackend, type ExecutionBackend } from '.
 import { hostFlagEnabled, type RegisteredHostFlag } from '../../packages/core/host-flags.ts';
 import { ProjectVerificationService } from '../../packages/core/project-verification.ts';
 import type { CheckObservationV1 } from '../../packages/contracts/verification.ts';
-import { approvalSchema, type ApprovalV1, type ToolOwner } from '../../packages/contracts/tool-effects.ts';
+import type { ApprovalV1, ToolOwner } from '../../packages/contracts/tool-effects.ts';
 import type { Operation } from '../../packages/contracts/index.ts';
 import { actionCommitment } from '../../packages/core/tool-effects.ts';
-import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, codeIntelligenceProblemRecordSchema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type CodeDiagnostic, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
+import { CODE_INTELLIGENCE_LIMITS, DEBUG_EFFECT_COMMANDS, diagnosticObservationV1Schema, renamePlanIdSchema, renamePlanV1Schema, renameRecoveryResultSchema, type DiagnosticObservationV1 } from '../../packages/contracts/code-intelligence.ts';
 import { readBoundFile } from '../../packages/core/file-access.ts';
-import { canonical, fileSha256, inside } from '../../packages/core/security.ts';
+import { canonical, inside } from '../../packages/core/security.ts';
 import { realpath } from 'node:fs/promises';
-import { dirname, join, relative, resolve, sep } from 'node:path';
+import { dirname, relative, resolve, sep } from 'node:path';
 import { digest } from '../../packages/storage/store.ts';
 import { storedExecutionOperation, storedExecutionThread } from '../../packages/core/execution-context-state.ts';
 import { readResourceGrantAuthority } from './server-durable-state.ts';
 import { randomUUID } from 'node:crypto';
+import { codeIntelligenceIdentifier, fileReplaceSchemaDigest, scanDiagnosticRecords, storedApproval, recordDiagnosticObservation, storedDiagnosticRecord, storedPreviewOperation, storePreviewOperation, type DiagnosticRecordV1, type PreviewOperationV1 } from './code-intelligence-durable-state.ts';
+import { approvedLanguageServerAvailability, languageServerDescriptor } from './code-intelligence-language-servers.ts';
 
-const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const detachedSignal = () => new AbortController().signal;
 
 function clientSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal {
@@ -47,131 +46,6 @@ function clientSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal
   return controller.signal;
 }
 
-/** Approved language servers: installed executables only, never downloaded,
- * launched under the project execution profile. An absent server is
- * UNSUPPORTED — never a reason for a regex or unrestricted-shell fallback. */
-const APPROVED_SERVERS: Record<string, { executable: string; argv: string[] }> = {
-  typescript: { executable: 'typescript-language-server', argv: ['--stdio'] },
-  javascript: { executable: 'typescript-language-server', argv: ['--stdio'] },
-  python: { executable: 'pyright-langserver', argv: ['--stdio'] },
-};
-
-function installedExecutable(name: string): string | null {
-  if (process.platform === 'win32') {
-    try {
-      const out = execFileSync('where', [name], { encoding: 'utf8', stdio: ['pipe', 'pipe', 'pipe'], windowsHide: true });
-      const first = out.split(/\r?\n/).find(line => line.trim());
-      return first?.trim() || null;
-    } catch { return null; }
-  }
-  for (const directory of (process.env.PATH ?? '').split(':')) {
-    if (!directory) continue;
-    const candidate = join(directory, name);
-    try {
-      if (!statSync(candidate).isFile()) continue;
-      accessSync(candidate, fsConstants.X_OK);
-      return candidate;
-    } catch { /* try the next PATH entry */ }
-  }
-  return null;
-}
-
-async function languageServerDescriptor(language: string): Promise<LanguageServerDescriptor> {
-  const approved = APPROVED_SERVERS[language];
-  if (!approved) throw new HarnessError('UNSUPPORTED', `No approved language server exists for "${language}".`);
-  const executable = installedExecutable(approved.executable);
-  if (!executable) throw new HarnessError('UNSUPPORTED', `The approved ${language} language server is not installed on this host.`);
-  let configDigest: string;
-  try { configDigest = await fileSha256(executable); }
-  catch { throw new HarnessError('UNSUPPORTED', `The approved ${language} language server binary is unreadable on this host.`); }
-  return { language, executable, argv: approved.argv, configDigest };
-}
-
-interface DiagnosticRecordV1 {
-  version: 1;
-  id: string;
-  projectId: string;
-  threadId: string | null;
-  path: string;
-  relativePath: string;
-  operationId: string | null;
-  observation: DiagnosticObservationV1;
-  introduced: CodeDiagnostic[];
-  existing: CodeDiagnostic[];
-  recordedAt: string;
-}
-
-interface PreviewOperationV1 {
-  version: 1;
-  operationId: string;
-  previewId: string;
-  projectId: string;
-  threadId: string;
-  path: string;
-  proposedDigest: string;
-  createdAt: string;
-}
-
-const diagnosticRecordKind = 'codeIntelligenceObservation';
-const previewOperationKind = 'codeIntelligencePreviewOperation';
-const fileReplaceSchemaDigest = sha('file_replace_prepare:{files:[{path,content}]}');
-const invalidCodeIntelligenceState = (): never => { throw new HarnessError('CODE_INTELLIGENCE_STORE_INVALID', 'Durable code intelligence state is invalid.'); };
-function codeIntelligenceRow(store: Service['store'], kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  if (!row) return null;
-  try { return { threadId: row.threadId, value: JSON.parse(row.body) }; }
-  catch { return invalidCodeIntelligenceState(); }
-}
-function checkedCodeIntelligenceState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidCodeIntelligenceState();
-  return parsed.data as T;
-}
-const diagnosticRecordEvidenceSchema = codeIntelligenceProblemRecordSchema.extend({
-  version: z.literal(1), projectId: identifier, threadId: identifier.nullable(), path: z.string().min(1).max(4096),
-});
-function checkedDiagnosticRecord(value: unknown, id: string, custody: string | null): DiagnosticRecordV1 {
-  const record = checkedCodeIntelligenceState(diagnosticRecordEvidenceSchema, value) as unknown as DiagnosticRecordV1;
-  if (record.id !== id || record.threadId !== custody) invalidCodeIntelligenceState();
-  return record;
-}
-function storedDiagnosticRecord(store: Service['store'], id: string): DiagnosticRecordV1 | null {
-  const row = codeIntelligenceRow(store, diagnosticRecordKind, id);
-  return row ? checkedDiagnosticRecord(row.value, id, row.threadId) : null;
-}
-function scanDiagnosticRecords(store: Service['store'], projectId: string): DiagnosticRecordV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(diagnosticRecordKind) as { id: string; threadId: string | null; body: string }[]).flatMap(row => {
-    let value: unknown;
-    try { value = JSON.parse(row.body); }
-    catch { invalidCodeIntelligenceState(); }
-    // `projectId` is the diagnostic ownership boundary; `threadId` is only
-    // attribution. Rows validly owned by another project are outside this scan,
-    // while missing/malformed ownership remains fail-closed evidence.
-    const attribution = z.looseObject({ projectId: identifier }).safeParse(value);
-    if (attribution.success && attribution.data.projectId !== projectId) return [];
-    return [checkedDiagnosticRecord(value, row.id, row.threadId)];
-  });
-}
-const previewOperationEvidenceSchema = z.strictObject({
-  version: z.literal(1), operationId: identifier, previewId: identifier, projectId: identifier, threadId: identifier,
-  path: z.string().min(1).max(4096), proposedDigest: Sha256Hex, createdAt: z.string().max(64),
-});
-function checkedPreviewOperation(value: unknown, operationId: string, custody: string | null): PreviewOperationV1 {
-  const link = checkedCodeIntelligenceState(previewOperationEvidenceSchema, value) as PreviewOperationV1;
-  if (link.operationId !== operationId || link.threadId !== custody) invalidCodeIntelligenceState();
-  return link;
-}
-function storedPreviewOperation(store: Service['store'], operationId: string): PreviewOperationV1 | null {
-  const row = codeIntelligenceRow(store, previewOperationKind, operationId);
-  return row ? checkedPreviewOperation(row.value, operationId, row.threadId) : null;
-}
-function storedApproval(store: Service['store'], approvalId: string): ApprovalV1 | null {
-  const row = codeIntelligenceRow(store, 'approval', approvalId);
-  if (!row) return null;
-  const approval = checkedCodeIntelligenceState(approvalSchema, row.value);
-  if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidCodeIntelligenceState();
-  return approval;
-}
 const languageForPath = (path: string): string | null => {
   if (/\.(ts|tsx|mts|cts)$/i.test(path)) return 'typescript';
   if (/\.(js|jsx|mjs|cjs)$/i.test(path)) return 'javascript';
@@ -306,13 +180,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       operationId: input.operationId ?? null, observation: input.observation,
       introduced: diff.introduced, existing: diff.existing, recordedAt: new Date().toISOString(),
     };
-    service.store.internal('code-intelligence.observation.recorded', threadId, () => {
-      service.store.put(diagnosticRecordKind, id, threadId, record);
-      const rows = scanDiagnosticRecords(service.store, input.projectId)
-        .sort((a, b) => b.recordedAt.localeCompare(a.recordedAt));
-      for (const stale of rows.slice(200)) service.store.remove(diagnosticRecordKind, stale.id);
-      return { id };
-    });
+    recordDiagnosticObservation(service.store, record);
     return record;
   };
 
@@ -393,10 +261,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         projectId: thread.projectId, threadId: operation.threadId, path: canonicalTarget,
         proposedDigest: sha(target.content), createdAt: new Date().toISOString(),
       };
-      service.store.internal('code-intelligence.preview.prepared', operation.threadId, () => {
-        service.store.put(previewOperationKind, operation.id, operation.threadId, record);
-        return { operationId: operation.id };
-      });
+      storePreviewOperation(service.store, record);
       return true;
     } catch {
       if (previewId && owner) try { previews.discard(previewId, owner); } catch { /* already terminal or discarded */ }
@@ -517,30 +382,30 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     : () => {};
 
   const observeSchema = z.strictObject({
-    threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
+    threadId: codeIntelligenceIdentifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
     text: z.string().max(4 * 1024 * 1024), beforeDigest: Sha256Hex.nullable().optional(),
     editInvocationId: z.string().max(256).nullable().optional(), wait: z.enum(['inline', 'delayed']).optional(),
   });
   const navigateSchema = z.strictObject({
-    threadId: identifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
+    threadId: codeIntelligenceIdentifier.optional(), language: z.string().min(1).max(64), path: z.string().min(1).max(4096),
     text: z.string().max(4 * 1024 * 1024).optional(), kind: z.enum(['definition', 'references', 'implementation', 'hover']),
     position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }),
   });
   const previewSchema = z.strictObject({
-    threadId: identifier.optional(), previewId: z.string().max(128).optional(),
+    threadId: codeIntelligenceIdentifier.optional(), previewId: z.string().max(128).optional(),
     schemaDigest: Sha256Hex.optional(), chunk: z.string().max(1024 * 1024).optional(),
     finalArgumentsDigest: Sha256Hex.optional(), outcome: z.enum(['APPLIED', 'CONFLICT']).optional(),
-    operationIds: z.array(identifier).max(64).optional(),
+    operationIds: z.array(codeIntelligenceIdentifier).max(64).optional(),
     command: z.enum(['begin', 'append', 'seal', 'validate', 'settle', 'discard']),
   });
   const renameSchema = z.strictObject({
-    threadId: identifier.optional(), language: z.string().min(1).max(64).optional(), path: z.string().max(4096).optional(),
+    threadId: codeIntelligenceIdentifier.optional(), language: z.string().min(1).max(64).optional(), path: z.string().max(4096).optional(),
     text: z.string().max(4 * 1024 * 1024).optional(), position: z.strictObject({ line: z.number().int().nonnegative(), character: z.number().int().nonnegative() }).optional(),
     newName: z.string().max(512).optional(), approvalId: z.string().min(1).max(256).optional(), plan: z.unknown().optional(), planId: renamePlanIdSchema.optional(),
     command: z.enum(['plan', 'prepare', 'apply', 'recover', 'inspect']),
   });
   const debugSchema = z.strictObject({
-    threadId: identifier.optional(), sessionId: z.string().max(128).optional(), approvalId: z.string().min(1).max(256).optional(),
+    threadId: codeIntelligenceIdentifier.optional(), sessionId: z.string().max(128).optional(), approvalId: z.string().min(1).max(256).optional(),
     recipe: z.strictObject({ recipeId: z.string().min(1).max(256), executableDigest: Sha256Hex, confinementProfile: z.string().min(1).max(256) }).optional(),
     command: z.string().min(1).max(64), args: z.record(z.string(), z.unknown()).optional(),
   });
@@ -549,14 +414,14 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     scope.addHook('onSend', async (_request, reply, payload) => { reply.header('Cache-Control', 'no-store'); return payload; });
 
     scope.get('/api/projects/:projectId/intelligence/capability', async request => {
-      z.strictObject({ projectId: identifier }).parse(request.params);
-      z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
+      z.strictObject({ threadId: codeIntelligenceIdentifier.optional() }).parse(request.query);
       const backendSelection = selectBackend(options.approvedBackendId, options.backends ?? []);
       return {
         intelligence: hostFlagEnabled('coding.intelligenceV1', env),
         rename: hostFlagEnabled('coding.renameV1', env),
         debugger: hostFlagEnabled('coding.debuggerV1', env),
-        languageServers: Object.fromEntries(Object.keys(APPROVED_SERVERS).map(language => [language, languageServerExecutionAvailable && installedExecutable(APPROVED_SERVERS[language]!.executable) !== null])),
+        languageServers: approvedLanguageServerAvailability(languageServerExecutionAvailable),
         executionBackend: backendSelection.status === 'SELECTED' && backendSelection.backend && hasCurrentPlatformProof(backendSelection.backend) ? 'available' : backendSelection.status,
         debuggerBackend: debug !== null,
       };
@@ -564,8 +429,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
 
     scope.get('/api/projects/:projectId/intelligence/problems', async request => {
       gate('coding.intelligenceV1');
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
-      const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
+      const query = z.strictObject({ threadId: codeIntelligenceIdentifier.optional() }).parse(request.query);
       await binding(projectId, query.threadId);
       const rows = scanDiagnosticRecords(service.store, projectId)
         .filter(row => query.threadId === undefined || row.threadId === query.threadId)
@@ -575,8 +440,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
 
     scope.get('/api/projects/:projectId/previews', async request => {
       gate('coding.intelligenceV1');
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
-      const query = z.strictObject({ threadId: identifier.optional() }).parse(request.query);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
+      const query = z.strictObject({ threadId: codeIntelligenceIdentifier.optional() }).parse(request.query);
       await binding(projectId, query.threadId);
       return { previews: previews.list(sha(`${projectId}:${query.threadId ?? ''}`)) };
     });
@@ -584,7 +449,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
       const client = clientSignal(request, reply);
       gate('coding.intelligenceV1');
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
       const input = observeSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
       const resolved = resolve(bound.root, input.path);
@@ -607,7 +472,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     scope.post('/api/projects/:projectId/intelligence/navigate', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
       const client = clientSignal(request, reply);
       gate('coding.intelligenceV1');
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
       const input = navigateSchema.parse(request.body);
       const bound = await binding(projectId, input.threadId);
       const resolved = resolve(bound.root, input.path);
@@ -624,7 +489,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
 
     scope.post('/api/projects/:projectId/previews', { bodyLimit: 2 * 1024 * 1024, config: { desktopRequestBudget: 'preview' } }, async request => {
       gate('coding.intelligenceV1');
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
       const input = previewSchema.parse(request.body);
       // Ownership is scoped to the streaming thread inside the project; a
       // sibling thread is a different owner and can never address the preview.
@@ -717,7 +582,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
 
     scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
       const client = clientSignal(request, reply);
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
       const input = renameSchema.parse(request.body);
       if (input.command !== 'inspect') gate('coding.renameV1');
       const bound = await binding(projectId, input.threadId);
@@ -816,7 +681,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
     scope.post('/api/projects/:projectId/debug', { bodyLimit: 256 * 1024 }, async (request, reply) => {
       const client = clientSignal(request, reply);
       gate('coding.debuggerV1');
-      const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
+      const { projectId } = z.strictObject({ projectId: codeIntelligenceIdentifier }).parse(request.params);
       const input = debugSchema.parse(request.body);
       const owner = debugOwner(projectId, input.threadId);
       if (!debug) throw new HarnessError('UNSUPPORTED', 'No proven debugger backend is installed on this host.');
