@@ -64,7 +64,7 @@ type Capability={available:true}|{available:false;reason:string};
 /** Scoped conversation identity: the plug-in, its scope and the conversation. */
 interface ConversationRef {pluginId:string;scopeId:string;conversationId:string}
 /** One source conversation message exposed to the plug-in adapter. */
-export interface ConversationMessage {id:string;role:'user'|'assistant'|'system';content:string}
+interface ConversationMessage {id:string;role:'user'|'assistant'|'system';content:string}
 /** A loaded conversation plus which adapter operations are currently usable. */
 interface ConversationView {ref:ConversationRef;title:string;messages:ConversationMessage[];capabilities:{send:Capability;submitArtifactAction:Capability;cancel:Capability}}
 /** User message content plus the caller-owned request identity used for outcome tracking. */
@@ -81,7 +81,7 @@ export interface ConversationAdapter {
 }
 /** Everything the host hands `activate`: the plug-in's own private persistent
  * directory and the running Gen version. No store, accounts or credentials. */
-export interface PluginHostContext {dataDir:string;genVersion:string}
+interface PluginHostContext {dataDir:string;genVersion:string}
 /** The live host object returned by `activate`. `operations` is the dispatch
  * table for frame requests; `validateSurface`/`isBusy` are optional; `close`
  * must release owned resources before the host shuts the plug-in down. */

@@ -3,8 +3,8 @@ import type {Session, WebContents, WebFrameMain, DownloadItem} from 'electron';
 import type {DesktopSurface} from '../../packages/desktop-contract/index.ts';
 import {addExportDownloadPending,hasExportDownloadPending} from './export-download-pending.ts';
 
-export const MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
-export type ExportRefusal = 'NO_OWNED_EVENT' | 'CONTENTS_MISMATCH' | 'FRAME_MISMATCH' | 'ORIGIN_MISMATCH' | 'URL_MISMATCH' | 'CHAIN_MISMATCH' | 'FILENAME_MISMATCH';
+const MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
+type ExportRefusal = 'NO_OWNED_EVENT' | 'CONTENTS_MISMATCH' | 'FRAME_MISMATCH' | 'ORIGIN_MISMATCH' | 'URL_MISMATCH' | 'CHAIN_MISMATCH' | 'FILENAME_MISMATCH';
 export interface ExportOwner {
   contents: WebContents;
   surface: DesktopSurface;
@@ -30,7 +30,7 @@ export interface ExportPermit {
 /** Permits owned by sibling export policies that share this session listener. */
 export type DownloadPermit = ExportPermit;
 
-export function exportOwnerCurrent(entry: Pick<ExportPermit, 'owner' | 'frame'>): boolean {
+function exportOwnerCurrent(entry: Pick<ExportPermit, 'owner' | 'frame'>): boolean {
   try {
     const {owner, frame} = entry, contents = owner.contents;
     return owner.isCurrent() && !contents.isDestroyed() && contents.getURL() === owner.documentUrl && contents.mainFrame === frame && frame.url === owner.documentUrl;

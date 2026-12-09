@@ -52,7 +52,7 @@ export interface DesktopProjectPathRequest {projectId:string;threadId?:string;pa
 export interface DesktopProjectPathResult {action:DesktopProjectPathAction}
 export interface DesktopMemoryExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
 export interface DesktopSettingsExportResult {status:'saved'|'cancelled';admitted:true;filename:string;bytes:number;sha256:string}
-export type ExplorerIntegrationState='enabled'|'disabled'|'partial'|'unknown';
+type ExplorerIntegrationState='enabled'|'disabled'|'partial'|'unknown';
 export interface ExplorerIntegrationStatus {state:ExplorerIntegrationState;enabled:boolean;marker:0|1|null}
 export type DesktopThreadExportResult = DesktopMemoryExportResult;
 interface DesktopThreadExportRequest {threadId:string;filename:string;content:string}
