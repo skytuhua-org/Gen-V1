@@ -118,9 +118,16 @@ it("extracts only exact typed compaction outcomes and rejects stale or malformed
 
 it("keeps only the newest exact compaction outcome and ignores stale run or session endings", () => {
   const outcome = (runId: string) => ({ version: 1, status: "completed" as const, reason: "manual", runId, threadId: "t1", completedAt: `2026-01-01T00:00:0${runId.endsWith("1") ? 1 : 2}Z`, beforeContextTokens: 100, afterContextTokens: 40 });
-  const start = (runId: string): WorkspaceEvent => ({ seq: 5, type: "runtime.compaction.start", threadId: "t1", payload: { result: { runId } } } as unknown as WorkspaceEvent);
+  const start = (runId: string | undefined): WorkspaceEvent => ({ seq: 5, type: "runtime.compaction.start", threadId: "t1", payload: { result: { runId } } } as unknown as WorkspaceEvent);
   const end = (runId: string): WorkspaceEvent => ({ seq: 6, type: "runtime.compaction.end", threadId: "t1", payload: { result: { runId, compaction: outcome(runId) } } } as unknown as WorkspaceEvent);
   const thread = { sessionPath: "/session" };
+  const foreign = reduceCompactionFeeds({}, end("run-1"), thread);
+  expect(foreign.outcome).toBeUndefined();
+  expect(foreign.feeds).toEqual({});
+  const malformedStart = reduceCompactionFeeds({}, start(undefined), thread);
+  const malformedEnd = reduceCompactionFeeds(malformedStart.feeds, end("run-1"), thread);
+  expect(malformedEnd.outcome).toBeUndefined();
+  expect(malformedEnd.feeds).toBe(malformedStart.feeds);
   const started = reduceCompactionFeeds({}, start("run-1"), thread);
   expect(started.feeds.t1).toMatchObject({ activeRunId: "run-1", sessionPath: "/session" });
   const stale = reduceCompactionFeeds(started.feeds, end("run-old"), thread);

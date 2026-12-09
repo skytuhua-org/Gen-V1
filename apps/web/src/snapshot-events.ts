@@ -59,14 +59,14 @@ export function reduceCompactionFeeds(current: Record<string, CompactionFeed>, e
   if (event.type === 'runtime.compaction.start') {
     const activeRunId = compactionRunIdFromRuntimeEvent(event), sessionPath = thread?.sessionPath;
     const existing = current[threadId];
-    if (existing?.activeRunId === activeRunId && existing.sessionPath === sessionPath && !existing.outcome) return { feeds: current };
+    if (existing && existing.activeRunId === activeRunId && existing.sessionPath === sessionPath && !existing.outcome) return { feeds: current };
     return { feeds: { ...current, [threadId]: { activeRunId, sessionPath } } };
   }
   const outcome = compactionOutcomeFromRuntimeEvent(event);
   if (!outcome) return { feeds: current };
   const active = current[threadId];
-  if (active?.activeRunId && active.activeRunId !== outcome.runId) return { feeds: current };
-  if (active?.sessionPath && thread?.sessionPath !== active.sessionPath) return { feeds: current };
+  if (!active?.activeRunId || active.activeRunId !== outcome.runId) return { feeds: current };
+  if (active.sessionPath !== thread?.sessionPath) return { feeds: current };
   return { feeds: { ...current, [threadId]: { sessionPath: thread?.sessionPath, outcome } }, outcome };
 }
 
