@@ -23,10 +23,10 @@ Measured at the `qa`-audit baseline (2026-12-06) and re-measured at implementati
 
 | Inventory class | Plan baseline | Implementation-time measurement | Ceiling basis |
 | --- | --- | --- | --- |
-| `docs/implementation/**` tracked files | 5,579 | 5,586 | implementation-time |
+| `docs/implementation/**` tracked files | 5,579 | 5,587 (remeasured after the reviewed curated `docs/implementation/v3/m13-isolated-worker-lane.md` receipt) | implementation-time |
 | Trace ZIPs (tracked `*.zip` with `trace` in the path) | 94 | 94 | plan baseline |
 | `logs/m10-current/**` tracked files | 154 | 154 | plan baseline |
-| Total tracked files | 10,250 | 10,462 (remeasured 10,445 after unrelated reviewed additions plus this PR's six non-evidence source/test/docs files; the 17-file headroom covers ordinary reviewed additions — the tripwire guards mass evidence re-dumping, not ordinary repo growth) | implementation-time |
+| Total tracked files | 10,250 | 10,496 (remeasured 10,479 in cumulative merge-queue order after unrelated reviewed additions plus this PR's six non-evidence source/test/docs files; the 17-file headroom covers ordinary reviewed additions — the tripwire guards mass evidence re-dumping, not ordinary repo growth) | implementation-time |
 | `docs/` size | ≈301 MB | ≈306 MB | implementation-time |
 
 The drift between the two measurement dates is itself evidence that unguarded growth was continuing. Ceilings are enforced by `tests/evidence-retention-policy.test.ts` using exact `git ls-files` counts: growth fails CI, while cleanup and reduction always pass. These numbers are constraints on future growth only; recording them is not certification that the legacy inventory is redacted, current, or correct — classification and any cleanup of legacy content are separate future work requiring explicit review.

@@ -10,15 +10,15 @@ const lsFiles=(pattern?:string[])=>{
 };
 // Ceilings recorded in docs/evidence-retention.md (issue #3787 T07). Growth fails;
 // cleanup and reduction always pass because every comparison is strictly-greater.
-// totalTracked carries implementation headroom (remeasured 10445 after unrelated
-// reviewed additions plus this PR's six non-evidence source/test/docs files) because
-// ordinary reviewed merges legitimately add files; the tripwire exists to catch mass
-// evidence re-dumping, not ordinary repo growth.
+// totalTracked carries implementation headroom (remeasured at 10479 in cumulative
+// merge-queue order after unrelated reviewed additions plus this PR's six non-evidence
+// source/test/docs files) because ordinary reviewed merges legitimately add files; the
+// tripwire exists to catch mass evidence re-dumping, not ordinary repo growth.
 const CEILINGS={
- implementationFiles:5586,
+ implementationFiles:5587,
  traceZips:94,
  m10Current:154,
- totalTracked:10462
+ totalTracked:10496
 } as const;
 
 describe('evidence retention non-growth guard (issue #3787 T07)',()=>{
