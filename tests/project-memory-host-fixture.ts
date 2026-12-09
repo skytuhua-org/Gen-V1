@@ -10,7 +10,6 @@ import type { RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun } from '../
 import type { MemoryCheckpointAckV1, MemoryCheckpointRequirementV1 } from '../packages/contracts/memory-checkpoint.ts';
 import type { ModelRequestObservationV1 } from '../packages/contracts/model-request.ts';
 import type { NativeCompactionAckV1, NativeCompactionEnvelopeV1, NativeCompactionReceiptV1 } from '../packages/contracts/native-compaction.ts';
-import type { MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 
@@ -140,9 +139,9 @@ class ExtractionRuntime implements RuntimeAdapter {
   async history() { return []; }
   async start(input: StartRun) {
     this.deliveries.push(input);
-    const cut = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)) as { sources: { ref: MemorySourceRefV1; content: string }[] };
+    const cut = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)) as { sources: { id: string; content: string }[] };
     const source = cut.sources.find(value => value.content === MEMORY_SOURCE);
-    const proposals = source ? [{ kind: 'DECISION', text: MEMORY_CLAIM, sourceRefs: [source.ref] }] : [];
+    const proposals = source ? [{ kind: 'DECISION', text: MEMORY_CLAIM, sourceRefs: [source.id] }] : [];
     this.callbacks.onEvent({ ...input, type: 'assistant.message', messageId: randomUUID(), content: JSON.stringify(proposals) });
     this.callbacks.onEvent({ ...input, type: 'settled' });
   }

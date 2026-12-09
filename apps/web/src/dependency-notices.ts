@@ -1,7 +1,8 @@
-// Verified against installed direct dependency package manifests on 2026-10-31.
+// Version pins are guarded by tests/dependency-notices.test.ts against the exact direct
+// dependency pins in package.json; update both together.
 // A distribution must retain the packages' complete license and notice files.
 export const DEPENDENCY_NOTICES = [
-  ['@earendil-works/pi-coding-agent', '1.4.0', 'MIT'],
+  ['@earendil-works/pi-coding-agent', '1.8.0', 'MIT'],
   ['@anthropic-ai/claude-agent-sdk', '0.3.316', 'SEE LICENSE IN README.md'],
   ['@cursor/sdk', '1.0.38', 'SEE LICENSE IN LICENSE.md; Cursor Terms of Service'],
   // Native metadata declares LICENSE.md but its published archive omits that file; retain the SDK license and complete stock native payload.

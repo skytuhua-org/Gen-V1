@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -93,6 +93,33 @@ describe("thread and UI integrity",()=>{
   const x=await setup(),parent=x.store.get<Thread>('thread',x.threadId)!;x.store.internal('fixture.delegate',parent.id,()=>x.store.put('thread','delegate','delegate',{...parent,id:'delegate',kind:'delegate',parentThreadId:parent.id,jobId:'job'}));
   for(const type of ['message.send','run.resume','run.stop','run.compact','resource.grant','thread.mode'])await expect(x.send(type,{content:'forged',modelId:'test/model'},'delegate')).rejects.toMatchObject({code:'DELEGATE_READ_ONLY'});
   expect(x.store.all('outbox','delegate')).toEqual([]);
+ });
+ it.each([
+  [{aborted:false},'completed'],
+  [{aborted:false,willRetry:true},'completed'],
+  [{aborted:true},'cancelled'],
+  [{aborted:false,errorMessage:'compaction failed'},'failed'],
+  [{aborted:false,willRetry:true,errorMessage:'compaction failed'},'failed'],
+ ] as const)('projects a typed %s compaction outcome without persisting it in usage',async(endFields,status)=>{
+  const x=await setup();
+  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
+  const initial=x.run();
+  x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
+  x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
+  const inputIds=initial.inputIds??[initial.inputId];
+  x.events().onEvent({...initial,type:'input.processing',inputIds});
+  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
+  x.events().onEvent({...initial,type:'settled',aborted:false});
+  expect(x.service.thread(x.threadId)).toMatchObject({status:'ready',runId:null,sessionPath:'/session.json'});
+  const receipt=await x.send('run.compact',{},x.threadId),ctx=receipt.result as RunContext;
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'compaction.end',...endFields,usage:{contextTokens:76700}});
+  const end=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end').at(-1)!;
+  const result=(end.payload as {result:{usage:{contextTokens?:number;compaction?:unknown};compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status,reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:76700});
+  expect(typeof result.compaction?.completedAt).toBe('string');
+  expect(result.usage.contextTokens).toBe(76700);
+  expect(result.usage.compaction).toBeUndefined();
  });
  it("rejects late presentation after Stop while leaving committed UI intact",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);
@@ -207,6 +234,30 @@ describe("thread and UI integrity",()=>{
   const same=await attempt("../hostile-upload",bytes);expect(same.outcome).toMatchObject({path:same.path});expect(same.path).not.toContain("hostile-upload");
   expect((await attempt("../oversized-upload",Buffer.alloc(20*1024*1024+1,1))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
   expect((await attempt("../different-upload",Buffer.from("different"))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+ });
+ it("reuses exact upload bytes idempotently and rejects same-id byte drift",async()=>{
+  const x=await setup(),bytes=Buffer.from("repeatable upload"),id="22222222-2222-4222-8222-222222222222" as ReturnType<typeof crypto.randomUUID>;
+  const payload={name:"note.txt",base64:bytes.toString("base64")};
+  const first=await x.send("resource.upload",payload,x.threadId,id),second=await x.send("resource.upload",payload,x.threadId,id);
+  expect(second).toEqual(first);
+  const path=(first.result as {path:string}).path;expect(readFileSync(path)).toEqual(bytes);
+  await expect(x.send("resource.upload",{name:"note.txt",base64:Buffer.from("different").toString("base64")},x.threadId,id)).rejects.toMatchObject({code:"DUPLICATE_COMMAND"});
+  expect(readFileSync(path)).toEqual(bytes);
+ });
+ it("removes only newly published uploads when durable command recording fails",async()=>{
+  const x=await setup(),bytes=Buffer.from("atomic upload"),id="11111111-1111-4111-8111-111111111111" as ReturnType<typeof crypto.randomUUID>;
+  const folder=join(x.store.dataDir,"attachments",x.threadId),path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");
+  const original=x.store.command.bind(x.store),spy=vi.spyOn(x.store,"command").mockImplementation((command,apply)=>{
+   if(command.type==="resource.upload")throw new Error("forced store failure");
+   return original(command,apply);
+  });
+  try {
+   await expect(x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id)).rejects.toThrow("forced store failure");
+   expect(existsSync(path)).toBe(false);
+   mkdirSync(folder,{recursive:true});writeFileSync(path,bytes);
+   await expect(x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id)).rejects.toThrow("forced store failure");
+   expect(readFileSync(path)).toEqual(bytes);
+  } finally {spy.mockRestore();}
  });
  it("pins replacement grants only to exact bounded postimage evidence",async()=>{
   const x=await setup(),file=join(x.base,"replace-target.txt");writeFileSync(file,"after");

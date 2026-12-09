@@ -305,6 +305,19 @@ describe("SDK lifecycle normalization", () => {
     expect(events.every(e => e.threadId === "task-a" && e.runId === "run-a" && e.epoch === 3)).toBe(true);
   });
 
+  it("forwards bounded compaction failure evidence without treating overflow retry as failure evidence", () => {
+    const events: Record<string, unknown>[] = [];
+    const normalizer = new EventNormalizer(ctx, e => events.push(e));
+    normalizer.accept({ type: "compaction_end", reason: "manual", aborted: false, willRetry: true }, { isIdle: false });
+    expect(events.at(-1)).toMatchObject({ ...ctx, type: "compaction.end", reason: "manual", aborted: false, willRetry: true });
+    expect(events.at(-1)).not.toHaveProperty("errorMessage");
+
+    normalizer.accept({ type: "compaction_end", reason: "manual", aborted: false, willRetry: false, errorMessage: "compaction failed" }, { isIdle: false });
+    const end = events.filter(event => event.type === "compaction.end").at(-1)!;
+    expect(end).toMatchObject({ ...ctx, type: "compaction.end", errorMessage: "compaction failed" });
+    expect(events.filter(event => event.type === "error").map(event => event.message)).toEqual(["compaction failed"]);
+  });
+
   it("suppresses a transient provider error only while Pi will retry it", () => {
     const events: Record<string, unknown>[] = [];
     const normalizer = new EventNormalizer(ctx, e => events.push(e));
@@ -345,9 +358,9 @@ describe("SDK lifecycle normalization", () => {
     const events: Record<string, unknown>[] = [];
     const normalizer = new EventNormalizer(ctx, e => events.push(e));
     normalizer.accept({ type: "tool_execution_start", toolCallId: "tc-7", toolName: "ui_compose" }, { isIdle: false });
-    normalizer.usage({ tokens: 87, contextWindow: 1000, percent: 8.7 }, { tokens: { input: 50, output: 12 }, cost: 0 }, "running");
+    normalizer.usage({ tokens: 87, contextWindow: 1000, percent: 8.7 }, { tokens: { input: 50, output: 12, cacheRead: 31, cacheWrite: 4 }, cost: 0 }, "running");
     expect(events[0]).toMatchObject({ ...ctx, type: "activity", toolCallId: "tc-7" });
-    expect(events[1]).toMatchObject({ type: "usage", usage: { contextTokens: 87, contextWindow: 1000, inputTokens: 50, outputTokens: 12, cost: null, sessionPercent: null, weeklyPercent: null } });
+    expect(events[1]).toMatchObject({ type: "usage", usage: { contextTokens: 87, contextWindow: 1000, inputTokens: 50, outputTokens: 12, cacheReadTokens: 31, cacheWriteTokens: 4, cost: null, sessionPercent: null, weeklyPercent: null } });
   });
 });
 

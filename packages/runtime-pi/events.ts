@@ -72,10 +72,12 @@ export class EventNormalizer {
         this.emit("activity", { message: `${event.toolName ?? "Tool"}: ${event.type === "tool_execution_start" ? "running" : event.type === "tool_execution_end" ? event.isError ? "failed" : "finished" : "progress"}`, toolCallId: event.toolCallId });
         break;
       case "compaction_start": this.emit("compaction.start", { reason: event.reason }); break;
-      case "compaction_end":
-        this.emit("compaction.end", { reason: event.reason, aborted: event.aborted, willRetry: event.willRetry });
-        if (event.errorMessage) this.emit("error", { message: safeError(new Error(event.errorMessage)) });
+      case "compaction_end": {
+        const failure = event.errorMessage ? safeError(new Error(event.errorMessage)) : undefined;
+        this.emit("compaction.end", { reason: event.reason, aborted: event.aborted, willRetry: event.willRetry, ...(failure ? { errorMessage: failure } : {}) });
+        if (failure) this.emit("error", { message: failure });
         break;
+      }
       case "auto_retry_start":
         this.retrying = true;
         this.emit("activity", { message: `Pi is retrying (${event.attempt}/${event.maxAttempts}).` });
@@ -96,10 +98,10 @@ export class EventNormalizer {
     }
   }
   usage(context: { tokens: number | null; contextWindow: number; percent: number | null } | undefined,
-      stats: { tokens: { input: number; output: number }; cost: number } | undefined, activity: RuntimeUsage["activity"]) {
+      stats: { tokens: { input: number; output: number; cacheRead?: number; cacheWrite?: number }; cost: number } | undefined, activity: RuntimeUsage["activity"]) {
     this.emit("usage", { usage: {
       contextTokens: number(context?.tokens), contextWindow: number(context?.contextWindow), inputTokens: number(stats?.tokens.input),
-      outputTokens: number(stats?.tokens.output), cost: null, activity, sessionPercent: null, weeklyPercent: null,
+      outputTokens: number(stats?.tokens.output), cacheReadTokens: number(stats?.tokens.cacheRead), cacheWriteTokens: number(stats?.tokens.cacheWrite), cost: null, activity, sessionPercent: null, weeklyPercent: null,
     } satisfies RuntimeUsage });
   }
 }
