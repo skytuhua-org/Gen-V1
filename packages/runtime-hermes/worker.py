@@ -124,7 +124,7 @@ class ACPStreamParser:
         self.decoder = json.JSONDecoder()
         self.buffer = ""
         self.in_tool = False
-        self.suppressed_bare_protocol = False
+        self.invalid_object = None
 
     def feed(self, text):
         if not isinstance(text, str) or not text:
@@ -283,11 +283,47 @@ class ACPStreamParser:
         except Invalid:
             return "invalid", None
 
+    def _scan_invalid_object(self, text):
+        """Consume the balanced shape of an already invalid object candidate.
+
+        This is deliberately structural rather than a JSON parse: nested braces
+        remain example content even when a trailing comma or other syntax error
+        made the outer object invalid. Strings still hide braces, because a
+        brace inside a quoted example never starts a top-level call.
+        """
+        state = self.invalid_object
+        for index, char in enumerate(text):
+            if state["in_string"]:
+                if state["escape"]:
+                    state["escape"] = False
+                elif char == "\\":
+                    state["escape"] = True
+                elif char == '"':
+                    state["in_string"] = False
+                continue
+            if char == '"':
+                state["in_string"] = True
+            elif char == "{":
+                state["depth"] += 1
+            elif char == "}":
+                state["depth"] -= 1
+                if state["depth"] == 0:
+                    self.invalid_object = None
+                    return index + 1
+        return len(text)
+
     def _emit_text_or_json(self, text, out, final):
         """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
-        if self.suppressed_bare_protocol:
-            return ""
         while text:
+            if self.invalid_object is not None:
+                suppress = self.invalid_object["suppress"]
+                end = self._scan_invalid_object(text)
+                if not suppress:
+                    out.append(("text", text[:end]))
+                text = text[end:]
+                if self.invalid_object is not None:
+                    return ""
+                continue
             brace = text.find("{")
             if brace < 0:
                 if text:
@@ -318,16 +354,13 @@ class ACPStreamParser:
                     out.append(("text", "{"))
                     text = text[1:]
                     continue
-                if text.startswith('"id"', first) or text.startswith('"type"', first):
-                    # A malformed object that recognizably starts as bare tool protocol
-                    # has no reliable public boundary. Fail closed for the rest of this
-                    # stream rather than letting later chunks leak protocol fragments.
-                    self.suppressed_bare_protocol = True
-                    return ""
-                # Do not rescan inside malformed object-shaped text: nested braces were
-                # object content, not top-level protocol, even if the object is invalid.
-                out.append(("text", text))
-                return ""
+                compact = "".join(text.split())
+                # Only a key/value prefix with protocol shape is hidden. Python-set
+                # notation such as {"id", "type"} is ordinary prose even though
+                # its first quoted word resembles a protocol key.
+                suppress = compact.startswith('{"id":') or compact.startswith('{"type":"function"')
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress}
+                continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
             if calls and not cleaned:
