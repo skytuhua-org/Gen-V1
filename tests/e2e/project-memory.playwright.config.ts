@@ -5,5 +5,5 @@ export default e2ePlaywrightConfig({
   output:{dir:'../../test-results/project-memory'},
   use:{baseURL:'http://127.0.0.1:5538',browserName:'chromium',viewport:{width:1280,height:900},trace:'retain-on-failure',screenshot:'only-on-failure',
     launchOptions:process.env.GEN_MEMORY_BROWSER_EXECUTABLE?{executablePath:process.env.GEN_MEMORY_BROWSER_EXECUTABLE}:{}},
-  webServer:{viteConfig:'project-memory',port:5538,urlPath:'/project-memory',configLoader:true,stdout:'pipe'},
+  webServer:{includeHost:false,viteConfig:'project-memory',port:5538,urlPath:'/project-memory',configLoader:true,stdout:'pipe'},
 });

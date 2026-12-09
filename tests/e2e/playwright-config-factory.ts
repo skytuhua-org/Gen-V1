@@ -12,6 +12,7 @@ type OutputOptions = {
 
 type WebServerOptions = {
   viteConfig?: string;
+  viteConfigFile?: string;
   port: number;
   externalEnv?: string;
   timeoutCommand?: boolean;
@@ -50,7 +51,7 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
   const server = webServer && {
     command: webServer.command ?? `${prefix}${[
       'pnpm exec vite',
-      webServer.viteConfig ? `--config tests/e2e/${webServer.viteConfig}.vite.config.ts` : '',
+      webServer.viteConfigFile ? `--config tests/e2e/${webServer.viteConfigFile}` : webServer.viteConfig ? `--config tests/e2e/${webServer.viteConfig}.vite.config.ts` : '',
       webServer.configLoader ? '--configLoader runner' : '',
       webServer.includeHost === false ? '' : '--host 127.0.0.1',
       `--port ${webServer.port} --strictPort`,
