@@ -42,7 +42,7 @@ export function createHermesTaskPool(options:HermesRuntimeOptions,dependencies:H
  const catalogCallbacks=(value:RuntimeCallbacks):RuntimeCallbacks=>({...value,onEvent:event=>{if(event.type==='settled')releaseLocal(event);value.onEvent(event);}});
  const check=()=>{if(disposed)throw new HarnessError('HERMES_DISPOSED','The Hermes runtime has closed.');};
  const secondary=(readOnly=false,extra:Partial<HermesEngineOptions>={})=>{const engine=createEngine({...options,...extra,nativeCatalog:borrowed,readOnly,sharedLibrary:(params,authority)=>canonical.sourceTool(params,authority),onSourceEvent:event=>{if(event.event==='settled'&&event.ctx)void canonical.sourceTool({releaseOwner:true,ctx:event.ctx}).catch(()=>{});options.onSourceEvent?.(event);}},dependencies);engines.add(engine);return engine;};
- const task=(threadId:string)=>{check();let engine=main.get(threadId);if(engine)return engine;if([...main.values()].filter(value=>value.sourceBusy).length>=3)throw new HarnessError('HERMES_SOURCE_BUSY','Three personal main agents already own source workers.');if(primaryThread===undefined){primaryThread=threadId;engine=canonical;}else{
+ const task=(threadId:string)=>{check();let engine=main.get(threadId);if(engine)return engine;if([...main.values()].filter(value=>value.sourceBusy||value.reviewBusy).length>=3)throw new HarnessError('HERMES_SOURCE_BUSY','Three personal main agents already own source workers.');if(primaryThread===undefined){primaryThread=threadId;engine=canonical;}else{
    const idle=main.size>=3?[...main].find(([,value])=>!value.sourceBusy&&!value.reviewBusy):undefined;
    if(idle){main.delete(idle[0]);engine=idle[1];}else engine=secondary();
   }if(callbacks)engine.configure(callbacks);main.set(threadId,engine);return engine;};

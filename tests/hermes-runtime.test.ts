@@ -753,6 +753,26 @@ it('admits three main engines plus independent read-only readers through the can
  }finally{await reader.dispose();await f.runtime.dispose();}
 });
 
+it('counts review-busy main engines toward the three-engine capacity bound',async()=>{
+ const f=await fixture(),inputs=[0,1,2].map(index=>run({threadId:'main-'+index,runId:'main-run-'+index,inputId:'input-'+index}));
+ try{
+  for(const input of inputs)await f.runtime.start(input);
+  expect(f.sources).toHaveLength(3);
+  for(const source of f.sources){
+   const ctx=source.calls.find(call=>call.method==='agent.start')!.params.ctx as Record<string,unknown>;
+   source.options.onEvent?.({event:'foreground_settled',ctx,data:{text:'done'}});
+  }
+  expect(f.runtime.sourceBusy).toBe(false);expect(f.runtime.reviewBusy).toBe(true);
+  await expect(f.runtime.start(run({threadId:'fourth',runId:'fourth'}))).rejects.toMatchObject({code:'HERMES_SOURCE_BUSY'});
+  expect(f.sources).toHaveLength(3);
+  for(const source of f.sources){
+   const ctx=source.calls.find(call=>call.method==='agent.start')!.params.ctx as Record<string,unknown>;
+   source.options.onEvent?.({event:'settled',ctx,data:{}});
+  }
+  await vi.waitFor(()=>expect(f.runtime.reviewBusy).toBe(false));
+ }finally{await f.runtime.dispose();}
+});
+
 it('serializes original reviews across workers and cancels a queued review admission',async()=>{
  const f=await fixture();try{
   await f.runtime.start(run());await f.runtime.start(run({threadId:'peer',runId:'peer-run',inputId:'peer-input'}));
