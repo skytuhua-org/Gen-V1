@@ -47,10 +47,10 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
  const nameRevRef=useRef(0),nameInput=useRef<HTMLInputElement>(null),renameButton=useRef<HTMLButtonElement>(null);
  const showError=(cause:unknown)=>{setError(message(cause));setErrorCode(cause instanceof ApiError?cause.code:'');},clearError=()=>{setError('');setErrorCode('');};
  const key=storageKeyFor.terminal(projectId,threadId,terminalId);
- const latest=useRef({projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind});
+ const latest=useRef({projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind,termName});
  // Only a committed render may move ownership: a suspended concurrent render
  // must never lend its isCurrent guard to in-flight terminal work.
- useLayoutEffect(()=>{latest.current={projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind};});
+ useLayoutEffect(()=>{latest.current={projectId,threadId,terminalId,active,generation,isCurrent,excerptComposer,findOpen,findQuery,findCaseSensitive,openFind,termName};});
  const pendingId=useRef<{key:string;id:string}|null>(null);
  const actions=useRef<{current:()=>boolean;retry:()=>void;stop:()=>Promise<void>;rename:(text:string)=>Promise<void>;find:(query:string,caseSensitive:boolean,direction:'next'|'previous'|'refresh'|'type')=>void;clearFind:()=>void;focusTerminal:()=>void}|null>(null);
  const renameFocusOwner=useRef<(()=>boolean)|null>(null);
@@ -220,7 +220,7 @@ export function TerminalBody({projectId,threadId,terminalId,active,openAnother,i
    instance.onSelectionChange(()=>queueMicrotask(()=>{
     if(!canCapture()||!confirmedId||!threadId)return;
     const text=instance!.getSelection();
-    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text,...(termName?{terminalName:termName}:{})}):null);
+    setSelection(text?captureTerminalExcerpt({terminalId:confirmedId,projectId,threadId,selection:text,...(latest.current.termName?{terminalName:latest.current.termName}:{})}):null);
    }));
    instance.attachCustomKeyEventHandler(event=>{
     if(!event.isComposing&&ownerCurrent()&&search&&event.key.toLowerCase()==='f'&&(event.ctrlKey||event.metaKey)&&!event.shiftKey&&!event.altKey){if(event.type==='keydown'){event.preventDefault();event.stopPropagation();latest.current.openFind('terminal');}return false;}
