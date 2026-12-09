@@ -5,6 +5,7 @@ import { digest, type Store } from '../storage/store.ts';
 import type { MemoryAuxiliaryUsage } from './memory-consolidation.ts';
 import { ProjectMemory } from './project-memory.ts';
 import { storedMemoryThread } from './memory-state.ts';
+import { modelOnlyTransportSessionId } from '../runtime/model-only.ts';
 
 export interface MemoryExtractionJob { access: MemoryAccess; source: RunContext; modelId: string; thinkingLevel?: string | null; signal?: AbortSignal }
 export type MemoryExtractionAdmission = (job: Readonly<MemoryExtractionJob>, signal: AbortSignal) => Promise<() => void>;
@@ -160,7 +161,7 @@ export class MemoryExtractionCoordinator {
             assertModel();
           } catch (error) {usage.modelCalls = 0; usage.inputBytes = 0; throw error;}
           owner.dispatched = true;
-          return owner.adapter!.start({...ctx, modelId: job.modelId, accountId: job.access.accountId, thinkingLevel: job.thinkingLevel ?? null, sessionPath: null, inputId: id, inputIds: [id], resources: [], prompt});
+          return owner.adapter!.start({...ctx, modelId: job.modelId, accountId: job.access.accountId, thinkingLevel: job.thinkingLevel ?? null, sessionPath: null, transportSessionId: modelOnlyTransportSessionId('memory-extraction', [job.access.profileId, job.access.projectIdentity, job.access.accountId, job.modelId]), inputId: id, inputIds: [id], resources: [], prompt});
         });
         await Promise.all([owner.startup, completion]);
         if (owner.cancelled || toolDenied) return outcome(owner.stopReason ?? 'FAILED');

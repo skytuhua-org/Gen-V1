@@ -1,8 +1,9 @@
 import {deferred} from './fixtures/deferred.ts';
 import {afterEach,expect,it,vi} from 'vitest';
-import {ComposerPredictions,predictionContext,parsePrediction,PREDICTION_LIMITS,type PredictionBasis} from '../packages/core/composer-prediction.ts';
+import {ComposerPredictions,predictionContext,parsePrediction,PREDICTION_LIMITS,PREDICTION_PROMPT_FRAME,type PredictionBasis} from '../packages/core/composer-prediction.ts';
 import type {Message,RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import type {ReadOptionalInferencePolicy} from '../packages/core/optional-inference-policy.ts';
+import {modelOnlyTransportSessionId} from '../packages/runtime/model-only.ts';
 
 const cleanups:(()=>Promise<void>)[]=[];
 afterEach(async()=>{vi.useRealTimers();for(const close of cleanups.splice(0).reverse())await close();});
@@ -24,8 +25,29 @@ it('accepts exactly one JSON key, one paragraph and at most 280 Unicode characte
 it('never creates eligibility from a request and shares one generation for duplicate callers',async()=>{
  const x=fixture();expect(await request(x)).toMatchObject({suggestion:null});expect(x.models).toEqual([]);
  x.predictions.settled(x.current!);const first=request(x),second=request(x);await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));
- expect(x.models[0].runtime.models).not.toHaveBeenCalled();expect(x.models[0].starts[0]).toMatchObject({sessionPath:null,resources:[],accountId:null,modelId:'openai/model'});expect(x.models[0].starts[0].threadId).not.toBe('thread');
+ expect(x.models[0].runtime.models).not.toHaveBeenCalled();expect(x.models[0].starts[0]).toMatchObject({sessionPath:null,resources:[],accountId:null,modelId:'openai/model',transportSessionId:modelOnlyTransportSessionId('prediction',['thread','openai/model',null])});expect(x.models[0].starts[0].threadId).not.toBe('thread');expect(x.models[0].starts[0].transportSessionId).not.toBe(x.models[0].starts[0].inputId);
  x.models[0].settle();expect(await first).toEqual(await second);expect(await request(x)).toMatchObject({suggestion:'What should I check next?'});expect(x.models).toHaveLength(1);
+});
+it('keeps cache affinity stable when ephemeral prediction owner IDs change',async()=>{
+ const first=fixture(),second=fixture();
+ for(const x of [first,second])x.predictions.settled(x.current!);
+ const one=request(first),two=request(second);
+ await vi.waitFor(()=>{expect(first.models[0]?.starts).toHaveLength(1);expect(second.models[0]?.starts).toHaveLength(1);});
+ first.models[0].settle();second.models[0].settle();await Promise.all([one,two]);
+ const a=first.models[0].starts[0],b=second.models[0].starts[0];
+ expect(a.transportSessionId).toBe(b.transportSessionId);
+ expect(a.threadId).not.toBe(b.threadId);expect(a.runId).not.toBe(b.runId);expect(a.inputId).not.toBe(b.inputId);
+});
+it('sends only the stable data frame in the prediction prompt',async()=>{
+ const x=fixture();x.predictions.settled(x.current!);const result=request(x);
+ await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));
+ const prompt=x.models[0].starts[0].prompt;
+ expect(prompt).toBe(PREDICTION_PROMPT_FRAME+x.current!.context);
+ expect(prompt.startsWith(PREDICTION_PROMPT_FRAME)).toBe(true);
+ expect(prompt).not.toContain('Return ONLY strict JSON');
+ expect(prompt).not.toContain('Do not invent facts');
+ expect(prompt).not.toContain('No tools or actions');
+ x.models[0].settle();await result;
 });
 it('does not cancel another caller when one disappears, but cancels when all disappear',async()=>{
  const x=fixture();x.predictions.settled(x.current!);const gone=new AbortController(),live=new AbortController(),first=request(x,gone.signal),second=request(x,live.signal);await vi.waitFor(()=>expect(x.models[0]?.starts).toHaveLength(1));gone.abort();expect(await first).toMatchObject({suggestion:null});expect(x.models[0].runtime.cancel).not.toHaveBeenCalled();live.abort();expect(await second).toMatchObject({suggestion:null});await vi.waitFor(()=>expect(x.models[0].runtime.dispose).toHaveBeenCalled());expect(await request(x)).toMatchObject({suggestion:null});expect(x.models).toHaveLength(1);

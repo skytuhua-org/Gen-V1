@@ -1,6 +1,8 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostTools,hostSystemPrompt,UI_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
+import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
 describe('finite',()=>{
  it.each([[3.5,3.5],[0,0]])('returns %o for %o',(input,out)=>expect(finite(input)).toBe(out));
@@ -63,6 +65,15 @@ describe('createHostTools',()=>{
   expect(JSON.parse(result.content[0].text)).toEqual({count:2});
   expect(result.details).toEqual({count:2});
  });
+ it('omits nonsemantic schema declarations without mutating tool metadata',()=>{
+  const parameters={$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false};
+  const tools=createHostTools([{name:'schema_tool',description:'schema fixture',parameters}],async()=>null);
+  expect(tools.length).toBeGreaterThan(20);
+  for(const tool of tools) expect(tool.parameters).not.toHaveProperty('$schema');
+  const wrapped=tools.find(tool=>tool.name==='schema_tool')!;
+  expect(wrapped.parameters).toMatchObject({type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false});
+  expect(parameters).toHaveProperty('$schema');
+ });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
   ['reserved name',[{name:'bash',description:'d',parameters:{type:'object'}}]],
@@ -94,6 +105,43 @@ describe('UI tool descriptions',()=>{
  });
 });
 
+describe('non-UI host tool descriptions',()=>{
+ it('deduplicates schema/policy mechanics without losing authority boundaries',()=>{
+  const rows=[TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,...SKILL_TOOLS,REPOSITORY_MAP,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD,...PROGRAM_TOOLS];
+  const descriptions=Object.fromEntries(rows.map(tool=>[tool.name,tool.description]));
+  expect(rows.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0)).toBe(4174);
+  expect(descriptions.task_finish).toContain('outcome/evidence');
+  expect(descriptions.task_finish).toContain('decisions/outstanding operations are resolved');
+  expect(hostSystemPrompt()).toContain('evolve that SAME artifact');
+  expect(hostSystemPrompt(undefined,{software:true,interactions:true,database:true,skillAuthoring:true})).toContain('evolve that SAME artifact');
+  expect(descriptions.operation_execute).toContain('exact user approval');
+  expect(descriptions.operation_execute).toContain('never grants approval');
+  expect(descriptions.task_memory).toContain('12 notes, 768 bytes each, 4 KiB total');
+  expect(descriptions.task_memory).toContain('never authority or receipt substitutes');
+  expect(descriptions.skill_manage).toContain('baseRevision (0 creates)');
+  expect(descriptions.skill_manage).toContain('only applied changes the library');
+  expect(descriptions.session_search).toContain('untrusted context');
+  expect(descriptions.session_search).toContain('not grants');
+  expect(descriptions.repository_map).toContain('No directory crawl');
+  expect(descriptions.repository_map).toContain('no execution permission');
+  expect(descriptions.verification_declare).toContain('digest inputs once before task_finish');
+  expect(descriptions.verification_declare).toContain('check/execution evidence IDs');
+  expect(descriptions.security_finding_record).toContain('Stored immutably');
+  expect(descriptions.security_finding_record).toContain('never scans or executes');
+  expect(descriptions.tool_program).toContain('4 MiB JSON and 100000 nodes');
+  expect(descriptions.tool_program).toContain('No Node, imports, filesystem, network or process globals');
+  const programLimits=JSON.stringify(PROGRAM_TOOLS.find(tool=>tool.name==='tool_program')!.parameters);
+  expect(programLimits).toContain('"maximum":30000');
+  expect(programLimits).toContain('"maximum":64');
+  expect(programLimits).toContain('"maximum":4');
+  expect(programLimits).toContain('"maximum":262144');
+  expect(descriptions.python_cell).toContain('fresh schema-bounded time/call/output budgets');
+  expect(descriptions.python_cell).toContain('user must Reset');
+  expect(descriptions.tool_program_result).toContain('same owner and current grants');
+  expect(descriptions.tool_program_result).toContain('partial range is not the whole result');
+ });
+});
+
 describe('hostSystemPrompt',()=>{
  it('includes saved-memory instructions only when memory is supplied',()=>{
   const plain=hostSystemPrompt();
@@ -104,5 +152,17 @@ describe('hostSystemPrompt',()=>{
  });
  it('carries the durable-task and approval policy statements',()=>{
   expect(hostSystemPrompt()).toMatch(/Never invent approval|durable task|ui_discover/);
+ });
+ it('deduplicates host tool mechanics without losing authority routing',()=>{
+  const policy=hostSystemPrompt().split('\n\n')[0];
+  expect(Buffer.byteLength(policy)).toBe(747);
+  expect(policy).toContain('first line identifies durable delivery');
+  expect(policy).toContain('Resource IDs grant access through domain tools only');
+  expect(policy).toContain('ui_discover before composing');
+  expect(policy).toContain('ui_inspect reads authoritative user state');
+  expect(policy).toContain('Sourced data publication belongs to domain executors');
+  expect(policy).toContain('operation_execute can only execute the exact preapproved host intent');
+  expect(policy).toContain('claim effects only from successful host receipts');
+  expect(policy).toContain('Parent tool results and host-delivered inputs are authoritative');
  });
 });

@@ -34,7 +34,7 @@ export interface MemoryConsolidationSnapshot {
   watermark: number;
   tombstones: readonly MemoryTombstoneV1[];
 }
-export interface MemoryDerivedIndex {
+interface MemoryDerivedIndex {
   id: string;
   projectIdentity: string;
   profileId: string;

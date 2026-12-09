@@ -1,8 +1,9 @@
 import {randomUUID} from 'node:crypto';
 import {HarnessError,type RuntimeAdapter,type RunContext,type RuntimeEvent} from '../contracts/index.ts';
+import {modelOnlyTransportSessionId} from '../runtime/model-only.ts';
 
 export const ENHANCE_LIMITS={draftBytes:8*1024,projectBytes:8*1024,frameBytes:40*1024,outputBytes:24*1024,timeoutMs:15000} as const;
-export type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
+type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
 export interface EnhanceRequest {draft:string;target:EnhanceTarget}
 export interface EnhanceResult {draft:string;usedProjectContext:boolean}
 export interface ProjectNote {filename:string;text:string}
@@ -71,7 +72,7 @@ export class ComposerEnhance {
    const adapter=await owner.creating;
    if(owner.closed)return;
    adapter.configure({onEvent:event=>this.event(owner,event),onTool:async()=>{void this.close(owner,false,new HarnessError('ENHANCE_PROVIDER','Enhancement attempted a denied tool.')).catch(()=>{});throw new HarnessError('ENHANCE_TOOL_DENIED','Tools are unavailable to composer enhancement.');}});
-   owner.startup=Promise.resolve().then(()=>{if(owner.closed)throw new HarnessError('CANCELLED_RUN','Enhancement context changed.');owner.basis!.assertCurrent();return adapter.start({...owner.context,modelId:owner.basis!.modelId,accountId:owner.basis!.accountId,sessionPath:null,inputId:owner.context.runId,inputIds:[owner.context.runId],resources:[],prompt:frame.prompt});});
+   owner.startup=Promise.resolve().then(()=>{if(owner.closed)throw new HarnessError('CANCELLED_RUN','Enhancement context changed.');owner.basis!.assertCurrent();return adapter.start({...owner.context,modelId:owner.basis!.modelId,accountId:owner.basis!.accountId,sessionPath:null,transportSessionId:modelOnlyTransportSessionId('composer-enhance',[input.target.kind==='thread'?'thread':'new',input.target.kind==='thread'?input.target.threadId:null,owner.basis!.modelId,owner.basis!.accountId]),inputId:owner.context.runId,inputIds:[owner.context.runId],resources:[],prompt:frame.prompt});});
    await owner.startup;
   }catch(error){if(!owner.closed)await this.close(owner,false,error instanceof HarnessError?error:undefined).catch(()=>{});}
  }
