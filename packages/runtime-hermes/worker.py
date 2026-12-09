@@ -286,18 +286,121 @@ class ACPStreamParser:
     def _invalid_protocol_shape(self, text):
         """Recognize malformed bare-call envelopes without mistaking set/prose examples for protocol."""
         # The bare upstream call envelope has one canonical top-level order:
-        # id?, type=function, then function. Malformed typo variants are internal
-        # only when those same top-level fields remain adjacent. A nested or
-        # later type marker is example content, and an unquoted token such as
-        # functionName is an ordinary JavaScript/prose value rather than the
-        # exact protocol literal.
-        string = r'"(?:\\.|[^"\\])*"'
-        function_value = r'(?:"function"|function(?=[\s,}]|$))'
-        id_first = (r'^\{\s*"id"\s*:?\s*' + string + r'\s*,?\s*"type"\s*:?\s*'
-                    + function_value + r'\s*,?\s*"function"\s*:')
-        type_first = (r'^\{\s*"type"\s*:?\s*' + function_value
-                      + r'\s*,?\s*"function"\s*:')
-        return re.match(id_first, text) is not None or re.match(type_first, text) is not None
+        # id?, type=function, then function. This small scanner is deliberately
+        # tolerant of missing colons/commas and chunk-truncated prefixes: once a
+        # canonical malformed prefix is visible, later bytes cannot be proven to
+        # be prose. Complete nested/later markers and ordinary JavaScript values
+        # such as functionName still fail this scan and remain public.
+        def skip_space(index):
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
+
+        def quoted(index):
+            if index >= len(text) or text[index] != '"':
+                return None, index, False
+            value = []
+            index += 1
+            escape = False
+            while index < len(text):
+                char = text[index]
+                if escape:
+                    value.append(char)
+                    escape = False
+                elif char == "\\":
+                    escape = True
+                elif char == '"':
+                    return "".join(value), index + 1, True
+                else:
+                    value.append(char)
+                index += 1
+            return "".join(value), index, False
+
+        def key_matches(value, complete, expected):
+            return value == expected if complete else expected.startswith(value)
+
+        def scan_type_value(index):
+            if index >= len(text):
+                return None, index
+            if text[index] == '"':
+                value, end, complete = quoted(index)
+                if not key_matches(value, complete, "function"):
+                    return False, end
+                if not complete:
+                    return None, end
+                return True, skip_space(end)
+            match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[index:])
+            if not match:
+                return False, index
+            token = match.group(0)
+            end = index + len(token)
+            if token != "function":
+                # A chunk boundary can hide the rest of the exact literal, but a
+                # complete longer identifier such as functionName is ordinary prose.
+                if len(token) < len("function") and "function".startswith(token) and end == len(text):
+                    return None, end
+                return False, end
+            return True, skip_space(end)
+
+        def scan_function_key(index):
+            if index >= len(text):
+                return None
+            if text[index] == ",":
+                index = skip_space(index + 1)
+                if index >= len(text):
+                    return None
+            key, end, complete = quoted(index)
+            if key is None or not key_matches(key, complete, "function"):
+                return False
+            if not complete:
+                return None
+            # Once the canonical type/function key sequence is present, a missing
+            # colon or truncated remainder is still malformed protocol syntax.
+            return True
+
+        def scan_type_key(index):
+            key, end, complete = quoted(index)
+            if key is None or not key_matches(key, complete, "type"):
+                return False
+            index = skip_space(end)
+            if index < len(text) and text[index] == ":":
+                index = skip_space(index + 1)
+            if index >= len(text):
+                return None
+            matched, index = scan_type_value(index)
+            if matched is False:
+                return False
+            if matched is None:
+                return None
+            return scan_function_key(index)
+
+        def scan_id_first(index):
+            index = skip_space(index)
+            if index < len(text) and text[index] == ":":
+                index = skip_space(index + 1)
+            if index >= len(text):
+                return None
+            value, end, complete = quoted(index)
+            if value is None:
+                return False
+            index = skip_space(end)
+            if index >= len(text):
+                return None
+            if text[index] == ",":
+                index = skip_space(index + 1)
+                if index >= len(text):
+                    return None
+            return scan_type_key(index)
+
+        index = skip_space(1)
+        key, end, complete = quoted(index)
+        if key is None:
+            return False
+        if key_matches(key, complete, "id"):
+            return scan_id_first(end)
+        if key_matches(key, complete, "type"):
+            return scan_type_key(index)
+        return False
 
     def _scan_invalid_object(self, text):
         """Consume the balanced shape of an already invalid object candidate.
@@ -324,18 +427,33 @@ class ACPStreamParser:
             elif char == "}":
                 state["depth"] -= 1
                 if state["depth"] == 0:
+                    piece = text[:index + 1]
+                    release = None
+                    if state["suppress"] is None:
+                        state["parts"].append(piece)
+                        raw = "".join(state["parts"])
+                        # At a complete object boundary the evidence is final:
+                        # a disproven canonical prefix is prose, while a still
+                        # ambiguous canonical malformed prefix stays fail-closed.
+                        if self._invalid_protocol_shape(raw) is False:
+                            release = raw
+                    elif state["suppress"] is False:
+                        release = piece
                     self.invalid_object = None
-                    return index + 1
-        return len(text)
+                    return index + 1, release
+        if state["suppress"] is None:
+            state["parts"].append(text)
+        elif state["suppress"] is False:
+            return len(text), text
+        return len(text), None
 
     def _emit_text_or_json(self, text, out, final):
         """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
         while text:
             if self.invalid_object is not None:
-                suppress = self.invalid_object["suppress"]
-                end = self._scan_invalid_object(text)
-                if not suppress:
-                    out.append(("text", text[:end]))
+                end, release = self._scan_invalid_object(text)
+                if release is not None:
+                    out.append(("text", release))
                 text = text[end:]
                 if self.invalid_object is not None:
                     return ""
@@ -371,7 +489,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": []}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)

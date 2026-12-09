@@ -326,6 +326,23 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_malformed_bare_protocol_missing_colon_after_function_key_is_withheld(self):
+        malformed = '{"id":"x","type":"function","function" {"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_split_before_function_key_never_leaks(self):
+        malformed = '{"id" "x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for index in range(0, len(malformed), 4):
+            out.extend(parser.feed(malformed[index:index + 4]))
+        out.extend(parser.feed('plain answer'))
+        out.extend(parser.flush())
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'plain answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_malformed_bare_protocol_never_leaks_across_chunks(self):
         malformed = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"},}'
         parser = self.worker_module.ACPStreamParser(self.extract)
