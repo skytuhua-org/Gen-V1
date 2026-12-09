@@ -7,7 +7,7 @@ const now='2026-11-01T12:00:00.000Z';
 const summary=(revision=1):SkillSummary=>({name:'verify-release',description:'Verify a release using its actual receipts.',category:'development',revision,state:'active',enabled:true,protected:false,origin:'agent',managed:true,author:'agent',createdAt:now,updatedAt:now,lastUsedAt:now,useCount:2,patchCount:0});
 const detail=(revision=1):SkillDetail=>({skill:summary(revision),content:revision===1?'Read the receipt. Run the focused checks.':'Read the receipt. Run the focused checks before packaging.',files:['references/checks.md'],versions:[{revision:1,at:now,actor:{kind:'agent'},action:'create'},...(revision>1?[{revision,at:now,actor:{kind:'agent' as const},action:'patch'}]:[])],nextVersionOffset:null});
 type SkillSnapshot=Snapshot&{skills:SkillSummary[];skillProposals:SkillProposal[]};
-async function fixture(page:Page,options:{empty?:boolean;stale?:boolean;proposal?:boolean;sourceHistory?:boolean}={}){
+async function fixture(page:Page,options:{empty?:boolean;stale?:boolean;proposal?:boolean;sourceHistory?:boolean;commandDelayMs?:number}={}){
  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic skill management fixture.'}}}}) as SkillSnapshot;
  snapshot.skills=options.empty?[]:[summary()];snapshot.skillProposals=options.proposal?[{id:'proposal-1',createdAt:now,status:'pending',actor:{kind:'agent',threadId:'task-thread'},targets:['verify-release'],operations:[{action:'patch',name:'verify-release',baseRevision:1,oldText:'focused checks',newText:'focused checks before packaging'}]}]:[];snapshot.learning={supported:true,status:'idle',lastReview:null};
  const host=await serveTaskFixture(page,snapshot);let saved=detail(options.sourceHistory?2:1),stale=options.stale??false,reads=0;
@@ -17,6 +17,7 @@ async function fixture(page:Page,options:{empty?:boolean;stale?:boolean;proposal
  await page.route('**/api/skills/**',async route=>{const url=new URL(route.request().url());reads++;if(decodeURIComponent(url.pathname.split('/').pop()??'')!=='verify-release')return route.fulfill({status:404,json:{error:{code:'NOT_FOUND',message:'Skill not found.'}}});if(url.searchParams.get('path'))return route.fulfill({json:{...saved,content:'Use the receipt hash as the source of truth.'}});if(url.searchParams.get('revision')==='1'){await historyControl.beforeView?.();if(historyControl.error)return route.fulfill({status:400,json:{error:historyControl.error}});return route.fulfill({json:{...detail(),versions:saved.versions}});}return route.fulfill({json:saved});});
  await page.route('**/api/skill-proposals/proposal-1',route=>route.fulfill({json:snapshot.skillProposals[0]}));
  await page.route('**/api/commands',async route=>{
+  if(options.commandDelayMs)await new Promise(resolve=>setTimeout(resolve,options.commandDelayMs));
   const command=route.request().postDataJSON() as HostCommand;host.commands.push(command);const p=command.payload;
   if(command.type==='settings.update'){snapshot.settings={...snapshot.settings,preferences:{...snapshot.settings.preferences,...p.preferences as object}};}
   if(command.type==='skill.flags'){saved={...saved,skill:{...saved.skill,...p,revision:saved.skill.revision+1}} as SkillDetail;snapshot.skills=[saved.skill];}
@@ -129,17 +130,27 @@ test('malformed skill detail responses fail closed instead of populating the edi
 });
 
 test('inspect, edit, supporting files, flags and recoverable archive use current revisions',async({page})=>{
- const x=await fixture(page);await x.open();expect(x.reads).toBe(0);await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail().content);expect(x.reads).toBe(1);
+ const x=await fixture(page,{commandDelayMs:300});await x.open();expect(x.reads).toBe(0);await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();await expect(page.getByRole('textbox',{name:'Instructions for verify-release',exact:true})).toHaveValue(detail().content);expect(x.reads).toBe(1);
  await page.getByRole('button',{name:'View references/checks.md',exact:true}).click();await expect(page.getByText('Use the receipt hash as the source of truth.',{exact:true})).toBeVisible();
  await page.getByRole('textbox',{name:'Instructions for verify-release',exact:true}).fill('Read the exact receipt, then run its checks.');const save=page.getByRole('button',{name:'Save skill',exact:true});await save.focus();await save.click();await expect.poll(()=>x.snapshot.skills[0].revision).toBe(2);await expect.poll(()=>page.evaluate(()=>document.activeElement instanceof HTMLElement&&document.activeElement.closest('.skill-editor')!==null)).toBe(true);await expect(page.locator('.ui-toast',{hasText:'Skill saved.'})).toHaveCount(1);
  await page.getByRole('button',{name:'Disable verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].enabled).toBe(false);await expect(page.locator('.ui-toast',{hasText:'verify-release disabled.'})).toHaveCount(1);await page.getByRole('button',{name:'Protect verify-release',exact:true}).click();await expect.poll(()=>x.snapshot.skills[0].protected).toBe(true);await expect(page.locator('.ui-toast',{hasText:'verify-release protected.'})).toHaveCount(1);
- const archive=page.getByRole('button',{name:'Archive verify-release',exact:true});await archive.focus();await archive.click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');await expect(page.locator('.ui-toast',{hasText:'verify-release archived.'})).toHaveCount(1);const restore=page.getByRole('button',{name:'Restore verify-release',exact:true});await expect(restore).toBeFocused();
+ const archive=page.getByRole('button',{name:'Archive verify-release',exact:true});await archive.focus();await archive.click();
+ // Simulate the modal retention landing elsewhere in settings after the initiating control drops focus.
+ await archive.evaluate(element=>element.blur());await page.evaluate(()=>document.querySelector<HTMLElement>('[aria-label="Search all settings"]')?.focus());await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');await expect(page.locator('.ui-toast',{hasText:'verify-release archived.'})).toHaveCount(1);const restore=page.getByRole('button',{name:'Restore verify-release',exact:true});await expect(restore).toBeFocused();
  const archiveNotice='This skill is archived. Restore it from the skill list before editing.';await expect(skillStatus(page,archiveNotice)).toHaveText(archiveNotice);
  const archivedDescription=page.getByRole('textbox',{name:'Description for verify-release',exact:true}),archivedInstructions=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});
  await expect(archivedDescription).toHaveJSProperty('readOnly',true);await expect(archivedDescription).toHaveJSProperty('disabled',false);await expect(archivedInstructions).toHaveJSProperty('readOnly',true);await expect(archivedInstructions).toHaveJSProperty('disabled',false);await expect(page.getByRole('button',{name:'Save skill',exact:true})).toBeDisabled();
  await archivedInstructions.focus();await page.keyboard.insertText('typed into archived');await expect(archivedInstructions).toHaveValue('Read the exact receipt, then run its checks.');
  await restore.focus();await restore.click();await expect.poll(()=>x.snapshot.skills[0].state).toBe('active');await expect(archive).toBeFocused();await expect(page.locator('.ui-toast',{hasText:'verify-release restored.'})).toHaveCount(1);await expect(skillStatus(page,archiveNotice)).toHaveCount(0);await expect(archivedInstructions).toHaveJSProperty('readOnly',false);
 });
+
+test('a deliberate focus move during archive remains authoritative',async({page})=>{
+ const x=await fixture(page,{commandDelayMs:500});await x.open();
+ const archive=page.getByRole('button',{name:'Archive verify-release',exact:true}),search=page.getByRole('searchbox',{name:'Search all settings',exact:true});
+ await archive.focus();await archive.click();await archive.evaluate(element=>element.blur());await search.click();
+ await expect.poll(()=>x.snapshot.skills[0].state).toBe('archived');await expect(search).toBeFocused();
+});
+
 test('an archived recovered draft remains visible read-only and can be discarded explicitly',async({page})=>{
  const x=await fixture(page);x.snapshot.skills[0].state='archived';x.saved.skill.state='archived';await x.open();await writeNewerSkillDraft(page);
  await page.getByRole('button',{name:'Inspect verify-release',exact:true}).click();const input=page.getByRole('textbox',{name:'Instructions for verify-release',exact:true});

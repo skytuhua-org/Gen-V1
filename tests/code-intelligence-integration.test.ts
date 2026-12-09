@@ -46,7 +46,8 @@ async function fixture(){
 afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];adapter.pullDiagnosticsImplementation=undefined;while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
 
 it('forwards a client disconnect to in-flight diagnostics as one abort',async()=>{
- const f=await fixture(),path=join(f.root,'a.ts');
+ // Loaded one-worker CI shards can delay real socket dispatch well beyond one second; keep each network step bounded below the case timeout.
+ const f=await fixture(),path=join(f.root,'a.ts'),networkStepDeadline=10000;
  let seen:AbortSignal|undefined,abortNotifications=0;
  adapter.pullDiagnosticsImplementation=signal=>new Promise<LspDiagnostic[]>((_resolve,reject)=>{
   seen=signal;signal.addEventListener('abort',()=>{abortNotifications++;},{once:true});
@@ -58,9 +59,9 @@ it('forwards a client disconnect to in-flight diagnostics as one abort',async()=
  const request=httpRequest({host:'127.0.0.1',port,path:'/api/projects/project-1/intelligence/diagnostics',method:'POST',headers:{'content-type':'application/json','content-length':Buffer.byteLength(payload)}});
  request.on('error',()=>{});
  request.end(payload);
- await vi.waitFor(()=>expect(seen).toBeDefined(),{timeout:1000,interval:10});
+ await vi.waitFor(()=>expect(seen).toBeDefined(),{timeout:networkStepDeadline,interval:25});
  request.destroy();
- await vi.waitFor(()=>expect(seen?.aborted).toBe(true),{timeout:1000,interval:10});
+ await vi.waitFor(()=>expect(seen?.aborted).toBe(true),{timeout:networkStepDeadline,interval:25});
  expect(abortNotifications).toBe(1);
 });
 

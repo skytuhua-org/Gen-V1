@@ -20,3 +20,13 @@ export function windowsSecretCodec():SecretCodec {
  });
  return {protect:value=>run('protect',value),unprotect:value=>run('unprotect',value)};
 }
+
+/** Protected storage for host secrets. Windows uses current-user DPAPI through
+ * the stdin-only codec above. Linux and macOS intentionally have no plaintext
+ * or key-file fallback in this implementation: both operations fail closed with
+ * SECRET_STORAGE_UNAVAILABLE and callers surface secretStorageAvailable:false. */
+export function platformSecretCodec():SecretCodec {
+ if(process.platform==='win32')return windowsSecretCodec();
+ const unavailable=()=>Promise.reject(new HarnessError('SECRET_STORAGE_UNAVAILABLE','Protected secret storage is unavailable on this host.'));
+ return {protect:unavailable,unprotect:unavailable};
+}

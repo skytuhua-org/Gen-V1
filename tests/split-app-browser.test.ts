@@ -39,7 +39,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  },120000);
  afterAll(async()=>{try{await browser?.close();}finally{if(server&&server.exitCode===null){server.kill();await new Promise<void>(resolve=>{const timer=setTimeout(resolve,2000);server!.once('exit',()=>{clearTimeout(timer);resolve();});});}}});
 
- async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal',thirdThread=false}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical';thirdThread?:boolean}={}){
+ async function fixture({plan=false,plugins=[],retainedCanvas=false,retainedPlan=false,unstarted=false,width=1600,height=1000,deferPluginFlush=false,mode='split',singleThread=false,mainTabs=false,axis='horizontal',thirdThread=false,transcriptLength=0}:{plan?:boolean;plugins?:PluginManifest[];retainedCanvas?:boolean;retainedPlan?:boolean;unstarted?:boolean;width?:number;height?:number;deferPluginFlush?:boolean;mode?:'split'|'chat'|'default';singleThread?:boolean;mainTabs?:boolean;axis?:'horizontal'|'vertical';thirdThread?:boolean;transcriptLength?:number}={}){
   const page=await browser!.newPage({viewport:{width,height}});page.setDefaultTimeout(20000);
   const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));const consoleMessages:string[]=[];page.on('console',message=>{if(['error','warning'].includes(message.type())&&consoleMessages.length<20)consoleMessages.push(message.type()+': '+message.text());});
   await page.addInitScript((initialMode)=>{if(window.parent===window){localStorage.setItem('harness:selected-thread','thread-a');if(initialMode==='split')localStorage.setItem('harness:workspace-mode:v3','split');(window as any).__pluginMessageLog=[];window.addEventListener('message',event=>{const value=event.data as any;if(value&&typeof value.type==='string'&&value.type.startsWith('gen.plugin'))(window as any).__pluginMessageLog.push({type:value.type,pluginId:value.pluginId,session:value.session,origin:event.origin,ports:event.ports.length,sourceFrame:Array.from(document.querySelectorAll('iframe')).findIndex(frame=>frame.contentWindow===event.source),at:Math.round(performance.now())});},true);}},mode);
@@ -49,6 +49,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   if(thirdThread)snapshot.threads.push({...main,id:'thread-c',title:'Third investigation',projectId:'project-a',projectName:'First project',modelId:'test/model-a'});
   if(unstarted)snapshot.threads[0]!.sessionPath=null;
   snapshot.activeThreadId='thread-a';snapshot.settings.theme='dark';snapshot.settings.modelId='test/model-a';snapshot.messages=[{...snapshot.messages[0]!,id:'message-a',threadId:'thread-a',content:'First transcript only'},{...snapshot.messages[0]!,id:'message-b',threadId:'thread-b',content:'Second transcript only'}];
+  if(transcriptLength>0){const filler=snapshot.messages[0]!;snapshot.messages=[...Array(transcriptLength)].map((_,index)=>({...filler,id:'transcript-'+index,threadId:'thread-a',role:index%2?'assistant':'user',content:'Transcript entry '+(index+1)+' of the overflow verification transcript, with enough text to occupy layout height.'}));}
   snapshot.artifacts[0]={...snapshot.artifacts[0]!,threadId:'thread-a',messageId:'message-a'};snapshot.userStates[0]={...snapshot.userStates[0]!,threadId:'thread-a'};
   snapshot.data=[];if(plan)snapshot.data.push(canonicalPlan());
   const host=await serveTaskFixture(page,snapshot);
@@ -957,4 +958,35 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(boxes.panel.y).toBeGreaterThanOrEqual(boxes.title.bottom);
   }finally{await page.close();}
  },20000);
+ it('keeps jump-to-latest inside the conversation frame clear of the composer and exposes chat landmarks (UI-001/UI-006 verification)',async()=>{
+  const{page,publish}=await fixture({mode:'default',singleThread:true,transcriptLength:80});
+  try{
+   const scroller=page.locator('.conversation-scroll').first();
+   await pw(scroller).toBeVisible();
+   await pw(page.getByText('Transcript entry 80', {exact:false}).first()).toBeVisible();
+   // UI-006 landmark evidence: the chat surface is a named main landmark, the
+   // transcript scroll region is named, and the composer input is labelled.
+   await pw(page.getByRole('main',{name:'Chat',exact:true}).first()).toBeVisible();
+   await pw(page.getByRole('textbox',{name:'Message',exact:true}).first()).toBeVisible();
+   const scrollName=await scroller.evaluate(node=>(node as HTMLElement).getAttribute('aria-label'));
+   expect(scrollName).toBe('Conversation');
+
+   await scroller.evaluate(node=>{(node as HTMLElement).scrollTop=0;node.dispatchEvent(new Event('scroll'));});
+   await publish();
+   const jump=page.getByRole('button',{name:'Jump to latest',exact:true});
+   await pw(jump).toBeVisible();
+   const boxes=await page.evaluate(()=>{
+    const box=(selector:string)=>{const node=document.querySelector(selector);if(!node)return null;const rect=node.getBoundingClientRect();return{x:rect.x,y:rect.y,right:rect.right,bottom:rect.bottom,width:rect.width,height:rect.height};};
+    return{jump:box('.jump-latest'),composer:box('.composer-dock'),frame:box('.conversation-frame')};
+   });
+   expect(boxes.jump).not.toBeNull();expect(boxes.composer).not.toBeNull();expect(boxes.frame).not.toBeNull();
+   const j=boxes.jump!,c=boxes.composer!,f=boxes.frame!;
+   // UI-001: the control must stay inside the conversation frame and never
+   // intersect the composer dock (whose chips live inside the dock rectangle).
+   expect(j.bottom).toBeLessThanOrEqual(f.bottom+1);
+   expect(j.y).toBeGreaterThanOrEqual(f.y-1);
+   const intersects=!(j.bottom<=c.y||j.y>=c.bottom||j.right<=c.x||j.x>=c.right);
+   expect(intersects).toBe(false);
+  }finally{await page.close();}
+ },30000);
 });

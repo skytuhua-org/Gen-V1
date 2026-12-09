@@ -1,14 +1,14 @@
-import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent,type RefObject} from 'react';
+import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
 import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
+import {object,accent,useEntryOrnament} from './artifact-shared';
 import {Select} from '../../../packages/ui-shell/Select';
 import './work-objects.css';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 function Heading({title,caption}:{title?:string;caption:string}){
  const outer=useContext(ArtifactTitle);
  return <header className="work-object-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}<span>{caption}</span></header>;
@@ -16,34 +16,7 @@ function Heading({title,caption}:{title?:string;caption:string}){
 function ActionError({error}:{error:string}){return error?<p className="error-text" role="status">{error}</p>:null;}
 
 type Cause='pointer'|'keyboard'|'program';
-/** Exact duration on the repository enter curve; animateTask owns policy/speed. */
-const accent=(element:Element|null|undefined,frames:Keyframe[],ms:number)=>animateTask(element??null,frames,ms,{duration:'--ui-motion-none',easing:'--ui-ease-enter'});
 
-/** One first-publication ornament per surface. Runs only while the owning artifact
- * is in its host "entering" phase under full effective motion, cancels on first
- * input, policy downgrade, source swap or unmount. */
-function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decorate:(root:HTMLElement)=>Animation[]){
- const done=useRef(false),decorateRef=useRef(decorate);decorateRef.current=decorate;
- useLayoutEffect(()=>{
-  if(!enabled||done.current)return;
-  let animations:Animation[]=[],stopObserving=()=>{};
-  const frame=requestAnimationFrame(()=>{
-   const element=ref.current;
-   if(!element||done.current)return;
-   const artifact=element.closest('.artifact');
-   if(artifact?.getAttribute('data-entry-phase')!=='entering'||readMotionPolicy()!=='full')return;
-   done.current=true;
-   animations=decorateRef.current(element);
-   const stop=()=>animations.forEach(item=>item.cancel());
-   const stopAll=()=>{artifact.removeEventListener('pointerdown',stop);artifact.removeEventListener('focusin',stop);stopObserving();};
-   stopObserving=observeMotionPolicy(policy=>{if(policy!=='full')stop();});
-   artifact.addEventListener('pointerdown',stop,{once:true});
-   artifact.addEventListener('focusin',stop,{once:true});
-   Promise.allSettled(animations.map(item=>item.finished)).then(stopAll);
-  });
-  return()=>{cancelAnimationFrame(frame);stopObserving();animations.forEach(item=>item.cancel());};
- },[enabled,ref]);
-}
 
 /** Pending local move: rect snapshot taken before the store write, consumed by the
  * first committed layout carrying the expected revision and destination. Only a
@@ -260,6 +233,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
  const labelWidth=inline?Math.min(220,Math.max(120,viewportWidth*.45)):220;
  const errorCount=data.spans.filter(span=>span.status==='error').length;
  const range=layout.end>layout.start?layout.end-layout.start:1,tabEntry=layout.rows.some(row=>row.span.id===selected?.id)?selected?.id:layout.rows[0]?.span.id,trackWidth=inline?Math.max(1,viewportWidth-labelWidth):Math.max(360,viewportWidth-220)*zoom;
+ // Filtering never clears the saved selection, but a filtered-out step must not
+ // keep its detail or its action alive while the list says it is absent.
+ const visibleSelected=selected&&layout.rows.some(row=>row.span.id===selected.id)?selected:undefined,hiddenSelected=Boolean(selected&&!visibleSelected);
  return <section className="work-object trace-waterfall" aria-label={data.title??'Trace waterfall'} style={{'--trace-label-width':`${labelWidth}px`} as CSSProperties}>
   <header className="work-object-heading trace-heading">
    {data.title?<h3>{data.title}</h3>:<span/>}
@@ -270,7 +246,7 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
     <span className="trace-count">{layout.filtering?`${layout.rows.length} of ${data.spans.length} steps`:`${data.spans.length} steps in this trace`}</span>
    </div>
   </header>
-  <div className="trace-toolbar"><label className="trace-filter"><Search size={13}/><input type="search" aria-label="Filter spans" placeholder="Filter spans..." value={query} maxLength={200} onChange={event=>save({query:event.target.value})}/></label><Select aria-label="Span status" value={status} onValueChange={status=>save({status})} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>
+  <div className="trace-toolbar"><label className="trace-filter"><Search size={13}/><input type="search" aria-label="Filter spans" placeholder="Filter spans..." value={query} maxLength={200} onChange={event=>{detailMotion.current=false;save({query:event.target.value});}}/></label><Select aria-label="Span status" value={status} onValueChange={status=>{detailMotion.current=false;save({status});}} options={[{value:'all',label:'All statuses'},{value:'ok',label:'OK'},{value:'error',label:'Error'},{value:'unknown',label:'Unknown'}]}/>{!inline&&<Select aria-label="Timeline zoom" value={String(zoom)} onValueChange={zoom=>save({zoom:Number(zoom)})} options={[{value:'1',label:'1x zoom'},{value:'2',label:'2x zoom'},{value:'4',label:'4x zoom'}]}/>}</div>
   <div className="trace-scroll" ref={scroll} onScroll={event=>{const node=event.currentTarget,top=node.getBoundingClientRect().top,visible=[...node.querySelectorAll<HTMLElement>('[data-trace-span]')].find(entry=>entry.getBoundingClientRect().bottom>=top-1);anchor.current=visible?{id:visible.dataset.traceSpan!,top:visible.getBoundingClientRect().top}:null;}}><div className="trace-timeline" style={{minWidth:labelWidth+trackWidth}}>
    <div className="trace-ruler"><span>Span / service</span><div style={{width:trackWidth}}>{layout.timed?[0,.25,.5,.75,1].map(tick=><span key={tick} style={{left:`${tick*100}%`}}>{milliseconds(layout.start+(layout.end-layout.start)*tick)}</span>):<span className="trace-no-time">No timing in this record</span>}</div></div>
    <div className="trace-tree" role="tree" aria-label="Steps in this trace" ref={tree}>{layout.rows.map(({span,depth,hasChildren,expanded},index)=>{
@@ -280,8 +256,9 @@ function TraceWaterfall({element:{props}}:ComponentRenderProps){
    })}</div>
    {!layout.rows.length&&<p className="work-object-empty">{data.spans.length?'No steps match these filters.':'No steps in this trace record.'}</p>}
   </div></div>
-  <MotionRegion open={Boolean(selected)} animate={detailMotion.current}>{selected&&<div className="trace-detail"><div><h4>{selected.name}</h4>{selected.service&&<span className="trace-detail-service">{selected.service}</span>}{selected.detail&&<p>{selected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${selected.status}`}>{selected.status}</dd></div><div><dt>Relative start</dt><dd>{selected.startMs===undefined?'No timing in this record':milliseconds(selected.startMs)}</dd></div><div><dt>Duration</dt><dd>{selected.durationMs===undefined?'No timing in this record':milliseconds(selected.durationMs)}</dd></div></dl></div>}</MotionRegion>
-  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':'Times come from the trace record.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||saved.sourceRevision!==data.revision} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
+  {hiddenSelected&&<p className="trace-filtered-selection" role="status">The selected step is hidden by the current filters. Clear the filters to inspect it.</p>}
+  <MotionRegion open={Boolean(visibleSelected)} animate={detailMotion.current}>{visibleSelected&&<div className="trace-detail"><div><h4>{visibleSelected.name}</h4>{visibleSelected.service&&<span className="trace-detail-service">{visibleSelected.service}</span>}{visibleSelected.detail&&<p>{visibleSelected.detail}</p>}</div><dl><div><dt>Status</dt><dd className={`trace-detail-status is-${visibleSelected.status}`}>{visibleSelected.status}</dd></div><div><dt>Relative start</dt><dd>{visibleSelected.startMs===undefined?'No timing in this record':milliseconds(visibleSelected.startMs)}</dd></div><div><dt>Duration</dt><dd>{visibleSelected.durationMs===undefined?'No timing in this record':milliseconds(visibleSelected.durationMs)}</dd></div></dl></div>}</MotionRegion>
+  {p.actionId&&<footer className="work-object-footer"><span className="work-object-footer-caption">Tells the agent you want to discuss the selected step.</span><span>{selected&&saved.sourceRevision!==data.revision?'Select a step again after the source changed.':hiddenSelected?'Selected step hidden by filters.':visibleSelected?'Times come from the trace record.':'Select a step to inspect its timing.'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!visibleSelected||saved.sourceRevision!==data.revision||!data.spans.some(span=>span.id===visibleSelected?.id)} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Ask about this step'}</button></footer>}
   <ActionError error={selectionError||action.error}/>
  </section>;
 }
