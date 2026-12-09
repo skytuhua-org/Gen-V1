@@ -1,4 +1,3 @@
-import { isUtf8 } from "node:buffer";
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { z } from "zod";
@@ -22,6 +21,10 @@ import {
   type RestorePlanV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { sha256hex } from "./edit-journal.ts";
+import { CheckpointBlobStore, syncDirectoryAndAncestors } from "./checkpoint-blobs.ts";
+import { unifiedDiff } from "./checkpoint-diff.ts";
+
+export { unifiedDiff };
 
 // M08 file checkpoints and restores. Checkpoints capture exact bytes of
 // approved text/code files through the path guard into a private blob store;
@@ -38,30 +41,6 @@ const REPOSITORY_RECIPE_KIND = "workspaceRepositoryRecipe" as const;
 
 // Own temp files left behind by a killed writeRestored; see sweepRestoreTemps.
 const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
-
-/** Persist one directory's entries before reporting a file write complete. */
-async function syncDirectory(directory: string): Promise<void> {
-  const handle = await open(directory, "r");
-  try { await handle.sync(); } finally { await handle.close(); }
-}
-
-/** Persist a newly created file entry and any newly created parent chain. */
-async function syncDirectoryAndAncestors(directory: string, boundary: string): Promise<void> {
-  // Node exposes no portable directory flush on Windows; POSIX directory fsync
-  // is supported and required here before a durable success receipt is recorded.
-  if (process.platform === "win32") return;
-  const root = resolve(boundary);
-  let current = resolve(directory);
-  if (current !== root && !(root === sep ? current.startsWith(sep) : current.startsWith(root + sep))) {
-    await syncDirectory(current);
-    return;
-  }
-  for (;;) {
-    await syncDirectory(current);
-    if (current === root) return;
-    current = dirname(current);
-  }
-}
 
 function invalidCheckpointState(): never {
   throw new HarnessError('WORKSPACE_CHECKPOINT_STORE_INVALID', 'Durable workspace checkpoint state is invalid.');
@@ -138,7 +117,6 @@ function restorePlanEvidence(store: Store, planId: string): StoredRestorePlan | 
 
 // Adapter-visible cap: the frozen web contract lists at most 100 files.
 const ADAPTER_FILE_CAP = 100;
-const REVIEW_DIFF_LIMIT = 128 * 1024;
 const REVIEW_TTL_MS = 10 * 60 * 1000;
 
 const SECRET_NAME = /(^|\.)(env|secrets?|credentials?|tokens?|keys?|id_rsa|id_dsa|id_ecdsa|id_ed25519|known_hosts|authorized_keys|htpasswd|netrc|npmrc|pypirc|aws_|kube|dockerconfig|session|cookie|accounts?)($|[._-])/i;
@@ -192,235 +170,11 @@ const exclusionReason = (path: string, data: Buffer | null, statBytes?: number):
   return null;
 };
 
-// Bounded unified diff (context 3) between two utf-8 texts; truncates to the
-// adapter's 128 KiB response limit and reports truncation.
-export function unifiedDiff(path: string, before: Buffer | null, after: Buffer | null): { diff: string | null; truncated: boolean } {
-  if (before !== null && after !== null && before.equals(after)) return { diff: null, truncated: false };
-  // A lossy decode can map different byte revisions to the same text. Keep
-  // the original checkpoint intact and report that its preview is unavailable.
-  if ((before !== null && !isUtf8(before)) || (after !== null && !isUtf8(after)))
-    return { diff: `Text preview unavailable for non-UTF-8 file ${path}.`, truncated: true };
-  // Split without the phantom empty line a trailing newline produces. A last
-  // line that lacks one is a different line from the same text that ends with
-  // one, so it carries a sentinel: the sentinel is compared, never printed.
-  const lines = (value: Buffer | null) => {
-    const text = (value ?? Buffer.alloc(0)).toString("utf8");
-    if (!text) return [] as string[];
-    const parts = (text.endsWith("\n") ? text.slice(0, -1) : text).split("\n");
-    if (!text.endsWith("\n")) parts[parts.length - 1] += "\n";
-    return parts;
-  };
-  const a = lines(before), b = lines(after);
-  const m = a.length, n = b.length;
-  // LCS table for modest files; bounded by the 8 MiB file cap but keep it cheap.
-  if (m * n > 4_000_000) return { diff: `Binary or oversized content differs for ${path}.`, truncated: true };
-  const dp: Uint32Array[] = Array.from({ length: m + 1 }, () => new Uint32Array(n + 1));
-  for (let i = m - 1; i >= 0; i--) for (let j = n - 1; j >= 0; j--) dp[i]![j] = a[i] === b[j] ? dp[i + 1]![j + 1]! + 1 : Math.max(dp[i + 1]![j]!, dp[i]![j + 1]!);
-  const ops: { kind: " " | "-" | "+"; text: string }[] = [];
-  let i = 0, j = 0;
-  while (i < m && j < n) {
-    if (a[i] === b[j]) { ops.push({ kind: " ", text: a[i]! }); i++; j++; }
-    else if (dp[i + 1]![j]! >= dp[i]![j + 1]!) { ops.push({ kind: "-", text: a[i]! }); i++; }
-    else { ops.push({ kind: "+", text: b[j]! }); j++; }
-  }
-  while (i < m) ops.push({ kind: "-", text: a[i++]! });
-  while (j < n) ops.push({ kind: "+", text: b[j++]! });
-  // Group changes with 3 lines of context into hunks.
-  const hunks: string[] = [];
-  const context = 3;
-  let at = 0, covered = 0, oldCursor = 0, newCursor = 0;
-  while (at < ops.length) {
-    while (at < ops.length && ops[at]!.kind === " ") at++;
-    if (at >= ops.length) break;
-    const start = Math.max(covered, at - context);
-    let lastChange = at;
-    // Adjacent edits belong to one hunk when their context windows meet.
-    for (let scan = at + 1; scan < ops.length && scan - lastChange <= context * 2 + 1; scan++) {
-      if (ops[scan]!.kind !== " ") lastChange = scan;
-    }
-    const end = Math.min(ops.length, lastChange + context + 1);
-    const slice = ops.slice(start, end);
-    while (covered < start) { if (ops[covered]!.kind !== "+") oldCursor++; if (ops[covered]!.kind !== "-") newCursor++; covered++; }
-    const oldLines = slice.filter((o) => o.kind !== "+").length;
-    const newLines = slice.filter((o) => o.kind !== "-").length;
-    const oldStart = oldLines ? oldCursor + 1 : oldCursor, newStart = newLines ? newCursor + 1 : newCursor;
-    for (const op of slice) { if (op.kind !== "+") oldCursor++; if (op.kind !== "-") newCursor++; }
-    const body: string[] = [];
-    for (const op of slice) {
-      // The sentinel never reaches the output; the marker line stands in for
-      // the missing newline, exactly as git prints it.
-      const marked = op.text.endsWith("\n");
-      body.push(op.kind + (marked ? op.text.slice(0, -1) : op.text));
-      if (marked) body.push("\\ No newline at end of file");
-    }
-    hunks.push(`@@ -${oldStart},${oldLines} +${newStart},${newLines} @@\n` + body.join("\n"));
-    at = end;
-    covered = end;
-  }
-  const header = `--- a/${path}\n+++ b/${path}\n`;
-  let diff = header + (hunks.length ? hunks.join("\n") + "\n" : "");
-  const truncated = Buffer.byteLength(diff, "utf8") > REVIEW_DIFF_LIMIT;
-  if (truncated) {
-    const bytes = Buffer.from(diff, "utf8");
-    let end = REVIEW_DIFF_LIMIT;
-    while ((bytes[end]! & 0xc0) === 0x80) end--;
-    diff = bytes.subarray(0, end).toString("utf8");
-  }
-  return { diff: diff === header ? null : diff, truncated };
-}
-
-async function readOpenBlob(file: Awaited<ReturnType<typeof open>>): Promise<Buffer> {
-  const info = await file.stat();
-  if (!info.isFile() || info.nlink !== 1) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob custody verification failed.");
-  if (info.size > CHECKPOINT_V1_LIMITS.fileBytes) throw new HarnessError("RESOURCE_LIMIT", "Resource exceeds its byte limit");
-  const bytes = Buffer.alloc(info.size + 1);
-  let length = 0;
-  while (length < bytes.length) {
-    const part = await file.read(bytes, length, bytes.length - length, length);
-    if (!part.bytesRead) break;
-    length += part.bytesRead;
-  }
-  const after = await file.stat();
-  if (length !== info.size || after.size !== info.size || after.nlink !== 1) {
-    throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
-  }
-  return bytes.subarray(0, length);
-}
-
 export class CheckpointService {
-  constructor(private readonly store: Store) {}
+  private readonly blobs: CheckpointBlobStore;
 
-  private get blobRoot() {
-    return join(this.store.dataDir, "checkpoint-store", "blobs");
-  }
-
-  private async writeBlob(data: Buffer, signal: AbortSignal): Promise<string> {
-    const ref = sha256hex(data);
-    const target = join(this.blobRoot, ref);
-    await mkdir(this.blobRoot, { recursive: true });
-    let previousHash: string | undefined;
-    try {
-      await lstat(target);
-      const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
-      previousHash = await withPathGuard(guard, signal, async () => {
-        const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
-        if (digest === ref && process.platform !== "win32") {
-          // POSIX fsync does not need write capability, so custody never drops there.
-          const file = await open(target, "r");
-          try { await file.sync(); } finally { await file.close(); }
-        }
-        return digest;
-      });
-      if (previousHash === ref && process.platform !== "win32") {
-        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
-        return ref;
-      }
-      if (previousHash === ref) {
-        // Windows fsync needs write capability, which a read-only pin denies even
-        // to this same process. Release only our pin, verify and fsync the opened
-        // object without mutating it, then pin/revalidate the pathname before reuse.
-        // If another reader still pins the blob, the open fails closed instead of
-        // weakening that reader's custody or claiming durability prematurely.
-        let file: Awaited<ReturnType<typeof open>>;
-        try {
-          file = await open(target, "r+");
-        } catch (error) {
-          if (["EBUSY", "EPERM", "EROFS", "EACCES"].includes((error as NodeJS.ErrnoException).code ?? "")) {
-            throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob is pinned by another reader; retry after the reader releases it.");
-          }
-          throw error;
-        }
-        let identity: { dev: bigint; ino: bigint };
-        try {
-          const before = await readOpenBlob(file);
-          if (sha256hex(before) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed before durability verification.");
-          const stat = await file.stat({ bigint: true });
-          identity = { dev: stat.dev, ino: stat.ino };
-          await file.sync();
-          const after = await readOpenBlob(file);
-          if (sha256hex(after) !== ref) throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed during durability verification.");
-        } finally {
-          await file.close();
-        }
-        previousHash = await withPathGuard(guard, signal, async () => {
-          const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
-          const stat = await lstat(target, { bigint: true });
-          if (digest !== ref || stat.dev !== identity.dev || stat.ino !== identity.ino) {
-            throw new HarnessError("REVISION_CHANGED", "Checkpoint blob changed after durability verification.");
-          }
-          return digest;
-        });
-        await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
-        return ref;
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    const staging = join(this.blobRoot, `.${ref}.${randomUUID()}.tmp`);
-    await withPathGuard(
-      // Release the read pin before publication. The replacement primitive
-      // rechecks the old digest and the staged object's identity and bytes.
-      [{ path: this.blobRoot, leaf: false, allowChildWrites: true }],
-      signal,
-      async () => {
-        try {
-          const file = await open(staging, "wx", 0o600);
-          let identity: { dev: bigint; ino: bigint };
-          try {
-            await file.writeFile(data);
-            await file.sync();
-            const info = await file.stat({ bigint: true });
-            identity = { dev: info.dev, ino: info.ino };
-          } finally {
-            await file.close();
-          }
-          // Publish only a fully verified blob: a torn or tampered write can
-          // never sit at the digest name, and the atomic rename heals a stale
-          // partial file left by an older non-atomic writer.
-          const check = await readBoundFile(staging, CHECKPOINT_V1_LIMITS.fileBytes + 1);
-          if (sha256hex(check) !== ref) throw new HarnessError("CAPABILITY_DENIED", "Checkpoint blob verification failed.");
-          try {
-            await replaceOwnedFile(staging, target, identity, ref, signal, previousHash);
-          } catch (error) {
-            // Two publishers of the same content-addressed object may race:
-            // the winner installs the digest name while the loser's native
-            // rename fails (EPERM/EEXIST on Windows). That is a successful
-            // idempotent publication only when the visible target now hashes
-            // to the same immutable bytes; every other outcome stays a failure.
-            const published = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1).catch(() => null);
-            if (!published || sha256hex(published) !== ref) throw error;
-          }
-        } finally {
-          await rm(staging, { force: true });
-        }
-      },
-    );
-    await syncDirectoryAndAncestors(this.blobRoot, this.store.dataDir);
-    return ref;
-  }
-
-  private async readBlob(ref: string, signal: AbortSignal): Promise<Buffer | null> {
-    const target = join(this.blobRoot, ref);
-    try {
-      const info = await lstat(target);
-      if (!info.isFile() || info.isSymbolicLink()) return null;
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
-    }
-    try {
-      return await withPathGuard([{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }], signal, async () => {
-        const bytes = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1);
-        // Stored bytes are untrusted until they hash back to their own name:
-        // a torn or tampered blob reports as missing, never as content.
-        if (sha256hex(bytes) !== ref) return null;
-        return bytes;
-      });
-    } catch (error) {
-      // Native custody can fail before the callback, for example on hardlinks.
-      if (error instanceof HarnessError && error.code === "CAPABILITY_DENIED") return null;
-      throw error;
-    }
+  constructor(private readonly store: Store) {
+    this.blobs = new CheckpointBlobStore(store.dataDir);
   }
 
   /** Read a file that may be absent, returning null instead of failing the guard. */
@@ -466,7 +220,7 @@ export class CheckpointService {
     admission.total += item.data.length;
     if (admission.total > CHECKPOINT_V1_LIMITS.totalBytes) { admission.exclusions.push({ path: item.path, reason: "too_large" }); return; }
     const digest = sha256hex(item.data);
-    const blobRef = await this.writeBlob(item.data, signal);
+    const blobRef = await this.blobs.write(item.data, signal);
     admission.files.push({ path: item.path, identity: item.identity, digest, blobRef });
   }
 
@@ -649,7 +403,7 @@ export class CheckpointService {
     for (const row of files) {
       const file = entry.files.find((candidate) => candidate.path === row.path);
       if (!file) continue;
-      const blob = await this.readBlob(file.blobRef, signal);
+      const blob = await this.blobs.read(file.blobRef, signal);
       row.bytes = blob?.length ?? 0;
       if (blob === null) this.demote(entry, "MISSING");
     }
@@ -668,7 +422,7 @@ export class CheckpointService {
         continue;
       }
       if (!file) throw new HarnessError("NOT_FOUND", `The checkpoint has no file at ${path}.`);
-      const target = await this.readBlob(file.blobRef, signal);
+      const target = await this.blobs.read(file.blobRef, signal);
       const absolute = join(input.root, ...path.split("/"));
       let current: Buffer | null = null;
       try {
@@ -779,7 +533,7 @@ export class CheckpointService {
     try {
       for (const target of plan.targetDigests) {
         const before = plan.beforeDigests.find((entry) => entry.path === target.path)!;
-        const blob = await this.readBlob(checkpoint.files.find((file) => file.path === target.path)!.blobRef, signal);
+        const blob = await this.blobs.read(checkpoint.files.find((file) => file.path === target.path)!.blobRef, signal);
         if (blob === null || sha256hex(blob) !== target.digest) {
           conflicts.push(target.path);
           results.set(target.path, "conflict");
@@ -1020,25 +774,7 @@ export class CheckpointService {
   async collectGarbage(): Promise<{ removed: number }> {
     const referenced = new Set<string>();
     for (const entry of checkpointEvidenceScan(this.store)) for (const file of entry.files) referenced.add(file.blobRef);
-    let removed = 0;
-    try {
-      for (const name of await readdir(this.blobRoot)) {
-        const staged = /^\.[a-f0-9]{64}\..+\.tmp$/.test(name);
-        const unreferenced = /^[a-f0-9]{64}$/.test(name) && !referenced.has(name);
-        if (!staged && !unreferenced) continue;
-        // A fresh staging file may belong to a write still in flight; only
-        // abandon-and-sweep files left behind by a dead writer.
-        if (staged) {
-          const stats = await lstat(join(this.blobRoot, name)).catch(() => null);
-          if (!stats || Date.now() - stats.mtimeMs < 60_000) continue;
-        }
-        await rm(join(this.blobRoot, name), { force: true });
-        removed++;
-      }
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-    }
-    return { removed };
+    return this.blobs.collectGarbage(referenced);
   }
 
   /**
