@@ -363,6 +363,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.plainAnswerLane).toBeUndefined();
   expect(multiFile.answerLane).toBeUndefined();
   expect(multiFile.hostTools?.length).toBeGreaterThan(3);
+  expect(multiFile.hostTools?.map(tool => tool.name)).toContain('file_replace_prepare');
 
   const multiWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only; leave verification files untouched.';
   const multiWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiWriteTargetTask }, optedIn);
