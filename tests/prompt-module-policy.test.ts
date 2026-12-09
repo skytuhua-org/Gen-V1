@@ -479,6 +479,11 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(authorityLane.systemPrompt).toContain('Cached former-scope values are historical');
   expect(Buffer.byteLength(authorityLane.systemPrompt ?? '')).toBe(2236);
 
+  const guidedLane = await hermesSettings(store, { ...synthesisInput, prompt: 'Host guidance mentioning approval, permission, scope and granted authority.\n' + inputMarker + task }, optedIn);
+  expect(guidedLane.answerLane).toBe('readonly-repository');
+  expect(Buffer.byteLength(guidedLane.systemPrompt ?? '')).toBe(1829);
+  expect(guidedLane.systemPrompt).not.toContain('Admission decisions are not invocations');
+
   const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
   expect(mutation.plainAnswerLane).toBeUndefined();
   expect(mutation.hostTools?.length).toBeGreaterThan(3);
