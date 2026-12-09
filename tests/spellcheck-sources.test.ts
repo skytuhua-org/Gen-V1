@@ -6,7 +6,7 @@ import { test, expect } from 'vitest';
 const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
 test('every prompt textarea takes the composer spellcheck preference', () => {
-  expect(read('apps/web/src/App.tsx')).toContain('spellCheck={preferences.composerSpellcheck}');
+  expect(read('apps/web/src/Composer.tsx')).toContain('spellCheck={preferences.composerSpellcheck}');
   expect(read('apps/web/src/SideChat.tsx')).toContain('spellCheck={getPreferences(snapshot.settings).composerSpellcheck}');
   expect(read('apps/web/src/ScopedConversationComposer.tsx')).toContain('spellCheck={spellcheck === true}');
   expect(read('apps/web/src/agents-workspace/AgentsWorkspace.tsx')).toContain('spellCheck={preferences?.composerSpellcheck === true}');

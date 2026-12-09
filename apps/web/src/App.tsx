@@ -1,149 +1,126 @@
-import { Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
-import {registerComposerInsert} from './composer-insert';
-import { Activity, AlertCircle, ArrowUp, Bot, Check, ChevronDown, ChevronRight, CircleStop, FileDown, Folder, FolderKanban, Laptop, LoaderCircle, Menu, PanelLeftOpen, PanelRight, PenLine, Plus, SlidersHorizontal, Sparkles, Square, WifiOff, X } from 'lucide-react';
+import {Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
+import {AlertCircle, ArrowUp, Check, ChevronDown, CircleStop, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
 import type { ArtifactRecord, InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
-import { ApiError, authenticated, bootstrap, command, commandIdentity, csrfToken, getModels, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe } from './api';
-import { downloadThreadMarkdown } from './thread-export-api';
-import {onAccountCatalogChanged,notifyAccountCatalogChanged,mergeAccountModels} from './account-api';
+import {ApiError, authenticated, bootstrap, command, commandIdentity, csrfToken, getModels, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
+import {downloadThreadMarkdown} from './thread-export-api';
+import {onAccountCatalogChanged, notifyAccountCatalogChanged, mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import {isConnectionProviderId,isSubscriptionProviderId} from '../../../packages/contracts/connections';
-import {WorkspaceNotificationContext,WorkspaceNotifications} from './WorkspaceNotifications';
+import {isConnectionProviderId} from '../../../packages/contracts/connections';
+import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
-import { ENHANCE_MAX_DRAFT_BYTES, ENHANCE_UNAVAILABLE_TEXT, useComposerEnhance } from './useComposerEnhance';
-import { applyRuntimeEvent, createSnapshotRefresh } from './snapshot-events';
-import { journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord, journalSubscribe, journalWrite } from './journal';
-import {SavedDrafts} from './SavedDrafts';
-import {savedDraftSlotState} from './saved-drafts';
-import {SourceWorkbenchProvider, SourceMessage, WorkbenchComposer, useSourceWorkbench} from './SourceWorkbench';
+import {applyRuntimeEvent, createSnapshotRefresh} from './snapshot-events';
+import {journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord, journalSubscribe, journalWrite} from './journal';
+import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
 import {useProjectContext} from './project-api';
-import { Artifact, ArtifactUndoRow } from './Artifact';
-import { Markdown } from './Markdown';
-import { formatMessageTime, messageRoleLabel } from './message-meta';
+import {Artifact, ArtifactUndoRow} from './Artifact';
+import {Markdown} from './Markdown';
+import {formatMessageTime, messageRoleLabel} from './message-meta';
 import {CopyButton} from './CopyButton';
-import { TurnDuration } from './TurnDuration';
-import { groupWorkActivity, WorkActivity } from './WorkActivity';
-import { ConversationDayDivider, MessageTime, dayBreaks, useLocalNow } from './message-day';
-import { announcementRegionText, runEventAnnouncements } from './run-announcements';
-import { storageKeys, readString, readWorkspaceMode, writeString, remove as removeStored } from './local-store';
-import { display, schemaDefaults, SchemaFields } from './registry';
-import { useModalRegion } from './focus';
-import { validateSchema } from './schema-validator';
-import { displayThreadTitle } from './thread-title';
-import { matchingThreads, type HistoricalThreadMatches } from './thread-search';
-import { ThreadSwitcher } from './ThreadSwitcher';
-import { mruPush, mruVisible, nextUnreadInOrder } from './thread-switching';
-import { getPreferences, mergePreferences } from '../../../packages/contracts/preferences';
-import { ShellSidebar, threadStatus } from './ShellSidebar';
-import { ProjectPicker } from './ProjectPicker';
-import { usePromptHistory } from './usePromptHistory';
-import { PromptHistorySearch, type PromptHistorySearchHandle } from './PromptHistorySearch';
+import {TurnDuration} from './TurnDuration';
+import {groupWorkActivity, WorkActivity} from './WorkActivity';
+import {ConversationDayDivider, MessageTime, dayBreaks, useLocalNow} from './message-day';
+import {announcementRegionText, runEventAnnouncements} from './run-announcements';
+import {storageKeys, readString, readWorkspaceMode, writeString, remove as removeStored} from './local-store';
+import {display, schemaDefaults, SchemaFields} from './registry';
+import {useModalRegion} from './focus';
+import {validateSchema} from './schema-validator';
+import {displayThreadTitle} from './thread-title';
+import {matchingThreads, type HistoricalThreadMatches} from './thread-search';
+import {ThreadSwitcher} from './ThreadSwitcher';
+import {mruPush, mruVisible, nextUnreadInOrder} from './thread-switching';
+import {getPreferences, mergePreferences} from '../../../packages/contracts/preferences';
+import {ShellSidebar, threadStatus} from './ShellSidebar';
+import {ProjectPicker} from './ProjectPicker';
 import './prompt-history.css';
-import { canConnectFolder } from './ConnectFolderNotice';
-import { projectColor, projectColorKey } from './project-colors';
-import { modelChoiceKey, modelSourceLocks, pickWritesGlobalDefault, projectModelDefaultFor, resolveNewThreadModel, thinkingExplicitKey, type ModelSource } from './project-model-defaults';
-import { useShellLayout, matchesShortcut, editableShortcutTarget, focusSidebarSearch, pinWorkspaceTab } from './shell-layout';
-import { ariaKeyShortcuts, ariaShortcut, chordFor, resolveKeybindingsForPlatform, shortcutKeys } from './keyboard-bindings';
+import {canConnectFolder} from './ConnectFolderNotice';
+import {projectColor, projectColorKey} from './project-colors';
+import {modelChoiceKey, modelSourceLocks, pickWritesGlobalDefault, projectModelDefaultFor, resolveNewThreadModel, thinkingExplicitKey, type ModelSource} from './project-model-defaults';
+import {useShellLayout, matchesShortcut, editableShortcutTarget, focusSidebarSearch, pinWorkspaceTab} from './shell-layout';
+import {ariaKeyShortcuts, chordFor, resolveKeybindingsForPlatform, shortcutKeys} from './keyboard-bindings';
 
 import {useSidebarCollapse} from './sidebar-collapse';
-import {sameSplitWorkspaceView,createSplitWorkspaceLayout,applySplitWorkspaceCommand} from '../../../packages/core/split-workspace-layout';
-import { ResizeHandle, WorkspacePanel } from './WorkspacePanel';
-import { VerificationPanel } from './VerificationPanel';
-import { DependencyCheckCard } from './DependencyCheckCard';
+import {sameSplitWorkspaceView, createSplitWorkspaceLayout, applySplitWorkspaceCommand} from '../../../packages/core/split-workspace-layout';
+import {ResizeHandle, WorkspacePanel} from './WorkspacePanel';
+import {VerificationPanel} from './VerificationPanel';
+import {DependencyCheckCard} from './DependencyCheckCard';
 import './dependency-check.css';
-import { ControlConsentPanel } from './ControlConsentPanel';
-import { ToolProgramPanel } from './ToolProgramPanel';
-import { WorkspaceProvider, type WorkspaceContextValue } from './workspace-context';
+import {ControlConsentPanel} from './ControlConsentPanel';
+import {ToolProgramPanel} from './ToolProgramPanel';
+import {WorkspaceProvider, type WorkspaceContextValue} from './workspace-context';
 import './shell.css';
 import './connections.css';
-import { ContextInspector } from './ContextInspector';
-import {useProjectMemoryPreparation} from './useProjectMemoryPreparation';
 import {PlanningQuestion} from './PlanningQuestion';
 import {UsageFooter} from './UsageFooter';
 import {UsageDialog} from './UsageDialog';
 import {runtimeUsageReport} from './usage-presentation';
-import {SummaryDock,SummaryLayout} from '../../../packages/ui-shell/SummaryDock';
+import {SummaryDock, SummaryLayout} from '../../../packages/ui-shell/SummaryDock';
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {workspacePanelBounds} from './panel-geometry';
-import {createPlanVisibility,selectPlanRecord} from './plan-visibility';
-import {ComposerToolbar,ComposerTaskActions,ComposerModelNotice,showTaskActions} from './ComposerToolbar';
-import {ComposerView} from './ComposerView';
+import {createPlanVisibility, selectPlanRecord} from './plan-visibility';
+import {Composer, acceptedSendUpdateError, type ComposerChangesAvailability, type ComposerModelResolution, type PrepareThread, type ProjectSelection, type SendErrorPayload} from './Composer';
 import {LoadingState} from './LoadingState';
-import {RunProgressCard,RunStrip,reconcileRunProgress,threadWorking} from './run-progress';
+import {RunProgressCard, RunStrip, reconcileRunProgress, threadWorking} from './run-progress';
 import {SurfaceBoundary} from './SurfaceBoundary';
 import {ComposerSkeleton, ConversationSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
-import {ComposerAttachments} from './ComposerAttachments';
-import {pastedImageFiles} from './pasted-images';
 import {SessionBranchLineage, SessionBranchMenu, useSessionBranchOverview} from './SessionBranchMenu';
-import {toast,Toaster} from '../../../packages/ui-shell/Toast';
-import {Spinner} from '../../../packages/ui-shell/Feedback';
+import {toast, Toaster} from '../../../packages/ui-shell/Toast';
 import {dedupeReplayedFrames} from './thread-messages';
 import {TooltipLayer} from '../../../packages/ui-shell/Tooltip';
-import {animateTask,reducedMotion} from './task-motion';
+import {animateTask, reducedMotion} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
-import {PluginFrame,usePluginCatalog,usePluginCatalogNotice} from './PluginFrame';
-import {recordedChangeSummary} from './composer-evidence';
-import {useDesktop,useDesktopCloseGuard,useDesktopReady,useDetachedSurface,usePendingSurface,detachedSurface,pendingSurface} from './desktop-context';
+import {PluginFrame, usePluginCatalog, usePluginCatalogNotice} from './PluginFrame';
+import {useDesktop, useDesktopCloseGuard, useDesktopReady, useDetachedSurface, usePendingSurface, detachedSurface, pendingSurface} from './desktop-context';
 import {DesktopBrowserDock} from './DesktopBrowser';
 import {journalFlush} from './journal';
 import {prepareEditorHandoff} from './editor-handoff';
-import {SideChat,type SideChatHandle} from './SideChat';
-import {ChatView,ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
-import {createConversationScroll,createHistoryAnchor} from './conversation-scroll';
+import {SideChat, type SideChatHandle} from './SideChat';
+import {ChatView, ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
+import {createConversationScroll, createHistoryAnchor} from './conversation-scroll';
 import {ChatScrollIndicator} from './ChatScrollIndicator';
 import {usePromptNavigation} from './usePromptNavigation';
-import {useComposerPrediction} from './useComposerPrediction';
 import {WorkspaceCanvas} from './WorkspaceCanvas';
 import {DelegatedAgentTranscript} from './DelegatedAgentTranscript';
-import {WorkspaceControls,panelLabels} from './WorkspaceControls';
-import {WorkspaceHost,type ConversationHost} from './WorkspaceHost';
+import {WorkspaceControls, panelLabels} from './WorkspaceControls';
+import {WorkspaceHost, type ConversationHost} from './WorkspaceHost';
 import {notifyThreadArchived} from './archive-notification';
-import type {SharedAgentComposers, ComposerState, ConversationComposerTarget} from './agents-workspace/composer';
-import {ComposerCommands,ComposerSkillBindings,type ComposerCommandsHandle} from './ComposerCommands';
-import type {ModelPickerHandle} from './ModelPicker';
-import {useComposerSkills,skillDraftKey,readSkillBindings,clearAcceptedSkills} from './composer-skill-drafts';
-import {getWorkspace,useWorkspaceState} from './workspace-api';
-import {liveThreadPanels,delegatedThread,threadParent,threadProject,findCanvasPanelBounds} from './workspace-canvas-layout';
-import {detachPanelToNative,panelDesktopSurface,panelsForDesktopSurface,panelNativeWindow} from './workspace-native';
+import type {SharedAgentComposers, ConversationComposerTarget} from './agents-workspace/composer';
+import {getWorkspace, useWorkspaceState} from './workspace-api';
+import {liveThreadPanels, delegatedThread, threadParent, threadProject, findCanvasPanelBounds} from './workspace-canvas-layout';
+import {detachPanelToNative, panelDesktopSurface, panelsForDesktopSurface, panelNativeWindow} from './workspace-native';
 import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '../../../packages/contracts/workspace.ts';
 import type {SplitDropEdge,SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
-import {WorkspaceSplitLayout,PaneCompactContext} from './WorkspaceSplitLayout';
-import {getSplitWorkspace,sendSplitWorkspaceCommand,useSplitWorkspaceState} from './split-workspace-api';
-import {readConversationPlacement,capturePlacementExpectation,expectationHolds,resolveMainPaneId,planVisible,conversationPlacementKey,isDefaultPlacement,defaultPlacementRecord,chooseCascadeIndex,raiseStoredFloatingPlacement,type ConversationPlacementRecord,type PendingPlacementIntent,type MainBasis} from './conversation-placement';
-import {clampChatRect,readChatLayout,resetChatLayout,type ChatLayout,type ChatRect} from '../../../packages/ui-shell/chat-layout.ts';
+import {WorkspaceSplitLayout} from './WorkspaceSplitLayout';
+import {getSplitWorkspace, sendSplitWorkspaceCommand, useSplitWorkspaceState} from './split-workspace-api';
+import {readConversationPlacement, capturePlacementExpectation, expectationHolds, resolveMainPaneId, planVisible, conversationPlacementKey, isDefaultPlacement, defaultPlacementRecord, chooseCascadeIndex, raiseStoredFloatingPlacement, type ConversationPlacementRecord, type PendingPlacementIntent, type MainBasis} from './conversation-placement';
+import {clampChatRect, readChatLayout, resetChatLayout, type ChatLayout, type ChatRect} from '../../../packages/ui-shell/chat-layout.ts';
 const storedChatLayout=():ChatLayout=>{try{return readChatLayout(localStorage);}catch{return {mode:'full',detached:false};}};
-import {useSplitWorkspaceProfiles,useSplitLayoutProfileActions} from './split-workspace-profiles';
-import {threadPlacementCommand,threadReconciliationCommand} from './split-thread-placement';
+import {useSplitWorkspaceProfiles, useSplitLayoutProfileActions} from './split-workspace-profiles';
+import {threadPlacementCommand, threadReconciliationCommand} from './split-thread-placement';
 import {toolPlacementCommand} from './split-tool-placement';
 import {useAppearance} from './useAppearance';
 import {EnvironmentSettings} from './EnvironmentSettings';
-import {PublishReviewSheet} from './PublishReview';
-import {ThreadPullRequestCard} from './ThreadPullRequestCard';
-import {loadPublishDraft} from './publish-api';
 import {PlanStatus} from './PlanStatus';
 import './workspace-integration.css';
 import './liquid-glass.css';
 import {AgentInbox} from './AgentInbox';
 import {BackgroundWork} from './BackgroundWork';
-import {ConversationFind,useConversationFindControls} from './ConversationFind';
+import {ConversationFind, useConversationFindControls} from './ConversationFind';
 import {UserPromptDisclosure} from './UserPromptDisclosure';
 import {canLoadConversationHistory} from './conversation-find';
-import {changeTerminalExcerpts,clearAcceptedExcerpts,editTerminalExcerpt,excerptDraftKey,readTerminalExcerpts,type TerminalExcerpt} from './terminal-excerpts';
-import {changePastedTexts,clearAcceptedPastes,pasteDraftKey,readPastedTexts,serializeComposerPrompt,shouldCollapse,normalizePaste,countLines,lineLabel,PASTED_TEXT_MAX_COUNT,PASTED_TEXT_MAX_BYTES,type PastedText} from './pasted-text';
-import {insertDraftText} from './saved-drafts';
 import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {CiMessageChip} from './CiFailurePanel';
 import {createExplorerOpenHandler} from './explorer-open-project';
 import {ProjectContextSurface} from './ProjectContextSurface';
-import {DesktopBrowserSlot,DesktopBrowserToolbar} from './DesktopBrowser';
+import {DesktopBrowserSlot, DesktopBrowserToolbar} from './DesktopBrowser';
 import {OperationProjectTrust, OperationProjectTrustStatus, type ProjectTrustReadiness} from './OperationProjectTrust';
-import { OperationExecutionReviewPanel } from './OperationExecutionReview';
+import {OperationExecutionReviewPanel} from './OperationExecutionReview';
 
 const apiPost=<T,>(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(apiRead<T>);
 
-import {ActionDetails,AssistantProse,Dialog,messageOf,OperationExecutionPolicy,SettingsWindow} from './app-panels';
+import {ActionDetails, AssistantProse, Dialog, messageOf, OperationExecutionPolicy, SettingsWindow} from './app-panels';
 
 const readPlacementRaw=(workspaceId:string):string|null=>readString(conversationPlacementKey(workspaceId));
 const writePlacementRecord=(record:ConversationPlacementRecord)=>{writeString(conversationPlacementKey(record.workspaceId),JSON.stringify(record));/* Placement remains usable when storage is unavailable. */};
@@ -222,28 +199,6 @@ function ResourcePicker({ threadId, close, refresh, opener }: { threadId: string
   return <Dialog title="Add a resource" close={close}><p className="muted">Choose a local file, project, or SQLite database for this thread. Access is scoped to the path you grant.</p><form onSubmit={event => { event.preventDefault(); setBusy(true); void command('resource.grant', { path, kind, writable }, threadId).then(async () => { await refresh(); close(); }).catch(error => setError(messageOf(error))).finally(() => setBusy(false)); }}><label className="field">Resource type<Select aria-label="Resource type" value={kind} onValueChange={setKind} options={[{value:"project",label:"Project folder"},{value:"file",label:"File"},{value:"database",label:"SQLite database"},{value:"export",label:"Export folder"}]}/></label><label className="field">Absolute local path<input autoFocus required value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Users\you\Documents\project" /></label><label className="check-field"><input type="checkbox" checked={writable} onChange={event => setWritable(event.target.checked)} />Allow approved changes</label><p className="muted">Mutations still require approval for each prepared operation.</p>{error && <p role="alert" className="error-text">{error}</p>}<footer className="dialog-actions"><button type="button" className="quiet" onClick={close}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Granting…' : 'Add resource'}</button></footer></form></Dialog>;
 }
 
-type PrepareThread = (id: string) => Promise<unknown>;
-type SendErrorPayload = { content: string; modelId: string; threadId: string; retry: () => Promise<unknown>; accepted: () => Promise<unknown> };
-type ComposerFocusRestore={caret:number;origin:Element|null;composing:()=>boolean};
-const composerFocusRestores=new Map<string,ComposerFocusRestore>();
-function trackComposerFocusRestore(key:string,caret:number,origin:Element|null,composing:()=>boolean=()=>false){
- composerFocusRestores.set(key,{caret,origin,composing});
-}
-function takeComposerFocusRestore(key:string){
- const restore=composerFocusRestores.get(key);
- if(restore)composerFocusRestores.delete(key);
- return restore;
-}
-const acceptedSendUpdateError = "The message was sent, but the conversation could not finish updating.";
-type ProjectSelection = {threadId?:string;opener:HTMLElement|null;prepare?:PrepareThread;initialActiveProjectId?:string};
-type ComposerChangesAvailability=(threadId:string,available:boolean)=>void;
-/** Model resolution context handed to composers for provenance and notices (issue #1481). */
-interface ComposerModelResolution {
- source?: ModelSource; reasoningDropped?: boolean; thinkingLevel?: string; droppedLevel?: string;
- projectId?: string | null; projectName?: string; projectColor?: string;
- projectDefault?: { modelId: string; thinkingLevel: string | null } | null;
-}
-const emptyComposerState: ComposerState = {draft: '', ready: false, busy: false, stopping: false, error: '', retry: false};
 // Workspace-error banners exit through ui-item-out before unmounting (spec B1).
 // The render prop receives the leaving flag so callers can set data-leaving
 // without cloneElement, which the UI architecture lint policy forbids.
@@ -259,399 +214,6 @@ function DeferredUnmount({open,render}:{open:boolean;render:(leaving:boolean,onE
  if(open)return render(false,()=>setLeaving(false));
  return leaving?render(true,()=>setLeaving(false)):null;
 }
-// Same-button send/stop swap: the button persists, only its icon cross-fades (spec D6).
-function SendStopButton({working,busy,label,title,disabled,ariaKeyShortcuts,ariaDescribedBy,onClick}:{working:boolean;busy:boolean;label:string;title?:string;disabled?:boolean;ariaKeyShortcuts?:string;ariaDescribedBy?:string;onClick:()=>void}){
- const iconKey=working?'stop':busy?'busy':'send';
- const [leaving,setLeaving]=useState<string|null>(null),prev=useRef(iconKey);
- useLayoutEffect(()=>{
-  if(prev.current!==iconKey){if(!reducedMotion()&&document.querySelector('.app-shell')?.getAttribute('data-panel-animations')!=='false')setLeaving(prev.current);prev.current=iconKey;}
- },[iconKey]);
- const icon=(key:string)=>key==='stop'?<CircleStop size={20}/>:key==='busy'?<LoaderCircle size={17} className="spinning"/>:<ArrowUp size={19}/>;
- return <button type="button" className={`send-button${working?' stop-button':''}`} aria-label={label} disabled={disabled} title={title} aria-keyshortcuts={ariaKeyShortcuts} aria-describedby={ariaDescribedBy} onClick={onClick}>{leaving&&<span className="send-swap-icon" data-leaving aria-hidden="true" onAnimationEnd={()=>setLeaving(null)}>{icon(leaving)}</span>}<span className="send-swap-icon" key={iconKey}>{icon(iconKey)}</span></button>;
-}
-function Composer({ starterInput, modelPickerRequest, onModelPickerOpened, sharedComposers, onComposerChangesAvailability, thread, models, modelId, setModelId, snapshot, ensureThread, busy: externalBusy, runAction, refresh, setup, openResource, inspectChanges, reportError,onSide, predictionBlocked, selectProject, usageOpen=false, onShowUsage, onNewTask, modelResolution, onEditProjectDefaults, restoredSurface=false, dockRef, onSendError, openPullRequestPanel }: { starterInput?:{current:((value:string)=>void)|null}; usageOpen?:boolean; onShowUsage?:()=>void; modelResolution?:ComposerModelResolution; onEditProjectDefaults?:()=>void; modelPickerRequest?:number; onModelPickerOpened?:(request:number)=>void; sharedComposers?: SharedAgentComposers; onComposerChangesAvailability?:ComposerChangesAvailability; selectProject?:(id:string|undefined,opener?:HTMLElement|null,prepare?:PrepareThread)=>void; predictionBlocked: boolean; thread: Thread | undefined; models: ModelInfo[]; modelId: string; setModelId: (id: string) => void; snapshot: Snapshot; ensureThread: (prepare: PrepareThread) => Promise<string>; busy: boolean; runAction: (action: () => Promise<void>) => Promise<void>; refresh: () => Promise<void>; setup: () => void; openResource: (id: string, opener?: HTMLElement | null) => void; browseProject:(id:string)=>void;inspectChanges:()=>void; reportError: (error: string) => void;onSide:(content:string)=>Promise<void>; onNewTask?:(modelId:string)=>void; restoredSurface?:boolean; dockRef?:(el:HTMLElement|null)=>void; onSendError?: (payload: SendErrorPayload) => void; openPullRequestPanel?:()=>void }) {
-  const key = thread?.id ?? 'new';
-  const compact = useContext(PaneCompactContext);
-  const draftsReasonId = useId();
-  const sendReasonId = useId();
-  const workbench = useSourceWorkbench();
-  const draftProject=useProjectContext(thread?.projectId,thread?.id,thread?.workspaceId);
-  // The journal is browser-profile/origin local; project context supplies the actual working copy.
-  const savedDraftSlot=savedDraftSlotState(thread,draftProject);
-  const savedDraftOwner=savedDraftSlot==='ready'&&thread?{profileId:window.location.origin,accountId:thread.accountId??null,threadId:thread.id,projectId:thread.projectId??null,workingCopyId:thread.projectId?draftProject.context?.workingCopy?.id??null:null}:undefined;
-  const draftTarget = useRef(key);
-  const pendingSend = useRef(commandIdentity());
-  const [localDraft, setDraft] = useState('');
-  const working = Boolean(thread?.runId) || thread?.status === 'working';
-  const sharedTarget = useMemo<ConversationComposerTarget | undefined>(() => thread ? {kind: 'conversation', projectId:thread.projectId, workspaceId:thread.workspaceId, threadId: thread.id, modelId, working} : undefined, [thread?.id, thread?.projectId, thread?.workspaceId, modelId, working]);
-  const sharedState = useSyncExternalStore(useCallback(listener => sharedComposers && sharedTarget ? sharedComposers.subscribe(sharedTarget, listener) : () => {}, [sharedComposers, sharedTarget]), useCallback(() => sharedComposers && sharedTarget ? sharedComposers.getSnapshot(sharedTarget) : emptyComposerState, [sharedComposers, sharedTarget]));
-  const shared = Boolean(sharedComposers && sharedTarget), draft = shared ? sharedState.draft : localDraft;
-  const busy = externalBusy || shared && (sharedState.busy || sharedState.stopping);
-  useEffect(() => {if (sharedComposers && sharedTarget) void sharedComposers.prepare(sharedTarget);}, [sharedComposers, sharedTarget]);
-  const draftLatest=useRef(draft);draftLatest.current=draft;
-  const [thinkingLevel,setThinkingLevel]=useState(thread?.thinkingLevel??'');const thinkingEdited=useRef(false),thinkingLatest=useRef(thinkingLevel);thinkingLatest.current=thinkingLevel;
-  useEffect(()=>{let active=true;void Promise.all([journalRead<string>('thinking:'+key),journalRead<string>(thinkingExplicitKey(key))]).then(([value,flag])=>{if(!active||thinkingEdited.current)return;if(flag!==undefined){thinkingEdited.current=true;setThinkingLevel(value??thread?.thinkingLevel??'');}else setThinkingLevel(modelResolution?.source==='project'?modelResolution.thinkingLevel??value??thread?.thinkingLevel??'':value??thread?.thinkingLevel??'');}).catch(()=>{});return()=>{active=false;};},[key,modelResolution?.source,modelResolution?.thinkingLevel]);
-  const chooseThinking=(value:string)=>{thinkingEdited.current=true;setThinkingLevel(value);void journalWrite('thinking:'+draftTarget.current,value).catch(()=>{});void journalWrite(thinkingExplicitKey(draftTarget.current),'1').catch(()=>{});};
-  const [localReady, setReady] = useState(false);
-  const ready = shared ? sharedState.ready : localReady;
-  useLayoutEffect(()=>{
-    if(!thread?.id||!onComposerChangesAvailability)return;
-    onComposerChangesAvailability(thread.id,ready&&!busy);
-    return()=>onComposerChangesAvailability(thread.id,false);
-  },[thread?.id,ready,busy,onComposerChangesAvailability]);
-  const [localError, setError] = useState('');
-  const error = localError || (shared ? sharedState.error : '');
-  const [localResumeRequired, setLocalResumeRequired] = useState(false);
-  const resumeRequired = localResumeRequired || (shared ? Boolean(sharedState.resumeRequired) : false);
-  const [localExcerpts,setLocalExcerpts]=useState<TerminalExcerpt[]>([]),[excerptsReady,setExcerptsReady]=useState(false);
-  const excerpts=shared?sharedState.excerpts??[]:localExcerpts;
-  useEffect(()=>{if(shared)return;let current=true;setExcerptsReady(false);const accept=(value:unknown)=>{try{setLocalExcerpts(readTerminalExcerpts(value));setExcerptsReady(true);}catch{setExcerptsReady(false);setError('Terminal excerpts could not be recovered. Keep this workspace open.');}};const unsubscribe=journalSubscribe(excerptDraftKey(key),accept);void journalReadRecord(excerptDraftKey(key)).then(record=>{if(current)accept(record?.value);}).catch(()=>{if(current)setError('Terminal excerpts could not be recovered. Keep this workspace open.');});return()=>{current=false;unsubscribe();};},[key,shared]);
-  const updateExcerpt=(id:string,text?:string)=>sharedComposers&&sharedTarget?(text===undefined?sharedComposers.removeExcerpt(sharedTarget,id):sharedComposers.editExcerpt(sharedTarget,id,text)):changeTerminalExcerpts(key,current=>text===undefined?current.filter(e=>e.id!==id):current.map(e=>e.id===id?editTerminalExcerpt(e,text):e));
-  const [localPastes,setLocalPastes]=useState<PastedText[]>([]),[pastesReady,setPastesReady]=useState(false);
-  const pastes=shared?sharedState.pastes??[]:localPastes;
-  useEffect(()=>{if(shared)return;let current=true;setPastesReady(false);const accept=(value:unknown)=>{try{setLocalPastes(readPastedTexts(value));setPastesReady(true);}catch{setPastesReady(false);setError('Pasted text drafts could not be recovered. Keep this workspace open.');}};const unsubscribe=journalSubscribe(pasteDraftKey(key),accept);void journalReadRecord(pasteDraftKey(key)).then(record=>{if(current)accept(record?.value);}).catch(()=>{if(current)setError('Pasted text drafts could not be recovered. Keep this workspace open.');});return()=>{current=false;unsubscribe();};},[key,shared]);
-  const updatePaste=(id:string,text?:string)=>{justCollapsed.current=undefined;return sharedComposers&&sharedTarget?(text===undefined?sharedComposers.removePaste(sharedTarget,id):sharedComposers.editPaste(sharedTarget,id,text)):changePastedTexts(draftTarget.current,current=>text===undefined?current.filter(p=>p.id!==id):current.map(p=>p.id===id?{...p,text}:p));};
-  const justCollapsed=useRef<{id:string;caret:number;draft:string;generation:string|undefined;text:string}|undefined>(undefined),inlineOverride=useRef<number|undefined>(undefined);
-  const [pasteCaption,setPasteCaption]=useState(''),[pasteAnnouncement,setPasteAnnouncement]=useState(''),pasteCaptionTimer=useRef<ReturnType<typeof setTimeout>|undefined>(undefined);
-  const announcePaste=(lines:number)=>{const mod=/mac/i.test(navigator.platform)?'⌘Z':'Ctrl+Z';setPasteAnnouncement(`Pasted ${lineLabel(lines)} as an attachment. Press ${mod} to paste inline.`);setPasteCaption(`Pasted as attachment · ${mod} to paste inline`);clearTimeout(pasteCaptionTimer.current);pasteCaptionTimer.current=setTimeout(()=>{setPasteCaption('');setPasteAnnouncement('');},6000);};
-  const insertPasteText=(text:string)=>{const area=input.current;if(!area)return;const wasBrowsing=promptHistory.browsing;if(wasBrowsing)promptHistory.onDraftChange();const base=wasBrowsing?draftLatest.current:area.value;const result=insertDraftText(base,text,wasBrowsing?base.length:area.selectionStart);area.focus();updateDraft(result.text);requestAnimationFrame(()=>{area.setSelectionRange(result.caret,result.caret);});};
-  const [contextOpen, setContextOpen] = useState(false);
-  const memoryPrompt = useMemo(() => {try {return serializeComposerPrompt(draft, pastes, excerpts);} catch {return undefined;}}, [draft, pastes, excerpts]);
-  const memoryOwner = thread?.projectId && !threadParent(thread) && !delegatedThread(thread) && draftProject.context?.threadId === thread.id && draftProject.context.project.id === thread.projectId && draftProject.context.project.authority.kind === 'local' ? {projectId: thread.projectId, threadId: thread.id, accountId: thread.accountId ?? null} : undefined;
-  const preparedMemory = useProjectMemoryPreparation(memoryOwner && memoryPrompt !== undefined && modelId ? {owner: memoryOwner, prompt: memoryPrompt, modelId, thinkingLevel: thinkingLevel || null, ownerVersion: JSON.stringify([thread?.epoch, thread?.sessionPath, thread?.workspaceId, Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right))])} : undefined, contextOpen, busy || working || Boolean(shared && sharedState.retry));
-  const contextAnchor = useRef<HTMLButtonElement>(null);
-  const preferences = getPreferences(snapshot.settings);
-
-  const [dragging, setDragging] = useState(false);
-  const input = useRef<HTMLTextAreaElement>(null), commands = useRef<ComposerCommandsHandle>(null), modelPicker = useRef<ModelPickerHandle>(null), historySearch = useRef<PromptHistorySearchHandle>(null), openedModelRequest = useRef<number | undefined>(undefined);
-  const [skillOwner,setSkillOwner]=useState(key);
-  const dismissedModelNotice=useRef<Set<string>>(new Set());const[,setModelNoticeTick]=useState(0);
-  useEffect(()=>{dismissedModelNotice.current=new Set();},[key]);
-  const localSkills = useComposerSkills(skillOwner, !shared), skills = shared ? sharedState.skills ?? [] : localSkills.skills;
-  const skillsReady = shared || localSkills.ready;
-  const retry = shared && sharedState.retry;
-  const [draftMode,setDraftMode]=useState<'plan'|'build'>('build');
-  useEffect(()=>{if(thread)return;let active=true;void journalRead<string>('mode:'+key).then(value=>{if(active)setDraftMode(value==='plan'?'plan':'build');}).catch(()=>{});return()=>{active=false;};},[key,thread?.id]);
-  useEffect(()=>{if(modelPickerRequest===undefined||openedModelRequest.current===modelPickerRequest||!models.length||working||busy)return;openedModelRequest.current=modelPickerRequest;modelPicker.current?.open();onModelPickerOpened?.(modelPickerRequest);},[modelPickerRequest,models,working,busy,onModelPickerOpened]);
-  const file = useRef<HTMLInputElement>(null);
-  const ghost = useRef<HTMLDivElement>(null);
-  const resources = snapshot.resources.filter(item => item.threadId === thread?.id);
-  const catalogEmpty = models.length === 0, selectionMissing = !catalogEmpty && Boolean(modelId) && !models.some(model => model.id === modelId), boundCatalogEmpty = catalogEmpty && Boolean(thread?.modelId), unboundCatalogEmpty = catalogEmpty && !thread?.modelId;
-  const unavailable = boundCatalogEmpty || unboundCatalogEmpty || selectionMissing || !models.some(model => model.id === modelId);
-  const enhanceModelId = thread?.modelId ?? modelId;
-  const enhanceSupported = isSubscriptionProviderId(enhanceModelId.split('/')[0]);
-  const draftBytes = useMemo(() => new TextEncoder().encode(draft).length, [draft]);
-  const enhanceEligible = ready && !busy && !working && !unavailable && enhanceSupported;
-  const enhanceButton = useRef<HTMLButtonElement>(null);
-  const [composing, setComposing] = useState(false);
-  const enhance = useComposerEnhance({
-    journalKey: `draft:${draftTarget.current}`,
-    owner: () => JSON.stringify([draftTarget.current, thread?.id ?? null, thread?.projectId ?? null, thread?.workspaceId ?? null, enhanceModelId, shared]),
-    text: () => draftLatest.current,
-    target: () => thread ? { kind: 'thread' as const, threadId: thread.id, ...(thread.modelId ? {} : { modelId }) } : { kind: 'new' as const, modelId },
-    eligible: () => enhanceEligible,
-    input, button: enhanceButton,
-  });
-  useEffect(() => { enhance.invalidate(); }, [key, thread?.id, thread?.epoch, thread?.modelId, thread?.accountId, thread?.projectId, thread?.workspaceId, modelId, shared]);
-  useEffect(() => { if (busy || working || !ready) enhance.invalidate(); }, [busy, working, ready]);
-  const enhanceDisabled = !enhanceEligible || composing || !draft.trim() || draftBytes > ENHANCE_MAX_DRAFT_BYTES;
-  const enhanceReason = draft.trim() && !enhance.pending && ready && !busy && !working && !enhanceSupported ? ENHANCE_UNAVAILABLE_TEXT : '';
-  const project=resources.find(resource=>resource.kind==='project');const changes=useMemo(()=>recordedChangeSummary(snapshot.data,thread?.id),[snapshot.data,thread?.id]);
-  const historyTitles = useMemo(() => new Map(snapshot.threads.map(item => [item.id, item.title])), [snapshot.threads]);
-  useEffect(()=>{const model=models.find(model=>model.id===modelId);if(model&&thinkingLevel&&!model.thinkingLevels?.includes(thinkingLevel))chooseThinking('');},[models,modelId,thinkingLevel]);
-  useEffect(() => { if (shared) return; let current = true; void journalRead<string>(`draft:${key}`).then(value => { if (current) { setDraft(value ?? ''); setReady(true); } }).catch(() => { if (current) { setReady(true); setError('Draft recovery is unavailable. Keep this tab open until your message is sent.'); } }); return () => { current = false; }; }, [key, shared]);
-  const emptyConversation = !thread || (!snapshot.messages.some(message => message.threadId === thread.id) && !snapshot.messagesTruncated?.[thread.id]);
-  const hasReplies = Boolean(thread) && !emptyConversation;
-  const autofocusKey = useRef<string | undefined>(undefined);
-  useEffect(() => {
-    if (autofocusKey.current === key) return;
-    if (!emptyConversation || !ready || busy || working || predictionBlocked) return;
-    if (draft || document.querySelector('[role="dialog"],.ui-modal')) { autofocusKey.current = key; return; }
-    // A floating/docked surface remounting on restore must not steal focus it did not ask for.
-    if (restoredSurface && navigator.userActivation?.isActive === false) return;
-    if (document.activeElement instanceof HTMLElement && document.activeElement !== document.body) return;
-    autofocusKey.current = key;
-    input.current?.focus({ preventScroll: true });
-  }, [key, emptyConversation, ready, busy, working, predictionBlocked, draft, restoredSurface]);
-  useLayoutEffect(() => {
-    const restore=composerFocusRestores.get(key);
-    if(!restore)return;
-    const textarea=input.current,form=textarea?.closest('form');
-    if(!textarea||!form||!ready||textarea.disabled)return;
-    takeComposerFocusRestore(key);
-    if(restore.composing()||predictionBlocked||document.querySelector('[role="dialog"],.ui-modal'))return;
-    const active=document.activeElement;
-    if(active instanceof HTMLElement&&active!==document.body&&active!==restore.origin&&active!==textarea)return;
-    textarea.focus({preventScroll:true});
-    textarea.setSelectionRange(restore.caret,restore.caret);
-  });
-  useEffect(() => shared ? undefined : journalSubscribe(`draft:${key}`, value => { if (draftTarget.current === key) { prediction.dismiss(); setDraft(typeof value === 'string' ? value : ''); } }), [key, shared]);
-  const promptHistory = usePromptHistory({ messages: snapshot.messages, threads: snapshot.threads, truncated: snapshot.messagesTruncated?.[thread?.id ?? ''] ?? 0, threadId: thread?.id, draft, write: value => updateDraft(value), input, disabled: !ready || busy });
-  const prediction = useComposerPrediction({ thread, snapshot, modelId, enabled: preferences.composerPredictions, ready, blocked: predictionBlocked || busy || unavailable || contextOpen || promptHistory.browsing || enhance.pending, draft, generation: journalGeneration(`draft:${key}`), input });
-  useLayoutEffect(() => {
-    const textarea = input.current;
-    if (!textarea) return;
-    const resize = () => {
-      textarea.style.height = 'auto';
-      const limit = Number.parseFloat(getComputedStyle(textarea).maxHeight) || 220;
-      if (ghost.current) ghost.current.hidden = false;
-      const previewHeight = ghost.current?.scrollHeight ?? 0;
-      const oversizedPreview = previewHeight > limit;
-      // A whole-message preview must be fully visible before it can be accepted.
-      if (ghost.current) ghost.current.hidden = oversizedPreview;
-      if (oversizedPreview) prediction.dismiss();
-      textarea.style.height = `${Math.min(limit, Math.max(textarea.scrollHeight, oversizedPreview ? 0 : previewHeight))}px`;
-    };
-    resize(); const observer = new ResizeObserver(resize); observer.observe(textarea.parentElement!); if (ghost.current) observer.observe(ghost.current);
-    return () => observer.disconnect();
-  }, [draft, prediction.candidate, preferences.fontSize, preferences.promptFont]);
-  const updateDraft = (value: string) => { prediction.dismiss(); justCollapsed.current=undefined; setPasteCaption(''); draftLatest.current = value; setDraft(value); if (sharedComposers && sharedTarget) {void sharedComposers.edit(sharedTarget, value); return;} void journalWrite(`draft:${draftTarget.current}`, value).catch(() => setError('Draft could not be stored locally. Keep this tab open.')); };
-  useLayoutEffect(() => {
-    if (!starterInput) return;
-    starterInput.current = ready ? value => {
-      updateDraft(value);
-      const element = input.current;
-      requestAnimationFrame(() => { if (element?.isConnected && element.value === value) { element.focus(); element.setSelectionRange(value.length, value.length); } });
-    } : null;
-    return () => { starterInput.current = null; };
-  });
-  const acceptPrediction = () => {
-    // Recheck synchronously if zoom, font loading or resize beats the observer.
-    if (ghost.current && input.current && (ghost.current.hidden || ghost.current.scrollHeight > input.current.clientHeight)) { prediction.dismiss(); return false; }
-    const value = prediction.take(); if (value === null) return false; updateDraft(value); requestAnimationFrame(() => { input.current?.focus(); input.current?.setSelectionRange(value.length, value.length); }); return true;
-  };
-  const migrateDraft = async (id: string, fallback = draft, retireSource = false) => {
-    const source = id !== key ? await journalReadRecord<string>(`draft:${key}`) : undefined;
-    // New keystrokes follow the copied draft while snapshot/selection is pending.
-    draftTarget.current = id;setSkillOwner(id);
-    if(id!==key){
-      await journalWrite('thinking:'+id,thinkingLatest.current);
-      const chosen=await journalReadRecord(modelChoiceKey(key));
-      if(chosen){await journalWrite(modelChoiceKey(id),chosen.value);if(retireSource)await journalCompareAndSwap(modelChoiceKey(key),chosen.generation,'');}
-      const explicit=await journalReadRecord(thinkingExplicitKey(key));
-      if(explicit){await journalWrite(thinkingExplicitKey(id),explicit.value);if(retireSource)await journalCompareAndSwap(thinkingExplicitKey(key),explicit.generation,'');}
-      const selected=await journalReadRecord(skillDraftKey(key));
-      await journalWrite(skillDraftKey(id),readSkillBindings(selected?.value));
-      if(retireSource&&selected)await journalCompareAndSwap(skillDraftKey(key),selected.generation,[]);
-      const pasted=await journalReadRecord(pasteDraftKey(key));
-      await journalWrite(pasteDraftKey(id),readPastedTexts(pasted?.value));
-      if(retireSource&&pasted)await journalCompareAndSwap(pasteDraftKey(key),pasted.generation,[]);
-      if(!thread&&draftMode==='plan')await command('thread.mode',{mode:'plan'},id);
-    }
-    const generation = id !== key ? await journalWrite(`draft:${id}`, source?.value ?? fallback) : journalGeneration(`draft:${key}`);
-    if (id !== key && retireSource && source) await journalCompareAndSwap(`draft:${key}`, source.generation, '');
-    return { source, generation };
-  };
-  const fail = (cause: unknown) => { setError(messageOf(cause)); setLocalResumeRequired(cause instanceof ApiError && cause.code === 'RESUME_REQUIRED'); };
-  const dismissError = () => { setError(''); setLocalResumeRequired(false); if (sharedComposers && sharedTarget) sharedComposers.clearError(sharedTarget); };
-  const [resuming, setResuming] = useState(false);
-  const resume = () => {
-    if (!thread || !modelId || resuming) return;
-    dismissError(); setResuming(true);
-    void journalRead<string>('thinking:'+thread.id).then(level=>command('run.resume',{modelId,thinkingLevel:level===undefined?(thread.thinkingLevel??null):(level||null)},thread.id)).then(()=>refresh()).catch(cause=>{fail(cause);toast("Couldn't resume. Try again",{tone:'error',durationMs:5000,action:{label:'Retry',onClick:resume}});}).finally(()=>setResuming(false));
-  };
-  const effectiveDraft = promptHistory.browsing ? promptHistory.shown : draft;
-  const send = async () => {
-    enhance.invalidate();
-    if (busy || !skillsReady || !shared&&(!excerptsReady||!pastesReady) || !effectiveDraft.trim() && !excerpts.length && !pastes.length && !retry) return;
-    if (promptHistory.browsing) promptHistory.onDraftChange();
-    const sideCommand=!retry&&/^\/(?:btw|side)(?:\s|$)/i.exec(effectiveDraft.trim());
-    if(sideCommand){
-      if(!thread){setError('Start a main conversation before asking a side question.');return;}
-      if(skills.length){setError('Selected skills apply only to the main conversation. Remove them before sending a side question.');return;}
-      if(pastes.length){setError("Side questions can't include pasted text. Insert it as text or remove it.");return;}
-      const generation=journalGeneration(`draft:${key}`);setError('');
-      try{await onSide(effectiveDraft.trim().slice(sideCommand[0].length).trim());await journalCompareAndSwap(`draft:${key}`,generation,'');}catch(cause){fail(cause);}
-      return;
-    }
-    if (working && workbench?.draft?.sendMode !== 'AFTER_CURRENT' || unavailable) return;
-    const composerForm=input.current?.closest('form'),restoreFocus=Boolean(composerForm&&composerForm.contains(document.activeElement)),restoreCaret=input.current?.selectionStart??0,restoreOrigin=document.activeElement;
-    const composingAfterSend={composing:false};
-    const compositionStarted=()=>{composingAfterSend.composing=true;};
-    document.addEventListener('compositionstart',compositionStarted,true);
-    try{await runAction(async () => {
-      setError('');
-      const submittedDraft = effectiveDraft, submittedSkills = skills.slice(), submittedThinking = thinkingLatest.current || null;
-      const submittedGeneration = journalGeneration(`draft:${key}`), submittedExcerptGeneration = journalGeneration(excerptDraftKey(key)), submittedPasteGeneration = journalGeneration(pasteDraftKey(key));
-      let submittedPrompt = submittedDraft;
-      let failedSend: SendErrorPayload | undefined, accepted = false, submittedThreadId: string | undefined;
-      const queueFocusRestore=(id:string,success:boolean)=>{if(restoreFocus)trackComposerFocusRestore(id,success?0:restoreCaret,restoreOrigin,()=>composingAfterSend.composing);};
-      try {
-        const submittedExcerpts=readTerminalExcerpts(excerpts,thread?.projectId?{projectId:thread.projectId,threadId:thread.id}:undefined);
-        const submittedPastes=readPastedTexts(pastes);
-        submittedPrompt = serializeComposerPrompt(submittedDraft, submittedPastes, submittedExcerpts);
-        const requestContextId = retry ? undefined : preparedMemory.requestContextId({prompt: submittedPrompt, modelId, thinkingLevel: submittedThinking});
-        let migrated: Awaited<ReturnType<typeof migrateDraft>> | undefined;
-        const id = await ensureThread(async id => { migrated = await migrateDraft(id, submittedDraft, true); });
-        submittedThreadId=id;
-
-        if (sharedComposers) {
-          const target: ConversationComposerTarget = {kind: 'conversation', projectId:thread?.projectId, workspaceId:thread?.workspaceId, threadId: id, modelId, working};
-          await sharedComposers.prepare(target); await sharedComposers.submit(target, {sourceContextVisible:Boolean(workbench?.draft&&workbench.owner?.threadId===id),thinkingLevel: submittedThinking, ...(requestContextId ? {requestContextId} : {}),submission:{content:submittedDraft,generation:id===key?submittedGeneration:migrated&&migrated.source?.generation===submittedGeneration?migrated.generation:undefined,skills:submittedSkills,excerpts:submittedExcerpts,excerptGeneration:submittedExcerptGeneration,pastes:submittedPastes,pasteGeneration:submittedPasteGeneration}});
-          const completion=sharedComposers.getSnapshot(target);
-          queueFocusRestore(id,!completion.error&&!completion.retry);
-          await refresh(); return;
-        }
-        if(workbench?.draft?.sourceRefs.length||workbench?.draft?.sendMode==='AFTER_CURRENT')throw Error('Source-aware sending is unavailable in this composer. The draft was retained.');
-        const sendPayload = { content: submittedPrompt, modelId, thinkingLevel:submittedThinking, ...(requestContextId ? {requestContextId} : {}), ...(submittedSkills.length?{skills:submittedSkills.map(binding=>binding.ref)}:{}) };
-        failedSend = {content:submittedPrompt,modelId,threadId:id,retry:()=>command('message.send',sendPayload,id,pendingSend.current.issue({type:'message.send',threadId:id,payload:sendPayload})),accepted:async()=>{
-          pendingSend.current.settle();
-          await clearAcceptedSkills(skillDraftKey(id),submittedSkills);
-          await clearAcceptedExcerpts(id,submittedExcerptGeneration);
-          await clearAcceptedPastes(id,submittedPastes);
-          await journalCompareAndSwap(`draft:${key}`, submittedGeneration, '');
-          if (id !== key && migrated && migrated.source?.generation === submittedGeneration) await journalCompareAndSwap(`draft:${id}`, migrated.generation, '');
-        }};
-        await failedSend.retry(); accepted = true;
-        await failedSend.accepted();
-        queueFocusRestore(id,true);
-        await refresh();
-      } catch (error) {
-        // A thrown send never leaks its exception text into the transcript:
-        // the owning thread renders a fixed-copy .send-error-row with retry.
-        console.error(error);
-        queueFocusRestore(submittedThreadId??key,accepted);
-        if (failedSend && !accepted && onSendError) onSendError(failedSend);
-        else if (accepted) fail(Error(acceptedSendUpdateError));
-        else fail(onSendError ? Error('The conversation could not finish updating. Review the retained draft before sending again.') : error);
-        if (key === 'new') reportError(messageOf(error));
-      }
-    });}finally{document.removeEventListener('compositionstart',compositionStarted,true);}
-  };
-  const upload = async (files: FileList | File[]) => {
-    const selectedFiles = Array.from(files);
-    await runAction(async () => {
-      setError('');
-      try {
-        for (const item of selectedFiles) if (item.size > 20 * 1024 * 1024) throw new Error(`${item.name} is larger than the 20 MB attachment limit.`);
-        const id = await ensureThread(id => migrateDraft(id, draft, true));
-        for (const item of selectedFiles) {
-          const base64 = await new Promise<string>((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(String(reader.result).split(',')[1] ?? ''); reader.onerror = () => reject(reader.error); reader.readAsDataURL(item); });
-          await command('resource.upload', { name: item.name, mimeType: item.type || 'application/octet-stream', base64 }, id);
-        }
-        await refresh();
-      } catch (error) { fail(error); if (key === 'new') reportError(messageOf(error)); }
-    });
-  };
-  const addResource = () => {
-    const opener = document.activeElement as HTMLElement | null;
-    return runAction(async () => {
-      try { const id = await ensureThread(id => migrateDraft(id, draft, true)); openResource(id, opener); }
-      catch (error) { reportError(messageOf(error)); }
-    });
-  };
-  const chooseMode=async(mode:'plan'|'build')=>{
-    if(working||busy)throw Error('Wait for the active run to finish to change mode.');
-    if(!thread){await journalWrite('mode:'+key,mode);setDraftMode(mode);return;}
-    await command('thread.mode',{mode},thread.id);await refresh();
-  };
-  const [publishReview,setPublishReview]=useState<{projectId:string;threadId:string}|null>(null);
-  const [publishTick,setPublishTick]=useState(0);
-  const handlePublished=useCallback(()=>setPublishTick(value=>value+1),[]);
-  const preparePR=async()=>{
-    const projectId=thread?.projectId;
-    if(projectId&&thread){
-      // workspace.publishV1: a writable managed copy opens the review sheet; other states keep the prompt-insertion behaviour.
-      try{await loadPublishDraft(projectId,thread.id);setPublishReview({projectId,threadId:thread.id});return;}catch(cause){
-        if(cause instanceof ApiError&&cause.code==='GITHUB_AUTH_REQUIRED'){setPublishReview({projectId,threadId:thread.id});return;}
-        if(!(cause instanceof ApiError&&(cause.code==='CAPABILITY_DENIED'||cause.code==='PROJECT_READ_ONLY'||cause.code==='NOT_FOUND')))throw cause;
-      }
-    }
-    const intent='Create a pull request for the current changes.';const current=draftLatest.current;updateDraft(current.startsWith(intent)?current:intent+(current.trim()?'\n\n'+current:''));input.current?.focus();
-  };
-
-  // R13: surfaces (e.g. the secret check sheet) insert requests into this thread's
-  // draft through the registry - insert only, never send.
-  useEffect(()=>{if(!thread)return;const target={threadId:thread.id,insert:(text:string)=>{const current=draftLatest.current;updateDraft(current.startsWith(text)?current:text+(current.trim()?'\n\n'+current:''));input.current?.focus();}};return registerComposerInsert(target);},[thread?.id]);
-
-  return <div className="composer-dock" data-composer-thread={thread?.id} ref={dockRef}>
-    {publishReview&&<PublishReviewSheet projectId={publishReview.projectId} threadId={publishReview.threadId} onClose={()=>setPublishReview(null)} onPublished={handlePublished}/>}
-    {thread?.projectId&&<ThreadPullRequestCard key={publishTick} projectId={thread.projectId} threadId={thread.id} onOpenPanel={openPullRequestPanel}/>}
-    {thread && !working && ['stopped', 'interrupted', 'failed'].includes(thread.status) && <div className="resume-strip" role="status"><span>{thread.status === 'interrupted' ? 'This session was interrupted.' : thread.status === 'stopped' ? 'Agent stopped. Your work is saved.' : 'The agent could not finish this run.'}</span><button className="secondary" disabled={!modelId || resuming} title={!modelId ? 'Choose an available model before resuming.' : undefined} onClick={resume} aria-busy={resuming || undefined}>{resuming ? <><Spinner size={12} />Resuming…</> : <>Resume<ChevronRight size={13} /></>}</button></div>}
-    {localSkills.error&&!shared&&<p role="alert" className="composer-error">{localSkills.error}</p>}
-    {error && <div className="composer-error" role="alert"><span>{error}</span><span className="composer-error-actions">{resumeRequired&&thread&&<button className="quiet" disabled={!modelId} onClick={resume}>Resume thread</button>}<button className="icon-button" aria-label="Dismiss composer error" onClick={dismissError}><X size={14} /></button></span></div>}
-    {working && draft.trim() && !(workbench?.enabled && workbench.draft?.sendMode === 'AFTER_CURRENT') && !/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim()) && <p className="composer-hint">The agent is working. Start the message with /btw to send a side question.</p>}
-    <ComposerView className={dragging ? 'dragging' : ''} onSubmit={event => { event.preventDefault(); void send(); }} onDragOver={event => { event.preventDefault(); setDragging(true); }} onDragLeave={event => { if (!event.currentTarget.contains(event.relatedTarget as Node)) setDragging(false); }} onDrop={event => { event.preventDefault(); setDragging(false); if (event.dataTransfer.files.length) void upload(event.dataTransfer.files); }}>
-      <WorkbenchComposer title={displayThreadTitle(thread)} working={working} disabled={busy||!ready||retry}/>
-      <ComposerAttachments resources={resources} excerpts={excerpts} pastes={pastes} disabled={busy||!ready||retry} onEditExcerpt={(id,text)=>updateExcerpt(id,text)} onRemoveExcerpt={id=>updateExcerpt(id)} onEditPaste={(id,text)=>updatePaste(id,text)} onRemovePaste={id=>updatePaste(id)} onInsertPaste={(id,text)=>{insertPasteText(text);void updatePaste(id);}} onRemoveResource={resource=>command('resource.revoke',{resourceId:resource.id},thread?.id??'').then(()=>refresh()).catch(cause=>{setError(`Could not remove ${resource.label}: ${messageOf(cause)}`);throw cause;})} removeBlocked={thread&&delegatedThread(thread)?'read-only':undefined} timeFormat={getPreferences(snapshot.settings).timeFormat}/>
-      <ComposerSkillBindings bindings={skills} retry={retry} onRemove={id=>{void (sharedComposers&&sharedTarget?sharedComposers.removeSkill(sharedTarget,id):localSkills.remove(id)).catch(cause=>fail(cause));}}/>
-      <ComposerCommands ref={commands} input={input} draft={draft} threadId={thread?.id} projectId={thread?.projectId} disabled={!ready||!skillsReady||busy||predictionBlocked} mode={thread?.mode??draftMode} onDraft={updateDraft} onModel={()=>modelPicker.current?.open()} onMode={chooseMode} skills={skills} onSkill={(_entry,binding)=>sharedComposers&&sharedTarget?sharedComposers.addSkill(sharedTarget,binding):localSkills.add(binding)}/>
-      <PromptHistorySearch ref={historySearch} input={input} open={promptHistory.searchOpen} entries={promptHistory.entries} titles={historyTitles} onClose={promptHistory.closeSearch} onChoose={promptHistory.choose}/>
-
-      <div className="composer-entry-row">
-      <div className="composer-input">
-
-        <textarea ref={input} aria-label="Message" aria-keyshortcuts={ariaKeyShortcuts(['prompt-history-previous', 'prompt-history-next', 'prompt-history-search'])} spellCheck={preferences.composerSpellcheck} placeholder={prediction.candidate ? '' : dragging ? 'Drop files to attach' : compact ? 'Ask…' : 'Ask anything…'} value={promptHistory.browsing ? promptHistory.shown : draft} disabled={!ready} onBlur={() => { justCollapsed.current = undefined; }} onChange={event => { promptHistory.onDraftChange(); updateDraft(event.target.value); }} onPaste={event => {
-          prediction.dismiss();
-          const images = pastedImageFiles(event.clipboardData, new Date());
-          if (images.length) { event.preventDefault(); if (busy || retry) return; void upload(images); return; }
-          if (inlineOverride.current !== undefined && performance.now() - inlineOverride.current < 500) { inlineOverride.current = undefined; enhance.invalidate(); return; }
-          const raw = event.clipboardData?.getData('text/plain');
-          if (!raw?.trim()) return;
-          const text = normalizePaste(raw), bytes = new TextEncoder().encode(text).length;
-          if (bytes > PASTED_TEXT_MAX_BYTES) { event.preventDefault(); setError(`This paste is ${Math.ceil(bytes / 1024)} KB. Gen sends at most 64 KB per message. Attach it as a file instead.`); return; }
-          if (busy || retry || !shouldCollapse(text, preferences.pasteCollapse) || pastes.length >= PASTED_TEXT_MAX_COUNT) { enhance.invalidate(); return; }
-          event.preventDefault();
-          const area = event.currentTarget;
-          if (area.selectionStart !== area.selectionEnd) document.execCommand('delete');
-          const chip: PastedText = {version: 1, id: crypto.randomUUID(), createdAt: new Date().toISOString(), text};
-          const caret = area.selectionStart;
-          justCollapsed.current = {id: chip.id, caret, draft: draftLatest.current, generation: journalGeneration(`draft:${key}`), text};
-          void (sharedComposers && sharedTarget ? sharedComposers.addPaste(sharedTarget, chip) : changePastedTexts(draftTarget.current, current => [...current, chip])).then(() => announcePaste(countLines(text))).catch(cause => {
-            if (area.isConnected) {
-              area.focus(); area.setSelectionRange(caret, caret);
-              if (document.execCommand('insertText', false, text)) updateDraft(area.value);
-              else { const result = insertDraftText(area.value, text, caret); updateDraft(result.text); area.setSelectionRange(result.caret, result.caret); }
-            }
-            setError(cause instanceof Error ? cause.message : 'Pasted text could not be stored. Keep this workspace open.');
-          });
-        }} onCompositionStart={() => { prediction.dismiss(); setComposing(true); enhance.invalidate(); }} onCompositionEnd={() => setComposing(false)} onKeyDown={event => {
-
-          if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return;
-          if ((event.ctrlKey || event.metaKey) && event.shiftKey && (event.key === 'v' || event.key === 'V')) { inlineOverride.current = performance.now(); return; }
-          const undo = justCollapsed.current;
-          if ((event.ctrlKey || event.metaKey) && !event.shiftKey && (event.key === 'z' || event.key === 'Z') && undo && draftLatest.current === undo.draft && journalGeneration(`draft:${key}`) === undo.generation && pastes.some(paste => paste.id === undo.id)) {
-            event.preventDefault();
-            justCollapsed.current = undefined;
-            void updatePaste(undo.id);
-            const area = input.current;
-            if (area) {
-              area.focus(); area.setSelectionRange(undo.caret, undo.caret);
-              if (document.execCommand('insertText', false, undo.text)) updateDraft(area.value);
-              else { const result = insertDraftText(area.value, undo.text, undo.caret); updateDraft(result.text); area.setSelectionRange(result.caret, result.caret); }
-            }
-            return;
-          }
-          if (event.key !== 'Control' && event.key !== 'Meta' && event.key !== 'Shift' && event.key !== 'Alt') justCollapsed.current = undefined;
-          const submitKey = event.key === 'Enter' && !event.shiftKey && (preferences.sendShortcut === 'enter' || event.ctrlKey || event.metaKey);
-          if (submitKey && /^\/(?:btw|side)$/i.test(draft.trim())) { event.preventDefault(); void send(); return; }
-          if(commands.current?.keyDown(event))return;
-          if(historySearch.current?.keyDown(event))return;
-          if (promptHistory.keyDown(event)) { prediction.dismiss(); return; }
-          if (prediction.candidate && event.key === 'Escape' && !event.shiftKey && !event.ctrlKey && !event.altKey && !event.metaKey) { event.preventDefault(); event.stopPropagation(); prediction.dismiss(); return; }
-
-          if (event.key === 'Tab' && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey && acceptPrediction()) { event.preventDefault(); return; }
-          if (submitKey) { event.preventDefault(); void send(); }
-        }} rows={1} />
-        {prediction.candidate && <div ref={ghost} className="composer-prediction-text" aria-hidden="true">{prediction.candidate}</div>}
-      </div>
-      {showTaskActions(thread?.projectId??null)&&<ComposerTaskActions changeSummary={changes} onChanges={inspectChanges} onCreatePR={preparePR} disabled={busy||!ready} working={working}/>}
-      </div>
-      <span className="sr-only" role="status" aria-live="polite" aria-atomic="true">{pasteAnnouncement || (promptHistory.browsing ? `Prompt ${promptHistory.position} of ${promptHistory.total} from history${promptHistory.sourceTitle ? `, from ${promptHistory.sourceTitle}` : ''}` : prediction.candidate ? `Suggested message: ${prediction.candidate} Tab to accept. Escape to dismiss.` : '')}</span>
-      <ComposerModelNotice source={modelResolution?.source} reasoningDropped={modelResolution?.reasoningDropped} projectName={modelResolution?.projectName} droppedLevel={modelResolution?.droppedLevel} modelName={models.find(model=>model.id===modelId)?.name??modelId} dismissed={dismissedModelNotice.current.has(key)} onChooseModel={()=>modelPicker.current?.open()} onEditProjectDefaults={onEditProjectDefaults} onDismiss={()=>{dismissedModelNotice.current.add(key);setModelNoticeTick(value=>value+1);}}/>
-      {enhance.message && <div className="composer-enhance-status" role="status" aria-live="polite" aria-atomic="true">{enhance.pending && <span className="composer-enhance-ring" aria-hidden="true" />}<span>{enhance.message}</span>{enhance.phase === 'applied' && <button type="button" className="composer-enhance-undo" onClick={enhance.restore}>Undo</button>}</div>}
-      <ComposerToolbar modelPickerRef={modelPicker} models={models} modelId={modelId} onModelChange={id=>{chooseThinking('');setModelId(id);}} modelSource={modelResolution?.source} modelProjectColor={modelResolution?.projectColor} modelProjectName={modelResolution?.projectName} modelScopeHint={modelResolution?.source==='project'?'Project default · applies to this thread only when changed.':thread?'New conversations only.':'Applies to new tasks.'} onModelNewTask={onNewTask} onModelSettings={setup} thinkingLevel={thinkingLevel} onThinkingChange={chooseThinking} projectLabel={thread?.projectName??project?.label} changeSummary={changes} threadProjectId={thread?.projectId??null} onProject={async()=>{if(!selectProject){await addResource();return;}const opener=document.activeElement as HTMLElement|null;selectProject(thread?.id,opener,thread?undefined:id=>migrateDraft(id,draftLatest.current,true));}} onChanges={inspectChanges} onCreatePR={preparePR} onTranscript={text=>{const current=draftLatest.current;updateDraft(current+(current&&!/\s$/.test(current)?' ':'')+text);}} disabled={busy||!ready} working={working} separateActions
-        enhance={<button ref={enhanceButton} type="button" className={`composer-tool composer-enhance ${enhance.pending ? 'is-pending' : ''}`} aria-label={enhance.pending ? 'Cancel enhancement' : 'Enhance prompt'} title={enhance.pending ? 'Cancel enhancement' : 'Rewrite this draft before sending'} disabled={!enhance.pending && enhanceDisabled} onClick={() => { if (enhance.pending) { enhance.cancel(); return; } prediction.dismiss(); enhance.start(); }}>{enhance.pending ? <Square size={11} fill="currentColor" /> : <Sparkles size={16} />}<span className="composer-enhance-text">{enhance.pending ? 'Cancel' : 'Enhance'}</span></button>}
-        leading={<>{savedDraftOwner?<SavedDrafts owner={savedDraftOwner} input={input} disabled={busy||!ready||retry||predictionBlocked}/>:savedDraftSlot==='loading'?<button type="button" className="quiet saved-drafts-trigger" disabled title="Loading saved drafts…">Saved drafts</button>:savedDraftSlot==='retry'?<button type="button" className="quiet saved-drafts-trigger" title="Saved drafts are unavailable. Click to retry." onClick={()=>draftProject.refresh()}>Saved drafts</button>:<><button type="button" className="quiet saved-drafts-trigger" disabled aria-describedby={draftsReasonId} title="Start a conversation to save named drafts.">Saved drafts</button><span id={draftsReasonId} className="sr-only">Start a conversation to save named drafts.</span></>}<button type="button" className="icon-button attach-button" aria-label="Attach files" title="Attach files" disabled={busy} onClick={()=>file.current?.click()}><Plus size={18}/></button><input type="file" multiple ref={file} hidden onChange={event=>{if(event.target.files)void upload(event.target.files);event.target.value='';}}/></>}
-        runtime={<>{thread?.accountId!=null&&<span className="composer-account" title="Account for this task">{snapshot.accounts?.find(account=>account.id===thread.accountId)?.label??'Account unavailable'}</span>}<span className="pill runtime-pill" title="Local workspace"><Laptop size={14}/>Local</span>{(()=>{const plan=(thread?.mode??draftMode)==='plan',modeLabel=plan?'Plan':'Build',nextModeLabel=plan?'Build':'Plan',modeName=`Task mode: ${modeLabel}. Switch to ${nextModeLabel}.`;return <button type="button" className="mode-toggle" aria-label={modeName} aria-pressed={plan} title={working||busy?'Wait for the active run to finish to change task mode.':modeName} disabled={working||busy} onClick={()=>{void chooseMode(plan?'build':'plan').catch(cause=>setError(messageOf(cause)));}}>{plan?<PenLine size={15}/>:<Bot size={15}/>}<span>{modeLabel}</span></button>;})()}{preferences.showUsageFooter&&onShowUsage&&<button type="button" className="composer-tool composer-usage-launcher" aria-label={usageOpen?'Hide live usage':'Show live usage'} title={usageOpen?'Hide live usage':'Show live usage'} aria-pressed={usageOpen} onClick={onShowUsage}><Activity size={15}/></button>}</>}
-        context={preferences.showComposerContext&&<span className="context-anchor"><button ref={contextAnchor} type="button" className="icon-button context-button" aria-label="Inspect context usage" aria-expanded={contextOpen} onClick={()=>setContextOpen(value=>!value)}><SlidersHorizontal size={15}/></button><ContextInspector open={contextOpen} anchor={contextAnchor} usage={thread?snapshot.usage[thread.id]:undefined} usageThreadId={thread?.id} thread={thread} hasTranscript={Boolean(thread && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.messagesTruncated?.[thread.id]))} close={()=>setContextOpen(false)} refresh={refresh} memoryRecall={preparedMemory.memoryRecall} memoryPreparation={memoryOwner ? {pending: preparedMemory.pending, error: preparedMemory.error, refresh: preparedMemory.refresh, disabled: busy || working} : undefined}/></span>}
-        trailing={<>{working&&workbench?.enabled&&workbench.draft?.sendMode==='AFTER_CURRENT'&&<button type="button" className="secondary" disabled={busy||!retry&&preparedMemory.blocked||!ready||!effectiveDraft.trim()&&!pastes.length} onClick={()=>void send()}>Queue after current</button>}{working&&/^\/(?:btw|side)(?:\s|$)/i.test(draft.trim())&&<button type="button" className="send-button" aria-label="Send side question" disabled={busy||!ready} onClick={()=>void send()}><ArrowUp size={17}/></button>}<SendStopButton working={working} busy={busy} label={working?'Stop agent':retry?'Retry send':'Send message'} title={working?undefined:unavailable?'Connect an available model in Settings to send.':`Send message (${preferences.sendShortcut==='enter'?'Enter':shortcutKeys('Ctrl+Enter')})`} ariaKeyShortcuts={working?undefined:preferences.sendShortcut==='enter'?'Enter':ariaShortcut('Ctrl+Enter')} ariaDescribedBy={working||!unavailable?undefined:sendReasonId} disabled={working?Boolean(shared&&sharedState.stopping):Boolean(busy||!retry&&preparedMemory.blocked||!skillsReady||unavailable||!effectiveDraft.trim()&&!excerpts.length&&!pastes.length&&!retry||!ready||!shared&&(!excerptsReady||!pastesReady))} onClick={working?()=>{void (sharedComposers && sharedTarget ? sharedComposers.stop(sharedTarget) : command('run.stop',{},thread!.id)).then(()=>refresh()).catch(error=>fail(error));}:()=>void send()}/>{!working&&unavailable?<span id={sendReasonId} className="sr-only">Connect an available model in Settings to send.</span>:null}</>}
-      />
-    </ComposerView>
-    <div className={`composer-caption${preferences.composerPredictions ? ' composer-caption-reserved' : ''}`}>{pasteCaption ? <span className="muted">{pasteCaption}</span> : prediction.candidate ? <span className="composer-prediction-controls"><span className="composer-prediction-keyboard" aria-hidden="true">Tab to accept · Esc to dismiss</span><button type="button" className="composer-prediction-use" onPointerDown={event => event.preventDefault()} onClick={acceptPrediction}>Use suggestion</button></span> : unavailable && !working ? boundCatalogEmpty ? <><span className="composer-caption-copy">The model used by this conversation is unavailable.</span>{' '}<button onClick={setup} aria-label="Connect the original account to reply">Connect the original account to reply.<ChevronRight size={12} /></button></> : selectionMissing ? 'The selected model is unavailable. Choose another model.' : <button onClick={setup} aria-label={hasReplies?'Connect a model to reply':'Connect a model to start'}>{hasReplies?'Connect a model to reply':'Connect a model to start'}<ChevronRight size={12} /></button> : enhanceReason ? <span role="status" className="composer-caption-copy">{enhanceReason}</span> : promptHistory.chip ? <span className={promptHistory.chipExiting ? 'prompt-history-chip prompt-history-chip-out' : 'prompt-history-chip'}><span className="prompt-history-count">History {promptHistory.chip.position} of {promptHistory.chip.total}</span>{promptHistory.chip.sourceTitle ? <span className="prompt-history-source"> · {promptHistory.chip.sourceTitle.length > 28 ? `${promptHistory.chip.sourceTitle.slice(0, 27)}…` : promptHistory.chip.sourceTitle}</span> : null}<span className="prompt-history-hint" aria-hidden="true">↑ older · ↓ newer · Esc restore</span></span> : null}</div>
-  </div>;
-}
-
 function SideThreadComposer({thread,modelId,refresh,onSendError,spellcheck}:{thread:Thread;modelId:string;refresh:()=>Promise<void>;onSendError?:(payload:SendErrorPayload)=>void;spellcheck?:boolean}){
  const key=`side-draft:${thread.sideParentId??threadParent(thread)}:${thread.id}`,[draft,setDraft]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),pendingSend=useRef(commandIdentity());
  useEffect(()=>{let active=true;void journalRead<string>(key).then(value=>{if(active){setDraft(value??'');setReady(true);}}).catch(()=>{if(active)setError('Draft recovery failed. Keep this panel open.');});return()=>{active=false;};},[key]);
@@ -659,7 +221,7 @@ function SideThreadComposer({thread,modelId,refresh,onSendError,spellcheck}:{thr
  const working=Boolean(thread.runId)||thread.status==='working';
  return <form className="canvas-side-composer" onSubmit={event=>{event.preventDefault();if(!ready||busy||working||!modelId||!draft.trim())return;const generation=journalGeneration(key),content=draft.trim(),sendPayload={content,modelId},payload:SendErrorPayload={content,modelId,threadId:thread.id,retry:()=>command('message.send',sendPayload,thread.id,pendingSend.current.issue({type:'message.send',threadId:thread.id,payload:sendPayload})),accepted:async()=>{pendingSend.current.settle();await journalCompareAndSwap(key,generation,'');}};let accepted=false;setBusy(true);setError('');void payload.retry().then(()=>{accepted=true;return payload.accepted();}).then(()=>refresh()).catch(cause=>{console.error(cause);if(accepted)setError(acceptedSendUpdateError);else{onSendError?.(payload);if(!onSendError)setError(messageOf(cause));}}).finally(()=>setBusy(false));}}><label className="sr-only" htmlFor={`side-message-${thread.id}`}>Message to {displayThreadTitle(thread)}</label><textarea id={`side-message-${thread.id}`} aria-label={`Message to ${displayThreadTitle(thread)}`} spellCheck={spellcheck === true} placeholder="Ask a side question…" disabled={!ready} value={draft} onChange={event=>{const value=event.target.value;setDraft(value);void journalWrite(key,value).catch(()=>setError('Draft could not be stored. Keep this panel open.'));}}/><div><small>Side conversation · independent draft</small><button className="secondary" disabled={busy||!ready||working||!modelId||!draft.trim()}>Send</button></div>{error&&<p role="alert" className="error-text">{error}</p>}</form>;
 }
-function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,setup,openResource,browseProject,inspectChanges,reportError,selectProject,liveMessages}:{sharedComposers?:SharedAgentComposers;thread:Thread;snapshot:Snapshot;visible:boolean;blocked:boolean;refresh:()=>Promise<void>;setup:()=>void;openResource:(id:string,opener?:HTMLElement|null)=>void;browseProject:(id:string)=>void;inspectChanges:()=>void;liveMessages:ReadonlySet<string>;selectProject?:(id:string|undefined,opener?:HTMLElement|null,prepare?:PrepareThread)=>void;reportError:(error:string)=>void}){
+function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,setup,openResource,inspectChanges,reportError,selectProject,liveMessages}:{sharedComposers?:SharedAgentComposers;thread:Thread;snapshot:Snapshot;visible:boolean;blocked:boolean;refresh:()=>Promise<void>;setup:()=>void;openResource:(id:string,opener?:HTMLElement|null)=>void;inspectChanges:()=>void;liveMessages:ReadonlySet<string>;selectProject?:(id:string|undefined,opener?:HTMLElement|null,prepare?:PrepareThread)=>void;reportError:(error:string)=>void}){
  const findScope=useRef<HTMLDivElement>(null),findTranscript=useRef<HTMLDivElement>(null);
  const [models,setModels]=useState<ModelInfo[]>([]),[modelId,setModelId]=useState(thread.modelId??''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[history,setHistory]=useState(60),detached=useDetachedSurface({kind:'thread',threadId:thread.id}),pending=usePendingSurface({kind:'thread',threadId:thread.id});const readOnly=delegatedThread(thread),held=Boolean(detached||pending||blocked),request=useRef(0),sideSend=useRef<{submission:string;createId:string;sendId:string;threadId?:string;key?:string;generation?:string}|null>(null);
  const [canvasResolution,setCanvasResolution]=useState<ComposerModelResolution>({});
@@ -714,7 +276,7 @@ function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,s
  },[owner,readOnly,visible,projectContextKey,projectDefaultsStamp]);
  const messages=snapshot.messages.filter(message=>message.threadId===thread.id),working=Boolean(thread.runId)||thread.status==='working';
  const run=async(action:()=>Promise<void>)=>{setBusy(true);try{await action();}finally{setBusy(false);}};
- return <SourceWorkbenchProvider snapshot={snapshot} active={visible&&!held&&!readOnly&&!threadParent(thread)} owner={{threadId:thread.id,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null}} ownerEpoch={`${thread.epoch}:${thread.accountId??''}:${visible}:${held}`}><div ref={findScope} className={`canvas-thread${readOnly?' canvas-thread-delegate':''}`}><div className="canvas-thread-status">{readOnly?'Delegated agent':threadParent(thread)?'Side conversation':'Main conversation'} · {threadStatus(thread)}{detached&&<button className="quiet" onClick={()=>void window.harnessDesktop?.focus(detached.id)}>Focus native window</button>}</div><ConversationFind ownerKey={thread.id} transcript={findTranscript} scope={findScope} active={visible} empty={!messages.length} onLoadEarlier={messages.length>history?()=>setHistory(value=>value+60):undefined}/>{visible&&<div ref={findTranscript} className="canvas-thread-transcript" role="log" aria-label={`${displayThreadTitle(thread)} messages`}>{messages.length>history&&<button className="quiet" onClick={()=>setHistory(value=>value+60)}>Load earlier messages</button>}{messages.slice(-history).map(message=><div key={message.id} data-message-id={message.id} data-arrival={liveMessages.has(message.id)?'true':undefined} data-conversation-text className={`message message-${message.role}`}><span className="sr-only">{message.role}</span><CopyButton text={message.content} label="Copy message"/>{message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><Markdown text={message.content}/></SourceMessage>:message.role==='user'?<UserPromptDisclosure text={message.content}/>:<Markdown text={message.content}/>}{message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}</div>)}{!messages.length&&<p className="muted">No messages yet.</p>}{error&&<p role="alert" className="error-text">{error}</p>}{(sendError||thread.error)&&<div className="send-error-row" role="alert"><AlertCircle size={14} aria-hidden="true"/><span>{(sendError?.attempts??0)>0?'Still can’t send this message. ':'This message could not be sent. '}<button type="button" className="send-error-retry" disabled={busy||!modelId&&!(sendError?.payload?.modelId)} onClick={retrySend}>Try again.</button></span></div>}{!readOnly&&working&&<button className="quiet" disabled={busy} onClick={()=>void run(async()=>{await stopConversation(thread, sharedComposers);await refresh();}).catch(cause=>setError(messageOf(cause)))}>Stop</button>}{!readOnly&&['stopped','interrupted','failed'].includes(thread.status)&&<button className="secondary" disabled={busy||!modelId} onClick={()=>void run(async()=>{await command('run.resume',{modelId},thread.id);await refresh();}).catch(cause=>setError(messageOf(cause)))}>Resume</button>}</div>}{visible&&<><VerificationPanel threadId={thread.id}/><ToolProgramPanel threadId={thread.id} ownerKey={JSON.stringify([thread.id,thread.runId,thread.epoch,thread.accountId??null,thread.projectId??null,thread.workspaceId??null])}/></>}{visible&&<ControlConsentPanel threadId={thread.id}/>}{visible&&!readOnly&&thread.projectId&&<DependencyCheckCard key={thread.id} threadId={thread.id} projectId={thread.projectId}/>}{readOnly?<div className="canvas-thread-readonly">Read-only transcript.</div>:<div inert={held} style={{display:'contents'}}>{threadParent(thread)?<SideThreadComposer thread={thread} modelId={modelId} refresh={refresh} onSendError={reportSendError} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:<Composer restoredSurface sharedComposers={sharedComposers} selectProject={selectProject} key={thread.id} thread={thread} snapshot={snapshot} models={models} modelId={modelId} setModelId={id=>{setModelId(id);choiceJournal.current=null;void journalWrite(modelChoiceKey(thread.id),id).catch(()=>setError('The model choice could not be saved.'));}} modelResolution={canvasResolution} ensureThread={async prepare=>{await prepare(thread.id);return thread.id;}} busy={busy} runAction={run} refresh={refresh} setup={setup} openResource={openResource} browseProject={browseProject} inspectChanges={inspectChanges} reportError={reportError} onSendError={reportSendError} predictionBlocked={held||!visible} onSide={async content=>{if(!content.trim())return;const submission=`${content}${modelId}`;let flow=sideSend.current;if(flow?.submission!==submission)flow=sideSend.current={submission,createId:crypto.randomUUID(),sendId:crypto.randomUUID()};if(!flow.threadId){const receipt=await command('thread.create',{sideParentId:thread.id,title:content.slice(0,65)},undefined,flow.createId);const side=receipt.result as Thread,key=`side-draft:${thread.id}:${side.id}`,generation=await journalWrite(key,content);flow.threadId=side.id;flow.key=key;flow.generation=generation;await refresh();}await command('message.send',{content,modelId},flow.threadId,flow.sendId);await journalCompareAndSwap(flow.key!,flow.generation!,'');sideSend.current=null;await refresh();}}/>}</div>}</div></SourceWorkbenchProvider>;
+ return <SourceWorkbenchProvider snapshot={snapshot} active={visible&&!held&&!readOnly&&!threadParent(thread)} owner={{threadId:thread.id,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null}} ownerEpoch={`${thread.epoch}:${thread.accountId??''}:${visible}:${held}`}><div ref={findScope} className={`canvas-thread${readOnly?' canvas-thread-delegate':''}`}><div className="canvas-thread-status">{readOnly?'Delegated agent':threadParent(thread)?'Side conversation':'Main conversation'} · {threadStatus(thread)}{detached&&<button className="quiet" onClick={()=>void window.harnessDesktop?.focus(detached.id)}>Focus native window</button>}</div><ConversationFind ownerKey={thread.id} transcript={findTranscript} scope={findScope} active={visible} empty={!messages.length} onLoadEarlier={messages.length>history?()=>setHistory(value=>value+60):undefined}/>{visible&&<div ref={findTranscript} className="canvas-thread-transcript" role="log" aria-label={`${displayThreadTitle(thread)} messages`}>{messages.length>history&&<button className="quiet" onClick={()=>setHistory(value=>value+60)}>Load earlier messages</button>}{messages.slice(-history).map(message=><div key={message.id} data-message-id={message.id} data-arrival={liveMessages.has(message.id)?'true':undefined} data-conversation-text className={`message message-${message.role}`}><span className="sr-only">{message.role}</span><CopyButton text={message.content} label="Copy message"/>{message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><Markdown text={message.content}/></SourceMessage>:message.role==='user'?<UserPromptDisclosure text={message.content}/>:<Markdown text={message.content}/>}{message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}</div>)}{!messages.length&&<p className="muted">No messages yet.</p>}{error&&<p role="alert" className="error-text">{error}</p>}{(sendError||thread.error)&&<div className="send-error-row" role="alert"><AlertCircle size={14} aria-hidden="true"/><span>{(sendError?.attempts??0)>0?'Still can’t send this message. ':'This message could not be sent. '}<button type="button" className="send-error-retry" disabled={busy||!modelId&&!(sendError?.payload?.modelId)} onClick={retrySend}>Try again.</button></span></div>}{!readOnly&&working&&<button className="quiet" disabled={busy} onClick={()=>void run(async()=>{await stopConversation(thread, sharedComposers);await refresh();}).catch(cause=>setError(messageOf(cause)))}>Stop</button>}{!readOnly&&['stopped','interrupted','failed'].includes(thread.status)&&<button className="secondary" disabled={busy||!modelId} onClick={()=>void run(async()=>{await command('run.resume',{modelId},thread.id);await refresh();}).catch(cause=>setError(messageOf(cause)))}>Resume</button>}</div>}{visible&&<><VerificationPanel threadId={thread.id}/><ToolProgramPanel threadId={thread.id} ownerKey={JSON.stringify([thread.id,thread.runId,thread.epoch,thread.accountId??null,thread.projectId??null,thread.workspaceId??null])}/></>}{visible&&<ControlConsentPanel threadId={thread.id}/>}{visible&&!readOnly&&thread.projectId&&<DependencyCheckCard key={thread.id} threadId={thread.id} projectId={thread.projectId}/>}{readOnly?<div className="canvas-thread-readonly">Read-only transcript.</div>:<div inert={held} style={{display:'contents'}}>{threadParent(thread)?<SideThreadComposer thread={thread} modelId={modelId} refresh={refresh} onSendError={reportSendError} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:<Composer restoredSurface sharedComposers={sharedComposers} selectProject={selectProject} key={thread.id} thread={thread} snapshot={snapshot} models={models} modelId={modelId} setModelId={id=>{setModelId(id);choiceJournal.current=null;void journalWrite(modelChoiceKey(thread.id),id).catch(()=>setError('The model choice could not be saved.'));}} modelResolution={canvasResolution} ensureThread={async prepare=>{await prepare(thread.id);return thread.id;}} busy={busy} runAction={run} refresh={refresh} setup={setup} openResource={openResource} inspectChanges={inspectChanges} reportError={reportError} onSendError={reportSendError} predictionBlocked={held||!visible} onSide={async content=>{if(!content.trim())return;const submission=`${content}${modelId}`;let flow=sideSend.current;if(flow?.submission!==submission)flow=sideSend.current={submission,createId:crypto.randomUUID(),sendId:crypto.randomUUID()};if(!flow.threadId){const receipt=await command('thread.create',{sideParentId:thread.id,title:content.slice(0,65)},undefined,flow.createId);const side=receipt.result as Thread,key=`side-draft:${thread.id}:${side.id}`,generation=await journalWrite(key,content);flow.threadId=side.id;flow.key=key;flow.generation=generation;await refresh();}await command('message.send',{content,modelId},flow.threadId,flow.sendId);await journalCompareAndSwap(flow.key!,flow.generation!,'');sideSend.current=null;await refresh();}}/>}</div>}</div></SourceWorkbenchProvider>;
 
 }
 function stopConversation(thread: Thread, composers?: SharedAgentComposers) {
@@ -1610,7 +1172,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     }
   };
   const resolvePanelBinding=(panel:PanelPlacement):PanelBinding=>{const binding=panel.binding;if(binding.authority.kind!=='local')return binding;if(binding.liveProject&&binding.projectId){const current=thread&&threadProject(thread)===binding.projectId?thread:snapshot.threads.filter(item=>threadProject(item)===binding.projectId&&!threadParent(item)).toSorted((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];return {...binding,threadId:current?.id};}return binding.threadId?binding:{...binding,...(thread?{threadId:thread.id}:{}),...(thread&&threadProject(thread)!=='unassigned'&&!binding.projectId?{projectId:threadProject(thread)}:{})};};
-  const canvasBody=(panel:PanelPlacement,visible:boolean)=>{const binding=resolvePanelBinding(panel),owner=snapshot.threads.find(item=>item.id===binding.threadId),native=desktop&&panelNativeWindow({...panel,binding},desktop.windows.filter(value=>value.id!==desktop.context.windowId));if(native)return <div className="panel-note"><p>This view is open in another window.</p><button className="quiet" onClick={()=>void desktop?.bridge.focus(native.id).catch(cause=>reportError(messageOf(cause)))}>Focus window</button></div>;if(binding.authority.kind==='plugin'){const authority=binding.authority,plugin=plugins.find(value=>value.id===authority.pluginId),surface=panelDesktopSurface({...panel,binding});return plugin&&surface.kind==='plugin'?<PluginFrame key={panel.id} plugin={plugin} theme={theme} surface={surface} active={visible}/>:<p className="panel-note" role="alert">The owning plug-in is unavailable. Saved panel data is retained.</p>;}if(panel.kind==='thread')return owner?<CanvasThread sharedComposers={host?.composers??sharedComposers} liveMessages={liveMessages.current} key={owner.id} thread={owner} snapshot={snapshot} visible={visible} blocked={Boolean(desktop?.closing)||settingsOpen||usageOpen||Boolean(resourcePicker)||rename} refresh={refresh} setup={()=>{setSettingsSection('providers');setSettingsOpen(true);}} openResource={(_id,opener)=>openResourcePicker(owner.id,opener)} browseProject={id=>{void addCanvasPanel('files',{...binding,resourceId:id,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} inspectChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} reportError={reportError} selectProject={openProjectSelection}/>:<p role="alert" className="panel-note">The owning conversation is unavailable.</p>;if(panel.kind==='agent')return binding.threadId&&binding.agentId?<DelegatedAgentTranscript key={binding.threadId+':'+binding.agentId} threadId={binding.threadId} agentId={binding.agentId} snapshot={snapshot}/>:<p role='alert'>The owning subagent is unavailable.</p>;if(panel.kind==='plan')return <PlanStatus snapshot={snapshot} threadId={binding.threadId}/>;if(panel.kind==='context')return <ProjectContextSurface key={owner?.id??panel.id} thread={owner} snapshot={snapshot} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} onSelectThread={select} onShowChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} onConnect={()=>openProjectConnect(binding)}/>;if(panel.kind==='browser'){const docked=desktop?.state.dockedBrowser;return docked&&docked.browserId===binding.browserId?<div style={{display:'flex',flexDirection:'column',height:'100%'}}><DesktopBrowserToolbar state={docked.state}/><DesktopBrowserSlot/></div>:<div className="panel-note"><p>No browser is currently docked in this workspace.</p></div>;}return <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={handleReviewRequest} excerptComposer={excerptComposerFor(binding)} panelId={panel.id} kind={panel.kind} binding={binding} snapshot={snapshot} refresh={refresh} active={visible} preferences={preferences} onSelectThread={async id=>{await prepareWorkspace();select(id);}} onOpenTool={kind=>addCanvasPanel(kind,{...binding,liveProject:false})} onOpenTerminalInDirectory={openTerminalInDirectory}/>;};
+  const canvasBody=(panel:PanelPlacement,visible:boolean)=>{const binding=resolvePanelBinding(panel),owner=snapshot.threads.find(item=>item.id===binding.threadId),native=desktop&&panelNativeWindow({...panel,binding},desktop.windows.filter(value=>value.id!==desktop.context.windowId));if(native)return <div className="panel-note"><p>This view is open in another window.</p><button className="quiet" onClick={()=>void desktop?.bridge.focus(native.id).catch(cause=>reportError(messageOf(cause)))}>Focus window</button></div>;if(binding.authority.kind==='plugin'){const authority=binding.authority,plugin=plugins.find(value=>value.id===authority.pluginId),surface=panelDesktopSurface({...panel,binding});return plugin&&surface.kind==='plugin'?<PluginFrame key={panel.id} plugin={plugin} theme={theme} surface={surface} active={visible}/>:<p className="panel-note" role="alert">The owning plug-in is unavailable. Saved panel data is retained.</p>;}if(panel.kind==='thread')return owner?<CanvasThread sharedComposers={host?.composers??sharedComposers} liveMessages={liveMessages.current} key={owner.id} thread={owner} snapshot={snapshot} visible={visible} blocked={Boolean(desktop?.closing)||settingsOpen||usageOpen||Boolean(resourcePicker)||rename} refresh={refresh} setup={()=>{setSettingsSection('providers');setSettingsOpen(true);}} openResource={(_id,opener)=>openResourcePicker(owner.id,opener)} inspectChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} reportError={reportError} selectProject={openProjectSelection}/>:<p role="alert" className="panel-note">The owning conversation is unavailable.</p>;if(panel.kind==='agent')return binding.threadId&&binding.agentId?<DelegatedAgentTranscript key={binding.threadId+':'+binding.agentId} threadId={binding.threadId} agentId={binding.agentId} snapshot={snapshot}/>:<p role='alert'>The owning subagent is unavailable.</p>;if(panel.kind==='plan')return <PlanStatus snapshot={snapshot} threadId={binding.threadId}/>;if(panel.kind==='context')return <ProjectContextSurface key={owner?.id??panel.id} thread={owner} snapshot={snapshot} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} onSelectThread={select} onShowChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} onConnect={()=>openProjectConnect(binding)}/>;if(panel.kind==='browser'){const docked=desktop?.state.dockedBrowser;return docked&&docked.browserId===binding.browserId?<div style={{display:'flex',flexDirection:'column',height:'100%'}}><DesktopBrowserToolbar state={docked.state}/><DesktopBrowserSlot/></div>:<div className="panel-note"><p>No browser is currently docked in this workspace.</p></div>;}return <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={handleReviewRequest} excerptComposer={excerptComposerFor(binding)} panelId={panel.id} kind={panel.kind} binding={binding} snapshot={snapshot} refresh={refresh} active={visible} preferences={preferences} onSelectThread={async id=>{await prepareWorkspace();select(id);}} onOpenTool={kind=>addCanvasPanel(kind,{...binding,liveProject:false})} onOpenTerminalInDirectory={openTerminalInDirectory}/>;};
   const canvasBodyGuarded=(panel:PanelPlacement,visible:boolean)=><SurfaceBoundary resetKey={panel.id}>{canvasBody(panel,visible)}</SurfaceBoundary>;
   const renderWorkspaceCanvas=(embedded=false)=>activeCanvas&&workspaceEnvelope?<WorkspaceCanvas embedded={embedded} threads={snapshot.threads} canvas={activeCanvas} panels={embedded?canvasPanels.filter(panel=>!(panel.kind==='thread'&&panel.binding.authority.kind==='local'&&resolvePanelBinding(panel).threadId===thread?.id)):canvasPanels} projects={workspaceEnvelope.projects} disabledKinds={workspaceEnvelope.state.disabledKinds} title={panelTitle} updatePanel={updateCanvasPanel} updateViewport={async viewport=>{await workspaceState.send('workspace.canvas.viewport',{canvasId:activeCanvas.id,...viewport});}} setFilter={async filter=>{await workspaceState.send('workspace.canvas.filter',{canvasId:activeCanvas.id,filter});}} renderBody={canvasBodyGuarded} detach={desktop?async panel=>{await detachPanelToNative(panel,desktop.detachSurface,updateCanvasPanel);}:undefined}/>:null;
   const openSidebarTool=(kind:'usage'|'linked-pull-requests',review?:Omit<ReviewRequest,'panelId'>)=>{pendingReviewId.current=review?.id;setReviewRequest(undefined);if(navigationOnly){toast('Open this tool in the main workspace.');return;}if(kind==='usage'){openUsage();return;}setSelectedPluginId(null);const binding:PanelBinding|undefined=review?{authority:{kind:'local'},threadId:review.threadId,projectId:review.projectId}:undefined;const opened=(panelId:string)=>{if(review&&pendingReviewId.current===review.id)setReviewRequest({...review,panelId});};if(canvasActive)void addCanvasPanel(kind,binding,opened).catch(cause=>reportError(messageOf(cause)));else if(splitEnabled&&splitState.layout)void openSplitTool(kind,undefined,true,review?.threadId??thread?.id,false,binding,opened).catch(cause=>reportError(messageOf(cause)));else {setLayout(value=>({...value,rightPanelOpen:true,activeTab:kind,openTabs:value.openTabs.includes(kind)?value.openTabs:[...value.openTabs,kind]}));opened('sidebar');}};
@@ -1964,7 +1526,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
       {loaded && thread && threadWorking(thread) && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.artifacts.some(artifact => artifact.threadId === thread.id && artifact.lifecycle === 'active')) && <RunStrip thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} />}
-      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} browseProject={id=>revealWorkspaceTool('files',id)} inspectChanges={()=>revealWorkspaceTool('diff')} openPullRequestPanel={()=>revealWorkspaceTool('pull-request')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
+      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} inspectChanges={()=>revealWorkspaceTool('diff')} openPullRequestPanel={()=>revealWorkspaceTool('pull-request')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
 
 
     </ChatView></div></SourceWorkbenchProvider>

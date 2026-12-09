@@ -125,6 +125,7 @@
     "apps/web/src/CiFailurePanel.tsx",
     "apps/web/src/CodeIntelligencePanel.tsx",
     "apps/web/src/CompactSettings.tsx",
+    "apps/web/src/Composer.tsx",
     "apps/web/src/ComposerAttachments.tsx",
     "apps/web/src/ComposerCommands.tsx",
     "apps/web/src/ComposerToolbar.tsx",
