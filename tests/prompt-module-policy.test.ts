@@ -422,6 +422,12 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(parenthesizedWriteTarget.answerLane).toBe('project-coding');
   expect(parenthesizedWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
 
+  const bareMixedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and helper.mjs only; leave verification files untouched.';
+  const bareMixedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + bareMixedWriteTargetTask }, optedIn);
+  expect(bareMixedWriteTarget.plainAnswerLane).toBe(true);
+  expect(bareMixedWriteTarget.answerLane).toBe('project-coding');
+  expect(bareMixedWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'helper.mjs']);
+
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
   expect(deniedCoding.answerLane).toBe('scoped-coding');
