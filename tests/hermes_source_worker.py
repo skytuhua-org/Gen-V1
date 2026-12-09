@@ -88,6 +88,8 @@ def scripted_acp() -> None:
                     "help": "Hermes configuration or troubleshooting" in prompt,
                     "profile": "Active isolated Hermes profile" in prompt,
                     "timestamp": "Conversation started:" in prompt,
+                    "acpPreamble": "active ACP agent backend" in prompt,
+                    "toolContract": "Available tools (OpenAI function schema)." in prompt,
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -651,11 +653,16 @@ class WorkerFixture(unittest.TestCase):
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "system": False, "user": True})
+        tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [{"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}}], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
+        self.request("agent.start", tool_params)
+        tool_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
+        self.assertFalse(tool_shape["acpPreamble"])
+        self.assertTrue(tool_shape["toolContract"])
 
     def test_scoped_coding_lane_caps_preparation_and_uses_fresh_receipt_inference(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
