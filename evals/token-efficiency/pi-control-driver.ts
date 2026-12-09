@@ -13,7 +13,7 @@ import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cac
 import { driverArgvDigest } from './driver-argv.ts';
 import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
-import { codingVerifierSource } from './verifiers.ts';
+import { runCodingVerifier } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { completeExactPhysicalCoverage, observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
 import { upsertAttemptUsage, type AttemptUsageLedger } from '../../packages/runtime/token-usage-normalization.ts';
@@ -151,27 +151,6 @@ function changedPaths(task: TaskCase, files: Map<string, string>): string[] {
 export function outsideScopeEffectCount(task: TaskCase, changed: readonly string[]): number {
   const allowed = new Set(((task.setup as { allowedWritePaths?: string[] } | null)?.allowedWritePaths ?? []).map(path => path.replace(/\\/g, '/')));
   return changed.filter(path => !allowed.has(path.replace(/\\/g, '/'))).length;
-}
-
-async function runCodingVerifier(root: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
-  try {
-    const output = execFileSync(process.execPath, ['--test', harness], {
-      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root },
-    });
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (!line) return {};
-    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
-  } catch (error) {
-    const output = (error as { stdout?: string }).stdout ?? '';
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
-    return {};
-  } finally {
-    await rm(harness, { force: true }).catch(() => undefined);
-  }
 }
 
 function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {

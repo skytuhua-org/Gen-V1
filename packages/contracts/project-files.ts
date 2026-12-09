@@ -14,7 +14,7 @@ const projectEntryPath = z.string().min(1).max(PROJECT_ENTRY_PATH_MAX);
 
 /** Directory-entry identity is intentionally sparse: file names may contain
  * invisible Unicode/control characters, which the browser renders explicitly. */
-export const projectFileEntrySchema = z.strictObject({
+const projectFileEntrySchema = z.strictObject({
   name: fileName,
   path: projectEntryPath,
   kind: z.enum(['file', 'directory']),
@@ -38,6 +38,4 @@ export const projectFileResponseSchema = z.strictObject({
   edit: manualEditFileStateV1.optional(),
   lineAttribution: lineAttributionPreviewSchema.optional(),
 });
-export type ProjectFileEntryResponse = z.infer<typeof projectFileEntrySchema>;
-export type ProjectFolderResponse = z.infer<typeof projectFolderResponseSchema>;
 export type ProjectFileResponse = z.infer<typeof projectFileResponseSchema>;

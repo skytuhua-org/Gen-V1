@@ -5,6 +5,8 @@ import {pluginIdSchema,pluginSurfaceSchema} from '../plugins/contracts.ts';
 
 export const workspaceIdSchema=z.string().min(1).max(200).regex(/^[A-Za-z0-9][A-Za-z0-9:_.-]*$/);
 const title=z.string().trim().min(1).max(100);
+const safeNonnegativeInteger=z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
+const safePositiveInteger=z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const WORKSPACE_PRESETS=['workspace','all-agents','code-review','research','custom'] as const;
 export const WORKSPACE_PANEL_KINDS=['thread','agent','artifact','context','plan','usage','notes','navigation','workspace','browser','terminal','files','diff','output','pull-request','linked-pull-requests'] as const;
 export type WorkspacePreset=typeof WORKSPACE_PRESETS[number];
@@ -48,7 +50,7 @@ function validateLayout(value:{canvases:CanvasLayout[];activeCanvasId:string;dis
 }
 const workspaceProfileSchema=z.strictObject({version:z.literal(1),id:workspaceIdSchema,name:title,...layoutFields,createdAt:z.string().datetime(),updatedAt:z.string().datetime()}).superRefine(validateLayout);
 export type WorkspaceProfile=z.infer<typeof workspaceProfileSchema>;
-export const workspaceStateSchema=z.strictObject({version:z.literal(1),revision:z.number().int().nonnegative(),...layoutFields,profiles:z.array(workspaceProfileSchema).max(50)}).superRefine(validateLayout);
+export const workspaceStateSchema=z.strictObject({version:z.literal(1),revision:safeNonnegativeInteger,...layoutFields,profiles:z.array(workspaceProfileSchema).max(50)}).superRefine(validateLayout);
 export type WorkspaceState=z.infer<typeof workspaceStateSchema>;
 const projectSummarySchema=z.strictObject({id:workspaceIdSchema,name:title,authority:workspaceAuthoritySchema,rootPath:z.string().min(1).max(32768).optional(),repository:z.string().max(1000).optional(),createdAt:z.string().datetime()});
 export type ProjectSummary=z.infer<typeof projectSummarySchema>;
@@ -73,8 +75,8 @@ export const projectContextSchema=z.strictObject({
  changes:z.strictObject({added:nullableCount,removed:nullableCount,files:nullableCount}),
  lineage:z.array(z.strictObject({id:workspaceIdSchema,title:z.string().max(500),status:boundedText(100),parentThreadId:workspaceIdSchema.optional(),kind:boundedText(100).optional()})).max(1000),
  scripts:z.array(z.strictObject({id:workspaceIdSchema,name:boundedText(200),command:projectScriptCommand})).max(500),
- lineageTruncated:z.number().int().nonnegative().optional(),
- scriptsTruncated:z.number().int().nonnegative().optional(),
+ lineageTruncated:safeNonnegativeInteger.optional(),
+ scriptsTruncated:safeNonnegativeInteger.optional(),
  capabilities:z.strictObject({git:z.boolean(),gitWrite:z.boolean().optional(),untrackedIncluded:z.boolean().optional(),terminal:z.boolean(),pullRequests:z.boolean()}),
  undo:z.strictObject({eligible:z.boolean(),reason:z.string().max(1000).optional(),head:commitHash.optional(),branch:z.string().max(500).optional(),subject:z.string().max(1000).optional()}).optional(),
  error:boundedText(2000).optional(),
@@ -83,15 +85,14 @@ export type ProjectContext=z.infer<typeof projectContextSchema>;
 export const projectPullRequestListResponseSchema=z.strictObject({
  repo:z.string().max(200).regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/),
  items:z.array(z.strictObject({
-  number:z.number().int().positive(),
+  number:safePositiveInteger,
   title:z.string().max(4096),
   url:z.string().max(4096).regex(/^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/pull\/[1-9][0-9]*$/),
   state:z.enum(['OPEN','CLOSED','MERGED']),
  })).max(1000),
 }).refine(value=>new Set(value.items.map(item=>item.number)).size===value.items.length&&value.items.every(item=>item.url.toLowerCase()===`https://github.com/${value.repo.toLowerCase()}/pull/${item.number}`));
-export type ProjectPullRequestListResponse=z.infer<typeof projectPullRequestListResponseSchema>;
 export type ProjectScriptRunner='pnpm'|'npm'|'yarn';
-export const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
+const projectScriptRunnerSchema=z.enum(['pnpm','npm','yarn']);
 const projectScriptSuggestionSchema=z.strictObject({name:boundedText(200),body:z.string().max(8192),command:boundedText(2000)});
 export type ProjectScriptSuggestion=z.infer<typeof projectScriptSuggestionSchema>;
 export const projectScriptSuggestionsSchema=z.strictObject({

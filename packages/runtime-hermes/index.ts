@@ -41,7 +41,7 @@ const hermesOwnershipSchema=z.strictObject({threadId:hermesId,accountId:hermesId
 const hermesSessionSchema=z.looseObject({format:z.literal('hermes-source-session-v1'),sourceCommit:z.literal(HERMES_SOURCE_COMMIT),ownership:z.unknown().optional(),identity:z.string().nullable().optional()});
 const hermesReceiptSchema=z.strictObject({threadId:hermesId,accountId:hermesId.nullable().optional(),inputIds:z.array(hermesId).min(1).max(INPUT_BATCH_LIMIT)});
 
-export interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
+interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
 export interface HermesSettings {config?:Record<string,unknown>;skillPolicy?:Record<string,unknown>;systemPrompt?:string;hostTools?:{name:string;description:string;parameters:Record<string,unknown>}[];integrations?:HermesIntegrationConfig;projectRoot?:string;plainAnswerLane?:boolean;plainAnswerPrompt?:string;answerLane?:'plain'|'readonly-repository'|'scoped-coding';plainAnswerFreshSession?:boolean}
 export interface HermesRuntimeOptions extends HermesSettings {
  approvedWriteHooks?:boolean;
@@ -53,7 +53,7 @@ export interface HermesRuntimeOptions extends HermesSettings {
  settings?:(input?:StartRun)=>HermesSettings|Promise<HermesSettings>;initialHistory?:(input:StartRun)=>Promise<unknown[]>;onSourceEvent?:(event:HermesEvent)=>void;
 }
 export interface HermesSourceClient {request<T=unknown>(method:string,params?:Record<string,unknown>):Promise<T>;dispose():Promise<void>}
-export interface HermesLibraryAuthority {check():void;track(work:Promise<unknown>):void}
+interface HermesLibraryAuthority {check():void;track(work:Promise<unknown>):void}
 export interface HermesRuntimeDependencies {
  createNativeRuntime?:(options:Parameters<typeof createRuntime>[0])=>RuntimeAdapter;
  createClient?:(options:ConstructorParameters<typeof HermesClient>[0])=>HermesSourceClient;
@@ -76,6 +76,44 @@ const same=(ctx:Record<string,unknown>|RunContext|undefined,input:StartRun)=>!!c
 const error=(code:string,message:string)=>new HarnessError(code,message);
 const stageActivity:Record<string,RuntimeUsage['activity']>={queued:'queued',acquired:'starting',runtimeReady:'starting',requestSent:'generating',settled:'cleanup'};
 const sourceNames=new Set(['skills_list','skill_view','skill_manage']);
+const directProjectLanes=new Set(['readonly-repository','scoped-coding']);
+const directProjectResourceTools=new Set(['repository_files','repository_search','repository_read','file_replace_prepare']);
+const directProjectReadTools=new Set(['repository_files','repository_search','repository_read']);
+const sha256Pattern=/^[a-f0-9]{64}$/;
+
+function implicitDirectProjectCall(owner:Owner,call:HermesHostCall):HermesHostCall {
+ if(!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectResourceTools.has(call.name)||call.args.resourceId!==undefined)return call;
+ const grants=owner.input.resources;
+ if(grants.length!==1)throw error('HERMES_IMPLICIT_RESOURCE_UNAVAILABLE','The direct lane no longer has exactly one resource grant.');
+ const [grant]=grants,writable=owner.settings.answerLane==='scoped-coding';
+ if(grant.kind!=='project'||grant.threadId!==owner.input.threadId||grant.writable!==writable)
+  throw error('HERMES_IMPLICIT_RESOURCE_UNAVAILABLE','The direct lane resource grant no longer matches its admitted lane.');
+ return {...call,args:{...call.args,resourceId:grant.id}};
+}
+
+function directProjectResult(name:string,lane:HermesSettings['answerLane'],result:unknown):unknown {
+ if(!directProjectLanes.has(lane??'')||!directProjectReadTools.has(name)||!result||typeof result!=='object'||Array.isArray(result))return result;
+ const envelope=result as Record<string,unknown>;
+ if(typeof envelope.id!=='string'||typeof envelope.threadId!=='string'||typeof envelope.revision!=='number'
+  ||typeof envelope.createdAt!=='string'||typeof envelope.provenance!=='string'
+  ||!envelope.value||typeof envelope.value!=='object'||Array.isArray(envelope.value))return result;
+ const value=envelope.value as Record<string,unknown>;
+ if(name==='repository_read'){
+  if(typeof value.text!=='string'||typeof value.sha256!=='string'||!sha256Pattern.test(value.sha256)
+   ||(typeof value.path!=='string'&&value.path!==null)||typeof value.resourceId!=='string')return result;
+  return {value:{text:value.text,sha256:value.sha256,path:value.path}};
+ }
+ if(name==='repository_files'){
+  if(!Array.isArray(value.entries)||typeof value.truncated!=='boolean')return result;
+  return {value:{entries:value.entries,truncated:value.truncated}};
+ }
+ if(!Array.isArray(value.matches)||typeof value.matchCount!=='number'||typeof value.truncated!=='boolean'||!Array.isArray(value.sources))return result;
+ return {value:{
+  matches:value.matches,matchCount:value.matchCount,truncated:value.truncated,sources:value.sources,
+  ...(typeof value.skippedFiles==='number'?{skippedFiles:value.skippedFiles}:{}),
+  ...(Array.isArray(value.previews)?{previews:value.previews}:{}),
+ }};
+}
 
 function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunContext,modelId:string,accountId:string|null):NativeCompactionEnvelopeV1 {
  let captured:NativeCompactionEnvelopeV1;
@@ -227,7 +265,12 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
   if(!owner.tools.has(call.name)||!callbacks)throw error('HERMES_TOOL_DENIED','This source tool is not available to its captured run.');
   const bounded=Boolean(owner.progressiveTools&&isBoundedContextRead(call.name));
   if(bounded){if((owner.contextReads??0)>=4)throw error('CONTEXT_READ_LIMIT','Wait for a context read to finish before requesting another.');owner.contextReads=(owner.contextReads??0)+1;}
-  try{const result=await callbacks.onTool({name:call.name,args:call.args},owner.input);if(active!==owner)throw error('HERMES_STALE_TOOL','This source call lost its owner.');return result;}
+  try{
+   const admittedCall=implicitDirectProjectCall(owner,call);
+   const result=await callbacks.onTool({name:admittedCall.name,args:admittedCall.args},owner.input);
+   if(active!==owner)throw error('HERMES_STALE_TOOL','This source call lost its owner.');
+   return directProjectResult(call.name,owner.settings.answerLane,result);
+  }
   finally{if(bounded)owner.contextReads=(owner.contextReads??1)-1;}
  }
  async function ensureSource(captured:HermesSettings):Promise<HermesSourceClient>{

@@ -88,6 +88,8 @@ vi.mock('electron', () => {
   const display = { id: 1, workArea: { x: 0, y: 0, width: 1024, height: 768 }, scaleFactor: 1 };
   const browserSession = Object.assign(new EventEmitter(), {
     setPermissionRequestHandler() {}, setPermissionCheckHandler() {},
+    setSpellCheckerEnabled() {}, setSpellCheckerLanguages() {}, addWordToSpellCheckerDictionary() {},
+    availableSpellCheckerLanguages: ['en-US'],
     webRequest: { onBeforeRequest() {} },
     async setProxy() {}, async closeAllConnections() {},
   });

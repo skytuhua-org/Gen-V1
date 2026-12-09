@@ -71,7 +71,7 @@ export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
 
 /** Display title capped for one-line screen-reader transition announcements (#2201). */
-export const announcementTitle = (thread: Thread) => {
+const announcementTitle = (thread: Thread) => {
   const title = displayThreadTitle(thread);
   return title.length > 60 ? `${title.slice(0, 57)}…` : title;
 };

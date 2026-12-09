@@ -24,7 +24,7 @@ async function installedWorkspace(){
   const inventory=JSON.stringify({version:1,files:Object.entries(files).map(([path,bytes])=>({path,bytes:Buffer.byteLength(bytes),sha256:hash(bytes)}))});
   await writeFile(join(source,'plugin-files.json'),inventory);await installPluginPackage(source,root,hash(inventory),'0.6.5');
   const registry=await loadInstalledPlugins(root,'0.6.5');registries.push(registry);
-  const app=Fastify();apps.push(app);registerPluginRoutes(app,registry,origin);
+  const app=Fastify();apps.push(app);registerPluginRoutes(app,registry,origin,undefined,undefined,undefined,undefined,()=>true);
   return {app,root};
 }
 

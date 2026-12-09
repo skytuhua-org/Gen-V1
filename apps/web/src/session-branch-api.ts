@@ -159,8 +159,6 @@ export const forkConversation = (threadId: string, requestedModelBinding?: { mod
   result(branchOutcomeSchema, 'The session branch command response was malformed.', command('session.branch', { intent: 'FORK_CONVERSATION', ...(requestedModelBinding ? { requestedModelBinding } : {}) }, threadId));
 
 export interface StageOutcome { staged: { importId: string } | null; preview: ImportPreviewV1; deduplicated: ImportReceiptV1 | null }
-export interface CommitOutcome { receipt: ImportReceiptV1; conversations: string[]; deduplicated: boolean }
-export interface CancelOutcome { outcome: 'STAGED_REMOVED' | 'ALREADY_COMMITTED'; importId: string; receipt: ImportReceiptV1 | null }
 
 export const stageImport = (threadId: string, archive: string) =>
   result(stageOutcomeSchema, 'The import staging response was malformed.', command('historyImport.stage', { archive }, threadId));

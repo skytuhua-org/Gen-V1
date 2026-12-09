@@ -6,7 +6,7 @@ import { HarnessError, type Message, type TaskMemory, type Thread } from '../pac
 import { Store } from '../packages/storage/store.ts';
 import { MEMORY_LIMITS, changeTaskMemory, taskMemories, taskMemoryContext } from '../packages/core/task-memory.ts';
 import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
-import { SKILL_LEARNING_POLICY, learningReviewPrompt, searchSessions } from '../packages/core/learning-context.ts';
+import { learningReviewPrompt, searchSessions } from '../packages/core/learning-context.ts';
 import { memoryContainsSecret } from '../packages/core/memory-publication.ts';
 
 const cleanups: (() => void)[] = [];
@@ -264,13 +264,27 @@ describe('learningReviewPrompt', () => {
       store.put('operation', 'o1', 'thread-a', { id: 'o1', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'wrote a file' });
     });
     const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, 'INDEX-TEXT');
-    expect(prompt).toContain(SKILL_LEARNING_POLICY);
     expect(prompt).toContain('INDEX-TEXT');
     expect(prompt).toContain('first question');
     expect(prompt).toContain('wrote a file');
     expect(prompt).not.toContain('heartbeat');
     expect(prompt).not.toContain('sk-' + 'b'.repeat(25));
     expect(prompt).toContain('[redacted credential]');
+  });
+  it('uses compact evidence without model-visible custody identifiers', () => {
+    const { store, write } = fixture();
+    const messageId = '7f5f6243-8d08-4b24-a4a2-dca24a4938aa', operationId = 'afde7d2d-60e7-4c6f-a495-d62b5ffcd8e8', runId = '0e4f68d1-0ba7-4c95-a3f5-c4f6b36d98f1';
+    write('t', () => {
+      store.put('message', messageId, 'thread-a', { ...message(messageId, 'compact transcript evidence', 'user'), runId });
+      store.put('operation', operationId, 'thread-a', { id: operationId, threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'compact operation evidence' });
+    });
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
+    expect(prompt).toContain('compact transcript evidence');
+    expect(prompt).toContain('compact operation evidence');
+    expect(prompt).not.toContain(messageId);
+    expect(prompt).not.toContain(operationId);
+    expect(prompt).not.toContain(runId);
+    expect(prompt).not.toContain('"source"');
   });
   it('excludes malformed and nonconforming stored rows from review evidence', () => {
     const { store, write } = fixture();
@@ -290,7 +304,7 @@ describe('learningReviewPrompt', () => {
     });
     store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-message-json'").run();
     store.db.prepare("UPDATE entities SET body='not json' WHERE kind='operation' AND id='bad-operation-json'").run();
-    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, '');
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
     expect(prompt).toContain('valid review evidence');
     expect(prompt).toContain('valid operation evidence');
     expect(prompt).not.toContain('nonconforming operation evidence');
@@ -307,7 +321,7 @@ describe('learningReviewPrompt', () => {
     write('t', () => {
       for (let i = 0; i < 20; i++) store.put('message', 'm' + i, 'thread-a', message('m' + i, 'x'.repeat(3900) + i, i % 2 ? 'assistant' : 'user'));
     });
-    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, '');
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
     expect(Buffer.byteLength(prompt)).toBeLessThan(50 * 1024);
     // The most recent messages survive truncation; the oldest were dropped.
     expect(prompt).toContain('x'.repeat(3900) + '19');
@@ -315,7 +329,7 @@ describe('learningReviewPrompt', () => {
   });
   it('handles a thread with no messages', () => {
     const { store } = fixture();
-    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, 'idx');
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, 'idx');
     expect(prompt).toContain('idx');
     expect(prompt).toContain('"messages":[]');
   });

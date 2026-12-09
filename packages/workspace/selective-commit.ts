@@ -16,6 +16,18 @@ import {
   type SelectiveCommitV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { sha256hex, type EditJournal } from "./edit-journal.ts";
+import {
+  SELECTIVE_APPROVAL_KIND,
+  SELECTIVE_COMMIT_KIND,
+  SELECTIVE_PREVIEW_KIND,
+  storedSelectiveApproval,
+  storedSelectivePreview,
+  storedSelectiveRecords,
+  type Publication,
+  type SelectiveApprovalBinding,
+  type SelectivePreviewBinding,
+  type SelectiveRecord,
+} from "./selective-commit-state.ts";
 import type { ProjectTools, WorkspaceBinding } from "./tools.ts";
 
 // M08 hunk-exact selective commit. A preview builds candidate hunks from the
@@ -64,34 +76,9 @@ export interface SelectiveCommitResult {
   head: string;
 }
 
-const SELECTIVE_COMMIT_KIND = "workspaceSelectiveCommit" as const;
-const SELECTIVE_PREVIEW_KIND = "workspaceSelectivePreview" as const;
-const SELECTIVE_APPROVAL_KIND = "workspaceSelectiveApproval" as const;
-
-// The preview a commit is approved against. Stored at preview time so a
-// commit refuses to run when the reviewed branch has since been abandoned —
-// an identical HEAD on a different branch is not the approval the user took.
-interface SelectivePreviewBinding {
-  version: 1;
-  managedWorktreeId: string;
-  branch: string;
-  expectedHead: string;
-  indexDigest: string;
-  createdAt: string;
-}
-
-interface SelectiveApprovalBinding {
-  version: 1;
-  approvalId: string;
-  threadId: string;
-  managedWorktreeId: string;
-  branch: string;
-  expectedHead: string;
-  indexDigest: string;
-  selectedHunks: SelectiveCommitHunk[];
-  message: string;
-  createdAt: string;
-}
+// The preview a commit is approved against is durable evidence: a commit
+// refuses to run when the reviewed branch has since been abandoned — an
+// identical HEAD on a different branch is not the approval the user took.
 
 const sortedHunks = (hunks: readonly SelectiveCommitHunk[]) =>
   [...hunks].sort((a, b) => (a.path === b.path ? a.index - b.index || a.digest.localeCompare(b.digest) : a.path.localeCompare(b.path)));
@@ -186,6 +173,57 @@ const execFileAsync = promisify(execFile);
 // not pathspecs, and intentionally does not use this prefix.)
 const literalPathspec = (path: string) => `:(literal)${path}`;
 
+const directGitNullFile = process.platform === "win32" ? "NUL" : "/dev/null";
+const directGitEnvironment = (): NodeJS.ProcessEnv => ({
+  ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.toUpperCase().startsWith("GIT_"))),
+  GIT_CONFIG_NOSYSTEM: "1",
+  GIT_CONFIG_GLOBAL: directGitNullFile,
+  GIT_OPTIONAL_LOCKS: "0",
+  GIT_TERMINAL_PROMPT: "0",
+  GIT_NO_LAZY_FETCH: "1",
+});
+const selectiveCancelled = () => new HarnessError("CANCELLED", "Selective commit was cancelled.");
+const directGit = async (
+  worktree: string,
+  args: string[],
+  options: { maxBuffer?: number; timeout?: number; signal?: AbortSignal } = {},
+): Promise<Buffer> => {
+  if (options.signal?.aborted) throw selectiveCancelled();
+  try {
+    const result = await execFileAsync(gitExecutable(), [
+      "--no-pager", "--no-replace-objects",
+      "-c", "core.hooksPath=" + directGitNullFile, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
+      "-c", "submodule.recurse=false", "-c", "diff.external=", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "credential.helper=",
+      ...args,
+    ], {
+      cwd: worktree,
+      encoding: "buffer",
+      maxBuffer: options.maxBuffer ?? 9 * 1024 * 1024,
+      timeout: options.timeout ?? 30_000,
+      ...(options.signal ? { signal: options.signal } : {}),
+      env: directGitEnvironment(),
+      windowsHide: true,
+    });
+    return result.stdout as Buffer;
+  } catch (error) {
+    if (options.signal?.aborted) throw selectiveCancelled();
+    throw error;
+  }
+};
+
+// Resolve the exact HEAD blob through ls-tree rather than concatenating the
+// path into a revision expression. `-z` output carries raw path bytes; object
+// ids are ASCII and cannot be influenced by path syntax.
+const readHeadBlob = async (worktree: string, path: string, signal: AbortSignal): Promise<Buffer | null> => {
+  const treeOutput = await directGit(worktree, ["ls-tree", "-z", "HEAD", "--", literalPathspec(path)], { signal });
+  if (!treeOutput) return null;
+  const tab = treeOutput.indexOf(0x09), nul = treeOutput.indexOf(0);
+  if (tab < 0 || nul <= tab) return null;
+  const oid = /^[0-7]{6} blob ([0-9a-f]{40})$/.exec(treeOutput.subarray(0, tab).toString("ascii"))?.[1];
+  if (!oid || !treeOutput.subarray(tab + 1, nul).equals(Buffer.from(path, "utf8"))) return null;
+  return directGit(worktree, ["cat-file", "blob", oid], { signal });
+};
+
 const repositoryIdentity = (binding: WorkspaceBinding) =>
   sha256hex(JSON.stringify(["repository", binding.commonDirectory, binding.commonDirectoryIdentity.dev, binding.commonDirectoryIdentity.ino]));
 
@@ -222,12 +260,6 @@ const indexDelta = (diff: string, selectedPaths: Set<string>) => {
   return entries.join("");
 };
 
-type Publication = {
-  branch: "not-updated" | "updated" | "unknown";
-  index: "not-published" | "published" | "unknown";
-};
-type SelectiveRecord = SelectiveCommitV1 & { uncertain?: boolean; observedHead?: string; publication?: Publication };
-
 export class SelectiveCommitService {
   constructor(private readonly projects: ProjectTools, private readonly journal?: EditJournal) {}
 
@@ -235,6 +267,7 @@ export class SelectiveCommitService {
     git: (args: string[], environment?: NodeJS.ProcessEnv) => Promise<string>,
     worktree: string,
     scope: CheckpointScope | undefined,
+    signal: AbortSignal,
   ): Promise<{ sections: FileSection[]; omissions: SelectiveOmission[]; omittedCount: number; omissionReasons: Record<SelectiveOmissionReason, number> }> {
     // Git status may refresh the caller index by default, even for review.
     const readOnlyGit = { GIT_OPTIONAL_LOCKS: "0" };
@@ -281,21 +314,9 @@ export class SelectiveCommitService {
         sections.push({ ...newFilePatch(path, text), postBytes: bytes });
         continue;
       }
-      const nullFile = process.platform === "win32" ? "NUL" : "/dev/null";
-      const patchOutput = await execFileAsync(gitExecutable(), [
-        "--no-pager", "--no-replace-objects",
-        "-c", "core.hooksPath=" + nullFile, "-c", "core.fsmonitor=false", "-c", "core.untrackedCache=false", "-c", "core.autocrlf=false",
-        "-c", "submodule.recurse=false", "-c", "diff.external=", "-c", "core.attributesFile=", "-c", "core.excludesFile=", "-c", "credential.helper=",
+      const patchOutput = await directGit(worktree, [
         "diff", "--full-index", "--no-ext-diff", "--no-textconv", "HEAD", "--", literalPathspec(path),
-      ], {
-        cwd: worktree,
-        encoding: "buffer",
-        maxBuffer: 9 * 1024 * 1024,
-        env: {
-          ...Object.fromEntries(Object.entries(process.env).filter(([name]) => !name.startsWith("GIT_"))),
-          GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: nullFile, GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1",
-        },
-      }).then((result) => result.stdout as Buffer).catch((error: unknown) => {
+      ], { signal }).catch((error: unknown) => {
         if ((error as {code?: unknown})?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER") return null;
         throw error;
       });
@@ -314,9 +335,7 @@ export class SelectiveCommitService {
       // own preimage space. The blob is fetched straight from the worktree's
       // repository: the review-bound `git` callback caps stdout below the
       // 8 MiB image bound, which would silently drop large-file coverage.
-      const head = await execFileAsync(gitExecutable(), ["cat-file", "blob", "HEAD:" + path], { cwd: worktree, encoding: "buffer", maxBuffer: 9 * 1024 * 1024 })
-        .then((result) => result.stdout as Buffer)
-        .catch(() => null);
+      const head = await readHeadBlob(worktree, path, signal);
       const exactUtf8 = (bytes: Buffer | null) => {
         if (!bytes) return true;
         try {
@@ -369,13 +388,13 @@ export class SelectiveCommitService {
   }
 
   async preview(projectId: string, threadId: string, scope?: CheckpointScope): Promise<SelectivePreview> {
-    return this.projects.managedWorktree(projectId, threadId, async ({ git, binding }) => {
+    return this.projects.managedWorktree(projectId, threadId, async ({ git, binding, signal }) => {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
       if (!/^[0-9a-f]{40}$/.test(head) || !branch) throw new HarnessError("CAPABILITY_DENIED", "A managed working copy needs a branch and a commit head.");
       const indexPath = join(binding.gitDirectory, "index");
       const indexDigest = sha256hex((await callerIndex(indexPath)).bytes);
-      const { sections, omissions, omittedCount, omissionReasons } = await this.candidates(git, binding.path, scope);
+      const { sections, omissions, omittedCount, omissionReasons } = await this.candidates(git, binding.path, scope, signal);
       if (sha256hex((await callerIndex(indexPath)).bytes) !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The caller index changed while preparing the preview.");
       const candidates: SelectiveCandidate[] = [];
@@ -420,11 +439,11 @@ export class SelectiveCommitService {
     if (!selected.length) throw new HarnessError("INVALID_INPUT", "Select at least one hunk.");
     const message = input.message?.trim();
     if (!message || message.length > 4000) throw new HarnessError("INVALID_INPUT", "A commit message is required.");
-    return this.projects.managedWorktree(projectId, threadId, async ({ git, binding }) => {
+    return this.projects.managedWorktree(projectId, threadId, async ({ git, binding, signal }) => {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
       if (head !== input.expectedHead || !branch || branch !== input.branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head or branch changed. Refresh the selection before approving it.");
-      const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
+      const previewed = storedSelectivePreview(this.projects.store, binding.id, binding.threadId);
       if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
         throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current branch. Refresh the preview before approving it.");
       const indexDigest = sha256hex((await callerIndex(join(binding.gitDirectory, "index"))).bytes);
@@ -432,7 +451,7 @@ export class SelectiveCommitService {
         throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current index. Refresh the preview before approving it.");
 
       // Validate against freshly rebuilt candidates before recording approval.
-      const { sections } = await this.candidates(git, binding.path, input.scope);
+      const { sections } = await this.candidates(git, binding.path, input.scope, signal);
       const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
       for (const hunk of sortedHunks(selected)) {
         const section = sectionsByPath.get(hunk.path);
@@ -473,31 +492,37 @@ export class SelectiveCommitService {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
       if (head !== input.expectedHead || !branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head changed. Refresh the selection before committing.");
-      const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
+      const previewed = storedSelectivePreview(this.projects.store, binding.id, binding.threadId);
       if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
         throw new HarnessError("REVISION_CHANGED", "The approved selection is not bound to the current branch. Refresh the preview before committing.");
-      if (this.records(binding.id).some(receipt => receipt.approvalId === input.approvalId && receipt.uncertain))
+      if (this.records(binding.id, binding.threadId).some(receipt => receipt.approvalId === input.approvalId && receipt.uncertain))
         throw new HarnessError("REVISION_CHANGED", "The previous selective commit may have been published. Inspect the branch and index before retrying.");
       const indexPath = join(binding.gitDirectory, "index");
       const snapshot = await callerIndex(indexPath);
       const indexDigest = sha256hex(snapshot.bytes);
       if (previewed.indexDigest !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The approved selection is not bound to the current index. Refresh the preview before committing.");
-      const approval = this.projects.store.get<SelectiveApprovalBinding>(SELECTIVE_APPROVAL_KIND, input.approvalId);
+      const approval = storedSelectiveApproval(this.projects.store, input.approvalId, threadId);
       if (!approval || approval.threadId !== threadId || approval.managedWorktreeId !== binding.id || approval.branch !== branch || approval.expectedHead !== input.expectedHead || approval.indexDigest !== indexDigest || approval.message !== message || !sameHunks(approval.selectedHunks, selected))
         throw new HarnessError("APPROVAL_REQUIRED", "Approve the exact current hunk selection, branch, head, index and commit message before committing.");
 
       // Rebuild the candidate set from live proven images and match the approved selection exactly.
-      const { sections } = await this.candidates(git, binding.path, input.scope);
+      const { sections } = await this.candidates(git, binding.path, input.scope, signal);
       const sectionsByPath = new Map(sections.map((section) => [section.path, section]));
-      const patchParts: string[] = [];
+      const selectedByPath = new Map<string, { section: FileSection; indexes: number[] }>();
       for (const hunk of [...selected].sort((a, b) => (a.path === b.path ? a.index - b.index : a.path.localeCompare(b.path)))) {
         const section = sectionsByPath.get(hunk.path);
         if (!section || section.hunks[hunk.index] === undefined) throw new HarnessError("REVISION_CHANGED", `The change at ${hunk.path} is no longer available. Refresh before committing.`);
         const patch = section.header + section.hunks[hunk.index];
         if (sha256hex(patch) !== hunk.digest) throw new HarnessError("REVISION_CHANGED", `The hunk at ${hunk.path} changed. Refresh before committing.`);
-        patchParts.push(patch);
+        const group = selectedByPath.get(hunk.path);
+        if (group) group.indexes.push(hunk.index);
+        else selectedByPath.set(hunk.path, { section, indexes: [hunk.index] });
       }
+      const patchParts = [...selectedByPath.entries()]
+        .sort(([left], [right]) => left.localeCompare(right))
+        .map(([, group]) => group.section.header + [...group.indexes].sort((left, right) => left - right).map((index) => group.section.hunks[index]).join(""));
+
 
       // T04: scan the exact verified patch bytes after digest verification,
       // before the patch file is written. Binding = expectedHead + sorted
@@ -571,6 +596,7 @@ export class SelectiveCommitService {
         if ((await git(["write-tree"], reconcileEnvironment)).trim() !== mergedIndexTree)
           throw new HarnessError("CAPABILITY_DENIED", "The reconciled index does not match the verified staged tree.");
         const reconciled = await callerIndex(reconciledIndex);
+        const privateIndexDigest = sha256hex(await readBoundFile(privateIndex, 64 * 1024 * 1024));
         const author = input.author ?? { name: "Gen V1", email: "gen-v1@localhost" };
         const commitOid = (
           await git(
@@ -578,16 +604,6 @@ export class SelectiveCommitService {
             environment,
           )
         ).trim();
-        // Verify the commit before touching the branch: its tree must be the
-        // tree the private index produced and its changed-path set must equal
-        // the approved selection.
-        const verifyTree = (await git(["rev-parse", `${commitOid}^{tree}`])).trim();
-        if (verifyTree !== tree) throw new HarnessError("CAPABILITY_DENIED", "The selective commit does not match its verified tree.");
-        const touched = (await git(["diff-tree", "-r", "--name-only", "-z", "--no-commit-id", commitOid])).split("\0").filter(Boolean).sort();
-        const approved = [...selectedPaths].sort();
-        if (JSON.stringify(touched) !== JSON.stringify(approved))
-          throw new HarnessError("CAPABILITY_DENIED", "The selective commit touched files outside the approved selection.");
-        const privateIndexDigest = sha256hex(await readBoundFile(privateIndex, 64 * 1024 * 1024));
         record = selectiveCommitV1Schema.parse({
           version: 1,
           repositoryIdentity: repositoryIdentity(binding),
@@ -599,6 +615,15 @@ export class SelectiveCommitService {
           approvalId: input.approvalId,
           observedCommit: commitOid,
         });
+        // Verify the commit before touching the branch: its tree must be the
+        // tree the private index produced and its changed-path set must equal
+        // the approved selection.
+        const verifyTree = (await git(["rev-parse", `${commitOid}^{tree}`])).trim();
+        if (verifyTree !== tree) throw new HarnessError("CAPABILITY_DENIED", "The selective commit does not match its verified tree.");
+        const touched = (await git(["diff-tree", "-r", "--name-only", "-z", "--no-commit-id", commitOid])).split("\0").filter(Boolean).sort();
+        const approved = [...selectedPaths].sort();
+        if (JSON.stringify(touched) !== JSON.stringify(approved))
+          throw new HarnessError("CAPABILITY_DENIED", "The selective commit touched files outside the approved selection.");
         active();
         const lock = await open(lockPath, "wx", 0o600).catch(error => {
           if ((error as NodeJS.ErrnoException).code === "EEXIST")
@@ -644,7 +669,7 @@ export class SelectiveCommitService {
         this.storeRecord(binding, commitOid, { ...record, publication });
         return { record, applied: true, head: commitOid };
       } catch (error) {
-        if (record?.observedCommit && publication.branch !== "not-updated") {
+        if (record?.observedCommit) {
           const commitOid = record.observedCommit;
           const observedHead = publication.branch === "updated" ? commitOid :
             signal.aborted ? "" : (await git(["rev-parse", `refs/heads/${branch}`]).catch(() => "")).trim();
@@ -661,8 +686,8 @@ export class SelectiveCommitService {
     });
   }
 
-  records(bindingId: string): SelectiveRecord[] {
-    return this.projects.store.all<SelectiveRecord>(SELECTIVE_COMMIT_KIND).filter((entry) => entry.managedWorktreeId === bindingId);
+  records(bindingId: string, threadId?: string): SelectiveRecord[] {
+    return storedSelectiveRecords(this.projects.store, bindingId, threadId);
   }
 
   private storePreview(binding: WorkspaceBinding, record: SelectivePreviewBinding): void {

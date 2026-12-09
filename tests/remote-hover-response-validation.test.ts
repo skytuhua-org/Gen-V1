@@ -45,3 +45,11 @@ describe('remote sync and thread hover response validation', () => {
     expect(workspaceActionSummaryReceiptResponseSchema.safeParse(candidate).success).toBe(false);
   });
 });
+
+describe('pull request integer evidence boundaries', () => {
+  it('rejects imprecise pull-request numbers while preserving exact safe values', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    expect(projectPullRequestListResponseSchema.safeParse({repo:'owner/repo',items:[{...item,number:safe,url:`https://github.com/owner/repo/pull/${safe}`}]}).success).toBe(true);
+    expect(projectPullRequestListResponseSchema.safeParse({repo:'owner/repo',items:[{...item,number:unsafe,url:'https://github.com/owner/repo/pull/9007199254740992'}]}).success).toBe(false);
+  });
+});
