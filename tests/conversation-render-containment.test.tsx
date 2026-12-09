@@ -10,7 +10,7 @@ import {readFileSync} from 'node:fs';
 // these tests pin the wiring contract this PR adds: the transcript is inside
 // a conversation-scoped boundary and the composer/draft surface is outside it.
 
-const source=readFileSync('apps/web/src/App.tsx','utf8');
+const source=readFileSync('apps/web/src/CanvasThread.tsx','utf8');
 const wrap='<SurfaceBoundary label="conversation" resetKey={thread.id}><div ref={findTranscript}';
 
 describe('conversation render containment (M10a)',()=>{

@@ -2,7 +2,6 @@ import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
 
 export const PERSONAL_INSTRUCTIONS_MAX_BYTES = 16 * 1024;
-export type PersonalInstructionsStatus = 'OK' | 'ABSENT' | 'EXCLUDED';
 export type PersonalInstructionsExclusion = 'SOURCE_TOO_LARGE' | 'SOURCE_NOT_TEXT' | 'UNSUPPORTED_DIRECTIVE' | 'UNAVAILABLE_SOURCE';
 
 const statusSchema = z.enum(['OK', 'ABSENT', 'EXCLUDED']);
@@ -36,5 +35,4 @@ export const personalInstructionsViewSchema = z.strictObject({
   }
 });
 export type PersonalInstructionsView = z.infer<typeof personalInstructionsViewSchema>;
-export interface PersonalInstructionsUpdate { text: string; baseDigest: string | null; }
 export interface PersonalInstructionsCapture { text: string; digest: string }

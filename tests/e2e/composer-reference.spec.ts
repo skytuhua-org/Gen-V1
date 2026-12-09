@@ -34,7 +34,7 @@ test('reference composer has context chips above one compact footer and keeps ev
  const footer=card.locator('.composer-toolbar');for(const name of ['Attach reference files','Select project','Inspect reference context','Send reference message'])await expect(footer.getByRole('button',{name,exact:true})).toBeVisible();
  await expect(footer.getByRole('combobox',{name:'Model',exact:true})).toBeVisible();await expect(footer.locator('.model-picker-trigger-effort')).toHaveText('Medium');await expect(footer.getByRole('button',{name:'Create PR',exact:true})).toHaveCount(0);
  const controls=await footer.locator('.composer-footer-main').boundingBox();expect(controls!.height).toBeLessThanOrEqual(38);expect((await card.boundingBox())!.height).toBeLessThanOrEqual(122);
- await actions.getByRole('button',{name:'Inspect changes',exact:true}).click();await actions.getByRole('button',{name:'Create PR',exact:true}).click();await footer.getByRole('button',{name:'Select project',exact:true}).click();expect(await page.evaluate(()=>(window as unknown as {composerReferenceEvents:string[]}).composerReferenceEvents)).toEqual(['changes','pr','project']);
+ await actions.getByRole('button',{name:'Inspect changes',exact:true}).click();await actions.getByRole('button',{name:'Create PR',exact:true}).click();await footer.getByRole('button',{name:/Select project$/}).click();expect(await page.evaluate(()=>(window as unknown as {composerReferenceEvents:string[]}).composerReferenceEvents)).toEqual(['changes','pr','project']);
 });
 
 test('close X is red while non-destructive chrome stays neutral, with saturated accessible semantic colors',async({page})=>{
