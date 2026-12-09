@@ -165,6 +165,7 @@ test('actual App completed compaction keeps exact receipt copy, focus, toast own
  await compact.focus();await page.keyboard.press('Enter');
  await expect(status).toHaveText('Compacting');await expect(compact).toBeDisabled();
  await emitCompactionStart(page,h);await emitCompactionEnd(page,h,'completed');
+ await expect(status).toHaveClass(/context-receipt-pulse/);expect(await status.evaluate(node=>parseFloat(getComputedStyle(node).animationDuration))).toBeCloseTo(0.6,3);
  await expect(status).toHaveText('Context compacted — freed 527.4K tokens');
  await expect(status).toHaveCount(1);
  expect(await page.evaluate(()=>(window as unknown as {__compactionLiveRecords?:string[]}).__compactionLiveRecords)).toEqual(['Compacting','Context compacted — freed 527.4K tokens']);
@@ -216,7 +217,7 @@ test('actual App reduced motion suppresses the completion pulse but not the outc
  await page.locator('.context-button').first().click();const popup=page.getByRole('dialog',{name:'Context inspector'}),status=popup.locator('footer [role="status"]');
  await popup.getByRole('button',{name:'Compact now',exact:true}).click();await emitCompactionStart(page,h);await emitCompactionEnd(page,h,'completed');
  await expect(status).toHaveText('Context compacted — freed 527.4K tokens');
- await expect.poll(()=>status.evaluate(node=>parseFloat(getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.001);
+ await expect(status).toHaveClass(/context-receipt-pulse/);expect(await status.evaluate(node=>parseFloat(getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(0.001);
 });
 test('actual App captured usage scope does not switch to another thread on snapshots',async({page})=>{
  const h=await host(page);await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Usage',exact:true}).click();await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();
