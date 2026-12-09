@@ -16,15 +16,7 @@ const maxTokens = (env: NodeJS.ProcessEnv) => {
   return value;
 };
 
-const extractionSourceRefSchema = {
-  type: 'object', additionalProperties: false,
-  properties: {
-    ownerThreadId: { type: 'string' }, sourceKind: { type: 'string', enum: ['MESSAGE', 'FILE', 'TASK_NOTE'] }, sourceId: { type: 'string' },
-    sourceRevision: { type: 'string' }, capturedSeq: { type: 'integer' }, digest: { type: 'string' },
-    observedStatus: { type: 'string', enum: ['OBSERVED', 'PROPOSED', 'REPORTED', 'UNCERTAIN'] },
-  },
-  required: ['ownerThreadId', 'sourceKind', 'sourceId', 'sourceRevision', 'capturedSeq', 'digest', 'observedStatus'],
-};
+const extractionSourceRefSchema = { type: 'string', maxLength: 8 };
 const extractionResponseFormat = {
   type: 'json_schema',
   json_schema: {
