@@ -358,6 +358,17 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiTarget.plainAnswerPrompt).not.toContain('Target-file evidence JSON');
   expect(multiTarget.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_read']);
 
+  const multiFileTask = 'Repair this multi-file inventory reconciliation project. Implement every requirement in docs/reconcile-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing modules instead of bypassing the project structure. Keep input objects immutable. You may edit src/index.mjs, src/normalize.mjs, src/reconcile.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched.';
+  const multiFile = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiFileTask }, optedIn);
+  expect(multiFile.plainAnswerLane).toBeUndefined();
+  expect(multiFile.answerLane).toBeUndefined();
+  expect(multiFile.hostTools?.length).toBeGreaterThan(3);
+
+  const multiWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only; leave verification files untouched.';
+  const multiWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiWriteTargetTask }, optedIn);
+  expect(multiWriteTarget.plainAnswerLane).toBeUndefined();
+  expect(multiWriteTarget.answerLane).toBeUndefined();
+
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
   expect(deniedCoding.answerLane).toBe('scoped-coding');
