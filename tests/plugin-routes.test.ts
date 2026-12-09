@@ -72,8 +72,44 @@ describe('installed plugin routes',()=>{
     expect(response.statusCode).toBe(200);expect(response.headers['content-security-policy']).toContain('sandbox allow-scripts');
     expect(response.headers['content-security-policy']).toContain("connect-src 'none'");
     expect(response.headers['content-security-policy']).toContain("form-action 'none'");
-    expect(response.body).toContain('gen-plugin-id');expect(response.body).toContain('/plugin-runtime/runtime.js');
+    expect(response.body).toContain('gen-plugin-id');expect(response.body).toContain('<base href="/plugin-assets/sample-plugin/');expect(response.body).toContain('/runtime.js');expect(response.body).not.toContain('src="/plugin-runtime/runtime.js"');
+    expect(response.headers['content-security-policy']).toContain('base-uri http://127.0.0.1:4317');
     expect(seen).toEqual(['frontend/index.html']);
+  });
+  it('uses a bounded frame capability for opaque-frame assets without weakening direct route authentication',async()=>{
+    const app=Fastify();apps.push(app);const seen:string[]=[];
+    const registry={list:()=>[{id:'sample-plugin',frontendEntry:'frontend/index.html'}],readAsset:async(_id:string,path:string)=>{seen.push(path);return {bytes:Buffer.from(path==='frontend/index.html'?'<html><head></head><body><script src="./main.js"></script></body></html>':'private asset'),contentType:path.endsWith('.js')?'text/javascript':'text/html'};}} as unknown as PluginRegistry;
+    registerPluginRoutes(app,registry,'http://127.0.0.1:4317',undefined,undefined,undefined,undefined,request=>request.headers.cookie==='harness_session=valid');
+    expect((await app.inject('/plugins/sample-plugin/main.js')).statusCode).toBe(401);
+    const frame=await app.inject({url:'/plugins/sample-plugin/frame?session=frame-session',headers:{cookie:'harness_session=valid'}});
+    expect(frame.statusCode).toBe(200);
+    const base=/<base href="([^"]+)"/.exec(frame.body)?.[1],token=/^\/plugin-assets\/sample-plugin\/([^/]+)\/$/.exec(base??'')?.[1];
+    expect(base).toBeTruthy();expect(token).toBeTruthy();
+    const asset=await app.inject(`/plugin-assets/sample-plugin/${token}/main.js`);
+    expect(asset.statusCode).toBe(200);expect(asset.body).toBe('private asset');
+    expect((await app.inject(`/plugin-assets/sample-plugin/${token}/host/main.mjs`)).statusCode).toBe(404);
+    expect((await app.inject(`/plugin-assets/other-plugin/${token}/main.js`)).statusCode).toBe(401);
+    expect((await app.inject(`/plugin-assets/sample-plugin/${crypto.randomUUID()}/main.js`)).statusCode).toBe(401);
+    const script=/<script src="([^"]+)"><\/script>/.exec(frame.body)?.[1];expect(script).toBe(`/plugin-runtime/${token}/runtime.js`);
+    const originalOpen=fs.open,content=Buffer.from('trusted runtime'),fake={
+      stat:async()=>({size:content.length,nlink:1,isFile:()=>true}),
+      read:async(buffer:Buffer,offset:number,length:number,position:number)=>{
+       if(position>=content.length)return{bytesRead:0,buffer};const count=Math.min(length,content.length-position);content.copy(buffer,offset,position,position+count);return{bytesRead:count,buffer};
+      },
+      close:async()=>{},
+    },opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+     if(String(path).replace(/\\/g,'/').endsWith('/dist/plugin-runtime/runtime.js'))return fake;
+     return originalOpen(path,'r');
+    }) as never);syncBuiltinESMExports();
+    try{
+      const runtime=await app.inject(script!);expect(runtime.statusCode).toBe(200);expect(runtime.body).toBe('trusted runtime');
+    }finally{opened.mockRestore();syncBuiltinESMExports();}
+    vi.useFakeTimers({toFake:['Date']});
+    try{
+      vi.setSystemTime(Date.now()+24*60*60*1000+1);
+      expect((await app.inject(`/plugin-assets/sample-plugin/${token}/main.js`)).statusCode).toBe(401);
+    }finally{vi.useRealTimers();}
+    expect(seen).toEqual(['frontend/index.html','frontend/main.js']);
   });
   it('dispatches only plugin operations and sanitizes failures',async()=>{
     const {app,seen}=setup();const response=await app.inject({method:'POST',url:'/api/plugins/sample-plugin/rpc',payload:{operation:'read',input:null}});
