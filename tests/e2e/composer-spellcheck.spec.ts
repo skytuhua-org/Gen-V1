@@ -47,6 +47,23 @@ test('enabling Check spelling in Settings flips the textarea attribute and persi
   await expect(host.draft).toHaveAttribute('spellcheck', 'true');
 });
 
+test('spellcheck language search never targets the collapsed row', async ({ page }) => {
+  await setup(page);
+  const dialog = await openChatSettings(page);
+  const search = dialog.getByRole('searchbox', { name: 'Search all settings', exact: true });
+  await search.fill('spelling language');
+  await expect(dialog.locator('.settings-result', { hasText: 'Spelling language' })).toHaveCount(0);
+  await dialog.locator('.settings-result', { hasText: 'Check spelling' }).click();
+  const toggle = dialog.getByRole('switch', { name: 'Check spelling', exact: true });
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(dialog.locator('.settings-row-reveal')).toHaveAttribute('data-open', 'true');
+  await search.fill('spelling language');
+  await expect(dialog.locator('.settings-result', { hasText: 'Spelling language' })).toHaveCount(1);
+  await dialog.locator('.settings-result', { hasText: 'Spelling language' }).click();
+  await expect(dialog.locator('[data-setting-id="spellcheck-language"]')).toBeFocused();
+});
+
 test('Chat & Composer spellcheck rows render in light and dark, switch off and on', async ({ page }) => {
   for (const theme of ['light', 'dark'] as const) {
     const host = await setup(page);

@@ -10,7 +10,9 @@ test('every prompt textarea takes the composer spellcheck preference', () => {
   expect(read('apps/web/src/SideChat.tsx')).toContain('spellCheck={getPreferences(snapshot.settings).composerSpellcheck}');
   expect(read('apps/web/src/ScopedConversationComposer.tsx')).toContain('spellCheck={spellcheck === true}');
   expect(read('apps/web/src/agents-workspace/AgentsWorkspace.tsx')).toContain('spellCheck={preferences?.composerSpellcheck === true}');
-  expect(read('apps/web/src/WorkspaceHost.tsx')).toContain('composerSpellcheck: preferences.composerSpellcheck');
+  const workspaceHost = read('apps/web/src/WorkspaceHost.tsx');
+  expect(workspaceHost).toContain('composerSpellcheck: preferences.composerSpellcheck');
+  expect(workspaceHost).toContain('setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage })');
   const app = read('apps/web/src/App.tsx');
   expect(app.match(/spellcheck=\{getPreferences\(snapshot\.settings\)\.composerSpellcheck\}/g)?.length).toBe(2); // SideThreadComposer call sites
 });
@@ -26,6 +28,7 @@ test('settings registers Check spelling + Spelling language in Chat & Composer',
   expect(source).toContain("row('spellcheck-language', 'Spelling language', 'chat'");
   expect(source).toContain('settings-row-reveal');
   expect(source).toContain('inert={!preferences.composerSpellcheck}');
+  expect(source).toContain("item.id !== 'spellcheck-language' || preferences.composerSpellcheck");
   expect(source).toContain('spellcheckLanguages');
   expect(read('apps/web/src/settings.css')).toContain('grid-template-rows:0fr');
 });
