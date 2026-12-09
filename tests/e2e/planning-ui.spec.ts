@@ -71,7 +71,7 @@ test('live usage reflects reported values and can be disabled without inventing 
   const snapshot=fixture();snapshot.usage['task-thread']={...EMPTY_USAGE,contextTokens:5000,contextWindow:100000,inputTokens:12000,outputTokens:400,activity:'running'};const host=await serveTaskFixture(page,snapshot);await page.goto('/');await showLiveUsage(page);
   const footer=page.getByRole('region',{name:'Live usage',exact:true});await expect(footer).toContainText('12,000');await footer.getByRole('button',{name:'Open Usage details',exact:true}).click();
   const dialog=page.getByRole('dialog',{name:'Usage',exact:true});await expect(dialog.getByText('Not reported',{exact:true}).first()).toBeVisible();await expect(dialog).not.toContainText('$');
-  snapshot.usage['task-thread']={...snapshot.usage['task-thread'],outputTokens:900,cost:0.0125};await host.publish();await expect(dialog).toContainText('0.0125 (currency not reported)');await expect(dialog).not.toContainText('$');await dialog.getByRole('tab',{name:'Tokens',exact:true}).click();await expect(dialog).toContainText('900');
+  snapshot.usage['task-thread']={...snapshot.usage['task-thread'],outputTokens:900,cost:0.0125};await host.publish();await dialog.getByRole('tab',{name:'Cost',exact:true}).click();await expect(dialog).toContainText('0.0125 (currency not reported)');await expect(dialog).not.toContainText('$');await dialog.getByRole('tab',{name:'Tokens',exact:true}).click();await expect(dialog).toContainText('900');
   await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();snapshot.settings.preferences={...snapshot.settings.preferences,showUsageFooter:false};await host.publish();await expect(footer).toHaveCount(0);
 });
 
