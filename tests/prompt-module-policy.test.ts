@@ -396,6 +396,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const multiWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + multiWriteTargetTask }, optedIn);
   expect(multiWriteTarget.plainAnswerLane).toBe(true);
   expect(multiWriteTarget.answerLane).toBe('project-coding');
+  expect(multiWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
 
   const backtickWriteTargetTask = 'Implement the project repair in `src/index.mjs`. You may edit `src/index.mjs` and `src/helper.mjs` only; leave verification files untouched.';
   const backtickWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + backtickWriteTargetTask }, optedIn);
@@ -408,6 +409,18 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(mixedWriteTarget.plainAnswerLane).toBe(true);
   expect(mixedWriteTarget.answerLane).toBe('project-coding');
   expect(mixedWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
+
+  const quotedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit "src/index.mjs" and "src/helper.mjs" only; leave verification files untouched.';
+  const quotedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + quotedWriteTargetTask }, optedIn);
+  expect(quotedWriteTarget.plainAnswerLane).toBe(true);
+  expect(quotedWriteTarget.answerLane).toBe('project-coding');
+  expect(quotedWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
+
+  const parenthesizedWriteTargetTask = 'Implement the project repair in src/index.mjs. You may edit (src/index.mjs and src/helper.mjs) only; leave verification files untouched.';
+  const parenthesizedWriteTarget = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + parenthesizedWriteTargetTask }, optedIn);
+  expect(parenthesizedWriteTarget.plainAnswerLane).toBe(true);
+  expect(parenthesizedWriteTarget.answerLane).toBe('project-coding');
+  expect(parenthesizedWriteTarget.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
 
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
