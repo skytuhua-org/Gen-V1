@@ -75,6 +75,11 @@ export function compactionOutcomeText(outcome: CompactionOutcomeV1): string {
   const before = outcome.beforeContextTokens, after = outcome.afterContextTokens;
   return contextTokenCount(before) && contextTokenCount(after) && after < before ? `Context compacted — freed ${contextNumber(before - after)} tokens` : 'Context compacted';
 }
+
+/** A synchronous command rejection owns the error surface; stale outcome copy must not contradict it. */
+export function visibleCompactionOutcomeText(error: string, outcome: CompactionOutcomeV1 | undefined): string | undefined {
+  return error ? undefined : outcome ? compactionOutcomeText(outcome) : undefined;
+}
 export interface ContextInspectorProps {
   usage: ContextUsage | undefined; thread: Thread | undefined;
   /** Key used by the caller to select this row from the current host snapshot. */
@@ -142,7 +147,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     (!thread?.runId || budgetObservation?.runId === thread.runId) ? budgetObservation?.budget : undefined;
   const contextData = measured || lastRequest || hostSources || hasTranscript;
   const reported = ownedCompaction(thread, compaction), accepted = acceptedCompaction(thread, compaction, usage);
-  const outcome = ownedCompactionOutcome(thread, compactionOutcome), outcomeText = outcome ? compactionOutcomeText(outcome) : undefined;
+  const outcome = ownedCompactionOutcome(thread, compactionOutcome);
   const outcomeKey = outcome ? `${outcome.threadId}:${outcome.runId}:${outcome.completedAt}` : undefined;
   const lastOutcome = useRef(outcomeKey);
   useEffect(() => {
@@ -194,7 +199,8 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       setError(message); toast("Couldn't compact. Try again", { tone: 'error' }); onError?.(message);
     } finally { if (active.current) { locked.current = false; setSubmitting(false); } }
   };
-  const activity = compacting ? 'Compacting' : outcomeText ?? (reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :
+  const visibleOutcomeText = visibleCompactionOutcomeText(error, outcome);
+  const activity = compacting ? 'Compacting' : visibleOutcomeText ?? (reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :
     accepted ? accepted.freed === undefined ? 'Context compacted' : `Freed ${contextNumber(accepted.freed)} tokens` :
     requested ? 'Result not reported' : usage?.activity === 'running' ? 'Agent working' : usage?.activity === 'retrying' ? 'Retrying' : unavailable?.status ?? 'Context');
   const failure = error || (reported?.status === 'failed' ? reported.error || 'Context could not be compacted. Try again.' : '');

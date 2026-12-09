@@ -3,7 +3,7 @@ import { expect as browserExpect } from '@playwright/test';
 import { bundledBrowserFixture } from './fixtures/bundled-browser.ts';
 import { EMPTY_USAGE, type CompactionOutcomeV1, type Thread } from '../packages/contracts';
 import { contextSegments } from '../apps/web/src/ContextMeter';
-import { acceptedCompaction, compactionOutcomeText, ownedCompaction, ownedCompactionOutcome, type ContextCompactionReport } from '../apps/web/src/ContextInspector';
+import { acceptedCompaction, compactionOutcomeText, ownedCompaction, ownedCompactionOutcome, visibleCompactionOutcomeText, type ContextCompactionReport } from '../apps/web/src/ContextInspector';
 import { runtimeUsageReport, usageCost, usageCount, usagePercent, usageReset } from '../apps/web/src/usage-presentation';
 
 describe('reported context measurements', () => {
@@ -68,6 +68,10 @@ describe('typed compaction outcomes', () => {
     expect(compactionOutcomeText({ ...outcome, afterContextTokens: 604100 })).toBe('Context compacted');
     expect(compactionOutcomeText({ ...outcome, status: 'cancelled' })).toBe('Context compaction cancelled');
     expect(compactionOutcomeText({ ...outcome, status: 'failed' })).toBe('Context compaction failed');
+  });
+  it('keeps synchronous compaction rejection copy authoritative over an older outcome', () => {
+    expect(visibleCompactionOutcomeText('', outcome)).toBe('Context compacted — freed 527.4K tokens');
+    expect(visibleCompactionOutcomeText('Context could not be compacted. Try again.', outcome)).toBeUndefined();
   });
   it('accepts only exact well-formed ownership and rejects foreign or malformed outcomes', () => {
     expect(ownedCompactionOutcome(thread, outcome)).toMatchObject({ runId: 'compact-run' });
