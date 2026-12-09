@@ -123,7 +123,6 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
    try{
     const {bytes}=await readResourceGrant(grant,store.dataDir,path,2048,new AbortController().signal);
     evidenceFiles[path]={sha256:createHash('sha256').update(bytes).digest('hex'),text:decoder.decode(bytes)};
-    primedSmallPaths.add(path);
    }catch{
     // Binary, unreadable, or changing files remain on the normal repository_read path.
    }
@@ -132,6 +131,7 @@ async function compactRepositoryInventory(store:Store,grant:ResourceGrant,thread
   if(Object.keys(evidenceFiles).length&&Buffer.byteLength(evidenceSerialized)<=4096){
    result.smallEvidence=`\n\nSmall-file evidence JSON (host-read SHA-256): ${evidenceSerialized}`;
    result.evidence=result.smallEvidence;
+   for(const path of Object.keys(evidenceFiles))primedSmallPaths.add(path);
    result.primedCount=Object.keys(evidenceFiles).length;
   }
  }
