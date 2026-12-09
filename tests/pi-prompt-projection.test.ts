@@ -7,6 +7,7 @@ import { expect, it, vi } from 'vitest';
 import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import * as envelope from '../packages/runtime-pi/input-envelope.ts';
 import { dispatchInput, installInputProjection } from '../packages/runtime-pi/delivery.ts';
+import { openTaskSession } from '../packages/runtime-pi/session.ts';
 
 const doubles = vi.hoisted(() => ({ selectModel: vi.fn(), spawn: vi.fn() }));
 vi.mock('../packages/runtime-pi/models.ts', async original => ({
@@ -37,10 +38,11 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
 });
 
 type Cancellation = 'before-dispatch' | 'after-dispatch';
-async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, transportSessionId?: string) {
+type EphemeralPurpose = 'prediction' | 'memory-extraction' | 'composer-enhance';
+async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, transportSessionId?: string, purpose?: EphemeralPurpose, sharedDataDir?: string) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
-  const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-projection-'));
+  const dataDir = sharedDataDir ?? await mkdtemp(join(tmpdir(), 'harness-pi-projection-'));
   const nativeRuntime = await sdk.ModelRuntime.create({ authPath: join(dataDir, 'auth.json'), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
   vi.spyOn(nativeRuntime, 'hasConfiguredAuth').mockReturnValue(true);
   const external = vi.spyOn(globalThis, 'fetch').mockRejectedValue(Error('Provider network is disabled in this fixture.'));
@@ -122,7 +124,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
   try {
     await import('../packages/runtime-pi/worker.ts');
     const { createPiRuntime } = await import('../packages/runtime-pi/index.ts');
-    runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
+    runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput, ...(purpose ? { purpose } : {}) });
     runtime.configure({ onTool: async () => { throw Error('Model-only tool execution is forbidden.'); }, onEvent: event => events.push(event) });
     const start = runtime.start(input);
     if (cancel === 'before-dispatch') {
@@ -157,15 +159,17 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
     expect(session?.getActiveToolNames()).toEqual([]);
     expect(requests).toHaveLength(1);
     expect(external).not.toHaveBeenCalled();
-    const sessionPath = events.find(event => event.type === 'session' && typeof event.sessionPath === 'string')?.sessionPath;
-    expect(typeof sessionPath).toBe('string');
-    expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
-    expect(await readFile(sessionPath as string, 'utf8')).toContain(JSON.stringify(originalWire).slice(1, -1));
-    await runtime.dispose();
-    expect(exited).toHaveBeenCalledTimes(1);
-    await appendFile(sessionPath as string, '{"type":"message","message":{"role":"user","content":');
-    runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
-    expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
+    if (!purpose) {
+      const sessionPath = events.find(event => event.type === 'session' && typeof event.sessionPath === 'string')?.sessionPath;
+      expect(typeof sessionPath).toBe('string');
+      expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
+      expect(await readFile(sessionPath as string, 'utf8')).toContain(JSON.stringify(originalWire).slice(1, -1));
+      await runtime.dispose();
+      expect(exited).toHaveBeenCalledTimes(1);
+      await appendFile(sessionPath as string, '{"type":"message","message":{"role":"user","content":');
+      runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
+      expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
+    }
     return { request: requests[0], wire: originalWire };
   } finally {
     releaseSelection();
@@ -173,7 +177,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
     finally {
       vi.unstubAllGlobals();
       vi.restoreAllMocks();
-      await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
+      if (!sharedDataDir) await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
     }
   }
 }
@@ -203,6 +207,31 @@ it('uses an explicit host transport session as provider cache affinity', async (
   const second = await capture('cache-second', true, false, undefined, stable);
   expect(first.request.prompt_cache_key).toBe(stable);
   expect(second.request.prompt_cache_key).toBe(stable);
+});
+
+it('uses host transport identity for ephemeral model-only sessions', async () => {
+  const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-transport-'));
+  try {
+    for (const purpose of ['prediction', 'composer-enhance', 'memory-extraction'] as const) {
+      const id = purpose + '-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+      const manager = await openTaskSession(dataDir, { threadId: 'thread-' + purpose, sessionPath: null, transportSessionId: id }, purpose);
+      expect(manager.getSessionId()).toBe(id);
+    }
+  } finally { await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
+it('keeps ephemeral system prefixes stable inside one transport cache scope', async () => {
+  const stable = 'prediction-' + 'b'.repeat(48);
+  const dataDir = await mkdtemp(join(tmpdir(), 'harness-pi-ephemeral-prefix-'));
+  try {
+    const first = await capture('ephemeral-first', true, false, undefined, stable, 'prediction', dataDir);
+    const second = await capture('ephemeral-second', true, false, undefined, stable, 'prediction', dataDir);
+    const instruction = (request: ProviderRequest) => request.input.find(message => message.role === 'system' || message.role === 'developer')?.content;
+    expect(first.request.prompt_cache_key).toBe(stable);
+    expect(second.request.prompt_cache_key).toBe(stable);
+    expect(instruction(first.request)).toEqual(instruction(second.request));
+    expect(JSON.parse(providerUserText(first.request)!)).toEqual({ prompt, resources: [] });
+  } finally { await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
 });
 
 it('keeps the existing SDK context output if it changed the staged envelope', async () => {
