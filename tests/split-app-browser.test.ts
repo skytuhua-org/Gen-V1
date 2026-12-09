@@ -315,7 +315,25 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const floatSurface=page.locator('[data-split-view="thread:thread-a"]');
    const gripTarget=floatSurface.locator('.split-float-grip');
    expect(await gripTarget.evaluate(node=>[node instanceof HTMLButtonElement,node.getAttribute('role'),node.getAttribute('tabindex')])).toEqual([true,null,null]);
-   const headerBox=(await floatSurface.locator('.split-float-header').boundingBox())!,initialGripBox=(await gripTarget.boundingBox())!;
+   // The detach clamp (`keepFloatVisible`) can correct float geometry on a
+   // render after the floating attribute appears, so independent boundingBox
+   // reads race that legitimate one-time width/position update. Wait for the
+   // surface geometry to settle across consecutive frames, then measure header
+   // and grip in one evaluate — a single JS task no render can interleave with.
+   await floatSurface.evaluate(node=>new Promise<void>(resolve=>{
+    let lastX=-1,lastWidth=-1,frames=0;
+    const check=()=>{
+     const rect=node.getBoundingClientRect();frames+=1;
+     if((rect.x===lastX&&rect.width===lastWidth)||frames>60){resolve();return;}
+     lastX=rect.x;lastWidth=rect.width;requestAnimationFrame(check);
+    };
+    requestAnimationFrame(check);
+   }));
+   const floatGeometry=await floatSurface.locator('.split-float-header').evaluate(header=>{
+    const grip=header.querySelector('.split-float-grip')!.getBoundingClientRect(),head=header.getBoundingClientRect();
+    return {hx:head.x,hw:head.width,gx:grip.x,gy:grip.y,gw:grip.width,gh:grip.height};
+   });
+   const headerBox={x:floatGeometry.hx,width:floatGeometry.hw},initialGripBox={x:floatGeometry.gx,y:floatGeometry.gy,width:floatGeometry.gw,height:floatGeometry.gh};
    expect(initialGripBox.height).toBeGreaterThanOrEqual(29.5);expect(initialGripBox.height).toBeLessThanOrEqual(30.5);expect(Math.abs(initialGripBox.x-headerBox.x)).toBeLessThanOrEqual(2);expect(Math.abs(initialGripBox.width-headerBox.width)).toBeLessThanOrEqual(2);
    for(const y of [initialGripBox.y+3,initialGripBox.y+28])expect(await page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.classList.contains('split-float-grip')??false,{x:initialGripBox.x+20,y})).toBe(true);
    expect(await gripTarget.evaluate(node=>{const style=getComputedStyle(node);return [style.fontSize,style.fontWeight,style.lineHeight,style.height,style.paddingLeft,style.backgroundColor,style.cursor];})).toEqual(['11.5px','600','20px','30px','10px','rgba(0, 0, 0, 0)','grab']);
