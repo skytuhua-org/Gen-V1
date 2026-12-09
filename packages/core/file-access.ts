@@ -97,7 +97,11 @@ function windowsPathGuardCommand(): WindowsGuardCommand {
       const manifest = join(directory, "windows-path-guard.exe.manifest");
       writeFileSync(manifest, manifestXml);
       try {
-        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 10_000 });
+        // A cold hosted Windows runner can exceed ten seconds compiling this
+        // small fixed helper. Keep the one-time cache build bounded, but leave
+        // enough margin for the compiled fast path instead of falling back to
+        // repeated slow PowerShell startup in every later guard process.
+        const compiled = spawnSync(compiler, ["/nologo", "/target:exe", "/reference:System.Web.Extensions.dll", "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 30_000 });
         if (!compiled.error && compiled.status === 0 && existsSync(draft)) {
           try { renameSync(draft, output); } catch (error) { if (!existsSync(output)) throw error; }
         }
