@@ -484,7 +484,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await row(seed.items.missing.id).getByRole('button', {name: 'View source ' + seed.items.missing.id + ' 1', exact: true}).click();
         await expect(panel).toContainText('The exact supporting source revision is unavailable.');
         await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
-        await row(seed.items.missing.id).getByRole('button', {name: 'Edit ' + seed.items.missing.id, exact: true}).click();
+        await row(seed.items.missing.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const missingEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), missingDraft = 'Unavailable installed source correction draft.';
         await missingEditor.fill(missingDraft);
         await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
@@ -784,7 +784,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
       if (mode === 'enabled') {
         const staleRow = row(seed.items.stale.id), staleUnsent = 'Installed same-owner correction typed while another revision landed.';
-        await staleRow.getByRole('button', {name: 'Edit ' + seed.items.stale.id, exact: true}).click();
+        await staleRow.getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const staleEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true});
         await staleEditor.fill(staleUnsent);
         const externalText = 'External installed same-owner host correction.';
