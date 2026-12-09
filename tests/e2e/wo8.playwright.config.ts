@@ -1,10 +1,7 @@
-import { defineConfig } from '@playwright/test';
-import { resolve } from 'node:path';
-
-export default defineConfig({expect:{timeout:15000},
-  testDir: '.', testMatch: 'wo8.spec.ts', workers: 1, timeout: 30000,
-  outputDir: resolve('test-results/wo8'),
-  webServer: { command: 'pnpm exec vite --config tests/e2e/vite.config.ts --port 5488', cwd: resolve(import.meta.dirname, '../..'), url: 'http://127.0.0.1:5488', reuseExistingServer: false, timeout: 120000 },
-  use: { baseURL: 'http://127.0.0.1:5488', viewport: { width: 1440, height: 900 }, contextOptions: { reducedMotion: 'reduce' }, trace: 'retain-on-failure' },
-
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'wo8.spec.ts',timeout:30000,expectTimeout:15000,
+  output:{dir:'../../test-results/wo8'},
+  use:{baseURL:'http://127.0.0.1:5488',viewport:{width:1440,height:900},contextOptions:{reducedMotion:'reduce'},trace:'retain-on-failure'},
+  webServer:{viteConfig:'vite',port:5488,serverTimeout:120000},
 });
