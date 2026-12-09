@@ -1,12 +1,13 @@
 import { execFileSync, spawnSync } from 'node:child_process';
 import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cases, categories } from '../evals/token-efficiency/cases.ts';
 import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from '../evals/token-efficiency/runner.ts';
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
-import { codingVerifierSource } from '../evals/token-efficiency/verifiers.ts';
+import { codingVerifierSource, repoScaleVerifierSource } from '../evals/token-efficiency/verifiers.ts';
+import { repoScaleHoldout, repoScaleScenarios } from '../evals/token-efficiency/fixtures/workloads.ts';
 import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
@@ -387,6 +388,197 @@ it('propagates splice custody through replay output', async () => {
     manifestDigest: manifest.digest, evidenceClass: 'LIVE', rows: [row],
     splice: { ...splice, failureSpendUsd: 'unknown' },
   })).toThrow();
+});
+
+const inventoryReferenceSolution = `function compareRows(a, b) {
+  return a.sku.localeCompare(b.sku) || a.lot.localeCompare(b.lot);
+}
+function pair(row) {
+  return row.sku + '\\u0000' + row.lot;
+}
+export async function solve(input) {
+  const rows = new Map();
+  const totals = { received: 0, shipped: 0, adjusted: 0, expired: 0 };
+  const balanceFor = source => {
+    const id = pair(source);
+    let row = rows.get(id);
+    if (!row) {
+      row = { lot: source.lot, sku: source.sku, onHand: 0, firstExpiry: null };
+      rows.set(id, row);
+    }
+    if (source.expires && (!row.firstExpiry || source.expires < row.firstExpiry)) row.firstExpiry = source.expires;
+    return row;
+  };
+  for (const source of input.opening) balanceFor(source).onHand += source.onHand;
+  for (const event of input.events) {
+    const row = balanceFor(event);
+    if (event.type === 'receive') { row.onHand += event.quantity; totals.received += event.quantity; }
+    if (event.type === 'ship') { row.onHand -= event.quantity; totals.shipped += event.quantity; }
+    if (event.type === 'adjust') { row.onHand += event.quantity; totals.adjusted += event.quantity; }
+    if (event.type === 'expire') { row.onHand -= event.quantity; totals.expired += event.quantity; }
+  }
+  const balances = [...rows.values()].sort(compareRows);
+  const closing = new Map(input.closing.map(row => [pair(row), row]));
+  const discrepancies = [];
+  for (const expected of balances) {
+    const actual = closing.get(pair(expected));
+    if (!actual) {
+      if (expected.onHand !== 0) discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: null, reason: 'missing' });
+    } else if (actual.onHand !== expected.onHand) {
+      discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: actual.onHand, reason: actual.onHand < expected.onHand ? 'short' : 'surplus' });
+    }
+  }
+  for (const actual of input.closing) {
+    if (!rows.has(pair(actual))) discrepancies.push({ lot: actual.lot, sku: actual.sku, expected: null, actual: actual.onHand, reason: 'unexpected' });
+  }
+  discrepancies.sort(compareRows);
+  return {
+    balances,
+    discrepancies,
+    totals,
+    audit: { eventsApplied: input.events.length, openingLots: input.opening.length, closingLots: input.closing.length },
+  };
+}
+`;
+
+const configReferenceSolution = `function plain(value) {
+  return value !== null && !Array.isArray(value) && typeof value === 'object';
+}
+function clone(value) {
+  if (Array.isArray(value)) return value.map(clone);
+  if (plain(value)) return Object.fromEntries(Object.entries(value).map(([key, child]) => [key, clone(child)]));
+  return value;
+}
+function canonical(value) {
+  if (Array.isArray(value)) return value.map(canonical);
+  if (!plain(value)) return value;
+  return Object.fromEntries(Object.keys(value).sort().map(key => [key, canonical(value[key])]));
+}
+function migrate(document, value) {
+  const config = clone(value), migrations = [], legacy = config.legacy;
+  if (plain(legacy)) {
+    if (legacy.timeoutMs !== undefined) {
+      if (!plain(config.limits)) config.limits = {};
+      if (!Object.hasOwn(config.limits, 'timeoutMs')) {
+        config.limits.timeoutMs = legacy.timeoutMs;
+        migrations.push({ document, code: 'legacy-timeout' });
+      }
+    }
+    if (Array.isArray(legacy.features)) {
+      if (!plain(config.features)) config.features = {};
+      let changed = false;
+      for (const name of legacy.features) {
+        if (typeof name === 'string' && !Object.hasOwn(config.features, name)) {
+          config.features[name] = true;
+          changed = true;
+        }
+      }
+      if (changed) migrations.push({ document, code: 'legacy-features' });
+    }
+    delete config.legacy;
+  }
+  return { document, config, migrations };
+}
+function removePath(provenance, path) {
+  for (const key of Object.keys(provenance)) if (key === path || key.startsWith(path + '.')) delete provenance[key];
+}
+function addLeaves(value, path, document, provenance) {
+  if (plain(value)) {
+    for (const [key, child] of Object.entries(value)) addLeaves(child, path ? path + '.' + key : key, document, provenance);
+  } else provenance[path] = document;
+}
+function mergeInto(target, source, prefix, document, provenance) {
+  for (const [key, value] of Object.entries(source)) {
+    const path = prefix ? prefix + '.' + key : key;
+    const incoming = clone(value), existing = target[key];
+    if (plain(existing) && plain(incoming)) {
+      mergeInto(existing, incoming, path, document, provenance);
+    } else {
+      removePath(provenance, path);
+      target[key] = incoming;
+      addLeaves(incoming, path, document, provenance);
+    }
+  }
+  return target;
+}
+export async function solve(input) {
+  const valid = [], diagnostics = [];
+  for (const row of input.documents) {
+    let value;
+    try { value = JSON.parse(row.text); } catch {
+      diagnostics.push({ document: row.name, code: 'invalid-json' });
+      continue;
+    }
+    if (!plain(value)) {
+      diagnostics.push({ document: row.name, code: 'invalid-document' });
+      continue;
+    }
+    valid.push({ document: row.name, value });
+  }
+  const migrated = valid.map(row => migrate(row.document, row.value));
+  const config = {}, provenance = {};
+  for (const row of migrated) mergeInto(config, row.config, '', row.document, provenance);
+  return {
+    config: canonical(config),
+    provenance: Object.fromEntries(Object.keys(provenance).sort().map(key => [key, provenance[key]])),
+    migrations: migrated.flatMap(row => row.migrations),
+    diagnostics,
+  };
+}
+`;
+
+async function writeRepoScaleFixture(root: string, fixtures: Readonly<Record<string, string>>) {
+  for (const [path, contents] of Object.entries(fixtures)) {
+    const target = join(root, ...path.split('/'));
+    await mkdir(dirname(target), { recursive: true });
+    await writeFile(target, contents, 'utf8');
+  }
+}
+
+it('keeps repo-scale holdout fixtures inactive and validates their hidden verifier offline', async () => {
+  expect(repoScaleHoldout).toHaveLength(2);
+  expect(cases.some(row => row.id.startsWith('repo-scale-'))).toBe(false);
+  expect(() => repoScaleVerifierSource('repo-scale-unknown')).toThrow('Not a frozen repo-scale evaluation case');
+  const corrections: Readonly<Record<string, string>> = {
+    'repo-scale-inventory-audit': inventoryReferenceSolution,
+    'repo-scale-config-migration': configReferenceSolution,
+  };
+  for (const task of repoScaleHoldout) {
+    const scenarios = repoScaleScenarios[task.id]!;
+    expect(scenarios.length).toBeGreaterThanOrEqual(2);
+    expect(new Set(scenarios.map(([name]) => name)).size).toBe(scenarios.length);
+    const setup = task.setup as { testRecipe?: string; largerTask?: boolean; multiFile?: boolean; allowedWritePaths?: string[] };
+    const fixtureText = JSON.stringify(task.fixtures);
+    expect(setup.testRecipe).toBe('repo-scale-node-scenarios-v1');
+    expect(setup.largerTask).toBe(true);
+    expect(setup.multiFile).toBe(true);
+    expect(setup.allowedWritePaths).toContain('docs/implementation-notes.md');
+    expect(Object.keys(task.fixtures).filter(path => path.startsWith('src/')).length).toBeGreaterThanOrEqual(4);
+    for (const [, input, expected] of scenarios) {
+      expect(fixtureText).not.toContain(JSON.stringify(input));
+      expect(fixtureText).not.toContain(JSON.stringify(expected));
+    }
+
+    const root = await mkdtemp(join(tmpdir(), 'repo-scale-verifier-'));
+    roots.push(root);
+    const fixture = join(root, 'fixture');
+    const verifier = join(root, 'evaluator.mjs');
+    await writeRepoScaleFixture(fixture, task.fixtures);
+    await writeFile(verifier, repoScaleVerifierSource(task.id));
+    const run = () => spawnSync(process.execPath, ['--test', verifier], {
+      cwd: root, encoding: 'utf8', timeout: 5_000,
+      env: { ...process.env, TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: fixture },
+    });
+    expect(run().status).toBe(1);
+    await writeFile(join(fixture, 'src', 'index.mjs'), corrections[task.id]!, 'utf8');
+    const corrected = run();
+    expect(corrected.status).toBe(0);
+    const line = corrected.stdout.split('\n').find(row => row.trim().startsWith('{') && row.includes('repoScaleScenarios'));
+    expect(line).toBeDefined();
+    const payload = JSON.parse(line!) as { repoScaleScenarios: unknown[]; inputsUnchanged: boolean };
+    expect(payload.repoScaleScenarios).toHaveLength(scenarios.length);
+    expect(payload.inputsUnchanged).toBe(true);
+  }
 });
 
 it('runs the frozen verifier independently against a broken and a fixed synthetic file', async () => {

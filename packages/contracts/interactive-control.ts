@@ -254,7 +254,7 @@ export type ConsentRequestV1 = z.infer<typeof consentRequestV1Schema>;
 /** G: the capability surface the UI binds to. `state` keeps disabled,
  * consent-pending and active presentations distinct; 'unavailable' means no
  * live control is active and names the current capability reason. */
-export const controlSurfaceModelV1Schema = z.strictObject({
+const controlSurfaceModelV1Schema = z.strictObject({
   state: z.enum(['unavailable', 'consent', 'active']),
   liveControlActive: z.boolean(),
   modes: z.array(z.strictObject({ mode: controlModeSchema, available: z.boolean(), reason: displayText.nullable() })).max(controlModeSchema.options.length),

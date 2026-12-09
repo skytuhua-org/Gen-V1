@@ -96,7 +96,7 @@ type ObservedBackend = ExecutionBackend & {
 };
 type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
 
-export interface ServiceJobMetadataV1 {
+interface ServiceJobMetadataV1 {
   adapterId: string; jobName: string; specDigest: string; registeredAt: string;
 }
 export interface ServiceSupervisorAdapter {
