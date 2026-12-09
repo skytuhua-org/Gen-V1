@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { expect as browserExpect } from '@playwright/test';
 import { bundledBrowserFixture } from './fixtures/bundled-browser.ts';
-import { EMPTY_USAGE, type Thread } from '../packages/contracts';
+import { EMPTY_USAGE, type CompactionOutcomeV1, type Thread } from '../packages/contracts';
 import { contextSegments } from '../apps/web/src/ContextMeter';
-import { acceptedCompaction, ownedCompaction, type ContextCompactionReport } from '../apps/web/src/ContextInspector';
+import { acceptedCompaction, compactionOutcomeText, ownedCompaction, ownedCompactionOutcome, type ContextCompactionReport } from '../apps/web/src/ContextInspector';
 import { runtimeUsageReport, usageCost, usageCount, usagePercent, usageReset } from '../apps/web/src/usage-presentation';
 
 describe('reported context measurements', () => {
@@ -55,6 +55,27 @@ describe('compaction evidence ownership', () => {
     expect(acceptedCompaction(thread, { ...report, receipt: { ...report.receipt!, beforeTokens: undefined } }, usage)?.freed).toBeUndefined();
     expect(acceptedCompaction(thread, report, { ...usage, contextTokens: 20 })?.freed).toBeUndefined();
     expect(acceptedCompaction(thread, { ...report, receipt: { ...report.receipt!, beforeTokens: 101 } }, usage)?.freed).toBeUndefined();
+  });
+});
+
+
+describe('typed compaction outcomes', () => {
+  const thread = { id: 'owner', sessionPath: '/session', epoch: 2, runId: null, status: 'ready' } as Thread;
+  const outcome: CompactionOutcomeV1 = { version: 1, status: 'completed', reason: 'manual', runId: 'compact-run', threadId: 'owner', completedAt: '2026-01-01T00:00:00Z', beforeContextTokens: 604100, afterContextTokens: 76700 };
+  it('uses exact completion, cancellation and failure copy', () => {
+    expect(compactionOutcomeText(outcome)).toBe('Context compacted — freed 527.4K tokens');
+    expect(compactionOutcomeText({ ...outcome, beforeContextTokens: null })).toBe('Context compacted');
+    expect(compactionOutcomeText({ ...outcome, afterContextTokens: 604100 })).toBe('Context compacted');
+    expect(compactionOutcomeText({ ...outcome, status: 'cancelled' })).toBe('Context compaction cancelled');
+    expect(compactionOutcomeText({ ...outcome, status: 'failed' })).toBe('Context compaction failed');
+  });
+  it('accepts only exact well-formed ownership and rejects foreign or malformed outcomes', () => {
+    expect(ownedCompactionOutcome(thread, outcome)).toMatchObject({ runId: 'compact-run' });
+    expect(ownedCompactionOutcome({ ...thread, id: 'other' }, outcome)).toBeUndefined();
+    expect(ownedCompactionOutcome({ ...thread, sessionPath: null }, outcome)).toBeUndefined();
+    expect(ownedCompactionOutcome(thread, { ...outcome, version: 2 as never })).toBeUndefined();
+    expect(ownedCompactionOutcome(thread, { ...outcome, beforeContextTokens: 1.5 })).toBeUndefined();
+    expect(ownedCompactionOutcome(thread, { ...outcome, status: 'accepted' as never })).toBeUndefined();
   });
 });
 

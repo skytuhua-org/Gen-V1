@@ -1,5 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { CompactionProjectionV1, ContextRequestObservationV1, HostRequestProjectionV1, Thread } from '../../../packages/contracts';
+import type { CompactionOutcomeV1, CompactionProjectionV1, ContextRequestObservationV1, HostRequestProjectionV1, Thread } from '../../../packages/contracts';
 import type { ContextInferenceBudgetV1 } from '../../../packages/contracts/request-context';
 import { Popover, markPopoverFocusRestored } from '../../../packages/ui-shell/Popover';
 import { authenticated, command, read } from './api';
@@ -62,6 +62,19 @@ export function acceptedCompaction(thread: Thread | undefined, report: ContextCo
     receipt.contextWindow === measured.total && receipt.afterTokens === measured.used ? receipt.beforeTokens - receipt.afterTokens : undefined;
   return { receipt, freed };
 }
+
+export function ownedCompactionOutcome(thread: Thread | undefined, outcome: CompactionOutcomeV1 | undefined): CompactionOutcomeV1 | undefined {
+  if (!thread?.sessionPath || !outcome || outcome.version !== 1 || outcome.threadId !== thread.id || !outcome.runId) return;
+  if (!['completed', 'cancelled', 'failed'].includes(outcome.status) || typeof outcome.reason !== 'string' || !outcome.reason || typeof outcome.completedAt !== 'string' || !outcome.completedAt) return;
+  if (![outcome.beforeContextTokens, outcome.afterContextTokens].every(value => value === null || contextTokenCount(value))) return;
+  return outcome;
+}
+export function compactionOutcomeText(outcome: CompactionOutcomeV1): string {
+  if (outcome.status === 'cancelled') return 'Context compaction cancelled';
+  if (outcome.status === 'failed') return 'Context compaction failed';
+  const before = outcome.beforeContextTokens, after = outcome.afterContextTokens;
+  return contextTokenCount(before) && contextTokenCount(after) && after < before ? `Context compacted — freed ${contextNumber(before - after)} tokens` : 'Context compacted';
+}
 export interface ContextInspectorProps {
   usage: ContextUsage | undefined; thread: Thread | undefined;
   /** Key used by the caller to select this row from the current host snapshot. */
@@ -70,7 +83,7 @@ export interface ContextInspectorProps {
   hasTranscript?: boolean;
   open?: boolean;
   close: () => void; refresh: () => Promise<void>; onError?: (message: string) => void;
-  anchor?: RefObject<HTMLElement | null>; compaction?: ContextCompactionReport; memoryRecall?: ContextMemoryRecall;
+  anchor?: RefObject<HTMLElement | null>; compaction?: ContextCompactionReport; compactionOutcome?: CompactionOutcomeV1; memoryRecall?: ContextMemoryRecall;
   memoryPreparation?: {pending: boolean; error: string; refresh: () => void; disabled?: boolean};
 }
 export function ContextInspector(props: ContextInspectorProps) {
@@ -95,10 +108,10 @@ function currentCompactionHistory(thread: Thread | undefined, usage: ContextUsag
   if (usage.compaction.candidates.some(({metadata: {binding}}) => binding.workspaceId !== workspaceId || binding.modelId !== thread.modelId || binding.accountId !== (thread.accountId ?? null))) return;
   return usage.compaction;
 }
-function ContextSession({ usage, thread, hasTranscript, close, refresh, onError, anchor, compaction, compactionHistory, memoryRecall, memoryPreparation }: ContextInspectorProps & { anchor: RefObject<HTMLElement | null>; compactionHistory?: CompactionProjectionV1 }) {
+function ContextSession({ usage, thread, hasTranscript, close, refresh, onError, anchor, compaction, compactionOutcome, compactionHistory, memoryRecall, memoryPreparation }: ContextInspectorProps & { anchor: RefObject<HTMLElement | null>; compactionHistory?: CompactionProjectionV1 }) {
   const workbench=useSourceWorkbench();
   const [error, setError] = useState(''), [submitting, setSubmitting] = useState(false), [requested, setRequested] = useState(false);
-  const [animateReceipt, setAnimateReceipt] = useState(false);
+  const [animateReceipt, setAnimateReceipt] = useState(false), [animateOutcome, setAnimateOutcome] = useState(false);
   const panel = useRef<HTMLDivElement>(null), action = useRef<HTMLButtonElement>(null), restoreActionFocus = useRef(false), suppressCloseFocus = useRef(false), focusInside = useRef(false), intentionalClose = useRef(false);
   const active = useRef(true), locked = useRef(false), panelId = useId();
   useLayoutEffect(() => {
@@ -129,8 +142,18 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     (!thread?.runId || budgetObservation?.runId === thread.runId) ? budgetObservation?.budget : undefined;
   const contextData = measured || lastRequest || hostSources || hasTranscript;
   const reported = ownedCompaction(thread, compaction), accepted = acceptedCompaction(thread, compaction, usage);
+  const outcome = ownedCompactionOutcome(thread, compactionOutcome), outcomeText = outcome ? compactionOutcomeText(outcome) : undefined;
+  const outcomeKey = outcome ? `${outcome.threadId}:${outcome.runId}:${outcome.completedAt}` : undefined;
+  const lastOutcome = useRef(outcomeKey);
+  useEffect(() => {
+    if (!outcomeKey || outcome?.status !== 'completed') { setAnimateOutcome(false); return; }
+    if (lastOutcome.current === outcomeKey) return;
+    lastOutcome.current = outcomeKey; setAnimateOutcome(true);
+    const timer = setTimeout(() => setAnimateOutcome(false), 600); return () => clearTimeout(timer);
+  }, [outcomeKey, outcome?.status]);
+  const playingOutcome = Boolean(outcome?.status === 'completed' && animateOutcome);
   const lastReceipt = useRef(accepted?.receipt.id);
-  const playingReceipt = Boolean(accepted && (animateReceipt || lastReceipt.current !== accepted.receipt.id));
+  const playingReceipt = Boolean(!outcome && accepted && (animateReceipt || lastReceipt.current !== accepted.receipt.id));
   useEffect(() => {
     if (!accepted) { setAnimateReceipt(false); return; }
     if (lastReceipt.current === accepted.receipt.id) return;
@@ -171,9 +194,9 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       setError(message); toast("Couldn't compact. Try again", { tone: 'error' }); onError?.(message);
     } finally { if (active.current) { locked.current = false; setSubmitting(false); } }
   };
-  const activity = compacting ? 'Compacting context…' : reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :
+  const activity = compacting ? 'Compacting' : outcomeText ?? (reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :
     accepted ? accepted.freed === undefined ? 'Context compacted' : `Freed ${contextNumber(accepted.freed)} tokens` :
-    requested ? 'Result not reported' : usage?.activity === 'running' ? 'Agent working' : usage?.activity === 'retrying' ? 'Retrying' : unavailable?.status ?? 'Context';
+    requested ? 'Result not reported' : usage?.activity === 'running' ? 'Agent working' : usage?.activity === 'retrying' ? 'Retrying' : unavailable?.status ?? 'Context');
   const failure = error || (reported?.status === 'failed' ? reported.error || 'Context could not be compacted. Try again.' : '');
   const recalled = ownedMemoryRecall(thread, memoryRecall);
   const closeInspector=()=>{intentionalClose.current=true;close();};
@@ -201,7 +224,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       {memoryPreparation && (recalled || memoryPreparation.error) && <button type="button" disabled={memoryPreparation.pending || memoryPreparation.disabled} onClick={memoryPreparation.refresh}>Refresh prepared context</button>}
       {recalled && <MemoryRecallDetails key={JSON.stringify([recalled.requestId, recalled.contextGeneration])} value={recalled}/>}
     </div>
-    <footer><span role="status" aria-live="polite" className={playingReceipt ? 'context-receipt-pulse' : undefined}>{activity}</span>
+    <footer><span role="status" aria-live="polite" className={playingOutcome || playingReceipt ? 'context-receipt-pulse' : undefined}>{activity}</span>
       <button ref={action} type="button" disabled={!thread?.sessionPath || Boolean(thread.runId) || compacting || Boolean(unavailable) || !contextData}
         title={unavailable?.reason ?? (!thread?.sessionPath ? 'Start a session before compacting context.' : !contextData ? 'Nothing to compact' : undefined)} aria-description={unavailable?.reason}
         aria-disabled={!thread?.sessionPath || Boolean(thread.runId) || Boolean(unavailable) || !contextData || undefined} aria-busy={compacting || undefined}

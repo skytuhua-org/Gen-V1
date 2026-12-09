@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import type { Message, Snapshot, WorkspaceEvent } from "../packages/contracts/index.ts";
-import { applyRuntimeEvent } from "../apps/web/src/snapshot-events.ts";
+import { applyRuntimeEvent, compactionOutcomeFromRuntimeEvent, compactionRunIdFromRuntimeEvent, reduceCompactionFeeds } from "../apps/web/src/snapshot-events.ts";
 
 // Reproduction fixtures for the transcript-reconcile audit: a partial live
 // update must not regress a fresher snapshot nor break window ordering.
@@ -103,4 +103,36 @@ it("accepts schema-versioned model observations and rejects incompatible revisio
   const observationEvent = (seq: number, value: unknown): WorkspaceEvent => ({ seq, type: "runtime.model.observation", threadId: "t1", payload: { result: { modelRequest: value } } } as unknown as WorkspaceEvent);
   expect(applyRuntimeEvent(snapshot, observationEvent(6, observation(1)))?.modelRequests?.t1?.[0]?.requestId).toBe("request-1");
   expect(applyRuntimeEvent(snapshot, observationEvent(6, observation(2)))).toBeNull();
+});
+
+it("extracts only exact typed compaction outcomes and rejects stale or malformed payloads", () => {
+  const outcome = { version: 1, status: "completed", reason: "manual", runId: "run-1", threadId: "t1", completedAt: "2026-01-01T00:00:00Z", beforeContextTokens: 604100, afterContextTokens: 76700 };
+  const compactionEvent = (value: unknown, runId = "run-1", threadId = "t1"): WorkspaceEvent => ({ seq: 6, type: "runtime.compaction.end", threadId, payload: { result: { runId, compaction: value } } } as unknown as WorkspaceEvent);
+  expect(compactionOutcomeFromRuntimeEvent(compactionEvent(outcome))).toMatchObject(outcome);
+  expect(compactionOutcomeFromRuntimeEvent(compactionEvent({ ...outcome, threadId: "other" }))).toBeUndefined();
+  expect(compactionOutcomeFromRuntimeEvent(compactionEvent({ ...outcome, version: 2 }))).toBeUndefined();
+  expect(compactionOutcomeFromRuntimeEvent(compactionEvent({ ...outcome, beforeContextTokens: 12.5 }))).toBeUndefined();
+  expect(compactionOutcomeFromRuntimeEvent(compactionEvent({ ...outcome, status: "accepted" }))).toBeUndefined();
+  expect(compactionRunIdFromRuntimeEvent({ seq: 5, type: "runtime.compaction.start", threadId: "t1", payload: { result: { runId: "run-1" } } } as unknown as WorkspaceEvent)).toBe("run-1");
+});
+
+it("keeps only the newest exact compaction outcome and ignores stale run or session endings", () => {
+  const outcome = (runId: string) => ({ version: 1, status: "completed" as const, reason: "manual", runId, threadId: "t1", completedAt: `2026-01-01T00:00:0${runId.endsWith("1") ? 1 : 2}Z`, beforeContextTokens: 100, afterContextTokens: 40 });
+  const start = (runId: string): WorkspaceEvent => ({ seq: 5, type: "runtime.compaction.start", threadId: "t1", payload: { result: { runId } } } as unknown as WorkspaceEvent);
+  const end = (runId: string): WorkspaceEvent => ({ seq: 6, type: "runtime.compaction.end", threadId: "t1", payload: { result: { runId, compaction: outcome(runId) } } } as unknown as WorkspaceEvent);
+  const thread = { sessionPath: "/session" };
+  const started = reduceCompactionFeeds({}, start("run-1"), thread);
+  expect(started.feeds.t1).toMatchObject({ activeRunId: "run-1", sessionPath: "/session" });
+  const stale = reduceCompactionFeeds(started.feeds, end("run-old"), thread);
+  expect(stale.outcome).toBeUndefined();
+  expect(stale.feeds).toBe(started.feeds);
+  const wrongSession = reduceCompactionFeeds(started.feeds, end("run-1"), { sessionPath: "/new-session" });
+  expect(wrongSession.outcome).toBeUndefined();
+  const completed = reduceCompactionFeeds(started.feeds, end("run-1"), thread);
+  expect(completed.outcome?.runId).toBe("run-1");
+  expect(completed.feeds.t1?.outcome?.afterContextTokens).toBe(40);
+  const restarted = reduceCompactionFeeds(completed.feeds, start("run-2"), thread);
+  expect(restarted.feeds.t1?.outcome).toBeUndefined();
+  const newer = reduceCompactionFeeds(restarted.feeds, end("run-2"), thread);
+  expect(newer.outcome?.runId).toBe("run-2");
 });
