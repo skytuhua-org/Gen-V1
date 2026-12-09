@@ -1,5 +1,7 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-export default defineConfig({expect:{timeout:15000},testDir: '.', testMatch: 'short-tool-overflow.spec.ts', workers: 1, timeout: 20000,
-  outputDir: process.env.SHELL_SHORT_EVIDENCE_DIR ?? resolve('.harness-ui-shell/short-tools'), use: {baseURL: 'http://127.0.0.1:5668', channel: 'msedge', trace: 'retain-on-failure'},
-  webServer: {command: 'pnpm exec vite --config tests/e2e/vite.config.ts --port 5668 --strictPort', cwd: resolve(import.meta.dirname, '../..'), url: 'http://127.0.0.1:5668', reuseExistingServer: false}});
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'short-tool-overflow.spec.ts',timeout:20000,expectTimeout:15000,
+  output:{dir:'../../.harness-ui-shell/short-tools',dirEnv:'SHELL_SHORT_EVIDENCE_DIR'},
+  use:{baseURL:'http://127.0.0.1:5668',channel:'msedge',trace:'retain-on-failure'},
+  webServer:{viteConfigFile:'vite.config.ts',includeHost:false,port:5668},
+});
