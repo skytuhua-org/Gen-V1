@@ -135,6 +135,12 @@ export const controlActionV1Schema = z.strictObject({
 });
 export type ControlActionV1 = z.infer<typeof controlActionV1Schema>;
 
+/** Typed input is exact bounded text. The host never coerces malformed or
+ * object-shaped TYPE parameters into driver input. */
+export const controlTypeParametersV1Schema = z.strictObject({
+  text: z.string().min(1).max(2000),
+});
+
 /** C03: a user-scoped capture artifact. No automatic password detection or
  * complete redaction is guaranteed in this version; visible content may
  * include private data (S05). */
@@ -217,7 +223,9 @@ export function classifyControlAction(action: ControlActionKind, redactedParamet
   if (action === 'CAPTURE' || action === 'CLICK' || action === 'KEYPRESS') return 'CONSENTED';
   if (action === 'TYPE') {
     for (const key of Object.keys(redactedParameters)) if (CREDENTIAL_PARAMETER.test(key)) return 'DENY';
-    if (typeof redactedParameters.text === 'string' && /pass|secret|credential/i.test(redactedParameters.text.slice(0, 40))) return 'DENY';
+    if (!controlTypeParametersV1Schema.safeParse(redactedParameters).success) return 'DENY';
+    const text = redactedParameters.text;
+    if (typeof text !== 'string' || CREDENTIAL_PARAMETER.test(text)) return 'DENY';
     return 'CONSENTED';
   }
   if (action === 'UPLOAD' || action === 'DOWNLOAD' || action === 'NAVIGATE') return 'REQUIRE_APPROVAL';

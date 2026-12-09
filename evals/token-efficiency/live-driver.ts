@@ -1,9 +1,7 @@
 import { createServer } from 'node:net';
-import { scryptSync } from 'node:crypto';
 import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { cpus, totalmem } from 'node:os';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
@@ -14,30 +12,15 @@ import type { CommandReceipt, HostCommand, Snapshot } from '../../packages/contr
 import { Store } from '../../packages/storage/store.ts';
 import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.ts';
 import { cases, type TaskCase } from './cases.ts';
-import { codingVerifierSource } from './verifiers.ts';
+import { runCodingVerifier, trustedEvalChildEnv } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 import { driverArgvDigest } from './driver-argv.ts';
+import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
-type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
-type Row = {
-  slotId: string;
-  execution: Execution;
-  fixtureDigest: string;
-  harnessCommit: string;
-  evidence?: { captures: { channel: 'artifact' | 'host' | 'filesystem' | 'test'; key: string; value: unknown }[]; assistantText?: string };
-  usage?: unknown[];
-  usageCoverage?: 'complete' | 'partial' | 'unknown';
-  elapsedMs?: number;
-  startedAt?: string;
-  firstPublicResponseAt?: string | null;
-  settledAt?: string | null;
-  stopAction?: { requestedAt: string; accepted: boolean; settledWithinMs: number | null } | null;
-  error?: string;
-};
 type HostSide = {
   arm: Arm;
   dataDir: string;
@@ -255,7 +238,7 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
   const authPath = join(dataDir, 'pi', 'auth.json');
   const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
-    cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
   let stderr = '';
   child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4000); });
@@ -356,40 +339,6 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
     };
   }
   return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
-}
-
-async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const root = resolve(fixtureRoot);
-  const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
-  try {
-    const output = execFileSync(process.execPath, ['--test', harness], {
-      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      // The verifier imports model-written source: it must not inherit evaluator
-      // credentials. Only the minimal process variables needed to start node and
-      // locate temp/system paths are passed through.
-      env: {
-        TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root,
-        PATH: process.env.PATH ?? '',
-        SystemRoot: process.env.SystemRoot ?? '',
-        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
-        TEMP: process.env.TEMP ?? '',
-        TMP: process.env.TMP ?? '',
-      },
-    });
-    // The verifier prints one JSON summary line regardless of per-vector test failures.
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (!line) return {};
-    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
-  } catch (error) {
-    // node --test exits nonzero when a vector fails; its stdout still carries the JSON summary.
-    const output = (error as { stdout?: string }).stdout ?? '';
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
-    return {};
-  } finally {
-    await rm(harness, { force: true }).catch(() => undefined);
-  }
 }
 
 export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
@@ -832,25 +781,6 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   }
   if (!Number.isSafeInteger(total.inputTokens) || !Number.isSafeInteger(total.outputTokens)) total.unknown = true;
   return total;
-}
-
-// Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
-function accountScopeDigest(key: string): string {
-  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
-  if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
-  const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
-  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');
-  const scope = { iss: payload.iss, sub: payload.sub, aud: payload.aud, clientId: payload.client_id, scope: payload.scope };
-  return scryptSync(JSON.stringify(scope), 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
-}
-
-function hardwareDigest(): string {
-  return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
-}
-
-function terraPricingVersion(): string {
-  const inputRate = 1, outputRate = 5, cacheReadRate = 0.05, cacheWriteRate = 1.25;
-  return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
 }
 
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {

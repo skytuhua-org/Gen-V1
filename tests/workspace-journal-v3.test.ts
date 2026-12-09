@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Store } from "../packages/storage/store.ts";
@@ -89,6 +89,34 @@ it("bounds stored journal blob reads by their evidence byte cap", async () => {
   await mkdir(join(store.dataDir, "journal-blobs"), { recursive: true });
   await writeFile(join(store.dataDir, "journal-blobs", oversizedRef), Buffer.alloc(8 * 1024 * 1024 + 1, 1));
   expect(journal.readBlob(oversizedRef)).toBeNull();
+});
+
+it("publishes journal blobs atomically and reuses digest-equal objects idempotently", async () => {
+  const { store, journal } = await fixture();
+  const data = Buffer.from("synthetic journal image bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs");
+  expect(journal.writeBlob(data)).toBe(ref);
+  expect(await readFile(join(root, ref))).toEqual(data);
+  expect(journal.writeBlob(data)).toBe(ref);
+  expect(await readdir(root)).toEqual([ref]);
+  expect(journal.readBlob(ref)).toEqual(data);
+  const reopened = new Store(store.dataDir);
+  try { expect(new EditJournal(reopened).readBlob(ref)).toEqual(data); } finally { reopened.close(); }
+});
+
+it("fails closed on corrupt digest custody without replacing torn bytes", async () => {
+  const { store, journal } = await fixture();
+  const data = Buffer.from("synthetic journal image bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref), torn = Buffer.from("short");
+  await mkdir(root, { recursive: true });
+  await writeFile(target, torn);
+  expect(() => journal.writeBlob(data)).toThrow(expect.objectContaining({ code: "EDIT_JOURNAL_BLOB_CORRUPT" }));
+  expect(await readFile(target)).toEqual(torn);
+  expect(journal.readBlob(ref)).toBeNull();
+  expect(await readdir(root)).toEqual([ref]);
+});
+
+it("rejects an oversized journal blob before publication", async () => {
+  const { journal } = await fixture();
+  expect(() => journal.writeBlob(Buffer.alloc(8 * 1024 * 1024 + 1, 1))).toThrow(expect.objectContaining({ code: "RESOURCE_LIMIT" }));
 });
 
 it("rejects receipts that miss their scope or write journal state outside a transaction", async () => {

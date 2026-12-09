@@ -4,7 +4,8 @@ import {fileURLToPath} from 'node:url';
 
 const repoRoot = resolve(fileURLToPath(new URL('../', import.meta.url)));
 
-export interface BrowserSuite { name:string; config:string; specs:string[]; project?:string; env?:Record<string,string> }
+export type BrowserSuiteLane='gate'|'scheduled'|'unsupported';
+export interface BrowserSuite { name:string; config:string; specs:string[]; project?:string; env?:Record<string,string>; lane?:BrowserSuiteLane; unsupported?:{owner:string;rationale:string} }
 
 export const rootBrowserSpecs = [
   'operation-execution-advice.spec.ts',
@@ -16,26 +17,39 @@ export const rootBrowserSpecs = [
   'signing-motion.spec.ts', 'skills.spec.ts', 'thread-export.spec.ts', 'tool-effect-details.spec.ts', 'tool-effects-host.spec.ts', 'project-trust-review.spec.ts',
 ];
 
+// Lane assignment is mandatory classification (#3703): suites default to the
+// repeatable scheduled lane, the required-merge-check gate lane is explicit,
+// and unsupported lanes must name their owner and rationale. A newly added
+// suite can never remain unassigned because the default is itself a lane.
 const suite = (name:string, specs=[`${name}.spec.ts`], options:Partial<BrowserSuite>={}):BrowserSuite =>
-  ({name, config:`tests/e2e/${name}.playwright.config.ts`, specs, ...options});
+  ({lane:'scheduled', name, config:`tests/e2e/${name}.playwright.config.ts`, specs, ...options});
+
+/** Deterministic shard slice over lane suites, sorted by name so membership
+ * does not depend on authoring order. Shards are disjoint and their union is
+ * the full lane. */
+export function shardBrowserSuites(suites:BrowserSuite[], shard:number, shards:number):BrowserSuite[] {
+  if(!Number.isInteger(shard)||!Number.isInteger(shards)||shard<1||shard>shards)throw Error('Browser shard must be an integer within the shard count.');
+  const sorted=[...suites].sort((a,b)=>a.name.localeCompare(b.name));
+  return sorted.filter((_,index)=>index%shards===shard-1);
+}
 
 // Assign each spec once. Named configurations retain their fixture roots, browser
 // channels and timeouts; their overlapping caller projects run in their full suites.
 export const browserSuites:BrowserSuite[] = [
-  {name:'root', config:'playwright.config.ts', specs:rootBrowserSpecs},
+  {name:'root', config:'playwright.config.ts', specs:rootBrowserSpecs, lane:'gate'},
   suite('workbench'),
   suite('workbench-app'),
   suite('agents-workspace', ['agents-workspace.spec.ts', 'agents-workspace-evidence.spec.ts'], {env:{AGENTSUI_APP_CANDIDATE:'1'}}),
   suite('artifact-settle', ['artifact-settle.spec.ts']),
-  suite('browser-action'),
   suite('browser-find'),
+  suite('browser-action', ['browser-action.spec.ts', 'browser-bookmarks.spec.ts']),
   suite('background-work'),
   suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
   suite('prompt-snippets', ['prompt-snippets.spec.ts']),
   suite('ui-shell-overlays'),
   suite('dependency-check'),
   suite('file-checkpoints'),
-  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts']),
+  suite('m08-restore', ['m08-restore-ui.spec.ts', 'm08-pr-checks.spec.ts', 'ci-failure-panel.spec.ts','ci-fix.spec.ts','secret-check.spec.ts']),
   suite('files-reading', undefined, {project:'files-reading'}),
   suite('project-files-image'),
   suite('file-policy-mentions'),
@@ -43,7 +57,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('files-editing'),
   suite('generated-selects', ['generated-selects.spec.ts', 'inline-diagrams.spec.ts', 'work-objects.spec.ts'], {project:'generated-controls'}),
   suite('graph-popovers'),
-  suite('inbox-controls'),
+  suite('inbox-controls', undefined, {lane:'gate'}),
   suite('memory-recovery', undefined, {env:{GEN_MEMORY_MODE:''}}),
   suite('redundant-ui'),
   suite('saved-drafts'),
@@ -63,11 +77,12 @@ export const browserSuites:BrowserSuite[] = [
   suite('thread-move', ['thread-move.spec.ts']),
   suite('thread-switching', ['thread-switching.spec.ts']),
   suite('usage-app-integration', ['mobile-navigation.spec.ts', 'shell-error-ownership.spec.ts', 'workspace-notifications.spec.ts', 'usage-app-integration.spec.ts']),
+  suite('usage-dialog'),
   suite('workspace-host'),
   suite('visual-matrix'),
   suite('memory-recovery-app', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'app'}}),
   suite('memory-recovery-journal', undefined, {config:'tests/e2e/memory-recovery.playwright.config.ts', env:{GEN_MEMORY_MODE:'journal'}}),
-  suite('frontend-refinement', ['artifact-style.spec.ts', 'canvas-clarity.spec.ts', 'composer-app-refinement.spec.ts', 'context-compact.spec.ts', 'document-smoothness.spec.ts', 'drag-detach.spec.ts', 'floating-windows.spec.ts', 'free-floating.spec.ts', 'frontend-refinement.spec.ts', 'no-detach-canvas.spec.ts', 'reserved-rail.spec.ts', 'right-tools.spec.ts']),
+  suite('frontend-refinement', ['artifact-style.spec.ts', 'canvas-clarity.spec.ts', 'composer-app-refinement.spec.ts', 'context-compact.spec.ts', 'document-smoothness.spec.ts', 'drag-detach.spec.ts', 'floating-windows.spec.ts', 'free-floating.spec.ts', 'frontend-refinement.spec.ts', 'no-detach-canvas.spec.ts', 'reserved-rail.spec.ts', 'right-tools.spec.ts'], {lane:'gate'}),
   suite('conversation-find', ['conversation-find.spec.ts', 'message-day-headers.spec.ts']),
   suite('conversation-scroll'),
   suite('micro-motion', ['composer-image-paste.spec.ts', 'composer-integration.spec.ts', 'composer-motion.spec.ts', 'markdown-math-leaf.spec.ts', 'markdown.spec.ts', 'micro-motion.spec.ts', 'proactive-copy.spec.ts', 'progressive-fidelity.spec.ts', 'shared-motion.spec.ts', 'shared-smoothness.spec.ts']),
@@ -79,11 +94,13 @@ export const browserSuites:BrowserSuite[] = [
   suite('fidelity', ['graph-fidelity.spec.ts', 'signing-fidelity.spec.ts']),
   suite('model-picker', ['composer-reference.spec.ts', 'model-picker.spec.ts']),
   suite('workspace', ['workspace-components.spec.ts', 'workspace-ui.spec.ts', 'code-intelligence.spec.ts']),
+  suite('pasted-text'),
   suite('chart-coordinates'),
   suite('compact-settings'),
   suite('compact-tools-cleanup'),
   suite('composer-commands'),
   suite('composer-prediction'),
+  suite('composer-spellcheck'),
   suite('composer-press', ['composer-press.spec.ts']),
   suite('connect-project'),
   suite('context-connections'),
@@ -99,8 +116,8 @@ export const browserSuites:BrowserSuite[] = [
   suite('publish-thread'),
   suite('project-picker'),
   suite('project-search'),
-  suite('project-memory'),
-  suite('project-memory-host'),
+  suite('project-memory', undefined, {lane:'gate'}),
+  suite('project-memory-host', undefined, {lane:'gate'}),
   suite('composer-model-catalog'),
   suite('wo5-app-integration'),
   suite('history-menu'),
@@ -123,10 +140,10 @@ export const browserSuites:BrowserSuite[] = [
   suite('task-design'),
   suite('task-interface'),
   suite('ui-shell-controls'),
-  suite('usage-context'),
+  suite('usage-context', undefined, {lane:'gate'}),
   suite('wo8'),
   suite('network-proxy-settings'),
-  suite('verification-host'),
+  suite('verification-host', undefined, {lane:'gate'}),
 ];
 
 export function validateBrowserSuites(specs:string[], suites=browserSuites):void {
@@ -135,6 +152,10 @@ export function validateBrowserSuites(specs:string[], suites=browserSuites):void
   const duplicates=[...counts].filter(([,count])=>count!==1).map(([spec])=>spec);
   const missing=specs.filter(spec=>!counts.has(spec)), unknown=assigned.filter(spec=>!specs.includes(spec));
   if(new Set(suites.map(value=>value.name)).size!==suites.length)throw Error('Duplicate browser suite name.');
+  for(const value of suites){
+    if(value.lane!=='gate'&&value.lane!=='scheduled'&&value.lane!=='unsupported')throw Error(`Browser suite ${value.name} has no lane classification.`);
+    if(value.lane==='unsupported'&&(!value.unsupported?.owner||!value.unsupported?.rationale))throw Error(`Browser suite ${value.name} is unsupported without an owner and rationale.`);
+  }
   if(duplicates.length||missing.length||unknown.length)throw Error(`Browser spec coverage: missing [${missing.join(', ')}]; duplicate [${duplicates.join(', ')}]; unknown [${unknown.join(', ')}].`);
   // Every fixture must own its loopback port exclusively: a shared claim lets a
   // lingering or foreign server answer a later suite's probes, so the runner

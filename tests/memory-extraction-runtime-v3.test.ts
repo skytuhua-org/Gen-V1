@@ -5,6 +5,7 @@ import { Store } from '../packages/storage/store.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
 import { MemoryExtractionCoordinator } from '../packages/core/memory-extraction.ts';
 import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
+import { modelOnlyTransportSessionId } from '../packages/runtime/model-only.ts';
 
 async function fixture() {
   const f = await memoryFixture(store => store.internal('fixture-model', 'thread', () => store.put('thread', 'thread', 'thread', {...store.get<Record<string, unknown>>('thread', 'thread')!, modelId: 'provider/model'})));
@@ -133,6 +134,8 @@ it('uses a fresh tool-free pinned account/model request, publishes proposals and
   const result = await coordinator.extract({access: f.access, source, modelId: 'provider/model'});
   expect(result.status).toBe('PUBLISHED');
   expect(received).toMatchObject({accountId: 'account', modelId: 'provider/model', resources: [], sessionPath: null});
+  expect(received.transportSessionId).toBe(modelOnlyTransportSessionId('memory-extraction', [f.access.profileId, f.access.projectIdentity, f.access.accountId, 'provider/model']));
+  expect(received.transportSessionId).not.toBe(received.inputId);
   expect(received.memory).toBeUndefined(); expect(received.threadId).not.toBe('thread');
   expect(f.memory.read(f.access).items[0].item.state).toBe('PROPOSED');
   expect(f.memory.accepted(f.access)).toEqual([]);

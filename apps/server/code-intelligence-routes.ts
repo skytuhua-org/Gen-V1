@@ -1,4 +1,4 @@
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { execFileSync } from 'node:child_process';
 import { sha256Hex as sha } from '../../packages/core/hash.ts';
 import { accessSync, constants as fsConstants, statSync } from 'node:fs';
@@ -31,7 +31,21 @@ import { readResourceGrantAuthority } from './server-durable-state.ts';
 import { randomUUID } from 'node:crypto';
 
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const signal = () => new AbortController().signal;
+const detachedSignal = () => new AbortController().signal;
+
+function clientSignal(request: FastifyRequest, reply: FastifyReply): AbortSignal {
+  const controller = new AbortController();
+  const cleanup = () => {
+    request.raw.removeListener('aborted', aborted);
+    reply.raw.removeListener('close', close);
+  };
+  const aborted = () => { cleanup(); controller.abort(); };
+  const close = () => { cleanup(); if (!reply.raw.writableEnded) controller.abort(); };
+  request.raw.once('aborted', aborted);
+  reply.raw.once('close', close);
+  if (request.raw.aborted || reply.raw.destroyed) aborted();
+  return controller.signal;
+}
 
 /** Approved language servers: installed executables only, never downloaded,
  * launched under the project execution profile. An absent server is
@@ -487,7 +501,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       observation = await intelligence.observe({
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language, descriptor, profileDigest,
         path, beforeDigest, afterDigest: evidence.sha256, text: bytes.toString('utf8'),
-        editInvocationId: operation.id, wait: 'delayed', signal: signal(),
+        editInvocationId: operation.id, wait: 'delayed', signal: detachedSignal(),
       });
       feedDiagnosticObservation(thread.projectId, thread.id, bound, descriptor, observation, startedAt);
     } catch {
@@ -567,7 +581,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       return { previews: previews.list(sha(`${projectId}:${query.threadId ?? ''}`)) };
     });
 
-    scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/intelligence/diagnostics', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       gate('coding.intelligenceV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = observeSchema.parse(request.body);
@@ -582,14 +597,15 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         workspaceIdentity: bound.workspaceIdentity, root: bound.root, language: input.language,
         descriptor, profileDigest,
         path: canonicalTarget, beforeDigest: input.beforeDigest ?? null, afterDigest: sha(input.text), text: input.text,
-        editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: signal(),
+        editInvocationId: input.editInvocationId ?? null, wait: input.wait ?? 'delayed', signal: client,
       });
       feedDiagnosticObservation(projectId, input.threadId, bound, descriptor, result, startedAt);
       recordObservation({ projectId, threadId: input.threadId, root: bound.root, path: canonicalTarget, operationId: input.editInvocationId ?? null, observation: result });
       return result;
     });
 
-    scope.post('/api/projects/:projectId/intelligence/navigate', { bodyLimit: 8 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/intelligence/navigate', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       gate('coding.intelligenceV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = navigateSchema.parse(request.body);
@@ -602,7 +618,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       return intelligence.navigate({
         root: bound.root, path: canonicalTarget, language: input.language, descriptor: await languageServerDescriptor(input.language),
         profileDigest, kind: input.kind, position: input.position, grantedRoots: [bound.root],
-        signal: signal(), text, afterDigest: sha(text),
+        signal: client, text, afterDigest: sha(text),
       });
     });
 
@@ -699,7 +715,8 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       }
     });
 
-    scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/intelligence/rename', { bodyLimit: 8 * 1024 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = renameSchema.parse(request.body);
       if (input.command !== 'inspect') gate('coding.renameV1');
@@ -717,7 +734,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             root: bound.root, descriptor: await languageServerDescriptor(input.language), profileDigest,
             path: canonicalTarget, language: input.language, position: input.position, newName: input.newName,
             grantedRoots: [bound.root], workspaceIdentity: bound.workspaceIdentity, approvalId: input.approvalId ?? randomUUID(),
-            signal: signal(), text, afterDigest: sha(text),
+            signal: client, text, afterDigest: sha(text),
           });
           const review = [];
           for (const target of plan.textEdits) {
@@ -750,7 +767,7 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
           const plan = renamePlanV1Schema.parse(input.plan);
           consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
             'code-intelligence.rename.apply', { plan, workspaceIdentity: bound.workspaceIdentity, exactApprovalId: plan.exactApprovalId, grantedRoots: [bound.root] });
-          return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: signal() });
+          return intelligence.applyRename({ plan, approvalId: plan.exactApprovalId, journalRoot, grantedRoots: [bound.root], signal: client });
         }
         case 'inspect': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Inspect requires a planId.');
@@ -791,12 +808,13 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         }
         case 'recover': {
           if (!input.planId) throw new HarnessError('INVALID_INPUT', 'Recover requires a planId.');
-          return intelligence.recoverRename({ journalRoot, planId: input.planId, grantedRoots: [bound.root], signal: signal() });
+          return intelligence.recoverRename({ journalRoot, planId: input.planId, grantedRoots: [bound.root], signal: client });
         }
       }
     });
 
-    scope.post('/api/projects/:projectId/debug', { bodyLimit: 256 * 1024 }, async request => {
+    scope.post('/api/projects/:projectId/debug', { bodyLimit: 256 * 1024 }, async (request, reply) => {
+      const client = clientSignal(request, reply);
       gate('coding.debuggerV1');
       const { projectId } = z.strictObject({ projectId: identifier }).parse(request.params);
       const input = debugSchema.parse(request.body);
@@ -837,18 +855,18 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
         const bound = await binding(projectId, input.threadId);
         consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId,
           'code-intelligence.debug.launch', { recipeDigest: digest(input.recipe), workspaceIdentity: bound.workspaceIdentity });
-        const launched = await debug.launch({ owner, recipe: input.recipe, signal: signal() });
+        const launched = await debug.launch({ owner, recipe: input.recipe, signal: client });
         feedDebug('launch', launched.state === 'UNKNOWN' ? 'UNKNOWN' : 'PASS', `debug launch recipe=${input.recipe.recipeId} state=${launched.state}`, input.recipe);
         return launched;
       }
       if (!input.sessionId) throw new HarnessError('INVALID_INPUT', 'The command requires a sessionId.');
       if ((['threads', 'stackTrace', 'scopes', 'variables'] as const).includes(input.command as never)) {
-        const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, signal());
+        const inspected = await debug.inspect(input.sessionId, owner, input.command as 'threads', input.args ?? {}, client);
         const recipeForEvidence = sessionRecipe(input.sessionId);
         if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug inspect ${input.command}`, recipeForEvidence);
         return inspected;
       }
-      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, signal()); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
+      if (input.command === 'terminate') { const recipeForEvidence = sessionRecipe(input.sessionId); await debug.terminate(input.sessionId, owner, client); if (recipeForEvidence) feedDebug('terminate', 'PASS', 'debug session terminated', recipeForEvidence); return { terminated: true }; }
       if (!(DEBUG_EFFECT_COMMANDS as readonly string[]).includes(input.command))
         throw new HarnessError('CAPABILITY_DENIED', 'Unknown debug command.');
       if (!input.approvalId) throw new HarnessError('APPROVAL_REQUIRED', 'Effectful debug commands require current approval.');
@@ -859,12 +877,12 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
       };
       const admission = () => consumeApproval(advisoryOwner(projectId, input.threadId, bound), input.approvalId!,
         'code-intelligence.debug.effect', effectInput);
-      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, signal(), admission);
+      const effected = await debug.effect(input.sessionId, owner, input.command as 'continue', input.args ?? {}, client, admission);
       const recipeForEvidence = sessionRecipe(input.sessionId);
       if (recipeForEvidence) feedDebug(input.command, 'PASS', `debug effect ${input.command}`, recipeForEvidence);
       return effected;
     });
   });
 
-  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); approvalGuardUnsubscribe(); await intelligence.dispose(); await debug?.dispose(signal()); });
+  app.addHook('onClose', async () => { completedWriteUnsubscribe(); preparedOperationUnsubscribe(); terminalOperationUnsubscribe(); approvalGuardUnsubscribe(); await intelligence.dispose(); await debug?.dispose(detachedSignal()); });
 }

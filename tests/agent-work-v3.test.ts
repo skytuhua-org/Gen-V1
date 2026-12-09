@@ -242,11 +242,12 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(admitted.state).toBe('RUNNING');
   });
   it('strips write rights on grants outside the proven worktree path', async () => {
-    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}]});
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}, {path: 'C:/work/../outside'}]});
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
     expect(dispatched.find(grant => grant.id === f.grants[0].id)).toMatchObject({writable: true});
     expect(dispatched.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    expect(dispatched.find(grant => grant.id === f.grants[2].id)).toMatchObject({writable: false});
   });
 });
 
