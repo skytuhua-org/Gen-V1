@@ -15,6 +15,22 @@ describe('protected environment settings',()=>{
   await expect(settings.save({scope:'device',name:'NEXT_KEY',value:'test-value',secret:true,baseRevision:32})).rejects.toThrow('limit');
   expect((await settings.read()).revision).toBe(32);
  });
+ it('keeps a near-limit legacy profile readable and removable while migration makes room progressively',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);await mkdir(join(root,'environment'));
+  const entries=Array.from({length:200},(_,i)=>({scope:'device',name:'KEY_'+i,secret:true,stored:'x'.repeat(7999)+'*',updatedAt:new Date().toISOString()}));
+  await writeFile(join(root,'environment','values.json'),JSON.stringify({version:1,revision:32,entries}));
+  const settings=new EnvironmentSettings(root,{protect:async()=> 'y'.repeat(12000),unprotect:async()=>{throw Error('legacy plaintext');}});
+  const metadata=await settings.read();
+  expect(metadata.entries).toHaveLength(200);
+  let raw=await readFile(join(root,'environment','values.json'),'utf8');
+  expect(Buffer.byteLength(raw,'utf8')).toBeLessThanOrEqual(2*1024*1024);
+  const migratedCount=(raw.match(/protected:v1:/g)??[]).length;
+  expect(migratedCount).toBeGreaterThan(0);expect(migratedCount).toBeLessThan(200);
+  await settings.remove({scope:'device',name:'KEY_0',baseRevision:metadata.revision});
+  const after=await settings.read();expect(after.entries).toHaveLength(199);
+  raw=await readFile(join(root,'environment','values.json'),'utf8');
+  expect(Buffer.byteLength(raw,'utf8')).toBeLessThanOrEqual(2*1024*1024);
+ });
  it('rejects a hard-linked settings document through the opened-file boundary',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);const settings=new EnvironmentSettings(root,codec);
   await settings.save({scope:'device',name:'EXAMPLE_API_KEY',value:'test-key',secret:true,baseRevision:0});

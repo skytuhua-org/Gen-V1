@@ -13,6 +13,7 @@ const reserved=/^(?:PATH|HOME|USERPROFILE|APPDATA|LOCALAPPDATA|TMP|TEMP|TMPDIR|C
 export const environmentName=z.string().min(1).max(100).regex(/^[A-Z][A-Z0-9_]*$/).refine(value=>!reserved.test(value),'This name is reserved for runtime or host configuration.');
 const scope=z.string().regex(/^(?:device|project:[A-Za-z0-9][A-Za-z0-9_.:-]{0,199})$/);
 const protectedPrefix='protected:v1:';
+const environmentDocumentMaxBytes=2*1024*1024;
 const entry=z.strictObject({scope,name:environmentName,secret:z.boolean(),stored:z.string().max(65536+protectedPrefix.length),updatedAt:z.string().datetime()});
 const document=z.strictObject({version:z.literal(1),revision:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),entries:z.array(entry).max(200)});
 type EnvironmentDocument=z.infer<typeof document>;
@@ -36,11 +37,11 @@ export class EnvironmentSettings {
  private readonly codec:SecretCodec;
  private readonly secretStorageAvailable:boolean;
  constructor(dataDir:string,codec?:SecretCodec){this.directory=resolve(dataDir,'environment');this.file=join(this.directory,'values.json');this.codec=codec??platformSecretCodec();this.secretStorageAvailable=Boolean(codec)||process.platform==='win32';}
- private async load():Promise<EnvironmentDocument>{try{const info=await lstat(this.file);if(!info.isFile()||info.isSymbolicLink()||info.size>2*1024*1024)throw Error('Invalid environment storage');return document.parse(JSON.parse((await readBoundFile(this.file,2*1024*1024)).toString('utf8')));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return empty();throw new HarnessError('ENVIRONMENT_UNAVAILABLE','Environment settings could not be read. Existing values are retained.');}}
+ private async load():Promise<EnvironmentDocument>{try{const info=await lstat(this.file);if(!info.isFile()||info.isSymbolicLink()||info.size>environmentDocumentMaxBytes)throw Error('Invalid environment storage');return document.parse(JSON.parse((await readBoundFile(this.file,environmentDocumentMaxBytes)).toString('utf8')));}catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return empty();throw new HarnessError('ENVIRONMENT_UNAVAILABLE','Environment settings could not be read. Existing values are retained.');}}
  private async writeDocument(value:EnvironmentDocument){
   await mkdir(this.directory,{recursive:true,mode:0o700});const info=await lstat(this.directory);if(!info.isDirectory()||info.isSymbolicLink()||resolve(await realpath(this.directory)).toLowerCase()!==this.directory.toLowerCase())throw new HarnessError('ENVIRONMENT_UNAVAILABLE','Environment storage is unavailable.');
   const serialized=JSON.stringify(value),temporary=join(this.directory,randomUUID()+'.tmp');
-  if(Buffer.byteLength(serialized,'utf8')>2*1024*1024)throw new HarnessError('ENVIRONMENT_LIMIT','Environment settings reached the storage limit. Remove an unused value before adding another.');
+  if(Buffer.byteLength(serialized,'utf8')>environmentDocumentMaxBytes)throw new HarnessError('ENVIRONMENT_LIMIT','Environment settings reached the storage limit. Remove an unused value before adding another.');
   try{await writeFile(temporary,serialized,{encoding:'utf8',mode:0o600,flag:'wx'});await rename(temporary,this.file);}finally{await unlink(temporary).catch(()=>{});}
  }
  private metadata(value:EnvironmentDocument):EnvironmentMetadata{return{revision:value.revision,secretStorageAvailable:this.secretStorageAvailable,appliesTo:'new-project-terminals',entries:value.entries.map(({stored:_stored,...item})=>({...item,configured:true}))};}
@@ -51,17 +52,27 @@ export class EnvironmentSettings {
   throw new HarnessError('SECRET_STORAGE_UNAVAILABLE','Protected secret storage is unavailable for this value.');
  }
  private async migrateDocument(current:EnvironmentDocument):Promise<{document:EnvironmentDocument;changed:boolean}>{
-  let changed=false;const entries=[];
-  for(const item of current.entries){
-   if(!item.secret||item.stored.startsWith(protectedPrefix)){entries.push(item);continue;}
+  let changed=false;const entries=current.entries.slice();
+  for(const [index,item] of current.entries.entries()){
+   if(!item.secret||item.stored.startsWith(protectedPrefix))continue;
    let plaintext:string;
    try{plaintext=await this.codec.unprotect(item.stored);}
    catch{
-    if(looksLikeProtectedBlob(item.stored)||!migratablePlaintext(item.stored)){entries.push(item);continue;}
+    if(looksLikeProtectedBlob(item.stored)||!migratablePlaintext(item.stored))continue;
     plaintext=item.stored;
    }
-   try{entries.push({...item,stored:await this.protectStored(plaintext)});changed=true;}
+   let migrated:EnvironmentDocument['entries'][number];
+   try{migrated={...item,stored:await this.protectStored(plaintext)};}
    catch{throw new HarnessError('SECRET_STORAGE_UNAVAILABLE','Protected secret storage is unavailable; legacy plaintext cannot be migrated safely.');}
+   // Protection expands values. Near the storage ceiling, eager migration of
+   // every entry can otherwise make a previously readable profile impossible
+   // to write — even before a removal has a chance to free space. Migrate the
+   // entries that fit now and leave the remaining legacy bytes unchanged; the
+   // next read or mutation retries them, so removals can progressively make
+   // room without weakening the plaintext fallback or the storage bound.
+   const candidateEntries=entries.slice();candidateEntries[index]=migrated;
+   const candidate={...current,revision:current.revision+1,entries:candidateEntries};
+   if(Buffer.byteLength(JSON.stringify(candidate),'utf8')<=environmentDocumentMaxBytes){entries[index]=migrated;changed=true;}
   }
   return{document:changed?{...current,revision:current.revision+1,entries}:current,changed};
  }
