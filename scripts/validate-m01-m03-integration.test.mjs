@@ -24,17 +24,20 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   put(join(root, '.gitattributes'), '* -text\n');
   put(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@10.30.3"}');
   put(join(root, 'scripts/browser-suites.ts'), 'export const rootBrowserSpecs = ["a.spec.ts"];');
+  put(join(root, 'packages/core/file-access.ts'), 'export const integratedFileAccess = true;\n');
+  put(join(root, 'packages/core/windows-path-guard.cs'), '// integrated guard fixture\n');
+  put(join(root, 'packages/core/windows-path-guard.ps1'), '# integrated guard fixture\n');
   const baselineWorking = `
     import { mkdirSync, writeFileSync } from 'node:fs';
     import { join, resolve } from 'node:path';
     import { pinnedHarnessMarker } from '../packages/pinned-harness.ts';
     if (pinnedHarnessMarker !== 'validation-pin') throw new Error('integrated package snapshot imported');
     export const resolvePackageManager = () => ({file:process.execPath,prefix:['fixture-pnpm']});
-    export async function runRecordedCommand(file, [pnpm, task, ...rest], { cwd }) {
+    export async function runRecordedCommand(file, [pnpm, task, ...rest], { cwd, environment }) {
       const fault = process.env.FIXTURE_FAULT;
       let exitCode = 0;
       const warmup = task === 'exec' && rest[0] === 'tsx';
-      if (warmup) writeFileSync(process.env.M01_M03_WARMUP_MARKER, 'warm');
+      if (warmup) writeFileSync(process.env.M01_M03_WARMUP_MARKER, environment?.M01_M03_PATH_GUARD_SOURCE || 'missing-source');
       if (task === 'exec' && rest[0] === 'vitest') {
         const secretReport = fault === 'secret-report';
         const assertions = [secretReport
@@ -69,6 +72,7 @@ function fixture(t, wrongTree = false, badPinnedHarness = false) {
   const repair = commit('repair'), tree = git('rev-parse', 'HEAD^{tree}');
   put(join(root, 'scripts/research-baseline.ts'), badPinnedHarness ? 'throw new Error(\'pinned import fixture diagnostic must stay private\');' : baselineWorking);
   put(join(root, 'packages/pinned-harness.ts'), 'export const pinnedHarnessMarker = "validation-pin";\n');
+  put(join(root, 'packages/core/file-access.ts'), 'export const warmWindowsPathGuardCache = () => true;\n');
   put(join(root, 'package.json'), '{"type":"module","packageManager":"pnpm@10.30.3","scripts":{"later-control-input":"changed"}}');
   put(join(root, 'pnpm-workspace.yaml'), 'packages: []\n');
   put(join(root, runner), runnerBytes);
@@ -104,12 +108,15 @@ test('a later control checkout cannot add merged main inputs to the original sna
   assert.equal(run.status, 0, run.stdout + run.stderr);
   assert.equal(f.receipt('validation').status, 'PASS');
   assert.equal(f.receipt('validation').releaseApproved, false);
-  assert.equal(readFileSync(f.warmupMarker, 'utf8'), 'warm');
+  assert.equal(readFileSync(f.warmupMarker, 'utf8').includes('.m01-m03-guard-validation-src'), true);
   assert.equal(f.receipt('validation').commands.length, 8);
   assert.equal(f.receipt('validation').commands[4].name, '15-path-guard-warmup');
   const validationSource = readFileSync(join(f.evidence, 'validate-m01-m03-integration.mjs'), 'utf8');
   assert.equal(validationSource.includes('warmWindowsPathGuardCache(120000)'), true);
   assert.equal(validationSource.includes("await run('15-path-guard-warmup', ['exec', 'tsx', '-e', pathGuardWarmupScript], 180_000"), true);
+  assert.equal(validationSource.includes('M01_M03_PATH_GUARD_SOURCE'), true);
+  assert.equal(validationSource.includes("for (const name of ['windows-path-guard.cs', 'windows-path-guard.ps1'])"), true);
+  assert.equal(validationSource.includes("gitGuard('sparse-checkout', 'set', 'packages/core', 'packages/contracts')"), true);
 });
 
 test('a pinned harness import failure is typed, closed, and free of raw diagnostics', t => {

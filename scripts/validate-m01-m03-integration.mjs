@@ -208,9 +208,9 @@ async function validate() {
     return observation;
   };
   const pathGuardWarmupScript = [
-    "import {withPathGuard,warmWindowsPathGuardCache} from './packages/core/file-access.ts';",
     "import {mkdirSync,rmSync} from 'node:fs';",
     "void(async()=>{const started=performance.now(),probe=process.env.M01_M03_PATH_GUARD_PROBE;",
+    "const {withPathGuard,warmWindowsPathGuardCache}=await import(process.env.M01_M03_PATH_GUARD_SOURCE);",
     "const warmed=warmWindowsPathGuardCache(120000);",
     "let status='unavailable';",
     "try{mkdirSync(probe,{recursive:true});await withPathGuard([{path:probe,leaf:false}],new AbortController().signal,async()=>{},undefined,{startupAcquisition:true});status='acquired';}catch{status='acquisition-failed'}",
@@ -226,7 +226,35 @@ async function validate() {
     const observation = await run(task.replaceAll(':', '-'), [task]);
     requireValue(statusFromObservation(observation) === 'PASS', 'Required build failed: ' + task);
   }
-  await run('15-path-guard-warmup', ['exec', 'tsx', '-e', pathGuardWarmupScript], 180_000, { M01_M03_PATH_GUARD_PROBE: join(evidence, 'path-guard-probe') });
+  const guardValidationSource = join(root, '.m01-m03-guard-validation-src');
+  try {
+    try { git('worktree', 'remove', '--force', guardValidationSource); } catch { /* No stale guard-validation worktree. */ }
+    git('worktree', 'add', '--detach', '--no-checkout', guardValidationSource, validationSha);
+    const gitGuard = (...args) => execFileSync('git', ['-C', guardValidationSource, ...args], {
+      windowsHide: true, timeout: 120_000, maxBuffer: 16 * 1024 * 1024,
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    gitGuard('sparse-checkout', 'init', '--cone');
+    gitGuard('sparse-checkout', 'set', 'packages/core', 'packages/contracts');
+    gitGuard('checkout');
+    // The integrated tree intentionally contains older repair snapshots. Warm
+    // through the pinned validation implementation, but overlay the exact
+    // integrated guard payloads so the digest-named compiled cache is the one
+    // later integrated test workers request.
+    for (const name of ['windows-path-guard.cs', 'windows-path-guard.ps1']) {
+      writeFileSync(join(guardValidationSource, 'packages/core', name), readFileSync(join(root, 'packages/core', name)));
+    }
+    await run('15-path-guard-warmup', ['exec', 'tsx', '-e', pathGuardWarmupScript], 180_000, {
+      M01_M03_PATH_GUARD_PROBE: join(evidence, 'path-guard-probe'),
+      M01_M03_PATH_GUARD_SOURCE: pathToFileURL(join(guardValidationSource, 'packages/core/file-access.ts')).href,
+    });
+  } finally {
+    try { git('worktree', 'remove', '--force', guardValidationSource); }
+    catch {
+      rmSync(guardValidationSource, { recursive: true, force: true });
+      try { git('worktree', 'prune'); } catch { /* The next setup attempt retries removal. */ }
+    }
+  }
   await run('20-typecheck', ['typecheck']);
   const reportPath = join(evidence, 'targeted-tests.json');
   const rawReportPath = join(evidence, '.raw-targeted-tests.json');
