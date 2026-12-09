@@ -24,7 +24,24 @@ it('keeps composition examples out of the cheap index and returns at most two re
 it('guides object-specific composition within the current inline constraints without growing the prompt',()=>{
  expect(PRESENTATION_POLICY).toContain('working object');expect(PRESENTATION_POLICY).toContain('composer width');expect(PRESENTATION_POLICY).toContain('chat owns scrolling');
  expect(PRESENTATION_POLICY).not.toContain('1040px');expect(PRESENTATION_POLICY).not.toContain('blue-filled');
- expect(Buffer.byteLength(PRESENTATION_POLICY)).toBeLessThan(12000);
+ expect(Buffer.byteLength(PRESENTATION_POLICY)).toBeLessThan(10000);
+});
+
+it('keeps task-specific mechanics discoverable without repeating them in every legacy prompt',async()=>{
+ for(const phrase of ['member hours','site visit may combine','Review draft • Notices','PR creation, merge conflicts','Document presentation'])expect(PRESENTATION_POLICY).not.toContain(phrase);
+ const examples=Object.fromEntries(COMPOSITION_EXAMPLES.map(example=>[example.id,example]));
+ expect(examples['visit-facts'].purpose).toMatch(/hours.*deadlines.*guest\/safety.*booking/);
+ expect(examples['kit-comparison'].purpose).toMatch(/concrete totals.*one chooser/);
+ expect(examples['time-visits'].components).toEqual(expect.arrayContaining(['MapView','SchedulePicker']));
+ expect(examples['review-copy'].components).toContain('ReviewQueue');
+ expect(examples['review-patch'].components).toEqual(expect.arrayContaining(['Diff','ReviewQueue']));
+ expect(examples['document-signing'].purpose).toMatch(/Omit routine banners.*source\/signature explanation/);
+ const descriptions=Object.fromEntries(CAPABILITIES.map(item=>[item.name,item.description]));
+ expect(descriptions.RelationshipGraph).toContain('vertical commit rows');
+ expect(descriptions.DocumentPreview).toContain('Source and signature details');
+ expect(descriptions.SignaturePad).toContain('Multi-stroke marks');
+ const detail=await discoverCapabilities({query:'DocumentPreview',details:true});
+ expect(JSON.stringify(detail)).toContain('Source and signature details');
 });
 it('lets ordinary topics continue in the main conversation composer instead of an automatic question form',()=>{
  expect(PRESENTATION_POLICY).not.toContain('A question Form clears');
