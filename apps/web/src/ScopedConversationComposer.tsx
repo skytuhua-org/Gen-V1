@@ -41,8 +41,7 @@ export function ScopedConversationComposer({context,composers,openConversation,r
  },[context.scopeKey,context.owner.threadId]);
  const history=usePromptHistory({messages:snapshot?.messages??[],threads:snapshot?.threads??[],truncated:snapshot?.messagesTruncated?.[context.owner.threadId]??0,threadId:context.owner.threadId,draft:state.draft,write:value=>{void composers.edit(target,value);},input,disabled:held||!state.ready||state.busy});
  const historyTitles=useMemo(()=>new Map((snapshot?.threads??[]).map(item=>[item.id,item.title])),[snapshot?.threads]);
- const skillsBlocked=Boolean(state.skills?.length)&&!state.retry;
- const send=()=>{if(!held&&!skillsBlocked&&models.some(model=>model.id===modelId))void composers.submit(target);};
+ const send=()=>{if(!held&&models.some(model=>model.id===modelId))void composers.submit(target);};
  const snippets=usePromptSnippets({input, signature, editable:()=>!held&&state.ready&&!state.busy&&!state.stopping&&!state.retry, onEdit:text=>{void composers.edit(target,text);}});
  async function mode(value:'plan'|'build'){
   if(working||held)throw Error('Wait for this conversation to become available.');

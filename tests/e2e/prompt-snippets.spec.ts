@@ -74,3 +74,81 @@ test('manage dialog lists, edits and deletes within the viewport at 420×800 lig
   await expect(page.getByText('Standup note')).toBeVisible();
   await page.screenshot({ path: 'shots/manage-420-light.png' });
 });
+
+test('picker combobox exposes active descendant, keyboard navigation and result counts', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await page.getByLabel('Message').click();
+  await page.keyboard.press('End');
+  await trigger(page).click();
+  const search = page.getByRole('combobox');
+  await expect(search).toBeFocused();
+  const options = page.getByRole('option');
+  await expect(options).toHaveCount(2);
+  const firstId = await options.first().getAttribute('id');
+  expect(firstId).toBeTruthy();
+  await expect(search).toHaveAttribute('aria-activedescendant', firstId!);
+  expect(await picker(page).locator('[role="status"]').textContent()).toContain('2 results');
+  await page.keyboard.press('ArrowDown');
+  const secondId = await options.nth(1).getAttribute('id');
+  await expect(search).toHaveAttribute('aria-activedescendant', secondId!);
+  await page.keyboard.press('ArrowUp');
+  await expect(search).toHaveAttribute('aria-activedescendant', firstId!);
+  await search.fill('checklist');
+  expect(await picker(page).locator('[role="status"]').textContent()).toContain('1 result');
+  await expect(options).toHaveCount(1);
+  await page.keyboard.press('Enter');
+  await expect(page.getByLabel('Message')).toHaveValue(/unit tests/);
+});
+
+test('dirty editor close asks once and a second close never discards implicitly', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await trigger(page).click();
+  await page.getByRole('button', { name: 'Manage snippets' }).click();
+  await page.getByRole('button', { name: 'Edit Standup note', exact: true }).click();
+  const nameInput = page.getByRole('dialog').last().locator('input').first();
+  await nameInput.fill('Standup note rewritten');
+  await page.keyboard.press('Escape');
+  const discard = page.getByRole('heading', { name: 'Discard changes?', exact: true });
+  await expect(discard).toBeVisible();
+  // The second Escape backs out of the confirmation into the editor; the dirty form survives.
+  await page.keyboard.press('Escape');
+  await expect(discard).toBeHidden();
+  await expect(nameInput).toHaveValue('Standup note rewritten');
+  // A later close re-arms the same confirmation rather than destroying the edits.
+  await page.keyboard.press('Escape');
+  await expect(discard).toBeVisible();
+  await page.getByRole('button', { name: 'Discard', exact: true }).click({ force: true });
+  await expect(page.getByRole('button', { name: 'Edit Standup note', exact: true })).toBeVisible();
+});
+
+test('manager rows expose record-named actions and the search filters the list', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await trigger(page).click();
+  await page.getByRole('button', { name: 'Manage snippets' }).click();
+  await expect(page.getByRole('button', { name: 'Edit Standup note', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Delete PR checklist', exact: true })).toBeVisible();
+  await page.getByLabel('Search snippets').fill('checklist');
+  await expect(page.getByRole('button', { name: 'Edit PR checklist', exact: true })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Edit Standup note', exact: true })).toBeHidden();
+  await page.getByLabel('Search snippets').fill('zzz-no-match');
+  await expect(page.getByText('No snippets match your search.')).toBeVisible();
+});
+
+test('unicode astral names count and cap in code points', async ({ page }) => {
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await open(page);
+  await trigger(page).click();
+  await page.getByRole('button', { name: 'Manage snippets' }).click();
+  await page.getByRole('button', { name: 'New snippet' }).click();
+  const dialog = page.getByRole('dialog').last();
+  const nameInput = dialog.locator('input').first();
+  const astral = '😀'.repeat(79) + 'ab';
+  await nameInput.fill(astral);
+  // 81 code points in, 80 survive: the trailing BMP letter is dropped by the cap,
+  // while every astral character counts once rather than as two UTF-16 units.
+  await expect(nameInput).toHaveValue('😀'.repeat(79) + 'a');
+  await expect(dialog.getByText('80/80', { exact: true })).toBeVisible();
+});

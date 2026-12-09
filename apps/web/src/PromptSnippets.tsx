@@ -47,6 +47,8 @@ export interface PromptSnippetsState {
   busyId: string | null;
   selectionCapture: SnippetCapture | null;
   manage: boolean;
+  manageSearch: string;
+  setManageSearch: (value: string) => void;
   openManage: () => void;
   closeManage: () => void;
   openNew: () => void;
@@ -94,12 +96,13 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
   const [confirm, setConfirm] = useState<ConfirmState | null>(null);
   const invocationText = useRef<string | null>(null);
   const [discard, setDiscard] = useState(false);
+  const [manageSearch, setManageSearch] = useState('');
   const [receipt, setReceiptState] = useState<{ receipt: InsertionReceipt; name: string } | null>(null);
 
   // Owner change clears all feature state (capture/receipt fencing lives in T03).
   useEffect(() => {
     setOpen(false); setInvocation(null); invocationText.current = null; setSearch(''); setActive(0); setMessage('');
-    setManage(false); setEditorState(null); setConflict(null); setConfirm(null); setDiscard(false); setReceiptState(null);
+    setManage(false); setEditorState(null); setConflict(null); setConfirm(null); setDiscard(false); setManageSearch(''); setReceiptState(null);
   }, [owner.signature]);
 
   const accept = useCallback((result: { ok: true; library: SnippetLibrary; generation: string | undefined }) => {
@@ -160,6 +163,9 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
     element.focus();
   }, [owner, invocation, insertion]);
 
+  useEffect(() => {
+    setActive(index => (items.length && index >= items.length ? 0 : index));
+  }, [items.length]);
   const move = useCallback((delta: number) => setActive(index => {
     const count = items.length || 1;
     return (index + delta + count) % count;
@@ -175,7 +181,7 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
   }, [owner, receipt]);
 
   const openManage = useCallback(() => { setManage(true); setOpen(false); setInvocation(null); setMessage(''); }, []);
-  const closeManage = useCallback(() => { setManage(false); setEditorState(null); setConflict(null); setConfirm(null); setDiscard(false); }, []);
+  const closeManage = useCallback(() => { setManage(false); setEditorState(null); setConflict(null); setConfirm(null); setDiscard(false); setManageSearch(''); }, []);
 
   const openNew = useCallback(() => {
     setEditorState({ mode: 'new', generation: generation.current, original: { name: '', body: '' }, name: '', body: '', error: '' });
@@ -271,7 +277,7 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
     trigger, pickerId, listId, open, toggle, close, openForToken, invocation,
     library, items, search, setSearch, active, move, pick, message, busyId,
     selectionCapture: insertion.capture,
-    manage, openManage, closeManage, openNew,
+    manage, manageSearch, setManageSearch, openManage, closeManage, openNew,
     openSelection, openEdit, setActive,
     editor, setEditor, saveEditor, closeEditor,
     conflict, conflictUseMine, conflictSaveNew, conflictCancel,
@@ -305,13 +311,26 @@ export function PromptSnippetsReceipt({ snippets }: { snippets: PromptSnippetsSt
 export function PromptSnippetsOverlay({ snippets }: { snippets: PromptSnippetsState }) {
   const anchor = snippets.trigger;
   const searchRef = useRef<HTMLInputElement>(null);
+  useEffect(() => {
+    if (!snippets.open) return;
+    const activeId = snippets.items[snippets.active]?.id;
+    if (activeId) document.getElementById(`${snippets.listId}-option-${activeId}`)?.scrollIntoView({ block: 'nearest' });
+  }, [snippets.open, snippets.active, snippets.items, snippets.listId]);
   const manageTitle = snippets.conflict ? 'Snippet changed elsewhere'
     : snippets.confirm ? 'Delete snippet?'
     : snippets.discard ? 'Discard changes?'
     : snippets.editor ? (snippets.editor.mode === 'new' ? 'New snippet' : 'Edit snippet')
     : 'Manage snippets';
-  const dirty = snippets.editor && (snippets.editor.name !== snippets.editor.original.name || snippets.editor.body !== snippets.editor.original.body);
-  const closeManage = () => { if (dirty && !snippets.discard) { snippets.closeEditor(); return; } snippets.closeManage(); };
+  // Close backs out one layer at a time: an open subview or editor absorbs the
+  // close before the manager itself, so a dirty form can never be destroyed
+  // without the explicit Discard choice.
+  const closeManage = () => {
+    if (snippets.conflict) { snippets.conflictCancel(); return; }
+    if (snippets.confirm) { snippets.cancelConfirm(); return; }
+    if (snippets.discard) { snippets.cancelDiscard(); return; }
+    if (snippets.editor) { snippets.closeEditor(); return; }
+    snippets.closeManage();
+  };
   return <>
     <Popover
       open={snippets.open}
@@ -336,9 +355,10 @@ export function PromptSnippetsOverlay({ snippets }: { snippets: PromptSnippetsSt
             role="combobox"
             aria-expanded="true"
             aria-controls={snippets.listId}
+            aria-activedescendant={snippets.items.length ? `${snippets.listId}-option-${snippets.items[snippets.active]?.id ?? snippets.items[0]?.id}` : undefined}
             placeholder="Search names and text…"
             value={snippets.search}
-            onChange={event => { snippets.setSearch(event.target.value); snippets.move(0); }}
+            onChange={event => { snippets.setSearch(event.target.value); snippets.setActive(0); }}
             onKeyDown={event => {
               if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); snippets.move(1); }
               else if (event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); snippets.move(-1); }
@@ -350,10 +370,12 @@ export function PromptSnippetsOverlay({ snippets }: { snippets: PromptSnippetsSt
         {snippets.message && <p className="prompt-snippets-error" role="alert">{snippets.message}</p>}
         {!snippets.library && <p className="prompt-snippets-empty">Loading snippets…</p>}
         {snippets.library && snippets.items.length === 0 && <p className="prompt-snippets-empty">{snippets.library.snippets.length === 0 ? 'No snippets yet. Save text you reuse across conversations.' : 'No snippets match your search.'}</p>}
+        <span className="sr-only" role="status" aria-live="polite">{snippets.library ? `${snippets.items.length} ${snippets.items.length === 1 ? 'result' : 'results'}` : ''}</span>
         <div id={snippets.listId} role="listbox" aria-label="Snippet choices" className="prompt-snippets-list">
           {snippets.items.map((snippet, index) => (
             <div
               key={snippet.id}
+              id={`${snippets.listId}-option-${snippet.id}`}
               role="option"
               aria-selected={index === snippets.active}
               className={`prompt-snippets-item${index === snippets.active ? ' active' : ''}`}
@@ -400,8 +422,8 @@ export function PromptSnippetsOverlay({ snippets }: { snippets: PromptSnippetsSt
           </div>
         </div>
       : snippets.editor ? <div className="prompt-snippets-editor">
-          <label>Name<input value={snippets.editor.name} maxLength={SNIPPET_NAME_LIMIT} onChange={event => snippets.setEditor({ name: event.target.value })} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); void snippets.saveEditor(); } }} /></label>
-          <span className="prompt-snippets-count">{snippets.editor.name.length}/{SNIPPET_NAME_LIMIT}</span>
+          <label>Name<input value={snippets.editor.name} onChange={event => snippets.setEditor({ name: [...event.target.value].slice(0, SNIPPET_NAME_LIMIT).join('') })} onKeyDown={event => { if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); void snippets.saveEditor(); } }} /></label>
+          <span className="prompt-snippets-count">{[...snippets.editor.name].length}/{SNIPPET_NAME_LIMIT}</span>
           <label>Text<textarea rows={8} value={snippets.editor.body} maxLength={SNIPPET_BODY_LIMIT} onChange={event => snippets.setEditor({ body: event.target.value })} /></label>
           <span className="prompt-snippets-count">{snippets.editor.body.length.toLocaleString()}/{SNIPPET_BODY_LIMIT.toLocaleString()}</span>
           {snippets.editor.error && <p className="prompt-snippets-error" role="alert">{snippets.editor.error}</p>}
@@ -411,13 +433,23 @@ export function PromptSnippetsOverlay({ snippets }: { snippets: PromptSnippetsSt
           </div>
         </div>
       : <div className="prompt-snippets-manager">
+          <label className="prompt-snippets-search">
+            <Search size={14} aria-hidden="true" />
+            <input
+              aria-label="Search snippets"
+              placeholder="Search names and text…"
+              value={snippets.manageSearch}
+              onChange={event => snippets.setManageSearch(event.target.value)}
+            />
+          </label>
           {snippets.library && snippets.library.snippets.length === 0 && <p className="prompt-snippets-empty">No snippets yet. Save text you reuse across conversations.</p>}
+          {snippets.library && snippets.library.snippets.length > 0 && filterSnippets(snippets.library, snippets.manageSearch).length === 0 && <p className="prompt-snippets-empty">No snippets match your search.</p>}
           <ul>
-            {snippets.library?.snippets.map(snippet => <li key={snippet.id}>
+            {snippets.library && filterSnippets(snippets.library, snippets.manageSearch).map(snippet => <li key={snippet.id}>
               <span className="prompt-snippets-name">{snippet.name}</span>
               <span className="prompt-snippets-preview">{snippet.body}</span>
-              <button type="button" disabled={Boolean(snippets.busyId)} onClick={() => snippets.openEdit(snippet)}>Edit</button>
-              <button type="button" className="danger" disabled={Boolean(snippets.busyId)} onClick={() => snippets.askDelete(snippet)}>Delete</button>
+              <button type="button" aria-label={`Edit ${snippet.name}`} disabled={Boolean(snippets.busyId)} onClick={() => snippets.openEdit(snippet)}>Edit</button>
+              <button type="button" className="danger" aria-label={`Delete ${snippet.name}`} disabled={Boolean(snippets.busyId)} onClick={() => snippets.askDelete(snippet)}>Delete</button>
             </li>)}
           </ul>
           <div className="prompt-snippets-actions">
