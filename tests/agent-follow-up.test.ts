@@ -146,9 +146,9 @@ it('invalidates only the owning visible child transcript when the follow-up mess
 });
 
 it('exposes exact active target and ticket metadata through authenticated no-store reads without a global snapshot', async () => {
-  const f = await fixture(), app = await buildServer(f.service, {port: 4317, dev: false});
+  const f = await fixture(), app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)});
   cleanups.push(async () => {await app.close();});
-  const boot = (await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317'}}));
+  const boot = (await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317', 'x-harness-launch': 'a'.repeat(64)}}));
   const headers = {host: '127.0.0.1:4317', cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
   const snapshot = vi.spyOn(f.store, 'snapshot').mockImplementation(() => {throw Error('No snapshot');});
   const url = '/api/agents/follow-up-target?' + new URLSearchParams({parentThreadId: f.id, jobId: f.job.id});

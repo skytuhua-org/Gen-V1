@@ -166,7 +166,9 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   app.get("/api/bootstrap", async (request, reply) => {
     // Desktop launches share a per-boot secret; without it any local process
-    // could mint a session and drive commands and terminals.
+    // could mint a session and drive commands and terminals. Production has no
+    // unauthenticated fallback: only development hosts may mint without one.
+    if (!options.dev && !options.launchToken) return reply.code(503).send({ error: { code: "LAUNCH_TOKEN_UNAVAILABLE", message: "This host was started without a launch token; restart it from the desktop app." } });
     if (options.launchToken) {
       const presented = request.headers["x-harness-launch"];
       const expected = Buffer.from(options.launchToken);

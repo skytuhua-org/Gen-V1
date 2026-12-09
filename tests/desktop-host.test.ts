@@ -155,15 +155,45 @@ async function launchReady(prepare?:(directory:string)=>void){
   catch(error){if(attempt>=3||!addressInUse(fixture.output()))throw error;}
  }
 }
-async function launched(env:NodeJS.ProcessEnv,prepare?:(directory:string)=>void){
+async function launched(env:NodeJS.ProcessEnv,prepare?:(directory:string)=>void,desktopToken=true){
  const dir=await mkdtemp(join(tmpdir(),'harness-desktop-host-')),token=randomBytes(32).toString('hex');let output='';
  prepare?.(dir);
- const child=fork(resolve('apps/server/main.ts'),[],{execArgv:['--import',pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],cwd:resolve('.'),env:{...process.env,HARNESS_DATA_DIR:dir,...env,HARNESS_DESKTOP_LAUNCH_TOKEN:token},silent:true});
+ const childEnv:NodeJS.ProcessEnv={...process.env,HARNESS_DATA_DIR:dir,...env,HARNESS_DESKTOP_LAUNCH_TOKEN:token};
+ if(!desktopToken)delete childEnv.HARNESS_DESKTOP_LAUNCH_TOKEN;
+ const child=fork(resolve('apps/server/main.ts'),[],{execArgv:['--import',pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],cwd:resolve('.'),env:childEnv,silent:true});
  child.stdout?.on('data',part=>output+=part);child.stderr?.on('data',part=>output+=part);
  const exited=new Promise<{code:number|null;signal:NodeJS.Signals|null}>(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
  cleanup.push(async()=>{if(child.exitCode===null&&child.signalCode===null){child.kill();await exited;}if(relative(resolve(tmpdir()),resolve(dir))!==basename(dir)||!basename(dir).startsWith('harness-desktop-host-'))throw new Error('Refusing cleanup outside the owned test directory.');await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
  return {child,token,dir,exited,output:()=>output};
 }
+it('warns and permits bootstrap only for a tokenless development host',async()=>{
+ const{port,widgetPort}=await pickPorts();
+ const fixture=await launched({HARNESS_DEV:'1',HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},undefined,false);
+ await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness host: http://127.0.0.1:${port}`),{timeout:10000,interval:50});
+ expect(fixture.output()).toContain('Development harness is running without a desktop launch token');
+ const boot=await fetch(`http://127.0.0.1:${port}/api/bootstrap`);
+ expect(boot.status).toBe(200);
+ expect(fixture.child.exitCode).toBeNull();
+},35000);
+
+it('generates a per-boot browser launch token for a tokenless production host',async()=>{
+ const{port,widgetPort}=await pickPorts();
+ const fixture=await launched({HARNESS_DEV:'0',HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},undefined,false);
+ const ready=await nextMessage(fixture.child,'harness.ready'),token=String(ready.token),origin=String(ready.origin);
+ expect(token).toMatch(/^[a-f0-9]{64}$/);
+ await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness browser URL: ${origin}/#launch=${token}`),{timeout:10000,interval:50});
+ const denied=await fetch(origin+'/api/bootstrap');
+ expect(denied.status).toBe(403);
+ const boot=await fetch(origin+'/api/bootstrap',{headers:{'x-harness-launch':token}});
+ expect(boot.status).toBe(200);
+ const stopped=nextMessage(fixture.child,'harness.stopped');fixture.child.send({type:'harness.shutdown',token});expect(await stopped).toEqual({type:'harness.stopped',token});expect((await fixture.exited).code).toBe(0);
+},35000);
+
+it('captures the desktop launch token before scrubbing it from process environment',()=>{
+ const source=readFileSync(resolve('apps/server/main.ts'),'utf8'),capture=source.indexOf('startupEnv={...process.env}'),scrub=source.indexOf('delete process.env.HARNESS_DESKTOP_LAUNCH_TOKEN'),options=source.indexOf('readHostOptions(startupEnv)');
+ expect(capture).toBeGreaterThanOrEqual(0);expect(scrub).toBeGreaterThan(capture);expect(options).toBeGreaterThan(scrub);
+});
+
 it('launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token',async()=>{
  const{fixture,ready,port}=await launchReady();
  expect(ready).toEqual({type:'harness.ready',token:fixture.token,origin:`http://127.0.0.1:${port}`,pid:fixture.child.pid});

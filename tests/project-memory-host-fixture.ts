@@ -14,7 +14,9 @@ import type { MemorySourceRefV1 } from '../packages/contracts/project-memory.ts'
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 
+export const MEMORY_LAUNCH_TOKEN = 'd'.repeat(64);
 export const MEMORY_HOST_URL = 'http://127.0.0.1:5549';
+export const MEMORY_HOST_PAGE_URL = MEMORY_HOST_URL + '/#launch=' + MEMORY_LAUNCH_TOKEN;
 export const MEMORY_FIXTURE_LABEL = 'Memory host contract fixture (no model inference)';
 export const MEMORY_CLAIM = 'Use SQLite for project persistence.';
 export const MEMORY_SOURCE = `Scripted source observation. ${MEMORY_CLAIM}`;
@@ -212,7 +214,7 @@ export class MemoryHostFixture {
   async start() {
     this.closing = undefined;
     this.host = await launchHost({ dataDir: join(this.folder, 'profile'), port: 5549, widgetPort: 5550, dev: false,
-      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
+      launchToken: MEMORY_LAUNCH_TOKEN, pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
         ...(this.protectedCompaction ? {'context.compilerV1': this.compilerObservation, 'context.lossAwareCompactionV1': true} : {}),
         ...(this.compactionModelCosts ? {'models.requestMetricsV1': true} : {}) } }, {
       createRuntime: () => { this.runtime = new MemoryRuntime(this.folder, this.protectedCompaction, this.compactionModelCosts, this); this.generations.push(this.runtime); return this.runtime; },

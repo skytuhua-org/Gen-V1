@@ -6,7 +6,7 @@ import { WorkspaceRepository } from '../../packages/core/workspace-layout.ts';
 import type { Thread } from '../../packages/contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../packages/contracts/model-request.ts';
 import { MEMORY_STUDY_POLICY, runMemoryStudy } from '../../evals/project-memory-study.ts';
-import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT, MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_URL, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
+import { COMPACTION_COST_FAILURE, COMPACTION_HISTORY_PROMPT, COMPACTION_TAIL_PROMPT, MEMORY_CLAIM, MEMORY_FIXTURE_LABEL, MEMORY_HOST_PAGE_URL, MEMORY_HOST_URL, MEMORY_LAUNCH_TOKEN, MEMORY_SOURCE, MEMORY_SOURCE_PROMPT, type MemoryHostFixture, test, expect } from '../project-memory-host-fixture.ts';
 
 const review = (page: Page) => page.getByRole('dialog', { name: 'Project memory', exact: true });
 const inspector = (page: Page) => page.getByRole('dialog', { name: 'Context inspector', exact: true });
@@ -45,7 +45,7 @@ async function preview(page: Page, memoryHost: MemoryHostFixture, threadId: stri
 }
 
 async function connectMemoryProject(page: Page, memoryHost: MemoryHostFixture) {
-  await page.goto(MEMORY_HOST_URL);
+  await page.goto(MEMORY_HOST_PAGE_URL);
   await expect(composer(page)).toBeVisible();
   await expect(page.getByRole('combobox', { name: 'Model', exact: true })).toHaveText(MEMORY_FIXTURE_LABEL);
   expect((await page.context().cookies()).find(cookie => cookie.name === 'harness_session')).toMatchObject({ httpOnly: true, sameSite: 'Strict' });
@@ -100,7 +100,7 @@ test('memory launcher follows the real project-root connection transition', asyn
   const setup = created.result as Thread;
   const migrated = memoryHost.store.get<Thread>('thread', setup.id)!;
   expect(migrated.projectId).toBeTruthy();
-  await page.goto(MEMORY_HOST_URL);
+  await page.goto(MEMORY_HOST_PAGE_URL);
   await expect(composer(page)).toBeVisible();
   await page.locator(`[data-thread-id="${setup.id}"] .thread-item`).click();
   const expand = page.getByRole('button', {name: 'Expand Project overview', exact: true});
@@ -195,7 +195,8 @@ test('R10-M05 denied mutation preserves a dirty source-selection draft without m
   }, {projectId: thread.projectId, scope, itemId: proposed.id, revision: proposed.revision});
   expect(status).toBe(403);
   const authorizedRejection = async (body: Record<string, unknown>) => await page.evaluate(async body => {
-    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launchToken ? {'x-harness-launch': launchToken} : undefined})).json() as {csrfToken: string};
     const response = await fetch(`/api/projects/${(body.scope as {projectId: string}).projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(body)});
     return response.status;
   }, body);
@@ -358,7 +359,8 @@ test('R10-M05 offline retry preserves a same-owner unsent correction through the
   expect(accepted).toBeDefined();
   const replay = await page.evaluate(async bodyParameter => {
     const body = bodyParameter as {scope: {projectId: string}};
-    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launchToken ? {'x-harness-launch': launchToken} : undefined})).json() as {csrfToken: string};
     const send = async () => {
       const response = await fetch((body.scope as {projectId: string}).projectId ? `/api/projects/${(body.scope as {projectId: string}).projectId}/memory/actions` : '', {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify(body)});
       return {status: response.status, body: await response.json()};
@@ -832,7 +834,7 @@ test('real concurrent user corrections stay out of recall until explicitly resol
   await expect(row(page)).toContainText('Accepted · revision 2');
   const concurrent = await page.context().newPage();
   try {
-    await concurrent.goto(MEMORY_HOST_URL); await expect(composer(concurrent)).toBeVisible(); await openReview(concurrent);
+    await concurrent.goto(MEMORY_HOST_PAGE_URL); await expect(composer(concurrent)).toBeVisible(); await openReview(concurrent);
     // Both actual editors capture revision 2. Neither tab has an intercepted API.
     await row(page).getByRole('button', { name: `Edit memory revision 2`, exact: true }).click();
     await row(concurrent).getByRole('button', { name: `Edit memory revision 2`, exact: true }).click();
@@ -969,7 +971,7 @@ test('the repeated-task runner preserves control custody and unknown spend throu
   await review(page).getByRole('tab', { name: 'Accepted', exact: true }).click();
   await expect(row).toContainText('Accepted · revision 2');
   const directory = info.outputPath('scripted-study-protocol');
-  const report = await runMemoryStudy({ destination: directory, host: MEMORY_HOST_URL, modelId: 'fixture/project-memory', projectId: thread.projectId!, sourceThreadId: thread.id, timeoutMs: 15_000 });
+  const report = await runMemoryStudy({ destination: directory, host: MEMORY_HOST_URL, launchToken: MEMORY_LAUNCH_TOKEN, modelId: 'fixture/project-memory', projectId: thread.projectId!, sourceThreadId: thread.id, timeoutMs: 15_000 });
   await info.attach('scripted-study-protocol', { path: join(directory, 'results.json'), contentType: 'application/json' });
   await info.attach('scripted-study-scope', { body: Buffer.from('Production host HTTP/CSRF, Service, Store and study protocol with scripted foreground/extraction adapters. No model inference, native provider, live quality or measured provider charge.'), contentType: 'text/plain' });
   expect(report.status).toBe('INCOMPLETE_COST');
@@ -1066,7 +1068,8 @@ test('R10-M05 stale revision refresh preserves the draft and admits a conflict w
 
   const view = await memoryHost.memory(thread.id), externalText = 'External same-owner host correction.';
   const external = await page.evaluate(async ({scope, itemId, text}) => {
-    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin'})).json() as {csrfToken: string};
+    const launchToken = new URLSearchParams(location.hash.slice(1)).get('launch');
+    const bootstrap = await (await fetch('/api/bootstrap', {credentials: 'same-origin', headers: launchToken ? {'x-harness-launch': launchToken} : undefined})).json() as {csrfToken: string};
     const response = await fetch(`/api/projects/${scope.projectId}/memory/actions`, {method: 'POST', headers: {'content-type': 'application/json', 'x-harness-csrf': bootstrap.csrfToken}, body: JSON.stringify({commandId: crypto.randomUUID(), scope, operation: {action: 'edit', itemId, baseRevision: 2, text, expiresAt: null}})});
     return {status: response.status, body: await response.json()};
   }, {scope: view.scope, itemId: proposed.id, text: externalText});
