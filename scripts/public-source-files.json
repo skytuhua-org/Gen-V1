@@ -350,6 +350,7 @@
     "apps/web/src/files/pinned-previews.ts",
     "apps/web/src/files/project-image.ts",
     "apps/web/src/files/project-search-api.ts",
+    "apps/web/src/files/text-preview-layout.ts",
     "apps/web/src/files/useFilesRead.ts",
     "apps/web/src/floating-layout.ts",
     "apps/web/src/floating-order.ts",
