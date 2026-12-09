@@ -3,11 +3,11 @@ import {resolve} from 'node:path';
 import Ajv from 'ajv';
 import {Store, digest} from '../storage/store.ts';
 import {HarnessError, type DataRecord, type ResourceGrant, type RunContext, type RuntimeEvent, type Thread, type ToolCall} from '../contracts/index.ts';
-import {attemptUsageInputV1Schema, type AttemptUsageInputV1} from '../contracts/token-efficiency.ts';
-import {TaskAttemptEvidenceLog, modelAttemptDigest} from '../runtime/request-metrics.ts';
+import {TaskAttemptEvidenceLog} from '../runtime/request-metrics.ts';
 import type {CapabilityFlagKey} from './capability-flags.ts';
 import {AgentInbox} from './agent-inbox.ts';
 import {modelProvider} from './accounts.ts';
+import {AgentWorkUsageAccounting, type AgentWorkChildUsageSink} from './agent-work-usage.ts';
 import {
   AGENT_WORK_LIMITS,
   AGENT_WORK_TERMINAL_STATES,
@@ -24,12 +24,9 @@ import {
   ARTIFACT_KIND,
   BUDGET_ID,
   BUDGET_KIND,
-  CHILD_ATTEMPT_LIMIT,
-  CHILD_USAGE_KIND,
   OUTPUT_PROVENANCE,
   VERIFICATION_PROVENANCE,
   WORK_KIND,
-  childUsageId,
   outId,
   serializeArtifactValue,
   storedAgentAdmission,
@@ -40,16 +37,14 @@ import {
   storedAgentBudgetLedger,
   storedAgentWorkRecord,
   storedAgentWorkRecords,
-  storedChildUsageEpoch,
   storedWorkArtifacts,
   truncateUtf8ScalarSafe,
   type AdmissionRecord,
   type BudgetLedger,
-  type ChildSettlement,
-  type ChildUsageEpoch,
   type WorkArtifact,
 } from './agent-work-state.ts';
 export {storedAgentThread, storedAgentWorkRecord};
+export type {AgentWorkChildUsageSink} from './agent-work-usage.ts';
 
 /** Live-dispatch surface over the native runtime adapter. The coordinator
  * owns ordering, dedupe and bookkeeping; the adapter owns model history. */
@@ -75,13 +70,6 @@ export interface AgentWorkChild {
   cancel(): Promise<void>;
   /** Resolves once the adapter has released its native resources. */
   dispose(): Promise<void>;
-}
-
-/** The trusted host factory supplies an independent final census of this run's
- * attempted dispatches. A result, ACK, SDK aggregate or teardown cannot seal it. */
-export interface AgentWorkChildUsageSink {
-  record(receipt: AttemptUsageInputV1): boolean;
-  seal(owner: RunContext, attemptIds: readonly string[]): boolean;
 }
 
 interface CodeWorktreeProof { worktreeId: string; path: string; profileDigest: string; allocationId?: string; backendProofRef?: string }
@@ -161,10 +149,12 @@ export class AgentWorkCoordinator {
    * must not race an authority-bearing dispatch after it has begun. */
   private readonly dispatchingInputs = new Map<string, string>();
   private readonly attemptEvidence: TaskAttemptEvidenceLog;
+  private readonly usageAccounting: AgentWorkUsageAccounting;
   private closed = false;
   constructor(private readonly hooks: AgentWorkHooks) {
     this.inbox = new AgentInbox({store: hooks.store});
     this.attemptEvidence = new TaskAttemptEvidenceLog(hooks.store);
+    this.usageAccounting = new AgentWorkUsageAccounting(hooks.store, this.attemptEvidence, hooks);
   }
 
   private enabled(role?: AgentWorkRole): boolean { return this.hooks.isEnabled('agents.workV1') || role === 'QA' && this.hooks.qaEnabled?.() === true; }
@@ -195,134 +185,6 @@ export class AgentWorkCoordinator {
 
   private ledger(): BudgetLedger { return storedAgentBudgetLedger(this.hooks.store); }
   private stored(workId: string): AgentWorkV1 | null { return storedAgentWorkRecord(this.hooks.store, workId); }
-
-  private usageEpoch(workId: string, epoch: number): ChildUsageEpoch | null {
-    return storedChildUsageEpoch(this.hooks.store, workId, epoch);
-  }
-
-  private putUsageEpoch(workId: string, usage: ChildUsageEpoch): void {
-    this.hooks.store.put(CHILD_USAGE_KIND, childUsageId(workId, usage.childOwner.epoch), usage.parentOwner.threadId, usage);
-  }
-
-  private reserveChildUsage(work: AgentWorkV1, parent: RunContext, thread: Thread | null): void {
-    if (!this.hooks.captureAttemptUsage) return;
-    this.putUsageEpoch(work.workId, {
-      parentOwner: {threadId: parent.threadId, runId: parent.runId, epoch: parent.epoch}, childOwner: work.childOwner,
-      modelId: thread?.modelId ?? null, accountId: thread?.accountId ?? null, requestedTokens: work.budget.tokens,
-      chargedTokens: 0, knownTokens: null, actualTokens: null, budgetFloor: 0, settlement: null,
-      teardownConfirmed: false, attemptDigests: [], census: null, overflow: false,
-    });
-  }
-
-  private childUsageAmounts(usage: ChildUsageEpoch): {knownTokens: number | null; actualTokens: number | null; budgetFloor: number} {
-    const observed = new Set(usage.attemptDigests);
-    let complete = usage.settlement !== null && usage.teardownConfirmed && !usage.overflow
-      && usage.census !== null && usage.census.length === observed.size && usage.census.every(id => observed.has(id));
-    let known = false;
-    let tokens = 0;
-    if (observed.size > 0) {
-      const rows = this.attemptEvidence.report(usage.parentOwner.threadId).attempts;
-      for (const receipt of rows) {
-        if (!observed.delete(receipt.attemptDigest)) continue;
-        const {logicalInput, totalOutput} = receipt.normalized;
-        if (logicalInput !== null || totalOutput !== null) known = true;
-        tokens += (logicalInput ?? 0) + (totalOutput ?? 0);
-        if (receipt.attemptScope !== 'physical_attempt' || receipt.outcome === 'unknown'
-          || (receipt.dispatch !== 'not_dispatched' && (receipt.dispatch !== 'dispatched' || logicalInput === null || totalOutput === null))) complete = false;
-      }
-    }
-    const safe = Number.isSafeInteger(tokens);
-    return {
-      knownTokens: known && safe ? tokens : null,
-      actualTokens: complete && observed.size === 0 && safe ? tokens : null,
-      budgetFloor: safe ? tokens : Number.MAX_SAFE_INTEGER,
-    };
-  }
-
-  private reconcileChildCharge(usage: ChildUsageEpoch, ledger: BudgetLedger): void {
-    const cap = usage.requestedTokens ?? 0;
-    try {
-      const amounts = this.childUsageAmounts(usage);
-      usage.knownTokens = amounts.knownTokens;
-      usage.budgetFloor = Math.max(usage.budgetFloor, amounts.budgetFloor);
-      usage.actualTokens = amounts.actualTokens !== null && amounts.actualTokens >= usage.budgetFloor ? amounts.actualTokens : null;
-    } catch { usage.actualTokens = null; /* Keep the established debit if diagnostic reads fail. */ }
-    // Terminal measurement is amendable. Keep the requested debit in custody
-    // so a late receipt cannot revoke credit already used by another admission.
-    const charge = usage.settlement === null
-      ? Math.max(0, usage.budgetFloor - cap)
-      : Math.max(cap, usage.budgetFloor);
-    ledger.spentTokens += charge - usage.chargedTokens;
-    usage.chargedTokens = charge;
-  }
-
-  private settleChildReservation(work: AgentWorkV1, ledger: BudgetLedger, settlement: ChildSettlement): void {
-    ledger.reservedTokens -= work.budget.tokens ?? 0;
-    ledger.reservedMs -= work.budget.ms ?? 0;
-    ledger.spentMs += work.budget.ms ?? 0;
-    const usage = this.usageEpoch(work.workId, work.childOwner.epoch);
-    if (!usage) {
-      // Records created before this sidecar retain their original conservative
-      // charge; a host-observed QA/native total can only raise that floor.
-      const observed = this.hooks.observedUsage?.(work);
-      ledger.spentTokens += Math.max(work.budget.tokens ?? 0, observed?.tokens ?? 0);
-      return;
-    }
-    usage.settlement = settlement;
-    this.reconcileChildCharge(usage, ledger);
-    this.putUsageEpoch(work.workId, usage);
-  }
-
-  private updateChildUsage(workId: string, epoch: number, owner: RunContext, update: (usage: ChildUsageEpoch) => boolean): boolean {
-    let accepted = false;
-    try {
-      this.hooks.store.privateDiagnosticTransaction(() => {
-        const usage = this.usageEpoch(workId, epoch);
-        if (!usage || usage.childOwner.threadId !== owner.threadId || usage.childOwner.runId !== owner.runId || usage.childOwner.epoch !== owner.epoch || !owner.runId) return;
-        if (!update(usage)) return;
-        const ledger = this.ledger();
-        const priorCharge = usage.chargedTokens;
-        this.reconcileChildCharge(usage, ledger);
-        if (usage.chargedTokens !== priorCharge) this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, ledger);
-        this.putUsageEpoch(workId, usage);
-        accepted = true;
-      });
-    } catch { return false; /* An observer cannot alter dispatch, output or cleanup. */ }
-    return accepted;
-  }
-
-  private childUsageSink(workId: string, epoch: number): AgentWorkChildUsageSink {
-    return {
-      record: candidate => {
-        const parsed = attemptUsageInputV1Schema.safeParse(candidate);
-        if (!parsed.success) return false;
-        const receipt = parsed.data;
-        return this.updateChildUsage(workId, epoch, receipt.owner, usage => {
-          if (receipt.taskKey !== usage.childOwner.threadId || receipt.parentAttemptId === receipt.attemptId
-            || receipt.binding.modelId !== usage.modelId || receipt.binding.accountId !== usage.accountId || receipt.binding.providerId !== modelProvider(receipt.binding.modelId)) return false;
-          const status = this.attemptEvidence.record(usage.parentOwner.threadId, {...receipt, taskKey: usage.parentOwner.threadId, phase: 'child'});
-          if (status === 'rejected') return false;
-          if (status === 'overflow') usage.overflow = true;
-          else {
-            const id = modelAttemptDigest(receipt.attemptId);
-            if (!usage.attemptDigests.includes(id)) usage.attemptDigests.push(id);
-          }
-          return true;
-        });
-      },
-      seal: (owner, attemptIds) => {
-        if (!Array.isArray(attemptIds) || attemptIds.length > CHILD_ATTEMPT_LIMIT) return false;
-        const ids = [...attemptIds];
-        if (ids.some(id => typeof id !== 'string' || id.length === 0 || id.length > 200) || new Set(ids).size !== ids.length) return false;
-        const census = ids.map(modelAttemptDigest).sort();
-        return this.updateChildUsage(workId, epoch, owner, usage => {
-          if (usage.census && (usage.census.length !== census.length || usage.census.some((id, index) => id !== census[index]))) return false;
-          usage.census = census;
-          return true;
-        });
-      },
-    };
-  }
 
   private worksLive(threadId: string): AgentWorkV1[] {
     return storedAgentWorkRecords(this.hooks.store).filter(work => work.parentOwner.threadId === threadId &&
@@ -433,7 +295,7 @@ export class AgentWorkCoordinator {
       if (storedAgentWorkRecords(this.hooks.store).filter(item => item.parentOwner.threadId === ctx.threadId).length >= AGENT_WORK_LIMITS.worksPerTask) throw new HarnessError('AGENT_LIMIT', `Task ${ctx.threadId} has reached ${AGENT_WORK_LIMITS.worksPerTask} work items`);
       this.hooks.store.put(WORK_KIND, work.workId, ctx.threadId, work);
       this.hooks.store.put('thread', childThread.id, childThread.id, childThread);
-      this.reserveChildUsage(work, ctx, childThread);
+      this.usageAccounting.reserve(work, ctx, childThread);
       const admission: AdmissionRecord = {workId: work.workId, commandId: spec.commandId, admission: spec, bindingDigest, grants: effectiveGrants, proofMeta, createdAt: now};
       this.hooks.store.put(ADMISSION_KIND, work.workId, ctx.threadId, admission);
       const next = this.ledger();
@@ -470,7 +332,7 @@ export class AgentWorkCoordinator {
         const factory = this.hooks.runtimeFactory;
         if (!factory) throw new HarnessError('RUNTIME_FAILURE', 'No typed agent-work runtime is registered on this host; the admission cannot record RUNNING');
         return factory(work, {prompt: spec.prompt, grants, allowSpawn: false,
-          ...(this.hooks.captureAttemptUsage && {usage: this.childUsageSink(workId, work.childOwner.epoch)}),
+          ...(this.hooks.captureAttemptUsage && {usage: this.usageAccounting.sink(workId, work.childOwner.epoch)}),
           ctx: () => {
             const current = this.stored(work.workId);
             if (!current?.childOwner.runId) throw new HarnessError('RUNTIME_FAILURE', 'The child run context is unavailable before RUNNING is recorded');
@@ -496,8 +358,7 @@ export class AgentWorkCoordinator {
         this.hooks.store.put(WORK_KIND, work.workId, current.parentOwner.threadId, running);
         const thread = storedAgentThread(this.hooks.store, current.childOwner.threadId);
         if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, runId, status: 'working'});
-        const usage = this.hooks.captureAttemptUsage ? this.usageEpoch(workId, current.childOwner.epoch) : null;
-        if (usage) this.putUsageEpoch(workId, {...usage, childOwner: running.childOwner});
+        if (this.hooks.captureAttemptUsage) this.usageAccounting.rebind(workId, current.childOwner.epoch, running.childOwner);
       });
       if (this.live.get(workId) !== live) return this.stored(workId) ?? running;
       this.assertOpen();
@@ -528,7 +389,7 @@ export class AgentWorkCoordinator {
     this.hooks.store.internal('agentWork.' + state.toLowerCase(), work.parentOwner.threadId, () => {
       this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, next);
       const ledger = this.ledger();
-      this.settleChildReservation(work, ledger, state);
+      this.usageAccounting.settleReservation(work, ledger, state);
       if (state === 'FAILED') ledger.failed += 1; else if (state === 'CANCELLED') ledger.cancelled += 1; else ledger.interrupted += 1;
       this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, ledger);
       const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
@@ -551,7 +412,7 @@ export class AgentWorkCoordinator {
       try { if (cancel) await child.cancel(); } catch (error) { errors.push(error); }
       try { await child.dispose(); } catch (error) { errors.push(error); }
       if (errors.length) throw new AggregateError(errors, 'Agent work adapter cleanup could not be confirmed.');
-      if (owner) this.updateChildUsage(workId, owner.epoch, owner, usage => { usage.teardownConfirmed = true; return true; });
+      if (owner) this.usageAccounting.update(workId, owner.epoch, owner, usage => { usage.teardownConfirmed = true; return true; });
     });
     const closing: ClosingWork = {child, cancel, result, failed: false, owner};
     this.closing.set(workId, closing);
@@ -609,7 +470,7 @@ export class AgentWorkCoordinator {
       const next: AgentWorkV1 = {...work, state: 'COMPLETED_REPORTED', outputRef, updatedAt: now, revision: work.revision + 1};
       this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, next);
       const ledger = this.ledger();
-      this.settleChildReservation(work, ledger, 'COMPLETED_REPORTED');
+      this.usageAccounting.settleReservation(work, ledger, 'COMPLETED_REPORTED');
       ledger.completed += 1;
       this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, ledger);
       const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
@@ -954,7 +815,7 @@ export class AgentWorkCoordinator {
       next.reservedTokens += work.budget.tokens ?? 0; next.reservedMs += work.budget.ms ?? 0;
       this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, next);
       const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
-      this.reserveChildUsage(resumed, ctx, thread);
+      this.usageAccounting.reserve(resumed, ctx, thread);
       if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, epoch, runId: null, status: 'working'});
     });
     return this.dispatch(resumed, admission.admission, effectiveGrants);
@@ -998,7 +859,7 @@ export class AgentWorkCoordinator {
    * census and confirmed teardown. `knownTokens` can be a partial subtotal.
    * Settlement retires the active reservation and retains its conservative debit. */
   childUsage(workId: string, epoch: number) {
-    const usage = this.usageEpoch(workId, epoch);
+    const usage = this.usageAccounting.epoch(workId, epoch);
     if (!usage) return null;
     const {knownTokens, actualTokens, settlement} = usage;
     return {
