@@ -338,6 +338,7 @@
     "apps/web/src/files/ProjectFileEditor.tsx",
     "apps/web/src/files/ProjectFiles.tsx",
     "apps/web/src/files/ProjectSearch.tsx",
+    "apps/web/src/files/ProjectSearchResults.tsx",
     "apps/web/src/files/ProjectTextPreview.tsx",
     "apps/web/src/files/code-editor-theme.ts",
     "apps/web/src/files/file-size.ts",
