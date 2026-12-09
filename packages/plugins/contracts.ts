@@ -60,17 +60,17 @@ export const pluginSurfaceSchema=z.strictObject({kind:z.literal('plugin'),plugin
 export type PluginSurface=z.infer<typeof pluginSurfaceSchema>;
 /** An adapter capability: either available, or unavailable with the real
  * human-readable reason that must stay visible. */
-export type Capability={available:true}|{available:false;reason:string};
+type Capability={available:true}|{available:false;reason:string};
 /** Scoped conversation identity: the plug-in, its scope and the conversation. */
-export interface ConversationRef {pluginId:string;scopeId:string;conversationId:string}
+interface ConversationRef {pluginId:string;scopeId:string;conversationId:string}
 /** One source conversation message exposed to the plug-in adapter. */
 export interface ConversationMessage {id:string;role:'user'|'assistant'|'system';content:string}
 /** A loaded conversation plus which adapter operations are currently usable. */
-export interface ConversationView {ref:ConversationRef;title:string;messages:ConversationMessage[];capabilities:{send:Capability;submitArtifactAction:Capability;cancel:Capability}}
+interface ConversationView {ref:ConversationRef;title:string;messages:ConversationMessage[];capabilities:{send:Capability;submitArtifactAction:Capability;cancel:Capability}}
 /** User message content plus the caller-owned request identity used for outcome tracking. */
-export interface MessageInput {content:string;requestId:string}
+interface MessageInput {content:string;requestId:string}
 /** Artifact action invocation: target ids, expected revision, opaque payload and caller-owned request identity. */
-export interface ArtifactActionInput {artifactId:string;actionId:string;revision:number;payload:unknown;requestId:string}
+interface ArtifactActionInput {artifactId:string;actionId:string;revision:number;payload:unknown;requestId:string}
 /** Conversation operations a plug-in implements itself. The host only passes
  * scoped references; each method honors the supplied AbortSignal. */
 export interface ConversationAdapter {
