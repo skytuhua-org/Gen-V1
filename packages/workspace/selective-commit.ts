@@ -16,6 +16,18 @@ import {
   type SelectiveCommitV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { sha256hex, type EditJournal } from "./edit-journal.ts";
+import {
+  SELECTIVE_APPROVAL_KIND,
+  SELECTIVE_COMMIT_KIND,
+  SELECTIVE_PREVIEW_KIND,
+  storedSelectiveApproval,
+  storedSelectivePreview,
+  storedSelectiveRecords,
+  type Publication,
+  type SelectiveApprovalBinding,
+  type SelectivePreviewBinding,
+  type SelectiveRecord,
+} from "./selective-commit-state.ts";
 import type { ProjectTools, WorkspaceBinding } from "./tools.ts";
 
 // M08 hunk-exact selective commit. A preview builds candidate hunks from the
@@ -64,34 +76,9 @@ export interface SelectiveCommitResult {
   head: string;
 }
 
-const SELECTIVE_COMMIT_KIND = "workspaceSelectiveCommit" as const;
-const SELECTIVE_PREVIEW_KIND = "workspaceSelectivePreview" as const;
-const SELECTIVE_APPROVAL_KIND = "workspaceSelectiveApproval" as const;
-
-// The preview a commit is approved against. Stored at preview time so a
-// commit refuses to run when the reviewed branch has since been abandoned —
-// an identical HEAD on a different branch is not the approval the user took.
-interface SelectivePreviewBinding {
-  version: 1;
-  managedWorktreeId: string;
-  branch: string;
-  expectedHead: string;
-  indexDigest: string;
-  createdAt: string;
-}
-
-interface SelectiveApprovalBinding {
-  version: 1;
-  approvalId: string;
-  threadId: string;
-  managedWorktreeId: string;
-  branch: string;
-  expectedHead: string;
-  indexDigest: string;
-  selectedHunks: SelectiveCommitHunk[];
-  message: string;
-  createdAt: string;
-}
+// The preview a commit is approved against is durable evidence: a commit
+// refuses to run when the reviewed branch has since been abandoned — an
+// identical HEAD on a different branch is not the approval the user took.
 
 const sortedHunks = (hunks: readonly SelectiveCommitHunk[]) =>
   [...hunks].sort((a, b) => (a.path === b.path ? a.index - b.index || a.digest.localeCompare(b.digest) : a.path.localeCompare(b.path)));
@@ -272,12 +259,6 @@ const indexDelta = (diff: string, selectedPaths: Set<string>) => {
   }
   return entries.join("");
 };
-
-type Publication = {
-  branch: "not-updated" | "updated" | "unknown";
-  index: "not-published" | "published" | "unknown";
-};
-type SelectiveRecord = SelectiveCommitV1 & { uncertain?: boolean; observedHead?: string; publication?: Publication };
 
 export class SelectiveCommitService {
   constructor(private readonly projects: ProjectTools, private readonly journal?: EditJournal) {}
@@ -462,7 +443,7 @@ export class SelectiveCommitService {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
       if (head !== input.expectedHead || !branch || branch !== input.branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head or branch changed. Refresh the selection before approving it.");
-      const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
+      const previewed = storedSelectivePreview(this.projects.store, binding.id, binding.threadId);
       if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
         throw new HarnessError("REVISION_CHANGED", "The selection is not bound to the current branch. Refresh the preview before approving it.");
       const indexDigest = sha256hex((await callerIndex(join(binding.gitDirectory, "index"))).bytes);
@@ -511,17 +492,17 @@ export class SelectiveCommitService {
       const head = (await git(["rev-parse", "HEAD"])).trim();
       const branch = (await git(["branch", "--show-current"])).trim();
       if (head !== input.expectedHead || !branch) throw new HarnessError("REVISION_CHANGED", "The reviewed head changed. Refresh the selection before committing.");
-      const previewed = this.projects.store.get<SelectivePreviewBinding>(SELECTIVE_PREVIEW_KIND, binding.id);
+      const previewed = storedSelectivePreview(this.projects.store, binding.id, binding.threadId);
       if (!previewed || previewed.expectedHead !== input.expectedHead || previewed.branch !== branch)
         throw new HarnessError("REVISION_CHANGED", "The approved selection is not bound to the current branch. Refresh the preview before committing.");
-      if (this.records(binding.id).some(receipt => receipt.approvalId === input.approvalId && receipt.uncertain))
+      if (this.records(binding.id, binding.threadId).some(receipt => receipt.approvalId === input.approvalId && receipt.uncertain))
         throw new HarnessError("REVISION_CHANGED", "The previous selective commit may have been published. Inspect the branch and index before retrying.");
       const indexPath = join(binding.gitDirectory, "index");
       const snapshot = await callerIndex(indexPath);
       const indexDigest = sha256hex(snapshot.bytes);
       if (previewed.indexDigest !== indexDigest)
         throw new HarnessError("REVISION_CHANGED", "The approved selection is not bound to the current index. Refresh the preview before committing.");
-      const approval = this.projects.store.get<SelectiveApprovalBinding>(SELECTIVE_APPROVAL_KIND, input.approvalId);
+      const approval = storedSelectiveApproval(this.projects.store, input.approvalId, threadId);
       if (!approval || approval.threadId !== threadId || approval.managedWorktreeId !== binding.id || approval.branch !== branch || approval.expectedHead !== input.expectedHead || approval.indexDigest !== indexDigest || approval.message !== message || !sameHunks(approval.selectedHunks, selected))
         throw new HarnessError("APPROVAL_REQUIRED", "Approve the exact current hunk selection, branch, head, index and commit message before committing.");
 
@@ -705,8 +686,8 @@ export class SelectiveCommitService {
     });
   }
 
-  records(bindingId: string): SelectiveRecord[] {
-    return this.projects.store.all<SelectiveRecord>(SELECTIVE_COMMIT_KIND).filter((entry) => entry.managedWorktreeId === bindingId);
+  records(bindingId: string, threadId?: string): SelectiveRecord[] {
+    return storedSelectiveRecords(this.projects.store, bindingId, threadId);
   }
 
   private storePreview(binding: WorkspaceBinding, record: SelectivePreviewBinding): void {
