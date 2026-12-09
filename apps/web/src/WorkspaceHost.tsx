@@ -226,7 +226,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
   useEffect(() => {
     if (!desktop || desktop.context.surface.kind === 'plugin') return;
     void desktop.bridge.setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage }).catch(() => {});
-  }, [desktop, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
+  }, [desktop?.bridge, desktop?.context.surface.kind, preferences.composerSpellcheck, preferences.spellcheckLanguage]);
   const workspaceRef = useRef(workspace); workspaceRef.current = workspace;
   const explorerHandlerRef = useRef<((path: string) => void) | null>(null);
   if (!explorerHandlerRef.current) explorerHandlerRef.current = createExplorerOpenHandler(() => ({

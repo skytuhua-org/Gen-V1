@@ -13,6 +13,7 @@ test('every prompt textarea takes the composer spellcheck preference', () => {
   const workspaceHost = read('apps/web/src/WorkspaceHost.tsx');
   expect(workspaceHost).toContain('composerSpellcheck: preferences.composerSpellcheck');
   expect(workspaceHost).toContain('setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage })');
+  expect(workspaceHost).toContain('[desktop?.bridge, desktop?.context.surface.kind, preferences.composerSpellcheck, preferences.spellcheckLanguage]');
   const app = read('apps/web/src/App.tsx');
   expect(app.match(/spellcheck=\{getPreferences\(snapshot\.settings\)\.composerSpellcheck\}/g)?.length).toBe(2); // SideThreadComposer call sites
 });
