@@ -231,7 +231,7 @@ export function TimelineStep({
           <GitMerge size={13} aria-hidden="true" />
           <span>After</span>
           {step.dependsOn.map((dependency) => (
-            <a key={dependency} href={`#${stepDomId(dependency)}`}>
+            <a key={dependency} href={`#${stepDomId(dependency)}`} onClick={(event) => { event.preventDefault(); document.getElementById(stepDomId(dependency))?.scrollIntoView(); }}>
               {steps.find((item) => item.id === dependency)!.title}
             </a>
           ))}

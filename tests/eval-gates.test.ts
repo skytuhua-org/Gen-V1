@@ -64,6 +64,18 @@ describe("held-out runner", () => {
    expect(JSON.parse(result.stdout)).toMatchObject({ status: "pending", completed: 0, expected: CASES.length * 3 });
  });
 
+ it("rejects argv launch tokens and malformed environment tokens before creating output", () => {
+   const argvOut = join(root, "argv-token"), envOut = join(root, "env-token");
+   const argv = spawnSync(process.execPath, ["--import", "tsx", "evals/runner.ts", "--out", argvOut, "--launch-token", "a".repeat(64)], { encoding: "utf8" });
+   expect(argv.status).toBe(1);
+   expect(argv.stderr).toMatch(/HARNESS_LAUNCH_TOKEN/);
+   expect(existsSync(argvOut)).toBe(false);
+   const env = spawnSync(process.execPath, ["--import", "tsx", "evals/runner.ts", "--out", envOut], { encoding: "utf8", env: { ...process.env, HARNESS_LAUNCH_TOKEN: "bad" } });
+   expect(env.status).toBe(1);
+   expect(env.stderr).toMatch(/launch token/);
+   expect(existsSync(envOut)).toBe(false);
+ });
+
  function fakeHost(snapshotStatus: "ready" | "completed", onPoll?: () => void, onStop?: () => void, onRequest?: (path: string, launchToken: string | null) => void) {
    const commands: string[] = [];
    vi.spyOn(fixtures, "createFixtures").mockImplementation(async root => ({
@@ -101,11 +113,14 @@ describe("held-out runner", () => {
  it("sends an exact launch token only while bootstrapping the live host", async () => {
    const requests: [string, string | null][] = [], token = "a".repeat(64);
    fakeHost("completed", undefined, undefined, (path, launchToken) => requests.push([path, launchToken]));
-   await runEvals({ destination: join(root, "authenticated"), host, modelId, repetitions: 1, launchToken: token });
+   const report = await runEvals({ destination: join(root, "authenticated"), host, modelId, repetitions: 1, launchToken: token });
+   expect(report.host).toBe(host);
    expect(requests.filter(([, value]) => value === token)).toEqual([["/api/bootstrap", token]]);
    expect(requests.some(([path, value]) => path !== "/api/bootstrap" && value !== null)).toBe(false);
    await expect(runEvals({ destination: join(root, "bad-token"), host, modelId, launchToken: "bad" })).rejects.toThrow("launch token");
    expect(existsSync(join(root, "bad-token"))).toBe(false);
+   await expect(runEvals({ destination: join(root, "credential-host"), host: `${host}/#launch=${token}`, modelId, launchToken: token })).rejects.toThrow("HARNESS_LAUNCH_TOKEN");
+   expect(existsSync(join(root, "credential-host"))).toBe(false);
  });
 
  it("stops every timed-out run even when the host has not yet reported working", async () => {

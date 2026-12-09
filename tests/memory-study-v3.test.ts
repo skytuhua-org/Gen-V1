@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { scoreMemoryStudyOutput, runMemoryStudy, MEMORY_STUDY_CASES, MEMORY_STUDY_POLICY } from '../evals/project-memory-study.ts';
@@ -22,6 +22,15 @@ it('writes an exclusive honest manifest without a supplied live host, model, and
   expect(result.summary.controlCorrectness).toBeNull(); expect(result.summary.treatmentCorrectness).toBeNull(); expect(result.summary.totalAuxiliaryCost).toBeNull();
   expect(JSON.parse(readFileSync(join(output, 'results.json'), 'utf8')).execution.providerCalls).toBe(0);
   await expect(runMemoryStudy({destination: output})).rejects.toThrow();
+});
+
+it('rejects credential-bearing hosts and malformed launch tokens before creating output', async () => {
+  const parent = mkdtempSync(join(tmpdir(), 'm05-study-input-')); directories.push(parent);
+  const token = 'a'.repeat(64), credentialHost = join(parent, 'credential-host'), badToken = join(parent, 'bad-token');
+  await expect(runMemoryStudy({destination: credentialHost, host: `http://127.0.0.1:1/#launch=${token}`, launchToken: token})).rejects.toThrow('HARNESS_LAUNCH_TOKEN');
+  expect(existsSync(credentialHost)).toBe(false);
+  await expect(runMemoryStudy({destination: badToken, host: 'http://127.0.0.1:1', launchToken: 'bad'})).rejects.toThrow('launch token');
+  expect(existsSync(badToken)).toBe(false);
 });
 
 /** Protocol fixtures exercise the runner only. No model or network call occurs. */

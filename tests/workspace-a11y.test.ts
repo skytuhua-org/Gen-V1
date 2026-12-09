@@ -91,15 +91,21 @@ describe('3780-T02 shell landmarks and skip links',()=>{
  const host=read('apps/web/src/WorkspaceHost.tsx');
  const settings=read('apps/web/src/Settings.tsx');
  const styles=read('apps/web/src/styles.css');
+ const timeline=read('apps/web/src/plan-timeline/TimelineRows.tsx');
  it('the primary App shell exposes one labelled main workarea with a skip link, never when embedded',()=>{
   expect(app).toContain('href="#app-main-workarea" className="skip-link"');
   expect(app).toContain('role:"main",id:"app-main-workarea",tabIndex:-1');
   expect(app).toContain('embeddedThreadId?{}:{role:"main"');
+  expect(app).toContain('event.preventDefault();const target=document.getElementById(\'app-main-workarea\')');
  });
  it('the WorkspaceHost shell exposes one labelled main workarea with a skip link',()=>{
   expect(host).toContain('href="#workspace-host-main-workarea" className="skip-link"');
   expect(host).toContain('role="main" id="workspace-host-main-workarea"');
   expect(host).toContain('aria-label="Workspace home"');
+  expect(host).toContain('event.preventDefault();const target=document.getElementById(\'workspace-host-main-workarea\')');
+ });
+ it('in-app fragment navigation does not erase a launch-token fragment',()=>{
+  expect(timeline).toContain('event.preventDefault(); document.getElementById(stepDomId(dependency))?.scrollIntoView()');
  });
  it('skip links are visually hidden until focused and surface a visible focus ring',()=>{
   const rule=styles.match(/\.skip-link\s*\{([^}]+)\}/);
