@@ -2,7 +2,7 @@ import {afterAll,beforeAll,describe,expect,it} from 'vitest';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {fileURLToPath} from 'node:url';
 import {isDeepStrictEqual} from 'node:util';
-import {chromium,expect as pw,type Browser,type Page} from '@playwright/test';
+import {chromium,expect as pw,type Browser,type Locator,type Page} from '@playwright/test';
 import type {HostCommand} from '../packages/contracts/index.ts';
 import type {PluginManifest} from '../packages/plugins/contracts.ts';
 import {panelBindingSchema,type SurfaceRef,type WorkspaceEnvelope} from '../packages/contracts/workspace.ts';
@@ -19,6 +19,10 @@ const stamp='2026-11-04T12:00:00.000Z';
 const pluginFrameReadyTimeout=process.env.CI?60_000:20_000;
 const pluginWorkspaceTestTimeout=process.env.CI?90_000:30_000;
 const inlineScriptValue=(value:unknown)=>(JSON.stringify(value)??'null').replace(/</g,'\\u003c');
+const workspaceRelativeBox=(view:Locator)=>view.evaluate(node=>{
+ const rect=node.getBoundingClientRect(),root=node.closest('.split-workspace')!.getBoundingClientRect();
+ return {x:rect.x-root.x,y:rect.y-root.y,width:rect.width,height:rect.height};
+});
 const canonicalPlan=()=>({id:planDataId('thread-a'),threadId:'thread-a',revision:7,provenance:PLANNING_PROVENANCE,createdAt:stamp,value:{version:1,title:'Inspect then verify',steps:[{id:'inspect',title:'Inspect the source',status:'completed',requirements:[{id:'source',label:'Read the actual source',completed:true}]},{id:'verify',title:'Verify the result',status:'working',requirements:[{id:'retention',label:'Retain the original draft',completed:false}]}],agents:[]}});
 
 describe.runIf(enabled)('actual App split workspace',()=>{
@@ -183,7 +187,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(Object.keys(initial.floating)).toEqual(['thread:thread-a','thread:thread-b']);
    expect(initial.floating['thread:thread-a'].rect).toMatchObject({x:48,y:48,width:480,height:680});
    expect(initial.floating['thread:thread-b'].rect).toMatchObject({x:72,y:72,width:480,height:680});
-   const aDraft=aView.getByRole('textbox',{name:'Message',exact:true}),beforeBox=(await aView.boundingBox())!,draftBox=(await aDraft.boundingBox())!,commandCount=host.splitCommands.length;
+   const aDraft=aView.getByRole('textbox',{name:'Message',exact:true}),beforeBox=(await aView.boundingBox())!,beforeGeometry=await workspaceRelativeBox(aView),draftBox=(await aDraft.boundingBox())!,commandCount=host.splitCommands.length;
    const hitOwner=(x:number,y:number)=>page.evaluate(({x,y})=>document.elementFromPoint(x,y)?.closest('[data-split-view]')?.getAttribute('data-split-view')??null,{x,y});
    expect(await hitOwner(draftBox.x+draftBox.width/2,draftBox.y+draftBox.height/2)).toBe('thread:thread-b');
    await page.mouse.click(beforeBox.x+8,beforeBox.y+8);
@@ -192,7 +196,9 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await aDraft.click();
    await aDraft.fill('Raising keeps this composer draft');
    expect(await aDraft.evaluate(node=>node===document.activeElement)).toBe(true);
-   expect((await aView.boundingBox())!.x).toBeCloseTo(beforeBox.x,0);expect((await aView.boundingBox())!.y).toBeCloseTo(beforeBox.y,0);
+   await pw.poll(async()=>{const box=await workspaceRelativeBox(aView);return Boolean(Math.abs(box.x-beforeGeometry.x)<.5&&Math.abs(box.y-beforeGeometry.y)<.5);}).toBe(true);
+   const raisedGeometry=await workspaceRelativeBox(aView);
+   expect(raisedGeometry.x).toBeCloseTo(beforeGeometry.x,0);expect(raisedGeometry.y).toBeCloseTo(beforeGeometry.y,0);expect(raisedGeometry.width).toBeCloseTo(beforeGeometry.width,0);expect(raisedGeometry.height).toBeCloseTo(beforeGeometry.height,0);
    expect(host.splitCommands.length).toBe(commandCount);
    expect(await aView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');expect(await bView.evaluate(node=>getComputedStyle(node).zIndex)).toBe('6');
    expect(await page.evaluate(()=>Array.from(document.querySelectorAll('.split-surface[data-floating="true"]'),node=>node.getAttribute('data-split-view')))).toEqual(['thread:thread-b','thread:thread-a']);
@@ -223,7 +229,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    const beforeRaise=await placement();
    await page.reload();await aView.getByRole('textbox',{name:'Message',exact:true}).waitFor({state:'visible'});
    await pw.poll(async()=>(await aView.boundingBox())!.x).toBeGreaterThan(900);
-   const wideBox=(await aView.boundingBox())!;
+   const wideGeometry=await workspaceRelativeBox(aView);
    await page.setViewportSize({width:900,height:700});
    await pw.poll(async()=>(await aView.boundingBox())!.x).toBeLessThan(500);
    const aBox=(await aView.boundingBox())!,bBox=(await bView.boundingBox())!,point={x:aBox.x+aBox.width-20,y:aBox.y+120},commandCount=host.splitCommands.length;
@@ -237,8 +243,9 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    expect(raised.mainSelection).toEqual(beforeRaise.mainSelection);expect(raised.mainPaneId).toBe(beforeRaise.mainPaneId);expect(raised.mainBasis).toEqual(beforeRaise.mainBasis);
    expect(host.splitCommands.length).toBe(commandCount);
    await page.setViewportSize({width:1600,height:1000});
-   await pw.poll(async()=>(await aView.boundingBox())!.x).toBeCloseTo(wideBox.x,0);
-   expect((await aView.boundingBox())!.y).toBeCloseTo(wideBox.y,0);
+   await pw.poll(async()=>{const box=await workspaceRelativeBox(aView);return Boolean(Math.abs(box.x-wideGeometry.x)<.05&&Math.abs(box.y-wideGeometry.y)<.05);}).toBe(true);
+   const restoredGeometry=await workspaceRelativeBox(aView);
+   expect(restoredGeometry.x).toBeCloseTo(wideGeometry.x,1);expect(restoredGeometry.y).toBeCloseTo(wideGeometry.y,1);expect(restoredGeometry.width).toBeCloseTo(wideGeometry.width,1);expect(restoredGeometry.height).toBeCloseTo(wideGeometry.height,1);
    expect(host.errors).toEqual([]);
   }finally{await page.close();}
  },30000);
