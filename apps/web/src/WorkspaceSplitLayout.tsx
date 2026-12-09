@@ -11,6 +11,7 @@ import {Select} from '../../../packages/ui-shell/Select';
 import {ChatHeaderTargetContext} from '../../../packages/ui-shell/ChatView';
 import {readMotionPolicy} from './motion-policy';
 import './workspace-split.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const GEN_THREAD_DRAG_TYPE='application/x-gen-thread';
 const GEN_VIEW_DRAG_TYPE='application/x-gen-workspace-view';
@@ -31,6 +32,7 @@ export interface WorkspaceSplitLayoutProps {
  onReturnFloat?:(view:SurfaceRef)=>void;
  onDetachView?:(view:SurfaceRef,rect?:ChatRect)=>void;
  onMoveFloat?:(viewId:string,rect:ChatRect)=>void;
+ onRaiseFloat?:(viewId:string)=>void;
  onDockFloat?:(view:SurfaceRef,paneId:string,edge:SplitDropEdge,outer?:boolean)=>void|Promise<void>;
  emptyMainPaneId?:string;
 }
@@ -72,7 +74,7 @@ function keepFloatVisible(rect:ChatRect,viewport:ChatViewport):ChatRect{
 export const PaneCompactContext=createContext(false);
 
 /** View bodies keep one stable DOM parent; layout changes only reposition their slots. */
-export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsChange,title=defaultTitle,onDropThread,editorOptions=[],onSelectEditor,prepare,toolDock=false,className='',floating,onReturnFloat,onDetachView,onMoveFloat,onDockFloat,emptyMainPaneId}:WorkspaceSplitLayoutProps){
+export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsChange,title=defaultTitle,onDropThread,editorOptions=[],onSelectEditor,prepare,toolDock=false,className='',floating,onReturnFloat,onDetachView,onMoveFloat,onRaiseFloat,onDockFloat,emptyMainPaneId}:WorkspaceSplitLayoutProps){
  const root=useRef<HTMLDivElement>(null),slots=useRef(new Map<string,HTMLDivElement>()),splitEls=useRef(new Map<string,HTMLDivElement>()),resize=useRef<ResizeGesture|null>(null),corner=useRef<CornerGesture|null>(null),cornerDragged=useRef(false),cornerInvoked=useRef<string|null>(null),pending=useRef(false),draggingView=useRef<SurfaceRef|null>(null),lastFocus=useRef<HTMLElement|null>(null),pendingEmptyChoice=useRef<string|null>(null);
  const splitHeaderAnimation=useRef<Animation|null>(null),cancelHeaderMotion=useRef<(()=>void)|null>(null);
  useEffect(()=>()=>{cancelHeaderMotion.current?.();splitHeaderAnimation.current?.cancel();},[]);
@@ -313,7 +315,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
    if(!onDropThread)throw Error('Conversation placement is unavailable in this workspace.');
    if(edge!=='center'&&!fitSplit(paneId,edge,outer,'thread'))throw Error('Make this area larger before splitting it.');
    void run(()=>onDropThread(threadId,paneId,edge,outer),false);
-  }catch(cause){pushError(cause instanceof Error?cause.message:'This view could not be placed.');}
+  }catch(cause){pushError(errorMessage(cause, 'This view could not be placed.'));}
  };
  const beginResize=(event:ReactPointerEvent<HTMLDivElement>,node:Extract<SplitWorkspaceNode,{kind:'split'}>,effectiveRatio=node.ratio)=>{
   if(event.button!==0||busy||resize.current||corner.current||floatGesture.current)return;event.preventDefault();const splitEl=event.currentTarget.parentElement,region=splitEl?.getBoundingClientRect();if(!region)return;const horizontal=node.axis==='horizontal',span=(horizontal?region.width:region.height)-6,{low,high}=splitBounds(layout,node,span);if(low>high)return;
@@ -388,6 +390,18 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   const style:CSSProperties=floatRect?{left:floatRect.x,top:floatRect.y,width:floatRect.width,height:floatRect.height}:active?{left:slot!.left,top:slot!.top,width:slot!.width,height:slot!.height}:{display:'none'};
   return{view,paneId,floatRect,active,style,compact:Boolean(paneId&&(rects[paneId]?.width??Infinity)<480)};
  });
+ const floatingOrder=new Map(Object.keys(floating??{}).map((viewId,index)=>[viewId,index])),orderedFloatingPlacements=viewPlacements.filter(placement=>placement.floatRect).sort((left,right)=>{
+  const leftOrder=floatingOrder.get(left.view.id),rightOrder=floatingOrder.get(right.view.id);
+  if(leftOrder===undefined&&rightOrder===undefined)return 0;
+  if(leftOrder===undefined)return 1;
+  if(rightOrder===undefined)return -1;
+  return leftOrder-rightOrder;
+ }),orderedViewPlacements=[...viewPlacements];
+ let floatingPlacementIndex=0;
+ for(let index=0;index<orderedViewPlacements.length;index++)if(orderedViewPlacements[index]!.floatRect)orderedViewPlacements[index]=orderedFloatingPlacements[floatingPlacementIndex++]!;
+ const frontFloatId=Object.keys(floating??{}).at(-1),raiseFloat=(viewId:string)=>{
+  if(viewId!==frontFloatId)onRaiseFloat?.(viewId);
+ };
  const activeViewKey=JSON.stringify(viewPlacements.filter(placement=>placement.active).map(placement=>placement.view.id).sort());
  // When a focused view backgrounds, the browser can drop focus to body before layout effects run.
  useLayoutEffect(()=>{
@@ -516,7 +530,7 @@ export function WorkspaceSplitLayout({layout,onCommand,renderView,onActiveViewsC
   <p className="sr-only" role="status" aria-live="polite">{focusStatus}</p>
   {errors.map(item=><p key={item.id} role="alert" className="split-layout-error">{item.text}<button onClick={()=>setErrors(list=>list.filter(entry=>entry.id!==item.id))}>Dismiss</button></p>)}
   <div className="split-tree">{narrow?renderPane(layout.focusedPaneId):renderNode(layout.root)}</div>
-  <div className="split-surface-plane">{viewPlacements.map(({view,paneId,floatRect,active,style,compact})=><div key={view.id} className={`split-surface${floatRect?' split-surface-float':''}`} data-split-view={view.id} data-pane-id={paneId} data-floating={floatRect?true:undefined} style={style} inert={!active} aria-hidden={!active}>{floatRect&&<span className="sr-only" role="status" aria-live="polite">{floatStatuses[view.id]??''}</span>}<PaneCompactContext.Provider value={compact}><ChatHeaderTargetContext.Provider value={active&&!floatRect&&paneId&&layout.panes[paneId]?.viewIds.length===1?headerTargets[paneId]??null:null}>{renderView(view,active)}</ChatHeaderTargetContext.Provider></PaneCompactContext.Provider>{floatRect&&<div className="split-float-header"><button type="button" ref={node=>{if(floatMenu===view.id)floatGripAnchor.current=node;}} className="split-float-grip" aria-label={`Placement and move for ${title(view)}`} aria-haspopup="menu" aria-expanded={floatMenu===view.id} aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Home" onPointerDown={event=>beginFloat(event,view.id,'move')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onClick={()=>{if(floatDragged.current)return;setFloatMenu(current=>current===view.id?null:view.id);}} onKeyDown={event=>keyFloat(event,view.id)}>{title(view)}</button></div>}{floatRect&&<button type="button" className="split-float-resize" aria-label={`Resize ${title(view)}`} title="Resize. Arrow keys adjust size; Shift for larger steps." aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight" onKeyDown={event=>keyFloatResize(event,view.id)} onPointerDown={event=>beginFloat(event,view.id,'resize')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}}/>}</div>)}</div>
+  <div className="split-surface-plane">{orderedViewPlacements.map(({view,paneId,floatRect,active,style,compact})=><div key={view.id} className={`split-surface${floatRect?' split-surface-float':''}`} data-split-view={view.id} data-pane-id={paneId} data-floating={floatRect?true:undefined} style={style} inert={!active} aria-hidden={!active} onPointerDownCapture={floatRect?()=>raiseFloat(view.id):undefined} onFocusCapture={floatRect?()=>raiseFloat(view.id):undefined}>{floatRect&&<span className="sr-only" role="status" aria-live="polite">{floatStatuses[view.id]??''}</span>}<PaneCompactContext.Provider value={compact}><ChatHeaderTargetContext.Provider value={active&&!floatRect&&paneId&&layout.panes[paneId]?.viewIds.length===1?headerTargets[paneId]??null:null}>{renderView(view,active)}</ChatHeaderTargetContext.Provider></PaneCompactContext.Provider>{floatRect&&<div className="split-float-header"><button type="button" ref={node=>{if(floatMenu===view.id)floatGripAnchor.current=node;}} className="split-float-grip" aria-label={`Placement and move for ${title(view)}`} aria-haspopup="menu" aria-expanded={floatMenu===view.id} aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Home" onPointerDown={event=>beginFloat(event,view.id,'move')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onClick={()=>{if(floatDragged.current)return;setFloatMenu(current=>current===view.id?null:view.id);}} onKeyDown={event=>keyFloat(event,view.id)}>{title(view)}</button></div>}{floatRect&&<button type="button" className="split-float-resize" aria-label={`Resize ${title(view)}`} title="Resize. Arrow keys adjust size; Shift for larger steps." aria-keyshortcuts="ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight" onKeyDown={event=>keyFloatResize(event,view.id)} onPointerDown={event=>beginFloat(event,view.id,'resize')} onPointerMove={moveFloat} onPointerUp={endFloat} onPointerCancel={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}} onLostPointerCapture={event=>{if(floatGesture.current?.pointerId===event.pointerId)cancelFloat();}}/>}</div>)}</div>
   {drop&&dropStyle&&<div className={`split-drop-preview edge-${drop.edge}${drop.label?' split-drop-preview-keyboard':''}`} style={dropStyle}><span>{drop.joinFrom?'Join into this area':drop.label??edgeLabel[drop.edge]}</span></div>}
   {floatMenu&&floatMenuView&&(floatingPlacement?onReturnFloat:onDetachView)&&<Popover anchor={floatGripAnchor} contentRef={floatMenuContent} initialFocus={floatMenuItem} open width={floatingPlacement?260:220} height={floatingPlacement?233:46} preferredSide="below" align="start" role="menu" aria-label={`Placement for ${title(floatMenuView)}`} className={`ui-control-popup${floatingPlacement?' split-float-menu':''}`} onDismiss={()=>{if(keyboardDockTimer.current){clearTimeout(keyboardDockTimer.current);keyboardDockTimer.current=null;setDrop(null);}setFloatMenu(null);}} onKeyDown={floatMenuKeyDown}>{floatMenuItems.map((item,index)=>{
    const row=<button key={item.id} ref={node=>{floatNavigation.rows.current[index]=node;if(index===0)floatMenuItem.current=node;}} type="button" tabIndex={-1} role="menuitem" aria-disabled={item.disabled||undefined} title={item.disabled?item.title:undefined} className="ui-control-option split-float-menu-option" onFocus={()=>floatNavigation.onFocus(index)} onClick={()=>chooseFloatMenuItem(index)}>{item.label}</button>;

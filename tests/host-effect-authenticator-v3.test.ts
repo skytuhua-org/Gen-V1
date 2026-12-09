@@ -5,7 +5,7 @@ import { copyFile, link, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createEffectAuthenticator, initializeEffectKey, openEffectKey,
+  createEffectAuthenticator, effectKeyFailureCategory, initializeEffectKey, openEffectKey,
   type EffectKeyCustody,
 } from '../packages/core/host-effect-authenticator.ts';
 import { assertNotStorage } from '../packages/core/security.ts';
@@ -97,6 +97,14 @@ describe('host-only effect authenticators', () => {
     expect(() => assertNotStorage(join(root, 'ordinary-project', 'notes.txt'), root)).not.toThrow();
   });
 
+  it.runIf(process.platform !== 'win32')('classifies unsupported custody without exposing platform detail', async () => {
+    const root = await directory();
+    const error = await initializeEffectKey(root, { codec }).catch(value => value);
+    expect(error).toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    expect(effectKeyFailureCategory(error)).toBe('CUSTODY_UNSUPPORTED');
+    expect(String(error)).not.toContain(root);
+  });
+
 });
 
 describe.runIf(process.platform === 'win32')('real Windows effect-key custody', () => {
@@ -169,7 +177,9 @@ describe.runIf(process.platform === 'win32')('real Windows effect-key custody', 
     const root = await directory(), other = await directory();
     const custody = owned(await initializeEffectKey(root, { codec, keyId }));
     expect(custody.authenticator.keyId).toBe(keyId);
-    await expect(openEffectKey(root, { codec, expectedKeyId: otherId })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    const mismatch = await openEffectKey(root, { codec, expectedKeyId: otherId }).catch(value => value);
+    expect(mismatch).toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    expect(effectKeyFailureCategory(mismatch)).toBe('KEY_MISMATCH');
     await mkdir(join(other, 'effect-authority')); await copyFile(keyFile(root), keyFile(other));
     await expect(openEffectKey(other, { codec })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
   });

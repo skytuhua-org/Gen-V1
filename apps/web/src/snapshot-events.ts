@@ -1,5 +1,32 @@
 import type { Message, RuntimeUsage, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
-import { MODEL_REQUEST_OBSERVATION_LIMIT, type ModelRequestObservationV1 } from '../../../packages/contracts/model-request';
+import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../../packages/contracts/model-request';
+
+const usageActivities = new Set<RuntimeUsage['activity']>(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']);
+const finiteOrNull = (value: unknown): boolean => value === null || typeof value === 'number' && Number.isFinite(value);
+
+// Validate only the renderer-critical invariant paths. Unknown extension
+// fields intentionally pass through unchanged; malformed identity or scalar
+// types must never enter the last-good snapshot.
+function validMessage(value: unknown): value is Message {
+  if (!value || typeof value !== 'object') return false;
+  const message = value as Record<string, unknown>;
+  return typeof message.id === 'string' && message.id.length > 0
+    && typeof message.threadId === 'string' && message.threadId.length > 0
+    && (message.role === 'user' || message.role === 'assistant' || message.role === 'activity')
+    && typeof message.content === 'string'
+    && typeof message.createdAt === 'string'
+    && (message.runId === undefined || message.runId === null || typeof message.runId === 'string');
+}
+
+function validUsage(value: unknown): value is RuntimeUsage {
+  if (!value || typeof value !== 'object') return false;
+  const usage = value as Record<string, unknown>;
+  for (const key of ['contextTokens', 'contextWindow', 'inputTokens', 'outputTokens', 'cost', 'sessionPercent', 'weeklyPercent'] as const)
+    if (!finiteOrNull(usage[key])) return false;
+  for (const key of ['cacheReadTokens', 'cacheWriteTokens'] as const)
+    if (key in usage && !finiteOrNull(usage[key])) return false;
+  return typeof usage.activity === 'string' && usageActivities.has(usage.activity as RuntimeUsage['activity']);
+}
 
 // Patch the cached snapshot for the streaming-runtime event kinds whose
 // payloads carry the upserted entity. Anything structural (thread status,
@@ -13,8 +40,8 @@ export function applyRuntimeEvent(snapshot: Snapshot, event: WorkspaceEvent): Sn
   const result = (event.payload as { result?: unknown } | null)?.result;
   if (!result || typeof result !== 'object') return null;
   if (event.type === 'runtime.assistant.delta' || event.type === 'runtime.assistant.message' || event.type === 'runtime.activity') {
-    const message = (result as { message?: Message }).message;
-    if (!message || typeof message.id !== 'string' || message.threadId !== event.threadId) return null;
+    const message = (result as { message?: unknown }).message;
+    if (!validMessage(message) || message.threadId !== event.threadId) return null;
     const known = snapshot.messages.some(item => item.id === message.id);
     const messages = known ? snapshot.messages.map(item => item.id === message.id ? message : item) : insertByCreatedAt(snapshot.messages, message);
     // A stream append retains the current rows. Only a fresh host snapshot
@@ -24,13 +51,14 @@ export function applyRuntimeEvent(snapshot: Snapshot, event: WorkspaceEvent): Sn
     return { ...snapshot, seq: event.seq, messages };
   }
   if (event.type === 'runtime.usage' || event.type === 'runtime.context.request' || event.type === 'runtime.context.host' || event.type === 'runtime.compaction.start' || event.type === 'runtime.compaction.end') {
-    const usage = (result as { usage?: RuntimeUsage }).usage;
-    if (!usage || typeof usage !== 'object') return null;
+    const usage = (result as { usage?: unknown }).usage;
+    if (!validUsage(usage)) return null;
     return { ...snapshot, seq: event.seq, usage: { ...snapshot.usage, [event.threadId]: usage } };
   }
   if (event.type === 'runtime.model.observation') {
-    const observation = (result as { modelRequest?: ModelRequestObservationV1 }).modelRequest;
-    if (!observation || observation.owner?.threadId !== event.threadId || typeof observation.requestId !== 'string') return null;
+    const parsed = modelRequestObservationV1Schema.safeParse((result as { modelRequest?: unknown }).modelRequest);
+    if (!parsed.success || parsed.data.owner.threadId !== event.threadId) return null;
+    const observation: ModelRequestObservationV1 = parsed.data;
     const requests = { ...(snapshot.modelRequests ?? {}) };
     const list = requests[event.threadId] ?? [];
     const exists = list.some(item => item.requestId === observation.requestId);

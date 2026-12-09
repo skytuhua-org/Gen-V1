@@ -1,5 +1,5 @@
 import {execFile} from 'node:child_process';
-import {scanDiff,SECRET_SCAN_FINDING_CAP} from './secret-scan.ts';
+import {scanDiff,SECRET_SCAN_FINDING_CAP,SECRET_SCAN_RULES_VERSION} from './secret-scan.ts';
 import {SecretScanHost} from './secret-scan-host.ts';
 // Scan output ceiling: with -U0 the patch is proportional to added bytes,
 // so 20 MiB always covers the scanner's 16 MiB total cap; larger pushes end
@@ -242,7 +242,7 @@ export class GitHubTools{
     try{
      const outgoingEntries=(await this.projects.git(path,['rev-list','--parents','-n','201',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
      const commitCap=200,capped=outgoingEntries.length>commitCap,scanEntries=(capped?outgoingEntries.slice(0,commitCap):outgoingEntries).reverse().map((line)=>line.split(' '));
-     const merged={version:1 as const,rulesVersion:1 as const,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
+     const merged={version:1 as const,rulesVersion:SECRET_SCAN_RULES_VERSION,scope:'push' as const,findings:[] as import('./secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('./secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
      if(capped)merged.incompleteReasons.add('commit-cap');
      for(const entry of scanEntries){
       const sha=entry[0],isMerge=entry.length>2,isOctopus=entry.length>3;
@@ -269,7 +269,7 @@ export class GitHubTools{
      }
      merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
      if(merged.findings.length>SECRET_SCAN_FINDING_CAP){merged.findings.length=SECRET_SCAN_FINDING_CAP;merged.incompleteReasons.add('finding-cap');}
-     const scanResult:import('./secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:1,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
+     const scanResult:import('./secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:SECRET_SCAN_RULES_VERSION,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
      scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
     }catch(error){
      if(error instanceof HarnessError&&(error.code==='SECRET_DETECTED'||error.code==='SECRET_APPROVAL_INVALID'||error.code==='SECRET_SCAN_FAILED'))throw error;

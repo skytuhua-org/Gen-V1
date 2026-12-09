@@ -67,13 +67,16 @@ test('Project overview keyboard traversal enters, exits, and restores without a 
   expect((await new AxeBuilder({page}).include('.project-overview-popover').analyze()).violations).toEqual([]);
   await expect(overview.locator('button:not([disabled])')).toHaveCount(1);
   await page.keyboard.press('Tab');
-  await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-layouts-trigger')).toBeFocused();
+  await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-panel-toggle')).toBeFocused();
   expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
   const collapsed=page.locator('.workspace-overview-trigger');
   await collapsed.focus();await page.keyboard.press('Enter');
   await expect(connect).toBeFocused();await page.keyboard.press('Shift+Tab');
   await expect(overview).toHaveCount(0);await expect(collapsed).toBeFocused();
   expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+  await page.evaluate(()=>{const trigger=document.querySelector('.workspace-overview-trigger');const next=document.createElement('button');next.id='overview-next-focus-test';next.type='button';next.textContent='Temporary next control';trigger?.insertAdjacentElement('afterend',next);});
+  await collapsed.focus();await page.keyboard.press('Enter');await expect(connect).toBeFocused();
+  await page.keyboard.press('Tab');await expect(overview).toHaveCount(0);await expect(page.locator('#overview-next-focus-test')).toBeFocused();
 });
 
 test('Project overview pointer opening keeps trigger focus and Tab enters the first action',async({page})=>{

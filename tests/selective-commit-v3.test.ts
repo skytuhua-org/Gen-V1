@@ -127,6 +127,37 @@ it("commits one hunk of a file and leaves the sibling hunk behind", async () => 
   expect(git(f.workspace.path, "diff", "HEAD", "--", "many.txt")).toContain("+bottom-changed");
 });
 
+it("treats glob metacharacters, spaces, quotes, and Unicode in paths literally", async () => {
+  const f = await fixture();
+  const paths = ["[id].tsx", "space name.txt", "quote'file.ts", "café-.ts"].concat(process.platform === "win32" ? [] : ["star*.ts", "double\u0022quote.ts"]);
+  const similar = "i.tsx";
+  const newPaths = ["[new].tsx", "new space.txt", "café-new.ts"];
+  const literal = (path: string) => `:(literal)${path}`;
+  for (const path of [...paths, similar]) await writeFile(join(f.workspace.path, path), "base\n");
+  git(f.workspace.path, "add", "--", ...[...paths, similar].map(literal));
+  git(f.workspace.path, "commit", "-qm", "track literal path fixtures");
+  for (const path of paths) await writeFile(join(f.workspace.path, path), `changed ${path}\n`);
+  await writeFile(join(f.workspace.path, similar), "similar expansion changed\n");
+  for (const path of newPaths) await writeFile(join(f.workspace.path, path), `new ${path}\n`);
+
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  for (const path of [...paths, ...newPaths, similar]) expect(preview.candidates.some((candidate) => candidate.path === path)).toBe(true);
+  const literalCandidate = preview.candidates.find((candidate) => candidate.path === "[id].tsx");
+  expect(literalCandidate?.patch).toContain("+changed [id].tsx");
+  expect(literalCandidate?.patch).not.toContain("similar expansion changed");
+
+  await approveAndCommit(f, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, [...paths, ...newPaths]),
+    message: "commit literal paths",
+    scope: f.scope,
+  });
+  const touched = git(f.workspace.path, "diff-tree", "-r", "--name-only", "-z", "--no-commit-id", "HEAD").split("\0").filter(Boolean).sort();
+  expect(touched).toEqual([...paths, ...newPaths].sort());
+  expect(git(f.workspace.path, "diff", "HEAD", "--", literal(similar))).toContain("+similar expansion changed");
+  expect(git(f.workspace.path, "diff", "HEAD", "--", literal("[id].tsx"))).toBe("");
+});
+
 it("refuses a stale expected head and records nothing", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
@@ -147,6 +178,40 @@ it("refuses a stale expected head and records nothing", async () => {
     }),
   ).rejects.toMatchObject({ code: "REVISION_CHANGED" });
   expect(f.service.records(f.workspace.id)).toHaveLength(0);
+});
+
+it("commits multiple hunks from one file through one patch section", async () => {
+  const f = await fixture();
+  const lines = Array.from({ length: 40 }, (_, index) => `line-${index}`);
+  lines[0] = "top-changed";
+  lines[39] = "bottom-changed";
+  await writeFile(join(f.workspace.path, "many.txt"), lines.join("\n") + "\n");
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  const hunks = preview.candidates.filter((candidate) => candidate.path === "many.txt");
+  expect(hunks.length).toBe(2);
+  let appliedPatch = "";
+  const original = f.projects.managedWorktree.bind(f.projects);
+  f.projects.managedWorktree = <T>(projectId: string, threadId: string, action: Parameters<ProjectTools["managedWorktree"]>[2]): Promise<T> =>
+    original(projectId, threadId, (context) =>
+      action({
+        ...context,
+        git: async (args: string[], environment?: NodeJS.ProcessEnv, stdin?: string) => {
+          if (args[0] === "apply") appliedPatch = await readFile(args.at(-1)!, "utf8");
+          return context.git(args, environment, stdin);
+        },
+      }) as Promise<T>,
+    );
+  await approveAndCommit(f, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: [...hunks].reverse().map(({ path, index, digest }) => ({ path, index, digest })),
+    message: "commit both hunks",
+    scope: f.scope,
+  });
+  expect(appliedPatch.match(/^diff --git /gm)).toHaveLength(1);
+  expect(appliedPatch.match(/^@@ /gm)).toHaveLength(2);
+  expect(git(f.workspace.path, "show", "HEAD:many.txt")).toContain("top-changed");
+  expect(git(f.workspace.path, "show", "HEAD:many.txt")).toContain("bottom-changed");
+  expect(git(f.workspace.path, "status", "--porcelain", "--", "many.txt")).toBe("");
 });
 
 it("commits a brand-new untracked file as a single proven hunk", async () => {
@@ -263,17 +328,26 @@ it("hides a transcoded file when Git cannot exactly encode its working copy", as
   const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
   expect(preview.candidates.some((file) => file.path === "latin.txt")).toBe(false);
 });
-it("ignores an inherited foreign Git index while previewing tracked edits", async () => {
+it("ignores inherited foreign Git environment while previewing tracked edits", async () => {
   const f = await fixture();
   await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
-  const prior = process.env.GIT_INDEX_FILE;
+  const names = ["GIT_INDEX_FILE", "GIT_DIR", "GIT_CONFIG", "GIT_CONFIG_COUNT", "GIT_CONFIG_KEY_0", "GIT_CONFIG_VALUE_0", "git_dir"];
+  const prior = new Map(names.map((name) => [name, process.env[name]]));
   process.env.GIT_INDEX_FILE = join(f.root, "foreign-index");
+  process.env.GIT_DIR = join(f.root, "missing-git-dir");
+  process.env.GIT_CONFIG = join(f.root, "hostile-config");
+  process.env.GIT_CONFIG_COUNT = "1";
+  process.env.GIT_CONFIG_KEY_0 = "user.name";
+  process.env.GIT_CONFIG_VALUE_0 = "Hostile";
+  process.env.git_dir = join(f.root, "lowercase-hostile-git-dir");
   try {
     const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
     expect(preview.candidates.find((file) => file.path === "one.txt")?.patch).toContain("+one-1");
   } finally {
-    if (prior === undefined) delete process.env.GIT_INDEX_FILE;
-    else process.env.GIT_INDEX_FILE = prior;
+    for (const [name, value] of prior) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   }
 });
 it("rejects approval when the reviewed branch no longer owns the worktree", async () => {
@@ -286,6 +360,19 @@ it("rejects approval when the reviewed branch no longer owns the worktree", asyn
   ).rejects.toMatchObject({ code: "REVISION_CHANGED" });
   const approved = await f.service.approve(f.projectId, f.threadId, { expectedHead: preview.expectedHead, branch, selectedHunks: select(preview, ["one.txt"]), message: "right branch", scope: f.scope });
   expect(approved.approvalId).toBeTruthy();
+});
+
+it("passes operation cancellation into direct Git child execution", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  const original = f.projects.managedWorktree.bind(f.projects);
+  f.projects.managedWorktree = <T>(projectId: string, threadId: string, action: Parameters<ProjectTools["managedWorktree"]>[2]): Promise<T> =>
+    original(projectId, threadId, (context) => {
+      const controller = new AbortController();
+      controller.abort();
+      return action({ ...context, signal: controller.signal });
+    }) as Promise<T>;
+  await expect(f.service.preview(f.projectId, f.threadId, f.scope)).rejects.toMatchObject({ code: "CANCELLED" });
 });
 
 it("rejects a hunk whose digest no longer matches the live postimage", async () => {
@@ -376,6 +463,49 @@ it("records the commit and observed head when the branch update is uncertain", a
   expect(git(f.workspace.path, "status", "--porcelain")).toContain("one.txt");
 });
 
+it("records uncertain evidence when post-commit path verification fails", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  const branch = git(f.workspace.path, "branch", "--show-current").trim();
+  const approved = await f.service.approve(f.projectId, f.threadId, {
+    expectedHead: preview.expectedHead,
+    branch,
+    selectedHunks: select(preview, ["one.txt"]),
+    message: "verify mismatch",
+    scope: f.scope,
+  });
+  const original = f.projects.managedWorktree.bind(f.projects);
+  f.projects.managedWorktree = <T>(projectId: string, threadId: string, action: Parameters<ProjectTools["managedWorktree"]>[2]): Promise<T> =>
+    original(projectId, threadId, (context) =>
+      action({
+        ...context,
+        git: async (args: string[], environment?: NodeJS.ProcessEnv, stdin?: string) => {
+          if (args[0] === "diff-tree" && args.includes("--name-only")) return "other.txt\0";
+          return context.git(args, environment, stdin);
+        },
+      }) as Promise<T>,
+    );
+  const input = {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, ["one.txt"]),
+    message: "verify mismatch",
+    approvalId: approved.approvalId,
+    scope: f.scope,
+  };
+  const error = await f.service.commit(f.projectId, f.threadId, input)
+    .then(() => undefined, (failure: { code: string; message: string; details?: unknown }) => failure);
+  expect(error).toMatchObject({ code: "REVISION_CHANGED" });
+  const observedCommit = /selective commit ([0-9a-f]{40}) was created/.exec(error!.message)?.[1];
+  expect(observedCommit).toBeTruthy();
+  expect(error!.details).toMatchObject({ observedCommit, publication: { branch: "not-updated", index: "not-published" } });
+  const records = f.service.records(f.workspace.id);
+  expect(records).toHaveLength(1);
+  expect(records[0]).toMatchObject({ uncertain: true, observedCommit, publication: { branch: "not-updated", index: "not-published" } });
+  await expect(f.service.commit(f.projectId, f.threadId, input)).rejects.toMatchObject({ code: "REVISION_CHANGED" });
+  expect(f.service.records(f.workspace.id)).toHaveLength(1);
+});
+
 it("retains a dirty managed worktree when its operation is cancelled", async () => {
   const f = await fixture();
   const dirty = join(f.workspace.path, "one.txt");
@@ -387,4 +517,43 @@ it("retains a dirty managed worktree when its operation is cancelled", async () 
   ).rejects.toMatchObject({ code: "CANCELLED" });
   expect((await lstat(f.workspace.path)).isDirectory()).toBe(true);
   expect(await readFile(dirty, "utf8")).toBe("dirty-work\n");
+});
+
+it("reports binary and encoding omissions while committing only the visible selection", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "visible.txt"), "visible\n");
+  await writeFile(join(f.workspace.path, "binary.dat"), Buffer.from([0, 1, 2]));
+  await writeFile(join(f.workspace.path, "latin.txt"), Buffer.from([0x61, 0xff, 0x62, 0x0a]));
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates.map((candidate) => candidate.path)).toEqual(["visible.txt"]);
+  expect(preview.omittedCount).toBe(2);
+  expect(preview.omissions).toEqual(expect.arrayContaining([
+    { path: "binary.dat", reason: "binary-or-oversized" },
+    { path: "latin.txt", reason: "encoding" },
+  ]));
+  expect(preview.omissionReasons).toMatchObject({ "binary-or-oversized": 1, encoding: 1, unreadable: 0, "preview-cap": 0 });
+  const result = await approveAndCommit(f, {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, ["visible.txt"]),
+    message: "commit visible only",
+    scope: f.scope,
+  });
+  expect(result.applied).toBe(true);
+  expect(git(f.workspace.path, "show", "--name-only", "--format=", "HEAD").trim()).toBe("visible.txt");
+  const remaining = git(f.workspace.path, "status", "--porcelain");
+  expect(remaining).toContain("binary.dat");
+  expect(remaining).toContain("latin.txt");
+});
+
+it("reports files beyond the selective preview cap without admitting them", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  for (let index = 0; index < 205; index++) await writeFile(join(f.workspace.path, `bulk-${String(index).padStart(3, "0")}.txt`), `bulk ${index}\n`);
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  expect(preview.candidates).toHaveLength(200);
+  expect(preview.omittedCount).toBe(6);
+  expect(preview.omissions).toHaveLength(6);
+  expect(preview.omissions.every((omission) => omission.reason === "preview-cap")).toBe(true);
+  expect(preview.omissionReasons["preview-cap"]).toBe(6);
+  expect(preview.candidates.some((candidate) => preview.omissions.some((omission) => omission.path === candidate.path))).toBe(false);
 });

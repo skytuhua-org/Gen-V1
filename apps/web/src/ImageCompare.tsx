@@ -96,5 +96,5 @@ function ImageCompare(props: ImageCompareProps) {
   </figure>;
 }
 export const IMAGE_COMPARE_REGISTRY = {
-  ImageCompare: ({ element: { props } }: ComponentRenderProps) => <ImageCompare {...IMAGE_COMPARE_SCHEMAS.ImageCompare.parse(props)} />,
+  ImageCompare: ({ element: { props } }: ComponentRenderProps) => <ImageCompare {...(props as ImageCompareProps)} />,
 } satisfies ComponentRegistry;
