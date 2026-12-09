@@ -387,10 +387,25 @@ test('a late failure from a prior session cannot update the newly selected conte
   await expect(context(page)).toBeVisible(); await expect(context(page).getByRole('alert')).toHaveCount(0);
   await expect(context(page).getByRole('button', { name: 'Compact now', exact: true })).toBeEnabled();
 });
-test('context takes keyboard focus on reveal and protects IME Escape before restoring its trigger', async ({ page }) => {
-  await page.goto('/usage-context'); const opener = page.getByRole('button', { name: 'Inspect context', exact: true }); await opener.click();
-  await expect(context(page)).toBeFocused(); await context(page).dispatchEvent('keydown', { key: 'Escape', isComposing: true });
-  await expect(context(page)).toBeVisible(); await page.keyboard.press('Escape'); await expect(context(page)).toHaveCount(0); await expect(opener).toBeFocused();
+test('context inspector is nonmodal, follows keyboard focus boundaries, and protects IME Escape', async ({ page }) => {
+  await page.goto('/usage-context'); await update(page, 'categories');
+  const opener = page.getByRole('button', { name: 'Inspect context', exact: true });
+  await opener.focus(); await opener.click();
+  await expect(context(page)).toBeVisible(); await expect(opener).toBeFocused(); await expect(context(page)).not.toBeFocused();
+  await expect(context(page)).not.toHaveAttribute('aria-modal');
+  await expect(opener).toHaveAttribute('aria-controls', await context(page).getAttribute('id') ?? 'missing');
+  await page.keyboard.press('Escape'); await expect(context(page)).toHaveCount(0); await expect(opener).toBeFocused();
+  await opener.click(); await expect(context(page)).toBeVisible();
+  await page.keyboard.press('Tab');
+  const system = context(page).getByRole('button', { name: /^System/ });
+  await expect(system).toBeFocused();
+  await page.keyboard.press('Shift+Tab'); await expect(context(page)).toHaveCount(0); await expect(opener).toBeFocused();
+  await expect(opener).not.toHaveAttribute('aria-controls');
+  await page.keyboard.press('Enter'); await expect(system).toBeFocused();
+  await system.dispatchEvent('keydown', { key: 'Escape', isComposing: true }); await expect(context(page)).toBeVisible();
+  const compact = context(page).getByRole('button', { name: 'Compact now', exact: true });
+  await compact.focus(); await page.keyboard.press('Tab');
+  await expect(context(page)).toHaveCount(0); await expect(page.getByRole('button', { name: 'After context', exact: true })).toBeFocused();
 });
 test('first reveal in a short window clears native caption chrome and all viewport edges', async ({ page }) => {
   await page.setViewportSize({ width: 340, height: 240 }); await page.goto('/usage-context');
@@ -459,10 +474,11 @@ test('reported categories reveal token/share/subitems on focus after dwell; IME 
   await page.goto('/usage-context'); await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   await expect(context(page)).not.toContainText('Session limit'); await expect(context(page)).not.toContainText('Cost');
   const tools = context(page).getByRole('button', { name: 'Tools & MCP', exact: false }); await tools.focus();
-  await expect(page.getByRole('tooltip')).toContainText('500 tokens'); await expect(page.getByRole('tooltip')).toContainText('5.0%');
-  await expect(page.getByRole('tooltip')).toContainText('Reported tool instructions');
-  await tools.dispatchEvent('keydown', { key: 'Escape', isComposing: true }); await expect(page.getByRole('tooltip')).toBeVisible();
-  await page.keyboard.press('Escape'); await expect(page.getByRole('tooltip')).toHaveCount(0); await expect(context(page)).toBeVisible();
+  const detail = page.getByRole('region', { name: 'Tools & MCP context breakdown' });
+  await expect(detail).toContainText('500 tokens'); await expect(detail).toContainText('5.0%');
+  await expect(detail).toContainText('Reported tool instructions');
+  await tools.dispatchEvent('keydown', { key: 'Escape', isComposing: true }); await expect(detail).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(detail).toHaveCount(0); await expect(context(page)).toBeVisible();
   await page.keyboard.press('Escape'); await expect(context(page)).toHaveCount(0); await expect(page.getByRole('button', { name: 'Inspect context', exact: true })).toBeFocused();
 });
 test('unknown and invalid category measurements never retain stale values', async ({ page }) => {
@@ -508,15 +524,141 @@ for (const theme of ['dark', 'light']) test(`context category overflow and detai
   await page.evaluate(value => document.documentElement.dataset.theme = value, theme);
   await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   const dialog = context(page), tools = dialog.getByRole('button', { name: /Tools & MCP/ });
-  await tools.focus(); await expect(page.getByRole('tooltip')).toContainText('Reported tool instructions');
-  const detail = (await page.getByRole('tooltip').boundingBox())!;
+  await tools.focus(); await expect(page.getByRole('region', { name: 'Tools & MCP context breakdown' })).toContainText('Reported tool instructions');
+  const detail = (await page.getByRole('region', { name: 'Tools & MCP context breakdown' }).boundingBox())!;
   expect(detail.x).toBeGreaterThanOrEqual(8); expect(detail.y).toBeGreaterThanOrEqual(50);
   expect(detail.x + detail.width).toBeLessThanOrEqual(332); expect(detail.y + detail.height).toBeLessThanOrEqual(312);
   await page.screenshot({ path: info.outputPath(`context-${theme}-short.png`) });
   await page.keyboard.press('Escape'); await dialog.getByRole('button', { name: /^Free/ }).focus();
-  await expect(page.getByRole('tooltip')).toContainText('3,000 tokens');
+  await expect(page.getByRole('region', { name: 'Free context breakdown' })).toContainText('3,000 tokens');
   expect(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
 });
+test('category details distinguish 120ms previews from committed one-open disclosures', async ({ page }) => {
+  await page.goto('/usage-context'); await update(page, 'categories');
+  const opener = page.getByRole('button', { name: 'Inspect context', exact: true }); await opener.click();
+  const tools = context(page).getByRole('button', { name: /^Tools & MCP/ }), system = context(page).getByRole('button', { name: /^System/ });
+  const toolsDetail = page.getByRole('region', { name: 'Tools & MCP context breakdown' });
+  await tools.hover(); await expect(toolsDetail).toHaveCount(0);
+  await page.waitForTimeout(160); await expect(toolsDetail).toBeVisible();
+  await expect(tools).toHaveAttribute('aria-expanded', 'false'); await expect(tools).not.toHaveAttribute('aria-controls');
+  await expect(tools).toHaveAttribute('aria-describedby', await toolsDetail.getAttribute('id') ?? 'missing');
+  expect(await toolsDetail.getAttribute('aria-live')).toBeNull();
+  expect(await toolsDetail.evaluate(node => getComputedStyle(node).pointerEvents)).toBe('none');
+  await tools.click(); await expect(tools).toHaveAttribute('aria-expanded', 'true');
+  const detailId = await toolsDetail.getAttribute('id'); await expect(tools).toHaveAttribute('aria-controls', detailId ?? 'missing'); await expect(tools).toHaveAttribute('aria-describedby', detailId ?? 'missing');
+  await page.mouse.move(20, 20); await expect(toolsDetail).toBeVisible();
+  await system.click(); await expect(system).toHaveAttribute('aria-expanded', 'true'); await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await expect(toolsDetail).toHaveCount(0); await expect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(1);
+  await system.dispatchEvent('keydown', { key: 'Escape', isComposing: true }); await expect(page.getByRole('region', { name: 'System context breakdown' })).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(0);
+  await expect(system).toBeFocused(); await expect(system).toHaveAttribute('aria-expanded', 'false');
+  await page.waitForTimeout(180); await expect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(0);
+  await page.keyboard.press('Escape'); await expect(context(page)).toHaveCount(0); await expect(opener).toBeFocused();
+});
+
+test('hover and keyboard previews clear without pinning, while activation persists through pointer and focus loss', async ({ page }) => {
+  await page.goto('/usage-context'); await update(page, 'categories'); await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  const tools = context(page).getByRole('button', { name: /^Tools & MCP/ });
+  const detail = page.getByRole('region', { name: 'Tools & MCP context breakdown' });
+  await tools.hover(); await expect(detail).toBeVisible(); await expect(tools).toHaveAttribute('aria-expanded', 'false');
+  await page.mouse.move(30, 30); await expect(detail).toHaveCount(0); await expect(context(page)).toBeVisible();
+  await tools.focus(); await expect(detail).toBeVisible();
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur()); await expect(detail).toHaveCount(0); await expect(context(page)).toBeVisible();
+  await tools.click(); await expect(tools).toHaveAttribute('aria-expanded', 'true');
+  await page.mouse.move(30, 30); await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+  await expect(detail).toBeVisible(); await expect(context(page)).toBeVisible();
+});
+
+test('outside pointer dismissal and owner replacement restore inside focus to the trigger', async ({ page }) => {
+  await page.goto('/usage-context'); await update(page, 'categories');
+  const opener = page.getByRole('button', { name: 'Inspect context', exact: true });
+  await opener.focus(); await page.keyboard.press('Enter');
+  await expect(context(page).getByRole('button', { name: /^System/ })).toBeFocused();
+  await page.mouse.click(450, 40); await expect(context(page)).toHaveCount(0); await expect(opener).toBeFocused();
+  await page.keyboard.press('Enter'); await expect(context(page).getByRole('button', { name: /^System/ })).toBeFocused();
+  await update(page, 'thread'); await expect(context(page)).toBeVisible(); await expect(opener).toBeFocused();
+});
+
+for (const [width, height] of [[390, 700], [1024, 768], [1600, 900]] as const) test(`context inspector keyboard traversal and disclosure remain nonmodal at ${width}x${height}`, async ({ page }) => {
+  await page.setViewportSize({ width, height }); await page.goto('/usage-context'); await update(page, 'categories');
+  const opener = page.getByRole('button', { name: 'Inspect context', exact: true }), after = page.getByRole('button', { name: 'After context', exact: true });
+  await opener.focus(); await page.keyboard.press('Enter');
+  const system = context(page).getByRole('button', { name: /^System/ });
+  await expect(system).toBeFocused(); await expect(opener).toHaveAttribute('aria-expanded', 'true');
+  expect(await page.evaluate(() => Boolean(document.querySelector('.context-anchor[inert], .context-anchor [inert], .context-anchor[aria-hidden="true"]')))).toBe(false);
+  await page.keyboard.press('Enter'); await expect(system).toHaveAttribute('aria-expanded', 'true');
+  await expect(page.getByRole('region', { name: 'System context breakdown' })).toBeVisible();
+  await page.keyboard.press('Space'); await expect(system).toHaveAttribute('aria-expanded', 'false');
+  await expect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(0);
+  await page.keyboard.press('Enter'); await expect(system).toHaveAttribute('aria-expanded', 'true');
+  const skills = context(page).getByRole('button', { name: /^Skills/ }); await skills.click();
+  await expect(system).toHaveAttribute('aria-expanded', 'false'); await expect(skills).toHaveAttribute('aria-expanded', 'true');
+  await context(page).getByRole('button', { name: /^Tools & MCP/ }).click();
+  await expect(page.getByRole('region', { name: 'Tools & MCP context breakdown' })).toBeVisible();
+  await system.click(); await expect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(1);
+  for (const label of ['Tools & MCP', 'Skills', 'Messages', 'Reserved', 'Free']) {
+    await page.keyboard.press('Tab'); await expect(context(page).getByRole('button', { name: new RegExp('^' + label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')) })).toBeFocused();
+  }
+  const compact = context(page).getByRole('button', { name: 'Compact now', exact: true });
+  await page.keyboard.press('Tab'); await expect(compact).toBeFocused();
+  await page.keyboard.press('Tab'); await expect(context(page)).toHaveCount(0); await expect(after).toBeFocused();
+  if (width === 390) expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+});
+
+test('Chrome accessibility tree exposes committed disclosure state and labeled category regions', async ({ page }) => {
+  await page.goto('/usage-context'); await update(page, 'categories');
+  await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  const system = context(page).getByRole('button', { name: /^System/ }); await system.click();
+  await expect(system).toHaveAttribute('aria-expanded', 'true');
+  const accessibility = await page.context().newCDPSession(page);
+  await accessibility.send('Accessibility.enable');
+  const tree = await accessibility.send('Accessibility.getFullAXTree') as { nodes: { role?: { value?: string }; name?: { value?: string }; properties?: { name?: string; value?: { value?: unknown } }[] }[] };
+  const row = tree.nodes.find(node => node.role?.value === 'button' && node.name?.value?.startsWith('System'));
+  expect(row?.properties?.some(property => property.name === 'expanded' && property.value?.value === true)).toBe(true);
+  expect(tree.nodes.some(node => node.role?.value === 'region' && node.name?.value === 'System context breakdown')).toBe(true);
+  await accessibility.detach();
+});
+
+test.describe('touch category disclosures', () => {
+  test.use({ hasTouch: true });
+  test('touch activation pins details immediately without moving focus into the inspector', async ({ page }) => {
+    await page.goto('/usage-context'); await update(page, 'categories');
+    const opener = page.getByRole('button', { name: 'Inspect context', exact: true });
+    await opener.tap(); await expect(context(page)).toBeVisible(); await expect(context(page)).not.toBeFocused();
+    const tools = context(page).getByRole('button', { name: /^Tools & MCP/ });
+    await expect(tools).not.toBeFocused(); await tools.tap();
+    await expect(tools).toHaveAttribute('aria-expanded', 'true'); await expect(page.getByRole('region', { name: 'Tools & MCP context breakdown' })).toBeVisible();
+  });
+});
+
+test('forced colors keep a two-pixel solid disclosure focus outline', async ({ page }) => {
+  await page.emulateMedia({ forcedColors: 'active' }); await page.goto('/usage-context'); await update(page, 'categories');
+  await page.getByRole('button', { name: 'Inspect context', exact: true }).focus(); await page.keyboard.press('Enter');
+  const system = context(page).getByRole('button', { name: /^System/ }); await expect(system).toBeFocused();
+  expect(await system.evaluate(node => ({ width: getComputedStyle(node).outlineWidth, style: getComputedStyle(node).outlineStyle, shadow: getComputedStyle(node).boxShadow }))).toEqual({ width: '2px', style: 'solid', shadow: 'none' });
+  await page.keyboard.press('Enter');
+  const chevron = system.locator('.context-category-chevron');
+  expect(await chevron.boundingBox()).toMatchObject({ width: 14, height: 14 });
+  await expect(chevron).toHaveAttribute('stroke-width', '2');
+});
+
+test('category detail reduced motion keeps final opacity and transform without changing disclosure timing', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.goto('/usage-context'); await update(page, 'categories');
+  await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
+  const tools = context(page).getByRole('button', { name: /^Tools & MCP/ }), detail = page.getByRole('region', { name: 'Tools & MCP context breakdown' });
+  await tools.focus(); await expect(detail).toHaveCount(0); await page.waitForTimeout(160); await expect(detail).toBeVisible();
+  expect(await detail.evaluate(node => getComputedStyle(node).animationDuration)).toBe('0.14s');
+  expect(await tools.locator('.context-category-chevron').evaluate(node => getComputedStyle(node).transitionDuration)).toBe('0.14s');
+  await page.emulateMedia({ reducedMotion: 'reduce' }); await page.keyboard.press('Escape'); await expect(detail).toHaveCount(0);
+  await tools.click(); await expect(detail).toBeVisible();
+  expect(await detail.evaluate(node => getComputedStyle(node).animationName)).toBe('context-detail-reduced');
+  expect(await detail.evaluate(node => Number.parseFloat(getComputedStyle(node).animationDuration) * 1000)).toBeLessThanOrEqual(1);
+  expect(await tools.locator('.context-category-chevron').evaluate(node => Number.parseFloat(getComputedStyle(node).transitionDuration) * 1000)).toBeLessThanOrEqual(1);
+  await page.waitForTimeout(20);
+  expect(await detail.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
+  expect(await detail.evaluate(node => getComputedStyle(node).transform)).toBe('none');
+});
+
 test('accepted transition uses reference timing; reduced motion suppresses travel and sweep', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' }); await page.goto('/usage-context'); await update(page, 'categories');
   await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
@@ -881,7 +1023,7 @@ test('compaction model costs reread after close and maintenance epoch advance wi
     return route.fulfill({json: [compactionRequest(1, 0)]});
   });
   await openCompactionCosts(page); await costRegion(page).getByRole('button', {name: 'Load model request costs', exact: true}).click();
-  await expect.poll(() => Boolean(release)).toBe(true); await page.keyboard.press('Escape');
+  await expect.poll(() => Boolean(release)).toBe(true); await page.getByRole('button', {name: 'Inspect context', exact: true}).click(); await expect(context(page)).toHaveCount(0);
   await update(page, 'restart'); await page.getByRole('button', {name: 'Inspect context'}).click();
   await expect(costRegion(page).locator('.usage-request')).toHaveCount(0);
   await costRegion(page).getByRole('button', {name: 'Load model request costs', exact: true}).click();

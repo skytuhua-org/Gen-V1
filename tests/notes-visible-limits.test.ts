@@ -102,6 +102,30 @@ describe('Notes header counter and cap',()=>{
  });
 });
 
+describe('thread memory empty state (issue #3874)',()=>{
+ it('renders the exact explanatory empty state with a labelled Add note control',()=>{
+  const html=panel([], 't1');
+  expect(html).toContain('class="memory-empty"');
+  expect(html).toContain('Nothing remembered yet.');
+  expect(html).toContain('Save one durable decision for this thread. The agent sees saved notes in future requests.');
+  expect(html).not.toContain('No saved notes.');
+  const button=html.match(/<button[^>]*>Add note<\/button>/)![0];
+  expect(button).toContain('aria-describedby="memory-empty-explainer"');
+  expect(html).toContain('id="memory-empty-explainer"');
+  const svgBlock=html.match(/<svg[^>]*>/)![0];
+  expect(svgBlock).toContain('aria-hidden="true"');
+ });
+ it('hides the empty state when notes exist',()=>{
+  const html=panel([{...note}], 't1');
+  expect(html).not.toContain('memory-empty');
+ });
+ it('hides the empty state entirely when no thread is selected',()=>{
+  const html=panel([],null as unknown as string);
+  expect(html).not.toContain('memory-empty');
+  expect(html).toContain('memory-add-disabled-hint');
+ });
+});
+
 describe('thread memory byte-cap add control (issue #4095)',()=>{
  it('disables Add memory note at exactly 4096 bytes with the byte-cap copy wired in',()=>{
   const unit=Buffer.byteLength(JSON.stringify([{key:'a',content:''}]))-2; // per-note overhead excluding content
