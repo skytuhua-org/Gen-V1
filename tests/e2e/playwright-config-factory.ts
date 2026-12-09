@@ -21,6 +21,7 @@ type WebServerOptions = {
   command?: string;
   serverTimeout?: number;
   env?: Record<string, string>;
+  stdout?: 'pipe' | 'ignore';
   cwd?: string;
 };
 
@@ -58,6 +59,7 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
     url: `http://127.0.0.1:${webServer.port}${webServer.urlPath ?? ''}`,
     reuseExistingServer: false,
     ...(webServer.env ? { env: webServer.env } : {}),
+    ...(webServer.stdout ? { stdout: webServer.stdout } : {}),
     ...(webServer.serverTimeout ? { timeout: webServer.serverTimeout } : {}),
   };
   return defineConfig({
