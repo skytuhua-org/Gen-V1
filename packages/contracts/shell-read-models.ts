@@ -125,6 +125,7 @@ const skillProposalSummarySchema = z.strictObject({
 });
 const runtimeUsageSchema = z.strictObject({
   contextTokens: nullableCount.optional(), contextWindow: nullableCount.optional(), inputTokens: nullableCount.optional(), outputTokens: nullableCount.optional(),
+  cacheReadTokens: nullableCount.optional(), cacheWriteTokens: nullableCount.optional(),
   cost: z.number().finite().nullable().optional(), activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
   sessionPercent: z.number().finite().nullable().optional(), weeklyPercent: z.number().finite().nullable().optional(),
   contextBreakdown: z.array(z.strictObject({label: z.string().max(200), tokens: count})).max(64).optional(),
