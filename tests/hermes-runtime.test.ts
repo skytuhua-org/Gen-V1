@@ -273,17 +273,19 @@ it('suppresses duplicate direct read bytes only while the compact result stays u
   const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
   await expect(hostCall({id:'first',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'scenario.json'}});
   const duplicate=await hostCall({id:'second',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
-  expect(duplicate.value).toMatchObject({duplicateOfPriorResult:true,path:'scenario.json',sha256:hash});
+  expect(duplicate.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1,path:'scenario.json',sha256:hash});
   expect(duplicate.value.text).toBeUndefined();
   expect(duplicate.value.omittedBytes).toBeGreaterThan(0);
 
   resultValue={...full,revision:2};
   const republished=await hostCall({id:'revised',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
-  expect(republished.value.duplicateOfPriorResult).toBe(true);
+  expect(republished.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
   resultValue={...full,revision:2,value:{...full.value,text:'changed text'}};
   await expect(hostCall({id:'changed',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
   const changedRepeat=await hostCall({id:'changed-repeat',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
-  expect(changedRepeat.value).toMatchObject({duplicateOfPriorResult:true});
+  expect(changedRepeat.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1});
+  const changedBlock=await hostCall({id:'changed-block',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedBlock.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
   await expect(hostCall({id:'other-path',name:'repository_read',args:{path:'other.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
   await f.settle();
  }finally{await f.runtime.dispose();}

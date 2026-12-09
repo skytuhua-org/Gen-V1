@@ -70,7 +70,7 @@ export interface HermesRuntime extends HermesEngine {createTaskRuntime():Runtime
  fork(request:ReviewForkRequestV1):ReviewForkHandleV1&{runtime:RuntimeAdapter};
 }
 export interface HermesEngineOptions extends HermesRuntimeOptions {readOnly?:boolean;sharedLibrary?:(params:Record<string,unknown>,authority:HermesLibraryAuthority)=>Promise<unknown>;toolAllowlist?:readonly string[];requestBudget?:RequestBudget;admittedSourceMigration?:boolean;admittedReviewFork?:boolean}
-type Owner={automaticRefusalReported?:boolean;contextBinding?:NativeContextBinding;contextRequested?:boolean;contextReads?:number;toolSnapshot?:{sequence:number;count:number;schemaBytes:number;digest:string};progressiveTools?:ReturnType<typeof createProgressiveToolSession>;input:StartRun;source:HermesSourceClient;settings:HermesSettings;tools:Set<string>;path:string;broker:HermesBroker;known:Set<string>;tickets:Map<string,string[]>;entered:Set<string>;lease?:AccountUseLease;done:Promise<void>;finish:()=>void;foreground:boolean;review:boolean;uiSettled:boolean;closing?:Promise<void>;sourceClosing?:Promise<void>;cleanupFailure?:HarnessError;writes:Promise<void>;failure?:unknown;usage:RuntimeUsage[];maintenance?:RunContext;curation?:RunContext;lastMessage?:string;streamMessageId?:string;streamedText?:string;reviewAbort?:AbortController;reviewRelease?:()=>void;libraryRevoked?:boolean;libraryCalls:Set<Promise<unknown>>;directReadCache:Map<string,{digest:string}>;memoryCheckpoint?:StartRun['memoryCheckpoint'];checkpointWork?:Promise<unknown>;compactionProtection?:NativeCompactionEnvelopeV1;compactionCommitAttempted?:boolean;compactionCommitAccepted?:boolean};
+type Owner={automaticRefusalReported?:boolean;contextBinding?:NativeContextBinding;contextRequested?:boolean;contextReads?:number;toolSnapshot?:{sequence:number;count:number;schemaBytes:number;digest:string};progressiveTools?:ReturnType<typeof createProgressiveToolSession>;input:StartRun;source:HermesSourceClient;settings:HermesSettings;tools:Set<string>;path:string;broker:HermesBroker;known:Set<string>;tickets:Map<string,string[]>;entered:Set<string>;lease?:AccountUseLease;done:Promise<void>;finish:()=>void;foreground:boolean;review:boolean;uiSettled:boolean;closing?:Promise<void>;sourceClosing?:Promise<void>;cleanupFailure?:HarnessError;writes:Promise<void>;failure?:unknown;usage:RuntimeUsage[];maintenance?:RunContext;curation?:RunContext;lastMessage?:string;streamMessageId?:string;streamedText?:string;reviewAbort?:AbortController;reviewRelease?:()=>void;libraryRevoked?:boolean;libraryCalls:Set<Promise<unknown>>;directReadCache:Map<string,{digest:string;count:number}>;memoryCheckpoint?:StartRun['memoryCheckpoint'];checkpointWork?:Promise<unknown>;compactionProtection?:NativeCompactionEnvelopeV1;compactionCommitAttempted?:boolean;compactionCommitAccepted?:boolean};
 type Admission={input:StartRun;maintenance:boolean;curation?:RunContext;revoked:boolean;controller:AbortController;done:Promise<void>;finish():void};
 const same=(ctx:Record<string,unknown>|RunContext|undefined,input:StartRun)=>!!ctx&&ctx.threadId===input.threadId&&ctx.runId===input.runId&&ctx.epoch===input.epoch&&(!Object.hasOwn(ctx,'accountId')||('accountId' in ctx?ctx.accountId:null)===(input.accountId??null));
 const error=(code:string,message:string)=>new HarnessError(code,message);
@@ -123,7 +123,7 @@ function stableJson(value:unknown):string {
  return '{'+Object.keys(record).sort().map(key=>JSON.stringify(key)+':'+stableJson(record[key])).join(',')+'}';
 }
 
-function duplicateDirectProjectResult(name:string,omitted:string,compact:Record<string,unknown>):unknown {
+function duplicateDirectProjectResult(name:string,omitted:string,compact:Record<string,unknown>,count:number):unknown {
  const value=(compact.value??{}) as Record<string,unknown>,provenance:Record<string,unknown>={};
  if(name==='repository_read'){
   if(typeof value.path==='string'||value.path===null)provenance.path=value.path;
@@ -139,7 +139,9 @@ function duplicateDirectProjectResult(name:string,omitted:string,compact:Record<
  }
  return {value:{
   duplicateOfPriorResult:true,
-  notice:'Unchanged duplicate; use the prior result.',
+  ...(count>=2?{blocked:true}:{}),
+  notice:count>=2?'BLOCKED: this exact unchanged read was already returned repeatedly. Use the prior result and do not repeat the same read.':'Unchanged duplicate; use the prior result.',
+  repeatCount:count,
   omittedBytes:Buffer.byteLength(omitted,'utf8'),
   ...provenance,
  }};
@@ -149,10 +151,9 @@ function directProjectResultWithRepeatGuard(owner:Owner,call:HermesHostCall,resu
  const compact=directProjectResult(call.name,owner.settings.answerLane,result);
  if(compact===result||!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectReadTools.has(call.name))return compact;
  const serialized=stableJson(compact),digest=createHash('sha256').update(serialized).digest('hex');
- const key=call.name+'\0'+stableJson(call.args),prior=owner.directReadCache.get(key);
- owner.directReadCache.set(key,{digest});
- if(prior?.digest===digest)
-  return duplicateDirectProjectResult(call.name,serialized,compact as Record<string,unknown>);
+ const key=call.name+'\0'+stableJson(call.args),prior=owner.directReadCache.get(key),count=prior?.digest===digest?prior.count+1:0;
+ owner.directReadCache.set(key,{digest,count});
+ if(count>0)return duplicateDirectProjectResult(call.name,serialized,compact as Record<string,unknown>,count);
  return compact;
 }
 
