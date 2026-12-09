@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,SIDE_SYSTEM_PROMPT,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -102,6 +102,13 @@ describe('createHostTools',()=>{
   expect(bytes(child)).toBe(5063);
   expect(bytes(full)-bytes(child)).toBe(23592);
  });
+ it('uses an authority-matching side profile with only the completion tool',async()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
+  expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
+  expect(bytes(side)).toBe(368);
+  expect(bytes(full)-bytes(side)).toBe(30178);
+ });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
   ['reserved name',[{name:'bash',description:'d',parameters:{type:'object'}}]],
@@ -173,7 +180,9 @@ describe('hostSystemPrompt',()=>{
  it('uses the compact authority-matching child system prompt only for the planning-child profile',()=>{
   const sdk={createExtensionRuntime:()=>({})} as never;
   expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
+  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'side').getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
   expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(11834);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(12416);
  });
 });
