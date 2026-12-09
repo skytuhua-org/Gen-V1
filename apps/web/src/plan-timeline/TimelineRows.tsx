@@ -225,13 +225,13 @@ export function TimelineStep({
     </>
   );
   return (
-    <li id={domId} className={`plan-step step-${step.status}`} data-step-id={step.id}>
+    <li id={domId} className={`plan-step step-${step.status}`} data-step-id={step.id} tabIndex={-1}>
       {step.dependsOn.length > 0 && (
         <div className="plan-dependencies">
           <GitMerge size={13} aria-hidden="true" />
           <span>After</span>
           {step.dependsOn.map((dependency) => (
-            <a key={dependency} href={`#${stepDomId(dependency)}`} onClick={(event) => { event.preventDefault(); document.getElementById(stepDomId(dependency))?.scrollIntoView(); }}>
+            <a key={dependency} href={`#${stepDomId(dependency)}`} onClick={(event) => { event.preventDefault(); const target = document.getElementById(stepDomId(dependency)); target?.scrollIntoView(); target?.focus({ preventScroll: true }); }}>
               {steps.find((item) => item.id === dependency)!.title}
             </a>
           ))}

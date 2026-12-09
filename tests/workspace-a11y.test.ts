@@ -105,7 +105,7 @@ describe('3780-T02 shell landmarks and skip links',()=>{
   expect(host).toContain('event.preventDefault();const target=document.getElementById(\'workspace-host-main-workarea\')');
  });
  it('in-app fragment navigation does not erase a launch-token fragment',()=>{
-  expect(timeline).toContain('event.preventDefault(); document.getElementById(stepDomId(dependency))?.scrollIntoView()');
+  expect(timeline).toContain('event.preventDefault(); const target = document.getElementById(stepDomId(dependency)); target?.scrollIntoView(); target?.focus({ preventScroll: true });');
  });
  it('skip links are visually hidden until focused and surface a visible focus ring',()=>{
   const rule=styles.match(/\.skip-link\s*\{([^}]+)\}/);
