@@ -27,6 +27,7 @@ type E2eConfigOptions = {
   testMatch?: Config['testMatch'];
   projects?: Config['projects'];
   grep?: Config['grep'];
+  globalSetup?: Config['globalSetup'];
   timeout?: number;
   expectTimeout?: number | null;
   output: OutputOptions;
@@ -59,6 +60,7 @@ export function e2ePlaywrightConfig(options: E2eConfigOptions) {
     testDir: '.',
     ...(options.projects ? { projects: options.projects } : { testMatch: options.testMatch }),
     ...(options.grep ? { grep: options.grep } : {}),
+    ...(options.globalSetup ? { globalSetup: options.globalSetup } : {}),
     workers: 1,
     timeout: options.timeout ?? 30_000,
     ...(options.expectTimeout === null ? {} : { expect: { timeout: options.expectTimeout ?? 3_500 } }),

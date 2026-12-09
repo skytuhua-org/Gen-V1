@@ -1,7 +1,7 @@
-import { defineConfig } from '@playwright/test';
-import { fileURLToPath } from 'node:url';
-export default defineConfig({
-  testDir: '.', testMatch: 'history-menu.spec.ts', workers: 1,
-  use: { baseURL: 'http://127.0.0.1:5475', trace: 'retain-on-failure' },
-  webServer: { command: 'pnpm exec vite --host 127.0.0.1 --port 5475 --strictPort', cwd: fileURLToPath(new URL('../../', import.meta.url)), url: 'http://127.0.0.1:5475', reuseExistingServer: false },
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'history-menu.spec.ts',
+  output:{dir:'test-results'},expectTimeout:null,
+  use:{baseURL:'http://127.0.0.1:5475',trace:'retain-on-failure'},
+  webServer:{port:5475},
 });
