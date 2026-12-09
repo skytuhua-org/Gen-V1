@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostTools,hostSystemPrompt} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,UI_TOOLS} from '../packages/runtime-pi/tool-definitions.ts';
 
 describe('finite',()=>{
  it.each([[3.5,3.5],[0,0]])('returns %o for %o',(input,out)=>expect(finite(input)).toBe(out));
@@ -69,6 +69,24 @@ describe('createHostTools',()=>{
   ['duplicate name',[{name:'demo_tool',description:'d',parameters:{type:'object'}},{name:'demo_tool',description:'dup',parameters:{type:'object'}}]],
   ['non-object schema',[{name:'demo_tool',description:'d',parameters:{type:'string'}}]],
  ] as const) it(`rejects ${label} tool metadata`,()=>expect(()=>createHostTools(bad as never,async()=>null)).toThrowError(/PI_TOOL_POLICY|Invalid|Zod|object JSON/i));
+});
+
+describe('UI tool descriptions',()=>{
+ it('keeps invocation semantics while deduplicating always-on presentation policy',()=>{
+  const descriptions=Object.fromEntries(UI_TOOLS.map(tool=>[tool.name,tool.description]));
+  const total=UI_TOOLS.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0);
+  expect(total).toBe(2125);
+  expect(descriptions.ui_present).toContain('full flat {root,elements} spec');
+  expect(descriptions.ui_present).toContain('/elements/... or /root');
+  expect(descriptions.ui_present).toContain('artifactId/current baseRevision');
+  expect(descriptions.ui_present).toContain('DataRecord.value');
+  expect(descriptions.ui_present).toContain('payloadFromState');
+  expect(descriptions.ui_request_input).toContain('unchanged responseSchema and existing option IDs');
+  expect(descriptions.ui_request_input).toContain('never authorizes an operation');
+  expect(descriptions.ui_create_widget).toContain('window.harness');
+  expect(descriptions.ui_create_widget).toContain('never inject a second bridge');
+  expect(descriptions.ui_inspect).toContain('Do not reread unrelated data/logs');
+ });
 });
 
 describe('hostSystemPrompt',()=>{
