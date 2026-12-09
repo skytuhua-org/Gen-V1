@@ -56,7 +56,7 @@ describe('explicit expanded recording fixtures',()=>{
   it('uses the actual authenticated private slot route without writing the synthetic token into task projections',async()=>{
     const value=await opened(),id=await send(value,'everyday'),artifact=value.store.all<ArtifactRecord>('artifact',id)[0];
     expect(Object.values(artifact.spec!.elements).map(node=>node.type)).toEqual(['Tabs','Stats','Stack','Comparison','CredentialEntry']);
-    const boot=await value.app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:0'}}),cookie=String(boot.headers['set-cookie']).split(';')[0];
+    const boot=await value.app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:0','x-harness-launch':value.launchToken}}),cookie=String(boot.headers['set-cookie']).split(';')[0];
     const headers={host:'127.0.0.1:0',cookie,'x-harness-csrf':boot.json().csrfToken},url=`/api/artifacts/${artifact.id}/credentials/projectApiToken`,scope={threadId:id,artifactRevision:artifact.revision};
     const status=await value.app.inject({url:url+`?threadId=${id}&artifactRevision=${artifact.revision}`,headers});
     expect(status.json()).toMatchObject({present:false,version:0});
