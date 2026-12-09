@@ -1,7 +1,7 @@
 import {preferencesSchema, parsePreferencePatch, type UiPreferences, type PreferencePatch} from './preferences.ts';
 
-export const SETTINGS_FILE_FORMAT = 'gen.settings';
-export const SETTINGS_FILE_VERSION = 1;
+const SETTINGS_FILE_FORMAT = 'gen.settings';
+const SETTINGS_FILE_VERSION = 1;
 export const SETTINGS_FILE_LIMIT = 64 * 1024;
 export type Theme = 'light' | 'dark' | 'system';
 
@@ -20,7 +20,7 @@ export const EXCLUDED_PREFERENCE_KEYS: readonly (keyof UiPreferences)[] = ['brow
 const excluded = new Set<string>(EXCLUDED_PREFERENCE_KEYS);
 const keybindingMembers = Object.keys(preferencesSchema.shape.keybindings.shape) as (keyof UiPreferences['keybindings'])[];
 
-export interface SettingsFileV1 { format: 'gen.settings'; version: 1; exportedAt: string; appVersion?: string; theme?: Theme; preferences: Partial<UiPreferences> }
+interface SettingsFileV1 { format: 'gen.settings'; version: 1; exportedAt: string; appVersion?: string; theme?: Theme; preferences: Partial<UiPreferences> }
 
 export function buildSettingsFile(input: { theme: Theme; preferences: UiPreferences; now: Date; appVersion?: string }): string {
  const preferences: Partial<UiPreferences> = {};
