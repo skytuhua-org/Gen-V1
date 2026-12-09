@@ -1252,6 +1252,15 @@ export class BackgroundWorkCoordinator {
 
   // ---- recovery, shutdown and rollback ----
 
+  /** Compare service root authority, not its legacy string spelling. New
+   * admissions already store canonical roots; canonicalizing them again is
+   * stable, while unavailable roots fail closed. */
+  private async canonicalServiceRoots(roots: readonly string[] | undefined): Promise<string[] | null> {
+    if (!roots) return null;
+    try { return await Promise.all(roots.map(root => canonical(root))); }
+    catch { return null; }
+  }
+
   private async recoverServiceProcesses(): Promise<void> {
     const available = this.isEnabled("jobs.serviceLifetimeV1") && this.serviceSupervisor?.proven === true;
     if (!available) {
@@ -1275,6 +1284,14 @@ export class BackgroundWorkCoordinator {
         }
         const decision = await this.executionGate({ profileId: work.profileId ?? "trusted-host", spec: work.command });
         const admitted = work.launchAdmission;
+        const [decisionReadRoots, decisionWriteRoots, admittedReadRoots, admittedWriteRoots] = decision.allowed && admitted
+          ? await Promise.all([
+            this.canonicalServiceRoots(decision.launch.readRoots),
+            this.canonicalServiceRoots(decision.launch.writeRoots),
+            this.canonicalServiceRoots(admitted.readRoots),
+            this.canonicalServiceRoots(admitted.writeRoots),
+          ])
+          : [null, null, null, null];
         const sameLaunch = decision.allowed && admitted
           && decision.backend.backendId === admitted.backendId
           && (decision.backend.configurationDigest ?? null) === admitted.backendConfigurationDigest
@@ -1284,8 +1301,8 @@ export class BackgroundWorkCoordinator {
           && decision.launch.executableSha256 === admitted.executableSha256
           && decision.launch.cwd === admitted.cwd
           && JSON.stringify(decision.launch.argv) === JSON.stringify(admitted.argv)
-          && JSON.stringify(decision.launch.readRoots) === JSON.stringify(admitted.readRoots)
-          && JSON.stringify(decision.launch.writeRoots) === JSON.stringify(admitted.writeRoots)
+          && decisionReadRoots !== null && JSON.stringify(decisionReadRoots) === JSON.stringify(admittedReadRoots)
+          && decisionWriteRoots !== null && JSON.stringify(decisionWriteRoots) === JSON.stringify(admittedWriteRoots)
           && JSON.stringify(decision.launch.networkPolicy) === JSON.stringify(admitted.networkPolicy)
           && JSON.stringify(decision.launch.secretRefs) === JSON.stringify(admitted.secretRefs)
           && typeof decision.backend.prepareServiceLaunch === "function";
