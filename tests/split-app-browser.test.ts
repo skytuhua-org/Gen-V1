@@ -309,11 +309,14 @@ describe.runIf(enabled)('actual App split workspace',()=>{
    await page.locator('[data-split-pane="pane-main"]').getByLabel('Area actions',{exact:true}).click();
    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
    await page.waitForFunction(()=>!!document.querySelector('[data-split-view="thread:thread-a"][data-floating="true"]'));
+   const floatSurface=page.locator('[data-split-view="thread:thread-a"]');
+   await floatSurface.evaluate(async node=>{await Promise.allSettled(node.getAnimations().map(animation=>animation.finished));});
+   await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
    expect(await a.inputValue()).toBe('Float draft A');
    expect(await page.evaluate(()=>(window as any).floatTextarea===document.querySelector('[data-split-view="thread:thread-a"] textarea'))).toBe(true);
    expect(await page.locator('[data-split-pane="pane-main"] [role="tab"]').count()).toBe(0);
-   const floatSurface=page.locator('[data-split-view="thread:thread-a"]');
    const gripTarget=floatSurface.locator('.split-float-grip');
+   await pw.poll(async()=>{const before=await gripTarget.boundingBox();await page.waitForTimeout(50);const after=await gripTarget.boundingBox();return !!before&&!!after&&Math.abs(before.x-after.x)<.5&&Math.abs(before.y-after.y)<.5&&Math.abs(before.width-after.width)<.5&&Math.abs(before.height-after.height)<.5;},{timeout:5000}).toBe(true);
    expect(await gripTarget.evaluate(node=>[node instanceof HTMLButtonElement,node.getAttribute('role'),node.getAttribute('tabindex')])).toEqual([true,null,null]);
    // The detach clamp (`keepFloatVisible`) can correct float geometry on a
    // render after the floating attribute appears, so independent boundingBox
