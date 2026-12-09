@@ -85,6 +85,12 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
         if isinstance(message, dict) and message.get("role") == "assistant":
             message["content"] = SCOPED_WRITE_HANDOFF
             break
+    # Upstream stamps the pending-tool recovery as a loop_error before this host
+    # boundary can recognize the prepared operation. A positive handoff is a
+    # coherent non-failure terminal envelope, so those verdict fields must not
+    # survive merely because `failed` was reset.
+    for key in ("error", "failure_reason", "failure_retryable"):
+        result.pop(key, None)
     result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
     return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})

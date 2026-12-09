@@ -243,19 +243,28 @@ class ACPStreamParserFixture(unittest.TestCase):
         prepared = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-one', 'kind': 'file.replace', 'status': 'prepared'})}
         assistant = {'role': 'assistant', 'content': 'unexpected scoped final'}
         result = {'messages': [assistant, prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
-                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': '',
+                  'error': 'No reply: the turn stopped while a tool result was still pending. Send `continue` to let the model summarize.',
+                  'failure_reason': 'loop_error', 'failure_retryable': True}
         self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(result))
         self.assertEqual(result['final_response'], handoff)
         self.assertEqual(assistant['content'], handoff)
         self.assertEqual(result['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertTrue(result['completed'])
         self.assertFalse(result['failed'])
+        self.assertNotIn('error', result)
+        self.assertNotIn('failure_reason', result)
+        self.assertNotIn('failure_retryable', result)
         upstream_silent_stop = 'No reply: the turn stopped while a tool result was still pending. Send `continue` to let the model summarize.'
         persistence_failure = {'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
-                               'interrupted': False, 'partial': False, 'completed': False, 'final_response': upstream_silent_stop}
+                               'interrupted': False, 'partial': False, 'completed': False, 'final_response': upstream_silent_stop,
+                               'error': upstream_silent_stop, 'failure_reason': 'loop_error', 'failure_retryable': True}
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(persistence_failure, incremental_persistence_failed=True))
         self.assertEqual(persistence_failure['final_response'], upstream_silent_stop)
         self.assertTrue(persistence_failure['failed'])
+        self.assertEqual(persistence_failure['error'], upstream_silent_stop)
+        self.assertEqual(persistence_failure['failure_reason'], 'loop_error')
+        self.assertTrue(persistence_failure['failure_retryable'])
         self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
@@ -732,6 +741,8 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(first["result"]["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.", json.dumps({"calls": self.host_calls, "messages": first["result"].get("messages"), "result": {key: first["result"].get(key) for key in ("turn_exit_reason", "failed", "completed")}}, default=str)[:4000])
         self.assertTrue(first["result"]["completed"])
         self.assertEqual(first["result"]["turn_exit_reason"], "prepared_operation_handoff")
+        for key in ("error", "failure_reason", "failure_retryable"):
+            self.assertNotIn(key, first["result"])
         self.assertLess(self.host_calls.index("repository_read"), self.host_calls.index("file_replace_prepare"))
         saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
         initial_count = len(saved["messages"])
@@ -763,6 +774,8 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
         self.assertTrue(result["completed"])
         self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        for key in ("error", "failure_reason", "failure_retryable"):
+            self.assertNotIn(key, result)
 
     def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
