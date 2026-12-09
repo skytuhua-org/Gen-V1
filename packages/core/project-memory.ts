@@ -577,13 +577,15 @@ export class ProjectMemory {
   usage(access: MemoryAccess): MemoryUsageReport {
     this.assertAccess(access);
     type Spend = MemoryUsageReport['extraction'];
-    const zero = (): Spend => ({modelCalls: 0, inputTokens: 0, outputTokens: 0, cost: 0, pending: 0});
+    const zero = (): Spend => ({modelCalls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0, pending: 0});
     this.assertJsonRows('projectMemoryAuxiliaryUsage');
     this.assertJsonRows('projectMemoryRequestUsage');
     const rows = this.store.db.prepare(`SELECT ${sqlJson('$.phase')} AS phase,
       COALESCE(SUM(${sqlJson('$.usage.modelCalls')}),0) AS modelCalls,
       CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.inputTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.inputTokens')}),0) END AS inputTokens,
       CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.outputTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.outputTokens')}),0) END AS outputTokens,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cacheReadTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cacheReadTokens')}),0) END AS cacheReadTokens,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cacheWriteTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cacheWriteTokens')}),0) END AS cacheWriteTokens,
       CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cost')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cost')}),0) END AS cost,
       COUNT(DISTINCT CASE WHEN ${sqlJson('$.settled')}<>1 AND COALESCE(${sqlJson('$.interrupted')},0)<>1 THEN COALESCE(${sqlJson('$.sourceRunId')},id) ELSE NULL END) AS pending
       FROM entities INDEXED BY project_memory_auxiliary_scope_v2 WHERE kind='projectMemoryAuxiliaryUsage' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.profileId')}=? GROUP BY ${sqlJson('$.phase')}`).all(access.projectIdentity, access.accountId, access.profileId) as (Spend & {phase: string})[];
