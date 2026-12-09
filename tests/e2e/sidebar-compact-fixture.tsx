@@ -1,5 +1,5 @@
 import {useRef,useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {ShellSidebar} from '../../apps/web/src/ShellSidebar';
 import {DesktopProvider} from '../../apps/web/src/desktop-context';
 import {WorkspaceProvider,type WorkspaceTab} from '../../apps/web/src/workspace-context';
@@ -23,4 +23,4 @@ function Fixture(){
  const fallback=new URLSearchParams(location.search).has('fallback');
  return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab,setActiveTab:tab=>{calls.push(`workspace:${tab}`);setActiveTab(tab);}}}><div className="app-shell" data-theme="dark" style={{height:'100vh'}}><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:false,panelAnimations:false}} matching={threads} selectedId="thread-0" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>{}} setFolded={(key,folded)=>setLayout(value=>({...value,folded:{...value.folded,[key]:folded}}))} select={id=>calls.push(`select:${id}`)} create={()=>calls.push('create')} settings={()=>calls.push('settings')} detachNavigation={()=>calls.push('detach:navigation')} detachThread={async()=>{calls.push('detach:thread');return true;}} presentation={async(_thread,value)=>{calls.push(`presentation:${JSON.stringify(value)}`);return true;}} rename={()=>calls.push('rename')} archive={()=>calls.push('archive')} details={{'thread-0':{provider:'openai/gpt-6.1-sol',branch:'feature/compact-sidebar'}}} navigation={<nav aria-label="Installed plug-ins"><button onClick={()=>calls.push('plugin')}>Example plug-in</button></nav>} {...(!fallback?{onOpenPullRequests:()=>calls.push('pull-requests'),onOpenUsage:()=>calls.push('usage')}:{})}/><main style={{padding:24}}>Selected view: {activeTab}</main></div></WorkspaceProvider></DesktopProvider>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);
