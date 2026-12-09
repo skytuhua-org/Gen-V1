@@ -21,6 +21,15 @@ export function resolveSpellcheckLanguages(preferred:string[],available:string[]
  return chosen.length>0?chosen:['en-US'];
 }
 
+// A stored language can disappear when dictionaries change or a profile moves
+// machines. Keep the stored preference intact, but apply the same system
+// fallback as Match system rather than rejecting the whole spellcheck update.
+export function resolveAppliedSpellcheckLanguages(language:string|null,preferred:string[],available:string[],platform:string):string[]|null{
+ if(platform==='darwin')return null;
+ if(language&&available.includes(language))return [language];
+ return resolveSpellcheckLanguages(preferred,available,platform);
+}
+
 export function spellcheckLanguagesInfo(platform:string,spellSession:{availableSpellCheckerLanguages:string[]}):DesktopSpellcheckLanguages{
  const platformManaged=platform==='darwin';
  return {platformManaged,available:platformManaged?[]:[...spellSession.availableSpellCheckerLanguages].sort()};
