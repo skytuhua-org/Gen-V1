@@ -129,7 +129,10 @@ export function splitLines(text: string): string[] {
   if (segments.length > 1 && segments[segments.length - 1] === "" && !/[\r\n]$/.test(text)) segments.pop();
   return segments;
 }
-export const stripEol = (segment: string) => segment.replace(/\r\n|\r|\n$/, "");
+export const stripEol = (segment: string) => {
+  const eol = /(?:\r\n|\r|\n)$/.exec(segment);
+  return eol ? segment.slice(0, -eol[0].length) : segment;
+};
 
 export function invalidAdapterOutput(detail: string): never {
   throw new HarnessError("LANGUAGE_SERVER_OUTPUT_INVALID", `The language server returned invalid evidence: ${detail}.`);
