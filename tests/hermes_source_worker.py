@@ -89,7 +89,11 @@ def scripted_acp() -> None:
                     "profile": "Active isolated Hermes profile" in prompt,
                     "timestamp": "Conversation started:" in prompt,
                     "acpPreamble": "active ACP agent backend" in prompt,
-                    "toolContract": "Available tools (OpenAI function schema)." in prompt,
+                    "toolContract": "Available tools (OpenAI function schema)." in prompt or "Tools; emit only <tool_call>" in prompt,
+                    "compactToolContract": "Tools; emit only <tool_call>" in prompt,
+                    "compactToolSchema": "host_gate(...): A fixture gate" in prompt,
+                    "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
+                    "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -649,20 +653,35 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(report["usage"]["verified-source"]["created_by"], "learn")
 
     def test_plain_answer_lane_removes_irrelevant_upstream_prompt_sections(self):
-        self.hello(config={"agent": {"prompt_compression": True}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.hello(config={"agent": {"prompt_compression": True}, "tools": {"tool_search": {"enabled": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "system": False, "user": True})
-        tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [{"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}}], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
+        tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
+            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}},
+            {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},
+        ], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
         self.request("agent.start", tool_params)
         tool_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
         self.assertFalse(tool_shape["acpPreamble"])
         self.assertTrue(tool_shape["toolContract"])
+        self.assertTrue(tool_shape["compactToolContract"])
+        self.assertTrue(tool_shape["compactToolSchema"])
+        self.assertTrue(tool_shape["compactConstraintSchema"])
+        self.assertFalse(tool_shape["verboseToolSchema"])
+        fallback_params = dict(tool_params)
+        fallback_params["ctx"] = {"threadId": "fallback-tool-shape", "runId": "four"}
+        fallback_params["sessionPath"] = self.session_path("fallback-tool-shape")
+        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "properties": {"value": {"type": "string"}}}}}}]
+        self.request("agent.start", fallback_params)
+        fallback_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
+        self.assertFalse(fallback_shape["compactToolContract"])
+        self.assertTrue(fallback_shape["verboseToolSchema"])
 
     def test_scoped_coding_lane_caps_preparation_and_uses_fresh_receipt_inference(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
