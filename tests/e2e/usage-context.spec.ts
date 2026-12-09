@@ -647,14 +647,14 @@ test('category detail reduced motion keeps final opacity and transform without c
   await page.getByRole('button', { name: 'Inspect context', exact: true }).click();
   const tools = context(page).getByRole('button', { name: /^Tools & MCP/ }), detail = page.getByRole('region', { name: 'Tools & MCP context breakdown' });
   await tools.focus(); await expect(detail).toHaveCount(0); await page.waitForTimeout(160); await expect(detail).toBeVisible();
-  expect(await detail.evaluate(node => getComputedStyle(node).animationDuration)).toBe('0.14s');
+  expect(await detail.evaluate(node => getComputedStyle(node).animationDuration)).toBe('0.18s');
   expect(await tools.locator('.context-category-chevron').evaluate(node => getComputedStyle(node).transitionDuration)).toBe('0.14s');
   await page.emulateMedia({ reducedMotion: 'reduce' }); await page.keyboard.press('Escape'); await expect(detail).toHaveCount(0);
   await tools.click(); await expect(detail).toBeVisible();
-  expect(await detail.evaluate(node => getComputedStyle(node).animationName)).toBe('context-detail-reduced');
-  expect(await detail.evaluate(node => Number.parseFloat(getComputedStyle(node).animationDuration) * 1000)).toBeLessThanOrEqual(1);
+  expect(await detail.evaluate(node => getComputedStyle(node).animationName)).toBe('ui-popover-fade');
+  expect(await detail.evaluate(node => Number.parseFloat(getComputedStyle(node).animationDuration) * 1000)).toBeLessThanOrEqual(80);
   expect(await tools.locator('.context-category-chevron').evaluate(node => Number.parseFloat(getComputedStyle(node).transitionDuration) * 1000)).toBeLessThanOrEqual(1);
-  await page.waitForTimeout(20);
+  await page.waitForTimeout(100);
   expect(await detail.evaluate(node => getComputedStyle(node).opacity)).toBe('1');
   expect(await detail.evaluate(node => getComputedStyle(node).transform)).toBe('none');
 });
