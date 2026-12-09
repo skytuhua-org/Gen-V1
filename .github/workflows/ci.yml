@@ -414,9 +414,9 @@ jobs:
 
   coverage-aggregate:
     name: Coverage aggregate
-    needs: [test-1, test-2, test-3, test-4]
+    needs: [proof, test-1, test-2, test-3, test-4]
     runs-on: ubuntu-latest
-    if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
     timeout-minutes: 10
     steps:
       - name: Check out source
