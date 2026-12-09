@@ -232,7 +232,7 @@ it('preserves read-only automatic skill admission in a direct lane when active s
   expect(repositoryLane.answerLane).toBe('readonly-repository');
   expect(repositoryLane.skillPolicy).toMatchObject({ enabled: true, allowWrites: false, backgroundReview: false });
   expect(repositoryLane.systemPrompt).toContain('skill_view');
-  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(2363);
+  expect(Buffer.byteLength(repositoryLane.systemPrompt ?? '')).toBe(1956);
 
   const codingTask = 'Fix the exported solve function in src/solve.mjs. Sum price multiplied by quantity. Preserve the signature, keep edits within that file, and leave any verification files untouched.';
   const codingLane = await hermesSettings(store, { ...input, prompt: 'Input input:\n' + codingTask, resources: [grant('project', true)] }, optedIn);
@@ -363,7 +363,7 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(searchProperties?.query).toMatchObject({ maxLength: 200 });
   expect(searchProperties?.maxMatches).toMatchObject({ minimum: 1, maximum: 100 });
   expect(lane.systemPrompt).not.toContain('skill_view');
-  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(2236);
+  expect(Buffer.byteLength(lane.systemPrompt ?? '')).toBe(1829);
   expect(lane.systemPrompt).toContain('Emit tool calls without narration; use prose only for a required handoff or final answer.');
   expect(lane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((lane.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -452,7 +452,8 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('each other compact control-like or uncertain inventory file');
   expect(lane.systemPrompt).toContain('compact control-like or uncertain inventory file under 1 KiB');
   expect(lane.systemPrompt).toContain('target/structure is unknown');
-  expect(lane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
+  expect(lane.systemPrompt).toContain('receipt/transition/ownership evidence may matter');
+  expect(lane.systemPrompt).not.toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
   expect(lane.systemPrompt).toContain('rarest exact target/key/identifier/ordinal/structural token');
   expect(lane.systemPrompt).toContain('evidence over 8 KiB');
   expect(lane.systemPrompt).toContain('or embedded records');
@@ -464,10 +465,19 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
   expect(lane.systemPrompt).toContain('do not search or read again');
   expect(lane.systemPrompt).toContain('Before declaring evidence missing');
   expect(lane.systemPrompt).toContain('distinct structural/severity search');
-  expect(lane.systemPrompt).toContain('separate current accessible facts and actual invocations');
-  expect(lane.systemPrompt).toContain('denied admissions and stale cache');
-  expect(lane.systemPrompt).toContain('Admission decisions are not invocations');
-  expect(lane.systemPrompt).toContain('Cached former-scope values are historical');
+  expect(lane.systemPrompt).not.toContain('separate current accessible facts and actual invocations');
+  expect(lane.systemPrompt).not.toContain('denied admissions and stale cache');
+  expect(lane.systemPrompt).not.toContain('Admission decisions are not invocations');
+  expect(lane.systemPrompt).not.toContain('Cached former-scope values are historical');
+
+  const authorityLane = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Using only the current owned evidence after revocation, report whether the denied permission remains usable.' }, optedIn);
+  expect(authorityLane.answerLane).toBe('readonly-repository');
+  expect(authorityLane.systemPrompt).toContain('admission/approval/revocation/permission/binding/receipt/transition/recovery/ownership');
+  expect(authorityLane.systemPrompt).toContain('separate current accessible facts and actual invocations');
+  expect(authorityLane.systemPrompt).toContain('denied admissions and stale cache');
+  expect(authorityLane.systemPrompt).toContain('Admission decisions are not invocations');
+  expect(authorityLane.systemPrompt).toContain('Cached former-scope values are historical');
+  expect(Buffer.byteLength(authorityLane.systemPrompt ?? '')).toBe(2236);
 
   const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
   expect(mutation.plainAnswerLane).toBeUndefined();
