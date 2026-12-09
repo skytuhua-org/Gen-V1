@@ -3813,6 +3813,7 @@
     "scripts/run_m16_bounded.py",
     "scripts/software-development-fixtures.ts",
     "scripts/store-read-benchmark.ts",
+    "scripts/supply-chain-assets.ts",
     "scripts/task-design-scenes.ts",
     "scripts/test-browser.ts",
     "scripts/theme-contrast.ts",
