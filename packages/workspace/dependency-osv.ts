@@ -23,7 +23,7 @@ const QUERY_BATCH = OSV_ORIGIN + '/v1/querybatch';
 const VULN_DETAIL = OSV_ORIGIN + '/v1/vulns/';
 const ECOSYSTEM_MAP: Record<string, string> = {npm: 'npm', pypi: 'PyPI', 'crates.io': 'crates.io', go: 'Go'};
 
-export interface OsvTransportResponse {status: number; headers: {get(name: string): string | null}; body: ReadableStream<Uint8Array> | null}
+interface OsvTransportResponse {status: number; headers: {get(name: string): string | null}; body: ReadableStream<Uint8Array> | null}
 export type OsvTransport = (url: string, init: {method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; signal: AbortSignal}) => Promise<OsvTransportResponse>;
 
 /** Production transport: global fetch with redirects refused and no credentials. */
@@ -32,8 +32,8 @@ export const osvTransport: OsvTransport = async (url, init) => {
   return {status: response.status, headers: response.headers, body: response.body};
 };
 
-export interface OsvVulnRef {id: string; modified: string}
-export interface OsvQueryOutcome {index: number; vulns: OsvVulnRef[]; indeterminate: boolean}
+interface OsvVulnRef {id: string; modified: string}
+interface OsvQueryOutcome {index: number; vulns: OsvVulnRef[]; indeterminate: boolean}
 export interface OsvScanResult {
   status: 'complete' | 'partial' | 'unavailable';
   /** Per input query index, in input order. */

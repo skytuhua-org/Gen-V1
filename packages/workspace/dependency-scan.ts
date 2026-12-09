@@ -16,7 +16,7 @@ import {inventoryDependencies} from './dependency-inventory.ts';
 import {queryOsv, osvTransport, type OsvTransport} from './dependency-osv.ts';
 import {matchRemoteAlerts, normalizeFindings, type RemoteAlertEvidence} from './dependency-normalize.ts';
 
-export const DEPENDENCY_SCAN_KIND = 'integration.dependency.scan';
+const DEPENDENCY_SCAN_KIND = 'integration.dependency.scan';
 export const DEPENDENCY_SCAN_RESULT = 'dependencyScan';
 export const dependencyScopeKey = (owner: unknown) => sha256(JSON.stringify(owner));
 const RESULT_PAGE = 100;

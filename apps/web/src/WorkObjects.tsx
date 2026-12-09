@@ -50,7 +50,7 @@ function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decora
  * pointer-validated move claims one; keyboard, restore and remote updates settle. */
 type PendingMove={cardId:string;laneId:string;revision:string;rects:Map<string,DOMRect>};
 
-export function WorkflowBoard({element:{props}}:ComponentRenderProps){
+function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
  const parsed=useMemo(()=>boundedWorkObjectData('WorkflowBoard',raw)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(raw):null,[raw]);
