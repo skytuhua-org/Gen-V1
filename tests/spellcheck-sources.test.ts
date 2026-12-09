@@ -10,7 +10,7 @@ test('every prompt textarea takes the composer spellcheck preference', () => {
   expect(read('apps/web/src/SideChat.tsx')).toContain('spellCheck={getPreferences(snapshot.settings).composerSpellcheck}');
   expect(read('apps/web/src/ScopedConversationComposer.tsx')).toContain('spellCheck={spellcheck === true}');
   expect(read('apps/web/src/agents-workspace/AgentsWorkspace.tsx')).toContain('spellCheck={preferences?.composerSpellcheck === true}');
-  const app = read('apps/web/src/App.tsx');
+  const app = read('apps/web/src/App.tsx') + read('apps/web/src/CanvasThread.tsx');
   expect(app.match(/spellcheck=\{getPreferences\(snapshot\.settings\)\.composerSpellcheck\}/g)?.length).toBe(2); // SideThreadComposer call sites
 });
 

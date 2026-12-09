@@ -1,8 +1,8 @@
 import {Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
-import {AlertCircle, ArrowUp, Check, ChevronDown, CircleStop, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
+import {ArrowUp, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
-import type { ArtifactRecord, InputRequest, ModelInfo, Operation, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
-import {ApiError, authenticated, bootstrap, command, commandIdentity, csrfToken, getModels, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
+import type { ArtifactRecord, ModelInfo, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
+import {ApiError, authenticated, bootstrap, command, csrfToken, getModels, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
 import {downloadThreadMarkdown} from './thread-export-api';
 import {onAccountCatalogChanged, notifyAccountCatalogChanged, mergeAccountModels} from './account-api';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
@@ -10,10 +10,9 @@ import {isConnectionProviderId} from '../../../packages/contracts/connections';
 import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
 import {applyRuntimeEvent, createSnapshotRefresh} from './snapshot-events';
-import {journalCompareAndSwap, journalGeneration, journalRead, journalReadRecord, journalSubscribe, journalWrite} from './journal';
+import {journalCompareAndSwap, journalRead, journalReadRecord, journalWrite} from './journal';
 import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
-import {useProjectContext} from './project-api';
 import {Artifact, ArtifactUndoRow} from './Artifact';
 import {Markdown} from './Markdown';
 import {formatMessageTime, messageRoleLabel} from './message-meta';
@@ -23,9 +22,7 @@ import {groupWorkActivity, WorkActivity} from './WorkActivity';
 import {ConversationDayDivider, MessageTime, dayBreaks, useLocalNow} from './message-day';
 import {announcementRegionText, runEventAnnouncements} from './run-announcements';
 import {storageKeys, readString, readWorkspaceMode, writeString, remove as removeStored} from './local-store';
-import {display, schemaDefaults, SchemaFields} from './registry';
 import {useModalRegion} from './focus';
-import {validateSchema} from './schema-validator';
 import {displayThreadTitle} from './thread-title';
 import {matchingThreads, type HistoricalThreadMatches} from './thread-search';
 import {ThreadSwitcher} from './ThreadSwitcher';
@@ -46,12 +43,10 @@ import {ResizeHandle, WorkspacePanel} from './WorkspacePanel';
 import {VerificationPanel} from './VerificationPanel';
 import {DependencyCheckCard} from './DependencyCheckCard';
 import './dependency-check.css';
-import {ControlConsentPanel} from './ControlConsentPanel';
 import {ToolProgramPanel} from './ToolProgramPanel';
 import {WorkspaceProvider, type WorkspaceContextValue} from './workspace-context';
 import './shell.css';
 import './connections.css';
-import {PlanningQuestion} from './PlanningQuestion';
 import {UsageFooter} from './UsageFooter';
 import {UsageDialog} from './UsageDialog';
 import {runtimeUsageReport} from './usage-presentation';
@@ -59,7 +54,9 @@ import {SummaryDock, SummaryLayout} from '../../../packages/ui-shell/SummaryDock
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {workspacePanelBounds} from './panel-geometry';
 import {createPlanVisibility, selectPlanRecord} from './plan-visibility';
-import {Composer, acceptedSendUpdateError, type ComposerChangesAvailability, type ComposerModelResolution, type PrepareThread, type ProjectSelection, type SendErrorPayload} from './Composer';
+import {Composer, type ComposerChangesAvailability, type ComposerModelResolution, type PrepareThread, type ProjectSelection} from './Composer';
+import {InputDecision,OperationDecision,ResourcePicker,SideThreadComposer,stopConversation} from './ConversationPanels';
+import {CanvasThread} from './CanvasThread';
 import {LoadingState} from './LoadingState';
 import {RunProgressCard, RunStrip, reconcileRunProgress, threadWorking} from './run-progress';
 import {SurfaceBoundary} from './SurfaceBoundary';
@@ -69,7 +66,6 @@ import {toast, Toaster} from '../../../packages/ui-shell/Toast';
 import {dedupeReplayedFrames} from './thread-messages';
 import {TooltipLayer} from '../../../packages/ui-shell/Tooltip';
 import {animateTask, reducedMotion} from './task-motion';
-import {Select} from '../../../packages/ui-shell/Select';
 import {PluginFrame, usePluginCatalog, usePluginCatalogNotice} from './PluginFrame';
 import {useDesktop, useDesktopCloseGuard, useDesktopReady, useDetachedSurface, usePendingSurface, detachedSurface, pendingSurface} from './desktop-context';
 import {DesktopBrowserDock} from './DesktopBrowser';
@@ -87,7 +83,7 @@ import {WorkspaceHost, type ConversationHost} from './WorkspaceHost';
 import {notifyThreadArchived} from './archive-notification';
 import type {SharedAgentComposers, ConversationComposerTarget} from './agents-workspace/composer';
 import {getWorkspace, useWorkspaceState} from './workspace-api';
-import {liveThreadPanels, delegatedThread, threadParent, threadProject, findCanvasPanelBounds} from './workspace-canvas-layout';
+import {liveThreadPanels, delegatedThread, threadParent, threadProject, findCanvasPanelBounds, hasPinnedAccount} from './workspace-canvas-layout';
 import {detachPanelToNative, panelDesktopSurface, panelsForDesktopSurface, panelNativeWindow} from './workspace-native';
 import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '../../../packages/contracts/workspace.ts';
 import type {SplitDropEdge,SplitWorkspaceLayout} from '../../../packages/contracts/split-workspace.ts';
@@ -106,7 +102,7 @@ import './workspace-integration.css';
 import './liquid-glass.css';
 import {AgentInbox} from './AgentInbox';
 import {BackgroundWork} from './BackgroundWork';
-import {ConversationFind, useConversationFindControls} from './ConversationFind';
+import {useConversationFindControls} from './ConversationFind';
 import {UserPromptDisclosure} from './UserPromptDisclosure';
 import {canLoadConversationHistory} from './conversation-find';
 import type {TerminalExcerptComposer} from './TerminalBody';
@@ -115,12 +111,10 @@ import {CiMessageChip} from './CiFailurePanel';
 import {createExplorerOpenHandler} from './explorer-open-project';
 import {ProjectContextSurface} from './ProjectContextSurface';
 import {DesktopBrowserSlot, DesktopBrowserToolbar} from './DesktopBrowser';
-import {OperationProjectTrust, OperationProjectTrustStatus, type ProjectTrustReadiness} from './OperationProjectTrust';
-import {OperationExecutionReviewPanel} from './OperationExecutionReview';
 
 const apiPost=<T,>(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(apiRead<T>);
 
-import {ActionDetails, AssistantProse, Dialog, messageOf, OperationExecutionPolicy, SettingsWindow} from './app-panels';
+import {AssistantProse, Dialog, messageOf, SettingsWindow} from './app-panels';
 
 const readPlacementRaw=(workspaceId:string):string|null=>readString(conversationPlacementKey(workspaceId));
 const writePlacementRecord=(record:ConversationPlacementRecord)=>{writeString(conversationPlacementKey(record.workspaceId),JSON.stringify(record));/* Placement remains usable when storage is unavailable. */};
@@ -128,77 +122,6 @@ const mainBasisOf=(layout:SplitWorkspaceLayout,paneId:string):MainBasis=>({paneI
 const DEFAULT_FLOAT_RECT:ChatRect={x:48,y:48,width:480,height:680};
 
 const emptySnapshot: Snapshot = { seq: 0, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: { theme: 'dark', modelId: null }, activeThreadId: null };
-const hasPinnedAccount = (thread: Thread | undefined, snapshot: Snapshot) => Boolean(thread && (thread.accountId !== undefined || thread.modelId || thread.sessionPath || thread.runId || thread.epoch > 0 || snapshot.messages.some(message => message.threadId === thread.id)));
-function InputDecision({ request, refresh, snapshot }: { request: InputRequest; refresh: () => Promise<void>; snapshot:Snapshot }) {
-  const defaults = schemaDefaults(request.responseSchema);
-  const [values, setValues] = useState<Record<string, unknown>>(() => defaults && typeof defaults === 'object' ? defaults as Record<string, unknown> : {});
-  const [text, setText] = useState<unknown>(() => defaults ?? '');
-  const [ready, setReady] = useState(false);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const objectSchema = request.responseSchema.type === 'object' || request.responseSchema.properties;
-  const key = request.presentation?`request:${request.id}:planning`:`request:${request.id}:${request.revision}`;
-  useEffect(() => {
-    let active = true;
-    void journalRead<{ schema: string; response: unknown } | null>(key).then(saved => {
-      if (!active) return;
-      if (saved?.schema === JSON.stringify(request.responseSchema)) { if (objectSchema) setValues(saved.response as Record<string, unknown>); else setText(saved.response); }
-      setReady(true);
-    }).catch(() => { if (active) { setReady(true); setError('Draft recovery is unavailable. Keep this decision open.'); } });
-    return () => { active = false; };
-  }, [key]);
-  const update = (response: unknown) => {
-    if (objectSchema) setValues(response as Record<string, unknown>); else setText(response);
-    void journalWrite(key, { schema: JSON.stringify(request.responseSchema), response }).catch(() => setError('The decision draft could not be stored. Keep this decision open.'));
-  };
-  const respond = async (withdraw = false) => {
-    setBusy(true); setError('');
-    const version = journalGeneration(key);
-    try {
-      const response = objectSchema ? values : text;
-      if (!withdraw && !validateSchema(request.responseSchema, response, false)) throw new Error('The response does not match the requested schema. Check the required fields and values.');
-      await command(withdraw ? 'request.withdraw' : 'request.respond', { requestId: request.id, revision: request.revision, ...(!withdraw ? { response } : {}) }, request.threadId); await journalCompareAndSwap(key, version, null); await refresh();
-    } catch (error) { setError(messageOf(error)); } finally { setBusy(false); }
-  };
-  const detail=async(kind:'explain'|'examples'|'more-options',optionId?:string)=>{setError('');try{await command('request.detail',{requestId:request.id,revision:request.revision,kind,...(optionId?{optionId}:{})},request.threadId);await refresh();}catch(cause){setError(messageOf(cause));throw cause;}};
-  if(request.presentation)return <div className="decision"><PlanningQuestion id={request.id} revision={request.revision} title={request.title} prompt={request.prompt} {...request.presentation} value={typeof text==='string'?text:''} onChange={update} resources={snapshot.resources.filter(item=>item.threadId===request.threadId)} onExplain={(optionId,kind)=>detail(kind,optionId)} onMoreOptions={()=>detail('more-options')} onSubmit={()=>respond()} busy={busy||!ready} error={error||request.detailRequests?.find(detail=>detail.status==="failed")?.error} pending={request.detailRequests?.find(item=>item.status==='pending')} /><button className="quiet" disabled={busy||!ready} onClick={()=>void respond(true)}>Withdraw</button></div>;
-  return <section className="decision" aria-label={request.title}><header><span className="pending-dot" />{request.title}<span className="badge">Your input</span></header><Markdown text={request.prompt} /><form onSubmit={event => { event.preventDefault(); void respond(); }}><fieldset disabled={busy || !ready}>{objectSchema ? <SchemaFields schema={request.responseSchema} value={values} onChange={update} /> : <SchemaFields schema={{ type: 'object', properties: { response: { ...request.responseSchema, title: 'Response' } }, required: ['response'] }} value={{ response: text }} onChange={value => update(value.response)} />}</fieldset>{error && <p role="status" className="error-text">{error}</p>}<div className="decision-actions"><button type="button" className="quiet" disabled={busy || !ready} onClick={() => void respond(true)}>Withdraw</button><button className="primary" disabled={busy || !ready}>{busy ? 'Submitting…' : 'Continue'}<ArrowUp size={14} /></button></div></form></section>;
-}
-export function OperationDecision({ operation, refresh, owner, onOpenBackgroundWork }: { operation: Operation; refresh: () => Promise<void>; owner?: Thread; onOpenBackgroundWork?: () => Promise<void> }) {
-  const observationKey = JSON.stringify([operation.status, operation.approved, owner?.id, owner?.runId ?? null, owner?.epoch, owner?.status, owner?.accountId ?? null, owner?.modelId ?? null, owner?.projectId ?? null, owner?.workspaceId ?? null]);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [unresolved, setUnresolved] = useState(false);
-  const [projectTrust, setProjectTrust] = useState<ProjectTrustReadiness>();
-  const trustKey = JSON.stringify([operation.threadId, operation.id, operation.revision, observationKey, owner?.mode, owner?.kind, owner?.sideParentId ?? null]);
-  const trustReady = operation.kind !== 'repository.test' || projectTrust?.key === trustKey && projectTrust.allowed;
-  const caption = operation.description.replace(/\s+(?:and\s+)?(?:resource\s+)?version\s+[a-f0-9]{64}\b/gi, '').replace(/\bSHA-256\s+[a-f0-9]{64}\b/gi, 'its recorded SHA-256').replace(/\b[a-f0-9]{64}\b/gi, 'its recorded hash').replace(/\b[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\b/gi, 'the recorded operation');
-  const approve = operation.status === 'prepared' && !operation.approved;
-  const reconcile = operation.status === 'unknown';
-  const execute = async (type: string, resolution?: 'failed' | 'cancelled') => { if (type === 'operation.approve' && !trustReady) return; setBusy(true); setError(''); try { const observed = await command(type, { operationId: operation.id, revision: operation.revision, ...(resolution ? { resolution } : {}) }, operation.threadId) as { status?: string } | undefined; if (type === 'operation.reconcile' && !resolution) setUnresolved(observed?.status === 'unknown'); await refresh(); } catch (error) { setError(messageOf(error)); } finally { setBusy(false); } };
-  const transfer = operation.foregroundTransfer;
-  const decideTransfer = async (decision: 'continue' | 'terminate') => { if (!transfer) return; setBusy(true); setError(''); try { await command('operation.foregroundTransfer', { operationId: operation.id, revision: operation.revision, transferRevision: transfer.revision, decision }, operation.threadId, `foreground-transfer:${operation.id}:${transfer.revision}:${decision}`); await refresh(); if (decision === 'continue') await onOpenBackgroundWork?.(); } catch (error) { setError(messageOf(error)); } finally { setBusy(false); } };
-  const transferPanel = transfer ? <div className="foreground-transfer" data-transfer-state={transfer.state}><strong>Continue in background</strong><p className="muted">{transfer.state === 'PENDING' ? <>The foreground wait ended. The original process is under background custody while you choose; without a choice it is stopped after one minute. Continuing never promises survival after Gen closes; the background deadline is {new Date(transfer.deadlineMs).toLocaleString()}.</> : transfer.state === 'CONTINUED' ? 'This original process continues in Background work. It does not survive Gen closing unless a separately approved supervisor is proven.' : transfer.state === 'TERMINATED' ? 'Termination of the original process was requested; inspect Background work for the observed outcome.' : transfer.state === 'SUPERSEDED' ? 'The process finished before a transfer choice was needed.' : 'The transfer choice expired; inspect Background work for the exact outcome.'}</p>{transfer.state === 'PENDING' && <div className="decision-actions"><button type="button" className="quiet" disabled={busy} onClick={() => void decideTransfer('terminate')}>Terminate process</button><button type="button" className="primary" disabled={busy} onClick={() => void decideTransfer('continue')}>Continue in background</button></div>}</div> : null;
-  if (operation.status === 'succeeded' || operation.status === 'failed' || operation.status === 'cancelled') {
-    const status = operation.status === 'succeeded' ? 'Succeeded' : operation.status === 'failed' ? 'Failed' : 'Cancelled';
-    return <section className="decision operation-outcome" data-operation-id={operation.id} data-operation-status={operation.status} aria-label="Operation outcome">{transferPanel}<details className="operation-receipt"><summary>
-      {operation.status === 'succeeded' ? <Check size={15} aria-hidden="true" /> : operation.status === 'failed' ? <X size={15} aria-hidden="true" /> : <CircleStop size={15} aria-hidden="true" />}
-      <span className="operation-outcome-status">{status}</span><span className="operation-outcome-caption">{caption}</span><ChevronDown size={14} className="operation-outcome-chevron" aria-hidden="true" />
-    </summary><div className="operation-receipt-evidence"><p>{caption}</p><OperationExecutionPolicy kind={operation.kind}/><details><summary>Changes and preconditions</summary><pre>{JSON.stringify({ description: operation.description, kind: operation.kind, args: operation.args, resources: operation.resourceIds, preconditions: operation.preconditions }, null, 2)}</pre></details>{operation.result !== undefined && <details><summary>Executor result</summary><pre>{display(operation.result)}</pre></details>}{operation.error && <p className="error-text">{operation.error}</p>}<ActionDetails threadId={operation.threadId} invocationId={`operation:${operation.id}@${operation.revision}`} observationKey={observationKey} /><OperationExecutionReviewPanel operation={operation} owner={owner} lazy /></div></details></section>;
-  }
-  return <section className="decision" data-operation-id={operation.id} aria-label={approve ? 'Operation approval' : 'Operation outcome'}>{transferPanel}<header><span className="pending-dot" />{reconcile ? 'Inspect uncertain outcome' : approve ? 'Review operation' : 'Operation receipt'}<span className="badge">{approve ? 'Approval needed' : operation.status}</span></header><p>{caption}</p><OperationExecutionPolicy kind={operation.kind}/><details><summary>Changes and preconditions</summary><pre>{JSON.stringify({ description: operation.description, kind: operation.kind, args: operation.args, resources: operation.resourceIds, preconditions: operation.preconditions }, null, 2)}</pre></details>{operation.result !== undefined && <details><summary>Executor result</summary><pre>{display(operation.result)}</pre></details>}{operation.error && <p className="error-text">{operation.error}</p>}<ActionDetails threadId={operation.threadId} invocationId={`operation:${operation.id}@${operation.revision}`} observationKey={observationKey} />{approve && operation.kind === 'repository.test' && <OperationProjectTrust key={trustKey} operation={operation} owner={owner} ownerKey={trustKey} onReady={setProjectTrust}/>}{operation.kind === 'repository.test' && (operation.status === 'running' || operation.status === 'prepared' && operation.approved) && <OperationProjectTrustStatus key={trustKey} operation={operation} owner={owner} ownerKey={trustKey}/>}<OperationExecutionReviewPanel operation={operation} owner={owner} refreshToken={projectTrust}/>{reconcile && <p className="muted">{unresolved ? 'The outcome could not be observed. Mark it failed or cancelled to release this task, or inspect again.' : 'Inspect the actual outcome before resuming. Reconciliation reads evidence without repeating this operation.'}</p>}{error && <p role="status" className="error-text">{error}</p>}{(approve || reconcile) && <div className="decision-actions">{approve && <button className="quiet" disabled={busy} onClick={() => void execute('operation.reject')}>Decline operation</button>}<button className={approve ? 'primary' : 'secondary'} disabled={busy || approve && !trustReady} onClick={() => void execute(reconcile ? 'operation.reconcile' : 'operation.approve')}>{busy ? 'Checking…' : reconcile ? 'Inspect outcome' : 'Approve operation'}{approve && <Check size={14} />}</button>{reconcile && unresolved && <><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'cancelled')}>Mark outcome cancelled</button><button className="quiet" disabled={busy} onClick={() => void execute('operation.reconcile', 'failed')}>Mark outcome failed</button></>}</div>}</section>;
-}
-
-function ResourcePicker({ threadId, close, refresh, opener }: { threadId: string; close: () => void; refresh: () => Promise<void>; opener: HTMLElement | null }) {
-  useEffect(() => () => { requestAnimationFrame(() => { if (opener?.isConnected && document.activeElement === document.body) opener.focus({ preventScroll: true }); }); }, [opener]);
-  const [path, setPath] = useState('');
-  const [kind, setKind] = useState('project');
-  const [writable, setWritable] = useState(false);
-  const [error, setError] = useState('');
-  const [busy, setBusy] = useState(false);
-  return <Dialog title="Add a resource" close={close}><p className="muted">Choose a local file, project, or SQLite database for this thread. Access is scoped to the path you grant.</p><form onSubmit={event => { event.preventDefault(); setBusy(true); void command('resource.grant', { path, kind, writable }, threadId).then(async () => { await refresh(); close(); }).catch(error => setError(messageOf(error))).finally(() => setBusy(false)); }}><label className="field">Resource type<Select aria-label="Resource type" value={kind} onValueChange={setKind} options={[{value:"project",label:"Project folder"},{value:"file",label:"File"},{value:"database",label:"SQLite database"},{value:"export",label:"Export folder"}]}/></label><label className="field">Absolute local path<input autoFocus required value={path} onChange={event => setPath(event.target.value)} placeholder="C:\Users\you\Documents\project" /></label><label className="check-field"><input type="checkbox" checked={writable} onChange={event => setWritable(event.target.checked)} />Allow approved changes</label><p className="muted">Mutations still require approval for each prepared operation.</p>{error && <p role="alert" className="error-text">{error}</p>}<footer className="dialog-actions"><button type="button" className="quiet" onClick={close}>Cancel</button><button className="primary" disabled={busy}>{busy ? 'Granting…' : 'Add resource'}</button></footer></form></Dialog>;
-}
-
 // Workspace-error banners exit through ui-item-out before unmounting (spec B1).
 // The render prop receives the leaving flag so callers can set data-leaving
 // without cloneElement, which the UI architecture lint policy forbids.
@@ -213,74 +136,6 @@ function DeferredUnmount({open,render}:{open:boolean;render:(leaving:boolean,onE
  }
  if(open)return render(false,()=>setLeaving(false));
  return leaving?render(true,()=>setLeaving(false)):null;
-}
-function SideThreadComposer({thread,modelId,refresh,onSendError,spellcheck}:{thread:Thread;modelId:string;refresh:()=>Promise<void>;onSendError?:(payload:SendErrorPayload)=>void;spellcheck?:boolean}){
- const key=`side-draft:${thread.sideParentId??threadParent(thread)}:${thread.id}`,[draft,setDraft]=useState(''),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[error,setError]=useState(''),pendingSend=useRef(commandIdentity());
- useEffect(()=>{let active=true;void journalRead<string>(key).then(value=>{if(active){setDraft(value??'');setReady(true);}}).catch(()=>{if(active)setError('Draft recovery failed. Keep this panel open.');});return()=>{active=false;};},[key]);
- useEffect(()=>journalSubscribe(key,value=>setDraft(typeof value==='string'?value:'')),[key]);
- const working=Boolean(thread.runId)||thread.status==='working';
- return <form className="canvas-side-composer" onSubmit={event=>{event.preventDefault();if(!ready||busy||working||!modelId||!draft.trim())return;const generation=journalGeneration(key),content=draft.trim(),sendPayload={content,modelId},payload:SendErrorPayload={content,modelId,threadId:thread.id,retry:()=>command('message.send',sendPayload,thread.id,pendingSend.current.issue({type:'message.send',threadId:thread.id,payload:sendPayload})),accepted:async()=>{pendingSend.current.settle();await journalCompareAndSwap(key,generation,'');}};let accepted=false;setBusy(true);setError('');void payload.retry().then(()=>{accepted=true;return payload.accepted();}).then(()=>refresh()).catch(cause=>{console.error(cause);if(accepted)setError(acceptedSendUpdateError);else{onSendError?.(payload);if(!onSendError)setError(messageOf(cause));}}).finally(()=>setBusy(false));}}><label className="sr-only" htmlFor={`side-message-${thread.id}`}>Message to {displayThreadTitle(thread)}</label><textarea id={`side-message-${thread.id}`} aria-label={`Message to ${displayThreadTitle(thread)}`} spellCheck={spellcheck === true} placeholder="Ask a side question…" disabled={!ready} value={draft} onChange={event=>{const value=event.target.value;setDraft(value);void journalWrite(key,value).catch(()=>setError('Draft could not be stored. Keep this panel open.'));}}/><div><small>Side conversation · independent draft</small><button className="secondary" disabled={busy||!ready||working||!modelId||!draft.trim()}>Send</button></div>{error&&<p role="alert" className="error-text">{error}</p>}</form>;
-}
-function CanvasThread({sharedComposers,thread,snapshot,visible,blocked,refresh,setup,openResource,inspectChanges,reportError,selectProject,liveMessages}:{sharedComposers?:SharedAgentComposers;thread:Thread;snapshot:Snapshot;visible:boolean;blocked:boolean;refresh:()=>Promise<void>;setup:()=>void;openResource:(id:string,opener?:HTMLElement|null)=>void;inspectChanges:()=>void;liveMessages:ReadonlySet<string>;selectProject?:(id:string|undefined,opener?:HTMLElement|null,prepare?:PrepareThread)=>void;reportError:(error:string)=>void}){
- const findScope=useRef<HTMLDivElement>(null),findTranscript=useRef<HTMLDivElement>(null);
- const [models,setModels]=useState<ModelInfo[]>([]),[modelId,setModelId]=useState(thread.modelId??''),[busy,setBusy]=useState(false),[error,setError]=useState(''),[history,setHistory]=useState(60),detached=useDetachedSurface({kind:'thread',threadId:thread.id}),pending=usePendingSurface({kind:'thread',threadId:thread.id});const readOnly=delegatedThread(thread),held=Boolean(detached||pending||blocked),request=useRef(0),sideSend=useRef<{submission:string;createId:string;sendId:string;threadId?:string;key?:string;generation?:string}|null>(null);
- const [canvasResolution,setCanvasResolution]=useState<ComposerModelResolution>({});
- const projectContext=useProjectContext(thread.projectId,thread.id,thread.workspaceId);
- const owner=`${thread.id}:${thread.accountId??'legacy'}:${thread.modelId??''}:${thread.projectId??''}`;
- // Stable key for the effect below: useProjectContext returns a fresh object
- // identity after every refetch, so depending on it directly re-ran the catalog
- // load dozens of times per conversation and tripped the server rate limiter.
- const projectContextKey=JSON.stringify([projectContext.context?.project.id??null,projectContext.context?.project.authority??null,projectContext.context?.project.name??null]);
- // The journal lookup is shared across every catalog reload for this thread:
- // re-reading it per load let repeated effect re-runs abort the slow reads
- // before resolution ever landed, leaving the composer without a model.
- const choiceJournal=useRef<{thread:string;promise:Promise<[string|undefined,string|undefined,string|undefined]>}|null>(null);
- // Catalog loads are shared per thread with a short reuse window: effect refires
- // otherwise fired a fresh /api/models request every time (45 in one CI trace),
- // tripping the server rate limiter. The fetch is deliberately not aborted with
- // the effect generation: aborting the shared in-flight read starved every
- // consumer, and staleness is already guarded by the generation checks below.
- const catalog=useRef<{key:string;time:number;promise:Promise<Awaited<ReturnType<typeof getModels>>>}|null>(null);
- // A failed send never renders its exception text: the transcript shows a
- // fixed-copy row whose Try again re-dispatches the retained payload; a
- // host-reported failure (thread.error) retries by resuming the run.
- const [sendError,setSendError]=useState<{payload:SendErrorPayload|null;attempts:number}|null>(null);
- useEffect(()=>{setSendError(null);},[thread.id]);
- const reportSendError=(payload:SendErrorPayload)=>{setSendError(current=>({payload,attempts:current?.payload?.content===payload.content?current.attempts:0}));};
- const retrySend=()=>{const failed=sendError;if(busy||failed===null&&!thread.error)return;const payload=failed?.payload??null;let accepted=false;setBusy(true);setError('');void (payload?payload.retry():command('run.resume',{modelId},thread.id)).then(async()=>{accepted=true;setSendError(null);await payload?.accepted();await refresh();}).catch(cause=>{console.error(cause);if(accepted)setError(payload?acceptedSendUpdateError:'The run was resumed, but the conversation could not finish updating.');else setSendError({payload,attempts:(failed?.attempts??0)+1});}).finally(()=>setBusy(false));};
- const projectDefaultsStamp=thread.projectId?JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults):'';
- useEffect(()=>{
-  if(readOnly||!visible)return;let controller:AbortController|undefined;
-  const load=async(force=false,target?:AccountAuthTarget,attempt=0)=>{const generation=++request.current;controller?.abort();const control=new AbortController();controller=control;
-   try{const key=`${thread.id}|${thread.modelId??''}|${thread.accountId??''}|${force?'1':'0'}|${target?`${target.accountId}/${target.providerId}`:''}`;if(force||catalog.current?.key!==key||Date.now()-catalog.current.time>5000){const promise=getModels(force,thread.id,control.signal,target,`${thread.accountId??''}/${thread.modelId??''}`);catalog.current={key,time:Date.now(),promise};promise.catch(()=>{if(catalog.current?.promise===promise)catalog.current=null;});}const value=await catalog.current.promise;if(generation!==request.current||control.signal.aborted)return;setModels(current=>mergeAccountModels(current,value.models,target));
-    const bound=hasPinnedAccount(thread,snapshot);
-    if(!target&&!bound){
-     const preferences=getPreferences(snapshot.settings),authority=thread.projectId?projectContext.context?.project.authority:undefined;
-     const entry=thread.projectId&&authority?projectModelDefaultFor(preferences,authority,thread.projectId):null;
-     if(choiceJournal.current?.thread!==thread.id){const promise=Promise.all([journalRead<string>(modelChoiceKey(thread.id)),journalRead<string>('thinking:'+thread.id),journalRead<string>(thinkingExplicitKey(thread.id))]);choiceJournal.current={thread:thread.id,promise};promise.catch(()=>{if(choiceJournal.current?.promise===promise)choiceJournal.current=null;});}
-     const [choice,thinking,explicitFlag]=await choiceJournal.current.promise;
-     if(generation!==request.current||control.signal.aborted)return;
-     const resolved=resolveNewThreadModel({bound:false,explicitModelId:(typeof choice==='string'&&choice)||thread.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:entry,globalModelId:snapshot.settings.modelId,catalog:value.models});
-     setCanvasResolution({source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:entry?.thinkingLevel??'',projectId:thread.projectId??null,projectName:thread.projectName??projectContext.context?.project.name??'',projectDefault:entry,projectColor:thread.projectId&&authority?projectColor(authority,thread.projectId,preferences.projectColors):undefined});
-     setModelId(current=>resolved.modelId||(resolved.source==='project-unavailable'?'':value.models.some(model=>model.id===current)?current:value.models[0]?.id??''));
-    }else{setCanvasResolution({source:bound?'bound':undefined});setModelId(current=>target?current:value.models.some(model=>model.id===current)?current:thread.modelId??value.models[0]?.id??'');}
-    setError(value.error??'');}
-   catch(cause){if(generation===request.current&&!control.signal.aborted){if(target&&!(cause instanceof ApiError&&cause.code==='RATE_LIMITED'))setModels(current=>mergeAccountModels(current,[],target));setError(messageOf(cause));
-    // Retry transient catalog failures with backoff: the effect dependencies are
-    // intentionally stable now, so without a retry a single failed fetch (server
-    // restart, rate limit) would leave the composer without a model permanently.
-    if(attempt<6)window.setTimeout(()=>{if(generation===request.current&&!control.signal.aborted)void load(force,target,attempt+1);},1000*2**attempt);}}
-  };
-  void load();const unsubscribe=onAccountCatalogChanged(async target=>{if((thread.accountId??null)===target.accountId&&thread.modelId?.split('/')[0]===target.providerId)await load(true,target);});const unsubscribeChoice=journalSubscribe(modelChoiceKey(thread.id),()=>{choiceJournal.current=null;});
-  return()=>{unsubscribe();unsubscribeChoice();request.current++;controller?.abort();};
- },[owner,readOnly,visible,projectContextKey,projectDefaultsStamp]);
- const messages=snapshot.messages.filter(message=>message.threadId===thread.id),working=Boolean(thread.runId)||thread.status==='working';
- const run=async(action:()=>Promise<void>)=>{setBusy(true);try{await action();}finally{setBusy(false);}};
- return <SourceWorkbenchProvider snapshot={snapshot} active={visible&&!held&&!readOnly&&!threadParent(thread)} owner={{threadId:thread.id,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null}} ownerEpoch={`${thread.epoch}:${thread.accountId??''}:${visible}:${held}`}><div ref={findScope} className={`canvas-thread${readOnly?' canvas-thread-delegate':''}`}><div className="canvas-thread-status">{readOnly?'Delegated agent':threadParent(thread)?'Side conversation':'Main conversation'} · {threadStatus(thread)}{detached&&<button className="quiet" onClick={()=>void window.harnessDesktop?.focus(detached.id)}>Focus native window</button>}</div><ConversationFind ownerKey={thread.id} transcript={findTranscript} scope={findScope} active={visible} empty={!messages.length} onLoadEarlier={messages.length>history?()=>setHistory(value=>value+60):undefined}/>{visible&&<div ref={findTranscript} className="canvas-thread-transcript" role="log" aria-label={`${displayThreadTitle(thread)} messages`}>{messages.length>history&&<button className="quiet" onClick={()=>setHistory(value=>value+60)}>Load earlier messages</button>}{messages.slice(-history).map(message=><div key={message.id} data-message-id={message.id} data-arrival={liveMessages.has(message.id)?'true':undefined} data-conversation-text className={`message message-${message.role}`}><span className="sr-only">{message.role}</span><CopyButton text={message.content} label="Copy message"/>{message.role==='assistant'?<SourceMessage id={message.id} threadId={message.threadId} text={message.content}><Markdown text={message.content}/></SourceMessage>:message.role==='user'?<UserPromptDisclosure text={message.content}/>:<Markdown text={message.content}/>}{message.ciFailure&&<CiMessageChip failure={message.ciFailure}/>}</div>)}{!messages.length&&<p className="muted">No messages yet.</p>}{error&&<p role="alert" className="error-text">{error}</p>}{(sendError||thread.error)&&<div className="send-error-row" role="alert"><AlertCircle size={14} aria-hidden="true"/><span>{(sendError?.attempts??0)>0?'Still can’t send this message. ':'This message could not be sent. '}<button type="button" className="send-error-retry" disabled={busy||!modelId&&!(sendError?.payload?.modelId)} onClick={retrySend}>Try again.</button></span></div>}{!readOnly&&working&&<button className="quiet" disabled={busy} onClick={()=>void run(async()=>{await stopConversation(thread, sharedComposers);await refresh();}).catch(cause=>setError(messageOf(cause)))}>Stop</button>}{!readOnly&&['stopped','interrupted','failed'].includes(thread.status)&&<button className="secondary" disabled={busy||!modelId} onClick={()=>void run(async()=>{await command('run.resume',{modelId},thread.id);await refresh();}).catch(cause=>setError(messageOf(cause)))}>Resume</button>}</div>}{visible&&<><VerificationPanel threadId={thread.id}/><ToolProgramPanel threadId={thread.id} ownerKey={JSON.stringify([thread.id,thread.runId,thread.epoch,thread.accountId??null,thread.projectId??null,thread.workspaceId??null])}/></>}{visible&&<ControlConsentPanel threadId={thread.id}/>}{visible&&!readOnly&&thread.projectId&&<DependencyCheckCard key={thread.id} threadId={thread.id} projectId={thread.projectId}/>}{readOnly?<div className="canvas-thread-readonly">Read-only transcript.</div>:<div inert={held} style={{display:'contents'}}>{threadParent(thread)?<SideThreadComposer thread={thread} modelId={modelId} refresh={refresh} onSendError={reportSendError} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:<Composer restoredSurface sharedComposers={sharedComposers} selectProject={selectProject} key={thread.id} thread={thread} snapshot={snapshot} models={models} modelId={modelId} setModelId={id=>{setModelId(id);choiceJournal.current=null;void journalWrite(modelChoiceKey(thread.id),id).catch(()=>setError('The model choice could not be saved.'));}} modelResolution={canvasResolution} ensureThread={async prepare=>{await prepare(thread.id);return thread.id;}} busy={busy} runAction={run} refresh={refresh} setup={setup} openResource={openResource} inspectChanges={inspectChanges} reportError={reportError} onSendError={reportSendError} predictionBlocked={held||!visible} onSide={async content=>{if(!content.trim())return;const submission=`${content}${modelId}`;let flow=sideSend.current;if(flow?.submission!==submission)flow=sideSend.current={submission,createId:crypto.randomUUID(),sendId:crypto.randomUUID()};if(!flow.threadId){const receipt=await command('thread.create',{sideParentId:thread.id,title:content.slice(0,65)},undefined,flow.createId);const side=receipt.result as Thread,key=`side-draft:${thread.id}:${side.id}`,generation=await journalWrite(key,content);flow.threadId=side.id;flow.key=key;flow.generation=generation;await refresh();}await command('message.send',{content,modelId},flow.threadId,flow.sendId);await journalCompareAndSwap(flow.key!,flow.generation!,'');sideSend.current=null;await refresh();}}/>}</div>}</div></SourceWorkbenchProvider>;
-
-}
-function stopConversation(thread: Thread, composers?: SharedAgentComposers) {
- return composers ? composers.stop({kind: 'conversation', threadId: thread.id, modelId: thread.modelId ?? null, working: Boolean(thread.runId) || thread.status === 'working'}) : command('run.stop', {}, thread.id);
 }
 export interface AppProps {registerDock?:(el:HTMLElement|null)=>void;onDirtyWidgetChange?:(id:string,threadId:string,dirty:boolean,discard?:()=>Promise<void>)=>void;onComposerChangesAvailability?:ComposerChangesAvailability;sharedComposers?:SharedAgentComposers;embeddedThreadId?:string;embeddedActive?:boolean;onRequestThread?:(id:string)=>void;liveUsage?:{open:boolean;toggle:()=>void};modelPickerRequest?:{id:number;threadId?:string};hostWorkspaceContext?:WorkspaceContextValue;projectOverviewHost?:{planVisible:boolean;openTool:(kind:'plan'|'diff')=>void};onRequestWorkspaceTool?:(kind:WorkspaceContextValue['activeTab'],resourceId?:string,artifactId?:string)=>void;onOpenBackgroundWorkRequest?:()=>Promise<void>}
 export function App(props:AppProps={}) {
