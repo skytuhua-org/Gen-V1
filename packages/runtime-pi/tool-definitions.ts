@@ -69,9 +69,11 @@ export function createHostTools(domain: readonly ToolMetadata[], call: (toolCall
     if (!/^[a-z][a-z0-9_]*$/.test(tool.name) || ["bash", "powershell", "read", "write", "edit", "find", "grep", "ls", "codemode", "tool_search"].includes(tool.name) || seen.has(tool.name)) throw new HarnessError("PI_TOOL_POLICY", "Invalid or duplicate host tool metadata.");
     if (tool.parameters?.type !== "object" || "_def" in tool.parameters || typeof tool.parameters.parse === "function") throw new HarnessError("PI_TOOL_POLICY", "Pi tools require object JSON Schemas, never Zod instances.");
     seen.add(tool.name);
+    const parameters = { ...tool.parameters };
+    delete parameters.$schema;
     return {
       name: tool.name, label: tool.name, description: tool.description, promptSnippet: tool.description,
-      parameters: Type.Unsafe(tool.parameters) as ToolDefinition["parameters"], executionMode: "sequential",
+      parameters: Type.Unsafe(parameters) as ToolDefinition["parameters"], executionMode: "sequential",
       async execute(toolCallId, args, signal) {
         if (signal?.aborted) throw new Error("Pi tool call aborted.");
         const value = await call(toolCallId, tool.name, args as Record<string, unknown>, signal);

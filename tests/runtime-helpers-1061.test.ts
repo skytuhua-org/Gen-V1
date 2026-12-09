@@ -63,6 +63,15 @@ describe('createHostTools',()=>{
   expect(JSON.parse(result.content[0].text)).toEqual({count:2});
   expect(result.details).toEqual({count:2});
  });
+ it('omits nonsemantic schema declarations without mutating tool metadata',()=>{
+  const parameters={$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false};
+  const tools=createHostTools([{name:'schema_tool',description:'schema fixture',parameters}],async()=>null);
+  expect(tools.length).toBeGreaterThan(20);
+  for(const tool of tools) expect(tool.parameters).not.toHaveProperty('$schema');
+  const wrapped=tools.find(tool=>tool.name==='schema_tool')!;
+  expect(wrapped.parameters).toMatchObject({type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false});
+  expect(parameters).toHaveProperty('$schema');
+ });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
   ['reserved name',[{name:'bash',description:'d',parameters:{type:'object'}}]],
