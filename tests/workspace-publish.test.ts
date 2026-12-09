@@ -425,6 +425,40 @@ it('fences recovered commits: crash adoption refuses later unreviewed heads befo
  expect(execute).not.toHaveBeenCalled();
 });
 
+it('completes the metadata-only link after legitimate later branch movement once push and PR are confirmed',async()=>{
+ // With commit, push and PR all confirmed, no content write remains: the
+ // produced-head fence must not block the link record after the user advances
+ // the branch, while the pull request identity validation still binds.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'confirmed',head:next},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'not-started'}},
+  result:{url:createdPull.url,number:12,head:next,repo:'example/fixture'},
+ }));
+ // The branch advanced beyond the recovered publish commit after the draft PR existed.
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head:'f'.repeat(40),revision:nextRevision}));
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ const operation=await fixture.publish.execute('project',validRequest);
+ expect(operation.steps.link.state).toBe('confirmed');
+ expect(execute).not.toHaveBeenCalled();
+ expect(fixture.github.details).toHaveBeenCalled();
+ expect(fixture.store.get('linkedPullRequest',JSON.stringify(['project','thread','example/fixture',12]))).toMatchObject({repo:'example/fixture'});
+});
+
+it('still fences branch advancement while a content write remains unfinished',async()=>{
+ // Same shape as the link-only case, but with push/pr unfinished: the resume
+ // could still push, so the produced-head fence must refuse the moved branch.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'confirmed',head:next},push:{state:'not-started'},pr:{state:'not-started'},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head:'f'.repeat(40),revision:nextRevision}));
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(execute).not.toHaveBeenCalled();
+});
+
 it('keeps a journal-confirmed commit uncertain when the produced-head evidence is missing',async()=>{
  const fixture=await uncertainFixture({status:'confirmed',type:'project.commit'});
  const inspected=await fixture.publish.inspectOperation('project','thread');

@@ -350,9 +350,12 @@ export class PublishService {
         const paths = resumedStatus.files.map((file) => file.path);
         if (paths.length && (request.selectedPaths.length !== paths.length || !paths.every((path) => request.selectedPaths.includes(path))))
           throw new HarnessError('REVISION_CHANGED', 'The reviewed file selection does not match the working copy.');
-      } else if (existing.steps.commit.head !== undefined && resumedStatus.head !== existing.steps.commit.head) {
-        // The publish commit landed, but later commits entered the branch; the
-        // push would carry content the approval never covered.
+      } else if (existing.steps.commit.head !== undefined && resumedStatus.head !== existing.steps.commit.head
+        && (existing.steps.push.state !== 'confirmed' || existing.steps.pr.state !== 'confirmed')) {
+        // The publish commit landed, but later commits entered the branch; a
+        // push would carry content the approval never covered. Once push and
+        // PR are both confirmed no content write remains — only the metadata
+        // link record — so legitimate later branch movement must not fence it.
         throw new HarnessError('REVISION_CHANGED', 'The branch advanced beyond the reviewed publish commit. Refresh before publishing.');
       }
       return this.serialized(request.id, () => this.run(existing, resumedStatus));
