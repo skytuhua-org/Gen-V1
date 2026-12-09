@@ -188,3 +188,10 @@
 .integration-error-details { font-size:12px;color:var(--muted);margin:2px 0; }
 .integration-error-details summary { cursor:pointer; }
 .integration-recheck { margin-left:8px; }
+
+.settings-row-reveal { display:grid;grid-template-rows:0fr;opacity:0;transition:grid-template-rows var(--ui-motion-popup-enter) var(--ui-ease-enter),opacity var(--ui-motion-popup-enter) var(--ui-ease-enter); }
+.settings-row-reveal[data-open="true"] { grid-template-rows:1fr;opacity:1; }
+.settings-row-reveal>.settings-row { overflow:hidden;min-height:0;transform:translateY(-4px);transition:transform var(--ui-motion-popup-enter) var(--ui-ease-enter); }
+.settings-row-reveal[data-open="true"]>.settings-row { transform:none; }
+@media(prefers-reduced-motion:reduce) { .settings-row-reveal,.settings-row-reveal>.settings-row { transition:none; } }
+:root:is([data-motion="reduced"],[data-motion="off"]) .settings-row-reveal,:root:is([data-motion="reduced"],[data-motion="off"]) .settings-row-reveal>.settings-row { transition:none; }
