@@ -4,6 +4,16 @@ Pilot reduction under issue #3760 (T02): the machine-generated log bulk that
 accumulated under this provenance tree during the v3 milestone era was reduced
 to the files that remain load-bearing.
 
+## What was removed (third slice: residual uncited v3 platform evidence)
+
+410 residual uncited machine-generated files (~14 MB) across `m05-platform-*/`,
+`m05-review-inputs/`, `m03-final/` and `m14/`: CI-run screenshots, admission
+logs and review fixture inputs. Every file verified unreferenced both outside
+the provenance tree AND unbound by any in-tree verification receipt
+(`boundedLogRef`/`artifactRef` cross-check); `m12-artifacts/` excluded because
+benchmark tests pin its digests, and `m01-current-*` excluded because receipts
+bind them.
+
 ## What was removed (second slice, same PR series)
 
 499 machine-generated browser-run artifacts (~118 MB) under `m15-artifacts/` —
