@@ -2,6 +2,7 @@ import {useEffect,useId,useLayoutEffect,useRef,useState,type ReactNode} from 're
 import {Popover} from '../../../packages/ui-shell/Popover';
 import '../../../packages/ui-shell/controls.css';
 import './source-workbench.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 export interface VisibleSourceSelection {start:number;end:number;text:string}
 export type SourceSelectionAction = 'ask'|'attach'|'open';
 /** Offsets are JavaScript UTF-16 code units in canonical source, not DOM offsets.
@@ -202,7 +203,7 @@ export function SourceSelectionActions({children,text,enabled,onAction,onOpenCan
         setCandidate(current=>current&&sameRange(current.range)?null:current);
       }
     }
-    catch(cause){if(version===revision.current)setError(cause instanceof Error?cause.message:'Source could not be captured.');}
+    catch(cause){if(version===revision.current)setError(errorMessage(cause, 'Source could not be captured.'));}
     finally{if(version===revision.current)setBusy(false);}
   }
   async function openCanonical(){
@@ -212,7 +213,7 @@ export function SourceSelectionActions({children,text,enabled,onAction,onOpenCan
     setBusy(true);
     setError('');
     try{await open();}
-    catch(cause){if(version===revision.current)setError(cause instanceof Error?cause.message:'Canonical source is unavailable.');}
+    catch(cause){if(version===revision.current)setError(errorMessage(cause, 'Canonical source is unavailable.'));}
     finally{if(version===revision.current)setBusy(false);}
   }
   return <div className="source-selection" data-escape-scope={candidate?'source-selection':undefined}><div ref={root} tabIndex={enabled?0:undefined} className="source-selection-text" aria-keyshortcuts="shift+ArrowRight control+a shift+f10" aria-describedby={describedBy} data-selection={candidate?'active':undefined}>{children}</div>

@@ -11,6 +11,7 @@ export interface SelectProps {
   options: readonly SelectOption[];
   'aria-label': string;
   'aria-invalid'?: AriaAttributes['aria-invalid'];
+  'aria-describedby'?: string;
   id?: string;
   name?: string;
   form?: string;
@@ -18,7 +19,7 @@ export interface SelectProps {
   required?: boolean;
 }
 
-export function Select({ value, onValueChange, options, 'aria-label': label, 'aria-invalid': suppliedInvalid, id, name, form, disabled, required }: SelectProps) {
+export function Select({ value, onValueChange, options, 'aria-label': label, 'aria-invalid': suppliedInvalid, 'aria-describedby': describedBy, id, name, form, disabled, required }: SelectProps) {
   const anchor = useRef<HTMLButtonElement>(null), content = useRef<HTMLDivElement>(null);
   const native = useRef<HTMLSelectElement>(null), initial = useRef(value), change = useRef(onValueChange);
   change.current = onValueChange;
@@ -73,7 +74,7 @@ export function Select({ value, onValueChange, options, 'aria-label': label, 'ar
   }, []);
   return <span className="ui-select">
     <button ref={anchor} id={id} type="button" role="combobox" aria-label={label} aria-expanded={open && !effectivelyDisabled}
-      aria-invalid={showInvalid ? true : suppliedInvalid} aria-describedby={showInvalid ? errorId : undefined}
+      aria-invalid={showInvalid ? true : suppliedInvalid} aria-describedby={[showInvalid ? errorId : '', describedBy ?? ''].filter(Boolean).join(' ') || undefined}
       aria-controls={open ? listId : undefined} aria-haspopup="listbox" aria-required={required} disabled={disabled}
       title={displayLabel || undefined}
       className="ui-select-trigger" onClick={() => { start.current = 'selected'; navigation.reset(); setOpen(!open); }}

@@ -58,16 +58,16 @@ test('actual App sidebar Usage opens canonical modal and retains the conversatio
  await expect(modal(page)).not.toContainText('Thread memory');await page.keyboard.press('Escape');await expect(draft).toHaveValue('Preserve this draft');
  expect(h.commands.filter(x=>x.type==='thread.create'||x.type==='message.send')).toHaveLength(0);
 });
-for(const width of [375,768,1440])test(`actual App live usage launcher starts closed and toggles the summary at ${width}px`,async({page})=>{
+for(const width of [375,768,1440])test(`actual App live usage launcher starts closed and toggles the direct summary launcher at ${width}px`,async({page})=>{
  await page.setViewportSize({width,height:900});await host(page);
- const summary=page.getByRole('region',{name:'Live usage',exact:true});
+ const summary=page.getByRole('region',{name:'Live usage',exact:true}),open=summary.getByRole('button',{name:'Open Usage details',exact:true});
  await expectLiveUsageAccess(page);await expectLiveUsagePressed(page,page,'Show live usage','false');await expect(summary).toBeHidden();await expect(modal(page)).toHaveCount(0);
  await clickLiveUsage(page,page,'Show live usage');await expectLiveUsagePressed(page,page,'Hide live usage','true');await expect(summary).toBeVisible();
- await summary.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(summary.getByRole('region',{name:'Runtime usage details'})).toBeVisible();
+ await expect(open).toBeVisible();await expect(open).toContainText('7 input tokens');expect(await open.getAttribute('aria-expanded')).toBeNull();await expect(summary.getByRole('region',{name:'Runtime usage details'})).toHaveCount(0);
  await clickLiveUsage(page,page,'Hide live usage');await expect(summary).toBeHidden();await expectLiveUsagePressed(page,page,'Show live usage','false');
- await clickLiveUsage(page,page,'Show live usage');await expect(summary.getByRole('region',{name:'Runtime usage details'})).toBeVisible();
+ await clickLiveUsage(page,page,'Show live usage');await expect(open).toBeVisible();await expect(summary.getByRole('region',{name:'Runtime usage details'})).toHaveCount(0);
  await page.reload();await expectLiveUsagePressed(page,page,'Hide live usage','true');
- await expect(summary.getByRole('region',{name:'Runtime usage details'})).toBeVisible();
+ await expect(open).toBeVisible();await expect(summary.getByRole('region',{name:'Runtime usage details'})).toHaveCount(0);
  await clickLiveUsage(page,page,'Hide live usage');await expect(summary).toBeHidden();
  await expect.poll(()=>page.evaluate(()=>JSON.parse(localStorage.getItem('harness:task-tool-open:usage:v1') ?? 'null'))).toEqual({open:false});
  await page.reload();await expectLiveUsagePressed(page,page,'Show live usage','false');await expect(summary).toBeHidden();
@@ -79,41 +79,37 @@ test('actual App Live usage preference controls the composer launcher without op
  await launcher.click();await expect(summary).toBeVisible();
  h.snapshot.settings.preferences={...h.snapshot.settings.preferences,showUsageFooter:false};await h.publish();await expect(launcher).toHaveCount(0);await expect(summary).toBeHidden();
 });
-test('split conversation launchers control the shared summary for the active pane and restore shared open state after reload',async({page})=>{
+test('split conversation launchers control the shared direct launcher for the active pane and restore shared open state after reload',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  await host(page,{split:true});
  const first=page.locator('[data-split-view="thread:task-thread"]'),second=page.locator('[data-split-view="thread:other"]');
- const summary=page.getByRole('region',{name:'Live usage',exact:true}),launchers=page.locator('.composer-usage-launcher');
+ const summary=page.getByRole('region',{name:'Live usage',exact:true}),launchers=page.locator('.composer-usage-launcher'),open=summary.getByRole('button',{name:'Open Usage details',exact:true});
  await expect(launchers).toHaveCount(2);await expect(summary).toBeHidden();
  for(const pane of [first,second])await expectLiveUsagePressed(pane,page,'Show live usage','false');
  await first.getByRole('textbox',{name:'Message',exact:true}).fill('Keep the first pane draft');
  await clickLiveUsage(first,page,'Show live usage');
  await expectLiveUsagePressed(first,page,'Hide live usage','true');
- await expect(summary).toBeVisible();await expect(summary).toContainText('7 input tokens');
+ await expect(summary).toBeVisible();await expect(summary).toContainText('7 input tokens');expect(await open.getAttribute('aria-expanded')).toBeNull();
  await second.getByRole('textbox',{name:'Message',exact:true}).fill('Keep the second pane draft');
- await summary.getByRole('button',{name:'Inspect live usage',exact:true}).click();
- await summary.getByRole('button',{name:'Minimize live usage',exact:true}).click();
  await expect(summary.getByText('999 input tokens',{exact:true})).toBeVisible();
- await summary.getByRole('button',{name:'Inspect live usage',exact:true}).click();
  await expectLiveUsagePressed(second,page,'Hide live usage','true');
  await clickLiveUsage(second,page,'Hide live usage');await expect(summary).toBeHidden();
  await clickLiveUsage(second,page,'Show live usage');await expect(summary).toBeVisible();
- await summary.getByRole('button',{name:'Minimize live usage',exact:true}).click();await expect(summary.getByText('999 input tokens',{exact:true})).toBeVisible();
- await summary.getByRole('button',{name:'Inspect live usage',exact:true}).click();
- await summary.getByRole('button',{name:'Open Usage',exact:true}).click();await expect(modal(page)).toBeVisible();
+ await expect(summary.getByText('999 input tokens',{exact:true})).toBeVisible();await expect(summary.getByRole('region',{name:'Runtime usage details'})).toHaveCount(0);
+ await open.click();await expect(modal(page)).toBeVisible();
  await modal(page).getByRole('tab',{name:'Tokens',exact:true}).click();await expect(modal(page)).toContainText('Other synthetic owner');await expect(modal(page)).toContainText('999');
- await page.keyboard.press('Escape');
- await summary.getByRole('button',{name:'Minimize live usage',exact:true}).click();
+ await page.keyboard.press('Escape');await expect(open).toBeFocused();
  await page.reload();await expect(launchers).toHaveCount(2);await expect(summary).toBeVisible();
- await expect(summary.getByRole('button',{name:'Inspect live usage',exact:true})).toHaveAttribute('aria-expanded','false');
+ await expect(open).toBeVisible();expect(await open.getAttribute('aria-expanded')).toBeNull();
  for(const pane of [first,second])await expectLiveUsagePressed(pane,page,'Hide live usage','true');
  await expect(first.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep the first pane draft');
  await expect(second.getByRole('textbox',{name:'Message',exact:true})).toHaveValue('Keep the second pane draft');
 });
-test('actual App dock header remains a disclosure and its body opens the same Usage modal',async({page})=>{
- await host(page);await clickLiveUsage(page,page,'Show live usage');const summary=page.getByRole('region',{name:'Live usage',exact:true});
- await summary.getByRole('button',{name:'Inspect live usage',exact:true}).click();await summary.getByRole('button',{name:'Open Usage',exact:true}).click();
- await expect(modal(page)).toBeVisible();await page.keyboard.press('Escape');await expect(summary.getByRole('button',{name:'Open Usage',exact:true})).toBeFocused();
+test('actual App Live usage row is a direct launcher and opens the same Usage modal',async({page})=>{
+ await host(page);await clickLiveUsage(page,page,'Show live usage');const summary=page.getByRole('region',{name:'Live usage',exact:true}),open=summary.getByRole('button',{name:'Open Usage details',exact:true});
+ await expect(open).toBeVisible();expect(await open.getAttribute('aria-expanded')).toBeNull();await expect(summary.locator('.lucide-chevron-down')).toHaveCount(0);await expect(summary.locator('.lucide-arrow-up-right')).toHaveCount(1);
+ await open.click();await expect(modal(page)).toBeVisible();
+ await page.keyboard.press('Escape');await expect(open).toBeFocused();
 });
 test('actual App context portal protects IME, retains its owner command, and never infers a receipt',async({page})=>{
  const h=await host(page),opener=page.getByRole('button',{name:'Inspect context usage',exact:true});await opener.click();
@@ -190,13 +186,13 @@ for (const state of ['malformed','storage denied'] as const) test(`actual App Li
  }
 });
 
-test('actual App reads a saved open Live Usage object with the existing collapsed state',async({page})=>{
+test('actual App reads a saved open Live Usage object without reviving the retired disclosure',async({page})=>{
  await page.addInitScript(()=>{
   localStorage.setItem('harness:task-tool-open:usage:v1','{"open":true}');
   localStorage.setItem('harness:summary:usage:v1','{"collapsed":true}');
  });
  await host(page);
  await expectLiveUsagePressed(page,page,'Hide live usage','true');
- const summary=page.getByRole('region',{name:'Live usage',exact:true});
- await expect(summary.getByRole('button',{name:'Inspect live usage',exact:true})).toHaveAttribute('aria-expanded','false');
+ const summary=page.getByRole('region',{name:'Live usage',exact:true}),open=summary.getByRole('button',{name:'Open Usage details',exact:true});
+ await expect(open).toBeVisible();expect(await open.getAttribute('aria-expanded')).toBeNull();expect(await summary.getAttribute('data-collapsed')).toBeNull();await expect(summary.getByRole('region',{name:'Runtime usage details'})).toHaveCount(0);
 });

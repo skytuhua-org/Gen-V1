@@ -1,4 +1,5 @@
-import { useId, useRef, useState, useEffect, type CSSProperties } from 'react';
+import { useCallback, useId, useRef, useState, useEffect, type CSSProperties } from 'react';
+import { ChevronDown } from 'lucide-react';
 import type { RuntimeUsage } from '../../../packages/contracts';
 import { Popover } from '../../../packages/ui-shell/Popover';
 import { isComposing } from '../../../packages/ui-shell/list-navigation';
@@ -38,25 +39,41 @@ function categoryColor(label: string) {
   return `var(--context-${label === 'Tools & MCP' ? 'tools' : label.toLowerCase()})`;
 }
 
-function Category({ item, total, id }: { item: ContextCategoryReport & { width: number }; total: number; id: string }) {
+type ActiveCategory = { label: string; mode: 'preview' | 'committed' };
+
+function Category({ item, total, id, open, committed, anyOpen, onPreview, onClearPreview, onToggle, onClose }: {
+  item: ContextCategoryReport & { width: number }; total: number; id: string; open: boolean; committed: boolean; anyOpen: boolean;
+  onPreview: (label: string) => void; onClearPreview: (label: string) => void; onToggle: (label: string) => void; onClose: () => void;
+}) {
   const anchor = useRef<HTMLButtonElement>(null), detail = useRef<HTMLDivElement>(null);
-  const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false), [open, setOpen] = useState(false);
+  const [hovered, setHovered] = useState(false), [focused, setFocused] = useState(false), [previewSuppressed, setPreviewSuppressed] = useState(false);
+  const wasOpen = useRef(open);
   useEffect(() => {
-    if (!hovered && !focused) { setOpen(false); return; }
-    const timer = setTimeout(() => setOpen(true), 120); return () => clearTimeout(timer);
-  }, [hovered, focused]);
+    if (wasOpen.current && !open && (hovered || focused)) setPreviewSuppressed(true);
+    wasOpen.current = open;
+  }, [open, hovered, focused]);
+  useEffect(() => {
+    if (open || committed || previewSuppressed || (!hovered && !focused)) return;
+    const timer = setTimeout(() => onPreview(item.label), 120);
+    return () => clearTimeout(timer);
+  }, [open, committed, previewSuppressed, hovered, focused, onPreview, item.label]);
   return <div className="context-category-entry">
-    <button ref={anchor} className="context-category-row" type="button" aria-describedby={open ? id : undefined}
-      onPointerEnter={() => setHovered(true)} onPointerLeave={() => setHovered(false)} onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+    <button ref={anchor} className="context-category-row" type="button" data-open={open || undefined}
+      aria-expanded={committed} aria-controls={committed ? id : undefined} aria-describedby={open ? id : undefined}
+      onPointerEnter={() => { setHovered(true); setPreviewSuppressed(false); }}
+      onPointerLeave={() => { setHovered(false); if (!focused) onClearPreview(item.label); }}
+      onFocus={() => { setFocused(true); setPreviewSuppressed(false); }}
+      onBlur={() => { setFocused(false); if (!hovered) onClearPreview(item.label); }}
+      onClick={() => onToggle(item.label)}
       onKeyDown={event => {
         if (isComposing(event)) return;
-        if (event.key === 'Escape' && open) { event.preventDefault(); event.stopPropagation(); setOpen(false); }
+        if (event.key === 'Escape' && anyOpen) { event.preventDefault(); event.stopPropagation(); setPreviewSuppressed(true); onClose(); }
         if (open && (event.key === 'PageDown' || event.key === 'PageUp')) { event.preventDefault(); detail.current?.scrollBy({ top: event.key === 'PageDown' ? 100 : -100 }); }
       }}>
-      <i aria-hidden="true" style={{ '--context-color': categoryColor(item.label) } as CSSProperties} /><span>{item.label}</span><strong>{contextNumber(item.tokens)}</strong>
+      <i aria-hidden="true" style={{ '--context-color': categoryColor(item.label) } as CSSProperties} /><span>{item.label}</span><strong>{contextNumber(item.tokens)}</strong><ChevronDown className="context-category-chevron" size={14} strokeWidth={2} aria-hidden="true" />
     </button>
     <Popover anchor={anchor} contentRef={detail} open={open} getBoundary={()=>workareaBoundary(anchor.current)} width={220} height={Math.min(360, 90 + (item.subitems?.length ?? (item.label === 'Reserved' ? 1 : 0)) * 28)}
-      role="tooltip" id={id} className="context-category-detail" data-popover-motion onDismiss={() => setOpen(false)}>
+      role="region" aria-label={`${item.label} context breakdown`} id={id} className="context-category-detail" data-popover-motion onDismiss={() => {}}>
       <strong>{item.label}</strong><span>{detailFormatter.format(item.tokens)} tokens · {(item.tokens / total * 100).toFixed(1)}%</span>
       <div className="context-subitems">{item.subitems?.map((child, index) => <div className="context-subitem" key={index}><span>{child.label}</span><span>{detailFormatter.format(child.tokens)}</span></div>)}</div>
       {item.label === 'Reserved' && !item.subitems?.length && <span>Capacity reserved by the runtime.</span>}
@@ -66,11 +83,18 @@ function Category({ item, total, id }: { item: ContextCategoryReport & { width: 
 
 export function ContextMeter({ usage, busy = false, accepted = false }: { usage?: ContextUsage; busy?: boolean; accepted?: boolean }) {
   const value = contextSegments(usage), id = useId();
+  const [active, setActive] = useState<ActiveCategory>();
+  const preview = useCallback((label: string) => setActive({ label, mode: 'preview' }), []);
+  const clearPreview = useCallback((label: string) => setActive(current => current?.label === label && current.mode === 'preview' ? undefined : current), []);
+  const toggle = useCallback((label: string) => setActive(current => current?.label === label && current.mode === 'committed' ? undefined : { label, mode: 'committed' }), []);
+  const close = useCallback(() => setActive(undefined), []);
   if (!value) return <div className="context-meter"><div className="context-meter-unknown" role="img" aria-label="Context usage is not reported" /><p className="context-categories-note">Usage is not reported until the first response completes.</p></div>;
   return <div className={`context-meter${accepted ? ' context-measurement-accepted' : ''}`} role="group" aria-label="Reported context breakdown" aria-busy={busy}>
     <progress className="sr-only" aria-label="Context used" value={value.ratio} max={100} />
     <div className="context-segment-bar" aria-hidden="true">{value.categories.map(item => <i key={item.label} style={{ width: `${item.width}%`, '--context-color': categoryColor(item.label) } as CSSProperties} className="context-segment" />)}{busy && <span className="context-compaction-shimmer" />}</div>
-    <div className="context-category-grid">{value.categories.map((item, index) => <Category key={item.label} item={item} total={value.total} id={`${id}-${index}`} />)}</div>
+    <div className="context-category-grid">{value.categories.map((item, index) => <Category key={item.label} item={item} total={value.total} id={`${id}-${index}`}
+      open={active?.label === item.label} committed={active?.label === item.label && active.mode === 'committed'} anyOpen={Boolean(active)}
+      onPreview={preview} onClearPreview={clearPreview} onToggle={toggle} onClose={close} />)}</div>
     {!value.categorized && <p className="context-categories-note">Category breakdown not reported</p>}
     {value.categorized && !value.complete && <p className="context-categories-note">Partial category breakdown</p>}
   </div>;

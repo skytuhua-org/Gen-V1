@@ -41,15 +41,9 @@ export function PromptHistorySearch({ref, input, open, entries, titles, onClose,
     if (open) requestAnimationFrame(() => queryInput.current?.focus());
   }, [open]);
   useEffect(() => {
-    if (!open) return;
-    const element = input.current;
-    if (!element) return;
-    element.setAttribute('aria-controls', id);
-    if (selected) element.setAttribute('aria-activedescendant', `${id}-${selected.id}`);
-    else element.removeAttribute('aria-activedescendant');
-    content.current?.ownerDocument.getElementById(`${id}-${selected?.id}`)?.scrollIntoView({block: 'nearest'});
-    return () => { element.removeAttribute('aria-controls'); element.removeAttribute('aria-activedescendant'); };
-  }, [open, selected?.id, id, input, selected]);
+    if (!open || !selected) return;
+    content.current?.ownerDocument.getElementById(`${id}-${selected.id}`)?.scrollIntoView({block: 'nearest'});
+  }, [open, selected, id]);
 
   const nav = (direction: 1 | -1) => {
     if (!rows.length) return;
@@ -73,7 +67,7 @@ export function PromptHistorySearch({ref, input, open, entries, titles, onClose,
   return <Popover anchor={input} contentRef={content} open={open} width={600} height={Math.min(352, Math.max(110, rows.length * 42 + 76))} preferredSide="above" align="start" onDismiss={onClose} className="composer-command-popover prompt-history-popover">
     <div className="prompt-history-search">
       <Search size={13} aria-hidden="true"/>
-      <input ref={queryInput} type="search" aria-label="Search prompts" placeholder="Search prompts…" value={query}
+      <input ref={queryInput} type="search" role="combobox" aria-label="Search prompts" aria-expanded="true" aria-autocomplete="list" aria-haspopup="listbox" aria-controls={id} aria-activedescendant={selected ? `${id}-${selected.id}` : undefined} placeholder="Search prompts…" value={query}
         onChange={event => setQuery(event.target.value)}
         onKeyDown={event => { if (listKeyDown(event)) return; if (event.key === 'Escape') { event.preventDefault(); onClose(); } }}/>
     </div>

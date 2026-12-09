@@ -1,5 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtemp, readFile, rm, unlink } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rm, unlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Store } from '../packages/storage/store.ts';
@@ -59,8 +59,11 @@ function custodyFixture(x) {
   };
   const factories = {
     createService: vi.fn((store, native, options) => new Service(store, native, options)),
-    initializeKey: vi.fn(async (_root, options) => {
+    initializeKey: vi.fn(async (root, options) => {
       expect(x.marker()).toEqual({ version: 1, keyId: options.keyId, state: 'initializing' });
+      const directory = join(root, 'effect-authority');
+      await mkdir(directory, { recursive: options.resumeExistingDirectory === true });
+      await writeFile(join(directory, 'key.json'), 'fixture-custody', { flag: 'wx' });
       keys.set(options.keyId, Buffer.alloc(32, 11)); return handle(options.keyId);
     }),
     openKey: vi.fn(async (_root, options) => {
@@ -121,8 +124,14 @@ it('opens the same protected identity after actual Store restart without initial
   verifyGrant(f.handles[1].authenticator, grant);
 });
 
+async function placeKey(root) {
+  const directory = join(root, 'effect-authority');
+  await mkdir(directory, { recursive: true });
+  await writeFile(join(directory, 'key.json'), 'fixture-custody', { flag: 'wx' });
+}
+
 it('recovers a matching completed key behind a pending provisioning marker', async () => {
-  const x = await state(), f = custodyFixture(x); f.keys.set(keyId, Buffer.alloc(32, 11));
+  const x = await state(), f = custodyFixture(x); f.keys.set(keyId, Buffer.alloc(32, 11)); await placeKey(x.root);
   x.saveMarker({ version: 1, keyId, state: 'initializing' });
   const service = await compose(x, { toolEffectFlags: flags }, f.factories);
   expect(f.factories.initializeKey).not.toHaveBeenCalled(); expect(x.marker()).toEqual({ version: 1, keyId, state: 'ready' });
@@ -132,7 +141,7 @@ it('recovers a matching completed key behind a pending provisioning marker', asy
 it('resumes missing first custody with the same reserved key identity', async () => {
   const x = await state(), f = custodyFixture(x); x.saveMarker({ version: 1, keyId, state: 'initializing' });
   const service = await compose(x, { toolEffectFlags: flags }, f.factories);
-  expect(f.factories.openKey).toHaveBeenCalledWith(x.root, { expectedKeyId: keyId });
+  expect(f.factories.openKey).not.toHaveBeenCalled();
   expect(f.factories.initializeKey).toHaveBeenCalledWith(x.root, { keyId, resumeExistingDirectory: true });
   expect(x.marker()).toEqual({ version: 1, keyId, state: 'ready' });
   verifyGrant(f.handles[0].authenticator, service.effects.issueApproval(x.operation, x.thread));
@@ -141,7 +150,7 @@ it('resumes missing first custody with the same reserved key identity', async ()
 it('never regenerates an unavailable key with a ready marker and retains readable history', async () => {
   const x = await state(), f = custodyFixture(x), marker = { version: 1, keyId, state: 'ready' }; x.saveMarker(marker);
   const service = await compose(x, { toolEffectFlags: flags }, f.factories);
-  expect(f.factories.initializeKey).not.toHaveBeenCalled(); expect(f.factories.openKey).toHaveBeenCalledOnce();
+  expect(f.factories.initializeKey).not.toHaveBeenCalled(); expect(f.factories.openKey).not.toHaveBeenCalled();
   expect(x.marker()).toEqual(marker); await blocked(service, x);
 });
 it.each([null, { version: 2, keyId, state: 'ready' }, { version: 1, keyId: 'invalid', state: 'ready' },
@@ -167,7 +176,7 @@ it('keeps failed initialization pending and retries the same reserved identity o
   const first = await compose(x, { toolEffectFlags: flags }, f.factories), marker = x.marker();
   expect(marker.state).toBe('initializing'); await blocked(first, x); await first.dispose();
   const second = await compose(x, { toolEffectFlags: flags }, f.factories);
-  expect(f.factories.openKey).toHaveBeenCalledWith(x.root, { expectedKeyId: marker.keyId });
+  expect(f.factories.openKey).not.toHaveBeenCalled();
   expect(f.factories.initializeKey).toHaveBeenCalledTimes(2);
   expect(f.factories.initializeKey).toHaveBeenLastCalledWith(x.root, { keyId: marker.keyId, resumeExistingDirectory: true });
   expect(x.marker()).toEqual({ ...marker, state: 'ready' });

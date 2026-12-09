@@ -3,7 +3,8 @@
 // `resource.upload` command so generated files and user uploads behave identically:
 // `wx` semantics, idempotent-by-id re-stores, and a DUPLICATE_COMMAND on byte drift.
 import { sha256Hex } from "./hash.ts";
-import { mkdir, writeFile } from "node:fs/promises";
+import { mkdir, open, link, unlink } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
 import { basename, resolve, sep } from "node:path";
 import { HarnessError, type ResourceGrant } from "../contracts/index.ts";
 import { readBoundFile } from "./file-access.ts";
@@ -103,9 +104,10 @@ export interface ThreadAttachmentStore {
 
 export interface StoredAttachment { grant: ResourceGrant; created: boolean }
 
-// Write `<dataDir>/attachments/<threadId>/<fileName>` exclusively and build the
-// matching read-only grant. An existing file with identical bytes is reused;
-// different bytes under the same name is a duplicate submission.
+// Write `<dataDir>/attachments/<threadId>/<fileName>` through a fsynced
+// temporary file and a no-overwrite same-directory hard-link publication. An
+// exact existing file is reused; different bytes under the same name remain a
+// duplicate submission.
 async function writeThreadAttachment(
   store: ThreadAttachmentStore,
   threadId: string,
@@ -122,19 +124,44 @@ async function writeThreadAttachment(
   await mkdir(folder, { recursive: true });
   const path = resolve(folder, fileName);
   if (!path.startsWith(folder + sep)) throw new HarnessError("INVALID_INPUT", "Invalid attachment path");
-  let created = true;
-  try {
-    await writeFile(path, data, { flag: "wx" });
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-    created = false;
-    let existing: Buffer;
+  const readIfPresent = async (): Promise<Buffer | null> => {
     try {
-      existing = await readBoundFile(path, ATTACHMENT_MAX_BYTES);
-    } catch {
+      return await readBoundFile(path, ATTACHMENT_MAX_BYTES);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
       throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has unreadable or different content");
     }
-    if (!existing.equals(data)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content");
+  };
+  const duplicate = () => new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content");
+  let created = false;
+  const existing = await readIfPresent();
+  if (existing !== null) {
+    if (!existing.equals(data)) throw duplicate();
+  } else {
+    const temporary = resolve(folder, `.upload-${randomUUID()}.tmp`);
+    if (!temporary.startsWith(folder + sep)) throw new HarnessError("INVALID_INPUT", "Invalid attachment temporary path");
+    try {
+      const output = await open(temporary, "wx");
+      try {
+        await output.writeFile(data);
+        await output.sync();
+      } finally {
+        await output.close();
+      }
+      const written = await readBoundFile(temporary, ATTACHMENT_MAX_BYTES);
+      if (!written.equals(data)) throw new HarnessError("CAPABILITY_DENIED", "Attachment temporary file verification failed");
+      created = true;
+      try {
+        await link(temporary, path);
+      } catch (error) {
+        const raced = await readIfPresent();
+        if (raced === null) throw error;
+        if (!raced.equals(data)) throw duplicate();
+        created = false;
+      }
+    } finally {
+      await unlink(temporary).catch(() => undefined);
+    }
   }
   const grant: ResourceGrant = {
     id: grantId, threadId, path, label, kind: "attachment", writable: false,
