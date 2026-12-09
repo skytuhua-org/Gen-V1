@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES} from '../scripts/desktop-assets.ts';
+import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES} from '../scripts/desktop-assets.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -301,22 +301,31 @@ describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>
    'host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE'
   ]));
  });
- it('keeps builder, manifest constant and package pin in agreement',async()=>{
+ it('keeps the builder, factored manifest, and package resolver pin in agreement',async()=>{
   const {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT}=await import('../scripts/electron-release-identity.ts');
-  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(PACKAGED_ELECTRON_VERSION);
-  expect(()=>assertPackagedElectronPin(fileURLToPath(new URL('../package.json',import.meta.url)))).not.toThrow();
-  expect(PACKAGED_ELECTRON_VERSION).toBe('45.5.0');
-  expect(ELECTRON_HEADERS_INPUT.name).toBe('node-v45.5.0-headers.tar.gz');
-  expect(ELECTRON_NODE_LIB_INPUT.sha256).toBe('c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156');
+  const packageJsonPath=fileURLToPath(new URL('../package.json',import.meta.url));
+  const pkg=JSON.parse(readFileSync(packageJsonPath,'utf8')) as {devDependencies:{electron:string}};
+  const input=assertPackagedElectronPin(packageJsonPath);
+  expect(input.version).toBe(pkg.devDependencies.electron);
+  expect(PACKAGED_ELECTRON_VERSION).toBe(pkg.devDependencies.electron);
+  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(pkg.devDependencies.electron);
+  const manifest=desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:input.version,integrationPython:{mode:'test'},hermes:{pythonVersion:'python-test',files:0,bytes:0,sourceCommit:'source-test'},files:[]});
+  expect(manifest.electronVersion).toBe(pkg.devDependencies.electron);
+  expect(ELECTRON_HEADERS_INPUT).toMatchObject({name:`node-v${pkg.devDependencies.electron}-headers.tar.gz`,sha256:input.headers.sha256,url:input.headers.url});
+  expect(ELECTRON_NODE_LIB_INPUT).toMatchObject({name:'win-x64/node.lib',sha256:input.nodeLib.sha256,url:input.nodeLib.url});
  });
- it('fails closed when the package pin disagrees',async()=>{
+ it('rejects a changed Electron version without a keyed pin before network access',async()=>{
   const {assertPackagedElectronPin}=await import('../scripts/electron-release-identity.ts');
-  const {writeFileSync,mkdtempSync}=await import('node:fs');
-  const {join}=await import('node:path');
-  const {tmpdir}=await import('node:os');
   const dir=mkdtempSync(join(tmpdir(),'electron-pin-'));
   const target=join(dir,'package.json');
   writeFileSync(target,JSON.stringify({devDependencies:{electron:'45.2.0'}}));
-  expect(()=>assertPackagedElectronPin(target)).toThrow(/must equal 45\.5\.0/);
+  const fetchSpy=vi.spyOn(globalThis,'fetch').mockImplementation(()=>{throw new Error('unexpected network access');});
+  try{
+   expect(()=>assertPackagedElectronPin(target)).toThrow('No reviewed Electron build-input pin exists for 45.2.0.');
+   expect(fetchSpy).not.toHaveBeenCalled();
+  }finally{
+   fetchSpy.mockRestore();
+   rmSync(dir,{recursive:true,force:true});
+  }
  });
 });
