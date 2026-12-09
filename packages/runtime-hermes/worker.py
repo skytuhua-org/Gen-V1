@@ -64,10 +64,26 @@ def scoped_prepared_replacement(message):
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"file\.replace"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
 def scoped_prepare_handoff_terminal(result):
-    if not isinstance(result, dict) or result.get("failed") or result.get("interrupted") or result.get("partial"):
+    if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
         return False
     reason = str(result.get("turn_exit_reason") or "")
-    return reason == "pending_tool_result" or reason.startswith("max_iterations_reached(") or reason.startswith("text_response(")
+    if reason == "pending_tool_result":
+        return True
+    if result.get("failed"):
+        return False
+    return reason.startswith("max_iterations_reached(") or reason.startswith("text_response(")
+def canonicalize_scoped_prepared_result(result):
+    if not scoped_prepare_handoff_terminal(result):
+        return False
+    messages = result.get("messages") or []
+    if not any(scoped_prepared_replacement(message) for message in messages):
+        return False
+    for message in reversed(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            message["content"] = SCOPED_WRITE_HANDOFF
+            break
+    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+    return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
     code = "STALE_SKILL"
@@ -1161,14 +1177,7 @@ class Worker:
                 finish_writes()
                 self.foreground_active = False
             if params.get("answerLane") == "scoped-coding":
-                messages = result.get("messages") or []
-                prepared = any(scoped_prepared_replacement(message) for message in messages)
-                if prepared and scoped_prepare_handoff_terminal(result):
-                    for message in reversed(messages):
-                        if isinstance(message, dict) and message.get("role") == "assistant":
-                            message["content"] = SCOPED_WRITE_HANDOFF
-                            break
-                    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+                canonicalize_scoped_prepared_result(result)
             result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
             self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages
             data["result"] = result

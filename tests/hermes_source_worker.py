@@ -227,14 +227,35 @@ class ACPStreamParserFixture(unittest.TestCase):
 
     def test_scoped_prepare_handoff_terminal_gate_preserves_failure_custody(self):
         allowed = self.worker_module.scoped_prepare_handoff_terminal
-        for reason in ('text_response(finish_reason=stop)', 'pending_tool_result', 'max_iterations_reached(2/2)'):
+        for reason in ('text_response(finish_reason=stop)', 'max_iterations_reached(2/2)'):
             self.assertTrue(allowed({'turn_exit_reason': reason, 'failed': False, 'interrupted': False, 'partial': False}), reason)
+        self.assertTrue(allowed({'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': False, 'partial': False}))
         self.assertFalse(allowed({'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
         self.assertFalse(allowed({'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': True}))
-        self.assertFalse(allowed({'turn_exit_reason': 'pending_tool_result', 'interrupted': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'pending_tool_result', 'failed': True, 'partial': True}))
         self.assertFalse(allowed({'turn_exit_reason': 'max_iterations_reached(2/2)', 'partial': True}))
         self.assertFalse(allowed({'turn_exit_reason': 'local_processing_error(disk)', 'failed': True}))
         self.assertFalse(allowed({'turn_exit_reason': 'interrupted_by_user', 'interrupted': True}))
+
+    def test_pending_tool_result_production_shape_canonicalizes_prepared_replacement(self):
+        handoff = self.worker_module.SCOPED_WRITE_HANDOFF
+        prepared = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-one', 'kind': 'file.replace', 'status': 'prepared'})}
+        assistant = {'role': 'assistant', 'content': 'unexpected scoped final'}
+        result = {'messages': [assistant, prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(result))
+        self.assertEqual(result['final_response'], handoff)
+        self.assertEqual(assistant['content'], handoff)
+        self.assertEqual(result['turn_exit_reason'], 'prepared_operation_handoff')
+        self.assertTrue(result['completed'])
+        self.assertFalse(result['failed'])
+        persistence_failure = {'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True,
+                               'interrupted': False, 'partial': False, 'completed': False, 'final_response': 'persistence failed'}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(persistence_failure))
+        self.assertEqual(persistence_failure['final_response'], 'persistence failed')
+        self.assertTrue(persistence_failure['failed'])
+        self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
 
 
 class ContextCaptureFixture(unittest.TestCase):
