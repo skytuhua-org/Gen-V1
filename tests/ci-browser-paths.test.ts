@@ -16,7 +16,9 @@ const comparison=(files:unknown)=>({base_commit:{sha:base},merge_base_commit:{sh
 it.each([
   'apps/web/src/App.tsx','packages/ui-shell/Modal.tsx','packages/widgets/action.ts',
   'apps/desktop/main.ts','tests/e2e/app.spec.ts','tests/browser/driver.ts','tests/fixtures/server.ts',
-  'tests/host-fixture.ts','tests/fixture-helper.ts','playwright.config.ts','scripts/browser-suites.ts',
+  'tests/host-fixture.ts','tests/fixture-helper.ts','playwright.config.ts','vite.config.ts','package.json','pnpm-lock.yaml','pnpm-workspace.yaml',
+  'scripts/build.mjs','scripts/build-widgets.mjs','scripts/build-plugin-runtime.mjs','scripts/build-plugin-worker.mjs',
+  'apps/server/main.ts','packages/contracts/workspace.ts','scripts/browser-suites.ts',
   '.github/workflows/ci.yml',
 ])('runs Browser tests for %s',path=>{
   expect(classifyBrowserComparison(base,comparison([file(path)]))).toBe('matched');
@@ -25,7 +27,7 @@ it.each([
 it('skips only a complete diff with no browser paths',()=>{
   expect(classifyBrowserComparison(base,comparison([]))).toBe('unaffected');
   expect(classifyBrowserComparison(base,comparison([
-    file('docs/upgrade.md'),file('apps/web-tools/tool.ts'),file('packages/core/service.ts'),file('tests/math.test.ts'),
+    file('docs/upgrade.md'),file('apps/web-tools/tool.ts'),file('packages/core/service.ts'),file('tests/math.test.ts'),file('scripts/build-windows-control-bridge.ts'),
   ]))).toBe('unaffected');
 });
 

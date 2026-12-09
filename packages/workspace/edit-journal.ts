@@ -1,5 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { closeSync, fstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
+import { closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { join } from "node:path";
 import { diff as diffLines } from "node:util";
 import { z } from "zod";
@@ -40,6 +40,26 @@ function readFileSyncBounded(path: string, maxBytes: number): Buffer {
     return bytes.subarray(0, length);
   } finally { closeSync(fd); }
 }
+
+function throwCorruptJournalBlob(ref: string): never {
+  throw new HarnessError("EDIT_JOURNAL_BLOB_CORRUPT", `Journal blob ${ref} is corrupt or tampered; restore a valid copy or remove that digest object before retrying.`, { ref });
+}
+
+function existingBlobState(target: string, data: Buffer): "absent" | "valid" | "corrupt" {
+  try {
+    if (!lstatSync(target).isFile()) return "corrupt";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    return "corrupt";
+  }
+  try {
+    return readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data) ? "valid" : "corrupt";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    return "corrupt";
+  }
+}
+
 
 const EDIT_JOURNAL_KIND = "workspaceEditReceipt" as const;
 const EDIT_JOURNAL_PREPARED_KIND = "workspaceEditPrepared" as const;
@@ -191,33 +211,55 @@ export class EditJournal {
    *  Receipts reference them through boundedBlobRefs; a digest-equal ref is
    *  idempotent. */
   writeBlob(data: Buffer): string {
+    if (data.length > EDIT_JOURNAL_BLOB_MAX_BYTES) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
     const ref = sha256hex(data);
     mkdirSync(this.blobRoot, { recursive: true });
     const target = join(this.blobRoot, ref);
+    // A corrupt digest object is integrity evidence, never an object this
+    // write may silently replace (mainline protocol). A merely valid object
+    // must NOT be reused in place, however: once a collector exists, the
+    // digest path carries exactly the scanned identity a collection pass may
+    // already be acting on, and no re-validation can prove custody because
+    // the collector's decision is not causally ordered with this write.
+    // Republish the same verified bytes as a fresh inode through the atomic
+    // replacement below — every interleaving either spares this write's
+    // inode or restores it. A no-replace hardlink publish cannot express
+    // republishing at all: it fails against the existing digest path and
+    // forces exactly the in-place reuse this protocol forbids.
+    if (existingBlobState(target, data) === "corrupt") throwCorruptJournalBlob(ref);
+    const staged = join(this.blobRoot, `.${ref}.${randomUUID()}.tmp`);
+    let file: number | undefined;
     try {
-      writeFileSync(target, data, { flag: "wx", mode: 0o600 });
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
-      if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw error;
-      // Never reuse the existing object in place: a legitimately old blob
-      // carries the exact scanned identity a garbage collector may already be
-      // acting on, and no maturity refresh can prove custody. Republish the
-      // same verified bytes as a fresh inode through an atomic rename so the
-      // collector's custody transfer can always attribute the object to this
-      // write — every interleaving either spares the new inode or restores it.
-      const republish = join(this.blobRoot, `.${ref}.${randomUUID()}.tmp`);
-      writeFileSync(republish, data, { mode: 0o600 });
-      try {
-        renameSync(republish, target);
-      } catch (republishError) {
-        try { unlinkSync(republish); } catch { /* best effort cleanup */ }
-        // A same-content concurrent publisher may win the rename on Windows:
-        // idempotent success exactly when the visible object is the verified
-        // immutable bytes this write set out to publish.
-        if (!readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw republishError;
+      file = openSync(staged, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+      let offset = 0;
+      while (offset < data.length) {
+        const count = writeSync(file, data, offset, data.length - offset);
+        if (!count) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob write stopped before completion.");
+        offset += count;
       }
+      fsyncSync(file);
+      const written = fstatSync(file);
+      if (!written.isFile() || written.size !== data.length) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob changed during write.");
+      closeSync(file);
+      file = undefined;
+      if (!readFileSyncBounded(staged, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob verification failed before publication.");
+      try {
+        renameSync(staged, target);
+      } catch (publishError) {
+        // A same-content concurrent publisher may win the replacement: this
+        // write is idempotent exactly when the visible object is the verified
+        // immutable bytes it set out to publish. Any read failure or mismatch
+        // means this write's bytes never published — the original error stands.
+        try {
+          if (readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) return ref;
+        } catch { /* An unreadable or absent winner is not this write's publication. */ }
+        throw publishError;
+      }
+      return ref;
+    } finally {
+      if (file !== undefined) closeSync(file);
+      try { unlinkSync(staged); } catch { /* An abandoned temp never shadows the digest object. */ }
     }
-    return ref;
   }
 
   /** Fetch a stored blob by ref (its sha256), verifying content on read. */

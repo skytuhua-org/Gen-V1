@@ -18,7 +18,7 @@ import {privateFamilyForBinding} from '../workspace/git-storage.ts';
 import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
-import { stat, open, type FileHandle } from "node:fs/promises";
+import { stat, open, unlink, type FileHandle } from "node:fs/promises";
 import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
 import { basename, relative, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
@@ -56,7 +56,7 @@ import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
@@ -140,6 +140,7 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const now = () => new Date().toISOString();
+const finiteTokenCount = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const boundedReadError = () => new Error('File changed or exceeded its byte limit.');
 async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<{bytes: Buffer; info: BigIntStats}> {
   const info = await file.stat({ bigint: true });
@@ -279,6 +280,7 @@ export class Service {
   private lastActivity=Date.now();
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
+  private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
   private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
@@ -1869,8 +1871,22 @@ export class Service {
       const base64 = text(p, "base64", 28 * 1024 * 1024);
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
       const bytes = Buffer.from(base64, "base64");
-      const { grant } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
-      return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
+      try {
+        return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+      } catch (error) {
+        if (created) {
+          try {
+            await unlink(grant.path);
+          } catch (cleanupError) {
+            if (error instanceof HarnessError) {
+              const existing = error.details === undefined ? {} : error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : { storeErrorDetails: error.details };
+              error.details = { ...existing, uploadCleanup: { publishedFile: "unlink-failed", error: (cleanupError as NodeJS.ErrnoException).code ?? "unknown" } };
+            }
+          }
+        }
+        throw error;
+      }
     }
     if (command.type === 'operation.approve') {
       const op = storedExecutionOperation(this.store, text(p, 'operationId', 200));
@@ -2670,9 +2686,25 @@ export class Service {
           this.contextResultsHost.observer.forget(thread.id);
           if (lastRequest) { const { relevance: _retired, ...retained } = lastRequest; lastRequest = retained; }
         }
+        const eventUsage = typeof event.usage === "object" && event.usage !== null ? event.usage as Record<string, unknown> : undefined;
+        if (event.type === 'compaction.start') {
+          this.compactionOutcomeStarts.set(thread.id, { runId: event.runId, epoch: event.epoch,
+            beforeContextTokens: finiteTokenCount(eventUsage?.contextTokens) ?? finiteTokenCount(old.contextTokens) });
+        }
         const next = { ...old, ...(typeof event.usage === "object" ? event.usage : {}), lastRequest, inferenceBudget: old.inferenceBudget, hostProjection: old.hostProjection, compaction: old.compaction, ...(event.type === "compaction.start" ? { activity: "compacting" } : event.type === "compaction.end" ? { activity: "idle" } : {}) };
         this.store.put("usage", thread.id, thread.id, { id: thread.id, value: next });
-        return { runId: event.runId, usage: next };
+        if (event.type !== 'compaction.end') return { runId: event.runId, usage: next };
+        const start = this.compactionOutcomeStarts.get(thread.id);
+        const matchingStart = start?.runId === event.runId && start.epoch === event.epoch ? start : undefined;
+        this.compactionOutcomeStarts.delete(thread.id);
+        const failed = event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
+        const outcome: CompactionOutcomeV1 = { version: 1,
+          status: event.aborted === true ? 'cancelled' : failed ? 'failed' : 'completed',
+          reason: typeof event.reason === 'string' ? event.reason : 'manual',
+          runId: event.runId, threadId: thread.id, completedAt: now(),
+          beforeContextTokens: matchingStart?.beforeContextTokens ?? null,
+          afterContextTokens: finiteTokenCount(eventUsage?.contextTokens) };
+        return { runId: event.runId, usage: next, compaction: outcome };
       }
       if (event.type === "model.observation" && capabilityEnabled("models.requestMetricsV1")) {
         const candidate = event.observation;
