@@ -534,6 +534,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
   expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
+  expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Repository inventory JSON');
+  expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Small-file evidence JSON');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).answerLane).toBe('project-coding');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).answerLane).toBe('project-coding');
 
