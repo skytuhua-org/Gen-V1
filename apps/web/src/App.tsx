@@ -1,16 +1,13 @@
 import {Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
 import {ArrowUp, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
-import type { ArtifactRecord, CompactionOutcomeV1, ModelInfo, Snapshot, Thread,Message, TurnTimingV1, WorkspaceEvent } from '../../../packages/contracts';
-import {ApiError, authenticated, bootstrap, command, csrfToken, getModels, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
+import type { ArtifactRecord, CompactionOutcomeV1, Snapshot, Thread,Message, TurnTimingV1, WorkspaceEvent } from '../../../packages/contracts';
+import {ApiError, authenticated, bootstrap, command, csrfToken, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
 import {downloadThreadMarkdown} from './thread-export-api';
-import {onAccountCatalogChanged, notifyAccountCatalogChanged, mergeAccountModels} from './account-api';
-import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import {isConnectionProviderId} from '../../../packages/contracts/connections';
 import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
 import {applyRuntimeEvent, createSnapshotRefresh, reduceCompactionFeeds, type CompactionFeed} from './snapshot-events';
-import {journalCompareAndSwap, journalRead, journalReadRecord, journalWrite} from './journal';
+import {journalCompareAndSwap, journalReadRecord, journalWrite} from './journal';
 import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
 import {Artifact, ArtifactUndoRow} from './Artifact';
@@ -31,8 +28,8 @@ import {ShellSidebar, threadStatus} from './ShellSidebar';
 import {ProjectPicker} from './ProjectPicker';
 import './prompt-history.css';
 import {canConnectFolder} from './ConnectFolderNotice';
-import {projectColor, projectColorKey} from './project-colors';
-import {modelChoiceKey, modelSourceLocks, pickWritesGlobalDefault, projectModelDefaultFor, resolveNewThreadModel, thinkingExplicitKey, type ModelSource} from './project-model-defaults';
+import {projectColorKey} from './project-colors';
+import {modelChoiceKey} from './project-model-defaults';
 import {useShellLayout, focusSidebarSearch, pinWorkspaceTab} from './shell-layout';
 import {ariaKeyShortcuts, resolveKeybindingsForPlatform, shortcutKeys} from './keyboard-bindings';
 
@@ -53,7 +50,7 @@ import {SummaryDock, SummaryLayout} from '../../../packages/ui-shell/SummaryDock
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {workspacePanelBounds} from './panel-geometry';
 import {createPlanVisibility, selectPlanRecord} from './plan-visibility';
-import {Composer, type ComposerChangesAvailability, type ComposerModelResolution, type PrepareThread, type ProjectSelection} from './Composer';
+import {Composer, type ComposerChangesAvailability, type PrepareThread, type ProjectSelection} from './Composer';
 import {InputDecision,OperationDecision,ResourcePicker,SideThreadComposer,stopConversation} from './ConversationPanels';
 import {CanvasThread} from './CanvasThread';
 import {compactionOutcomeText} from './ContextInspector';
@@ -83,7 +80,7 @@ import {WorkspaceControls, panelLabels} from './WorkspaceControls';
 import {WorkspaceHost, type ConversationHost} from './WorkspaceHost';
 import {notifyThreadArchived} from './archive-notification';
 import type {SharedAgentComposers, ConversationComposerTarget} from './agents-workspace/composer';
-import {getWorkspace, useWorkspaceState} from './workspace-api';
+import {useWorkspaceState} from './workspace-api';
 import {liveThreadPanels, delegatedThread, threadParent, threadProject, findCanvasPanelBounds, hasPinnedAccount} from './workspace-canvas-layout';
 import {detachPanelToNative, panelDesktopSurface, panelsForDesktopSurface, panelNativeWindow} from './workspace-native';
 import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '../../../packages/contracts/workspace.ts';
@@ -110,6 +107,7 @@ import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {CiMessageChip} from './CiFailurePanel';
 import {createExplorerOpenHandler} from './explorer-open-project';
+import {useModelCatalog} from './useModelCatalog';
 import {ProjectContextSurface} from './ProjectContextSurface';
 import {DesktopBrowserSlot, DesktopBrowserToolbar} from './DesktopBrowser';
 
@@ -181,11 +179,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const reportError = useCallback((message:string) => { notifications.report(message); }, [notifications]);
   useEffect(() => () => { if (!parentNotifications) notifications.clear(); }, [notifications, parentNotifications]);
   const [sideOpen,setSideOpen]=useState(false),sideChat=useRef<SideChatHandle>(null);
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const modelsRef=useRef<ModelInfo[]>(models);modelsRef.current=models;
-  const [modelError, setModelError] = useState('');
-  const [modelId, setModelId] = useState('');
-  const modelIdRef=useRef(modelId);modelIdRef.current=modelId;
   const [selectedId, setSelectedId] = useState<string | null>(() => { try { return pinnedThreadId??host?.initialThreadId??readString(storageKeys.selectedThread); } catch { return null; } });
   const liveMessages=useRef(new Set<string>());
   const liveTurns=useRef(new Set<string>());
@@ -385,124 +378,33 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const resolvedMainId=pinnedThreadId||!mainPlacement?(selectedId??undefined):(mainPlacement.mainSelection.kind==='thread'?mainPlacement.mainSelection.threadId:undefined);
   const modelThread = snapshot.threads.find(item => item.id === resolvedMainId);
-  const modelThreadRef = useRef(modelThread); modelThreadRef.current = modelThread;
   const modelBinding = hasPinnedAccount(modelThread, snapshot) ? modelThread?.accountId ?? null : undefined;
   const selectedAccountsKey = JSON.stringify(Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right)));
   const modelOwner = `${modelThread?.id ?? 'new'}:${modelThread?.modelId ?? 'unset'}:${modelBinding === undefined ? 'unbound' : modelBinding ?? 'legacy'}`;
   const modelContext = modelBinding === undefined ? `${modelOwner}:${selectedAccountsKey}:${modelThread?.projectId ?? ''}` : modelOwner;
-  const modelContextRef = useRef(modelContext); modelContextRef.current = modelContext;
   // The project default can only resolve once the workspace envelope has the
   // project; reloading on this flip keeps a just-loaded composer on it.
   const projectModelReady = modelThread?.projectId ? Boolean(workspaceEnvelope?.projects.some(item => item.id === modelThread.projectId)) : true;
   // Saved project defaults live in preferences: re-resolve when they change so an
   // open, unsent composer follows the latest default (unless an explicit pick).
   const projectDefaultsStamp = modelThread?.projectId ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults) : '';
-  const loadedModelOwner = useRef('');
-  const modelRequest = useRef(0);
-  const modelRead = useRef<AbortController|null>(null);
-  const modelRateLimitRetries = useRef(0);
-  const modelRetryTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [modelResolution,setModelResolution]=useState<ComposerModelResolution>({});
-  const modelResolutionRef=useRef<ComposerModelResolution>({});
   const [modelDefaultsRequest,setModelDefaultsRequest]=useState(0);
-  const workspaceEnvelopeRef=useRef<typeof workspaceEnvelope>(undefined);workspaceEnvelopeRef.current=workspaceEnvelope;
-  const loadModels = useCallback(async (refresh = false,target?:AccountAuthTarget) => {
-    const owner = modelThreadRef.current, ownerId = owner?.id, context = modelContextRef.current, request = ++modelRequest.current;
-    modelRead.current?.abort();const controller=new AbortController();modelRead.current=controller;
-    try {
-      const result = await getModels(refresh, ownerId, controller.signal,target,`${owner?.accountId??''}/${owner?.modelId??''}`);
-      if (request !== modelRequest.current || modelContextRef.current !== context) return;
-      modelRateLimitRetries.current = 0;
-      // Resolve against the merged catalog the picker shows, not only the
-      // provider subset a sign-in refresh returns. A refresh appends the
-      // refreshed provider's models, so the fallback keeps the previously
-      // first-listed model instead of drifting providers.
-      const catalog=mergeAccountModels(modelsRef.current,result.models,target);
-      const first=target?(catalog.find(item=>modelsRef.current.some(old=>old.id===item.id))??catalog[0]):catalog[0];
-      setModels(current=>mergeAccountModels(current,result.models,target)); setModelError(result.error ?? '');
-      const bound=hasPinnedAccount(owner,snapshotRef.current);
-      let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='',retainedUnavailableExplicit=false;
-      // Also resolve on catalog refreshes (target set): a sign-in can make the
-      // saved project model available, and the unavailable notice must re-resolve.
-      if(!bound){
-        const ownerKey=owner?.id??'new',preferences=getPreferences(snapshotRef.current.settings);
-        // Detached windows never load the workspace envelope; fetch it once for
-        // the project's authority when the live envelope does not carry it.
-        let project=owner?.projectId?workspaceEnvelopeRef.current?.projects.find(item=>item.id===owner.projectId):undefined;
-        if(owner?.projectId&&!project){try{project=(await getWorkspace()).projects.find(item=>item.id===owner.projectId);}catch{/* Project model defaults are best-effort; explicit and global fallbacks still apply. */}}
-        const projectDefault=project?projectModelDefaultFor(preferences,project.authority,project.id):null;
-        const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
-        if(request!==modelRequest.current||modelContextRef.current!==context)return;
-        explicitChoice=(typeof choice==='string'&&choice)||'';
-        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||owner?.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:snapshotRef.current.settings.modelId,catalog});
-        resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
-        retainedUnavailableExplicit=Boolean(target&&explicitChoice&&!catalog.some(item=>item.id===explicitChoice)&&modelIdRef.current===explicitChoice);
-        if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false};
-      }
-      modelResolutionRef.current=resolution;setModelResolution(resolution);
-      setModelId(previous => {
-        if(resolved){
-          // A catalog refresh never moves an explicit pick, even when that pick just became unavailable.
-          if(target&&(resolved.source==='explicit'||retainedUnavailableExplicit))return previous;
-          const keep=previous&&catalog.some(item=>item.id===previous)?previous:undefined;
-          return resolved.modelId||(resolved.source==='project-unavailable'?'':keep??first?.id??'');
-        }
-        if(target)return previous;
-        if (previous && catalog.some(item => item.id === previous)) return previous;
-        // Bound tasks never silently move to another account or model when its
-        // pinned connection is unavailable. Setup and model changes are explicit.
-        // A binding whose model has not propagated yet keeps the current
-        // selection or the first advertised model instead of an empty one.
-        if (hasPinnedAccount(owner, snapshotRef.current)) return owner?.modelId ?? (previous || first?.id || '');
-        const preferred = owner?.modelId ?? snapshotRef.current.settings.modelId;
-        return catalog.some(item => item.id === preferred) ? preferred! : first?.id ?? preferred ?? '';
-      });
-    } catch (error) {
-      if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) {
-        const rateLimited = error instanceof ApiError && error.code === 'RATE_LIMITED';
-        // A transient rate limit must not empty a still-valid same-owner catalog
-        // (issue #2808); other failures keep the existing reset behavior.
-        if (!rateLimited) setModels(current=>mergeAccountModels(current,[],target));
-        setModelError(messageOf(error));
-        // Nothing otherwise re-reads after the host's rate-limit window resets,
-        // so a single 429 could disable Send for the rest of the session. Schedule
-        // one bounded recovery re-read at the server's Retry-After; the chain is
-        // superseded by any newer owner/context read and capped to avoid polling.
-        if (rateLimited && !target && modelRateLimitRetries.current < 5) {
-          modelRateLimitRetries.current += 1;
-          const delay = (error as ApiError).retryAfterMs ?? 60_000;
-          if (modelRetryTimer.current !== null) clearTimeout(modelRetryTimer.current);
-          modelRetryTimer.current = setTimeout(() => {
-            modelRetryTimer.current = null;
-            if (modelRequest.current === request && modelContextRef.current === context) void loadModels(refresh, target);
-          }, delay);
-        }
-      }
-    }
-    finally { if(modelRead.current===controller)modelRead.current=null; }
-  }, []);
-  const acceptedModel = useRef<string | null | undefined>(undefined);
-  useEffect(()=>onAccountCatalogChanged(async target=>{
-    const current=modelThreadRef.current,state=snapshotRef.current;
-    // The mounted plane conversation owns this catalog; the outer shell has no composer here.
-    if(navigationOnly||!pinnedThreadId&&(canvasActive||splitEnabled&&current))return;
-    if(hasPinnedAccount(current,state)){
-      const provider=current?.modelId?.split('/')[0]??state.accounts?.find(account=>account.id===current?.accountId)?.providerId;
-      if((current?.accountId??null)!==target.accountId||provider!==target.providerId)return;
-    }else if((state.settings.selectedAccounts?.[target.providerId]??null)!==target.accountId)return;
-    await loadModels(true,target);
-  }),[loadModels,navigationOnly,pinnedThreadId,splitEnabled,canvasActive]);
-  useEffect(()=>{if(!settingsOpen||!desktop)return;let active=true;void desktop.recoverSignIn().then(flow=>{
-    if(!active||flow!==null)return;
-    const current=modelThreadRef.current,provider=current?.modelId?.split('/')[0];
-    return isConnectionProviderId(provider)?notifyAccountCatalogChanged({providerId:provider,accountId:current?.accountId??null},'reconciled'):loadModels(true);
-  }).catch(()=>{});return()=>{active=false;};},[settingsOpen,desktop?.recoverSignIn,loadModels]);
-  useEffect(() => {
-    const saved = snapshot.settings.modelId;
-    if (!loaded || hasPinnedAccount(modelThreadRef.current, snapshotRef.current) || modelSourceLocks(modelResolutionRef.current.source) || acceptedModel.current === saved || saved && !models.some(model => model.id === saved)) return;
-    acceptedModel.current = saved;
-    if (saved) setModelId(saved);
-  }, [loaded, models, snapshot.settings.modelId]);
+  const {models,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice,modelThreadRef}=useModelCatalog({
+    loaded,
+    modelThread,
+    modelOwner,
+    modelContext,
+    projectModelReady,
+    projectDefaultsStamp,
+    workspaceEnvelope,
+    snapshotRef,
+    navigationOnly,
+    pinnedThreadId,
+    canvasActive,
+    splitEnabled,
+    settingsOpen,
+    recoverSignIn:desktop?.recoverSignIn,
+  });
   useEffect(() => {
     let active = true;
     const key = 'workspace-startup:'+notificationOwner;
@@ -510,19 +412,6 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     void open().catch(cause => { if (active) notifications.report(messageOf(cause), {key,title:'Couldn’t open workspace',retry:open}); });
     return () => { active = false; for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
   }, [refresh, notifications, notificationOwner]);
-  useLayoutEffect(() => {
-    if (!loaded) return;
-    const ownerChanged = loadedModelOwner.current !== modelOwner;
-    // A same-owner context refresh must not empty a still-valid catalog: when the
-    // re-read fails transiently the composer would otherwise lose availability it
-    // already had (issue #2808). Owner changes still reset the catalog.
-    if (ownerChanged) setModels([]);
-    setModelError('');
-    if (ownerChanged) setModelId(modelThreadRef.current?.modelId ?? snapshotRef.current.settings.modelId ?? '');
-    loadedModelOwner.current = modelOwner;
-    void loadModels();
-    return () => { modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;} };
-  }, [loaded, modelOwner, modelContext, projectModelReady, projectDefaultsStamp, loadModels]);
   const trackCompactionOutcome = useCallback((event: WorkspaceEvent) => {
     if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return;
     const thread = snapshotRef.current.threads.find(value => value.id === event.threadId);
@@ -916,10 +805,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     setModelId(id);
     const ownerKey=thread?.id??'new';
     await journalWrite(modelChoiceKey(ownerKey),id).catch(()=>reportError('The model choice could not be saved.'));
-    const resolution=modelResolutionRef.current;
-    // R05: a composer pick under a project default never rewrites the global default.
-    if(!pickWritesGlobalDefault(resolution)){const next={...resolution,source:'explicit' as ModelSource,reasoningDropped:false};modelResolutionRef.current=next;setModelResolution(next);return;}
-    if(resolution.source&&resolution.source!=='bound'){const next={...resolution,source:'explicit' as ModelSource};modelResolutionRef.current=next;setModelResolution(next);}
+    markExplicitModelChoice();
     void command('settings.update', { modelId: id }).then(() => refresh()).catch(error => reportError(messageOf(error)));
   };
 
