@@ -534,6 +534,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
   expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
+  expect(projectReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Repository inventory JSON');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Small-file evidence JSON');
   expect(projectReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
@@ -595,6 +596,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(testReceiptLane.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
   expect(testReceiptLane.systemPrompt).toContain('repository test receipt is host evidence');
   expect(testReceiptLane.systemPrompt).toContain('If the test failed, continue the bounded repair');
+  expect(testReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
   expect(testReceiptLane.plainAnswerPrompt).toContain('Repository test receipt evidence');
   expect(testReceiptLane.plainAnswerPrompt).toContain('exitCode: 1');
   expect(testReceiptLane.plainAnswerPrompt).toContain('expected actual totals');
