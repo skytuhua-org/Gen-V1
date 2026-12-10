@@ -390,7 +390,9 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('Batch independent repository_read calls');
   expect(multiFile.systemPrompt).toContain('file_replace_prepare');
   expect(multiFile.systemPrompt).toContain('file_patch_prepare');
-  expect(multiFile.systemPrompt).toContain('host injects current file hashes');
+  expect(multiFile.systemPrompt).toContain('The host automatically injects current file hashes from your repository reads earlier in this conversation');
+  expect(multiFile.systemPrompt).toContain('never copy or invent a hash yourself');
+  expect(multiFile.systemPrompt).not.toContain('same-turn reads');
   expect(multiFile.systemPrompt).toContain('Host write receipts are authoritative');
   for (const name of ['file_replace_prepare', 'file_patch_prepare']) {
     const writeTool = multiFile.hostTools?.find(tool => tool.name === name);
