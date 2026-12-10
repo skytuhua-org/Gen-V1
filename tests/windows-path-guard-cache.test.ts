@@ -50,6 +50,13 @@ function guardCompilerAvailable(): boolean {
   return compilerProbe = !result.error && result.status === 0 && existsSync(draft);
 }
 
+function expectCompiledCache(command: {executable: string; args: string[]; fallbackDiagnostic?: string}) {
+  if (command.executable.toLowerCase().includes('powershell.exe')) {
+    throw new Error(`expected compiled path-guard cache, got fixed PowerShell fallback (${command.fallbackDiagnostic ?? 'no diagnostic'})`);
+  }
+  expect(command.executable).toMatch(/windows-path-guard-[a-f0-9]{64}-[a-f0-9]{64}\.exe$/i);
+}
+
 function expectPowerShellFallback(command: {executable: string; args: string[]}) {
   expect(command.executable.toLowerCase()).toContain('powershell.exe');
   expect(command.args.join(' ')).toContain('windows-path-guard.ps1');
@@ -104,7 +111,7 @@ describe('Windows path-guard executable cache', () => {
       expectPowerShellFallback(first);
       return;
     }
-    expect(first.executable).toMatch(/windows-path-guard-[a-f0-9]{64}-[a-f0-9]{64}\.exe$/i);
+    expectCompiledCache(first);
     expect(existsSync(first.executable)).toBe(true);
     const firstDigest = sha256(first.executable);
     const firstStat = lstatSync(first.executable);
@@ -116,7 +123,7 @@ describe('Windows path-guard executable cache', () => {
 
     process.env.LOCALAPPDATA = temporaryLocalAppData();
     const reference = await selectCommand();
-    expect(reference.executable).toMatch(/windows-path-guard-[a-f0-9]{64}-[a-f0-9]{64}\.exe$/i);
+    expectCompiledCache(reference);
     expect(sha256(reference.executable)).toBe(firstDigest);
   }, 90_000);
 
@@ -127,11 +134,13 @@ describe('Windows path-guard executable cache', () => {
       expectPowerShellFallback(first);
       return;
     }
+    expectCompiledCache(first);
     expect(first.args).toEqual([]);
     const correct = sha256(first.executable);
     writeFileSync(first.executable, Buffer.alloc(lstatSync(first.executable).size, 1));
 
     const repaired = await selectCommand();
+    expectCompiledCache(repaired);
     expect(repaired.args).toEqual([]);
     expect(sha256(repaired.executable)).toBe(correct);
     expect(sha256(repaired.executable)).not.toBe(createHash('sha256').update(Buffer.alloc(lstatSync(repaired.executable).size, 1)).digest('hex'));
@@ -171,6 +180,7 @@ describe('Windows path-guard executable cache', () => {
       expectPowerShellFallback(command);
       return;
     }
+    expectCompiledCache(command);
     expect(command.args).toEqual([]);
   }, 90_000);
 
