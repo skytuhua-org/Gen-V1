@@ -574,23 +574,89 @@ class ACPStreamParser:
 
         for index, char in enumerate(text):
             if state["in_string"]:
+                closing_quote = False
                 if state["escape"]:
                     state["escape"] = False
                 elif char == "\\":
                     state["escape"] = True
                 elif char == '"':
                     state["in_string"] = False
+                    closing_quote = True
                     if state.get("tail_string_value"):
                         state["tail_string_value"] = False
                         state["tail_after_root"] = True
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
+                if state.get("tail_public_value"):
+                    state["tail_public_parts"].append(char)
+                    state["tail_public_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                    if state["tail_public_bytes"] > self.MAX_BUFFER:
+                        raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    if closing_quote and not state["tail_public_stack"]:
+                        state["tail_public_expect"] = False
+                        state["tail_public_scalar"] = False
                 continue
-            tail_owns_quote = state.get("tail_active") and (state.get("tail_after_root") or state.get("tail_comma_probe") or state.get("tail_key_probe") or state.get("tail_expect_value"))
+            tail_owns_quote = state.get("tail_active") and (state.get("tail_after_root") or state.get("tail_comma_probe") or state.get("tail_key_probe") or state.get("tail_expect_value") or state.get("tail_public_value"))
             if char == '"' and not tail_owns_quote:
                 state["in_string"] = True
             elif state.get("tail_active"):
-                if state.get("tail_key_probe"):
+                if state.get("tail_public_value"):
+                    def capture_public(piece):
+                        state["tail_public_parts"].append(piece)
+                        state["tail_public_bytes"] += len(piece.encode("utf-8", errors="ignore"))
+                        if state["tail_public_bytes"] > self.MAX_BUFFER:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+
+                    if state.get("tail_public_expect"):
+                        capture_public(char)
+                        if char in " \t\r\n":
+                            pass
+                        elif char in "{[":
+                            state["tail_public_stack"].append(char)
+                            if len(state["tail_public_stack"]) > 1024:
+                                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                            state["tail_public_expect"] = False
+                        elif char == '"':
+                            state["in_string"] = True
+                            state["tail_public_expect"] = False
+                        else:
+                            state["tail_public_scalar"] = True
+                            state["tail_public_expect"] = False
+                    elif state.get("tail_public_scalar"):
+                        if char in " \t\r\n":
+                            release = "".join(state["tail_public_parts"])
+                            self.invalid_object = None
+                            return index, release or None
+                        capture_public(char)
+                    elif state["tail_public_stack"]:
+                        capture_public(char)
+                        if char == '"':
+                            state["in_string"] = True
+                            state["escape"] = False
+                        elif char in "{[":
+                            state["tail_public_stack"].append(char)
+                            if len(state["tail_public_stack"]) > 1024:
+                                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                        elif char in "}]":
+                            opener = "{" if char == "}" else "["
+                            match = None
+                            for position in range(len(state["tail_public_stack"]) - 1, -1, -1):
+                                if state["tail_public_stack"][position] == opener:
+                                    match = position
+                                    break
+                            if match is not None:
+                                del state["tail_public_stack"][match:]
+                    else:
+                        # A structured or quoted public example is complete once
+                        # ordinary whitespace follows it. Keep malformed commas and
+                        # immediate suffix bytes inert until that boundary; they may
+                        # still be part of the damaged envelope fragment.
+                        if char in " \t\r\n":
+                            release = "".join(state["tail_public_parts"])
+                            self.invalid_object = None
+                            return index, release or None
+                        capture_public(char)
+                elif state.get("tail_key_probe"):
                     if state.get("tail_key_stage") == "post_string":
                         if char in " \t\r\n":
                             state["tail_key_parts"].append(char)
@@ -605,9 +671,26 @@ class ACPStreamParser:
                             except json.JSONDecodeError:
                                 probe_key = None
                             if probe_key not in {"id", "type", "function", "name", "arguments"}:
-                                release = "".join(state["tail_comma_parts"] + state["tail_key_parts"])
-                                self.invalid_object = None
-                                return index, release or None
+                                release = "".join(state["tail_comma_parts"] + state["tail_key_parts"]) + ":"
+                                state["tail_key_probe"] = False
+                                state["tail_key_parts"] = []
+                                state["tail_key_bytes"] = 0
+                                state["tail_key_stage"] = "string"
+                                state["tail_key_escape"] = False
+                                state["tail_comma_probe"] = False
+                                state["tail_comma_parts"] = []
+                                state["tail_comma_bytes"] = 0
+                                state["tail_after_root"] = False
+                                state["tail_public_value"] = True
+                                state["tail_public_parts"] = []
+                                state["tail_public_bytes"] = 0
+                                state["tail_public_expect"] = True
+                                state["tail_public_scalar"] = False
+                                state["tail_public_stack"] = []
+                                end, tail_release = self._scan_invalid_object(text[index + 1:], final)
+                                if tail_release:
+                                    release += tail_release
+                                return index + 1 + end, release or None
                             # Suppress the probe evidence and parse its value with
                             # the normal continuation-value states below.
                             state["tail_key_probe"] = False
@@ -762,8 +845,9 @@ class ACPStreamParser:
                         # fragment instead of leaving the root container open
                         # forever; the after-root probe still suppresses a
                         # comma-separated malformed continuation.
+                        had_array = "[" in state["tail_stack"]
                         state["tail_damaged"] = True
-                        if char == "]":
+                        if char == "]" or had_array:
                             state["tail_array_continuation"] = True
                         state["tail_stack"] = []
                     if not state["tail_stack"]:
@@ -792,6 +876,11 @@ class ACPStreamParser:
                         return index + 1, None
                     self.invalid_object = None
                     return index + 1, release
+        if final and state.get("tail_active") and state.get("tail_public_value"):
+            release = "".join(state["tail_public_parts"])
+            self.invalid_object = None
+            return len(text), release or None
+
         if final and state.get("tail_active"):
             release_parts = []
             if state.get("tail_key_probe"):
@@ -870,7 +959,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False, "tail_public_value": False, "tail_public_parts": [], "tail_public_bytes": 0, "tail_public_expect": False, "tail_public_scalar": False, "tail_public_stack": []}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)

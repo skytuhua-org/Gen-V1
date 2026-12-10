@@ -521,6 +521,30 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].id, 'good')
 
+    def test_unmatched_brace_interrupted_orphan_array_suppresses_following_entry(self):
+        malformed = '{"id":"x","type":"function" , }'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' "function":[{}}, ' + bad + '] visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_labeled_json_examples_after_orphan_are_public_but_inert(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        unbalanced_string_bad = bad.replace('"{}"', '"{unclosed"')
+        for value in ('[' + bad + ']', bad, unbalanced_string_bad):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + ' visible answer ' + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value + ' visible answer ')
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
     def test_unconfirmed_comma_quoted_reply_is_released_at_stream_end(self):
         malformed = '{"id":"x","type":"function" , }'
         orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
@@ -601,6 +625,9 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": visible answer',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"} "id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"},"id":123,"type":"function" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":[{}}, {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": [{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}} visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ', "fun',
         ]
         def shape(out):
