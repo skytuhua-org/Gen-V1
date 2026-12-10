@@ -386,6 +386,26 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertIn('repository_test_prepare: {"testFile":"tests/repair.test.mjs"}', rendered[2]['content'])
         self.assertIs(self.worker_module.project_state_tool_call_rendered_messages([messages[0]])[0], messages[0])
 
+    def test_terminal_write_receipts_compact_large_confirmed_write_payloads(self):
+        large_content = 'export const current = "' + ('x' * 400) + '";\n'
+        write_arguments = {'path': 'src/changed.mjs', 'content': large_content, 'changeSummary': 'replace current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+        ]}
+        prepared = {'role': 'tool', 'tool_call_id': 'write', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-write (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "replace current state".'}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, prepared, receipt]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertNotIn('x' * 100, rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('"terminalReceiptContentElided":true', rendered[1]['content'])
+        self.assertIn('"changeSummary":"replace current state"', rendered[1]['content'])
+        self.assertIn('"edits":[{"find":"old","replace":"new"}]', rendered[1]['content'])
+        unreceipted = self.worker_module.project_state_tool_call_rendered_messages(messages[:3])
+        self.assertIn('x' * 100, unreceipted[1]['content'])
+
     def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
         user = {'role': 'user', 'content': 'repair the project'}
         prepared_write = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
