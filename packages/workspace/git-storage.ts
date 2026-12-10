@@ -273,7 +273,7 @@ export async function withLegacyGitView<T>(family:PrivateGitFamily,root:string,w
   for(const row of rows){
    const tab=row.indexOf('\t');if(tab<0)throw denied();
    const meta=row.slice(0,tab).split(' '),mode=meta[0],stage=meta[2],name=row.slice(tab+1);
-   if(stage!=='0'||!mode||!['100644','100664','100755'].includes(mode)||names.has(name))continue;
+   if(!stage||!['0','1','2','3'].includes(stage)||!mode||!['100644','100664','100755'].includes(mode)||names.has(name))continue;
    names.add(name);
    if(isAbsolute(name)||name.includes('\\')||name.includes(':')||name.split('/').some(p=>!p||p==='.'||p==='..'||p.toLowerCase()==='.git'))throw denied();
    const path=join(root,...name.split('/'));try{const s=await lstat(path,{bigint:true});if(!s.isFile()||s.isSymbolicLink()||s.nlink!==1n)throw denied();if((bytes+=Number(s.size))>64*1024*1024)throw new HarnessError('RESOURCE_LIMIT','Tracked source projection exceeds 64 MiB.');tracked.push({path,dev:String(s.dev),ino:String(s.ino),directory:false,size:Number(s.size)});}catch(e){if((e as NodeJS.ErrnoException).code!=='ENOENT')throw e;}
