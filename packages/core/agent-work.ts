@@ -1,5 +1,4 @@
 import {randomUUID} from 'node:crypto';
-import Ajv from 'ajv';
 import {Store, digest} from '../storage/store.ts';
 import {HarnessError, type DataRecord, type ResourceGrant, type RunContext, type RuntimeEvent, type Thread, type ToolCall} from '../contracts/index.ts';
 import {TaskAttemptEvidenceLog} from '../runtime/request-metrics.ts';
@@ -7,29 +6,23 @@ import type {CapabilityFlagKey} from './capability-flags.ts';
 import {AgentInbox} from './agent-inbox.ts';
 import {modelProvider} from './accounts.ts';
 import {AgentWorkUsageAccounting, type AgentWorkChildUsageSink} from './agent-work-usage.ts';
+import {AgentWorkOutputBoundary} from './agent-work-output.ts';
 import {admittedAgentWorkAuthority, agentWorkRoleAvailability, agentWorkToolAllowed, type AgentWorkAuthoritySpec, type AgentWorkRoleProofs} from './agent-work-authority.ts';
 import {
   AGENT_WORK_LIMITS,
   AGENT_WORK_TERMINAL_STATES,
   AgentWorkAdmissionV1Schema,
   AgentWorkV1Schema,
-  agentResultSchemaFor,
   type AgentWorkAdmissionV1,
   type AgentWorkRole,
   type AgentWorkV1,
 } from '../contracts/agent-work.ts';
 import {
   ADMISSION_KIND,
-  ARTIFACT_KIND,
   BUDGET_ID,
   BUDGET_KIND,
-  OUTPUT_PROVENANCE,
-  VERIFICATION_PROVENANCE,
   WORK_KIND,
-  outId,
-  serializeArtifactValue,
   storedAgentAdmission,
-  storedAgentData,
   storedAgentResource,
   storedAgentResources,
   storedAgentThread,
@@ -37,7 +30,6 @@ import {
   storedAgentWorkRecord,
   storedAgentWorkRecords,
   storedWorkArtifacts,
-  truncateUtf8ScalarSafe,
   type AdmissionRecord,
   type BudgetLedger,
   type WorkArtifact,
@@ -108,7 +100,6 @@ export interface AgentWorkHooks {
 
 interface LiveWork { child: AgentWorkChild; runId: string; delivery: Promise<void>; usageOwner?: RunContext }
 interface ClosingWork { child: AgentWorkChild; cancel: boolean; result: Promise<void>; failed: boolean; owner?: RunContext }
-const ajv = new Ajv({allErrors: true, strict: false, validateFormats: false});
 
 /** M09 typed multi-agent work coordinator. The host stays the sole SQLite
  * writer; children receive a strict authority subset computed as
@@ -124,11 +115,23 @@ export class AgentWorkCoordinator {
   private readonly dispatchingInputs = new Map<string, string>();
   private readonly attemptEvidence: TaskAttemptEvidenceLog;
   private readonly usageAccounting: AgentWorkUsageAccounting;
+  private readonly outputBoundary: AgentWorkOutputBoundary;
   private closed = false;
   constructor(private readonly hooks: AgentWorkHooks) {
     this.inbox = new AgentInbox({store: hooks.store});
     this.attemptEvidence = new TaskAttemptEvidenceLog(hooks.store);
     this.usageAccounting = new AgentWorkUsageAccounting(hooks.store, this.attemptEvidence, hooks);
+    this.outputBoundary = new AgentWorkOutputBoundary({
+      store: hooks.store,
+      stored: workId => this.stored(workId),
+      live: workId => this.live.get(workId),
+      ledger: () => this.ledger(),
+      settleReservation: (work, ledger, state) => this.usageAccounting.settleReservation(work, ledger, state),
+      releaseLive: (workId, cancel) => this.releaseLive(workId, cancel),
+      finish: (workId, state, extra) => this.finish(workId, state, extra),
+      validReceipt: (receipt, input) => this.validReceipt(receipt as AgentWorkSendReceipt | void, input),
+      evidenceVerifier: hooks.evidenceVerifier,
+    });
   }
 
   private enabled(role?: AgentWorkRole): boolean { return this.hooks.isEnabled('agents.workV1') || role === 'QA' && this.hooks.qaEnabled?.() === true; }
@@ -363,112 +366,16 @@ export class AgentWorkCoordinator {
     void result.then(() => { this.closing.delete(workId); }, () => { closing.failed = true; });
   }
 
-  private artifact(workId: string, kind: WorkArtifact['kind'], value: unknown): WorkArtifact {
-    const record: WorkArtifact = {id: `${kind}:${workId}:${randomUUID()}`, workId, kind,
-      value: truncateUtf8ScalarSafe(serializeArtifactValue(value), AGENT_WORK_LIMITS.rawOutputBytes),
-      createdAt: new Date().toISOString()};
-    this.hooks.store.internal('agentWork.artifact', this.stored(workId)?.parentOwner.threadId ?? null,
-      () => this.hooks.store.put(ARTIFACT_KIND, record.id, null, record));
-    return record;
-  }
-
-  private validateOutput(work: AgentWorkV1, raw: unknown): {valid: boolean; issues: string; parsed?: unknown} {
-    const issues: string[] = [];
-    const compiled = ajv.compile(work.expectedOutputSchema);
-    if (!compiled(raw)) issues.push(...(compiled.errors ?? []).map(error => `${error.instancePath || '/'} ${error.message}`));
-    const role = agentResultSchemaFor(work.role).safeParse(raw);
-    if (!role.success) issues.push(...role.error.issues.map(issue => `${issue.path.join('.') || '(root)'} ${issue.message}`));
-    return issues.length ? {valid: false, issues: issues.slice(0, 8).join('; ')} : {valid: true, issues: '', parsed: role.success ? role.data : raw};
-  }
-
   /** Strict per-role result intake. One repair is offered; a second invalid
    * result fails OUTPUT_SCHEMA_INVALID with the raw output kept privately. */
   async submitResult(workId: string, supplied: RunContext, raw: unknown): Promise<AgentWorkV1> {
-    const work = this.stored(workId);
-    if (!work) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
-    if (AGENT_WORK_TERMINAL_STATES.has(work.state)) { this.artifact(workId, 'late-output', raw); return work; }
-    const live = this.live.get(workId);
-    if (!live || supplied.threadId !== work.childOwner.threadId || supplied.runId !== live.runId || supplied.epoch !== work.childOwner.epoch)
-      throw new HarnessError('CANCELLED_RUN', 'Result does not match the live child run');
-    const verdict = this.validateOutput(work, raw);
-    if (!verdict.valid) {
-      if (work.repairAttempts === 0) {
-        const repairing: AgentWorkV1 = {...work, repairAttempts: 1, updatedAt: new Date().toISOString(), revision: work.revision + 1};
-        this.hooks.store.internal('agentWork.repair', work.parentOwner.threadId, () => this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, repairing));
-        this.artifact(workId, 'raw-output', raw);
-        const repairInput = {inputId: `repair:${workId}`, kind: 'REPAIR', text: `Your result was rejected by the declared output contract: ${verdict.issues}. Submit once more against the same schema.`, owner: {threadId: work.childOwner.threadId, runId: live.runId, epoch: work.childOwner.epoch}};
-        const receipt = await live.child.send(repairInput);
-        if (!this.validReceipt(receipt, repairInput)) throw new HarnessError('NATIVE_INPUT_ACK_INVALID', 'The adapter did not return the exact repair-input receipt');
-        return this.stored(workId)!;
-      }
-      this.artifact(workId, 'raw-output', raw);
-      this.releaseLive(workId, true);
-      this.finish(workId, 'FAILED', {failureReason: 'OUTPUT_SCHEMA_INVALID'});
-      return this.stored(workId)!;
-    }
-    const now = new Date().toISOString();
-    const outputRef = {id: outId(workId), revision: 1};
-    this.releaseLive(workId, false);
-    this.hooks.store.internal('agentWork.completed', work.parentOwner.threadId, () => {
-      this.hooks.store.put('data', outputRef.id, work.parentOwner.threadId, {id: outputRef.id, threadId: work.parentOwner.threadId, revision: 1, value: verdict.parsed, provenance: OUTPUT_PROVENANCE, createdAt: now});
-      const next: AgentWorkV1 = {...work, state: 'COMPLETED_REPORTED', outputRef, updatedAt: now, revision: work.revision + 1};
-      this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, next);
-      const ledger = this.ledger();
-      this.usageAccounting.settleReservation(work, ledger, 'COMPLETED_REPORTED');
-      ledger.completed += 1;
-      this.hooks.store.put(BUDGET_KIND, BUDGET_ID, null, ledger);
-      const thread = storedAgentThread(this.hooks.store, work.childOwner.threadId);
-      if (thread) this.hooks.store.put('thread', thread.id, thread.id, {...thread, status: 'completed'});
-    });
-    return this.stored(workId)!;
+    return this.outputBoundary.submitResult(workId, supplied, raw);
   }
 
   /** Host re-check of reported evidence; reported output can never set VERIFIED. */
   async verify(ctx: RunContext, workId: string): Promise<AgentWorkV1> {
     this.hooks.assertRun(ctx);
-    const work = this.stored(workId);
-    if (!work || work.parentOwner.threadId !== ctx.threadId) throw new HarnessError('INVALID_AGENT_WORK', `Unknown work ${workId}`);
-    if (work.state === 'VERIFIED') return work;
-    if (work.state !== 'COMPLETED_REPORTED') throw new HarnessError('INVALID_AGENT_WORK', `Work ${workId} is ${work.state}, not COMPLETED_REPORTED`);
-    const record = storedAgentData(this.hooks.store, work.outputRef!.id);
-    if (!record || record.revision !== work.outputRef!.revision || record.provenance !== OUTPUT_PROVENANCE)
-      throw new HarnessError('INVALID_AGENT_EVIDENCE', 'Reported output record is missing or changed');
-    const parsed = agentResultSchemaFor(work.role).safeParse(record.value);
-    if (!parsed.success) throw new HarnessError('INVALID_AGENT_EVIDENCE', 'Reported output no longer satisfies its contract');
-    const output = parsed.data as {outcome?: string; evidenceRefs: {id: string; revision: number}[]; requirementIds?: string[]};
-    if (output.outcome && output.outcome !== 'COMPLETED')
-      throw new HarnessError('INVALID_AGENT_EVIDENCE', `Reported outcome ${output.outcome} cannot be verified — only COMPLETED reports may upgrade`);
-    if (!output.evidenceRefs.length)
-      throw new HarnessError('INVALID_AGENT_EVIDENCE', 'Reported output carries no evidence to verify');
-    const requirementIds = output.requirementIds ?? [];
-    for (const ref of output.evidenceRefs) {
-      const evidence = storedAgentData(this.hooks.store, ref.id);
-      if (!evidence || evidence.threadId !== work.parentOwner.threadId || evidence.revision !== ref.revision)
-        throw new HarnessError('INVALID_AGENT_EVIDENCE', `Evidence ${ref.id}@${ref.revision} does not resolve inside the parent task`);
-      const verdict = await this.evidenceVerdict(work, requirementIds, evidence, ref);
-      if (!verdict.accepted)
-        throw new HarnessError('INVALID_AGENT_EVIDENCE', `Evidence ${ref.id}@${ref.revision} rejected: ${verdict.reason}`);
-    }
-    const next: AgentWorkV1 = {...work, state: 'VERIFIED', updatedAt: new Date().toISOString(), revision: work.revision + 1};
-    this.hooks.store.internal('agentWork.verified', work.parentOwner.threadId, () => this.hooks.store.put(WORK_KIND, workId, work.parentOwner.threadId, next));
-    return next;
-  }
-
-  /** Default evidence verdict using M06-style data contracts: trusted host
-   * verification provenance, a passing check outcome when declared, and a
-   * requirement binding inside the reported requirementIds. */
-  private async evidenceVerdict(work: AgentWorkV1, requirementIds: string[], record: DataRecord, ref: {id: string; revision: number}): Promise<{accepted: boolean; reason?: string}> {
-    if (this.hooks.evidenceVerifier) return this.hooks.evidenceVerifier({work, requirementIds, record, ref});
-    if (record.provenance !== VERIFICATION_PROVENANCE)
-      return {accepted: false, reason: `untrusted provenance ${record.provenance}`};
-    const value = (record.value ?? null) as {outcome?: unknown; requirementId?: unknown; requirementIds?: unknown} | null;
-    if (typeof value?.outcome === 'string' && value.outcome !== 'PASS')
-      return {accepted: false, reason: `check outcome ${value.outcome}`};
-    const bound = value?.requirementId ?? value?.requirementIds;
-    const declared = Array.isArray(bound) ? bound : typeof bound === 'string' ? [bound] : [];
-    if (declared.some(id => typeof id !== 'string' || !requirementIds.includes(id)))
-      return {accepted: false, reason: 'bound to a requirement outside the reported output'};
-    return {accepted: true};
+    return this.outputBoundary.verify(ctx, workId);
   }
 
   markWaitingHuman(ctx: RunContext, workId: string): AgentWorkV1 {
