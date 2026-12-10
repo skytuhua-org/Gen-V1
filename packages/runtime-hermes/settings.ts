@@ -569,7 +569,8 @@ function projectCodingReceiptContinuation(store: Store, input: StartRun, thread:
         || operation.status !== 'succeeded'
         || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
       const args = operation.args;
-      if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+      if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.expectedSha256 !== 'string'
+        || (typeof args.content !== 'string' && !Array.isArray(args.edits))) return false;
       if (!writePaths.includes(args.path) || operationPaths.has(args.path)) return false;
       operationPaths.add(args.path);
       const receiptBlock = 'Input ' + batch.inputIds[index] + ':\nExecutor receipt: operation ' + operationId;
