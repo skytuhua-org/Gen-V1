@@ -23,6 +23,11 @@ const run = (): string => {
 			"knip.json",
 			"--reporter",
 			"json",
+			"--include",
+			// Knip excludes cycle analysis unless every desired issue type is requested
+			// explicitly. Keep the ratchet broad instead of adding only `--cycles`,
+			// which would narrow the report to cycles alone.
+			"files,subpaths,dependencies,unlisted,unresolved,exports,nsExports,types,nsTypes,enumMembers,namespaceMembers,duplicates,catalog,catalogReferences,cycles",
 			"--no-exit-code",
 		],
 		{
