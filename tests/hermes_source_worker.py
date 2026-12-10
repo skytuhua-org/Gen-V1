@@ -488,6 +488,30 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].id, 'good')
 
+    def test_stray_bracket_does_not_expose_remaining_orphan_tool_fields(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view",] "arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + tail + ' visible answer ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_balanced_orphan_value_suppresses_envelope_suffix_fields(self):
+        malformed = '{"id":"x","type":"function" , }'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for tail in (
+            ' "function":{"name":"skill_view","arguments":"{}"}} "id":"x"',
+            ' "function":{"name":"skill_view","arguments":"{}"},"id":"x"',
+        ):
+            with self.subTest(tail=tail):
+                out = self.parse([malformed + tail + ' visible answer ' + valid])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                calls = [value for kind, value in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
     def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
         malformed = '{"id":"x","type":"function" , }'
         pieces = [' ' * 50 for _ in range(1000)]
@@ -511,6 +535,9 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' "function":{"name":"skill_view","arguments":"{}"] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":["{}"} "quoted reply" {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view",] "arguments":"{}"} visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}} "id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"},"id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
         ]
         def shape(out):
             return (
