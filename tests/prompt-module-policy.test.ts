@@ -392,6 +392,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('file_patch_prepare({path,expectedSha256,edits,changeSummary})');
   expect(multiFile.systemPrompt).toContain('Use file_patch_prepare');
   expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
+  expect(multiFile.systemPrompt).toContain('not completion while you know a requirement or specification risk remains unresolved');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
 
