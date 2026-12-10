@@ -41,7 +41,7 @@ const hermesOwnershipSchema=z.strictObject({threadId:hermesId,accountId:hermesId
 const hermesSessionSchema=z.looseObject({format:z.literal('hermes-source-session-v1'),sourceCommit:z.literal(HERMES_SOURCE_COMMIT),ownership:z.unknown().optional(),identity:z.string().nullable().optional()});
 const hermesReceiptSchema=z.strictObject({threadId:hermesId,accountId:hermesId.nullable().optional(),inputIds:z.array(hermesId).min(1).max(INPUT_BATCH_LIMIT)});
 
-export interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
+interface HermesIntegrationConfig {enabled:IntegrationId[];ponytailMode:'off'|'lite'|'full'|'ultra';promptCompression?:boolean}
 export interface HermesSettings {config?:Record<string,unknown>;skillPolicy?:Record<string,unknown>;systemPrompt?:string;hostTools?:{name:string;description:string;parameters:Record<string,unknown>}[];integrations?:HermesIntegrationConfig;projectRoot?:string;plainAnswerLane?:boolean;plainAnswerPrompt?:string;answerLane?:'plain'|'readonly-repository'|'scoped-coding';plainAnswerFreshSession?:boolean}
 export interface HermesRuntimeOptions extends HermesSettings {
  approvedWriteHooks?:boolean;
@@ -53,7 +53,7 @@ export interface HermesRuntimeOptions extends HermesSettings {
  settings?:(input?:StartRun)=>HermesSettings|Promise<HermesSettings>;initialHistory?:(input:StartRun)=>Promise<unknown[]>;onSourceEvent?:(event:HermesEvent)=>void;
 }
 export interface HermesSourceClient {request<T=unknown>(method:string,params?:Record<string,unknown>):Promise<T>;dispose():Promise<void>}
-export interface HermesLibraryAuthority {check():void;track(work:Promise<unknown>):void}
+interface HermesLibraryAuthority {check():void;track(work:Promise<unknown>):void}
 export interface HermesRuntimeDependencies {
  createNativeRuntime?:(options:Parameters<typeof createRuntime>[0])=>RuntimeAdapter;
  createClient?:(options:ConstructorParameters<typeof HermesClient>[0])=>HermesSourceClient;

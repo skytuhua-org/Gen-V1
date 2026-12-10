@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostTools,hostSystemPrompt,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostTools,hostSystemPrompt,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -68,11 +68,26 @@ describe('createHostTools',()=>{
  it('omits nonsemantic schema declarations without mutating tool metadata',()=>{
   const parameters={$schema:'https://json-schema.org/draft/2020-12/schema',type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false};
   const tools=createHostTools([{name:'schema_tool',description:'schema fixture',parameters}],async()=>null);
-  expect(tools.length).toBeGreaterThan(20);
+  expect(tools.map(tool=>tool.name)).toEqual(expect.arrayContaining(['schema_tool','task_finish']));
   for(const tool of tools) expect(tool.parameters).not.toHaveProperty('$schema');
   const wrapped=tools.find(tool=>tool.name==='schema_tool')!;
   expect(wrapped.parameters).toMatchObject({type:'object',properties:{x:{type:'number'}},required:['x'],additionalProperties:false});
   expect(parameters).toHaveProperty('$schema');
+ });
+ it('omits verification workflow schemas while the capability is disabled',()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const disabled=createHostTools([],async()=>null,[],{verificationWorkflow:false}),enabled=createHostTools([],async()=>null,[],{verificationWorkflow:true});
+  expect(disabled.map(tool=>tool.name)).not.toContain('verification_declare');
+  expect(disabled.map(tool=>tool.name)).not.toContain('security_finding_record');
+  expect(enabled.map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
+  expect(bytes(enabled)-bytes(disabled)).toBe(2666);
+ });
+ it('defaults shared verification metadata to the host capability flag',()=>{
+  vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','0');
+  try{expect(createHostTools([],async()=>null).map(tool=>tool.name)).not.toContain('verification_declare');
+   vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','1');
+   expect(createHostTools([],async()=>null).map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
+  }finally{vi.unstubAllEnvs();}
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
@@ -80,6 +95,29 @@ describe('createHostTools',()=>{
   ['duplicate name',[{name:'demo_tool',description:'d',parameters:{type:'object'}},{name:'demo_tool',description:'dup',parameters:{type:'object'}}]],
   ['non-object schema',[{name:'demo_tool',description:'d',parameters:{type:'string'}}]],
  ] as const) it(`rejects ${label} tool metadata`,()=>expect(()=>createHostTools(bad as never,async()=>null)).toThrowError(/PI_TOOL_POLICY|Invalid|Zod|object JSON/i));
+});
+
+describe('UI tool descriptions',()=>{
+ it('keeps invocation semantics while deduplicating always-on presentation policy',()=>{
+  const descriptions=Object.fromEntries(UI_TOOLS.map(tool=>[tool.name,tool.description]));
+  const total=UI_TOOLS.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0);
+  expect(total).toBe(2356);
+  expect(descriptions.ui_present).toContain('full flat {root,elements} spec');
+  expect(descriptions.ui_present).toContain('/elements/... or /root');
+  expect(descriptions.ui_present).toContain('artifactId/current baseRevision');
+  expect(descriptions.ui_present).toContain('DataRecord.value');
+  expect(descriptions.ui_present).toContain('payloadFromState');
+  expect(descriptions.ui_present).toContain('not implementation commentary or a generic report card');
+  expect(descriptions.ui_present).toContain('/value selects only the nested payload');
+  expect(descriptions.ui_present).toContain('/title and /sources for metadata');
+  expect(descriptions.ui_request_input).toContain('unchanged responseSchema and existing option IDs');
+  expect(descriptions.ui_request_input).toContain('never authorizes an operation');
+  expect(descriptions.ui_create_widget).toContain('window.harness');
+  expect(descriptions.ui_create_widget).toContain('never inject a second bridge');
+  expect(descriptions.ui_create_widget).toContain('beyond trusted-catalog compositions');
+  expect(descriptions.ui_create_widget).toContain('trusted catalog for PDF/signature');
+  expect(descriptions.ui_inspect).toContain('Do not reread unrelated data/logs');
+ });
 });
 
 describe('non-UI host tool descriptions',()=>{
