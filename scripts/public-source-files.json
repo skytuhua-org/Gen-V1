@@ -523,6 +523,7 @@
     "apps/web/src/useComposerEnhance.ts",
     "apps/web/src/useComposerPrediction.ts",
     "apps/web/src/useConversationKeyboardShortcuts.ts",
+    "apps/web/src/useModelCatalog.ts",
     "apps/web/src/usePolling.ts",
     "apps/web/src/useProjectMemoryPreparation.ts",
     "apps/web/src/usePromptHistory.ts",
