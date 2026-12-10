@@ -180,6 +180,23 @@ describe('coverage shard aggregation (#3731)',()=>{
     }finally{rmSync(dir,{recursive:true,force:true});}
   });
 
+  it('fails closed when scoped coverage has zero measurable atoms',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'cov-empty-metrics-'));
+    try{
+      const sub=join(dir,'coverage-shard-1');
+      mkdirSync(sub,{recursive:true});
+      writeFileSync(join(sub,'coverage-final.json'),JSON.stringify({'/r/packages/core/empty.ts':{
+        statementMap:{},s:{},
+        fnMap:{},f:{},
+        branchMap:{},b:{},
+      }}));
+      const output=join(dir,'out','coverage-final.json');
+      const summaryOutput=join(dir,'out','coverage-summary.json');
+      expect(()=>mergeCoverageShards(dir,[1],output,{summaryOutput,thresholdsPath:thresholdConfig(40)})).toThrow(/server-core statements coverage is unavailable in merged coverage \(0 measurable atoms\)/);
+      expect(existsSync(summaryOutput)).toBe(true);
+    }finally{rmSync(dir,{recursive:true,force:true});}
+  });
+
   it('refuses to publish a partial aggregate when a shard is missing',()=>{
     const dir=fixture([1,2,4]);
     try{

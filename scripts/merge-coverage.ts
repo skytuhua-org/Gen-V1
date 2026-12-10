@@ -154,7 +154,11 @@ export function coverageThresholdViolations(summary:CoverageScopeSummary,thresho
     const minimum=thresholds[key];
     if(minimum===undefined)continue;
     const metric=summary[key];
-    const actualRatio=metric.total?(metric.covered/metric.total)*100:100;
+    if(metric.total===0){
+      violations.push(`${scopeName} ${key} coverage is unavailable in merged coverage (0 measurable atoms)`);
+      continue;
+    }
+    const actualRatio=(metric.covered/metric.total)*100;
     if(actualRatio+1e-9<minimum)violations.push(`${scopeName} ${key} coverage ${metric.pct}% is below the ${minimum}% threshold (${metric.covered}/${metric.total})`);
   }
   return violations;
