@@ -546,6 +546,32 @@ class ACPStreamParser:
                         return "incomplete", None
                     expected = '"function"'
                     key_index = state.setdefault("tail_key_index", 0)
+                    escape = state.setdefault("tail_key_escape", None)
+                    if escape == "start":
+                        if char != "u":
+                            return "mismatch", None
+                        state["tail_key_escape"] = "unicode"
+                        state["tail_key_unicode_index"] = 0
+                        return "incomplete", None
+                    if escape == "unicode":
+                        if key_index >= len(expected) - 1:
+                            return "mismatch", None
+                        digit = state.setdefault("tail_key_unicode_index", 0)
+                        wanted = format(ord(expected[key_index]), "04x")[digit]
+                        if char.lower() != wanted:
+                            return "mismatch", None
+                        digit += 1
+                        if digit == 4:
+                            key_index += 1
+                            state["tail_key_index"] = key_index
+                            state["tail_key_escape"] = None
+                            state["tail_key_unicode_index"] = 0
+                        else:
+                            state["tail_key_unicode_index"] = digit
+                        return "incomplete", None
+                    if char == "\\" and 0 < key_index < len(expected) - 1:
+                        state["tail_key_escape"] = "start"
+                        return "incomplete", None
                     if char != expected[key_index]:
                         return "mismatch", None
                     key_index += 1
@@ -589,6 +615,8 @@ class ACPStreamParser:
                     state["tail_probe_bytes"] = 0
                     state["tail_stage"] = "start"
                     state["tail_key_index"] = 0
+                    state["tail_key_escape"] = None
+                    state["tail_key_unicode_index"] = 0
                     state["tail_probe_comment"] = None
                     state["tail_probe_slash"] = False
                     state["tail_probe_block_star"] = False

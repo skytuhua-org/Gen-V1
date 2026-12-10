@@ -191,7 +191,19 @@ export interface ManagedChildWorkspaceHooksOptions{
  proofScriptPath?:string;
  nodeExecutable?:string;
  stagingRoot?:string;
+ /** Test/qualification injection only. Production composition must omit this
+  * loader; the default path is the only artifact/probe-bound native proof. */
+ provenBackendLoader?:ManagedChildProvenBackendLoader;
 }
+interface ManagedChildProvenBackend{
+ backend:ObservedVerificationBackend;
+ nodeExecutable:string;
+ nodeSha256:string;
+ profileDigest:string;
+ backendProofRef:string;
+ assertBackendCurrent:()=>void;
+}
+export type ManagedChildProvenBackendLoader=(options:ManagedChildWorkspaceHooksOptions)=>Promise<ManagedChildProvenBackend|null>;
 export interface ProvenWindowsContainerBackendOptions{
  proofPath?:string;
  backendSourcePath?:string;
@@ -237,6 +249,13 @@ export function selectManagedChildBackend(options:Pick<ManagedChildWorkspaceHook
  return backend as ObservedVerificationBackend;
 }
 async function loadProvenBackend(options:ManagedChildWorkspaceHooksOptions){
+ if(options.provenBackendLoader){
+  const approved=selectManagedChildBackend(options);
+  if(!approved)return null;
+  const proven=await options.provenBackendLoader(options);
+  if(!proven||proven.backend!==approved||typeof proven.nodeExecutable!=='string'||!proven.nodeExecutable||!SHA256.test(proven.nodeSha256)||!SHA256.test(proven.profileDigest)||typeof proven.backendProofRef!=='string'||!proven.backendProofRef||typeof proven.assertBackendCurrent!=='function')return null;
+  return proven;
+ }
  if(process.platform!=='win32')return null;
  const approved=selectManagedChildBackend(options);
  if(!approved)return null;

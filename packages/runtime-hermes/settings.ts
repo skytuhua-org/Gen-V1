@@ -6,7 +6,7 @@ import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRu
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
 import {getPreferences} from '../contracts/preferences.ts';
-import {createHostTools,hostSystemPrompt,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,withPersonalInstructions,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
+import {createHostTools,loadDomainTools,PLAIN_ANSWER_SYSTEM_PROMPT,profileSystemPrompt,withPersonalInstructions,type HostPromptModules} from '../runtime-pi/tool-definitions.ts';
 import {proposeTaskProfile} from '../core/token-efficiency-profile.ts';
 import type {HermesSettings} from './index.ts';
 import {z} from 'zod';
@@ -19,8 +19,8 @@ import {storedExecutionArchiveMarker} from '../core/execution-context-state.ts';
  * root (and dangle). Rewrite them onto the embedded copy's real location so
  * the advertised contract resolves exactly what the host validates against
  * the standalone schema. A schema carrying its own `$id` is a separate
- * resource whose refs already resolve inside itself, so it — and any
- * `$id`-scoped subtree — passes through unchanged. */
+ * resource whose refs already resolve inside itself, so it â€” and any
+ * `$id`-scoped subtree â€” passes through unchanged. */
 /** Read-only lane inventory priming is metadata only: it never reads file
  * contents, never follows symlinked entries, and stays inside the already
  * verified single project grant admitted by readOnlyRepositoryLane. Compact
@@ -349,8 +349,9 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  if(work&&(!input||work.childOwner.threadId!==input.threadId||work.childOwner.runId!==input.runId||work.childOwner.epoch!==input.epoch||thread?.runId!==input.runId||thread.epoch!==input.epoch))throw new HarnessError('CAPABILITY_DENIED','The typed child run owner is stale.');
  const skills=store.all<SkillSummary>('skill'),disabled=skills.filter(skill=>!skill.enabled||skill.state==='archived'||skill.migrationError).map(skill=>skill.name),protectedNames=skills.filter(skill=>skill.protected).map(skill=>skill.name);
  const hasActiveSkills=skills.some(skill=>skill.enabled&&skill.state==='active'&&!skill.migrationError);
- const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId)||Boolean(work);
- const tools=createHostTools(await loadDomainTools(),async()=>{throw new HarnessError('CAPABILITY_DENIED','Tool metadata cannot execute a capability.');}).filter(tool=>!['skills_list','skill_view','skill_manage'].includes(tool.name));
+ const profile=input?.toolProfile;
+ const readOnly=thread?.mode==='plan'||Boolean(thread?.sideParentId)||Boolean(work)||profile==='planning_child'||profile==='side';
+ const tools=createHostTools(await loadDomainTools(),async()=>{throw new HarnessError('CAPABILITY_DENIED','Tool metadata cannot execute a capability.');},[],{profile}).filter(tool=>!['skills_list','skill_view','skill_manage'].includes(tool.name));
  const hostTools:NonNullable<HermesSettings['hostTools']>=tools.map(({name,description,parameters})=>({name:name==='session_search'?'harness_session_search':name,description,parameters:parameters as Record<string,unknown>}));
  const allowed=work?new Set(agentWorkToolNames(work.role)):null;
  const childTools=work?[
@@ -376,8 +377,8 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const laneResourceSuffix=repositoryLane?'\n\nRepository tools use the sole granted read-only project implicitly.'+(repositoryInventory??''):codingLane&&!codingReceiptContinuation?'\n\nRepository tools use the sole granted writable project implicitly.':'';
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
-  skillPolicy:{enabled:!directLane||(!codingReceiptContinuation&&hasActiveSkills),allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
-  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositoryLane?readOnlyRepositorySystemPrompt(hasActiveSkills):codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation):plain?PLAIN_ANSWER_SYSTEM_PROMPT:hostSystemPrompt(input?.memory,modules),input?.personalInstructions),
+  skillPolicy:{enabled:profile!=='side'&&(!directLane||(!codingReceiptContinuation&&hasActiveSkills)),allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
+  systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositoryLane?readOnlyRepositorySystemPrompt(hasActiveSkills):codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation):plain?PLAIN_ANSWER_SYSTEM_PROMPT:profileSystemPrompt(profile,input?.memory,modules),input?.personalInstructions),
   hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
   ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),plainAnswerPrompt:(receiptContinuation?compactCodingReceiptPrompt(receiptContinuation.operation,receiptContinuation.userTask):plainAnswerText(input!.prompt))+laneResourceSuffix}:{}),
  };

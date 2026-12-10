@@ -67,7 +67,7 @@ it('runs a bounded independent side session without stealing main authority or g
  x.store.internal('fixture',x.parent.id,()=>x.store.put('resource','private',x.parent.id,{id:'private',threadId:x.parent.id,path:'C:/private',kind:'project',writable:true}));
  const side=await x.createSide();expect(side).toMatchObject({sideParentId:x.parent.id,mode:'plan'});await x.ask(side.id);
  await vi.waitFor(()=>expect(x.sides[0]?.starts).toHaveLength(1));const input=x.sides[0].starts[0];
- expect(input.resources).toEqual([]);expect(input.prompt).toContain('Investigate the build.');expect(input.prompt).toContain(x.parent.id);expect(input.prompt).toContain('quoted');
+ expect(input.resources).toEqual([]);expect(input.toolProfile).toBe('side');expect(input.prompt).toContain('Investigate the build.');expect(input.prompt).toContain(x.parent.id);expect(input.prompt).toContain('quoted');
  expect(x.store.snapshot().activeThreadId).toBe(x.parent.id);expect(x.service.thread(x.parent.id).runId).toBe(main.runId);
  const other=(await x.send('thread.create',{title:'Another main'})).result as Thread;await x.ask(other.id);await vi.waitFor(()=>expect(x.main.starts).toHaveLength(2));expect(x.main.starts[1].threadId).toBe(other.id);expect(x.sides[0].starts).toHaveLength(1);
  await x.send('run.stop',{},side.id);await vi.waitFor(()=>expect(x.sides[0].cancels).toHaveLength(1));expect(x.main.cancels).toHaveLength(0);

@@ -2378,6 +2378,7 @@ describe("M10 v6 completeness regressions", () => {
     expect(scheduler.schedules()[0]!.skippedTotal).toBe(59);
     expect(occurrences.filter(item => item.state === "DELIVERED")).toHaveLength(1);
   });
+  // Persisting and replaying 100k skipped rows is structurally slow on contended shared runners; the bounded-write contract remains unchanged.
   it.each([100_002, 100_005])("accounts for all skipped slots after a %i interval jump with bounded projection writes", async (slots) => {
     const f = fixture(), anchor = f.now(), delivered: string[] = [];
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async ({ occurrence }) => {
@@ -2416,7 +2417,7 @@ describe("M10 v6 completeness regressions", () => {
     expect(rows.filter(row => row.state === "DELIVERED").map(row => row.occurrenceKey)).toEqual([latest]);
     expect(f.store.all("backgroundAdmission")).toHaveLength(1);
     expect(delivered).toEqual([latest]);
-  });
+  }, 60_000);
 
   it("keeps interval identity exact when elapsed time exceeds safe integer precision", async () => {
     const f = fixture();

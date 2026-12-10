@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import { createOfficialRuntime, type OfficialRuntimeDependencies } from '../packages/runtime-official/index.ts';
+import { PLANNING_CHILD_SYSTEM_PROMPT, SIDE_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 
 function queue<T>() {
   const values: T[] = [];
@@ -72,6 +73,22 @@ describe('official Claude SDK runtime', () => {
       const content='<tool_call>{"name":"skill_manage"}</tool_call>';fake.events.push({type:'assistant',session_id:fake.options.sessionId,message:{content:[{type:'text',text:content}]}});await vi.waitFor(()=>expect(events.some(event=>event.type==='assistant.message'&&event.content===content)).toBe(true));expect(onTool).not.toHaveBeenCalled();
     }finally{await runtime.dispose();}
   });
+  it.each([
+    ['planning_child', PLANNING_CHILD_SYSTEM_PROMPT, 'allow', 'deny'],
+    ['side', SIDE_SYSTEM_PROMPT, 'deny', 'deny'],
+  ] as const)('propagates the %s tool profile into official metadata and system prompt', async (toolProfile, systemPrompt, progressBehavior, uiBehavior) => {
+    const fake = scripted(), runtime = createOfficialRuntime({ dataDir: await mkdtemp(join(tmpdir(), 'official-profile-tools-')) }, fake.dependencies);
+    runtime.configure({ onEvent: () => {}, onTool: async () => null });
+    try {
+      await runtime.start(run({ toolProfile }));
+      expect(fake.options.systemPrompt).toBe(systemPrompt);
+      await expect(fake.options.canUseTool!('mcp__host__task_finish', {}, {})).resolves.toMatchObject({ behavior: 'allow' });
+      await expect(fake.options.canUseTool!('mcp__host__agent_progress', {}, {})).resolves.toMatchObject({ behavior: progressBehavior });
+      await expect(fake.options.canUseTool!('mcp__host__ui_present', {}, {})).resolves.toMatchObject({ behavior: uiBehavior });
+    } finally {
+      await runtime.dispose();
+    }
+  });
   it.each([['0', 'deny'], ['1', 'allow']] as const)('tracks the verification workflow capability in official host metadata (%s)', async (flag, behavior) => {
     vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1', flag);
     const fake = scripted(), runtime = createOfficialRuntime({ dataDir: await mkdtemp(join(tmpdir(), 'official-verification-tools-')) }, fake.dependencies);
@@ -80,6 +97,7 @@ describe('official Claude SDK runtime', () => {
       await runtime.start(run());
       await expect(fake.options.canUseTool!('mcp__host__verification_declare', {}, {})).resolves.toMatchObject({ behavior });
       await expect(fake.options.canUseTool!('mcp__host__security_finding_record', {}, {})).resolves.toMatchObject({ behavior });
+      await expect(fake.options.canUseTool!('mcp__host__agent_progress', {}, {})).resolves.toMatchObject({ behavior: 'allow' });
     } finally {
       await runtime.dispose();
       vi.unstubAllEnvs();
