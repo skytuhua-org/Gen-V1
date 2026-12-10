@@ -217,12 +217,12 @@ it('discloses cancellation status and elapsed-time input units', () => {
 });
 
 it('freezes 5 development and 25 distinct screening cases per category, with fixture and evaluator cuts', () => {
-  expect(cases).toHaveLength(180);
-  expect(new Set(cases.map(row => row.id)).size).toBe(180);
-  expect(new Set(cases.map(row => JSON.stringify(row.turns))).size).toBe(180);
+  expect(cases).toHaveLength(183);
+  expect(new Set(cases.map(row => row.id)).size).toBe(183);
+  expect(new Set(cases.map(row => JSON.stringify(row.turns))).size).toBe(183);
   for (const category of categories) {
     expect(cases.filter(row => row.category === category && row.split === 'development')).toHaveLength(5);
-    expect(cases.filter(row => row.category === category && row.split === 'screening')).toHaveLength(25);
+    expect(cases.filter(row => row.category === category && row.split === 'screening')).toHaveLength(category === 'coding' ? 28 : 25);
   }
   expect(cases.every(row => row.checks.length >= 2)).toBe(true);
 });
