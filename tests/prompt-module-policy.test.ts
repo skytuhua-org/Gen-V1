@@ -387,6 +387,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('bounded multi-file coding repair');
   expect(multiFile.systemPrompt).toContain('Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>');
   expect(multiFile.systemPrompt).toContain('repository_read({path})');
+  expect(multiFile.systemPrompt).toContain('Batch independent repository_read calls');
   expect(multiFile.systemPrompt).toContain('file_replace_prepare({path,expectedSha256,content,changeSummary})');
   expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
@@ -508,7 +509,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
-  expect(projectReceiptLane.systemPrompt).toContain('Batch any further independent replacements');
+  expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
   expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
 
   store.internal('fixture.projectBatchReceipt', input.threadId, () => {
