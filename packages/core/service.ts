@@ -2294,6 +2294,11 @@ export class Service {
     const current = this.store.get<Outbox>('outbox', input.id);
     if (!current || current.status !== 'persisted' || digest(current) !== digest(input)) throw new HarnessError('INPUT_CHANGED', 'The accepted input changed during preparation.');
   }
+  private outboxInputEligible(input: Outbox, activeRun: boolean): boolean {
+    if (input.status !== 'persisted' || input.sourceFailure || input.sourceRecovery?.resumeRequired) return false;
+    if (!activeRun) return true;
+    return !input.id.startsWith('operation-result:') && !input.completedWrite && !input.hookDiagnostic && input.sendMode !== 'AFTER_CURRENT';
+  }
   /** A failed preparation is recoverable only with local proof that the
    * runtime call was never entered. A dispatched input remains ambiguous. */
   private blockSourceInputs(inputs: Outbox[], error: unknown, undispatchedRunId?: string): void {
@@ -2331,7 +2336,7 @@ export class Service {
     if (["stopped", "interrupted", "failed", "completed"].includes(thread.status) || !thread.modelId) return;
     if (thread.runId && (this.store.get<{kind:string}>("runtimeIntent", thread.runId)?.kind === "compaction" || this.store.get("finish", thread.runId))) return;
     this.assertNoOtherRun(threadId);
-    if(!this.store.all<Outbox>('outbox',threadId).some(i=>i.status==='persisted'&&!i.sourceFailure&&!i.sourceRecovery?.resumeRequired&&(!thread.runId||!i.completedWrite&&!i.hookDiagnostic)&&(!thread.runId||i.sendMode!=='AFTER_CURRENT')))return;
+    if(!this.store.all<Outbox>('outbox',threadId).some(i=>this.outboxInputEligible(i,Boolean(thread.runId))))return;
     // Executor completions can enqueue input without a user command. Re-read
     // the thread after teardown; no captured state survives the async boundary.
     if(this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy){this.predictionMutations++;try{await Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
@@ -2343,7 +2348,7 @@ export class Service {
     let sourceInputs: Outbox[] = [];
     try{
     if(preparing&&this.options.prepareWorkspace){const captured=thread;await this.options.prepareWorkspace(thread);thread=this.thread(threadId);if(thread.epoch!==captured.epoch||thread.runId!==captured.runId||thread.status!==captured.status)throw new HarnessError('CANCELLED_RUN','The task changed while preparing its workspace.');}
-    const eligible=this.store.all<Outbox>('outbox',threadId).filter(i=>i.status==='persisted'&&!i.sourceFailure&&!i.sourceRecovery?.resumeRequired&&(!thread.runId||!i.completedWrite&&!i.hookDiagnostic)&&(!thread.runId||i.sendMode!=='AFTER_CURRENT'));
+    const eligible=this.store.all<Outbox>('outbox',threadId).filter(i=>this.outboxInputEligible(i,Boolean(thread.runId)));
     separatedSourceInputs = eligible.some(input=>input.sourceRefs?.length);
     const inputs=this.requestContextEnabled()||separatedSourceInputs?eligible.slice(0,1):eligible;if(!inputs.length)return;
     sourceInputs = inputs.filter(input => input.sourceRefs?.length);
@@ -2459,7 +2464,7 @@ export class Service {
       else throw error;
     }finally{if(preparing)this.mainAdmissions.delete(threadId);}
     const activeRun = this.thread(threadId).runId;
-    if((this.requestContextEnabled()||separatedSourceInputs)&&this.store.all<Outbox>('outbox',threadId).some(input=>input.status==='persisted'&&!input.sourceFailure&&!input.sourceRecovery?.resumeRequired&&(!activeRun||!input.completedWrite&&input.sendMode!=='AFTER_CURRENT')))await this.deliverInputs(threadId);
+    if((this.requestContextEnabled()||separatedSourceInputs)&&this.store.all<Outbox>('outbox',threadId).some(input=>this.outboxInputEligible(input,Boolean(activeRun))))await this.deliverInputs(threadId);
   }
   private runtimeFailure(ctx: RunContext, error: unknown): void {
     if (this.closed) return;
