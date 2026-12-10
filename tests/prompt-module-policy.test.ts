@@ -472,6 +472,17 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(mutuallyExclusive.answerLane).not.toBe('project-coding');
   expect(mutuallyExclusive.plainAnswerLane).not.toBe(true);
 
+  for (const prohibition of [
+    'Do not modify src/helper.mjs',
+    'src/helper.mjs must remain unchanged',
+    'src/helper.mjs must not be modified',
+    'keep src/helper.mjs unchanged',
+  ]) {
+    const equivalentProhibitionTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. ' + prohibition + '; leave verification files untouched.';
+    const equivalentProhibition = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + equivalentProhibitionTask }, optedIn);
+    expect(equivalentProhibition.answerLane).not.toBe('project-coding');
+    expect(equivalentProhibition.plainAnswerLane).not.toBe(true);
+  }
 
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);

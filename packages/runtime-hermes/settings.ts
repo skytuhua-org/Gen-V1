@@ -318,8 +318,11 @@ const AUTHORIZED_WRITE_PATH_CAPTURE=/(?:^|[^\w/])(?:\.\/|\/)?((?:[A-Za-z0-9_.-]+
 const AUTHORIZED_WRITE_START=/\b(?:may|can|are\s+allowed\s+to)\s+(?:only\s+)?edit(?:\s+only)?\b/gi;
 const AUTHORIZED_WRITE_END=/[;\n!?]|\.(?=\s|$)|\bonly\b(?=\s*(?:[,;\n!?]|\.(?=\s|$)|$)|\s+(?:leave|do|keep|but)\b)/i;
 const AUTHORIZED_WRITE_RESIDUE=/^(?:[\s,`'\"()\[\]{}]|and|only)+$/i;
-const PROHIBITED_WRITE_START=/\b(?:do\s+not|don't|never|must\s+not|cannot|can't)\s+edit\b/gi;
+const PROHIBITED_WRITE_START=/\b(?:do\s+not|don't|never|must\s+not|cannot|can't)\s+(?:edit|modify|change|update|alter|touch|overwrite)\b/gi;
 const PROHIBITED_WRITE_END=/[;\n!?]|\.(?=\s|$)/i;
+const PROHIBITED_WRITE_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:must|should|shall|needs\s+to|has\s+to)\s+(?:remain|stay|be|be\s+kept|be\s+left)\s+(?:unchanged|unmodified|untouched)\b/i;
+const PROHIBITED_WRITE_NEGATIVE_AFTER=/^[\s`'"()\[\]{},]*(?:(?:must|should|shall)\s+not|cannot|can't|(?:(?:must|should|shall)\s+)?never|is\s+not\s+to\s+be|are\s+not\s+to\s+be)\s+(?:be\s+)?(?:edit(?:ed)?|modify|modified|change(?:d)?|update(?:d)?|alter(?:ed)?|touch(?:ed)?|overwrite|overwritten)\b/i;
+const PROHIBITED_WRITE_KEEP_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:unchanged|unmodified|untouched)\b/i;
 
 type AuthorizedWriteSpan = { text: string; restrictive: boolean };
 
@@ -344,6 +347,18 @@ function prohibitedWritePaths(text: string): Set<string> {
     const end = PROHIBITED_WRITE_END.exec(tail);
     const span = tail.slice(0, end?.index ?? tail.length);
     for (const match of span.matchAll(new RegExp(AUTHORIZED_WRITE_PATH_CAPTURE.source, 'g'))) if (match[1]) paths.add(match[1]);
+  }
+  for (const match of text.matchAll(new RegExp(AUTHORIZED_WRITE_PATH_CAPTURE.source, 'g'))) {
+    const path = match[1];
+    if (!path) continue;
+    const pathEnd = (match.index ?? 0) + match[0].length;
+    const after = text.slice(pathEnd, pathEnd + 180).split(PROHIBITED_WRITE_END)[0] ?? '';
+    if (PROHIBITED_WRITE_UNCHANGED_AFTER.test(after) || PROHIBITED_WRITE_NEGATIVE_AFTER.test(after)) {
+      paths.add(path);
+      continue;
+    }
+    const before = text.slice(Math.max(0, (match.index ?? 0) - 120), match.index ?? 0).split(PROHIBITED_WRITE_END).pop() ?? '';
+    if (/\b(?:keep|leave)\s*$/i.test(before) && PROHIBITED_WRITE_KEEP_UNCHANGED_AFTER.test(after)) paths.add(path);
   }
   return paths;
 }
