@@ -582,7 +582,7 @@ class ACPStreamParser:
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
                 continue
-            if char == '"':
+            if char == '"' and not (state.get("tail_active") and state.get("tail_after_root")):
                 state["in_string"] = True
             elif state.get("tail_active"):
                 if state.get("tail_after_root"):
@@ -655,8 +655,21 @@ class ACPStreamParser:
                             match = position
                             break
                     if match is not None:
+                        if match != len(state["tail_stack"]) - 1:
+                            state["tail_damaged"] = True
                         del state["tail_stack"][match:]
+                    else:
+                        # A closer with no matching opener cannot be part of a
+                        # balanced value. Treat it as the end of the damaged
+                        # fragment instead of leaving the root container open
+                        # forever; the after-root probe still suppresses a
+                        # comma-separated malformed continuation.
+                        state["tail_damaged"] = True
+                        state["tail_stack"] = []
                     if not state["tail_stack"]:
+                        if not state.get("tail_damaged"):
+                            self.invalid_object = None
+                            return index + 1, None
                         state["tail_after_root"] = True
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
@@ -744,7 +757,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)

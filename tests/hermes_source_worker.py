@@ -457,6 +457,37 @@ class ACPStreamParserFixture(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0].id, 'good')
 
+    def test_orphan_function_object_unmatched_bracket_does_not_swallow_reply(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":"{}"]'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        sample = malformed + tail + ' visible answer ' + valid
+        out = self.parse([sample])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_balanced_orphan_function_value_does_not_capture_comma_prose_or_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for suffix, expected_text, expected_calls in ((', ordinary prose', ', ordinary prose', 0), (', ' + valid, ', ', 1)):
+            with self.subTest(suffix=suffix):
+                out = self.parse([malformed + tail + suffix])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), expected_text)
+                self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), expected_calls)
+
+    def test_quoted_reply_after_damaged_orphan_function_value_remains_public(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":["{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + tail + ' "quoted reply" ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' "quoted reply" ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
     def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
         malformed = '{"id":"x","type":"function" , }'
         pieces = [' ' * 50 for _ in range(1000)]
@@ -477,6 +508,9 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":["{}"} visible answer {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":[{}}, {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":["{}"} "quoted reply" {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
         ]
         def shape(out):
             return (
