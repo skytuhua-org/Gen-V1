@@ -44,7 +44,6 @@ import {
   type WorkArtifact,
 } from './agent-work-state.ts';
 export {storedAgentThread, storedAgentWorkRecord};
-export type {AgentWorkChildUsageSink} from './agent-work-usage.ts';
 
 /** Live-dispatch surface over the native runtime adapter. The coordinator
  * owns ordering, dedupe and bookkeeping; the adapter owns model history. */
@@ -614,14 +613,17 @@ export class AgentWorkCoordinator {
     }
     // CODE_WORKTREE: worktree-scoped effects only, through the gated handler.
     if (!WORKTREE_TOOLS.has(call.name) || !this.hooks.roleHandlers?.codeWorktree) throw new HarnessError('AGENT_TOOL_DENIED', `Tool ${call.name} is outside the CODE_WORKTREE allowlist`);
-    if (call.name === 'worktree.write' || call.name === 'worktree_write') {
-      const grantId = call.args.resourceId ?? call.args.grantId;
-      const grant = admission.grants.find(item => item.id === grantId && item.writable);
-      if (!grant) throw new HarnessError('AGENT_TOOL_DENIED', 'Write call names a grant outside the worktree authority');
-      const current = storedAgentResource(this.hooks.store, grant.id);
-      if (!current || current.threadId !== work.parentOwner.threadId || !current.writable)
-        throw new HarnessError('PERMISSION_REVOKED', `Grant ${grant.id} is no longer writable by the parent`);
-    }
+    const normalizedName = call.name.replaceAll('_', '.');
+    const grantId = call.args.resourceId ?? call.args.grantId;
+    const grant = admission.grants.find(item => item.id === grantId);
+    if (!grant) throw new HarnessError('AGENT_TOOL_DENIED', 'Worktree call names a grant outside the child authority subset');
+    // The confined Git seam has no verified read-only/mutating discriminator,
+    // so every Git operation fail-closed requires writable authority too.
+    const requiresWritable = normalizedName === 'worktree.write' || normalizedName === 'worktree.git';
+    if (requiresWritable && !grant.writable) throw new HarnessError('AGENT_TOOL_DENIED', 'Worktree write or Git call names read-only authority');
+    const current = storedAgentResource(this.hooks.store, grant.id);
+    if (!current || current.threadId !== work.parentOwner.threadId || (requiresWritable && !current.writable))
+      throw new HarnessError('PERMISSION_REVOKED', `Grant ${grant.id} is no longer held by the parent with the required authority`);
     return this.hooks.roleHandlers.codeWorktree(call, work);
   }
 

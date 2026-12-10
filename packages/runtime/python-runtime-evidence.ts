@@ -33,7 +33,7 @@ export interface PythonRuntimeInspection {
 export const failure = (code: string, message: string) => new HarnessError(code, message);
 
 export type Checkpoint = () => void;
-export const noCheckpoint: Checkpoint = () => {};
+const noCheckpoint: Checkpoint = () => {};
 export async function checked<T>(operation: () => Promise<T>, checkpoint: Checkpoint): Promise<T> {
   checkpoint(); const value = await operation(); checkpoint(); return value;
 }
