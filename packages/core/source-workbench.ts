@@ -2,16 +2,13 @@ import {attestVerificationArtifacts, VerificationArtifactStore} from './verifica
 import {storedExecutionArchiveMarker} from './execution-context-state.ts';
 import {randomUUID} from 'node:crypto';
 import {sha256Hex as hash} from './hash.ts';
-import {z} from 'zod';
 import {closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync} from 'node:fs';
 import {readdir, stat} from 'node:fs/promises';
 import {join, resolve} from 'node:path';
-import {HarnessError, type ArtifactRecord, type CommandReceipt, type DataRecord, type HostCommand, type Message, type ResourceGrant, type Thread} from '../contracts/index.ts';
+import {HarnessError, type ArtifactRecord, type CommandReceipt, type DataRecord, type HostCommand, type ResourceGrant, type Thread} from '../contracts/index.ts';
 import {WORKBENCH_LIMITS, logicalOwnerV1Schema, sameLogicalOwner, selectedSourceV1Schema, capturedSourceV1Schema, sourceCaptureRequestV1Schema, sourceDescribeRequestV1Schema, sourceOpenRequestV1Schema, sourceRefreshRequestV1Schema, sourceRefsV1Schema, outputReadRequestV1Schema, workbenchInputRecoveryRequestV1Schema, type CapturedSourceV1, type LogicalOwnerV1, type SelectedSourceV1, type SourceCandidateV1, type SourceCapabilityV1, type SourceDescriptorV1, type SourceLocatorV1, type SourceOpenV1, type SourceRefV1, type WorkbenchEvidenceItemV1, type WorkbenchModuleV1, type WorkbenchOutputReadV1, type WorkbenchInputsV1, type WorkbenchInputV1} from '../contracts/source-selection.ts';
-import {checkObservationV1Schema, deliverableAssessmentV1Schema, verificationDeclarationV1Schema, visualObservationV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1} from '../contracts/verification.ts';
-import type {RequestContextV1, RequestPreparationV1} from '../contracts/request-context.ts';
+import {checkObservationV1Schema, visualObservationV1Schema, type CheckObservationV1} from '../contracts/verification.ts';
 import {Store, digest} from '../storage/store.ts';
-import {Sha256Hex} from '../contracts/hashing.ts';
 import type {ProjectTools} from '../workspace/tools.ts';
 import type {GitHubTools} from '../workspace/github.ts';
 import {capabilityEnabled} from './capability-flags.ts';
@@ -20,304 +17,55 @@ import {readBoundFile, withResourceGrant} from './file-access.ts';
 import {assertNotStorage, inside} from './security.ts';
 import {computeAssessment, observationMatchesThreadOwner} from './verification-gate.ts';
 import {assertVerificationSourceRoot, sourceDigestSync} from './project-verification.ts';
-import {toolEffectSchema, type ToolEffectRecord} from '../contracts/tool-effects.ts';
-import {verificationIntentSchema} from '../contracts/verification-workflow.ts';
+import {
+  assertWorkbenchJsonRows,
+  checkedQueuedInput,
+  checkedWorkbenchState,
+  latestAssessment,
+  latestStoredArtifacts,
+  latestStoredMessages,
+  latestStoredRequestContextReceipt,
+  latestStoredSourceCaptures,
+  rethrowInvalidWorkbenchState,
+  storedArtifact,
+  storedArtifacts,
+  storedData,
+  storedDataVersion,
+  storedMessage,
+  storedQueuedInput,
+  storedRequestContextRows,
+  storedResourceGrant,
+  storedResourceGrants,
+  storedSourceAccountAdmission,
+  storedSourceCapture,
+  storedToolEffects,
+  storedVerificationDeclaration,
+  storedVerificationManaged,
+  storedWorkbenchThread,
+  storedWorkspaceBinding,
+  storedWorkspaceProject,
+  storedWorkspaceProjectRoot,
+  workbenchJson,
+  type RequestContextRecord,
+  type SourceAccountAdmission,
+  type SourceCapture,
+  type WorkbenchQueuedInput,
+} from './source-workbench-state.ts';
+import {
+  jsonPointer,
+  locatorOf,
+  preview,
+  sourceText,
+  stale,
+  validateSourceSelection,
+} from './source-workbench-selection.ts';
+export {latestStoredRequestContextReceipt, validateSourceSelection};
+export type {WorkbenchQueuedInput};
 
 function denied(message = 'The selected source is not available to this task.'): never {throw new HarnessError('CAPABILITY_DENIED', message);}
-function stale(): never {throw new HarnessError('STALE_SOURCE', 'The source changed. Refresh it or explicitly keep the captured version.', {sendAccepted: false});}
 function unavailable(): never {throw new HarnessError('SOURCE_UNAVAILABLE', 'The source is unavailable. A retained capture must be selected explicitly.', {sendAccepted: false});}
-function invalidRange(): never {throw new HarnessError('INVALID_SOURCE_RANGE', 'The selected source range is not valid.');}
 
-/* Durable workbench rows are authority for owner fencing, captured evidence,
- * queued-input recovery and artifact/data custody. Validate the fields this
- * host interprets plus exact storage key/custody before use. */
-function invalidWorkbenchState(): never {
-  throw new HarnessError('SOURCE_WORKBENCH_STORE_INVALID', 'Durable source workbench state is invalid.');
-}
-function rethrowInvalidWorkbenchState(error: unknown): void {
-  if (error instanceof HarnessError && error.code === 'SOURCE_WORKBENCH_STORE_INVALID') throw error;
-}
-function checkedWorkbenchState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidWorkbenchState();
-  return parsed.data;
-}
-function workbenchJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidWorkbenchState(); }
-}
-function workbenchRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: workbenchJson(row.body)};
-}
-function workbenchRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = (threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: workbenchJson(row.body)}));
-}
-function assertWorkbenchJsonRows(store: Store, kind: string, threadId: string): void {
-  const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, threadId);
-  if (malformed) invalidWorkbenchState();
-}
-const workbenchId = z.string().min(1).max(500);
-const workbenchIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
-const workbenchThreadSchema = z.looseObject({
-  id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), modelId: z.string().nullable(), sessionPath: z.string().nullable(),
-  accountId: z.string().nullable().optional(), projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(),
-  sideParentId: z.string().nullable().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(),
-});
-const workspaceProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
-const workspaceProjectRootSchema = z.looseObject({path: z.string().min(1), identity: workbenchIdentitySchema.optional()});
-const workspaceBindingSchema = z.looseObject({id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().nullable(), path: z.string().min(1), identity: workbenchIdentitySchema.optional()});
-const resourceGrantSchema = z.looseObject({
-  id: workbenchId, threadId: z.string().min(1), kind: z.enum(['project', 'file', 'database', 'export', 'attachment']),
-  path: z.string().min(1), label: z.string(), createdAt: z.string().min(1), identity: workbenchIdentitySchema.optional(),
-});
-const dataBindingSchema = z.union([
-  z.strictObject({mode: z.literal('snapshot'), ref: z.strictObject({id: workbenchId, revision: z.number().int().positive(), pointer: z.string().optional()})}),
-  z.strictObject({mode: z.literal('live'), id: workbenchId, pointer: z.string().optional()}),
-]);
-const artifactRecordSchema = z.looseObject({
-  id: workbenchId, threadId: z.string().min(1), title: z.string(), kind: z.enum(['structured', 'widget']), revision: z.number().int().positive(),
-  lifecycle: z.enum(['active', 'archived']), bindings: z.record(z.string(), dataBindingSchema),
-});
-const dataRecordSchema = z.looseObject({id: workbenchId, threadId: z.string().min(1), revision: z.number().int().positive(), value: z.unknown()});
-const messageSchema = z.looseObject({id: workbenchId, threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']), content: z.string()});
-const sourceCaptureSchema = z.looseObject({
-  id: workbenchId, threadId: z.string().min(1), source: selectedSourceV1Schema, label: z.string().max(300), text: z.string().refine(value => Buffer.byteLength(value, 'utf8') <= WORKBENCH_LIMITS.maxSelectedBytes),
-  ownerStamp: Sha256Hex, scopeDigest: Sha256Hex, selectedDigest: Sha256Hex, accountUnbound: z.literal(true).optional(),
-});
-const sourceAccountAdmissionSchema = z.strictObject({
-  threadId: z.string().min(1), inputId: workbenchId, logicalOwner: logicalOwnerV1Schema, accountId: z.string().nullable(), unboundOwnerStamp: Sha256Hex, ownerStamp: Sha256Hex,
-});
-const queuedInputSchema = z.looseObject({
-  id: workbenchId, threadId: z.string().min(1), content: z.string(), status: z.enum(['persisted', 'processing', 'handled']), runId: z.string().nullable(),
-  enteredRuntime: z.boolean().optional(), requestContextId: z.string().optional(), sourceRefs: sourceRefsV1Schema.optional(),
-  sourceFailure: z.strictObject({code: z.string().min(1), reason: z.string()}).optional(),
-  sourceRecovery: z.strictObject({action: z.enum(['KEEP_CAPTURED', 'CANCEL']), commandId: z.string().min(1), at: z.string().min(1), resumeRequired: z.boolean()}).optional(),
-});
-
-const requestContextRecordSchema = z.looseObject({
-  status: z.literal('HOST_PREPARED'), inputId: workbenchId, runId: z.string().min(1), epoch: z.number().int().nonnegative(),
-  preparation: z.looseObject({threadId: z.string().min(1), projectId: z.string().nullable(), workspaceId: z.string().min(1), accountId: z.string().nullable()}),
-  receipt: z.looseObject({
-    requestId: workbenchId,
-    owner: z.looseObject({threadId: z.string().min(1), workspaceId: z.string().min(1)}),
-    modelBinding: z.looseObject({accountId: z.string().nullable()}),
-  }),
-});
-
-const latestRequestContextReceiptSchema = z.looseObject({
-  receipt: z.looseObject({
-    requestId: workbenchId,
-    owner: z.looseObject({threadId: z.string().min(1), workspaceId: z.string().min(1)}),
-    contextGeneration: z.number().int().nonnegative(),
-    sourceCut: z.looseObject({revisionDigest: Sha256Hex}),
-    modelBinding: z.looseObject({modelId: z.string().min(1), accountId: z.string().nullable()}),
-    instructionDigest: Sha256Hex,
-    toolRegistryDigest: Sha256Hex,
-    segments: z.array(z.looseObject({
-      category: z.enum(['SYSTEM', 'INSTRUCTION', 'MEMORY', 'USER', 'TOOL', 'REFERENCE']),
-      sourceId: z.string().min(1), sourceRevision: z.number().int().nonnegative(),
-    })).max(1024),
-  }),
-});
-/** Latest-receipt compaction authority is narrower than the full workbench
- * context scan: older unrelated rows must not hide or rewrite the latest row. */
-export function latestStoredRequestContextReceipt(store: Store, threadId: string): RequestContextV1 | null {
-  const row = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 1").get(threadId) as {id: string; threadId: string | null; body: string} | undefined;
-  if (!row) return null;
-  const record = checkedWorkbenchState(latestRequestContextReceiptSchema, workbenchJson(row.body));
-  const receipt = record.receipt as unknown as RequestContextV1;
-  if (receipt.requestId !== row.id || receipt.owner.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
-  return receipt;
-}
-function checkedQueuedInput(value: unknown, rowId: string, rowThreadId: string | null): WorkbenchQueuedInput {
-  const input = checkedWorkbenchState(queuedInputSchema, value) as unknown as WorkbenchQueuedInput;
-  if (input.id !== rowId || rowThreadId !== input.threadId) invalidWorkbenchState();
-  return input;
-}
-function storedRequestContextRows(store: Store, threadId: string): RequestContextRecord[] {
-  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='requestContextReceipt' AND thread_id=? ORDER BY rowid DESC LIMIT 128").all(threadId) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => {
-    const record = checkedWorkbenchState(requestContextRecordSchema, workbenchJson(row.body)) as unknown as RequestContextRecord;
-    if (record.receipt.requestId !== row.id || row.threadId !== threadId) invalidWorkbenchState();
-    return record;
-  });
-}
-
-function storedWorkbenchThread(store: Store, threadId: string): Thread | null {
-  const row = workbenchRow(store, 'thread', threadId);
-  if (!row) return null;
-  const thread = checkedWorkbenchState(workbenchThreadSchema, row.value) as unknown as Thread;
-  if (thread.id !== threadId || row.threadId !== threadId) invalidWorkbenchState();
-  return thread;
-}
-function storedWorkspaceProject(store: Store, projectId: string): z.infer<typeof workspaceProjectSchema> | null {
-  const row = workbenchRow(store, 'workspaceProject', projectId);
-  if (!row) return null;
-  const project = checkedWorkbenchState(workspaceProjectSchema, row.value);
-  if (project.id !== projectId || row.threadId !== null) invalidWorkbenchState();
-  return project;
-}
-function storedWorkspaceProjectRoot(store: Store, projectId: string): z.infer<typeof workspaceProjectRootSchema> | null {
-  const row = workbenchRow(store, 'workspaceProjectRoot', projectId);
-  if (!row) return null;
-  if (row.threadId !== null) invalidWorkbenchState();
-  return checkedWorkbenchState(workspaceProjectRootSchema, row.value);
-}
-function storedWorkspaceBinding(store: Store, workspaceId: string): z.infer<typeof workspaceBindingSchema> | null {
-  const row = workbenchRow(store, 'workspaceBinding', workspaceId);
-  if (!row) return null;
-  const binding = checkedWorkbenchState(workspaceBindingSchema, row.value);
-  if (binding.id !== workspaceId || row.threadId !== binding.threadId) invalidWorkbenchState();
-  return binding;
-}
-function storedResourceGrant(store: Store, sourceId: string): ResourceGrant | null {
-  const row = workbenchRow(store, 'resource', sourceId);
-  if (!row) return null;
-  const grant = checkedWorkbenchState(resourceGrantSchema, row.value) as unknown as ResourceGrant;
-  if (grant.id !== sourceId || row.threadId !== grant.threadId) invalidWorkbenchState();
-  return grant;
-}
-function storedResourceGrants(store: Store, threadId: string): ResourceGrant[] {
-  return workbenchRows(store, 'resource', threadId).map(row => {
-    const grant = checkedWorkbenchState(resourceGrantSchema, row.value) as unknown as ResourceGrant;
-    if (grant.id !== row.id || row.threadId !== grant.threadId) invalidWorkbenchState();
-    return grant;
-  });
-}
-function storedArtifact(store: Store, artifactId: string): ArtifactRecord | null {
-  const row = workbenchRow(store, 'artifact', artifactId);
-  if (!row) return null;
-  const artifact = checkedWorkbenchState(artifactRecordSchema, row.value) as unknown as ArtifactRecord;
-  if (artifact.id !== artifactId || row.threadId !== artifact.threadId) invalidWorkbenchState();
-  return artifact;
-}
-function storedArtifacts(store: Store, threadId: string): ArtifactRecord[] {
-  return workbenchRows(store, 'artifact', threadId).map(row => {
-    const artifact = checkedWorkbenchState(artifactRecordSchema, row.value) as unknown as ArtifactRecord;
-    if (artifact.id !== row.id || row.threadId !== artifact.threadId) invalidWorkbenchState();
-    return artifact;
-  });
-}
-function checkedDataRecord(value: unknown): DataRecord {
-  return checkedWorkbenchState(dataRecordSchema, value) as unknown as DataRecord;
-}
-function storedData(store: Store, dataId: string): DataRecord | null {
-  const row = workbenchRow(store, 'data', dataId);
-  if (!row) return null;
-  const data = checkedDataRecord(row.value);
-  if (data.id !== dataId || row.threadId !== data.threadId) invalidWorkbenchState();
-  return data;
-}
-function storedDataVersion(store: Store, key: string): DataRecord | null {
-  const row = workbenchRow(store, 'dataVersion', key);
-  if (!row) return null;
-  const data = checkedDataRecord(row.value);
-  if (`${data.id}@${data.revision}` !== key || row.threadId !== data.threadId) invalidWorkbenchState();
-  return data;
-}
-function storedMessage(store: Store, messageId: string): Message | null {
-  const row = workbenchRow(store, 'message', messageId);
-  if (!row) return null;
-  const message = checkedWorkbenchState(messageSchema, row.value) as unknown as Message;
-  if (message.id !== messageId || row.threadId !== message.threadId) invalidWorkbenchState();
-  return message;
-}
-function storedSourceCapture(store: Store, captureId: string): SourceCapture | null {
-  const row = workbenchRow(store, 'sourceCapture', captureId);
-  if (!row) return null;
-  const capture = checkedWorkbenchState(sourceCaptureSchema, row.value) as SourceCapture;
-  if (capture.id !== captureId || row.threadId !== capture.threadId || capture.source.logicalOwner.threadId !== capture.threadId || hash(capture.text) !== capture.selectedDigest) invalidWorkbenchState();
-  return capture;
-}
-function storedSourceAccountAdmission(store: Store, threadId: string): SourceAccountAdmission | null {
-  const row = workbenchRow(store, 'sourceAccountAdmission', threadId);
-  if (!row) return null;
-  const admission = checkedWorkbenchState(sourceAccountAdmissionSchema, row.value);
-  if (admission.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
-  return admission;
-}
-
-const workbenchToolEffectSchema = toolEffectSchema.extend({
-  threadId: z.string().min(1), transitions: z.array(z.unknown()).max(200),
-  outcome: z.strictObject({value: z.unknown().optional(), error: z.string().optional()}).optional(),
-});
-function latestWorkbenchRows(store: Store, kind: string, threadId: string, limit: number): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid DESC LIMIT ?').all(kind, threadId, limit) as {id: string; threadId: string | null; body: string}[];
-  return rows.reverse().map(row => ({id: row.id, threadId: row.threadId, value: workbenchJson(row.body)}));
-}
-function checkedStoredArtifact(value: unknown, rowId: string, rowThreadId: string | null): ArtifactRecord {
-  const artifact = checkedWorkbenchState(artifactRecordSchema, value) as unknown as ArtifactRecord;
-  if (artifact.id !== rowId || rowThreadId !== artifact.threadId) invalidWorkbenchState();
-  return artifact;
-}
-function latestStoredArtifacts(store: Store, threadId: string, limit: number): ArtifactRecord[] {
-  return latestWorkbenchRows(store, 'artifact', threadId, limit).map(row => checkedStoredArtifact(row.value, row.id, row.threadId));
-}
-function checkedStoredCapture(value: unknown, rowId: string, rowThreadId: string | null): SourceCapture {
-  const capture = checkedWorkbenchState(sourceCaptureSchema, value) as SourceCapture;
-  if (capture.id !== rowId || rowThreadId !== capture.threadId || capture.source.logicalOwner.threadId !== capture.threadId || hash(capture.text) !== capture.selectedDigest) invalidWorkbenchState();
-  return capture;
-}
-function latestStoredSourceCaptures(store: Store, threadId: string, limit: number): SourceCapture[] {
-  return latestWorkbenchRows(store, 'sourceCapture', threadId, limit).map(row => checkedStoredCapture(row.value, row.id, row.threadId));
-}
-
-function latestStoredMessages(store: Store, threadId: string, limit: number): Message[] {
-  return latestWorkbenchRows(store, 'message', threadId, limit).map(row => {
-    const message = checkedWorkbenchState(messageSchema, row.value) as unknown as Message;
-    if (message.id !== row.id || row.threadId !== message.threadId) invalidWorkbenchState();
-    return message;
-  });
-}
-
-function storedVerificationDeclaration(store: Store, threadId: string): VerificationDeclarationV1 | null {
-  const row = workbenchRow(store, 'verificationDeclaration', threadId);
-  if (!row) return null;
-  if (row.threadId !== threadId) invalidWorkbenchState();
-  return checkedWorkbenchState(verificationDeclarationV1Schema, row.value);
-}
-function storedToolEffects(store: Store, threadId: string): ToolEffectRecord[] {
-  return workbenchRows(store, 'toolEffect', threadId).map(row => {
-    const effect = checkedWorkbenchState(workbenchToolEffectSchema, row.value) as unknown as ToolEffectRecord;
-    if (effect.invocationId !== row.id || effect.threadId !== threadId || row.threadId !== threadId) invalidWorkbenchState();
-    return effect;
-  });
-}
-
-const managedVerificationSchema = z.strictObject({
-  operationId: workbenchId, intent: verificationIntentSchema,
-  status: z.enum(['prepared', 'running', 'succeeded', 'failed', 'cancelled', 'unknown']),
-  outcome: z.unknown().optional(), cleanupFailures: z.array(z.string()).optional(),
-});
-function storedVerificationManaged(store: Store, threadId: string): z.infer<typeof managedVerificationSchema> | null {
-  const row = workbenchRow(store, 'verificationManaged', threadId);
-  if (!row) return null;
-  if (row.threadId !== threadId) invalidWorkbenchState();
-  return checkedWorkbenchState(managedVerificationSchema, row.value);
-}
-
-function latestAssessment(store: Store, threadId: string): DeliverableAssessmentV1 | null {
-  const rows = latestWorkbenchRows(store, 'assessment', threadId, 1);
-  if (!rows.length) return null;
-  const row = rows[0]!, assessment = checkedWorkbenchState(deliverableAssessmentV1Schema, row.value);
-  if (assessment.assessmentId !== row.id || row.threadId !== threadId) invalidWorkbenchState();
-  return assessment;
-}
-
-function storedQueuedInput(store: Store, inputId: string): WorkbenchQueuedInput | null {
-  const row = workbenchRow(store, 'outbox', inputId);
-  return row ? checkedQueuedInput(row.value, inputId, row.threadId) : null;
-}
-
-interface SourceCapture {id: string; threadId: string; source: SelectedSourceV1; label: string; text: string; ownerStamp: string; scopeDigest: string; selectedDigest: string; accountUnbound?: true}
-interface SourceAccountAdmission {threadId: string; inputId: string; logicalOwner: LogicalOwnerV1; accountId: string | null; unboundOwnerStamp: string; ownerStamp: string}
 interface ResolvedSource {descriptor: SourceDescriptorV1; ownerStamp: string; scopeDigest: string; assertCurrent: (admittedOwnerStamp?: string) => void}
-interface RequestContextRecord {status: 'HOST_PREPARED'; inputId: string; runId: string; epoch: number; preparation: RequestPreparationV1; receipt: RequestContextV1}
-/** Projection of the existing Service outbox, never a second input transport. */
-export interface WorkbenchQueuedInput {id: string; threadId: string; content: string; status: 'persisted' | 'processing' | 'handled'; runId: string | null; enteredRuntime?: boolean; requestContextId?: string; sourceRefs?: SourceRefV1[]; sourceFailure?: {code: string; reason: string}; sourceRecovery?: {action: 'KEEP_CAPTURED' | 'CANCEL'; commandId: string; at: string; resumeRequired: boolean}}
 export interface PreparedSourceContext {refs: SourceRefV1[]; text: string; assertCurrent: () => void}
 export interface RetainedFileSource {captureId: string; source: Extract<SelectedSourceV1, {kind: 'FILE_RANGE'}>; label: string; text: string; assertCurrent: () => void}
 const FILE_LEAF_GUARD = process.platform === 'win32' || process.platform === 'linux';
@@ -333,64 +81,6 @@ export interface SourceWorkbenchHostReaders {
   readonly readMemoryModule?: (owner: Readonly<LogicalOwnerV1 & {projectId: string}>) => Promise<WorkbenchModuleRead>;
   readonly readVerificationCurrent?: (threadId: string) => Promise<{readonly environmentId: string; readonly recipeDigest: string} | null>;
 }
-const locatorOf = (source: SelectedSourceV1): SourceLocatorV1 => {
-  if (source.kind === 'MESSAGE') return {kind: source.kind, sourceId: source.sourceId};
-  if (source.kind === 'FILE_RANGE') return {kind: source.kind, sourceId: source.sourceId, ...(source.path ? {path: source.path} : {})};
-  if (source.kind === 'DIFF_HUNK') return {kind: source.kind, sourceId: source.sourceId, path: source.path, comparison: source.comparison};
-  return {kind: source.kind, sourceId: source.sourceId, binding: source.binding};
-};
-function jsonPointer(value: unknown, pointer: string): unknown {
-  for (const encoded of pointer === '' ? [] : pointer.slice(1).split('/')) {
-    const key = encoded.replace(/~1/g, '/').replace(/~0/g, '~');
-    if(Array.isArray(value)&&(!/^(0|[1-9]\d*)$/.test(key)||!Number.isSafeInteger(Number(key))||Number(key)>=value.length))invalidRange();
-    if (['__proto__', 'prototype', 'constructor'].includes(key) || value === null || typeof value !== 'object' || !Object.hasOwn(value, key)) invalidRange();
-    value = (value as Record<string, unknown>)[key];
-  }
-  return value;
-}
-function sourceText(bytes: Buffer): string {
-  if (bytes.length > WORKBENCH_LIMITS.maxSourceBytes) throw new HarnessError('RESOURCE_LIMIT', 'The source exceeds the bounded read limit.');
-  const text = bytes.toString('utf8');
-  if (bytes.includes(0) || !Buffer.from(text, 'utf8').equals(bytes)) throw new HarnessError('SOURCE_UNSUPPORTED', 'Select an ordinary UTF-8 text source.');
-  return text;
-}
-function preview(text: string): string {
-  let value = '', bytes = 0;
-  for (const part of text) {const size = Buffer.byteLength(part); if (bytes + size > WORKBENCH_LIMITS.maxPreviewBytes) break; value += part; bytes += size;}
-  return value;
-}
-function selectText(source: SelectedSourceV1, text: string): string {
-  let selected: string;
-  if (source.kind === 'MESSAGE') {
-    const {start, end, selectedTextDigest} = source.range;
-    const split = (offset: number) => offset > 0 && offset < text.length && /[\uD800-\uDBFF]/.test(text[offset - 1]) && /[\uDC00-\uDFFF]/.test(text[offset]);
-    if (end > text.length || split(start) || split(end)) invalidRange();
-    selected = text.slice(start, end);
-    if (hash(selected) !== selectedTextDigest) stale();
-  } else if (source.kind === 'ARTIFACT_REGION') selected = JSON.stringify(jsonPointer(JSON.parse(text), source.range.pointer));
-  else {
-    const lines = text.split('\n'); if (lines.at(-1) === '') lines.pop();
-    const {startLine, endLine} = source.range;
-    if (endLine > lines.length) invalidRange();
-    if (source.kind === 'DIFF_HUNK') {
-      if (!/^@@ -\d+(?:,\d+)? \+\d+(?:,\d+)? @@/.test(lines[startLine - 1])) invalidRange();
-      const next = lines.findIndex((line, index) => index >= startLine && /^@@ /.test(line));
-      if (endLine !== (next < 0 ? lines.length : next)) invalidRange();
-    }
-    selected = lines.slice(startLine - 1, endLine).join('\n');
-  }
-  if (!selected || Buffer.byteLength(selected) > WORKBENCH_LIMITS.maxSelectedBytes) throw new HarnessError('RESOURCE_LIMIT', 'Select a nonempty source range within the context budget.');
-  return selected;
-}
-
-/** Deterministic validation after an owning read service has resolved bytes.
- * This has no filesystem authority and never replaces the native read guard. */
-export function validateSourceSelection(raw: unknown, observed: Pick<SourceDescriptorV1, 'text' | 'sourceRevision' | 'contentDigest'>): string {
-  const source = selectedSourceV1Schema.parse(raw);
-  if (source.sourceRevision !== observed.sourceRevision || source.contentDigest !== observed.contentDigest || hash(observed.text) !== source.contentDigest) stale();
-  return selectText(source, observed.text);
-}
-
 /** Host-owned immutable selections. Browser references are checked against the
  * owning read services; retained content never creates a ResourceGrant. */
 export class SourceWorkbench {

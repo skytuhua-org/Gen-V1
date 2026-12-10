@@ -55,7 +55,7 @@ async function fixture(over: Partial<PythonProgramWorkerOptions> = {}) {
   const selectedRuntime = over.runtime ?? runtime;
   const launch: ApprovedLaunch = {
     profileId: 'M12_PRIVATE_PYTHON', profileVersion: 1, executable: selectedRuntime.interpreter.path,
-    executableSha256: selectedRuntime.interpreter.sha256, argv: pythonProgramArguments(), cwd: directory,
+    executableSha256: selectedRuntime.interpreter.sha256, argv: pythonProgramArguments(), cwd: directory, executableIdentity: null, rootIdentities: [],
     readRoots: [directory], writeRoots: [directory], networkPolicy: { mode: 'none' }, secretRefs: [],
   };
   const options: PythonProgramWorkerOptions = { runtime, generation: 1, launch, platformProof: proof, approved: true, ...over };

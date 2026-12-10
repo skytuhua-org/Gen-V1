@@ -13,7 +13,7 @@ import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
 import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,CONTEXT_AUXILIARY_MAX_TOKENS,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -59,7 +59,7 @@ async function initialize(command: Command) {
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   bridge = new ToolBridge(context, send);
   checkpointBridge=new CheckpointBridge(context,send);
-  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools);
+  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools, { verificationWorkflow: command.verificationWorkflow === true });
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   const created = await sdk.createAgentSession({
@@ -76,7 +76,7 @@ async function initialize(command: Command) {
   session = created.session;
   if (command.modelOnly && command.projectSemanticInput === true) {
     const owner = context;
-    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown);
+    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, command.purpose !== undefined);
   }
   if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
   if (command.measureAttemptUsage === true) {

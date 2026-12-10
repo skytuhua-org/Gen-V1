@@ -59,7 +59,3 @@ export const secretApprovalResponseSchema = z.strictObject({
   expiresAt: z.string(),
 });
 
-export interface SecretScanErrorDetails {
-  scanId: string | null;
-  result: z.infer<typeof secretScanResultV1Schema>;
-}

@@ -1,0 +1,100 @@
+import { randomUUID } from "node:crypto";
+import { closeSync, constants, fstatSync, fsyncSync, linkSync, lstatSync, mkdirSync, openSync, readSync, unlinkSync, writeSync } from "node:fs";
+import { join } from "node:path";
+import { HarnessError } from "../contracts/index.ts";
+import { sha256Hex } from "../core/hash.ts";
+
+const sha256hex = sha256Hex;
+
+const EDIT_JOURNAL_BLOB_MAX_BYTES = 8 * 1024 * 1024;
+function readFileSyncBounded(path: string, maxBytes: number): Buffer {
+  const fd = openSync(path, "r");
+  try {
+    const info = fstatSync(fd);
+    if (!info.isFile() || info.size > maxBytes) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
+    const bytes = Buffer.alloc(Math.min(info.size + 1, maxBytes + 1));
+    let length = 0;
+    while (length < bytes.length) {
+      const count = readSync(fd, bytes, length, bytes.length - length, length);
+      if (!count) break;
+      length += count;
+    }
+    if (length !== info.size || fstatSync(fd).size !== info.size) throw new HarnessError("RESOURCE_LIMIT", "Journal blob changed during read");
+    return bytes.subarray(0, length);
+  } finally { closeSync(fd); }
+}
+
+function throwCorruptJournalBlob(ref: string): never {
+  throw new HarnessError("EDIT_JOURNAL_BLOB_CORRUPT", `Journal blob ${ref} is corrupt or tampered; restore a valid copy or remove that digest object before retrying.`, { ref });
+}
+
+function existingBlobState(target: string, data: Buffer): "absent" | "valid" | "corrupt" {
+  try {
+    if (!lstatSync(target).isFile()) return "corrupt";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    return "corrupt";
+  }
+  try {
+    return readFileSyncBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data) ? "valid" : "corrupt";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return "absent";
+    return "corrupt";
+  }
+}
+
+/** Persist bounded pre/post image bytes under content-addressed custody.
+ *  Receipts reference them through boundedBlobRefs; a digest-equal ref is
+ *  idempotent. Publication is staged and no-replace: a digest path never
+ *  exposes partial bytes, and mismatched bytes are integrity evidence rather
+ *  than an object another writer may overwrite. */
+export function writeEditJournalBlob(blobRoot: string, data: Buffer): string {
+  if (data.length > EDIT_JOURNAL_BLOB_MAX_BYTES) throw new HarnessError("RESOURCE_LIMIT", "Journal blob exceeds its byte limit");
+  const ref = sha256hex(data);
+  mkdirSync(blobRoot, { recursive: true });
+  const target = join(blobRoot, ref);
+  const existing = existingBlobState(target, data);
+  if (existing === "valid") return ref;
+  if (existing === "corrupt") throwCorruptJournalBlob(ref);
+  const temporary = join(blobRoot, `.${ref}.${randomUUID()}.tmp`);
+  let file: number | undefined;
+  try {
+    file = openSync(temporary, constants.O_CREAT | constants.O_EXCL | constants.O_WRONLY, 0o600);
+    let offset = 0;
+    while (offset < data.length) {
+      const count = writeSync(file, data, offset, data.length - offset);
+      if (!count) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob write stopped before completion.");
+      offset += count;
+    }
+    fsyncSync(file);
+    const written = fstatSync(file);
+    if (!written.isFile() || written.size !== data.length) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob changed during write.");
+    closeSync(file);
+    file = undefined;
+    if (!readFileSyncBounded(temporary, EDIT_JOURNAL_BLOB_MAX_BYTES).equals(data)) throw new HarnessError("EDIT_JOURNAL_BLOB_WRITE_FAILED", "Journal blob verification failed before publication.");
+    try {
+      // A hardlink publish is atomic and no-replace on both supported desktop
+      // filesystems. Unlike rename, a racing winner cannot be overwritten.
+      linkSync(temporary, target);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "EEXIST") throw error;
+      const raced = existingBlobState(target, data);
+      if (raced === "valid") return ref;
+      throwCorruptJournalBlob(ref);
+    }
+    return ref;
+  } finally {
+    if (file !== undefined) closeSync(file);
+    try { unlinkSync(temporary); } catch { /* An abandoned temp never shadows the digest object. */ }
+  }
+}
+
+/** Fetch a stored blob by ref (its sha256), verifying content on read. */
+export function readEditJournalBlob(blobRoot: string, ref: string): Buffer | null {
+  try {
+    const bytes = readFileSyncBounded(join(blobRoot, ref), EDIT_JOURNAL_BLOB_MAX_BYTES);
+    return sha256hex(bytes) === ref ? bytes : null;
+  } catch {
+    return null;
+  }
+}

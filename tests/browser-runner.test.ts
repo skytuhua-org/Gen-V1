@@ -1,7 +1,7 @@
 import {beforeEach,describe,expect,it,vi} from 'vitest';
 import {spawnSync} from 'node:child_process';
-import {existsSync,readdirSync} from 'node:fs';
-import {resolve,sep} from 'node:path';
+import {existsSync,mkdirSync,readdirSync,writeFileSync} from 'node:fs';
+import {dirname,resolve,sep} from 'node:path';
 import {browserSuites,shardBrowserSuites,validateBrowserSuites,type BrowserSuite} from '../scripts/browser-suites.ts';
 import {browserTestMain,runBrowserSuites} from '../scripts/test-browser.ts';
 
@@ -167,3 +167,98 @@ it('classifies every suite into exactly one lane and requires evidence for unsup
     expect(()=>browserTestMain(['--lane','gate','--shard','0/8','--list'])).toThrow();
     expect(()=>browserTestMain(['--lane','gate','--shard','x/y'])).toThrow(/index\/count/);
   });
+
+describe('retry outcome visibility (#3730)',()=>{
+  it('runs without retries by default locally and with one retry in CI',()=>{
+    delete process.env.GEN_BROWSER_RETRIES;delete process.env.CI;
+    runBrowserSuites([only('root')]);
+    expect(vi.mocked(spawnSync).mock.calls[0][1]).not.toContain('--retries');
+    vi.mocked(spawnSync).mockClear();
+    vi.stubEnv('CI','true');
+    try{
+      runBrowserSuites([only('root')]);
+      const args=vi.mocked(spawnSync).mock.calls[0][1]!;
+      expect(args[args.indexOf('--retries')+1]).toBe('1');
+    }finally{vi.unstubAllEnvs();}
+  });
+
+  it('honors an explicit GEN_BROWSER_RETRIES override in either direction',()=>{
+    vi.stubEnv('GEN_BROWSER_RETRIES','2');
+    try{
+      runBrowserSuites([only('root')]);
+      const args=vi.mocked(spawnSync).mock.calls[0][1]!;
+      expect(args[args.indexOf('--retries')+1]).toBe('2');
+    }finally{vi.unstubAllEnvs();}
+    vi.mocked(spawnSync).mockClear();
+    vi.stubEnv('CI','true');vi.stubEnv('GEN_BROWSER_RETRIES','0');
+    try{
+      runBrowserSuites([only('root')]);
+      expect(vi.mocked(spawnSync).mock.calls[0][1]).not.toContain('--retries');
+    }finally{vi.unstubAllEnvs();}
+  });
+
+  it('never retries list-only discovery regardless of environment',()=>{
+    vi.stubEnv('CI','true');
+    try{
+      runBrowserSuites([only('root')],true);
+      expect(vi.mocked(spawnSync).mock.calls[0][1]).not.toContain('--retries');
+    }finally{vi.unstubAllEnvs();}
+  });
+
+  const spec=(title:string,results:{retry:number,status:string}[])=>({title,tests:[{results}]});
+  const writeReport=(flaky:boolean)=>{
+    const inner:unknown=flaky
+      ?{specs:[spec('flake passes second time',[{retry:0,status:'failed'},{retry:1,status:'passed'}]),spec('clean pass',[{retry:0,status:'passed'}])]}
+      :{specs:[spec('clean pass',[{retry:0,status:'passed'}])]};
+    const report=flaky?{suites:[{specs:[],suites:[inner]}]}:{suites:[inner]};
+    vi.mocked(spawnSync).mockImplementation(((_cmd:unknown,_args:unknown,options:{env?:Record<string,string>})=>{
+      mkdirSync(dirname(options.env!.PLAYWRIGHT_JSON_OUTPUT_FILE!),{recursive:true});
+      writeFileSync(options.env!.PLAYWRIGHT_JSON_OUTPUT_FILE!,JSON.stringify(report));
+      return result(0);
+    }) as never);
+  };
+
+  it('surfaces pass-after-retry outcomes with titles instead of hiding them',()=>{
+    vi.stubEnv('CI','true');
+    const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+    try{
+      writeReport(true);
+      runBrowserSuites([only('root')]);
+      const lines=log.mock.calls.map(call=>String(call[0]));
+      expect(lines.some(line=>line.includes('[retry-visibility] root: retries=1, retried-tests=1, passed-after-retry=1'))).toBe(true);
+      expect(lines.some(line=>line.includes('passed after 2 attempt(s): flake passes second time'))).toBe(true);
+      expect(lines.some(line=>line.includes('clean pass'))).toBe(false);
+    }finally{log.mockRestore();vi.unstubAllEnvs();}
+  });
+
+  it('surfaces persistently failing retried tests and keeps the suite failing',()=>{
+    vi.stubEnv('CI','true');
+    const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+    try{
+      vi.mocked(spawnSync).mockImplementation(((_cmd:unknown,_args:unknown,options:{env?:Record<string,string>})=>{
+        writeFileSync(options.env!.PLAYWRIGHT_JSON_OUTPUT_FILE!,JSON.stringify({suites:[{specs:[{title:'persistent failure',tests:[{results:[{retry:0,status:'failed'},{retry:1,status:'failed'}]}]}]}]}));
+        return result(5);
+      }) as never);
+      expect(runBrowserSuites([only('root')])).toBe(5);
+      const lines=log.mock.calls.map(call=>String(call[0]));
+      expect(lines.some(line=>line.includes('failed after 2 attempt(s): persistent failure'))).toBe(true);
+    }finally{log.mockRestore();vi.unstubAllEnvs();}
+  });
+
+  it('stays silent about retries when no test needed one and when reports are missing or malformed',()=>{
+    vi.stubEnv('CI','true');
+    const log=vi.spyOn(console,'log').mockImplementation(()=>{});
+    try{
+      writeReport(false);
+      runBrowserSuites([only('root')]);
+      let lines=log.mock.calls.map(call=>String(call[0]));
+      expect(lines.some(line=>line.includes('retried-tests=0, passed-after-retry=0'))).toBe(true);
+      expect(lines.filter(line=>line.includes('attempt(s)')).length).toBe(0);
+      log.mockClear();
+      vi.mocked(spawnSync).mockReturnValue(result(0));
+      runBrowserSuites([only('root')]);
+      lines=log.mock.calls.map(call=>String(call[0]));
+      expect(lines.some(line=>line.includes('retried-tests=0'))).toBe(true);
+    }finally{log.mockRestore();vi.unstubAllEnvs();}
+  });
+});

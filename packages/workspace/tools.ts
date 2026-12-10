@@ -1,13 +1,13 @@
-import {randomUUID,createHash} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {scanDiff} from './secret-scan.ts';
 import {SecretScanHost} from './secret-scan-host.ts';
 import {hostname} from 'node:os';
 import {lstat,mkdir,realpath,open,rm,stat} from 'node:fs/promises';
 import {basename,dirname,extname,isAbsolute,join,relative,resolve,sep} from 'node:path';
 import {z} from 'zod';
-import {Store,digest} from '../storage/store.ts';
+import {Store} from '../storage/store.ts';
 import {sniffImageDimensions} from './image-dimensions.ts';
-import {HarnessError,isRunActive,type HostCommand,type Operation,type ResourceGrant,type Thread} from '../contracts/index.ts';
+import {HarnessError,isRunActive,type HostCommand,type ResourceGrant,type Thread} from '../contracts/index.ts';
 import type {ProjectContext,ProjectScriptSuggestions,ProjectSummary,WorkspaceCommandResult} from '../contracts/workspace.ts';
 import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {WorkspaceRepository} from '../core/workspace-layout.ts';
@@ -16,7 +16,7 @@ import {gitExecutable} from '../capabilities/process.ts';
 import {readBoundFile,removeOwnedFile,replaceOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {terminalDirectoryProofs} from './terminal-directory.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
-import {CheckpointService,secretPathName} from './checkpoints.ts';
+import {secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
 import {directoryIdentity,importGitFamily,nativeGit,nativeGitBytes,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
@@ -28,16 +28,17 @@ import {moveToRecycleBin} from './recycle-bin.ts';
 import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison,readLocalComparisonFile} from './code-review.ts';
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
 import {detectRunner,suggestScripts} from './script-suggestions.ts';
-import {approvalSchema} from '../contracts/tool-effects.ts';
-import {actionCommitment as operationActionCommitment} from '../core/tool-effects.ts';
-import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildWorkspaceBindingV1Schema,type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
+import {managedChildWorkspaceBindingV1Schema,type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
 import { scanWorkspaceBindings, storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceGitFamily, storedWorkspaceProject, storedWorkspaceProjectRoot, scanWorkspaceCustodyThreads, scanWorkspaceProjectScripts, invalidWorkspaceCustody } from './workspace-custody-state.ts';
+import {fileReview as extractedFileReview,hash,lsEntries,reviewSnapshotDrift,trackedStatusPorcelain,untrackedDigests,unmerged,worktreeDigests,type FileReviewIdentity,type GitFile,type WorktreeDigestOutcome} from './review-evidence.ts';
+import {validateGitRepositoryMetadata} from './git-repository-validation.ts';
+import {allocateManagedChildWorkspace as allocateManagedChildWorkspaceCustody} from './managed-child-workspace-allocation.ts';
+export type {FileReviewIdentity,GitFile,ReviewSnapshotParts} from './review-evidence.ts';
+export {reviewSnapshotDrift,trackedStatusPorcelain} from './review-evidence.ts';
 import {desktopOpenBlocked} from '../desktop-contract/index.ts';
 
 interface Identity{dev:string;ino:string}
 export interface WorkspaceBinding {id:string;threadId:string;projectId:string;familyId?:string;path:string;branch:string;gitDirectory:string;commonDirectory:string;identity:Identity;gitDirectoryIdentity:Identity;commonDirectoryIdentity:Identity}
-export type FileReviewIdentity={fingerprint:string}|{unavailable:string};
-export interface GitFile{path:string;oldPath?:string;index:string;worktree:string;staged:boolean;untracked:boolean;binary:boolean;added:number|null;removed:number|null;review?:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}}
 export interface GitStatus{head:string;branch:string;revision:string;files:GitFile[];diff:string;stagedDiff:string;truncated:boolean;mode?:'managed'|'legacy';gitWrite?:boolean;untrackedIncluded?:boolean;review?:{version:1;owner:string}}
 export interface DiscardHookInput{projectId:string;threadId:string|undefined;paths:string[];worktree:string;operationId:string}
 export interface ProjectToolOptions{
@@ -48,7 +49,7 @@ export interface ProjectToolOptions{
  // Overrides the Recycle Bin host operation; defaults to PowerShell on Windows.
  trash?:(absolutePath:string,signal:AbortSignal)=>Promise<void>;
 }
-const id=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),label=z.string().trim().min(1).max(100),hash=(data:string|Buffer)=>createHash('sha256').update(data).digest('hex');
+const id=z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/),label=z.string().trim().min(1).max(100);
 const identity=async(path:string):Promise<Identity>=>{const info=await lstat(path,{bigint:true});if(info.isSymbolicLink()||!info.isDirectory())throw new HarnessError('CAPABILITY_DENIED','Project directories must be ordinary directories.');return{dev:String(info.dev),ino:String(info.ino)};};
 const equal=(a:Identity,b:Identity)=>a.dev===b.dev&&a.ino===b.ino;
 const pathName=z.string().min(1).max(1024).refine(path=>!path.includes('\0')&&!path.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(path),'Choose a file inside the project.');
@@ -74,109 +75,6 @@ const manualEditState=(relativePath:string,data:Buffer,binary:boolean):ManualEdi
  if(protectedPath(relativePath))return{editable:false,reason:'protected',bom,lineSeparator};
  return{editable:true,bom,lineSeparator};
 };
-async function untrackedDigestBytes(path:string,signal:AbortSignal,verifyStability=false){
- const stable=(a:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint},b:{dev:bigint;ino:bigint;size:bigint;mtimeNs:bigint;ctimeNs:bigint})=>a.dev===b.dev&&a.ino===b.ino&&a.size===b.size&&a.mtimeNs===b.mtimeNs&&a.ctimeNs===b.ctimeNs;
- const before=verifyStability?await lstat(path,{bigint:true}):undefined,file=await open(path,'r');
- try{const info=await file.stat({bigint:true});if((before&&!stable(before,info))||!info.isFile()||info.nlink!==1n)throw new HarnessError('CAPABILITY_DENIED','Changed paths must be ordinary files.');
-  const digest=createHash('sha256'),size=Number(info.size),buffer=Buffer.alloc(Math.max(1,Math.min(1024*1024,size)));let offset=0,binary=false;
-  while(offset<size){if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');const part=await file.read(buffer,0,Math.min(buffer.length,size-offset),offset);if(!part.bytesRead)throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');const bytes=buffer.subarray(0,part.bytesRead);digest.update(bytes);binary ||= bytes.includes(0);offset+=part.bytesRead;}
-  if(before){const after=await lstat(path,{bigint:true}),ended=await file.stat({bigint:true});if(!stable(before,after)||!stable(info,ended))throw new HarnessError('CAPABILITY_DENIED','Changed file changed during review.');}
-  return{hash:digest.digest('hex'),binary};
- }finally{await file.close();}
-}
-type WorktreeDigestOutcome={result:[string,string]}|{error:unknown};
-/** Validate and digest working-tree endpoints in shared guard batches. Errors stay per-file so one
- * unsupported or unstable row does not erase review identity for every other changed row. */
-async function worktreeDigests(root:string,names:string[],signal:AbortSignal):Promise<WorktreeDigestOutcome[]>{
- const base=resolve(root),outcomes:(WorktreeDigestOutcome|undefined)[]=new Array(names.length),pending:{index:number;target:string;mode:string}[]=[];
- for(let i=0;i<names.length;i++)try{
-  if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
-  const target=resolve(base,names[i]);
-  if(target!==base&&!target.startsWith(base+sep))throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
-  const info=await lstat(target);
-  if(info.isSymbolicLink())throw new HarnessError('UNSUPPORTED_PATH','Symlinked entries cannot be marked viewed.');
-  if(!info.isFile())throw new HarnessError('UNSUPPORTED_PATH','This entry type cannot be marked viewed.');
-  pending.push({index:i,target,mode:info.mode&0o111?'100755':'100644'});
- }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[i]={error};}
- // Size the exact serialized acquire request. Broker framing is UTF-8 bytes, so
- // string length is not a safe proxy for multibyte or escaped paths.
- const acquireBaseBytes=Buffer.byteLength('{"command":"acquire","id":"00000000-0000-4000-8000-000000000000","paths":[]}\n','utf8'),guardEntryBytes=(target:string)=>Buffer.byteLength(JSON.stringify({path:target,leaf:true,readOnly:true}),'utf8');
- let offset=0;
- while(offset<pending.length){
-  let bytes=acquireBaseBytes,end=offset;
-  while(end<pending.length&&end-offset<256){
-   const next=guardEntryBytes(pending[end].target)+(end>offset?1:0);
-   if(end>offset&&bytes+next>48*1024)break;
-   bytes+=next;end++;
-  }
-  const batch=pending.slice(offset,end);
-  try{
-   await withPathGuard(batch.map(({target})=>({path:target,leaf:true,readOnly:true})),signal,async()=>{
-    let next=0;
-    await Promise.all(Array.from({length:Math.min(16,batch.length)},async()=>{
-     while(next<batch.length){
-      const item=batch[next++];
-      try{const data=await untrackedDigestBytes(item.target,signal,true);outcomes[item.index]={result:[item.mode,data.hash]};}
-      catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;outcomes[item.index]={error};}
-     }
-    }));
-   });
-  }catch(error){
-   if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;
-   for(const item of batch)if(!outcomes[item.index])outcomes[item.index]={error};
-  }
-  offset=end;
- }
- return Array.from({length:names.length},(_,i)=>outcomes[i]??{error:new HarnessError('CAPABILITY_DENIED','Changed file changed during review.')});
-}
-/** Mode + content digest for one working-tree endpoint. Batched status review uses worktreeDigests;
- * this remains for isolated callers and fallback behavior. */
-async function worktreeDigest(root:string,name:string,signal:AbortSignal):Promise<[string,string]>{
- const[outcome]=await worktreeDigests(root,[name],signal);
- if('error'in outcome)throw outcome.error;
- return outcome.result;
-}
-const reviewFingerprint=(kind:'staged'|'unstaged',path:string,oldPath:string|undefined,base:[string,string]|undefined,result:[string,string]|undefined)=>'v1:'+hash(JSON.stringify(['gen-file-review:v1',kind,path,oldPath??'',base??'absent',result??'absent']));
-const lsEntries=(raw:string,shaIndex:number,stageIndex=-1)=>{const map=new Map<string,{mode:string;sha:string;stage:number}>();for(const row of raw.split('\0')){if(!row)continue;const cut=row.indexOf('\t');if(cut<0)continue;const meta=row.slice(0,cut).split(' ');map.set(row.slice(cut+1),{mode:meta[0]!,sha:meta[shaIndex]!,stage:stageIndex<0?0:Number(meta[stageIndex]??0)});}return map;};
-export interface ReviewSnapshotParts{trackedStatus:string;diff:string;stagedDiff:string;index:string}
-/** Porcelain for tracked rows only. Review fingerprints for tracked endpoints do not depend
- * on untracked files, so untracked-only churn must not invalidate every tracked identity. */
-export function trackedStatusPorcelain(raw:string):string{
- const entries=raw.split('\0'),out=[entries[0]??''];
- for(let i=1;i<entries.length;i++){
-  const entry=entries[i];if(!entry)continue;
-  const index=entry[0]??'',worktree=entry[1]??'';
-  if(index==='?')continue;
-  out.push(entry);
-  if(/[RC]/.test(index+worktree))out.push(entries[++i]??'');
- }
- return out.join('\0');
-}
-export const reviewSnapshotDrift=(before:ReviewSnapshotParts,after:ReviewSnapshotParts)=>before.trackedStatus!==after.trackedStatus||before.diff!==after.diff||before.stagedDiff!==after.stagedDiff||before.index!==after.index;
-const unmerged=(file:GitFile)=>file.index==='U'||file.worktree==='U'||(file.index==='A'&&file.worktree==='A')||(file.index==='D'&&file.worktree==='D');
-const reviewReason=(error:unknown)=>error instanceof HarnessError?error.message:'Review identity is unavailable.';
-// Digest each untracked path under as few guard acquisitions as the broker
-// allows: at most 256 paths and ~48 KiB of JSON per acquire — a request over
-// the broker's 64 KiB line limit makes it exit mid-session. Order and error
-// propagation match the previous per-file loop.
-async function untrackedDigests(paths:string[],signal:AbortSignal,verifyStability=false){
- const results:{hash:string,binary:boolean}[]=[];
- let i=0;
- while(i<paths.length){
-  let bytes=0,j=i;
-  while(j<paths.length&&j-i<256){
-   const next=paths[j].length+64;
-   if(j>i&&bytes+next>48*1024)break;
-   bytes+=next;j++;
-  }
-  const batch=paths.slice(i,j);
-  await withPathGuard(batch.map(path=>({path,leaf:true,readOnly:true})),signal,async()=>{
-   for(const path of batch)results.push(await untrackedDigestBytes(path,signal,verifyStability));
-  });
-  i=j;
- }
- return results;
-}
 
 /** Remove a working copy that preparation did not bind. The branch is deleted only when this call created it. */
 export async function discardUnboundWorktree(executable:string,commonDirectory:string,path:string,branch?:string){
@@ -238,14 +136,7 @@ export class ProjectTools{
   });
  }
  async validateRepository(path:string,workspace?:WorkspaceBinding){
-  const dot=join(path,'.git'),info=await lstat(dot);let common=dot;
-  if(workspace){if(!info.isFile()||info.nlink!==1)throw new HarnessError('CAPABILITY_DENIED','Managed Git binding changed.');const text=(await readBoundFile(dot,4096)).toString().trim();if(text!=='gitdir: '+workspace.gitDirectory.replaceAll('\\','/')){
-    if(text!=='gitdir: '+workspace.gitDirectory)throw new HarnessError('CAPABILITY_DENIED','Managed worktree metadata changed.');
-   }common=workspace.commonDirectory;const back=(await readBoundFile(join(workspace.gitDirectory,'gitdir'),4096)).toString().trim();const canonicalExisting=async(value:string)=>{const resolved=resolve(await realpath(value));return process.platform==='win32'?resolved.toLowerCase():resolved;};if(await canonicalExisting(back)!==await canonicalExisting(dot)||await canonicalExisting(resolve(workspace.gitDirectory,'../..'))!==await canonicalExisting(common)||(await readBoundFile(join(workspace.gitDirectory,'commondir'),4096)).toString().trim()!=='../..')throw new HarnessError('CAPABILITY_DENIED','Managed worktree family changed.');
-  }else if(!info.isDirectory()||info.isSymbolicLink())throw new HarnessError('CAPABILITY_DENIED','Only ordinary repositories and verified application-managed worktrees are supported.');
-  const config=(await readBoundFile(join(common,'config'),1024*1024)).toString().replace(/\\\r?\n/g,'');if(/\[\s*(?:include(?:if)?|filter|extensions)(?:\s|["\]])/i.test(config))throw new HarnessError('CAPABILITY_DENIED','Repository config redirects and executable filters are unsupported.');
-  for(const file of ['objects/info/alternates','objects/info/http-alternates'])try{await lstat(join(common,file));throw new HarnessError('CAPABILITY_DENIED','Alternate object stores are unsupported.');}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
-  return{common,gitDirectory:workspace?.gitDirectory??common};
+  return validateGitRepositoryMetadata(path,workspace);
  }
  async prepareWorkspace(thread:Thread){
   if(!thread.projectId||thread.workspaceId||thread.sessionPath||thread.sideParentId||thread.kind==='delegate')return;
@@ -284,81 +175,15 @@ export class ProjectTools{
   * it consumes one exact M02 approval atomically with the durable allocation and
   * binding, and the returned proof still has to be enforced by an OS backend. */
  async allocateManagedChildWorkspace(input:ManagedChildAllocationInput):Promise<ManagedChildWorkspaceBindingV1>{
-  const parent=storedWorkspaceCustodyThread(this.store,id.parse(input.parentThreadId));
-  if(!parent||parent.projectId!==input.projectId||parent.kind==='delegate'||parent.kind==='side'||parent.sideParentId)throw new HarnessError('CAPABILITY_DENIED','Managed child workspaces require a main parent thread in the selected project.');
-  if(storedWorkspaceCustodyThread(this.store,input.childThreadId))throw new HarnessError('INVALID_INPUT','The managed child thread already exists.');
-  const expectedOwner={threadId:parent.id,runId:input.owner.runId,epoch:input.owner.epoch,projectId:parent.projectId??null,workspaceId:parent.workspaceId??null,accountBinding:parent.accountId??null};
-  if(digest(input.owner)!==digest(expectedOwner))throw new HarnessError('APPROVAL_REQUIRED','Managed child approval belongs to another parent owner binding.');
-  const existing=this.store.all<ManagedChildWorkspaceBindingV1>('managedChildWorkspace').find(item=>item.workId===input.workId||item.childThreadId===input.childThreadId);
-  if(existing){
-   const parsed=managedChildWorkspaceBindingV1Schema.parse(existing);
-   if(parsed.workId!==input.workId||parsed.childThreadId!==input.childThreadId||parsed.parentThreadId!==input.parentThreadId||parsed.projectId!==input.projectId||parsed.approvalId!==input.approvalId||parsed.backendProofRef!==input.backendProofRef||parsed.profileDigest!==input.profileDigest||digest(parsed.owner)!==digest(input.owner)||(parsed.repositoryGroupDigest??null)!==(input.repositoryGroup?digest(input.repositoryGroup):null)||(parsed.provisioning?.manifestId??null)!==(input.provisionManifest?.id??null))
-    throw new HarnessError('STALE_AGENT_AUTHORITY','A conflicting managed child workspace allocation already exists.');
-   const binding=storedWorkspaceBinding(this.store,parsed.workspaceId);
-   if(!binding||binding.threadId!==input.childThreadId||binding.projectId!==input.projectId||binding.path!==parsed.path)throw new HarnessError('CAPABILITY_DENIED','The managed child worktree binding is unavailable.');
-   return parsed;
-  }
-  const rawApproval=this.store.get('approval',input.approvalId);
-  let approval;try{approval=approvalSchema.parse(rawApproval);}catch{throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation approval is unavailable or malformed.');}
-  const operation=this.store.get<Operation>('operation',approval.operationId);
-  const exactOperation=operation&&operation.threadId===input.parentThreadId&&operation.kind===managedChildAllocationOperationKind&&operation.approved&&operation.status==='prepared'
-   &&digest(operation.args)===digest(managedChildAllocationOperationArgs(input));
-  const exactApprovalBinding=exactOperation&&approval.operationId===operation!.id
-   &&digest(approval.targetPreconditions)===digest(Object.entries(operation!.preconditions).map(([key,value])=>key+'='+value))
-   &&(approval.hostAuthenticator!==undefined||approval.actionCommitment===operationActionCommitment(operation!,parent));
-  if(digest(approval.owner)!==digest(input.owner)||approval.remainingUses<1||approval.expiresAt<=new Date().toISOString()||!exactApprovalBinding)
-   throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation requires the exact current parent approval.');
-  return this.exclusive(input.projectId,async()=>{
-   const base=await this.binding(input.projectId);
-   const parentWorkspace=await this.binding(input.projectId,input.parentThreadId);
-   const family=await importGitFamily(this.store,input.projectId,base.path,base.workspace,this.gitExecutable(),new AbortController().signal);
-   const allocationId=randomUUID(),workspaceId=randomUUID(),path=join(this.store.dataDir,'worktrees',workspaceId),branch='gen/child-'+input.childThreadId.replace(/[^a-zA-Z0-9_-]/g,'-')+'-'+workspaceId.slice(0,8);
-   await mkdir(dirname(path),{recursive:true});
-   const controller=new AbortController();let added=false,bound=false;
-   try{
-    await withPathGuard([{path:family.commonDirectory,leaf:false,allowChildWrites:true},{path:join(family.commonDirectory,'config'),leaf:true,readOnly:true,allowChildWrites:true,childWriteRoot:family.commonDirectory}],controller.signal,async()=>{
-     if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
-     const head=(await nativeGit(this.gitExecutable(),family.commonDirectory,undefined,['rev-parse','HEAD'],controller.signal)).trim();
-     if(!/^[0-9a-f]{40}$/.test(head))throw new HarnessError('CAPABILITY_DENIED','Private Git HEAD is unavailable.');
-     await nativeGit(this.gitExecutable(),family.commonDirectory,undefined,['worktree','add','-b',branch,path,head],controller.signal);
-     added=true;
-    },()=>controller.abort());
-    const pointer=(await readBoundFile(join(path,'.git'),4096)).toString('utf8').trim().replace(/^gitdir: /,'');
-    const binding:WorkspaceBinding={id:workspaceId,threadId:input.childThreadId,projectId:input.projectId,familyId:family.projectId,path,branch,gitDirectory:resolve(pointer),commonDirectory:family.commonDirectory,identity:await identity(path),gitDirectoryIdentity:await identity(resolve(pointer)),commonDirectoryIdentity:await identity(family.commonDirectory)};
-    await this.validateRepository(path,binding);
-    if(input.repositoryGroup){
-     const selected=new CheckpointService(this.store).selectRepository(input.repositoryGroup,{repositoryId:input.projectId});
-     if(selected.length!==1||selected[0]!.repositoryId!==input.projectId)throw new HarnessError('CAPABILITY_DENIED','Managed child allocation selects exactly one granted repository.');
-     const selectedBinding=selected[0]!;
-     if(!parentWorkspace.workspace)throw new HarnessError('CAPABILITY_DENIED','The selected parent managed worktree is unavailable.');
-     if(digest(parentWorkspace.workspace)!==selectedBinding.worktreeBinding||digest(parentWorkspace.workspace.commonDirectoryIdentity)!==digest(selectedBinding.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','The approved repository group binding does not match the selected parent worktree.');
-    }
-    let provisioning:ManagedChildWorkspaceBindingV1['provisioning'];
-    if(input.provisionManifest){
-     const provisioned=await new CheckpointService(this.store).provisionManifest(input.provisionManifest,parentWorkspace.path,path,controller.signal);
-     if(provisioned.entries.some(entry=>!entry.copied))throw new HarnessError('PROVISIONING_FAILED','The approved managed child setup manifest could not be copied completely.');
-     provisioning={manifestId:input.provisionManifest.id,copied:provisioned.copied,entries:provisioned.entries};
-    }
-    const now=new Date().toISOString();
-    const allocation:ManagedChildWorkspaceBindingV1=managedChildWorkspaceBindingV1Schema.parse({version:1,allocationId,workId:input.workId,parentThreadId:input.parentThreadId,childThreadId:input.childThreadId,projectId:input.projectId,workspaceId,branch,path,owner:input.owner,approvalId:input.approvalId,approvalCommitment:approval.actionCommitment,backendProofRef:input.backendProofRef,profileDigest:input.profileDigest,state:'ALLOCATED',createdAt:now,updatedAt:now,...(input.repositoryGroup?{repositoryGroupDigest:digest(input.repositoryGroup)}:{}),...(provisioning?{provisioning}:{}) ,revision:1});
-    this.store.internal('workspace.managed-child.allocated',input.parentThreadId,()=>{
-     if(storedWorkspaceCustodyThread(this.store,input.childThreadId))throw new HarnessError('INVALID_INPUT','The managed child thread already exists.');
-     if(this.store.get<ManagedChildWorkspaceBindingV1>('managedChildWorkspace',allocationId))throw new HarnessError('INVALID_INPUT','The managed child allocation already exists.');
-     const current=this.store.get('approval',input.approvalId);
-     const exact=approvalSchema.parse(current);
-     if(digest(exact.owner)!==digest(input.owner)||exact.remainingUses<1||exact.expiresAt<=new Date().toISOString()||exact.actionCommitment!==approval.actionCommitment)throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation approval changed before allocation.');
-     const currentOperation=this.store.get<Operation>('operation',approval.operationId);
-     if(!currentOperation||currentOperation.status!=='prepared'||!currentOperation.approved||digest(currentOperation.args)!==digest(operation!.args))throw new HarnessError('APPROVAL_REQUIRED','Managed child allocation operation changed before allocation.');
-     this.store.put('approval',input.approvalId,input.parentThreadId,{...exact,remainingUses:0});
-     this.store.put('operation',currentOperation.id,input.parentThreadId,{...currentOperation,status:'succeeded',result:{managedChildAllocationId:allocationId,workspaceId}});
-     this.store.put('workspaceBinding',workspaceId,input.childThreadId,binding);
-     this.store.put('managedChildWorkspace',allocationId,input.parentThreadId,allocation);
-    });
-    bound=true;
-    return allocation;
-   }finally{
-    if(!bound)await discardUnboundWorktree(this.gitExecutable(),family.commonDirectory,path,added?branch:undefined);
-   }
+  return allocateManagedChildWorkspaceCustody(input,{
+   store:this.store,
+   exclusive:(key,action)=>this.exclusive(key,action),
+   binding:(projectId,threadId)=>this.binding(projectId,threadId),
+   validateRepository:(path,workspace)=>this.validateRepository(path,workspace),
+   gitExecutable:()=>this.gitExecutable(),
+   parseId:value=>id.parse(value),
+   identity,
+   discardUnboundWorktree,
   });
  }
  private managedChildAllocation(workId:string){
@@ -447,37 +272,7 @@ export class ProjectTools{
   return withLegacyGitView(imported,binding.path,binding.workspace,this.gitExecutable(),signal,(metadata,path,active)=>action(metadata,path,active,false,owner),expected);
  }
  private async fileReview(file:GitFile,index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal,worktreeOutcome?:WorktreeDigestOutcome):Promise<{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>{
-  if(signal.aborted)throw new HarnessError('CANCELLED','Git review cancelled.');
-  const review:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}={};
-  const conflict=unmerged(file);
-  const blob=(entry:{mode:string;sha:string;stage:number}|undefined):[string,string]|undefined=>entry&&entry.stage===0&&entry.mode!=='160000'?[entry.mode,entry.sha]:undefined;
-  if(file.index!==' '&&file.index!=='?'){
-   if(conflict)review.staged={unavailable:'Unmerged changes cannot be marked viewed.'};
-   else{
-    const head=headIndex.get(file.oldPath??file.path),indexed=index.get(file.path);
-    if(head?.mode==='160000'||indexed?.mode==='160000')review.staged={unavailable:'Submodule entries cannot be marked viewed.'};
-    else review.staged={fingerprint:reviewFingerprint('staged',file.path,file.oldPath,blob(head),indexed&&indexed.stage===0?blob(indexed):undefined)};
-   }
-  }
-  if(file.worktree!==' '&&file.worktree!=='?'){
-   if(conflict)review.unstaged={unavailable:'Unmerged changes cannot be marked viewed.'};
-   else{
-    const indexed=index.get(file.path);
-    if(!indexed||indexed.stage!==0)review.unstaged={unavailable:'Index entry is unavailable.'};
-    else if(indexed.mode==='160000')review.unstaged={unavailable:'Submodule entries cannot be marked viewed.'};
-    else{
-     let result:[string,string]|undefined;
-     if(file.worktree!=='D'){try{
-      if(worktreeOutcome){
-       if('error'in worktreeOutcome)throw worktreeOutcome.error;
-       result=worktreeOutcome.result;
-      }else result=await worktreeDigest(root,file.path,signal);
-     }catch(error){if(error instanceof HarnessError&&error.code==='CANCELLED')throw error;review.unstaged={unavailable:reviewReason(error)};}}
-     if(!review.unstaged)review.unstaged={fingerprint:reviewFingerprint('unstaged',file.path,undefined,blob(indexed),result)};
-    }
-   }
-  }
-  return review;
+  return extractedFileReview(file,index,headIndex,root,signal,worktreeOutcome);
  }
  private async fileReviews(files:GitFile[],index:Map<string,{mode:string;sha:string;stage:number}>,headIndex:Map<string,{mode:string;sha:string;stage:number}>,root:string,signal:AbortSignal):Promise<Map<GitFile,{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}>>{
   const digestFiles=files.filter(file=>{

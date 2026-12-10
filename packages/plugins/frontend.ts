@@ -3,7 +3,7 @@ import {pluginManifestSchema,pluginWorkspacesSchema,type ConversationAdapter,typ
  * navigation entries, its conversation adapter, and optional panels, window
  * behavior declarations and workspace contributions that must equal the
  * installed manifest's. */
-export interface PluginRegistration {
+interface PluginRegistration {
   navigation:{id:string;title:string}[];
   conversation:ConversationAdapter;
   panels?:{id:string;title:string}[];
