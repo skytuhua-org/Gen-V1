@@ -534,6 +534,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
   expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
+  expect(projectReceiptLane.systemPrompt).toContain('host write receipt status is authoritative');
+  expect(projectReceiptLane.systemPrompt).toContain('never repeat the preparation handoff');
   expect(projectReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Repository inventory JSON');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Small-file evidence JSON');
