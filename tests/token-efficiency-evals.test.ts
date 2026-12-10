@@ -8,7 +8,7 @@ import { createManifest, sha256, trackedSuiteMatchesCommit, type Manifest } from
 import { ablationDesignDigest, analyzeAblation, replay, verifyEvidence } from '../evals/token-efficiency/report.ts';
 import { codingVerifierSource, repoScaleVerifierSource } from '../evals/token-efficiency/verifiers.ts';
 import { repoScaleHoldout, repoScaleScenarios } from '../evals/token-efficiency/fixtures/workloads.ts';
-import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
+import { artifactAnswer, evidenceFor as liveEvidenceFor, findJsonValue, hasUnsettledWriteEffects, numericCost, terminalStatus, validFrozenGenArmFlags, validFrozenGenArmPair, persistRotatedOAuthCredential, usageTotals } from '../evals/token-efficiency/live-driver.ts';
 import { evidenceFor, numericCost as piNumericCost, outsideScopeEffectCount, persistRotatedPiOAuthCredential, supportsPiControlCase, terminalAssistantError, usageTotals as piUsageTotals } from '../evals/token-efficiency/pi-control-driver.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from '../evals/token-efficiency/answer-artifact.ts';
 import { createPiReadObserver, observedSourceEvidence, prohibitedReadCount } from '../evals/token-efficiency/pi-read-provenance.ts';
@@ -263,6 +263,18 @@ it('keeps write evidence unsettled through approval preparation and receipt cont
   expect(hasUnsettledWriteEffects(snapshot, 'thread')).toBe(true);
   expect(hasUnsettledWriteEffects({ ...snapshot, operations: [{ ...operation, status: 'succeeded' }] } as unknown as Snapshot, 'thread')).toBe(false);
   expect(hasUnsettledWriteEffects({ ...snapshot, operations: [{ ...operation, status: 'succeeded' }], threads: [{ ...thread, status: 'working', runId: 'receipt-run' }] } as unknown as Snapshot, 'thread')).toBe(true);
+});
+
+it('does not settle a prepared write or test handoff before receipt continuation', () => {
+  const thread = { id: 'thread', title: '', projectName: null, createdAt: '', updatedAt: '', status: 'ready', epoch: 1, runId: null, modelId: null, sessionPath: null };
+  const operation = { id: 'operation', threadId: 'thread', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'succeeded', approved: true, createdAt: '' };
+  const handoff = { id: 'm1', threadId: 'thread', role: 'assistant', content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.', createdAt: '' };
+  const final = { ...handoff, id: 'm2', content: 'The confirmed write receipts are complete.' };
+  const base = { threads: [thread], operations: [operation], messages: [handoff] } as unknown as Snapshot;
+  expect(terminalStatus(base, 'thread')).toBeNull();
+  expect(terminalStatus({ ...base, messages: [handoff, final] } as unknown as Snapshot, 'thread')).toBe('completed');
+  expect(terminalStatus({ ...base, operations: [] } as unknown as Snapshot, 'thread')).toBe('completed');
+  expect(terminalStatus({ ...base, threads: [{ ...thread, status: 'working', runId: 'receipt-run' }] } as unknown as Snapshot, 'thread')).toBeNull();
 });
 
 it('extracts only exact structured-artifact JSON answers for live smoke evidence', () => {

@@ -309,11 +309,20 @@ async function runInternalHostSide(serialized: string): Promise<void> {
   process.on('disconnect', closeAndExit);
 }
 
-function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
+const PREPARED_RECEIPT_HANDOFF = /^The (?:replacement|repository test) is prepared for approval\./;
+function preparedReceiptHandoff(snapshot: Snapshot, threadId: string): boolean {
+  const lastAssistant = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
+  if (typeof lastAssistant !== 'string' || !PREPARED_RECEIPT_HANDOFF.test(lastAssistant)) return false;
+  return snapshot.operations.some(row => row.threadId === threadId && (row.kind === 'file.replace' || row.kind === 'repository.test'));
+}
+export function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
   const thread = snapshot.threads.find(row => row.id === threadId);
   if (!thread) return null;
   if (terminal.has(thread.status)) return thread.status;
-  if (thread.status === 'ready' && !thread.runId && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
+  // A bounded write/test handoff is not task completion: operation receipts are
+  // intentionally delivered as a follow-up turn. Treating that first public
+  // response as settlement can archive the thread before the true final answer.
+  if (thread.status === 'ready' && !thread.runId && !preparedReceiptHandoff(snapshot, threadId) && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
   return null;
 }
 
