@@ -53,7 +53,7 @@ describe('isolated actual-host recording fixtures', () => {
     return command(scenario, 'action.submit', { artifactId: current.id, revision: current.revision, actionId, payload, dataRevisions, baseStateRevision: state.revision, submittedState: { ...state.values, ...patch } });
   }
   it('serves the actual local HTTP host with nine fixture threads and an honest model label', async () => {
-    const response = await fetch('http://127.0.0.1:4367/api/bootstrap');
+    const response = await fetch('http://127.0.0.1:4367/api/bootstrap', { headers: { 'x-harness-launch': host.launchToken } });
     expect(response.status).toBe(200);
     const cookie = response.headers.getSetCookie()[0]!.split(';')[0]!;
     const snapshot = await fetch('http://127.0.0.1:4367/api/snapshot', { headers: { cookie } });
@@ -79,7 +79,7 @@ describe('isolated actual-host recording fixtures', () => {
   });
   it('answers first and subsequent messages in a new conversation with no fixture grants', async () => {
     const base = 'http://127.0.0.1:4367';
-    const bootstrap = await fetch(base+'/api/bootstrap');
+    const bootstrap = await fetch(base+'/api/bootstrap', { headers: { 'x-harness-launch': host.launchToken } });
     const cookie = bootstrap.headers.getSetCookie()[0]!.split(';')[0]!;
     const {csrfToken} = await bootstrap.json() as {csrfToken:string};
     const sendCommand = async (type:string,payload:Record<string,unknown>,threadId?:string) => {

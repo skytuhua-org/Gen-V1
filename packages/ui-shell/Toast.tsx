@@ -9,7 +9,7 @@ import './tokens.css';
 import './feedback.css';
 
 type ToastTone = 'info' | 'success' | 'error';
-export interface ToastOptions { tone?: ToastTone; dedupeKey?: string; action?: { label: string; onClick: () => void }; durationMs?: number; /** Suppresses the implicit live role when the message is announced through a dedicated persistent status region instead. */ silent?: boolean }
+export interface ToastOptions { tone?: ToastTone; /** Stable caller-owned dedupe identity; retained dedupeKey remains accepted for existing callers. */ key?: string; title?: string; dedupeKey?: string; action?: { label: string; onClick: () => void }; durationMs?: number; /** Suppresses the implicit live role when the message is announced through a dedicated persistent status region instead. */ silent?: boolean }
 interface ToastEntry extends ToastOptions { id: number; message: string; leaving: boolean }
 
 const VISIBLE_MS = 6000, MAX_VISIBLE = 3;
@@ -23,9 +23,10 @@ export function toast(message: string, options: ToastOptions = {}) {
   const text = message.trim();
   if (!text) return 0;
   const id = nextId++;
-  const distinct = entries.filter(entry => options.dedupeKey === undefined
-    ? entry.dedupeKey !== undefined || entry.message !== text
-    : entry.dedupeKey !== options.dedupeKey);
+  const key = options.key ?? options.dedupeKey, entryKey = (entry: ToastEntry) => entry.key ?? entry.dedupeKey;
+  const distinct = entries.filter(entry => key === undefined
+    ? entryKey(entry) !== undefined || entry.message !== text
+    : entryKey(entry) !== key);
   const next = [...distinct, { ...options, id, message: text, leaving: false }];
   let visible = next.filter(entry => !entry.leaving).length;
   const overflow = visible - MAX_VISIBLE;
@@ -60,7 +61,7 @@ function ToastItem({ entry, paused }: { entry: ToastEntry; paused: boolean }) {
   }, [entry.leaving, entry.id]);
   const tone = entry.tone ?? 'info', Icon = icons[tone];
   return <div ref={element} className="ui-toast" data-toast-id={entry.id} data-tone={tone} data-state={entry.leaving ? 'closed' : 'open'} role={entry.silent === true ? undefined : tone === 'error' ? 'alert' : 'status'}>
-    <Icon size={15} aria-hidden="true" /><span>{entry.message}</span>
+    <Icon size={15} aria-hidden="true" /><span>{entry.title ? <><strong className="ui-toast-title">{entry.title}</strong> </> : null}{entry.message}</span>
     {entry.action && <button type="button" className="ui-toast-action" onClick={() => {
       try {
         entry.action?.onClick();
