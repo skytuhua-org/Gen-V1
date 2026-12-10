@@ -1,5 +1,5 @@
-import {afterEach,expect,it} from 'vitest';
-import {mkdtemp,readFile,rm,symlink,writeFile} from 'node:fs/promises';
+import {afterEach,expect,it,vi} from 'vitest';
+import {lstat,mkdtemp,readdir,readFile,rm,stat,symlink,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -14,6 +14,38 @@ import {testEffectAuthenticator} from './fixtures/effect-authenticator.ts';
 import {HarnessError,type RuntimeAdapter,type Thread} from '../packages/contracts/index.ts';
 import type {AgentWorkV1} from '../packages/contracts/agent-work.ts';
 import {gitProjectFixture} from './fixtures/git-project.ts';
+import type {GuardEntry} from '../packages/core/file-access.ts';
+
+// Linux CI does not provide the native file-access broker used by production
+// Git imports. On non-Windows hosts only, this fixture supplies the real
+// manifest entries for the temporary fixture tree so the approval/admission
+// regression remains executable there. Windows keeps the production guard path
+// unchanged, including the native opt-in proof lane; this mock is not evidence
+// of native file custody or backend isolation.
+vi.mock('../packages/core/file-access.ts',async original=>{
+ const actual=await original<typeof import('../packages/core/file-access.ts')>();
+ if(process.platform==='win32')return actual;
+ return{
+  ...actual,
+  removeOwnedFile:async(path:string,_identity:unknown,_signal:AbortSignal,_empty?:boolean,directory?:boolean)=>{await rm(path,{recursive:directory===true,force:true});},
+  withPathGuard:async(paths:readonly {path:string;leaf:boolean;tree?:boolean}[],signal:AbortSignal,action:(manifest:readonly GuardEntry[])=>Promise<unknown>)=>{
+   signal.throwIfAborted();
+   const manifest:GuardEntry[]=[];
+   const push=async(path:string)=>{const current=await lstat(path,{bigint:true});manifest.push({path,directory:current.isDirectory(),dev:String(current.dev),ino:String(current.ino),size:Number(current.size)});};
+   for(const entry of paths){
+    try{
+     if(entry.leaf===false&&entry.tree!==true)continue;
+     if(entry.leaf!==false)await push(entry.path);
+     if(entry.leaf===false){
+      const walk=async(dir:string)=>{for(const item of await readdir(dir,{withFileTypes:true})){const path=join(dir,item.name);await push(path);if(item.isDirectory())await walk(path);}};
+      if((await stat(entry.path)).isDirectory())await walk(entry.path);
+     }
+    }catch{/* Missing leaves produce no manifest entry. */}
+   }
+   return action(manifest);
+  },
+ };
+});
 
 afterEach(()=>{__setCapabilityFlagForTests('agents.workV1',undefined);__setCapabilityFlagForTests('workspace.writeDelegateV1',undefined);});
 
