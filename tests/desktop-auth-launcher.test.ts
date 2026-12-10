@@ -128,4 +128,10 @@ it('matches only the exact orphaned sign-in console command line', async () => {
   const spacedLine = exact.replace('C:\\Users\\test\\GenerativeHarness', 'C:\\Users\\test user\\Generative Harness');
   expect(matchesSignInConsoleCommandLine(spacedLine, spacedTarget)).toBe(true);
   expect(matchesSignInConsoleCommandLine(spacedLine, { ...spacedTarget, dataDir: 'C:\\Users\\test user\\Generative' })).toBe(false);
+  // A data directory containing the text of a later flag must never shadow
+  // the real flag: extraction chains positionally past the quoted value.
+  const shadowTarget = { ...target, dataDir: 'C:\\Users\\test\\x--provider backup' };
+  const shadowLine = exact.replace('C:\\Users\\test\\GenerativeHarness', 'C:\\Users\\test\\x--provider backup');
+  expect(matchesSignInConsoleCommandLine(shadowLine, shadowTarget)).toBe(true);
+  expect(matchesSignInConsoleCommandLine(shadowLine, { ...shadowTarget, provider: 'openai-codex' })).toBe(false);
 });

@@ -117,16 +117,16 @@ export async function launchDesktopSignIn(options:DesktopSignInOptions):Promise<
 /** Exact command-line match for a sign-in console owned by this installation:
  * the fixed runtime entry, the resolved data directory, the provider, and —
  * for account-scoped sign-in — the account id. Exported for focused tests. */
-function signInArgumentValue(line: string, flag: string): string | null {
+function signInArgumentValue(line: string, flag: string, fromIndex = 0): { value: string; end: number } | null {
   // The helper joins quote-wrapped arguments, so each flag value is a single
   // whitespace/quote-delimited token. Extract the exact token rather than a
   // substring: substring matching conflates provider ids that share a prefix
   // ('openai' inside 'openai-codex') and paths/accounts that share prefixes.
   // Quote-aware capture: data directories can contain spaces, so a quoted
   // value runs to its closing quote rather than the next whitespace.
-  const match = line.match(new RegExp(`${flag}["']?\\s+(?:"([^"]*)"|'([^']*)'|([^\\s"']+))`, 'i'));
+  const match = new RegExp(`${flag}["']?\\s+(?:"([^"]*)"|'([^']*)'|([^\\s"']+))`, 'i').exec(line.slice(fromIndex));
   if (!match) return null;
-  return match[1] ?? match[2] ?? match[3];
+  return { value: match[1] ?? match[2] ?? match[3], end: fromIndex + match.index + match[0].length };
 }
 
 function normalizeConsolePath(value: string): string {
@@ -139,13 +139,18 @@ export function matchesSignInConsoleCommandLine(commandLine: string, target: { d
   const dataDir = signInArgumentValue(line, '--data-dir');
   // Fail closed when the targeting flags cannot be read exactly: a line that
   // cannot be parsed is not evidence of the target console.
-  if (dataDir === null || normalizeConsolePath(dataDir) !== normalizeConsolePath(target.dataDir.toLowerCase())) return false;
-  const provider = signInArgumentValue(line, '--provider');
-  if (provider === null || provider !== target.provider.toLowerCase()) return false;
-  const accountId = signInArgumentValue(line, '--account-id');
+  if (dataDir === null || normalizeConsolePath(dataDir.value) !== normalizeConsolePath(target.dataDir.toLowerCase())) return false;
+  // Positional chaining: the launched argument order is data-dir, provider,
+  // account-id, and each search starts after the previous value. A path that
+  // merely contains the text of a later flag can never shadow the real one
+  // into a mismatch that fakes proof of absence.
+  const provider = signInArgumentValue(line, '--provider', dataDir.end);
+  if (provider === null || provider.value !== target.provider.toLowerCase()) return false;
+  const accountId = signInArgumentValue(line, '--account-id', provider.end);
+  const accountValue = accountId?.value ?? null;
   if (target.accountId) {
-    if (accountId === null || accountId !== target.accountId.toLowerCase()) return false;
-  } else if (accountId !== null) {
+    if (accountValue === null || accountValue !== target.accountId.toLowerCase()) return false;
+  } else if (accountValue !== null) {
     // A legacy-target console is launched without an account id. Matching an
     // account-scoped line here would kill an unrelated account's sign-in.
     return false;
