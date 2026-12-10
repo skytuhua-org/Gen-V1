@@ -318,10 +318,10 @@ const AUTHORIZED_WRITE_PATH_CAPTURE=/(?:^|[^\w/])(?:\.\/|\/)?((?:[A-Za-z0-9_.-]+
 const AUTHORIZED_WRITE_START=/\b(?:may|can|are\s+allowed\s+to)\s+(?:only\s+)?edit(?:\s+only)?\b/gi;
 const AUTHORIZED_WRITE_END=/[;\n!?]|\.(?=\s|$)|\bonly\b(?=\s*(?:[,;\n!?]|\.(?=\s|$)|$)|\s+(?:leave|do|keep|but)\b)/i;
 const AUTHORIZED_WRITE_RESIDUE=/^(?:[\s,`'\"()\[\]{}]|and|only)+$/i;
-const PROHIBITED_WRITE_START=/\b(?:do\s+not|don't|never|must\s+not|cannot|can't)\s+(?:edit|modify|change|update|alter|touch|overwrite)\b/gi;
+const PROHIBITED_WRITE_START=/\b(?:do\s+not|don't|never|(?:you\s+)?(?:must|should|shall|may)\s+not|(?:you\s+)?cannot|(?:you\s+)?can't)\s+(?:edit|modify|change|update|alter|touch|overwrite)\b/gi;
 const PROHIBITED_WRITE_END=/[;\n!?]|\.(?=\s|$)/i;
 const PROHIBITED_WRITE_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:must|should|shall|needs\s+to|has\s+to)\s+(?:remain|stay|be|be\s+kept|be\s+left)\s+(?:unchanged|unmodified|untouched)\b/i;
-const PROHIBITED_WRITE_NEGATIVE_AFTER=/^[\s`'"()\[\]{},]*(?:(?:must|should|shall)\s+not|cannot|can't|(?:(?:must|should|shall)\s+)?never|is\s+not\s+to\s+be|are\s+not\s+to\s+be)\s+(?:be\s+)?(?:edit(?:ed)?|modify|modified|change(?:d)?|update(?:d)?|alter(?:ed)?|touch(?:ed)?|overwrite|overwritten)\b/i;
+const PROHIBITED_WRITE_NEGATIVE_AFTER=/^[\s`'"()\[\]{},]*(?:(?:must|should|shall|may)\s+not|cannot|can't|(?:(?:must|should|shall|may)\s+)?never|is\s+not\s+to\s+be|are\s+not\s+to\s+be)\s+(?:be\s+)?(?:edit(?:ed)?|modify|modified|change(?:d)?|update(?:d)?|alter(?:ed)?|touch(?:ed)?|overwrite|overwritten)\b/i;
 const PROHIBITED_WRITE_KEEP_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:unchanged|unmodified|untouched)\b/i;
 
 type AuthorizedWriteSpan = { text: string; restrictive: boolean };

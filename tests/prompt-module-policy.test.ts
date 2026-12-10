@@ -476,6 +476,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     'Do not modify src/helper.mjs',
     'src/helper.mjs must remain unchanged',
     'src/helper.mjs must not be modified',
+    'src/helper.mjs may not be modified',
+    'You may not modify src/helper.mjs',
     'keep src/helper.mjs unchanged',
   ]) {
     const equivalentProhibitionTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. ' + prohibition + '; leave verification files untouched.';
