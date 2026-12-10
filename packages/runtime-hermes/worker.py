@@ -1199,6 +1199,17 @@ class Worker:
                         return PROJECT_TEST_HANDOFF
                     return _original(messages, api_call_count)
                 self.agent._handle_max_iterations = scoped_budget_fallback
+                original_execute_tool_calls = self.agent._execute_tool_calls
+                def scoped_execute_tool_calls(assistant_message, messages, effective_task_id, api_call_count, _original=original_execute_tool_calls):
+                    before = len(messages)
+                    result = _original(assistant_message, messages, effective_task_id, api_call_count)
+                    if any(scoped_prepared_replacement(message) or project_prepared_test(message) for message in messages[before:]):
+                        budget = getattr(self.agent, "iteration_budget", None)
+                        if budget is not None:
+                            with budget._lock:
+                                budget._used = budget.max_total
+                    return result
+                self.agent._execute_tool_calls = scoped_execute_tool_calls
                 self.agent._scoped_coding_budget_wrapped = True
             self.agent._plain_answer_lane = params.get("plainAnswerLane") is True
             self.agent.background_review_callback = lambda summary: self.event("review", {"summary": summary})

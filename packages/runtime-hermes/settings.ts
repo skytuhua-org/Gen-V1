@@ -508,8 +508,8 @@ function boundedTestOutput(text: string): string {
 
 function projectTestEvidence(operation: Operation): string | undefined {
   const result = operation.result as { status?: unknown; exitCode?: unknown; stdout?: unknown; stderr?: unknown; timedOut?: unknown; cancelled?: unknown; truncated?: unknown } | undefined;
-  if (!result || typeof result !== 'object') return undefined;
-  const lines = ['status: ' + String(result.status ?? 'unknown'), 'exitCode: ' + String(result.exitCode ?? 'unknown')];
+  if (!result || typeof result !== 'object' || typeof result.exitCode !== 'number') return undefined;
+  const lines = ['status: ' + String(result.status ?? 'unknown'), 'exitCode: ' + String(result.exitCode)];
   if (result.timedOut === true) lines.push('timedOut: true');
   if (result.cancelled === true) lines.push('cancelled: true');
   if (typeof result.stdout === 'string' && result.stdout.trim()) lines.push('stdout:\n' + boundedTestOutput(result.stdout));
@@ -518,11 +518,46 @@ function projectTestEvidence(operation: Operation): string | undefined {
   return lines.join('\n').slice(0, 2200);
 }
 
+function hostReceiptTurn(turn: string): boolean {
+  const compact = turn.trim();
+  return /^Executor receipt: operation /.test(compact)
+    || compact.startsWith('[harness-input:v1]') && compact.includes('operation-result:') && compact.includes('Executor receipt: operation ');
+}
+
 function projectCodingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): false | ProjectCodingLaneMatch {
   const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
   const firstTurn = userTurns[0] ?? '';
   const writePaths = authorizedWritePaths(firstTurn);
   const batch = validCompletedWriteBatch(input);
+  const batchRepositoryTests = batch && batch.operationIds.every(operationId => store.get<Operation>('operation', operationId)?.kind === 'repository.test');
+  if (batch && batchRepositoryTests) {
+    if (input.completedWrites?.length || !projectCodingText(firstTurn) || !writePaths.length) return false;
+    const uniqueEvidence: string[] = [], seenEvidence = new Set<string>();
+    for (const [index, operationId] of batch.operationIds.entries()) {
+      const operation = store.get<Operation>('operation', operationId);
+      if (!operation || operation.threadId !== thread.id || operation.kind !== 'repository.test' || operation.approved !== true
+        || (operation.status !== 'succeeded' && operation.status !== 'failed')
+        || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+      const args = operation.args;
+      if (args.resourceId !== grant.id || typeof args.testFile !== 'string' || (args.recipe !== undefined && args.recipe !== 'node-test')) return false;
+      const evidence = projectTestEvidence(operation);
+      if (!evidence) return false;
+      const key = sha256({ testFile: args.testFile, result: operation.result });
+      if (!seenEvidence.has(key)) {
+        seenEvidence.add(key);
+        uniqueEvidence.push(evidence);
+      }
+      const receiptBlock = 'Input ' + batch.inputIds[index] + ':\nExecutor receipt: operation ' + operationId;
+      if (!input.prompt.includes(receiptBlock)) return false;
+    }
+    if (!(userTurns.slice(1).every(hostReceiptTurn)
+      && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + batch.operationIds[0]))) return false;
+    const detailedEvidence = ('receipts: ' + batch.operationIds.length + '\n' + uniqueEvidence.join('\n--- distinct test evidence ---\n')).slice(0, 2200);
+    const testEvidence = input.prompt.includes('Test exit code:')
+      ? 'receipts: ' + batch.operationIds.length + '\nDetailed exit and bounded output evidence is already included in the host receipt text.'
+      : detailedEvidence;
+    return { writePaths, receipt: 'test', testEvidence };
+  }
   const singleRepositoryTest = batch && batch.operationIds.length === 1
     && store.get<Operation>('operation', batch.operationIds[0])?.kind === 'repository.test';
   if (batch && !singleRepositoryTest) {
@@ -540,7 +575,7 @@ function projectCodingReceiptContinuation(store: Store, input: StartRun, thread:
       const receiptBlock = 'Input ' + batch.inputIds[index] + ':\nExecutor receipt: operation ' + operationId;
       if (!input.prompt.includes(receiptBlock)) return false;
     }
-    if (!(userTurns.slice(1).every(turn => /^Executor receipt: operation /.test(turn.trim()))
+    if (!(userTurns.slice(1).every(hostReceiptTurn)
       && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + batch.operationIds[0]))) return false;
     const confirmed = new Set(batch.operationIds);
     const writeReceiptsComplete = store.all<Operation>('operation', thread.id)

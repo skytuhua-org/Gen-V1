@@ -594,7 +594,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     store.put('operation', 'test-operation', input.threadId, {
       id: 'test-operation', threadId: input.threadId, revision: 1, kind: 'repository.test', description: 'fixture repository test',
       args: { resourceId: project.id, testFile: 'tests/public.test.mjs', recipe: 'node-test' },
-      resourceIds: [project.id], preconditions: { testSha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:03Z',
+      resourceIds: [project.id], preconditions: { testSha256: 'before' }, status: 'failed', approved: true, createdAt: '2026-01-01T00:00:03Z',
       result: { status: 'failed', exitCode: 1, stdout: '1 failing scenario', stderr: 'expected actual totals', timedOut: false, cancelled: false, truncated: false },
     });
   });
@@ -615,10 +615,41 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(testReceiptLane.plainAnswerPrompt).toContain('expected actual totals');
   expect(testReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect((await hermesSettings(store, { ...testReceiptInput, completedWrites: [succeededWrite('test-operation')] }, optedIn)).plainAnswerLane).toBeUndefined();
-  store.internal('fixture.failedProjectTest', input.threadId, () => store.put('operation', 'test-operation', input.threadId, {
-    ...store.get<NonNullable<unknown>>('operation', 'test-operation') as object, status: 'failed',
+  expect((await hermesSettings(store, testReceiptInput, optedIn)).answerLane).toBe('project-coding');
+  store.internal('fixture.invalidProjectTestResult', input.threadId, () => store.put('operation', 'test-operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'test-operation') as object, result: { error: 'executor infrastructure failed' },
   }));
   expect((await hermesSettings(store, testReceiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreProjectTestResult', input.threadId, () => store.put('operation', 'test-operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'test-operation') as object,
+    result: { status: 'failed', exitCode: 1, stdout: '1 failing scenario', stderr: 'expected actual totals', timedOut: false, cancelled: false, truncated: false },
+  }));
+  store.internal('fixture.projectBatchTestReceipt', input.threadId, () => {
+    store.put('message', 'prior-harness-receipt-turn', input.threadId, {
+      id: 'prior-harness-receipt-turn', threadId: input.threadId, role: 'user', createdAt: '2026-01-01T00:00:04Z', runId: input.runId,
+      content: '[harness-input:v1] {"inputId":"operation-result:operation","inputIds":["operation-result:operation"]}\n{"prompt":"Input operation-result:operation:\\nExecutor receipt: operation operation (file.replace) is succeeded."}',
+    });
+    store.put('outbox', 'operation-result:test-operation-two', input.threadId, { id: 'operation-result:test-operation-two', threadId: input.threadId });
+    store.put('operation', 'test-operation-two', input.threadId, {
+      id: 'test-operation-two', threadId: input.threadId, revision: 1, kind: 'repository.test', description: 'fixture repository test',
+      args: { resourceId: project.id, testFile: 'tests/public.test.mjs', recipe: 'node-test' },
+      resourceIds: [project.id], preconditions: { testSha256: 'before' }, status: 'failed', approved: true, createdAt: '2026-01-01T00:00:05Z',
+      result: { status: 'failed', exitCode: 1, stdout: '1 failing scenario', stderr: 'expected actual totals', timedOut: false, cancelled: false, truncated: false },
+    });
+  });
+  const batchTestReceiptInput: StartRun = {
+    ...receiptInput,
+    inputId: 'operation-result:test-operation', inputIds: ['operation-result:test-operation', 'operation-result:test-operation-two'], completedWrites: undefined,
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:test-operation:\nExecutor receipt: operation test-operation (repository.test) is failed. Inspect evidence data data-test@1 and the operation ledger before continuing. Do not repeat a completed effect.\n\nInput operation-result:test-operation-two:\nExecutor receipt: operation test-operation-two (repository.test) is failed. Inspect evidence data data-test-two@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+  };
+  const batchTestReceiptLane = await hermesSettings(store, batchTestReceiptInput, optedIn);
+  expect(batchTestReceiptLane.plainAnswerLane).toBe(true);
+  expect(batchTestReceiptLane.answerLane).toBe('project-coding');
+  expect(batchTestReceiptLane.plainAnswerPrompt).toContain('receipts: 2');
+  expect(batchTestReceiptLane.plainAnswerPrompt).toContain('exitCode: 1');
+  expect(batchTestReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect((await hermesSettings(store, { ...batchTestReceiptInput, inputIds: ['operation-result:operation', 'operation-result:test-operation'] }, optedIn)).plainAnswerLane).toBeUndefined();
+
   store.internal('fixture.restoreWriteHandoff', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
     ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object,
     content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.',
