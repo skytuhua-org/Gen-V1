@@ -8,7 +8,7 @@ import { computeAssessment, observationMatchesThreadOwner } from "./verification
 import type { VerificationReadBasis } from "./verification-workflow.ts";
 import type { WorkbenchQueuedInput } from "./source-workbench.ts";
 
-export type CompletionEvidenceFailure = 'changed' | 'unreadable' | 'invalid' | 'unavailable';
+type CompletionEvidenceFailure = 'changed' | 'unreadable' | 'invalid' | 'unavailable';
 export interface CompletionEvidence {
   declarationDigest: string;
   cut: Awaited<ReturnType<typeof readVerificationSourceCut>> | null;
