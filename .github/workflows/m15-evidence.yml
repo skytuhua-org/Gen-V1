@@ -381,13 +381,9 @@ jobs:
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
         run: node scripts/m15-record.mjs "c4-windows-scoped-conversation-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite scoped-conversation
 
-      - name: Exercise shared overlay placement and focus in Edge
+      - name: Exercise shared shell interaction overlays and controls in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-ui-shell-overlays-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite ui-shell-overlays
-
-      - name: Exercise shared selection controls in Edge
-        if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-ui-shell-controls-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite ui-shell-controls
+        run: node scripts/m15-record.mjs "c4-windows-ui-shell-core-interaction-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite ui-shell-core-interaction
 
       - name: Exercise usage and context in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
@@ -412,11 +408,14 @@ jobs:
 
       - name: Exercise retained workspace ownership in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-workspace-host-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite workspace-host
+        env:
+          GEN_E2E: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/m15/workspace-host/results.json
+        run: node scripts/m15-record.mjs "c4-windows-workspace-host-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source node_modules/@playwright/test/cli.js test --config tests/e2e/host-edge.playwright.config.ts tests/e2e/workspace-host.spec.ts --output test-results/m15/workspace-host/artifacts --reporter=list,json
 
-      - name: Exercise saved layouts and retired records in Edge
+      - name: Exercise project and saved-layout pickers in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-saved-layout-chooser-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite saved-layout-chooser
+        run: node scripts/m15-record.mjs "c4-windows-ui-shell-core-pickers-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite ui-shell-core-pickers
 
       - name: Exercise App usage, shell errors and mobile navigation in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
@@ -424,7 +423,10 @@ jobs:
 
       - name: Exercise declared desktop bridge browser fixtures in Chromium
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
-        run: node scripts/m15-record.mjs "c4-windows-desktop-surfaces-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source --import tsx scripts/test-browser.ts --suite desktop-surfaces
+        env:
+          GEN_E2E: '1'
+          PLAYWRIGHT_JSON_OUTPUT_FILE: test-results/m15/desktop-surfaces/results.json
+        run: node scripts/m15-record.mjs "c4-windows-desktop-surfaces-$env:GITHUB_RUN_ID-$env:GITHUB_RUN_ATTEMPT" (Get-Command node).Source node_modules/@playwright/test/cli.js test --config tests/e2e/wide-core.playwright.config.ts tests/e2e/desktop-surfaces.spec.ts --output test-results/m15/desktop-surfaces/artifacts --reporter=list,json
 
       - name: Exercise both explicitly enabled split browser suites in Edge
         if: ${{ !cancelled() && steps.setup.outcome == 'success' && steps.build.outcome == 'success' }}
