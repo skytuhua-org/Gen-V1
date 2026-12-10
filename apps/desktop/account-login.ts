@@ -3,8 +3,13 @@ import type { AccountLoginFlow } from '../../packages/contracts/authentication.t
 import type { ConnectionProviderId } from '../../packages/contracts/connections.ts';
 import type { DesktopSignInHandle } from './auth-launcher.ts';
 
+/** Recovery teardown invoked for a re-published hold: the owning process is
+ * gone, so custody can only retire after the orphaned native console is
+ * confirmed gone. Must throw when teardown cannot be confirmed. */
+export type SignInRecovery = { teardownOrphaned: (provider: ConnectionProviderId, accountId: string | null) => Promise<void> };
+
 /** Main-process ownership survives renderer navigation. Only an owning flow can cancel. */
-export function createAccountLoginFlows(launch: (provider: ConnectionProviderId, accountId: string | null, signal: AbortSignal) => Promise<DesktopSignInHandle>) {
+export function createAccountLoginFlows(launch: (provider: ConnectionProviderId, accountId: string | null, signal: AbortSignal) => Promise<DesktopSignInHandle>, recovery?: SignInRecovery) {
   const history = new Map<string, AccountLoginFlow>();
   // A recovered owner re-publishes a hold persisted by a previous process. It
   // has no native custody in this process, so only an explicit user cancel —
@@ -53,13 +58,20 @@ export function createAccountLoginFlows(launch: (provider: ConnectionProviderId,
     async cancel(id: string): Promise<AccountLoginFlow> {
       const owner = active;
       if (!owner || owner.flow.id !== id) throw Error('This sign-in flow is no longer active.');
-      if(owner.flow.state==='blocked'&&!owner.recovered)throw Error('Native shutdown could not be confirmed.');
+      if(owner.flow.state==='blocked'&&!owner.recovered)throw Error('Native shutdown could not be confirmed. Restart the application and cancel the recovered sign-in to confirm native cleanup.');
+      if(owner.recovered&&!recovery)throw Error('Native shutdown could not be confirmed. The recovery teardown path is unavailable in this build.');
       if(!owner.cancelling)owner.cancelling=(async()=>{
-      update(owner, 'cancelling', 'Closing the owned sign-in console.'); owner.control.abort();
+      update(owner, 'cancelling', owner.recovered ? 'Confirming native cleanup of the recovered sign-in.' : 'Closing the owned sign-in console.'); owner.control.abort();
       try {
-        await owner.starting;
-        if(status(owner.flow.id)?.state==='blocked')throw Error('Native shutdown could not be confirmed.');
-        await owner.handle?.cancel();
+        if (owner.recovered) {
+          // No live handle exists from the prior process: custody may retire
+          // only after the orphaned console is confirmed gone, never before.
+          await recovery!.teardownOrphaned(owner.flow.providerId, owner.flow.accountId);
+        } else {
+          await owner.starting;
+          if(status(owner.flow.id)?.state==='blocked')throw Error('Native shutdown could not be confirmed.');
+          await owner.handle?.cancel();
+        }
         if (active === owner) { update(owner, 'cancelled', 'Console closed. Check connection status; native cleanup may still require recovery.'); active = undefined; }
       } catch { if (active === owner) update(owner, 'blocked', 'Native shutdown could not be confirmed. This account remains blocked.'); throw Error('Native shutdown could not be confirmed.'); }
       return { ...owner.flow };
@@ -69,7 +81,7 @@ export function createAccountLoginFlows(launch: (provider: ConnectionProviderId,
     async close() { if (active && !active.recovered) await this.cancel(active.flow.id); },
     adoptHeld(flow: AccountLoginFlow): AccountLoginFlow {
       if (active) throw Error('A sign-in flow is already active.');
-      const owner: Owner = active = { flow: { ...flow, state: 'blocked' }, control: new AbortController(), recovered: true };
+      const owner: Owner = active = { flow: { ...flow, state: 'blocked', recovered: true }, control: new AbortController(), recovered: true };
       owner.flow = { ...owner.flow, message: 'Native shutdown was not confirmed before the last shutdown. Check connection status, then cancel this sign-in to recover.' };
       history.set(owner.flow.id, owner.flow);
       while (history.size > 100) history.delete(history.keys().next().value!);

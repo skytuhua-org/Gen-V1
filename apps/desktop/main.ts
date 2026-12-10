@@ -24,7 +24,7 @@ import {ensureMainDockedBrowser} from './docked-browser.ts';
 import {nativeBrowserBounds,nativeBrowserPreviewBounds} from './browser-bounds.ts';
 import {createBrowserFind,type BrowserFindController} from './browser-find.ts';
 import {nextZoom,parseSavedZoom,zoomCommandFor,type ZoomCommand} from './app-zoom.ts';
-import {launchDesktopSignIn,parseDesktopSignInTarget} from './auth-launcher.ts';
+import {launchDesktopSignIn,parseDesktopSignInTarget,teardownOrphanedSignIn} from './auth-launcher.ts';
 import {captureDesktopPlacement,createNormalBounds,parseDesktopPlacement,placeOnDesktopDisplay,restoreDesktopPlacement,retainDesktopPlacement,type DesktopDisplay,type DesktopPlacement} from './display-layout.ts';
 import {isConnectionProviderId,type ConnectionProviderId} from '../../packages/contracts/connections.ts';
 import {PERSONAL_INSTRUCTIONS_CHANNEL} from '../../packages/desktop-contract/index.ts';
@@ -81,6 +81,10 @@ async function restoreSignInHold():Promise<void>{
  // account-scoped sign-in must be restored against the same account, never
  // the legacy/null target, or cancellation stops guarding the account whose
  // native teardown is unconfirmed.
+ // Version-1 writes always include the accountId key explicitly. Its absence
+ // is malformed evidence, not a legacy target: fail closed rather than
+ // retargeting an account-scoped guard onto the legacy/null flow.
+ if(!Object.hasOwn(hold,'accountId'))return;
  if(hold.accountId!==null&&hold.accountId!==undefined&&typeof hold.accountId!=='string')return;
  if(typeof hold.accountId==='string'&&(hold.accountId.length===0||hold.accountId.length>256))return;
  try{
@@ -121,7 +125,7 @@ function handoff<T>(action:()=>Promise<T>):Promise<T>{const next=handoffQueue.ca
 const root=resolve(process.env.HARNESS_DESKTOP_HOST_ROOT??(app.isPackaged?join(process.resourcesPath,'host'):join(dirname(fileURLToPath(import.meta.url)),'../..')));
 const nodePath=resolve(process.env.HARNESS_DESKTOP_NODE_PATH??join(process.resourcesPath,'node','node.exe'));
 const backendDataDir=resolve(testData?join(testData,'host'):process.env.HARNESS_DATA_DIR??join(process.env.LOCALAPPDATA??app.getPath('home'),'GenerativeHarness'));
-const signInFlows=createAccountLoginFlows((provider,accountId,signal)=>launchDesktopSignIn({nodePath,hostRoot:root,dataDir:backendDataDir,provider,...(accountId?{accountId}:{}),signal}));
+const signInFlows=createAccountLoginFlows((provider,accountId,signal)=>launchDesktopSignIn({nodePath,hostRoot:root,dataDir:backendDataDir,provider,...(accountId?{accountId}:{}),signal}),{teardownOrphaned:(provider,accountId)=>teardownOrphanedSignIn({dataDir:backendDataDir,provider,accountId})});
 async function beginSignIn(provider:ConnectionProviderId='openai',accountId?:string){
  if(quitting||quitPending)throw Error('The application is closing.');
  return signInFlows.start(provider,accountId??null);

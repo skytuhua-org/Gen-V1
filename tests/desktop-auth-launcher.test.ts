@@ -94,3 +94,19 @@ describe('packaged subscription sign-in',()=>{
   const dataDir=join(root,'资料 with spaces $()'),handle=await launchDesktopSignIn({nodePath:process.execPath,hostRoot:root,dataDir});try{await handle.completion;const value=JSON.parse(await readFile(join(root,'args.json'),'utf8'));expect(value.args).toEqual(['--data-dir',dataDir,'--provider','openai']);expect(value.cwd).toBe(root);expect(value.tty).toBe(true);}finally{await handle.cancel();}
  },20000);
 });
+
+it('matches only the exact orphaned sign-in console command line', async () => {
+  const { matchesSignInConsoleCommandLine } = await import('../apps/desktop/auth-launcher.ts');
+  const target = { dataDir: 'C:\\Users\\test\\GenerativeHarness', provider: 'openai' as const, accountId: 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb' };
+  const exact = '"C:\\host\\node.exe" --import "file:///C:/host/node_modules/tsx/dist/loader.mjs" "C:\\host\\packages\\runtime-login\\index.ts" --data-dir "C:\\Users\\test\\GenerativeHarness" --provider "openai" --account-id "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"';
+  expect(matchesSignInConsoleCommandLine(exact, target)).toBe(true);
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: null })).toBe(true);
+  // A different account id must not match the account-scoped target.
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: 'cccccccc-1111-2222-3333-bbbbbbbbbbbb' })).toBe(false);
+  // Another installation's data directory must never match.
+  expect(matchesSignInConsoleCommandLine(exact.replace('GenerativeHarness', 'OtherHarness'), target)).toBe(false);
+  // An unrelated node process must never match.
+  expect(matchesSignInConsoleCommandLine(exact.replace('runtime-login', 'server'), target)).toBe(false);
+  // A different provider must not match.
+  expect(matchesSignInConsoleCommandLine(exact.replace('"openai"', '"claude-code"'), target)).toBe(false);
+});

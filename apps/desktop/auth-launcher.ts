@@ -113,3 +113,74 @@ export async function launchDesktopSignIn(options:DesktopSignInOptions):Promise<
  options.signal?.addEventListener('abort',abort,{once:true});if(options.signal?.aborted)abort();
  return start;
 }
+
+/** Exact command-line match for a sign-in console owned by this installation:
+ * the fixed runtime entry, the resolved data directory, the provider, and —
+ * for account-scoped sign-in — the account id. Exported for focused tests. */
+export function matchesSignInConsoleCommandLine(commandLine: string, target: { dataDir: string; provider: ConnectionProviderId; accountId?: string | null }): boolean {
+  const line = commandLine.toLowerCase();
+  if (!line.includes('runtime-login')) return false;
+  if (!line.includes(target.dataDir.toLowerCase())) return false;
+  if (!line.includes('--provider') || !line.includes(target.provider.toLowerCase())) return false;
+  if (target.accountId) {
+    if (!line.includes('--account-id') || !line.includes(target.accountId.toLowerCase())) return false;
+  }
+  return true;
+}
+
+type ProcessEntry = { pid: number; commandLine: string };
+
+async function enumerateNodeProcesses(executable: string): Promise<ProcessEntry[]> {
+  const script = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+  const child = spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
+  let out = '';
+  const done = new Promise<number | null>((accept) => { child.stdout?.on('data', (chunk) => { out += String(chunk); if (out.length > 1024 * 1024) child.kill(); }); child.once('close', accept); child.once('error', () => accept(null)); });
+  const code = await done;
+  if (code !== 0) throw Error('process enumeration failed');
+  const trimmed = out.trim();
+  if (!trimmed) return [];
+  let parsed: unknown;
+  try { parsed = JSON.parse(trimmed); } catch { throw Error('process enumeration returned invalid data'); }
+  const rows = Array.isArray(parsed) ? parsed : [parsed];
+  const entries: ProcessEntry[] = [];
+  for (const row of rows) {
+    if (!row || typeof row !== 'object') continue;
+    const value = row as Record<string, unknown>;
+    if (Number.isSafeInteger(value.ProcessId) && typeof value.CommandLine === 'string') entries.push({ pid: value.ProcessId as number, commandLine: value.CommandLine });
+  }
+  return entries;
+}
+
+const wait = (ms: number) => new Promise<void>((accept) => setTimeout(accept, ms));
+
+/** Recovery teardown for a re-published sign-in hold (#3702): the owning
+ * process is gone, so custody may retire only after every orphaned console
+ * exactly matching this installation's sign-in target is terminated and
+ * confirmed absent. Finding no survivor is itself confirmed teardown. Any
+ * enumeration, termination, or confirmation failure throws so the caller
+ * keeps the durable hold instead of clearing custody early. */
+export async function teardownOrphanedSignIn(options: { dataDir: string; provider: ConnectionProviderId; accountId?: string | null }): Promise<void> {
+  if (process.platform !== 'win32') throw Error('Desktop subscription sign-in requires Windows');
+  const executable = windowsSystemTool('WindowsPowerShell', 'v1.0', 'powershell.exe');
+  const taskkill = windowsSystemTool('taskkill.exe');
+  const target = { dataDir: resolve(options.dataDir), provider: options.provider, accountId: options.accountId };
+  const unconfirmed = () => Object.assign(Error('Native shutdown could not be confirmed.'), { code: 'RUNTIME_TEARDOWN_FAILED' });
+  let survivors: ProcessEntry[];
+  try {
+    survivors = (await enumerateNodeProcesses(executable)).filter((entry) => matchesSignInConsoleCommandLine(entry.commandLine, target));
+  } catch { throw unconfirmed(); }
+  if (survivors.length === 0) return;
+  await Promise.all(survivors.map((entry) => new Promise<void>((accept) => {
+    const kill = spawn(taskkill, ['/PID', String(entry.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
+    kill.once('exit', () => accept()); kill.once('error', () => accept());
+  })));
+  for (let attempt = 0; attempt < 10; attempt += 1) {
+    await wait(500);
+    let remaining: ProcessEntry[];
+    try {
+      remaining = (await enumerateNodeProcesses(executable)).filter((entry) => matchesSignInConsoleCommandLine(entry.commandLine, target));
+    } catch { throw unconfirmed(); }
+    if (remaining.length === 0) return;
+  }
+  throw unconfirmed();
+}

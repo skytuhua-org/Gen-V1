@@ -52,7 +52,7 @@ export function AccountReadiness({ target, flow, desktop, login, label, busy, on
     {flow && <p className="connection-flow-message" data-flow-state={flow.state} aria-live="polite">{flow.message}</p>}
     {error && <p className="error-text" role="status">{error}</p>}
     <div className="connection-account-actions">{desktop?<button className="secondary connection-account-primary" disabled={busy||checking||!!active||blocked||identityBound} onClick={login}><LogIn size={14}/>{flow&&['failed','cancelled'].includes(flow.state)?'Retry sign-in':`Connect ${label}`}</button>:null}<button className={desktop ? 'quiet' : 'secondary connection-account-primary'} disabled={checking || !!active} onClick={() => void check()}>Check connection</button>
-    {(active||flow?.state==='blocked') && desktop?.bridge.cancelSignIn && <button className="quiet" disabled={flow.state === 'cancelling'} onClick={() => {const version=generation.current;void desktop.cancelSignIn(flow.id).catch(() => {if(version===generation.current)setError('Native shutdown could not be confirmed. Check connection status.');}); }}>Cancel sign-in</button>}
+    {(active||(flow?.state==='blocked'&&flow.recovered)) && desktop?.bridge.cancelSignIn && <button className="quiet" disabled={flow.state === 'cancelling'} onClick={() => {const version=generation.current;void desktop.cancelSignIn(flow.id).catch(() => {if(version===generation.current)setError('Native shutdown could not be confirmed. Check connection status.');}); }}>Cancel sign-in</button>}
     {auth?.localSignout && <button className="quiet" disabled={checking || !!active || blocked || auth.state === 'signed-out'} onClick={() => void signout()}>Sign out locally</button>}</div>
     {!desktop && <details className="connection-terminal" data-setting-id="connect-from-terminal"><summary>Connect from a terminal</summary><p>Run this on the computer hosting Gen V1, then check the connection.</p><code>pnpm agent:login --provider {target.providerId}{target.accountId?` --account-id ${target.accountId}`:''}</code></details>}
   </div>;
@@ -105,7 +105,7 @@ export function Connections({ snapshot, refresh, loadModels, onAuthChanged, prov
   const rows = SUBSCRIPTION_CONNECTIONS;
   const connection=rows.find(row=>row.id===providerId)??rows[0];
   const preferred=connection?(choices[connection.id]??snapshot.settings.selectedAccounts?.[connection.id as AccountAuthTarget['providerId']]??LEGACY):LEGACY;
-  const selectedAccount=preferred===LEGACY?undefined:snapshot.accounts?.find(account=>account.providerId===connection?.id&&account.id===preferred&&account.enabled);
+  const selectedAccount=preferred===LEGACY?undefined:snapshot.accounts?.find(account=>account.providerId===connection?.id&&account.id===preferred&&(account.enabled||Object.values(desktop?.flows??{}).some(flow=>flow.accountId===account.id&&['opening','waiting','cancelling','blocked'].includes(flow.state))));
   const selectedMethodId=selectedAccount?.id??LEGACY,accountId=selectedAccount?.id??null;
   const selectedKey=connection?accountTargetKey(connection.id,accountId):'',latestTarget=useRef(selectedKey);latestTarget.current=selectedKey;
   const ownedFlow=Object.values(desktop?.flows??{}).find(flow=>['opening','waiting','cancelling','blocked'].includes(flow.state));
