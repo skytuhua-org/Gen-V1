@@ -62,9 +62,12 @@ export async function validateSessionPath(dataDir: string, sessionPath: string, 
 }
 
 
-export function piTaskPathIdentity(input: Pick<StartRun, "threadId" | "transportSessionId">, purpose?: ModelPurpose) {
-  const ephemeral = purpose === 'memory-extraction' || purpose === 'composer-enhance' || purpose === 'prediction' || purpose === 'context-auxiliary';
-  return ephemeral && input.transportSessionId ? input.transportSessionId : input.threadId;
+function transportScoped(input: Pick<StartRun, "transportSessionId">) {
+  return typeof input.transportSessionId === 'string' && input.transportSessionId.length > 0;
+}
+
+export function piTaskPathIdentity(input: Pick<StartRun, "threadId" | "transportSessionId">, _purpose?: ModelPurpose) {
+  return transportScoped(input) ? input.transportSessionId! : input.threadId;
 }
 
 export async function openTaskSession(dataDir: string, input: Pick<StartRun, "threadId" | "sessionPath" | "transportSessionId">, purpose?: ModelPurpose) {
@@ -78,7 +81,7 @@ export async function openTaskSession(dataDir: string, input: Pick<StartRun, "th
   }
   await mkdir(paths.sessionsDir, { recursive: true, mode: 0o700 });
   if (input.sessionPath) {
-    const path = await validateSessionPath(dataDir, input.sessionPath, input.threadId);
+    const path = await validateSessionPath(dataDir, input.sessionPath, piTaskPathIdentity(input, purpose));
     return sdk.SessionManager.open(path, dirname(path), paths.taskDir);
   }
   return sdk.SessionManager.create(paths.taskDir, paths.sessionsDir, input.transportSessionId ? { id: input.transportSessionId } : undefined);
