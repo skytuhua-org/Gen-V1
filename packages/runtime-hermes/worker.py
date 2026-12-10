@@ -638,6 +638,48 @@ class Worker:
                     rendered += " format:" + fmt
                 return rendered
 
+            def compressed_schema(schema, depth=0):
+                if not isinstance(schema, dict) or depth > 4:
+                    return None
+                scalar_keys = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                schema_type = schema.get("type")
+                if schema_type == "array":
+                    if any(key not in scalar_keys | {"items", "minItems", "maxItems"} for key in schema):
+                        return None
+                    item = compressed_schema(schema.get("items"), depth + 1)
+                    if item is None:
+                        return None
+                    rendered = item + "[]"
+                    minimum, maximum = schema.get("minItems"), schema.get("maxItems")
+                    if minimum is not None and maximum is not None:
+                        rendered += f" items{minimum}..{maximum}"
+                    elif minimum is not None:
+                        rendered += f" items>={minimum}"
+                    elif maximum is not None:
+                        rendered += f" items<={maximum}"
+                    return rendered
+                if schema_type == "object" or "properties" in schema:
+                    if any(key not in scalar_keys | {"properties", "required", "additionalProperties"} for key in schema):
+                        return None
+                    properties = schema.get("properties", {})
+                    raw_required = schema.get("required", [])
+                    if not isinstance(properties, dict) or len(properties) > 8 or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in properties):
+                        return None
+                    if not isinstance(raw_required, list) or any(not isinstance(name, str) or name not in properties for name in raw_required):
+                        return None
+                    required = set(raw_required)
+                    parts = []
+                    property_order = list(properties)
+                    for name in sorted(properties, key=lambda value: (value not in required, property_order.index(value))):
+                        rendered = compressed_schema(properties[name], depth + 1)
+                        if rendered is None:
+                            return None
+                        parts.append(name + ("" if name in required else "?") + ":" + rendered)
+                    if schema.get("additionalProperties") is not False:
+                        parts.append("...")
+                    return "{" + "; ".join(parts) + "}"
+                return compressed_scalar_schema(schema)
+
             def compressed_tool_spec(spec):
                 parameters = spec.get("parameters")
                 if not isinstance(parameters, dict) or parameters.get("type") != "object" or parameters.get("additionalProperties") not in (None, True, False):
@@ -655,7 +697,7 @@ class Worker:
                 property_order = list(properties)
                 for name in sorted(properties, key=lambda value: (value not in required, property_order.index(value))):
                     schema = properties[name]
-                    rendered = compressed_scalar_schema(schema)
+                    rendered = compressed_schema(schema)
                     if rendered is None:
                         return None
                     parts.append(name + ("" if name in required else "?") + ":" + rendered)
