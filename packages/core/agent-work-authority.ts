@@ -6,7 +6,7 @@ import type {CapabilityFlagKey} from './capability-flags.ts';
 export interface CodeWorktreeProof { worktreeId: string; path: string; profileDigest: string; allocationId?: string; backendProofRef?: string }
 export interface QaProof { verifierId: string }
 
-export type AgentWorkAdmissionProofTarget = Pick<AgentWorkAdmissionV1, 'workId' | 'childThreadId' | 'approvalId' | 'allocationOperationId' | 'provisionManifest' | 'repositoryGroup'>;
+type AgentWorkAdmissionProofTarget = Pick<AgentWorkAdmissionV1, 'workId' | 'childThreadId' | 'approvalId' | 'allocationOperationId' | 'provisionManifest' | 'repositoryGroup'>;
 
 export interface AgentWorkRoleProofs {
   codeWorktree?: (ctx: RunContext, target: AgentWorkAdmissionProofTarget) => Promise<CodeWorktreeProof | null> | CodeWorktreeProof | null;
