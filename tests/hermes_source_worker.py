@@ -268,6 +268,16 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
+        completion = 'The approved replacement is written.'
+        receipt_continuation = {'messages': [
+            {'role': 'user', 'content': 'repair the file'}, dict(assistant), dict(prepared),
+            {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is succeeded.'},
+            {'role': 'assistant', 'content': completion},
+        ], 'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': False,
+            'interrupted': False, 'partial': False, 'completed': True, 'final_response': completion}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(receipt_continuation))
+        self.assertEqual(receipt_continuation['final_response'], completion)
+
 
 class ContextCaptureFixture(unittest.TestCase):
     def setUp(self):
