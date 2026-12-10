@@ -117,7 +117,9 @@ foreach ($encodedPath in '${encoded}' -split ';') {
   $dangerousRights = [System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [System.Security.AccessControl.FileSystemRights]::Delete -bor [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [System.Security.AccessControl.FileSystemRights]::TakeOwnership
   foreach ($ace in $acl.Access) {
     try { $sid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { continue }
-    $trustedSid = $sid -eq $currentSid -or $sid -eq 'S-1-5-18' -or $sid -eq 'S-1-5-32-544'
+    # Owner placeholders are constrained by the owner check above; unlike broad
+    # group SIDs, they cannot grant write access to another local principal.
+    $trustedSid = $sid -eq $currentSid -or $sid -eq 'S-1-5-18' -or $sid -eq 'S-1-5-32-544' -or $sid -eq 'S-1-3-4' -or $sid -eq 'S-1-3-0'
     if (-not $trustedSid -and $ace.AccessControlType -eq 'Allow' -and (($ace.FileSystemRights -band $dangerousRights) -ne 0)) { exit 15 }
   }
 }

@@ -19,7 +19,10 @@ function temporaryLocalAppData(): string {
     const identity = spawnSync('whoami', [], {encoding: 'utf8', windowsHide: true});
     const user = identity.status === 0 ? identity.stdout.trim().split(/\r?\n/).pop() : undefined;
     if (!user) throw new Error('current Windows identity unavailable for cache ACL setup');
-    const hardened = spawnSync('icacls', [directory, '/inheritance:r', '/grant:r', `${user}:F`], {encoding: 'utf8', windowsHide: true});
+    const escapedDirectory = directory.replace(/'/g, "''");
+    const escapedUser = user.replace(/'/g, "''");
+    const aclScript = `$acl = New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true,$false); $rule = New-Object System.Security.AccessControl.FileSystemAccessRule('${escapedUser}','FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.SetAccessRule($rule); Set-Acl -LiteralPath '${escapedDirectory}' -AclObject $acl`;
+    const hardened = spawnSync('powershell', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', aclScript], {encoding: 'utf8', windowsHide: true});
     if (hardened.status !== 0) throw new Error(`cache ACL setup failed: ${hardened.stderr || hardened.stdout}`);
   }
   ownedPaths.push(directory);
@@ -143,6 +146,22 @@ describe('Windows path-guard executable cache', () => {
     expect(command.executable.toLowerCase()).toContain('powershell.exe');
     expect(command.args.join(' ')).toContain('windows-path-guard.ps1');
   });
+
+  test('trusted owner placeholder cache custody does not force fallback', async () => {
+    process.env.LOCALAPPDATA = temporaryLocalAppData();
+    const cache = join(process.env.LOCALAPPDATA, 'Gen', 'path-guard');
+    mkdirSync(cache, {recursive: true});
+    for (const sid of ['*S-1-3-4:(OI)(CI)(F)', '*S-1-3-0:(OI)(CI)(F)']) {
+      const granted = spawnSync('icacls', [cache, '/grant', sid], {encoding: 'utf8', windowsHide: true});
+      expect(granted.status).toBe(0);
+    }
+    const command = await selectCommand();
+    if (!guardCompilerAvailable()) {
+      expectPowerShellFallback(command);
+      return;
+    }
+    expect(command.args).toEqual([]);
+  }, 30_000);
 
   test('granular write and control cache custody falls back safely', async () => {
     for (const rights of ['(OI)(CI)(WD)', '(AD)', '(DC)', '(WDAC)', '(WO)', '(DE)']) {
