@@ -40,14 +40,13 @@ it('returns a ready permalink for a legacy view whose HEAD sits on the admitted 
  const link=await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'));
  expect(link).toEqual({state:'ready',url:'https://github.com/acme/widgets/blob/'+head+'/one.txt',commit:head,repository:'acme/widgets',upstream:'origin/'+branch,path:'one.txt'});
 },60000);
-it('uses the current origin and configured upstream in a legacy checkout',async()=>{
+it('uses configured upstreams but rejects tracking refs left by a changed origin',async()=>{
  const f=await fixture(),head=f.git('rev-parse','HEAD'),branch=f.git('rev-parse','--abbrev-ref','HEAD');
- f.git('update-ref','refs/remotes/origin/'+branch,head);
- expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'acme/widgets',upstream:'origin/'+branch});
- f.git('remote','set-url','origin','https://github.com/other/repo.git');
  f.git('config','branch.'+branch+'.remote','origin');f.git('config','branch.'+branch+'.merge','refs/heads/release');
  f.git('update-ref','refs/remotes/origin/release',head);
- expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'other/repo',upstream:'origin/release',commit:head});
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'acme/widgets',upstream:'origin/release',commit:head});
+ f.git('remote','set-url','origin','https://github.com/other/repo.git');
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'no-upstream',detail:{branch,upstream:'origin/release'}});
 },60000);
 it('ignores initialized submodule gitlinks while linking unrelated regular files',async()=>{
  const f=await fixture();mkdirSync(join(f.path,'vendor','nested'),{recursive:true});
