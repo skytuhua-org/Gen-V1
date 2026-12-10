@@ -21,8 +21,11 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.{ts,tsx,js,jsx,mjs,cjs,mts,cts}"],
     exclude: ["tests/plugin-api-package.test.mjs"],
-    testTimeout: 60000,
-    hookTimeout: 60000,
+    // Most tests finish in well under ten seconds on the measured Windows
+    // shards; 20s keeps roughly double headroom while slower native/setup
+    // cases carry explicit deadlines nearby.
+    testTimeout: 20000,
+    hookTimeout: 30000,
     expect: { poll: { timeout: 10000 } },
     forceRerunTriggers,
     coverage: {
