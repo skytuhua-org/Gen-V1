@@ -7,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
-import {validatePluginPackage,verifyPluginPackage} from '../packages/plugins/installation.ts';
+import {validatePluginPackage,validateVerifiedPluginPackage,verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
@@ -179,6 +179,30 @@ it('uses byte-exact cached evidence instead of repeated payload hashing during d
    expect(digestCalls).toBe(0);
   }finally{mutable.createHash=original;syncBuiltinESMExports();}
  }finally{vi.restoreAllMocks();syncBuiltinESMExports();await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('rejects payload truncation after the final matching chunk',async()=>{
+ const f=await fixture(),verified=await verifyPluginPackage(f.source,f.digest);
+ for(const mode of ['fresh','trusted'] as const){
+  const target=join(f.source,'frontend/index.html'),originalOpen=fs.open;
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==target)return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);let stats=0;
+   return {
+    stat:async(...statArgs:unknown[])=>{stats++;const info=await stat(...statArgs as []);if(stats>1)return Object.assign(Object.create(Object.getPrototypeOf(info)),info,{size:info.size-1});return info;},
+    read:async(buffer:Buffer,offset:number,length:number,position:number)=>read(buffer,offset,length,position),
+    close,
+   } as never;
+  }) as never);
+  syncBuiltinESMExports();
+  const verify=()=>mode==='trusted'?validateVerifiedPluginPackage(verified):validatePluginPackage(f.source,f.digest);
+  try{await expect(verify()).rejects.toThrow(/integrity/i);}
+  finally{opened.mockRestore();syncBuiltinESMExports();}
+ }
+ await expect(validatePluginPackage(f.source,f.digest)).resolves.toMatchObject({id:manifest.id});
+ await expect(validateVerifiedPluginPackage(verified)).resolves.toMatchObject({id:manifest.id});
+ await rm(f.directory,{recursive:true,force:true});
 });
 
 it('fails closed when an installed inventory becomes malformed after activation',async()=>{

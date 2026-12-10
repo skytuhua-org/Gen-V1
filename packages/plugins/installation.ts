@@ -82,7 +82,7 @@ async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},b
    digest.update(buffer.subarray(0,bytesRead));remaining-=bytesRead;
   }
   // Confirm EOF on the same handle in case the file grew during the read.
-  if((await handle.read(buffer,0,1,null)).bytesRead!==0||digest.digest('hex')!==file.sha256)throw denied();
+  if((await handle.read(buffer,0,1,null)).bytesRead!==0||(await handle.stat()).size!==info.size||digest.digest('hex')!==file.sha256)throw denied();
  }finally{await handle.close();}
 }
 
@@ -101,7 +101,7 @@ async function verifyPayloadFileBytes(path:string,expected:Buffer,buffer:Buffer)
    remaining-=bytesRead;offset+=bytesRead;
   }
   // Confirm EOF on the same handle in case the file grew during the read.
-  if((await handle.read(buffer,0,1,null)).bytesRead!==0)throw denied();
+  if((await handle.read(buffer,0,1,null)).bytesRead!==0||(await handle.stat()).size!==info.size)throw denied();
  }finally{await handle.close();}
 }
 
