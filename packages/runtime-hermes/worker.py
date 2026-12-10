@@ -354,9 +354,13 @@ class ACPStreamParser:
                 return False
             if not complete:
                 return None
+            index = skip_space(end)
+            if index >= len(text):
+                return None
             # Once the canonical type/function key sequence is present, a missing
-            # colon or truncated remainder is still malformed protocol syntax.
-            return True
+            # colon before its object body is still malformed protocol syntax. A
+            # TypeScript optional-key marker or any other successor is prose.
+            return text[index] in ":{"
 
         def scan_type_key(index):
             key, end, complete = quoted(index)
@@ -411,6 +415,13 @@ class ACPStreamParser:
         brace inside a quoted example never starts a top-level call.
         """
         state = self.invalid_object
+
+        def retain(piece):
+            state["bytes"] += len(piece.encode("utf-8", errors="ignore"))
+            if state["bytes"] > self.MAX_BUFFER:
+                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+            state["parts"].append(piece)
+
         for index, char in enumerate(text):
             if state["in_string"]:
                 if state["escape"]:
@@ -430,7 +441,7 @@ class ACPStreamParser:
                     piece = text[:index + 1]
                     release = None
                     if state["suppress"] is None:
-                        state["parts"].append(piece)
+                        retain(piece)
                         raw = "".join(state["parts"])
                         # At a complete object boundary the evidence is final:
                         # a disproven canonical prefix is prose, while a still
@@ -442,7 +453,21 @@ class ACPStreamParser:
                     self.invalid_object = None
                     return index + 1, release
         if state["suppress"] is None:
-            state["parts"].append(text)
+            retain(text)
+            raw = "".join(state["parts"])
+            shape = self._invalid_protocol_shape(raw)
+            if shape is False:
+                # More input can disprove an initially ambiguous canonical prefix
+                # before the object closes. Release the example at that point rather
+                # than letting an open brace erase the rest of the reply.
+                state["suppress"] = False
+                state["parts"] = []
+                state["bytes"] = 0
+                return len(text), raw
+            if shape is True:
+                state["suppress"] = True
+                state["parts"] = []
+                state["bytes"] = 0
         elif state["suppress"] is False:
             return len(text), text
         return len(text), None
@@ -489,7 +514,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": []}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)

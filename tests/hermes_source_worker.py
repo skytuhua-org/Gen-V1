@@ -313,6 +313,20 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_split_open_function_identifier_example_is_released_once_disproven(self):
+        example = '{"type": functionName, "note": "open example"\n'
+        raw = example + 'explanation follows'
+        cut = raw.index('fun') + 2
+        out = self.parse([raw[:cut], raw[cut:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_typescript_optional_function_key_example_remains_public(self):
+        example = '{"type":"function","function"?: Handler}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_type_marker_after_closed_id_example_does_not_hide_the_example(self):
         call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
         example = '{"id" "x"} '
