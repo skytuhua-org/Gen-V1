@@ -405,6 +405,11 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertIn('"edits":[{"find":"old","replace":"new"}]', rendered[1]['content'])
         unreceipted = self.worker_module.project_state_tool_call_rendered_messages(messages[:3])
         self.assertIn('x' * 100, unreceipted[1]['content'])
+        for status in ('failed', 'cancelled', 'unknown'):
+            unsuccessful_receipt = {'role': 'user', 'content': receipt['content'].replace(' is succeeded.', ' is ' + status + '.')}
+            unsuccessful = self.worker_module.project_state_tool_call_rendered_messages(messages[:3] + [unsuccessful_receipt])
+            self.assertIn('x' * 100, unsuccessful[1]['content'], status)
+            self.assertNotIn('"terminalReceiptContentElided":true', unsuccessful[1]['content'], status)
 
     def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
         user = {'role': 'user', 'content': 'repair the project'}

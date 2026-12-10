@@ -583,7 +583,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('without repeating completed writes');
   expect(projectReceiptLane.systemPrompt).toContain('when prepared content remains visible, never re-read a same-turn prepared file');
-  expect(projectReceiptLane.systemPrompt).toContain('terminalReceiptContentElided');
+  expect(projectReceiptLane.systemPrompt).toContain('terminalReceiptContentElided after a successful receipt');
   expect(projectReceiptLane.systemPrompt).toContain('Host write receipts are authoritative');
   expect(projectReceiptLane.systemPrompt).toContain('Once at least one replacement is prepared, while any approved replacement lacks a confirmed success receipt');
   expect(projectReceiptLane.systemPrompt).toContain('Never claim a replacement or test is prepared unless its preparation tool returned a prepared operation');

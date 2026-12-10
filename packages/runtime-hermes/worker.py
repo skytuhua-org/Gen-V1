@@ -212,7 +212,7 @@ def project_state_tool_call_rendered_messages(messages):
             if identity in write_calls:
                 write_calls[identity]["operationId"] = write_operation_id(message)
         else:
-            for operation, _status, path in terminal_file_replace_receipts(message):
+            for operation, status, path in terminal_file_replace_receipts(message):
                 target = None
                 for key, info in write_calls.items():
                     if not info["settled"] and info["operationId"] == operation:
@@ -222,7 +222,7 @@ def project_state_tool_call_rendered_messages(messages):
                     candidates = [key for key, info in write_calls.items() if not info["settled"] and info["path"] == path]
                     if len(candidates) == 1:
                         target = candidates[0]
-                if target is not None:
+                if target is not None and status == "succeeded":
                     write_calls[target]["settled"] = True
     rendered = []
     changed = False
@@ -235,9 +235,9 @@ def project_state_tool_call_rendered_messages(messages):
                     name, arguments = parsed
                     info = write_calls.get(state_call_key(call, message_index, call_index))
                     if name in WRITE_STATE_TOOL_CALL_NAMES and info and info["settled"] and write_payload_chars(arguments) >= STATE_TOOL_COMPACT_WRITE_MIN_CHARS:
-                        # Terminal receipts make large write payloads lazy memory:
-                        # preserve path/summary continuity and let later repairs
-                        # re-read exact bytes only when they are actually needed.
+                        # Successful terminal receipts make large write payloads
+                        # lazy memory. Failed/cancelled/unknown writes keep exact
+                        # payload memory because re-reading cannot recover them.
                         arguments = {key: value for key, value in arguments.items() if key not in {"content", "edits"}}
                         arguments["terminalReceiptContentElided"] = True
                     entries.append(name + ": " + json.dumps(arguments, ensure_ascii=False, separators=(",", ":")))
