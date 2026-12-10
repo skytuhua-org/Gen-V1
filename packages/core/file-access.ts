@@ -129,6 +129,10 @@ exit 0
   const result = spawnSync(windowsPowerShellExecutable(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand], { stdio: "pipe", windowsHide: true, timeout: 5_000 });
   if (result.error || result.status !== 0) throw new Error("Path-guard cache custody could not be verified");
 }
+export function isWindowsPathGuardExecutable(file: string): boolean {
+  const normalized = file.replace(/\\/g, "/");
+  return /(?:^|\/)windows-path-guard(?:-[a-f0-9]{64}){0,2}\.exe$/.test(normalized);
+}
 function cacheKeyForWindowsGuard(sourceBytes: Buffer, compilerBytes: Buffer, manifestXml: string, options: readonly string[]): string {
   const hash = createHash("sha256");
   hash.update(sourceBytes); hash.update(compilerBytes); hash.update(manifestXml); hash.update(options.join("\0"));

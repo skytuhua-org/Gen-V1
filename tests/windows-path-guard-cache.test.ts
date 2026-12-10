@@ -70,6 +70,17 @@ afterEach(() => {
 describe('Windows path-guard executable cache', () => {
   const test = windows ? it : it.skip;
 
+  test('central executable-name predicate accepts supported digest forms only', async () => {
+    const module = await import('../packages/core/file-access.ts');
+    const digest = 'a'.repeat(64);
+    expect(module.isWindowsPathGuardExecutable('windows-path-guard.exe')).toBe(true);
+    expect(module.isWindowsPathGuardExecutable(`C:/cache/windows-path-guard-${digest}.exe`)).toBe(true);
+    expect(module.isWindowsPathGuardExecutable(String.raw`C:\cache\windows-path-guard-${digest}-${digest}.exe`)).toBe(true);
+    expect(module.isWindowsPathGuardExecutable(`windows-path-guard-${digest}-${digest}-${digest}.exe`)).toBe(false);
+    expect(module.isWindowsPathGuardExecutable('windows-path-guard.exe.extra')).toBe(false);
+    expect(module.isWindowsPathGuardExecutable('powershell.exe')).toBe(false);
+  });
+
   test('missing LOCALAPPDATA selects the fixed PowerShell helper rather than tmpdir', async () => {
     delete process.env.LOCALAPPDATA;
     const command = await selectCommand();
