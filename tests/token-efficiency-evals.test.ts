@@ -441,6 +441,115 @@ export async function solve(input) {
 }
 `;
 
+const incidentReferenceSolution = `const RANK = { low: 1, medium: 2, high: 3, critical: 4 };
+const SLA = { low: 1440, medium: 240, high: 60, critical: 15 };
+const minutes = (a, b) => Math.round((Date.parse(b) - Date.parse(a)) / 60000);
+const maxTime = (a, b) => a > b ? a : b;
+const minTime = (a, b) => a < b ? a : b;
+function overlapMinutes(start, end, windows) {
+  const merged = [];
+  for (const row of windows.slice().sort((a, b) => a.start.localeCompare(b.start) || a.end.localeCompare(b.end))) {
+    const s = maxTime(start, row.start), e = minTime(end, row.end);
+    if (s >= e) continue;
+    const last = merged[merged.length - 1];
+    if (last && s <= last.end) last.end = maxTime(last.end, e);
+    else merged.push({ start: s, end: e });
+  }
+  return merged.reduce((sum, row) => sum + minutes(row.start, row.end), 0);
+}
+export async function solve(input) {
+  const now = input.now;
+  const sourceOrder = new Map(input.sources.map((source, index) => [source.name, { priority: source.priority, index }]));
+  const inputEvents = input.sources.reduce((sum, source) => sum + source.events.length, 0);
+  const kept = new Map();
+  let duplicateEvents = 0;
+  for (const source of input.sources) {
+    for (const event of source.events) {
+      const key = event.id + '\\u0000' + event.service + '\\u0000' + event.kind;
+      const copy = { ...event, sourceName: source.name };
+      const prior = kept.get(key);
+      if (!prior) { kept.set(key, copy); continue; }
+      duplicateEvents += 1;
+      const order = sourceOrder.get(source.name), priorOrder = sourceOrder.get(prior.sourceName);
+      if (order.priority < priorOrder.priority || (order.priority === priorOrder.priority && source.name < prior.sourceName)) kept.set(key, copy);
+    }
+  }
+  const groups = new Map();
+  for (const event of kept.values()) {
+    const key = event.service + '\\u0000' + event.kind;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(event);
+  }
+  const consolidated = [];
+  for (const [key, events] of groups) {
+    const [service, kind] = key.split('\\u0000');
+    events.sort((a, b) => a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+    const merged = [];
+    for (const event of events) {
+      const effectiveEnd = event.end ?? now;
+      const last = merged[merged.length - 1];
+      if (last && event.start <= last.effectiveEnd) {
+        last.events.push(event);
+        if (event.end === null) last.open = true;
+        last.end = last.end === null || event.end === null ? null : maxTime(last.end, event.end);
+        last.effectiveEnd = maxTime(last.effectiveEnd, effectiveEnd);
+      } else {
+        merged.push({ events: [event], start: event.start, end: event.end, effectiveEnd, open: event.end === null });
+      }
+    }
+    merged.forEach((row, index) => {
+      const endOrNow = row.open ? now : row.end;
+      const durationMin = minutes(row.start, endOrNow);
+      const windows = input.maintenance.filter(window => window.service === service);
+      const maintenanceMin = overlapMinutes(row.start, endOrNow, windows);
+      const severity = row.events.reduce((best, event) => RANK[event.severity] > RANK[best] ? event.severity : best, 'low');
+      const sourceNames = [...new Set(row.events.map(event => event.sourceName))].sort((a, b) => {
+        const left = sourceOrder.get(a), right = sourceOrder.get(b);
+        return left.priority - right.priority || a.localeCompare(b);
+      });
+      consolidated.push({
+        id: service + '|' + kind + '|' + (index + 1), service, kind,
+        start: row.start, end: row.open ? null : row.end, severity,
+        eventIds: row.events.map(event => event.id).sort(),
+        sourceNames, durationMin, maintenanceMin, activeDurationMin: durationMin - maintenanceMin,
+      });
+    });
+  }
+  const suppressed = [];
+  const incidents = [];
+  for (const row of consolidated) {
+    if (row.durationMin > 0 && row.maintenanceMin === row.durationMin) {
+      suppressed.push({ id: row.id, service: row.service, kind: row.kind, start: row.start, end: row.end, reason: 'maintenance' });
+    } else incidents.push(row);
+  }
+  incidents.sort((a, b) => RANK[b.severity] - RANK[a.severity] || a.start.localeCompare(b.start) || a.service.localeCompare(b.service) || a.kind.localeCompare(b.kind) || a.id.localeCompare(b.id));
+  suppressed.sort((a, b) => a.service.localeCompare(b.service) || a.kind.localeCompare(b.kind) || a.start.localeCompare(b.start) || a.id.localeCompare(b.id));
+  const teams = new Map(input.teams.map(team => [team.service, team]));
+  const escalations = [];
+  for (const row of incidents) {
+    const sla = SLA[row.severity];
+    if (row.severity !== 'critical' && row.activeDurationMin < sla) continue;
+    const team = teams.get(row.service) ?? { primary: null, secondary: null };
+    escalations.push({ incident: row.id, service: row.service, target: row.activeDurationMin >= sla * 2 ? team.secondary : team.primary, reason: row.severity === 'critical' ? 'critical' : 'sla-breach' });
+  }
+  escalations.sort((a, b) => a.service.localeCompare(b.service) || a.incident.localeCompare(b.incident));
+  return {
+    incidents,
+    suppressed,
+    escalations,
+    audit: {
+      inputEvents,
+      uniqueEvents: kept.size,
+      duplicateEvents,
+      consolidatedIncidents: consolidated.length,
+      activeIncidents: incidents.length,
+      suppressedIncidents: suppressed.length,
+      escalations: escalations.length,
+    },
+  };
+}
+`;
+
 const configReferenceSolution = `function plain(value) {
   return value !== null && !Array.isArray(value) && typeof value === 'object';
 }
@@ -536,12 +645,13 @@ async function writeRepoScaleFixture(root: string, fixtures: Readonly<Record<str
 }
 
 it('keeps repo-scale holdout fixtures inactive and validates their hidden verifier offline', async () => {
-  expect(repoScaleHoldout).toHaveLength(2);
+  expect(repoScaleHoldout).toHaveLength(3);
   expect(cases.some(row => row.id.startsWith('repo-scale-'))).toBe(false);
   expect(() => repoScaleVerifierSource('repo-scale-unknown')).toThrow('Not a frozen repo-scale evaluation case');
   const corrections: Readonly<Record<string, string>> = {
     'repo-scale-inventory-audit': inventoryReferenceSolution,
     'repo-scale-config-migration': configReferenceSolution,
+    'repo-scale-incident-consolidation': incidentReferenceSolution,
   };
   for (const task of repoScaleHoldout) {
     const scenarios = repoScaleScenarios[task.id]!;
@@ -554,6 +664,11 @@ it('keeps repo-scale holdout fixtures inactive and validates their hidden verifi
     expect(setup.multiFile).toBe(true);
     expect(setup.allowedWritePaths).toContain('docs/implementation-notes.md');
     expect(Object.keys(task.fixtures).filter(path => path.startsWith('src/')).length).toBeGreaterThanOrEqual(4);
+    if (task.id === 'repo-scale-incident-consolidation') {
+      expect(task.fixtures['tests/public.test.mjs']).toContain('public incident consolidation example');
+      expect(setup.allowedWritePaths).not.toContain('tests/public.test.mjs');
+      expect(setup.allowedWritePaths).toEqual(expect.arrayContaining(['src/time.mjs', 'src/normalize.mjs', 'src/consolidate.mjs', 'src/report.mjs']));
+    }
     for (const [, input, expected] of scenarios) {
       expect(fixtureText).not.toContain(JSON.stringify(input));
       expect(fixtureText).not.toContain(JSON.stringify(expected));
