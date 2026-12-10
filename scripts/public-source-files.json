@@ -3853,6 +3853,7 @@
     "tests/widget-runtime-policy.test.ts",
     "tests/window-globals.d.ts",
     "tests/windows-credential-lease.test.ts",
+    "tests/windows-path-guard-cache.test.ts",
     "tests/windows-supervisor-evidence-validation.test.ts",
     "tests/windows-system-tools.test.ts",
     "tests/with-timeout.test.ts",
