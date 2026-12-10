@@ -1,4 +1,5 @@
 import {sha256Hex as hash} from '../packages/core/hash.ts';
+import * as crypto from 'node:crypto';
 import fs,{mkdtemp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -6,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
-import {verifyPluginPackage} from '../packages/plugins/installation.ts';
+import {validatePluginPackage,verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
@@ -160,6 +161,36 @@ it('verifies payload files twice during dispatch without reading them into whole
   expect(wholeReads.mock.calls.map(([path])=>String(path)).filter(path=>payloads.includes(path))).toHaveLength(0);
   expect(opened.mock.calls.map(([path])=>String(path)).filter(path=>payloads.includes(path))).toEqual([...payloads,...payloads]);
  }finally{vi.restoreAllMocks();syncBuiltinESMExports();await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('uses byte-exact cached evidence instead of repeated payload hashing during dispatch',async()=>{
+ const f=await fixture({frontend:'<p>Company records</p>\n'.repeat(4000)});
+ let registry:PluginRegistry|undefined;
+ try{
+  const installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+  registry=await loadInstalledPlugins(f.root,'0.6.3');
+  const mutable=(crypto as unknown as {default:{createHash:typeof crypto.createHash}}).default,original=mutable.createHash;
+  let digestCalls=0;
+  mutable.createHash=((...args:Parameters<typeof original>)=>{digestCalls++;return original(...args);}) as typeof original;syncBuiltinESMExports();
+  try{
+   await expect(validatePluginPackage(installed.directory,f.digest)).resolves.toMatchObject({id:manifest.id});
+   expect(digestCalls).toBeGreaterThan(0);digestCalls=0;
+   await expect(registry.dispatch(manifest.id,'echo',{scope:'project'},new AbortController().signal)).resolves.toMatchObject({input:{scope:'project'}});
+   expect(digestCalls).toBe(0);
+  }finally{mutable.createHash=original;syncBuiltinESMExports();}
+ }finally{vi.restoreAllMocks();syncBuiltinESMExports();await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('fails closed when an installed inventory becomes malformed after activation',async()=>{
+ const f=await fixture();
+ let registry:PluginRegistry|undefined;
+ try{
+  const installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+  registry=await loadInstalledPlugins(f.root,'0.6.3');
+  await writeFile(join(installed.directory,'plugin-files.json'),'{malformed');
+  await expect(registry.dispatch(manifest.id,'echo',null,new AbortController().signal)).rejects.toThrow(/inventory digest/i);
+  await expect(registry.readAsset(manifest.id,'frontend/index.html')).rejects.toThrow(/inventory digest/i);
+ }finally{await registry?.close();await rm(f.directory,{recursive:true,force:true});}
 });
 
 it('refuses to return a dispatch result after a same-length asset change during the operation',async()=>{
