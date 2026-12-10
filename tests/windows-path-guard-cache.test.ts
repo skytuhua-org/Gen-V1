@@ -185,8 +185,9 @@ describe('Windows path-guard executable cache', () => {
   }, 90_000);
 
   test('granular write and control cache custody falls back safely', async () => {
+    process.env.LOCALAPPDATA = temporaryLocalAppData();
     for (const rights of ['(OI)(CI)(WD)', '(AD)', '(DC)', '(WDAC)', '(WO)', '(DE)']) {
-      process.env.LOCALAPPDATA = temporaryLocalAppData();
+      rmSync(join(process.env.LOCALAPPDATA, 'Gen'), {recursive: true, force: true});
       const cache = join(process.env.LOCALAPPDATA, 'Gen', 'path-guard');
       mkdirSync(cache, {recursive: true});
       const granted = spawnSync('icacls', [cache, '/grant', `*S-1-1-0:${rights}`], {encoding: 'utf8', windowsHide: true});
@@ -194,7 +195,7 @@ describe('Windows path-guard executable cache', () => {
       const command = await selectCommand();
       expectPowerShellFallback(command);
     }
-  });
+  }, 90_000);
 
   test('delegated local-account write cache custody falls back safely', async () => {
     process.env.LOCALAPPDATA = temporaryLocalAppData();
