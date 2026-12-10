@@ -21,7 +21,7 @@ function temporaryLocalAppData(): string {
     if (!user) throw new Error('current Windows identity unavailable for cache ACL setup');
     const escapedDirectory = directory.replace(/'/g, "''");
     const escapedUser = user.replace(/'/g, "''");
-    const aclScript = `$acl = New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true,$false); $rule = New-Object System.Security.AccessControl.FileSystemAccessRule('${escapedUser}','FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.SetAccessRule($rule); Set-Acl -LiteralPath '${escapedDirectory}' -AclObject $acl`;
+    const aclScript = `$acl = New-Object System.Security.AccessControl.DirectorySecurity; $acl.SetAccessRuleProtection($true,$false); $rule = New-Object System.Security.AccessControl.FileSystemAccessRule('${escapedUser}','FullControl','ContainerInherit,ObjectInherit','None','Allow'); $acl.SetAccessRule($rule); [System.IO.Directory]::SetAccessControl('${escapedDirectory}', $acl)`;
     const hardened = spawnSync('powershell', ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', aclScript], {encoding: 'utf8', windowsHide: true});
     if (hardened.status !== 0) throw new Error(`cache ACL setup failed: ${hardened.stderr || hardened.stdout}`);
   }
