@@ -268,6 +268,12 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
+        patch_prepared = {'role': 'tool', 'tool_name': 'file_patch_prepare', 'content': json.dumps({'id': 'operation-patch', 'kind': 'file.replace', 'status': 'prepared'})}
+        patch_result = {'messages': [dict(assistant), patch_prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                        'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(patch_result))
+        self.assertEqual(patch_result['final_response'], handoff)
+
         completion = 'The approved replacement is written.'
         receipt_continuation = {'messages': [
             {'role': 'user', 'content': 'repair the file'}, dict(assistant), dict(prepared),

@@ -343,7 +343,7 @@ it('fails closed when an implicit direct resource grant is absent and leaves ful
 
 it('enforces the bounded project coding write-path allowlist and iteration budget',async()=>{
  const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
- const laneTools=['file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const laneTools=['file_replace_prepare','file_patch_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/allowed.mjs']})});
  const calls:Record<string,unknown>[]=[];
  f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push(call.args);return {id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:'a'.repeat(64),content:'large content'}};},onBeforeInference:()=>{}});
@@ -352,10 +352,14 @@ it('enforces the bounded project coding write-path allowlist and iteration budge
   expect(f.start()).toMatchObject({answerLane:'project-coding',maxIterations:8});
   const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
   await expect(hostCall({id:'denied',name:'file_replace_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  await expect(hostCall({id:'denied-patch',name:'file_patch_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
   const prepared=await hostCall({id:'allowed',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
-  expect(calls).toEqual([{path:'src/allowed.mjs',resourceId:'grant'}]);
+  const patch=await hostCall({id:'allowed-patch',name:'file_patch_prepare',args:{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}]},ctx}) as Record<string,unknown>;
+  expect(calls).toEqual([{path:'src/allowed.mjs',resourceId:'grant'},{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}],resourceId:'grant'}]);
   expect(prepared).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(patch).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
   expect(JSON.stringify(prepared)).not.toContain('large content');
+  expect(JSON.stringify(patch)).not.toContain('large content');
   await f.settle();
  }finally{await f.runtime.dispose();}
 });

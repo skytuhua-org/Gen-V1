@@ -36,7 +36,7 @@ it('retains the lane-selected writable project tools while disabling integration
  const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'project-input',prompt,modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[grant]};
  const settings=await host.settingsFor(input);
  expect(settings.plainAnswerLane).toBe(true);expect(settings.answerLane).toBe('project-coding');expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.projectRoot).toBeUndefined();
- expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['file_replace_prepare','repository_files','repository_read','repository_search','repository_test_prepare']);
+ expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['file_patch_prepare','file_replace_prepare','repository_files','repository_read','repository_search','repository_test_prepare']);
 });
 it('uses only current stored thread authority and refuses tool-supplied account or path choices',async()=>{
  const {host}=await setup();await expect(host.additionalTool({name:'integration_list',args:{accountId:'foreign'}},{threadId:'owner',runId:'active-run',epoch:3})).rejects.toThrow(/arguments/i);

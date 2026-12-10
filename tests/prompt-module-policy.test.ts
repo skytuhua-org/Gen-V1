@@ -383,12 +383,14 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.plainAnswerLane).toBe(true);
   expect(multiFile.answerLane).toBe('project-coding');
   expect(multiFile.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
-  expect(multiFile.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(multiFile.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(multiFile.systemPrompt).toContain('bounded multi-file coding repair');
   expect(multiFile.systemPrompt).toContain('Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>');
   expect(multiFile.systemPrompt).toContain('repository_read({path})');
   expect(multiFile.systemPrompt).toContain('Batch independent repository_read calls');
   expect(multiFile.systemPrompt).toContain('file_replace_prepare({path,expectedSha256,content,changeSummary})');
+  expect(multiFile.systemPrompt).toContain('file_patch_prepare({path,expectedSha256,edits,changeSummary})');
+  expect(multiFile.systemPrompt).toContain('Use file_patch_prepare');
   expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -530,7 +532,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.answerLane).toBe('project-coding');
   expect(projectReceiptLane.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
   expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
-  expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
   expect(projectReceiptLane.systemPrompt).toContain('still lack confirmed success receipts');
@@ -568,7 +570,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const batchReceiptLane = await hermesSettings(store, batchReceiptInput, optedIn);
   expect(batchReceiptLane.plainAnswerLane).toBe(true);
   expect(batchReceiptLane.answerLane).toBe('project-coding');
-  expect(batchReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(batchReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(batchReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
   expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerPrompt).toContain('other approved replacements still lack confirmed success receipts');
   expect((await hermesSettings(store, { ...batchReceiptInput, completedWrites: [succeededWrite('operation')] }, optedIn)).plainAnswerLane).toBeUndefined();
@@ -610,7 +612,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(testReceiptLane.plainAnswerPrompt).toContain('Repository test receipt evidence');
   expect(testReceiptLane.plainAnswerPrompt).toContain('exitCode: 1');
   expect(testReceiptLane.plainAnswerPrompt).toContain('expected actual totals');
-  expect(testReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(testReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect((await hermesSettings(store, { ...testReceiptInput, completedWrites: [succeededWrite('test-operation')] }, optedIn)).plainAnswerLane).toBeUndefined();
   store.internal('fixture.failedProjectTest', input.threadId, () => store.put('operation', 'test-operation', input.threadId, {
     ...store.get<NonNullable<unknown>>('operation', 'test-operation') as object, status: 'failed',
