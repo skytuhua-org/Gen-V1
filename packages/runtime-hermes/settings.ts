@@ -530,7 +530,7 @@ function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thr
 /** A bounded multi-file coding lane may continue across exact approved file
  * replacement receipts. Later user turns must be host executor receipts only;
  * any real user steering returns to the full surface. */
-type ProjectCodingLaneMatch = { writePaths: string[]; receipt: 'write' | 'test' | null; testEvidence?: string; writeReceiptsComplete?: boolean };
+type ProjectCodingLaneMatch = { writePaths: string[]; receipt: 'write' | 'test' | null; testEvidence?: string; writeReceiptsComplete?: boolean; writeReceiptHashes?: Record<string, string> };
 
 function boundedTestOutput(text: string): string {
   const compact = text.trim();
@@ -562,6 +562,13 @@ function hostReceiptTurn(turn: string): boolean {
  * full-file rereads. */
 function projectCodingReceiptPromptText(prompt: string): string {
   return prompt.replace(/ Inspect evidence data \S+ and the operation ledger before continuing\./g, ' The operation ledger confirms this effect.');
+}
+
+function operationWriteResultHash(operation: Operation): string | undefined {
+  const result = operation.result;
+  if (!result || typeof result !== 'object' || Array.isArray(result)) return undefined;
+  const record = result as Record<string, unknown>;
+  return record.path === operation.args.path && typeof record.sha256 === 'string' && /^[0-9a-f]{64}$/.test(record.sha256) ? record.sha256 : undefined;
 }
 
 function projectCodingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): false | ProjectCodingLaneMatch {
@@ -603,6 +610,7 @@ function projectCodingReceiptContinuation(store: Store, input: StartRun, thread:
   if (batch && !singleRepositoryTest) {
     if (!projectCodingText(firstTurn) || !writePaths.length) return false;
     const operationPaths = new Set<string>();
+    const writeReceiptHashes: Record<string, string> = {};
     for (const [index, operationId] of batch.operationIds.entries()) {
       const operation = store.get<Operation>('operation', operationId);
       if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
@@ -613,6 +621,8 @@ function projectCodingReceiptContinuation(store: Store, input: StartRun, thread:
         || (typeof args.content !== 'string' && !Array.isArray(args.edits))) return false;
       if (!writePaths.includes(args.path) || operationPaths.has(args.path)) return false;
       operationPaths.add(args.path);
+      const resultHash = operationWriteResultHash(operation);
+      if (resultHash) writeReceiptHashes[args.path] = resultHash;
       const receiptBlock = 'Input ' + batch.inputIds[index] + ':\nExecutor receipt: operation ' + operationId;
       if (!input.prompt.includes(receiptBlock)) return false;
     }
@@ -624,7 +634,7 @@ function projectCodingReceiptContinuation(store: Store, input: StartRun, thread:
         && candidate.resourceIds.length === 1 && candidate.resourceIds[0] === grant.id
         && typeof candidate.args.path === 'string' && writePaths.includes(candidate.args.path))
       .every(candidate => confirmed.has(candidate.id) || store.get<{ status?: string }>('outbox', 'operation-result:' + candidate.id)?.status === 'handled');
-    return { writePaths, receipt: 'write', writeReceiptsComplete };
+    return { writePaths, receipt: 'write', writeReceiptsComplete, ...(Object.keys(writeReceiptHashes).length ? { writeReceiptHashes } : {}) };
   }
   const inputIds = input.inputIds ?? [input.inputId];
   if (inputIds.length !== 1 || input.inputId !== inputIds[0] || !input.inputId.startsWith('operation-result:') || input.completedWrites?.length) return false;
@@ -823,7 +833,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
   skillPolicy:{enabled:!directLane||hasActiveSkills,allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
   systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):projectLane?projectCodingSystemPrompt(hasActiveSkills):plain?plainAnswerSystemPrompt(plain.memory):hostSystemPrompt(input?.memory,modules)),input?.personalInstructions),
   hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
-  ...(projectLane?{projectCodingWritePaths:projectLane.writePaths}:{}),
+  ...(projectLane?{projectCodingWritePaths:projectLane.writePaths,...(projectLane.writeReceiptHashes?{projectCodingWriteReceiptHashes:projectLane.writeReceiptHashes}:{})}:{}),
   ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':projectLane?'project-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),...(codingLane&&codingPrimed?{scopedCodingPrimed:true}:{}),plainAnswerPrompt:(projectLane?projectCodingReceiptPromptText(plainAnswerText(input!.prompt)):plainAnswerText(input!.prompt))+laneResourceSuffix}:{}),
  };
 }

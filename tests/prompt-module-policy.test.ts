@@ -508,6 +508,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
       id: 'operation', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
       args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
       resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
+      result: { resourceId: project.id, path: 'src/solve.mjs', sha256: 'a'.repeat(64), bytes: 5 },
     });
   });
   const receiptInput: StartRun = {
@@ -543,12 +544,14 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     store.put('operation', 'operation', input.threadId, {
       ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
       args: { resourceId: project.id, path: 'src/index.mjs', content: 'fixed', expectedSha256: 'before' },
+      result: { resourceId: project.id, path: 'src/index.mjs', sha256: 'c'.repeat(64), bytes: 5 },
     });
   });
   const projectReceiptLane = await hermesSettings(store, receiptInput, optedIn);
   expect(projectReceiptLane.plainAnswerLane).toBe(true);
   expect(projectReceiptLane.answerLane).toBe('project-coding');
   expect(projectReceiptLane.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
+  expect(projectReceiptLane.projectCodingWriteReceiptHashes).toEqual({ 'src/index.mjs': 'c'.repeat(64) });
   expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
@@ -580,6 +583,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
       id: 'operation-two', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
       args: { resourceId: project.id, path: 'src/normalize.mjs', edits: [{ find: 'broken', replace: 'fixed' }], expectedSha256: 'before' },
       resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
+      result: { resourceId: project.id, path: 'src/normalize.mjs', sha256: 'd'.repeat(64), bytes: 5 },
     });
   });
   const batchReceiptInput: StartRun = {
@@ -591,6 +595,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const batchReceiptLane = await hermesSettings(store, batchReceiptInput, optedIn);
   expect(batchReceiptLane.plainAnswerLane).toBe(true);
   expect(batchReceiptLane.answerLane).toBe('project-coding');
+  expect(batchReceiptLane.projectCodingWriteReceiptHashes).toEqual({ 'src/index.mjs': 'c'.repeat(64), 'src/normalize.mjs': 'd'.repeat(64) });
   expect(batchReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(batchReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
   expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerPrompt).toContain('other approved replacements still lack confirmed success receipts');

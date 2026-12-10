@@ -376,7 +376,7 @@ it('enforces the bounded project coding write-path allowlist, host hash custody,
 it('carries host hash custody across an operation receipt continuation only',async()=>{
  const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
  const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
- const f=await fixture({approvedWriteHooks:true,projectRoot:'C:/repo',settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/one.mjs','docs/notes.md']})});
+ const f=await fixture({approvedWriteHooks:true,projectRoot:'C:/repo',settings:input=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/one.mjs','docs/notes.md'],...(input?.inputId.startsWith('operation-result:')?{projectCodingWriteReceiptHashes:{'docs/notes.md':'c'.repeat(64)}}:{})})});
  const hashes:Record<string,string>={'src/one.mjs':'a'.repeat(64),'docs/notes.md':'b'.repeat(64)},calls:{name:string;args:Record<string,unknown>}[]=[];
  f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name==='repository_read'){const path=String(call.args.path),sha256=hashes[path];return{id:'data',threadId:'thread',revision:1,value:{text:'source',sha256,resourceId:'grant',path},provenance:'resource:grant/'+path+'; sha256:'+sha256,createdAt:'2026-01-01T00:00:00Z'};}return{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:String(call.args.path),expectedSha256:String(call.args.expectedSha256),content:'large content'}};},onBeforeInference:()=>{}});
  try{
@@ -389,7 +389,7 @@ it('carries host hash custody across an operation receipt continuation only',asy
   ctx={threadId:'thread',runId:'after',epoch:2};
   const prepared=await f.source().options.onHostCall!({id:'write-notes',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx}) as Record<string,unknown>;
   expect(prepared).toMatchObject({path:'docs/notes.md'});
-  expect(calls.at(-1)?.args).toMatchObject({path:'docs/notes.md',expectedSha256:hashes['docs/notes.md'],resourceId:'grant'});
+  expect(calls.at(-1)?.args).toMatchObject({path:'docs/notes.md',expectedSha256:'c'.repeat(64),resourceId:'grant'});
   await f.settle();
   await f.runtime.start({...second,runId:'unrelated',epoch:3,inputId:'new-user-input',completedWrites:undefined});
   ctx={threadId:'thread',runId:'unrelated',epoch:3};
