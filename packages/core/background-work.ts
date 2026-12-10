@@ -217,7 +217,7 @@ export class BackgroundWorkCoordinator {
         const intake = input.intakeId ? storedIntake(this.store, input.intakeId) : null;
         if (!intake || intake.disposition !== "APPROVED") { state = "BLOCKED"; blockedReason = "INTAKE_APPROVAL_REQUIRED"; }
       }
-      if (input.kind === "MAINTENANCE" && input.idle) this.assertIdleAdmission(input.idle, workId);
+      if ((input.kind === "MAINTENANCE" || input.kind === "REVIEW") && input.idle) this.assertIdleAdmission(input.idle, workId);
       const v1 = backgroundWorkV1Schema.parse({
         workId, owner: input.owner, kind: input.kind, effectId: input.effectId ?? null,
         processIdentity: null, lifetime, state, outcome: null, blockedReason,
@@ -495,6 +495,10 @@ export class BackgroundWorkCoordinator {
         },
       });
     } catch (error) {
+      // A cancel/admission lapse already owns the record state; never overwrite
+      // settled/unknown/blocked custody with a stale launch failure. This matches
+      // the approved-service launch path exactly.
+      if (error instanceof HarnessError && error.code === "CANCELLED") return this.requireWork(workId);
       const uncertain = error instanceof HarnessError && error.code === "CLEANUP_FAILED";
       return this.store.internal(uncertain ? "background.work.unknown" : "background.work.failed", null, () => this.transition(this.requireWork(workId), uncertain ? "UNKNOWN" : "SETTLED", uncertain ? { error: error instanceof Error ? error.message : String(error) } : { outcome: "FAILED", settledAtMs: this.now(), error: error instanceof Error ? error.message : String(error) })) as BackgroundWorkRecord;
     }
@@ -669,7 +673,9 @@ export class BackgroundWorkCoordinator {
           await this.publishFinalOutput(workId);
         }
       } finally {
-        this.sessions.delete(workId);
+        // A slow-draining superseded session must never clear the custody of a
+        // newer session registered for the same work after a launch retry.
+        if (this.sessions.get(workId) === session) this.sessions.delete(workId);
         clearTimeout(deadlineTimer);
       }
     })();
@@ -693,8 +699,6 @@ export class BackgroundWorkCoordinator {
       releaseMonitoring();
       return started;
     } catch (startupError) {
-      this.sessions.delete(workId);
-      clearTimeout(deadlineTimer);
       releaseMonitoring();
       let teardownFailed = false;
       try { await processHandle.terminate(); }
@@ -706,6 +710,8 @@ export class BackgroundWorkCoordinator {
       }
       try { await waitForBackgroundDrain(session.done, BACKGROUND_SCHEDULER_LIMITS.shutdownDrainMs); } catch { /* The exit-bookkeeping rejection is recorded by the monitor observer. */ }
       if (!session.exited) teardownFailed = true;
+      if (this.sessions.get(workId) === session) this.sessions.delete(workId);
+      clearTimeout(deadlineTimer);
       if (teardownFailed) {
         try { this.markUnknown(workId, "Process teardown could not be confirmed after startup registration failed."); } catch { /* Preserve the original startup failure when the store is unavailable. */ }
       }
@@ -969,7 +975,19 @@ export class BackgroundWorkCoordinator {
       if (result.outcome === "FAILED") return { status: "FAILED", error: result.error ?? "Idle execution failed." };
       return { status: "DELIVERED", receiptRef: work.workId };
     } catch (error) {
-      if (!dispatched && permit && this.permits.get(work.workId) === permit) this.releasePermitIfConfirmed(work.workId, true);
+      // A dispatched executor that throws leaves the execution outcome
+      // unconfirmable: the exact RUNNING record must become UNKNOWN rather than
+      // strand, and the permit is held for confirmation instead of leaked or
+      // released blindly — teardown is unproven either way.
+      if (permit && this.permits.get(work.workId) === permit) this.releasePermitIfConfirmed(work.workId, !dispatched);
+      if (dispatched) {
+        try {
+          this.store.internal("background.work.unknown", null, () => {
+            const current = this.requireWork(work.workId);
+            if (current.state === "RUNNING") this.transition(current, "UNKNOWN", { error: "Idle execution outcome could not be confirmed after the executor threw." });
+          });
+        } catch { /* Preserve the original executor failure when the store itself is unavailable. */ }
+      }
       const code = (error as HarnessError)?.code;
       if (code === "MODEL_REQUEST_CANCELLED") return { status: "BLOCKED", blockedReason: "CANCELLED" };
       return { status: "FAILED", error: error instanceof Error ? error.message : String(error) };
