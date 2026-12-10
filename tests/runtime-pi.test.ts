@@ -161,6 +161,28 @@ it("marks retry-disabled worker commands only when the eval parity option is con
   await standard.dispose();
 });
 
+it("marks worker commands with the verification workflow capability only when the host flag is enabled", async () => {
+  const saved = process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
+  try {
+    process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1 = '1';
+    const enabledWorkers = mockWorkers(), enabled = createPiRuntime({ dataDir: await temp() });
+    enabled.configure({ onEvent: () => {}, onTool: async () => ({}) });
+    await enabled.start(input);
+    expect(enabledWorkers.commands.filter(command => command.command === "start")[0]).toMatchObject({ verificationWorkflow: true });
+    await enabled.dispose();
+
+    delete process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
+    const disabledWorkers = mockWorkers(), disabled = createPiRuntime({ dataDir: await temp() });
+    disabled.configure({ onEvent: () => {}, onTool: async () => ({}) });
+    await disabled.start({ ...input, threadId: "task-verification-disabled", runId: "run-verification-disabled" });
+    expect(disabledWorkers.commands.filter(command => command.command === "start")[0]).not.toHaveProperty("verificationWorkflow");
+    await disabled.dispose();
+  } finally {
+    if (saved === undefined) delete process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
+    else process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1 = saved;
+  }
+});
+
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
   const spawnWorker = workers.spawnWorker.getMockImplementation()!;
@@ -358,9 +380,9 @@ describe("SDK lifecycle normalization", () => {
     const events: Record<string, unknown>[] = [];
     const normalizer = new EventNormalizer(ctx, e => events.push(e));
     normalizer.accept({ type: "tool_execution_start", toolCallId: "tc-7", toolName: "ui_compose" }, { isIdle: false });
-    normalizer.usage({ tokens: 87, contextWindow: 1000, percent: 8.7 }, { tokens: { input: 50, output: 12 }, cost: 0 }, "running");
+    normalizer.usage({ tokens: 87, contextWindow: 1000, percent: 8.7 }, { tokens: { input: 50, output: 12, cacheRead: 31, cacheWrite: 4 }, cost: 0 }, "running");
     expect(events[0]).toMatchObject({ ...ctx, type: "activity", toolCallId: "tc-7" });
-    expect(events[1]).toMatchObject({ type: "usage", usage: { contextTokens: 87, contextWindow: 1000, inputTokens: 50, outputTokens: 12, cost: null, sessionPercent: null, weeklyPercent: null } });
+    expect(events[1]).toMatchObject({ type: "usage", usage: { contextTokens: 87, contextWindow: 1000, inputTokens: 50, outputTokens: 12, cacheReadTokens: 31, cacheWriteTokens: 4, cost: null, sessionPercent: null, weeklyPercent: null } });
   });
 });
 

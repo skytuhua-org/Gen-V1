@@ -38,8 +38,12 @@ export function useSnippetInsertion(owner: SnippetInsertionOwner) {
       const next = captureSelection(element, owner.signature);
       if (next) setTimeout(() => { if (signature.current === owner.signature) setCapture(next); }, 0);
     };
-    for (const name of ['select', 'keyup', 'pointerup', 'input']) element.addEventListener(name, update);
-    return () => { for (const name of ['select', 'keyup', 'pointerup', 'input']) element.removeEventListener(name, update); };
+    // focusin matters: when the textarea regains focus without any selection
+    // change (programmatic focus, Tab, or a click landing on the existing caret),
+    // no select/keyup/pointerup fires inside it, so the caret would stay
+    // uncaptured and insertion would keep failing until another interaction.
+    for (const name of ['select', 'keyup', 'pointerup', 'input', 'focusin']) element.addEventListener(name, update);
+    return () => { for (const name of ['select', 'keyup', 'pointerup', 'input', 'focusin']) element.removeEventListener(name, update); };
   }, [owner.input, owner.signature]);
 
   const insert = useCallback((body: string): InsertionResult => {

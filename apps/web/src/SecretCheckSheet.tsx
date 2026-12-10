@@ -47,7 +47,7 @@ function summaryLine(result: SecretScanResult): string {
   return skippedCount > 0 ? `${base} \u00b7 ${skippedCount === 1 ? '1 file not checked (binary)' : `${skippedCount} files not checked (binary)`}` : base;
 }
 
-export function agentRemovalText(findings: SecretScanFinding[]): string {
+function agentRemovalText(findings: SecretScanFinding[]): string {
   const lines = findings.map((finding) => `- ${finding.path}:${finding.line} (${finding.ruleLabel})`);
   return 'Remove these possible secrets from the working copy, load them from environment variables or a git-ignored file instead, and tell me which keys need rotating:\n' + lines.join('\n');
 }

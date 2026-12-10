@@ -22,7 +22,7 @@ export interface PromptSnippetsOwner {
 }
 
 interface EditorState { mode: 'new' | 'edit'; id?: string; generation?: string; original: { name: string; body: string }; name: string; body: string; error: string }
-interface ConflictState { id?: string; name: string; body: string; latest: PromptSnippet | undefined }
+interface ConflictState { id?: string; name: string; body: string; latest: PromptSnippet | undefined; generation: string | undefined }
 export interface ConfirmState { snippet: PromptSnippet; generation?: string }
 
 const defaultProfileId = () => (typeof window === 'undefined' ? 'default' : window.location.origin);
@@ -207,8 +207,8 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
 
   const enterConflict = useCallback(async (id: string | undefined, name: string, body: string) => {
     const fresh = await refreshSnippetLibrary(profileId);
-    if (fresh.ok) { accept(fresh); setConflict({ id, name, body, latest: fresh.library.snippets.find(item => item.id === id) }); }
-    else setConflict({ id, name, body, latest: undefined });
+    if (fresh.ok) { accept(fresh); setConflict({ id, name, body, latest: fresh.library.snippets.find(item => item.id === id), generation: fresh.generation }); }
+    else setConflict({ id, name, body, latest: undefined, generation: generation.current });
   }, [profileId, accept]);
 
   const saveEditor = useCallback(async () => {
@@ -232,8 +232,8 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
     setBusyId('conflict');
     try {
       const result = draft.id
-        ? await updateSnippet(profileId, generation.current, draft.id, { name: draft.name, body: draft.body })
-        : await createSnippet(profileId, generation.current, { name: draft.name, body: draft.body });
+        ? await updateSnippet(profileId, draft.generation, draft.id, { name: draft.name, body: draft.body })
+        : await createSnippet(profileId, draft.generation, { name: draft.name, body: draft.body });
       if (result.ok) { accept(result); setConflict(null); setEditorState(null); return; }
       if (result.error === 'conflict') await enterConflict(draft.id, draft.name, draft.body);
       else setMessage(result.message);
@@ -245,12 +245,24 @@ export function usePromptSnippets(owner: PromptSnippetsOwner): PromptSnippetsSta
     if (!draft) return;
     setBusyId('conflict');
     try {
-      const result = await createSnippet(profileId, generation.current, { name: draft.name, body: draft.body });
+      // A body-only conflict keeps the original name, which duplicate-name
+      // validation would always reject: derive the first free copy name
+      // against the latest library the user just reviewed.
+      const taken = new Set((library?.snippets ?? []).map(item => item.name));
+      let copy = '';
+      for (let attempt = 1; attempt < 100; attempt++) {
+        const suffix = attempt === 1 ? ' (copy)' : ` (copy ${attempt})`;
+        const budget = SNIPPET_NAME_LIMIT - [...suffix].length;
+        const candidate = [...draft.name].slice(0, Math.max(1, budget)).join('') + suffix;
+        if (!taken.has(candidate)) { copy = candidate; break; }
+      }
+      if (!copy) { setMessage('No unused copy name is available. Rename the snippet and save again.'); return; }
+      const result = await createSnippet(profileId, draft.generation, { name: copy, body: draft.body });
       if (result.ok) { accept(result); setConflict(null); setEditorState(null); return; }
       if (result.error === 'conflict') await enterConflict(undefined, draft.name, draft.body);
       else setMessage(result.message);
     } finally { setBusyId(null); }
-  }, [conflict, profileId, accept, enterConflict]);
+  }, [conflict, library, profileId, accept, enterConflict]);
   const conflictCancel = useCallback(() => {
     // The user reviewed the latest persisted version: rebase the editor's
     // generation so a re-save is a deliberate overwrite, not a repeat conflict.
@@ -362,7 +374,7 @@ export function PromptSnippetsOverlay({ snippets }: { snippets: PromptSnippetsSt
             onKeyDown={event => {
               if (event.key === 'ArrowDown') { event.preventDefault(); event.stopPropagation(); snippets.move(1); }
               else if (event.key === 'ArrowUp') { event.preventDefault(); event.stopPropagation(); snippets.move(-1); }
-              else if (event.key === 'Enter') { event.preventDefault(); event.stopPropagation(); snippets.pick(snippets.active); }
+              else if (event.key === 'Enter' && !event.nativeEvent.isComposing && event.keyCode !== 229) { event.preventDefault(); event.stopPropagation(); snippets.pick(snippets.active); }
             }}
           />
         </label>
