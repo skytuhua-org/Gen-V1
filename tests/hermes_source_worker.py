@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -423,12 +424,32 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_orphan_function_array_tail_never_dispatches_nested_bare_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for connector in (' "function":', ' , "function":'):
+            with self.subTest(connector=connector):
+                out = self.parse([malformed + connector + '[' + nested + '] answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
+        malformed = '{"id":"x","type":"function" , }'
+        pieces = [' ' * 50 for _ in range(1000)]
+        started = time.perf_counter()
+        out = self.parse([malformed] + pieces + ['ordinary'])
+        elapsed = time.perf_counter() - started
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' ' * 1000 * 50 + 'ordinary')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+        self.assertLess(elapsed, 2.0)
+
     def test_tail_probe_output_is_chunk_boundary_invariant(self):
         malformed = '{"id":"x","type":"function" , }'
         samples = [
             malformed + ' "function" means ordinary prose',
             malformed + ' "function": ordinary prose',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',
+            malformed + ' "function":[{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}] answer',
             malformed + ' {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
         ]
         def shape(out):

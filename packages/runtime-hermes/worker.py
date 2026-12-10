@@ -505,60 +505,65 @@ class ACPStreamParser:
         if state.get("closed"):
             # A malformed canonical object can be truncated by an early brace and
             # continue with its orphaned function key in the next bytes. Suppress
-            # only the exact `"function":{` continuation shape. In particular,
-            # a following valid bare call starts with `{` and must be handed back
-            # to the normal JSON scanner, while prose that merely quotes the word
-            # function must remain public.
-            def tail_probe_status(piece):
-                index = 0
-
-                def skip_tail_space():
-                    nonlocal index
-                    while index < len(piece) and piece[index] in " \t\r\n":
-                        index += 1
-
-                skip_tail_space()
-                if index < len(piece) and piece[index] == ",":
-                    index += 1
-                    skip_tail_space()
-                for expected in '"function"':
-                    if index >= len(piece):
-                        return "incomplete"
-                    if piece[index] != expected:
-                        return "mismatch"
-                    index += 1
-                skip_tail_space()
-                if index >= len(piece):
-                    return "incomplete"
-                if piece[index] != ":":
-                    return "mismatch"
-                index += 1
-                skip_tail_space()
-                if index >= len(piece):
-                    return "incomplete"
-                if piece[index] != "{":
-                    return "mismatch"
-                index += 1
-                return "complete"
+            # only the exact `"function":` object/array continuation shape. In
+            # particular, a following valid bare call starts with `{` and must be
+            # handed back to the normal JSON scanner, while prose that merely
+            # quotes the word function must remain public. This probe is a small
+            # persistent state machine: whitespace/prose evidence is retained for
+            # exact release, but never rescanned for every incoming byte.
+            def tail_probe_step(char):
+                stage = state.setdefault("tail_stage", "start")
+                if stage in ("start", "after_comma"):
+                    if char in " \t\r\n":
+                        return "incomplete", None
+                    if stage == "start" and char == ",":
+                        state["tail_stage"] = "after_comma"
+                        return "incomplete", None
+                    expected = '"function"'
+                    key_index = state.setdefault("tail_key_index", 0)
+                    if char != expected[key_index]:
+                        return "mismatch", None
+                    key_index += 1
+                    state["tail_key_index"] = key_index
+                    if key_index == len(expected):
+                        state["tail_stage"] = "pre_colon"
+                    return "incomplete", None
+                if stage == "pre_colon":
+                    if char in " \t\r\n":
+                        return "incomplete", None
+                    if char != ":":
+                        return "mismatch", None
+                    state["tail_stage"] = "pre_value"
+                    return "incomplete", None
+                if char in " \t\r\n":
+                    return "incomplete", None
+                if char in "{[":
+                    return "complete", char
+                return "mismatch", None
 
             cursor = 0
             while cursor < len(text):
-                trial = state["tail_probe"] + text[cursor]
-                status = tail_probe_status(trial)
+                status, opener = tail_probe_step(text[cursor])
                 if status == "mismatch":
                     # Keep the disproving byte unconsumed. This preserves the
                     # opening brace of a valid following bare call for the normal
                     # parser while releasing only bytes already proven to be prose.
-                    release = state["tail_probe"]
+                    release = "".join(state["tail_probe_parts"])
                     self.invalid_object = None
                     return cursor, release or None
-                state["tail_probe"] = trial
+                state["tail_probe_parts"].append(text[cursor])
+                state["tail_probe_bytes"] += len(text[cursor].encode("utf-8", errors="ignore"))
+                if state["tail_probe_bytes"] > self.MAX_BUFFER:
+                    raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
                 cursor += 1
                 if status == "complete":
                     state["closed"] = False
                     state["tail_active"] = True
-                    state["depth"] = 1
-                    state["tail_probe"] = ""
+                    state["tail_stack"] = [opener]
+                    state["tail_probe_parts"] = []
+                    state["tail_probe_bytes"] = 0
+                    state["tail_stage"] = "start"
+                    state["tail_key_index"] = 0
                     end, release = self._scan_invalid_object(text[cursor:])
                     return cursor + end, release
             return cursor, None
@@ -574,15 +579,24 @@ class ACPStreamParser:
                 continue
             if char == '"':
                 state["in_string"] = True
+            elif state.get("tail_active"):
+                if char in "{[":
+                    state["tail_stack"].append(char)
+                    if len(state["tail_stack"]) > 1024:
+                        raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                elif char in "}]" and state["tail_stack"]:
+                    expected = "}" if state["tail_stack"][-1] == "{" else "]"
+                    if char == expected:
+                        state["tail_stack"].pop()
+                        if not state["tail_stack"]:
+                            self.invalid_object = None
+                            return index + 1, None
             elif char == "{":
                 state["depth"] += 1
             elif char == "}":
                 state["depth"] -= 1
                 if state["depth"] == 0:
                     piece = text[:index + 1]
-                    if state.get("tail_active"):
-                        self.invalid_object = None
-                        return index + 1, None
                     release = None
                     if state["suppress"] is None:
                         retain(piece)
@@ -661,7 +675,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe": ""}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": []}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
