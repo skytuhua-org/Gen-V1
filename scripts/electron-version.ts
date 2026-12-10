@@ -21,9 +21,9 @@ export class ElectronVersionError extends Error {
 const exactVersion = /^(0|[1-9]\d*)\.(0|[1-9]\d*)\.(0|[1-9]\d*)$/;
 const artifactBase = (version: string) => `https://artifacts.electronjs.org/headers/dist/v${version}`;
 
-// Pin provenance: Electron 45.5.0 SHASUMS256.txt published at the artifactBase
-// URL below. Keep this record keyed by exact package version so dependency
-// updates fail closed until their upstream digests are reviewed.
+// Pin provenance: Electron SHASUMS256.txt published at each artifactBase URL
+// below. Keep this record keyed by exact package version so dependency updates
+// fail closed until their upstream digests are reviewed.
 const pins: Readonly<Record<string, ElectronBuildInputPin>> = Object.freeze({
   '45.5.0': Object.freeze({
     version: '45.5.0',
@@ -36,6 +36,19 @@ const pins: Readonly<Record<string, ElectronBuildInputPin>> = Object.freeze({
       name: 'win-x64/node.lib',
       sha256: 'c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156',
       url: artifactBase('45.5.0') + '/win-x64/node.lib',
+    }),
+  }),
+  '45.6.1': Object.freeze({
+    version: '45.6.1',
+    headers: Object.freeze({
+      name: 'node-v45.6.1-headers.tar.gz',
+      sha256: 'd8770b151d5c252ba2808c19cca3caefc38e862df02bfba6b0b187e932127989',
+      url: artifactBase('45.6.1') + '/node-v45.6.1-headers.tar.gz',
+    }),
+    nodeLib: Object.freeze({
+      name: 'win-x64/node.lib',
+      sha256: '27dd137ec0edade74bbd9499a6e7927bc07586f32355e262ef2e4b0054c477f5',
+      url: artifactBase('45.6.1') + '/win-x64/node.lib',
     }),
   }),
 });
