@@ -1,7 +1,10 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { lstat, readdir, rename, rm } from "node:fs/promises";
+import { link, lstat, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { z } from "zod";
+import { HarnessError } from "../contracts/index.ts";
+import { checkpointV1Schema, editReceiptV1Schema } from "../contracts/workspace-checkpoints.ts";
 import type { Store } from "../storage/store.ts";
 import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal-blobs.ts";
 
@@ -80,32 +83,40 @@ export interface StorageGcReport {
 
 const emptyRoot = (): StorageGcRootReport => ({ scanned: 0, live: 0, candidates: 0, collected: 0, stagingCollected: 0, failed: 0, bytesCollected: 0, deferred: 0, skipped: 0 });
 
-interface CheckpointRow {
-  retention: string;
-  files?: { blobRef?: string }[];
-}
-interface ReceiptRow {
-  beforeDigest?: string | null;
-  afterDigest?: string | null;
-  boundedBlobRefs?: { ref?: string }[];
+const storedCheckpointEvidenceSchema = checkpointV1Schema.extend({
+  label: z.string(),
+  provenance: z.strictObject({ kind: z.enum(["guarded_write", "restore_backup", "manual_edit", "user_savepoint", "discard_backup"]), operationId: z.string() }),
+  expiresAt: z.iso.datetime().nullable(),
+});
+const storedReceiptEvidenceSchema = editReceiptV1Schema.extend({ journalId: z.string().min(1).max(200) });
+
+function invalidStorageGcState(): never {
+  throw new HarnessError("STORAGE_GC_DURABLE_STATE_INVALID", "Durable workspace blob ownership state is invalid.");
 }
 
 /** Union of blob digests every durable record still depends on. Checkpoint
  *  blobs count only through AVAILABLE records: EXPIRED/MISSING checkpoints
  *  no longer retain their blobs by contract. Journal blobs count through
  *  every receipt's bounded refs and bare pre/post digests, because receipt
- *  image resolution falls back to the bare digest ref. */
+ *  image resolution falls back to the bare digest ref. Durable rows are
+ *  schema-checked before either inference: malformed or unknown retention /
+ *  receipt shapes are uncertain ownership, so the collector fails closed and
+ *  never treats corruption as permission to delete. */
 export function liveBlobRefs(store: Store): { checkpointRefs: Set<string>; journalRefs: Set<string> } {
   const checkpointRefs = new Set<string>();
-  for (const row of store.all<CheckpointRow>("workspaceCheckpoint")) {
-    if (row.retention !== "AVAILABLE") continue;
-    for (const file of row.files ?? []) if (file.blobRef) checkpointRefs.add(file.blobRef);
+  for (const row of store.all<unknown>("workspaceCheckpoint")) {
+    const parsed = storedCheckpointEvidenceSchema.safeParse(row);
+    if (!parsed.success) invalidStorageGcState();
+    if (parsed.data.retention !== "AVAILABLE") continue;
+    for (const file of parsed.data.files) checkpointRefs.add(file.blobRef);
   }
   const journalRefs = new Set<string>();
-  for (const row of store.all<ReceiptRow>("workspaceEditReceipt")) {
-    for (const ref of row.boundedBlobRefs ?? []) if (ref.ref) journalRefs.add(ref.ref);
-    if (row.beforeDigest) journalRefs.add(row.beforeDigest);
-    if (row.afterDigest) journalRefs.add(row.afterDigest);
+  for (const row of store.all<unknown>("workspaceEditReceipt")) {
+    const parsed = storedReceiptEvidenceSchema.safeParse(row);
+    if (!parsed.success) invalidStorageGcState();
+    for (const ref of parsed.data.boundedBlobRefs) journalRefs.add(ref.ref);
+    if (parsed.data.beforeDigest) journalRefs.add(parsed.data.beforeDigest);
+    if (parsed.data.afterDigest) journalRefs.add(parsed.data.afterDigest);
   }
   return { checkpointRefs, journalRefs };
 }
@@ -126,11 +137,53 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return { candidates: [], staging: [], liveCount: 0, scanned: 0 };
     throw error;
   }
+  // Crash recovery for collector custody transfers. Older collectors used a
+  // random `.trash.<uuid>` name, so the digest cannot be recovered from the
+  // filename; hash the bounded object instead. When those bytes are the only
+  // copy of a digest a durable record still references, restore them before
+  // any staging deletion decision. A hard link is atomic and non-overwriting:
+  // a concurrently republished digest path is never replaced. If restoration
+  // cannot prove the digest path is valid, the trash object is protected from
+  // deletion as uncertain ownership rather than treated as disposable debris.
+  const protectedTrash = new Set<string>();
+  const restoredDigests: string[] = [];
+  for (const name of names) {
+    if (!TRASH_NAME.test(name)) continue;
+    const trashPath = join(root, name);
+    const trashDigest = await hashFileBounded(trashPath, EDIT_JOURNAL_BLOB_MAX_BYTES);
+    if (!trashDigest || !live.has(trashDigest)) continue;
+    const target = join(root, trashDigest);
+    if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) === trashDigest) continue;
+    try {
+      await link(trashPath, target);
+    } catch (error) {
+      const replacementDigest = (error as NodeJS.ErrnoException).code === "EEXIST" ? await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES) : null;
+      if (replacementDigest !== trashDigest) {
+        protectedTrash.add(name);
+        continue;
+      }
+    }
+    if (!protectedTrash.has(name)) {
+      try {
+        await rm(trashPath, { force: true });
+      } catch {
+        // The digest path is already restored; leftover duplicate trash is
+        // redundant and may be collected by the ordinary mature-debris lane.
+      }
+      restoredDigests.push(trashDigest);
+    }
+  }
+  for (const digest of restoredDigests) if (!names.includes(digest)) names.push(digest);
+
   const candidates: Candidate[] = [];
   const staging: Candidate[] = [];
   let liveCount = 0;
   let scanned = 0;
   for (const name of names) {
+    if (protectedTrash.has(name)) {
+      scanned += 1;
+      continue;
+    }
     const isBlob = DIGEST_NAME.test(name);
     const isStaging = STAGING_NAME.test(name) || TRASH_NAME.test(name);
     if (!isBlob && !isStaging) continue;

@@ -374,6 +374,68 @@ it("journal republish of an aged blob installs a fresh object identity", async (
   expect(journal.readBlob(digest(bytes))?.equals(bytes)).toBe(true);
 });
 
+it("fails closed on malformed checkpoint retention instead of deleting uncertain ownership", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: Buffer.from("corrupt-retention-live-bytes") }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  await age(blobPath);
+  const row = store.get<Record<string, unknown>>("workspaceCheckpoint", created.id)!;
+  store.internal("test.corrupt.checkpoint", owner.threadId, () => {
+    store.put("workspaceCheckpoint", created.id, owner.threadId, { ...row, retention: "CORRUPTED_STATE" });
+  });
+  await expect(gc(store)).rejects.toMatchObject({ code: "STORAGE_GC_DURABLE_STATE_INVALID" });
+  const { lstat } = await import("node:fs/promises");
+  expect((await lstat(blobPath)).isFile()).toBe(true);
+});
+
+it("fails closed on malformed receipt evidence instead of deleting uncertain ownership", async () => {
+  const { store, owner } = await fixture();
+  const journal = new EditJournal(store);
+  const bytes = Buffer.from("receipt-owned-bytes");
+  const ref = journal.writeBlob(bytes);
+  journal.recordProvenEdit({
+    invocationId: "op:malformed-receipt",
+    owner,
+    workspaceIdentity: digest(Buffer.from("workspace-identity")),
+    repositoryId: "repo",
+    path: "a.txt",
+    beforeIdentity: null,
+    beforeDigest: ref,
+    afterDigest: ref,
+    boundedBlobRefs: [{ ref, bytes: bytes.length, retention: "AVAILABLE" }],
+  });
+  const row = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind='workspaceEditReceipt'").get() as { id: string; threadId: string | null; body: string };
+  const receipt = JSON.parse(row.body) as Record<string, unknown>;
+  receipt.boundedBlobRefs = [{ ref: 42 }];
+  store.internal("test.corrupt.receipt", owner.threadId, () => {
+    store.put("workspaceEditReceipt", row.id, row.threadId, receipt);
+  });
+  const blobPath = join(journalRoot(store), ref);
+  await age(blobPath);
+  await expect(gc(store)).rejects.toMatchObject({ code: "STORAGE_GC_DURABLE_STATE_INVALID" });
+  const { lstat } = await import("node:fs/promises");
+  expect((await lstat(blobPath)).isFile()).toBe(true);
+});
+
+it("restores crash-stranded trash when it is the only copy of a live digest", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("live-bytes-stranded-in-collector-trash");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  const trashPath = join(blobRoot(store), ".trash.deadbeefdeadbeef");
+  await rename(blobPath, trashPath);
+  await age(trashPath);
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.stagingCollected).toBe(0);
+  const { lstat, readFile } = await import("node:fs/promises");
+  expect((await readFile(blobPath)).equals(bytes)).toBe(true);
+  await expect(lstat(trashPath)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("collects aged trash debris left by a crashed collector", async () => {
   const { store } = await fixture();
   const root = blobRoot(store);
