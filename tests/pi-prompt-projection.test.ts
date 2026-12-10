@@ -91,7 +91,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       session.agent.streamFunction = (model, context, options) => {
         streamOptions.push(options);
         return nativeRuntime.streamSimple(model, context, {
-        ...options, apiKey: 'synthetic-offline-key', maxRetries: 0,
+        ...options, apiKey: 'sk-synthetic-offline-key', maxRetries: 0,
         async fetch(input, init) {
           requests.push(JSON.parse(typeof init?.body === 'string' ? init.body : await new Request(input, init).text()));
           if (cancel === 'after-dispatch') {

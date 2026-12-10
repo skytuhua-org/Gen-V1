@@ -6,7 +6,7 @@ import { observePiAttemptUsage } from "./pi-usage-evidence.ts";
 import { encodeInput } from "./input-envelope.ts";
 import { CheckpointBridge, sameContext, ToolBridge, type ToolReply, type CheckpointReply } from "./ipc.ts";
 import {sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
-import { selectSubscriptionModel, subscriptionModels,thinkingForModel } from "./models.ts";
+import { enforceResponsesMaxOutputTokenCap, selectSubscriptionModel, subscriptionModels,thinkingForModel } from "./models.ts";
 import { safeError } from "./sdk.ts";
 import {isSubscriptionProviderId} from '../contracts/connections.ts';
 import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
@@ -78,7 +78,7 @@ async function initialize(command: Command) {
     const owner = context;
     projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, command.purpose !== undefined);
   }
-  if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
+  if(bounded)session.agent.streamFunction=enforceResponsesMaxOutputTokenCap(session.agent.streamFunction,prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS);
   if (command.measureAttemptUsage === true) {
     const measuredSession = session;
     const workerOwner = context;
