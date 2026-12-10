@@ -15,6 +15,20 @@ const forceRerunTriggers = [
   "**/patches/**", "**/.github/**", "**/scripts/**", "**/tests/fixtures/**", "**/tests/e2e/**", "**/third-party/**",
   "**/docs/**", "**/plugins/**", "**/.{gitattributes,gitignore,node-version,nvmrc}",
   "**/*.{json,yml,yaml,md,py,html,css,txt,toml,sql,sh,ps1}",
+  // Spawned entries are not necessarily imported by the test module graph. Keep
+  // this list synchronized with scripts/spawned-entry-points.json; .py and .ps1
+  // entries are already covered by the extension triggers above.
+  "**/apps/web/src/pdf-draft.worker.ts",
+  "**/packages/capabilities/pdf-worker.ts",
+  "**/packages/capabilities/sqlite-worker.mjs",
+  "**/packages/core/trusted-module-resolution-preload.ts",
+  "**/packages/core/windows-path-guard.cs",
+  "**/packages/core/windows-service-worker.mjs",
+  "**/packages/runtime-hermes/acp-server.ts",
+  "**/packages/runtime-official/cursor-worker.ts",
+  "**/packages/runtime-official/history-command.ts",
+  "**/packages/runtime-pi/worker.ts",
+  "**/packages/runtime/tool-program-worker-child.mjs",
 ];
 
 export default defineConfig({
