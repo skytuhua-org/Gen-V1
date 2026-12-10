@@ -523,6 +523,16 @@ it('fails closed on malformed device grants and evidence projections', () => {
   expect(codeOf(() => second.sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
 });
 
+it('fails closed when evidence projection custody diverges from its durable key', () => {
+  const { store, sync } = fixture();
+  const reader = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(store, 't1', 'p1');
+  const artifact = { id: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 1, lifecycle: 'active', updatedAt: ISO };
+  store.internal('artifact.published', 't1', () => store.put('artifact', 'a1', 't1', artifact));
+  store.internal('artifact.published', 't1', () => store.put('artifact', 'a1', 't1', { ...artifact, id: 'different-artifact' }));
+  expect(codeOf(() => sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
+});
+
 it('validates bounded pairing and synchronization wire evidence exactly', () => {
   const task = { threadId: 't1', title: 'Task', status: 'open', epoch: 1, projectId: 'p1', projectName: 'Project One', kind: 'main', updatedAt: ISO };
   const evidence = { artifactId: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 1, lifecycle: 'active', updatedAt: ISO };

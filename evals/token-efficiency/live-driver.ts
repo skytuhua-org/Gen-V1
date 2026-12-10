@@ -32,6 +32,7 @@ type HostSide = {
   threads: Map<string, string>;
   hostStartRequestedAt: string;
   hostReadyAt: string;
+  launchToken?: string;
 };
 
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
@@ -40,16 +41,16 @@ class HostClient {
   private cookie = '';
   private csrf = '';
   private constructor(private readonly origin: string, private readonly signal: AbortSignal) {}
-  static async connect(origin: string, signal: AbortSignal): Promise<HostClient> {
+  static async connect(origin: string, signal: AbortSignal, launchToken?: string): Promise<HostClient> {
     const client = new HostClient(origin, signal);
-    const bootstrap = await client.request<{ csrfToken: string }>('/api/bootstrap');
+    const bootstrap = await client.request<{ csrfToken: string }>('/api/bootstrap', undefined, launchToken ? { 'x-harness-launch': launchToken } : undefined);
     client.csrf = bootstrap.csrfToken;
     return client;
   }
-  async request<T>(path: string, body?: HostCommand): Promise<T> {
+  async request<T>(path: string, body?: HostCommand, extraHeaders?: Record<string, string>): Promise<T> {
     const response = await fetch(new URL(path, this.origin), {
       method: body ? 'POST' : 'GET', redirect: 'error',
-      headers: { ...(this.cookie ? { cookie: this.cookie } : {}), ...(body ? { 'content-type': 'application/json', 'x-harness-csrf': this.csrf } : {}) },
+      headers: { ...extraHeaders, ...(this.cookie ? { cookie: this.cookie } : {}), ...(body ? { 'content-type': 'application/json', 'x-harness-csrf': this.csrf } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(15_000)]),
     });
@@ -184,8 +185,9 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
   let host: RunningHost | undefined;
   try {
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
+    const launchToken = randomUUID().replaceAll('-', '');
     host = await launchHost({
-      dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
+      dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true, launchToken,
       promptModules: config.promptModulesV1,
       progressiveSchemaCandidate: false,
       pluginDir: config.pluginDir,
@@ -195,7 +197,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
         'models.requestMetricsV1': true,
       },
     });
-    const client = await HostClient.connect(host.origin, new AbortController().signal);
+    const client = await HostClient.connect(host.origin, new AbortController().signal, launchToken);
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
     const model = models.models.find(row => row.id === config.modelId);
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
@@ -204,7 +206,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       await persistRotatedOAuthCredential(authPath, config.authFile);
       await rm(authPath, { force: true });
     };
-    return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };
+    return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString(), launchToken };
   } catch (error) {
     if (host) await host.close().catch(() => undefined);
     await rm(authPath, { force: true }).catch(() => undefined);
@@ -251,7 +253,7 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
   child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4000); });
   child.stdout?.on('data', () => {});
   try {
-    const ready = await new Promise<{ origin: string; hostReadyAt: string }>((resolveReady, rejectReady) => {
+    const ready = await new Promise<{ origin: string; hostReadyAt: string; launchToken: string }>((resolveReady, rejectReady) => {
       const timer = setTimeout(() => rejectReady(new Error('Timed out waiting for isolated eval host startup')), 60_000);
       const fail = (error: unknown) => {
         clearTimeout(timer);
@@ -260,17 +262,17 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
       child.once('error', fail);
       child.once('exit', (code, signalCode) => fail(new Error(`Isolated eval host exited before readiness (${code ?? signalCode}): ${stderr.slice(-1000)}`)));
       child.on('message', message => {
-        const value = message as { type?: string; origin?: string; hostReadyAt?: string; message?: string };
-        if (value?.type === 'ready' && typeof value.origin === 'string' && typeof value.hostReadyAt === 'string') {
+        const value = message as { type?: string; origin?: string; hostReadyAt?: string; launchToken?: string; message?: string };
+        if (value?.type === 'ready' && typeof value.origin === 'string' && typeof value.hostReadyAt === 'string' && typeof value.launchToken === 'string' && /^[a-f0-9]{32,128}$/i.test(value.launchToken)) {
           clearTimeout(timer);
-          resolveReady({ origin: value.origin, hostReadyAt: value.hostReadyAt });
+          resolveReady({ origin: value.origin, hostReadyAt: value.hostReadyAt, launchToken: value.launchToken });
         } else if (value?.type === 'error') {
           fail(new Error(value.message ?? 'Isolated eval host startup failed'));
         }
       });
     });
     child.removeAllListeners('exit');
-    const client = await HostClient.connect(ready.origin, signal);
+    const client = await HostClient.connect(ready.origin, signal, ready.launchToken);
     const close = async () => {
       await closeSideProcess(child);
       await rm(authPath, { force: true });
@@ -294,7 +296,7 @@ async function runInternalHostSide(serialized: string): Promise<void> {
     process.exit(1);
   }
   if (!process.send) throw new Error('Isolated eval host requires an IPC channel');
-  process.send({ type: 'ready', origin: side.origin, hostReadyAt: side.hostReadyAt });
+  process.send({ type: 'ready', origin: side.origin, hostReadyAt: side.hostReadyAt, launchToken: side.launchToken });
   let closing = false;
   const closeAndExit = () => {
     if (closing) return;

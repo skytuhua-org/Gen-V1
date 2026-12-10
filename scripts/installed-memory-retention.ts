@@ -484,7 +484,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await row(seed.items.missing.id).getByRole('button', {name: 'View source ' + seed.items.missing.id + ' 1', exact: true}).click();
         await expect(panel).toContainText('The exact supporting source revision is unavailable.');
         await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toHaveCount(0);
-        await row(seed.items.missing.id).getByRole('button', {name: 'Edit ' + seed.items.missing.id, exact: true}).click();
+        await row(seed.items.missing.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const missingEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), missingDraft = 'Unavailable installed source correction draft.';
         await missingEditor.fill(missingDraft);
         await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
@@ -598,22 +598,22 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await closeReview();
         await openSeededReview(fixture.threadTitle, fixture.projectName);
 
-        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const ownerDraftEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), firstOwnerDraft = 'First installed owner unsent correction draft.', secondOwnerDraft = 'Second installed owner unsent correction draft.';
         await ownerDraftEditor.fill(firstOwnerDraft);
         await closeReview();
         await openSeededReview(fixture.secondThreadTitle, fixture.projectName);
-        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         await expect(ownerDraftEditor).toHaveValue(fixture.initialText);
         await ownerDraftEditor.fill(secondOwnerDraft);
         await closeReview();
         await openSeededReview(fixture.threadTitle, fixture.projectName);
-        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         await expect(ownerDraftEditor).toHaveValue(firstOwnerDraft);
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
         await closeReview();
         await openSeededReview(fixture.secondThreadTitle, fixture.projectName);
-        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         await expect(ownerDraftEditor).toHaveValue(secondOwnerDraft);
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item).toMatchObject({revision: 2, text: fixture.initialText});
@@ -656,7 +656,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.accept.id)?.item.revision).toBe(seed.items.accept.revision);
         observations.push({iteration, step: 'r10-installed-denied-foreign-scope', status: foreignDenied, mutation: false, itemId: seed.items.accept.id});
 
-        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const imeEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), imeText = 'プロジェクト記憶ドラフト';
         await imeEditor.fill(imeText);
         await expect(imeEditor).toHaveValue(imeText);
@@ -734,7 +734,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         observations.push({iteration, step: 'r10-installed-uncertain-idempotency', transport: 'owned installed memory action response fetched after host execution then aborted before browser receipt', itemId: seed.items.accept.id, droppedActionResponse, retriedSameCommandId: true, duplicateActivationBlocked: true, revision: 2, duplicateRevision: false});
 
         await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
-        await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+        await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const offlineEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), offlineDraft = 'Installed correction retained while the owned transport is offline.';
         await offlineEditor.fill(offlineDraft);
         const offlineSourceChoice = panel.getByRole('checkbox', {name: fixture.threadTitle, exact: true});
@@ -761,7 +761,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
         observations.push({iteration, step: 'r10-installed-offline-retry-draft', transport: 'owned installed memory transport aborted then restored', errorShown: true, retryRecovered: true, draftPreserved: true, sourceChoicePreserved: true, mutation: false, itemId: seed.items.edit.id});
       }
-      await row(seed.items.edit.id).getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true}).click();
+      await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
       await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill(fixture.editedText);
       await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
       await expect(row(seed.items.edit.id)).toContainText(fixture.editedText);
@@ -784,7 +784,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
       if (mode === 'enabled') {
         const staleRow = row(seed.items.stale.id), staleUnsent = 'Installed same-owner correction typed while another revision landed.';
-        await staleRow.getByRole('button', {name: 'Edit ' + seed.items.stale.id, exact: true}).click();
+        await staleRow.getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const staleEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true});
         await staleEditor.fill(staleUnsent);
         const externalText = 'External installed same-owner host correction.';
@@ -891,7 +891,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         await expect(panel).toContainText('Read-only review. Manage memory from the project overview.');
         await panel.getByRole('tab', {name: 'Accepted', exact: true}).click();
         const readonlyRow = row(seed.items.edit.id);
-        await expect(readonlyRow.getByRole('button', {name: 'Edit ' + seed.items.edit.id, exact: true})).toBeDisabled();
+        await expect(readonlyRow.getByRole('button', {name: 'Edit memory revision 3', exact: true})).toBeDisabled();
         await expect(readonlyRow.getByRole('button', {name: 'Forget ' + seed.items.edit.id, exact: true})).toBeDisabled();
         await readonlyRow.getByRole('button', {name: 'View source ' + seed.items.edit.id + ' 1', exact: true}).click();
         await expect(panel.getByRole('region', {name: 'Supporting source', exact: true})).toContainText(fixture.sourceText);
