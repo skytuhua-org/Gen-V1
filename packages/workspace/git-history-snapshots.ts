@@ -10,7 +10,7 @@ export interface HistoryContext {
   signal: AbortSignal;
   owner: string;
 }
-export interface HistoryComparison {
+interface HistoryComparison {
   oid: string;
   parentOid: string | null;
   files: ComparisonFile[];

@@ -44,7 +44,6 @@ import {
   type WorkArtifact,
 } from './agent-work-state.ts';
 export {storedAgentThread, storedAgentWorkRecord};
-export type {AgentWorkChildUsageSink} from './agent-work-usage.ts';
 
 /** Live-dispatch surface over the native runtime adapter. The coordinator
  * owns ordering, dedupe and bookkeeping; the adapter owns model history. */

@@ -24,7 +24,7 @@ import {
   storedThread, storedWakeup, storedWork, storedWorks,
 } from "./background-work-state.ts";
 import { BackgroundWorkHumanSteps } from "./background-work-human-steps.ts";
-export type { BackgroundWorkRecord, ExitReceipt, ServiceJobMetadataV1 } from "./background-work-state.ts";
+export type { BackgroundWorkRecord, ExitReceipt } from "./background-work-state.ts";
 
 const READ_ONLY_REVIEW_TOOL_NAMES = new Set(buildToolRegistry().filter(entry => entry.risk === "READ").map(entry => entry.id));
 
