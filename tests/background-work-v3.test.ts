@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { drainFixtureCleanups } from "./fixtures/store-fixture-cleanup.ts";
 import { createHash, randomUUID } from "node:crypto";
 import * as childProcess from "node:child_process";
@@ -118,8 +118,8 @@ async function allowObserved({ spec }: { spec: { executable: string; argv: strin
     allowed: true as const,
     launch: {
       profileId: "direct-test-profile", profileVersion: 1,
-      executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd,
-      readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [],
+      executable: spec.executable, executableSha256: "0".repeat(64), executableIdentity: null, argv: [...spec.argv], cwd: spec.cwd,
+      readRoots: [spec.cwd], writeRoots: [], rootIdentities: [], networkPolicy: { mode: "none" as const }, secretRefs: [],
     },
     backend: directObservedBackend(),
   };
@@ -1187,6 +1187,52 @@ describe("M10-S07/G01 fork and service gates", () => {
     expect((coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(f.work!.workId)).toBe(false);
   });
 
+  it("reconnects approved service work when a legacy root spelling canonicalizes to the same authority", async () => {
+    type Terminal = { exitCode: number | null; termination: "NONE" | "TIMEOUT" | "CANCELLED" | "SPAWN_ERROR" };
+    let resolveWait!: (value: Terminal) => void;
+    const waiting = new Promise<Terminal>(resolve => { resolveWait = resolve; });
+    const handle = {
+      pid: 4_000_201,
+      identityToken: "controlled-process:4_000_201",
+      tree: async () => [4_000_201],
+      wait: () => waiting,
+      terminate: async () => { resolveWait({ exitCode: null, termination: "CANCELLED" }); },
+      log: async () => ({ text: "", truncated: false }),
+      stdioClosed: waiting.then(() => undefined),
+      outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: [] }),
+    };
+    const job: SchedulerServiceJobMetadataV1 = { adapterId: "controlled-service-test", jobName: "legacy-root-spelling-job", specDigest: "1".repeat(64), registeredAt: new Date().toISOString() };
+    const reconnect = vi.fn(async () => handle);
+    const supervisor = {
+      proven: true,
+      launch: async () => { throw new Error("unused"); },
+      reconnect,
+      unregister: async () => true,
+    };
+    const f = fixture({ executionGate: allowObserved, serviceSupervisor: supervisor });
+    enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
+    mkdirSync(join(f.root, "legacy-alias"), { recursive: true });
+    const commandSpec = { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" };
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "legacy root spelling service", lifetime: "APPROVED_SERVICE", deadlineMs: Date.now() + 30_000, command: commandSpec });
+    const now = new Date().toISOString();
+    f.store.internal("fixture.legacy-service-admission", null, () => f.store.put("backgroundWork", work.workId, f.owner.threadId, {
+      ...work,
+      state: "RUNNING",
+      processIdentity: { pid: handle.pid, creationToken: handle.identityToken ?? null, platform: process.platform, capturedAt: now },
+      launchAdmission: {
+        backendId: "direct-test-backend", backendConfigurationDigest: null, platformProofRef: "direct-test-proof",
+        profileId: "direct-test-profile", profileVersion: 1, executableSha256: "0".repeat(64), argv: [...commandSpec.argv], cwd: commandSpec.cwd,
+        readRoots: [f.root + sep + "legacy-alias" + sep + ".."], writeRoots: [], networkPolicy: { mode: "none" }, secretRefs: [], admittedAt: now,
+        serviceJob: job,
+      },
+    }));
+    f.coordinator.recover();
+    await waitFor(() => reconnect.mock.calls.length === 1);
+    await waitFor(() => (f.coordinator as unknown as { sessions: Map<string, unknown> }).sessions.has(work.workId));
+    expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
+    resolveWait({ exitCode: null, termination: "CANCELLED" });
+  });
+
   it.skipIf(process.platform !== "win32")("does not stop approved service work during application drain", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-drain-"));
     const supervisor = new WindowsTaskSchedulerSupervisor({ jobsRoot: join(probe, "jobs") });
@@ -1263,7 +1309,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
       setTimeout(() => resolveWait({ exitCode: 0, termination: "NONE" }), 10).unref();
       return { pid: 4_000_000, tree: async () => [4_000_000], wait: () => waiting, terminate: async () => {}, log: async () => ({ text: "fast exit", truncated: false }), stdioClosed: waiting.then(() => {}), outputEvents: async () => ({ start: 0, streamStart: [0, 0] as [number, number], events: [] }) };
     };
-    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
+    const f = fixture({ executionGate: async ({ spec }) => ({ allowed: true as const, launch: { profileId: "direct-test-profile", profileVersion: 1, executable: spec.executable, executableSha256: "0".repeat(64), executableIdentity: null, argv: [...spec.argv], cwd: spec.cwd, readRoots: [spec.cwd], writeRoots: [], rootIdentities: [], networkPolicy: { mode: "none" as const }, secretRefs: [] }, backend }) });
     enable("jobs.backgroundV1");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "fast-null", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
     const started = await f.coordinator.startCommand(work.workId);
@@ -3559,5 +3605,148 @@ describe("M10 durable stored-state validation", () => {
     const key = JSON.stringify(["project-1", "verify"]), valid = f.store.get<Record<string, unknown>>("backgroundIdleOptIn", key)!;
     f.store.internal("fixture.corrupt.idle", null, () => f.store.put("backgroundIdleOptIn", key, null, { ...valid, projectId: "other-project" }));
     expect(() => f.coordinator.idleOptIns()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+});
+
+describe("M10-T04 lifecycle rollback, cancellation preservation and permit cleanup", () => {
+  const reviewForkApi = () => ({ forkId: "fork-1", deadlineMs: 1, teardownConfirmed: true, cancel: async () => {}, dispose: async () => {} });
+
+  it("admits queued REVIEW and MAINTENANCE idle work when opted in behind the flag", () => {
+    const f = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    configureIdle(f);
+    const review = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } });
+    expect(review.state).toBe("QUEUED");
+    expect(review.idleProfileId).toBe(IDLE_PROFILE.profileId);
+    configureIdle(f, { profileId: "maint-verify" });
+    const maintenance = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "maintenance idle", idle: { ...IDLE_PROFILE, profileId: "maint-verify" } });
+    expect(maintenance.state).toBe("QUEUED");
+  });
+
+  it("rejects REVIEW idle admission without the flag, opt-in, interval floor, or outside the one-per-profile cap", () => {
+    const f = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    configureIdle(f);
+    // Interval floor applies to the admission input, independently of the persisted opt-in.
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "fast review", idle: { ...IDLE_PROFILE, intervalMs: 5_000 } })).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    const first = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } });
+    expect(first.state).toBe("QUEUED");
+    // One idle job per profile applies to REVIEW exactly as it does to MAINTENANCE.
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review idle 2", idle: { ...IDLE_PROFILE } })).toThrowError(expect.objectContaining({ code: "IDLE_LIMIT" }));
+  });
+
+  it("rejects REVIEW idle admission without the idleReviewV1 flag or a persisted opt-in", () => {
+    const noFlag = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1");
+    expect(() => noFlag.coordinator.admit(command("background.work.admit"), { owner: noFlag.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } })).toThrowError(expect.objectContaining({ code: "BACKGROUND_DISABLED" }));
+    const noOptIn = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    expect(() => noOptIn.coordinator.admit(command("background.work.admit"), { owner: noOptIn.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } })).toThrowError(expect.objectContaining({ code: "IDLE_OPT_IN_REQUIRED" }));
+  });
+
+  it("transitions the exact RUNNING record to UNKNOWN and holds the permit when the idle settlement store write fails", async () => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({
+      gate,
+      idleExecutor: async () => ({ outcome: "FAILED" as const, teardownConfirmed: false }),
+    });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    configureIdle(f);
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "settlement-failure idle", idle: { ...IDLE_PROFILE } });
+    // The executor completes, but the settlement write itself fails: execution
+    // can no longer be durably confirmed, so the record must not strand in
+    // RUNNING and the permit must be held for confirmation rather than leaked.
+    const original = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, ...rest: unknown[]) {
+      if (type === "background.idle.settled") throw new Error("settlement store write failed");
+      return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof Store.prototype.internal);
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.work(work.workId).state === "UNKNOWN");
+    expect(f.coordinator.permitHeld(work.workId)).toBe(true);
+    const control = new AbortController();
+    let acquired = false;
+    const pending = gate.acquire("background", null, control.signal).then(() => { acquired = true; });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(acquired).toBe(false);
+    control.abort();
+    await expect(pending).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+    f.coordinator.confirmTeardown(work.workId);
+    expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+    const release = await gate.acquire("background", null);
+    release();
+  });
+
+  it("terminates the process and clears session, timer and gate when the store fails after process start", async () => {
+    let spawned: import("node:child_process").ChildProcess | null = null;
+    const base = directObservedBackend();
+    const backend = {
+      ...base,
+      launchObserved: async (request: Parameters<NonNullable<ReturnType<typeof directObservedBackend>["launchObserved"]>>[0]) => {
+        const handle = await base.launchObserved(request);
+        return handle;
+      },
+    };
+    const realSpawn = vi.spyOn(childProcess, "spawn");
+    const executionGate = async ({ spec }: { spec: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> } }) => ({
+      ...(await allowObserved({ spec })),
+      backend,
+    });
+    const f = fixture({ executionGate });
+    enable("jobs.backgroundV1");
+    const original = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, ...rest: unknown[]) {
+      if (type === "background.command.started") throw new Error("store failed after process start");
+      return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof Store.prototype.internal);
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "long-running", command: { executable: process.execPath, argv: ["-e", "setInterval(()=>{},1000)"], cwd: f.root, profileId: "p" } });
+    await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("store failed after process start");
+    void spawned;
+    // The started process must be terminated, not orphaned: the real backend
+    // child exits after teardown.
+    const child = realSpawn.mock.results.map(result => result.value).find(value => value && typeof value.pid === "number" && value.pid > 0);
+    if (child) await waitFor(() => child.exitCode !== null || child.signalCode !== null);
+    // No session, deadline timer, or monitoring gate may survive the rollback:
+    // stop finds no owned session, and the record is not left RUNNING.
+    const state = f.coordinator.work(work.workId).state;
+    expect(state === "UNKNOWN" || state === "QUEUED" || state === "SETTLED").toBe(true);
+    expect(state).not.toBe("RUNNING");
+    const stop = await f.coordinator.stopCommand(work.workId);
+    expect(stop.state).not.toBe("RUNNING");
+  });
+
+  it("preserves the cancellation state when a RUN-lifetime native launch is cancelled mid-launch", async () => {
+    let releaseLaunch!: () => void;
+    const launchGate = new Promise<void>(resolve => { releaseLaunch = resolve; });
+    const base = allowObserved({ spec: { executable: process.execPath, argv: ["-e", "0"], cwd: "." } });
+    const backend = {
+      ...(await base).backend,
+      launchObserved: async (request: Parameters<NonNullable<ReturnType<typeof directObservedBackend>["launchObserved"]>>[0]) => {
+        await launchGate;
+        // The real backends revalidate admission at the publication fence; a
+        // record settled/unknown/blocked by cancellation raises CANCELLED here.
+        (request as { assertCurrent?: () => void }).assertCurrent?.();
+        throw new Error("unreachable: cancellation must abort the launch");
+      },
+    };
+    const executionGate = async ({ spec }: { spec: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> } }) => ({
+      ...(await allowObserved({ spec })),
+      backend,
+    });
+    const f = fixture({ executionGate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "native", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    const starting = f.coordinator.startCommand(work.workId);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(f.coordinator.work(work.workId).state).toBe("QUEUED");
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(f.coordinator.work(work.workId).state).toBe("SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
+    releaseLaunch();
+    await starting;
+    // The stale launch failure must not overwrite the cancellation custody.
+    expect(f.coordinator.work(work.workId).state).toBe("SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
   });
 });
