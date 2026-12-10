@@ -133,6 +133,13 @@ it('keeps artifacts, saved edits, accepted inputs and a completed effect authori
   x.runtime.emit(ctx, 'input.processing', { inputIds: delivered });
   x.runtime.emit(ctx, 'assistant.message', { messageId: 'completed-response', content: 'Handled the accepted decision and execution receipt.', inputIds: delivered });
   x.runtime.emit(ctx, 'settled', { aborted: false });
+  await vi.waitFor(() => expect(x.runtime.starts).toHaveLength(2));
+  const receiptInputId = 'operation-result:' + op.id;
+  expect(x.runtime.starts[1].inputIds).toEqual([receiptInputId]);
+  const receiptCtx = context(x.runtime.starts[1]);
+  x.runtime.emit(receiptCtx, 'input.processing', { inputIds: [receiptInputId] });
+  x.runtime.emit(receiptCtx, 'assistant.message', { messageId: 'receipt-response', content: 'Acknowledged the executor receipt.', inputIds: [receiptInputId] });
+  x.runtime.emit(receiptCtx, 'settled', { aborted: false });
   expect(x.store.all<{ status: string }>('outbox', owner.id).every(input => input.status === 'handled')).toBe(true);
   await x.command('run.stop', {}, owner.id);
   const artifact = x.store.get<ArtifactRecord>('artifact', shown.artifactId)!;
