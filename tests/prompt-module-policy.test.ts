@@ -386,19 +386,20 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(multiFile.systemPrompt).toContain('bounded multi-file coding repair');
   expect(multiFile.systemPrompt).toContain('Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>');
-  expect(multiFile.systemPrompt).toContain('repository_read({path})');
+  expect(multiFile.systemPrompt).toContain('repository_read');
   expect(multiFile.systemPrompt).toContain('Batch independent repository_read calls');
-  expect(multiFile.systemPrompt).toContain('file_replace_prepare({path,content,changeSummary})');
-  expect(multiFile.systemPrompt).toContain('file_patch_prepare({path,edits,changeSummary})');
+  expect(multiFile.systemPrompt).toContain('file_replace_prepare');
+  expect(multiFile.systemPrompt).toContain('file_patch_prepare');
   expect(multiFile.systemPrompt).toContain('host injects current file hashes');
+  expect(multiFile.systemPrompt).toContain('Host write receipts are authoritative');
   for (const name of ['file_replace_prepare', 'file_patch_prepare']) {
     const writeTool = multiFile.hostTools?.find(tool => tool.name === name);
     expect(writeTool?.parameters.properties).not.toHaveProperty('expectedSha256');
     expect(writeTool?.parameters.required ?? []).not.toContain('expectedSha256');
   }
   expect(multiFile.systemPrompt).toContain('Use file_patch_prepare');
-  expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
-  expect(multiFile.systemPrompt).toContain('not completion while you know a requirement or specification risk remains unresolved');
+  expect(multiFile.systemPrompt).toContain('Do not repeat an unchanged test or invent verification');
+  expect(multiFile.systemPrompt).toContain('Do not call the work complete while a concrete in-scope repair action or unresolved specification risk remains');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
 
@@ -541,14 +542,15 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
-  expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
-  expect(projectReceiptLane.systemPrompt).toContain('still lack confirmed success receipts');
-  expect(projectReceiptLane.systemPrompt).toContain('host write receipt status is authoritative');
-  expect(projectReceiptLane.systemPrompt).toContain('never repeat the preparation handoff');
+  expect(projectReceiptLane.systemPrompt).toContain('without repeating completed writes or re-reading files solely to confirm success');
+  expect(projectReceiptLane.systemPrompt).toContain('Host write receipts are authoritative');
+  expect(projectReceiptLane.systemPrompt).toContain('While approved replacements lack confirmed success receipts');
   expect(projectReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Repository inventory JSON');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Small-file evidence JSON');
   expect(projectReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
+  expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Inspect evidence data');
+  expect(projectReceiptLane.plainAnswerPrompt).toContain('The operation ledger confirms this effect');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).answerLane).toBe('project-coding');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).answerLane).toBe('project-coding');
 
@@ -613,8 +615,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(testReceiptLane.plainAnswerLane).toBe(true);
   expect(testReceiptLane.answerLane).toBe('project-coding');
   expect(testReceiptLane.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
-  expect(testReceiptLane.systemPrompt).toContain('repository test receipt is host evidence');
-  expect(testReceiptLane.systemPrompt).toContain('If the test failed, continue the bounded repair');
+  expect(testReceiptLane.systemPrompt).toContain('Test receipts are host evidence');
+  expect(testReceiptLane.systemPrompt).toContain('A failed test means continue the bounded repair');
   expect(testReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
   expect(testReceiptLane.plainAnswerPrompt).toContain('Repository test receipt evidence');
   expect(testReceiptLane.plainAnswerPrompt).toContain('exitCode: 1');
