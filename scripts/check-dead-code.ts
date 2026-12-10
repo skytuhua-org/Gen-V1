@@ -11,21 +11,26 @@ import { readFileSync } from "node:fs";
 const BASELINE_PATH = "scripts/dead-code-baseline.json";
 
 const run = (): string => {
-	try {
-		return execFileSync(
-			"pnpm",
-			["exec", "knip", "--config", "knip.json", "--reporter", "json"],
-			{
-				encoding: "utf-8",
-				maxBuffer: 64 * 1024 * 1024,
-				shell: process.platform === "win32",
-			},
-		);
-	} catch (error) {
-		const stdout = (error as { stdout?: string }).stdout;
-		if (stdout) return stdout;
-		throw error;
-	}
+	// `--no-exit-code` makes a completed Knip report exit zero even when it contains
+	// findings. Any nonzero execution is therefore an analysis/tooling failure and
+	// must fail closed instead of being parsed as trustworthy report data.
+	return execFileSync(
+		"pnpm",
+		[
+			"exec",
+			"knip",
+			"--config",
+			"knip.json",
+			"--reporter",
+			"json",
+			"--no-exit-code",
+		],
+		{
+			encoding: "utf-8",
+			maxBuffer: 64 * 1024 * 1024,
+			shell: process.platform === "win32",
+		},
+	);
 };
 
 type Finding = { kind: string; file: string; name: string };
@@ -36,11 +41,24 @@ const collect = (report: {
 	const findings: Finding[] = [];
 	for (const issue of report.issues ?? []) {
 		const file = typeof issue.file === "string" ? issue.file : "";
-		for (const entry of (issue.files as Array<{ name: string }>) ?? [])
-			findings.push({ kind: "file", file: entry.name, name: "" });
-		for (const kind of ["exports", "types"] as const) {
-			for (const entry of (issue[kind] as Array<{ name: string }>) ?? [])
-				findings.push({ kind, file, name: entry.name });
+		for (const [kind, entries] of Object.entries(issue)) {
+			if (kind === "file" || kind === "owners" || !Array.isArray(entries))
+				continue;
+			for (const entry of entries as Array<
+				{ name?: string } | Array<{ name?: string }>
+			>) {
+				if (Array.isArray(entry)) {
+					// Duplicate/cycle findings are groups. Represent the whole deterministic
+					// group so adding or removing a member changes the finding instead of
+					// silently passing through the ratchet.
+					const names = entry.map((item) => item.name ?? "").sort();
+					findings.push({ kind, file, name: names.join("+") });
+				} else if (kind === "files") {
+					findings.push({ kind: "file", file: entry.name ?? "", name: "" });
+				} else {
+					findings.push({ kind, file, name: entry.name ?? "" });
+				}
+			}
 		}
 	}
 	return findings;
