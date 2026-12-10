@@ -576,28 +576,90 @@ class ACPStreamParser:
                     state["escape"] = True
                 elif char == '"':
                     state["in_string"] = False
+                    if state.get("tail_string_value"):
+                        state["tail_string_value"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
                 continue
             if char == '"':
                 state["in_string"] = True
             elif state.get("tail_active"):
-                if char in "{[":
+                if state.get("tail_after_root"):
+                    if char in " \t\r\n":
+                        state["tail_after_parts"].append(char)
+                        state["tail_after_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                        if state["tail_after_bytes"] > self.MAX_BUFFER:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    elif char == ",":
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                        state["tail_after_root"] = False
+                        state["tail_expect_value"] = True
+                    elif char in "}]":
+                        # Extra structural closers are still malformed protocol
+                        # evidence, not public reply text.
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                    else:
+                        # A non-structural byte proves the damaged continuation is
+                        # over. Preserve that byte for the ordinary scanner, but
+                        # release any whitespace probed while determining whether
+                        # the malformed value continued after a comma.
+                        release = "".join(state["tail_after_parts"])
+                        self.invalid_object = None
+                        return index, release or None
+                elif state.get("tail_expect_value"):
+                    if char in " \t\r\n":
+                        pass
+                    elif char in "{[":
+                        state["tail_expect_value"] = False
+                        state["tail_stack"].append(char)
+                        if len(state["tail_stack"]) > 1024:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    elif char == '"':
+                        state["tail_expect_value"] = False
+                        state["in_string"] = True
+                        state["tail_string_value"] = True
+                    else:
+                        state["tail_expect_value"] = False
+                        state["tail_scalar"] = True
+                elif state.get("tail_scalar"):
+                    if char in ",]}":
+                        state["tail_scalar"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                    elif char in " \t\r\n":
+                        state["tail_scalar"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = [char]
+                        state["tail_after_bytes"] = len(char.encode("utf-8", errors="ignore"))
+                elif char in "{[":
                     state["tail_stack"].append(char)
                     if len(state["tail_stack"]) > 1024:
                         raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
                 elif char in "}]" and state["tail_stack"]:
-                    expected = "}" if state["tail_stack"][-1] == "{" else "]"
-                    if char != expected:
-                        # A mismatched closer makes the continuation irreparably
-                        # malformed rather than merely incomplete. Suppress that
-                        # closer as part of the protocol fragment, then end the
-                        # fragment; otherwise an unclosed inner array can swallow
-                        # the entire public reply and every later valid bare call.
-                        self.invalid_object = None
-                        return index + 1, None
-                    state["tail_stack"].pop()
+                    # A mismatched closer still names the container it was trying
+                    # to close. Treat it as closing the nearest matching opener
+                    # and discard any unclosed inner containers as malformed
+                    # interior. Ending suppression at the mismatch itself would
+                    # let comma-separated array entries execute as bare calls,
+                    # while only popping the innermost container can leave the
+                    # root object open forever and swallow the public reply. The
+                    # after-root probe above distinguishes those two cases.
+                    opener = "{" if char == "}" else "["
+                    match = None
+                    for position in range(len(state["tail_stack"]) - 1, -1, -1):
+                        if state["tail_stack"][position] == opener:
+                            match = position
+                            break
+                    if match is not None:
+                        del state["tail_stack"][match:]
                     if not state["tail_stack"]:
-                        self.invalid_object = None
-                        return index + 1, None
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
             elif char == "{":
                 state["depth"] += 1
             elif char == "}":
@@ -682,7 +744,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": []}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
