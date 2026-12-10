@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,SIDE_SYSTEM_PROMPT,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,profileSystemPrompt,SIDE_SYSTEM_PROMPT,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -205,6 +205,8 @@ describe('hostSystemPrompt',()=>{
   expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'side').getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
+  expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
+  expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');
   expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(10397);
   expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(10480);
  });

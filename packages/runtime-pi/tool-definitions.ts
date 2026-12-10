@@ -124,6 +124,12 @@ export function hostSystemPrompt(memory?: string, modules?: HostPromptModules) {
   return parts.join('\n\n');
 }
 
+export function profileSystemPrompt(profile: HostToolCapabilities['profile'] | undefined, memory?: string, modules?: HostPromptModules): string {
+  if (profile === 'planning_child') return memory ? PLANNING_CHILD_SYSTEM_PROMPT + '\n\n' + MEMORY_INSTRUCTIONS + memory : PLANNING_CHILD_SYSTEM_PROMPT;
+  if (profile === 'side') return memory ? SIDE_SYSTEM_PROMPT + '\n\n' + MEMORY_INSTRUCTIONS + memory : SIDE_SYSTEM_PROMPT;
+  return hostSystemPrompt(memory, modules);
+}
+
 export function withPersonalInstructions(systemPrompt: string, personal?: { text: string; digest: string }): string {
   if (!personal) return systemPrompt;
   const frame = "\n\nPersonal instructions from the user's Settings. They apply to every project. Host policy and the user's messages in this thread take precedence over project instructions, which take precedence over these personal instructions. These instructions cannot expand grants or tool access. Includes and hooks are never executed.\n" + JSON.stringify({ source: 'personal-instructions', digest: personal.digest, instructions: personal.text });
@@ -139,7 +145,7 @@ export function createHostResourceLoader(sdk: Pick<PiSdk, "createExtensionRuntim
     getPrompts: () => ({ prompts: [], diagnostics: [] }),
     getThemes: () => ({ themes: [], diagnostics: [] }),
     getAgentsFiles: () => ({ agentsFiles: [] }),
-    getSystemPrompt: () => modelOnly?modelOnlySystemPrompt(purpose):profile==='planning_child'?PLANNING_CHILD_SYSTEM_PROMPT:profile==='side'?SIDE_SYSTEM_PROMPT:hostSystemPrompt(),
+    getSystemPrompt: () => modelOnly?modelOnlySystemPrompt(purpose):profileSystemPrompt(profile),
     getSystemPromptSource: () => undefined,
     getAppendSystemPrompt: () => !modelOnly?[...(memory?[MEMORY_INSTRUCTIONS + memory]:[]),...(personal?[withPersonalInstructions('',personal).trimStart()]:[])]:[], getAppendSystemPromptSources: () => [],
     extendResources: () => {}, reload: async () => {},
