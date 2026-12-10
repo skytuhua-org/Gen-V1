@@ -436,12 +436,17 @@ function validCompletedWrite(input: StartRun, operationId: string): boolean {
 function validCompletedWriteBatch(input: StartRun): false | { inputIds: string[]; operationIds: string[] } {
   const inputIds = input.inputIds ?? [input.inputId];
   const writes = input.completedWrites ?? [];
-  if (!inputIds.length || inputIds.length > 32 || input.inputId !== inputIds[0] || new Set(inputIds).size !== inputIds.length || writes.length !== inputIds.length) return false;
+  if (!inputIds.length || inputIds.length > 32 || input.inputId !== inputIds[0] || new Set(inputIds).size !== inputIds.length) return false;
+  // Managed-project post-edit hooks add completedWrite custody when available.
+  // Scratch projects do not have that hook provenance; their approved operation
+  // ledger below is still the host-authenticated receipt. A partial custody
+  // batch is never optional.
+  if (writes.length && writes.length !== inputIds.length) return false;
   const operationIds: string[] = [];
   for (const inputId of inputIds) {
     if (!inputId.startsWith('operation-result:')) return false;
     const operationId = inputId.slice('operation-result:'.length);
-    if (!operationId || writes.filter(write => write.inputId === inputId && write.operationId === operationId).length !== 1) return false;
+    if (!operationId || (writes.length && writes.filter(write => write.inputId === inputId && write.operationId === operationId).length !== 1)) return false;
     operationIds.push(operationId);
   }
   return new Set(operationIds).size === operationIds.length ? { inputIds, operationIds } : false;
