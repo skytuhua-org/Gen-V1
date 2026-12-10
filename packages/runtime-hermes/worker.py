@@ -513,6 +513,31 @@ class ACPStreamParser:
             # exact release, but never rescanned for every incoming byte.
             def tail_probe_step(char):
                 stage = state.setdefault("tail_stage", "start")
+                if state.get("tail_probe_comment") == "line":
+                    if char == "\n":
+                        state["tail_probe_comment"] = None
+                    return "incomplete", None
+                if state.get("tail_probe_comment") == "block":
+                    if state.get("tail_probe_block_star"):
+                        if char == "/":
+                            state["tail_probe_comment"] = None
+                        state["tail_probe_block_star"] = char == "*"
+                    else:
+                        state["tail_probe_block_star"] = char == "*"
+                    return "incomplete", None
+                if state.get("tail_probe_slash"):
+                    state["tail_probe_slash"] = False
+                    if char == "/":
+                        state["tail_probe_comment"] = "line"
+                        return "incomplete", None
+                    if char == "*":
+                        state["tail_probe_comment"] = "block"
+                        state["tail_probe_block_star"] = False
+                        return "incomplete", None
+                    return "mismatch", None
+                if stage in ("start", "after_comma", "pre_colon", "pre_value") and char == "/":
+                    state["tail_probe_slash"] = True
+                    return "incomplete", None
                 if stage in ("start", "after_comma"):
                     if char in " \t\r\n":
                         return "incomplete", None
@@ -564,6 +589,9 @@ class ACPStreamParser:
                     state["tail_probe_bytes"] = 0
                     state["tail_stage"] = "start"
                     state["tail_key_index"] = 0
+                    state["tail_probe_comment"] = None
+                    state["tail_probe_slash"] = False
+                    state["tail_probe_block_star"] = False
                     end, release = self._scan_invalid_object(text[cursor:], final)
                     return cursor + end, release
             if final and state["tail_probe_parts"]:
@@ -636,7 +664,7 @@ class ACPStreamParser:
                                     state["in_string"] = True
                                     state["escape"] = False
                                 elif char == "/":
-                                    state["tail_public_slash"] = True
+                                    state["tail_public_probe_slash"] = True
                                 elif char in "{[":
                                     state["tail_public_stack"].append(char)
                                     if len(state["tail_public_stack"]) > 1024:
@@ -661,7 +689,21 @@ class ACPStreamParser:
                     elif state["tail_public_stack"]:
                         capture_public(char)
                         process_structure = True
-                        if state.get("tail_public_comment") == "line":
+                        if state.get("tail_public_probe_slash"):
+                            state["tail_public_probe_slash"] = False
+                            process_structure = False
+                            if char == "/":
+                                state["tail_public_comment"] = "line"
+                            elif char == "*":
+                                state["tail_public_comment"] = "block"
+                                state["tail_public_block_star"] = False
+                            else:
+                                # A slash-led token that is not a comment cannot be
+                                # valid JSON structure. Treat the opener as bounded
+                                # prose instead of letting it hold later reply bytes.
+                                state["tail_public_stack"] = []
+                                state["tail_public_scalar"] = True
+                        elif state.get("tail_public_comment") == "line":
                             if char == "\n":
                                 state["tail_public_comment"] = None
                             process_structure = False
@@ -674,16 +716,20 @@ class ACPStreamParser:
                                 state["tail_public_block_star"] = char == "*"
                             process_structure = False
                         elif state.get("tail_public_slash"):
+                            commentable = state.get("tail_public_slash_commentable")
                             state["tail_public_slash"] = False
-                            if char == "/":
+                            state["tail_public_slash_commentable"] = False
+                            if commentable and char == "/":
                                 state["tail_public_comment"] = "line"
                                 process_structure = False
-                            elif char == "*":
+                            elif commentable and char == "*":
                                 state["tail_public_comment"] = "block"
                                 state["tail_public_block_star"] = False
                                 process_structure = False
                         elif char == "/":
+                            previous = state["tail_public_parts"][-2] if len(state["tail_public_parts"]) >= 2 else ""
                             state["tail_public_slash"] = True
+                            state["tail_public_slash_commentable"] = previous in " \t\r\n{[,"
                             process_structure = False
                         if process_structure:
                             if char == '"':
@@ -744,8 +790,10 @@ class ACPStreamParser:
                                 state["tail_public_scalar"] = False
                                 state["tail_public_stack"] = []
                                 state["tail_public_probe"] = None
+                                state["tail_public_probe_slash"] = False
                                 state["tail_public_comment"] = None
                                 state["tail_public_slash"] = False
+                                state["tail_public_slash_commentable"] = False
                                 state["tail_public_block_star"] = False
                                 end, tail_release = self._scan_invalid_object(text[index + 1:], final)
                                 if tail_release:
@@ -1067,7 +1115,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_array_depth": 0, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False, "tail_public_value": False, "tail_public_parts": [], "tail_public_bytes": 0, "tail_public_expect": False, "tail_public_scalar": False, "tail_public_stack": [], "tail_public_probe": None, "tail_public_comment": None, "tail_public_slash": False, "tail_public_block_star": False}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_probe_comment": None, "tail_probe_slash": False, "tail_probe_block_star": False, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_array_depth": 0, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False, "tail_public_value": False, "tail_public_parts": [], "tail_public_bytes": 0, "tail_public_expect": False, "tail_public_scalar": False, "tail_public_stack": [], "tail_public_probe": None, "tail_public_probe_slash": False, "tail_public_comment": None, "tail_public_slash": False, "tail_public_slash_commentable": False, "tail_public_block_star": False}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)

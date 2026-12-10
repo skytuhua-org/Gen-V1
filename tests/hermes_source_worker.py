@@ -567,6 +567,47 @@ class ACPStreamParserFixture(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0].id, 'good')
 
+    def test_comment_carrying_orphan_function_tail_stays_closed(self):
+        malformed = '{"type":"function","function": function /* unterminated }'
+        nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for tail in (
+            ' /*x*/"function":[' + nested + '] answer',
+            ' //x\n"function":[' + nested + '] answer',
+            ' /*x*/"function"/*x*/:/*x*/[' + nested + '] answer',
+        ):
+            for parts in ((malformed + tail,), (malformed, tail)):
+                with self.subTest(tail=tail, parts=len(parts)):
+                    parser = self.worker_module.ACPStreamParser(self.extract)
+                    out = []
+                    for part in parts:
+                        out.extend(parser.feed(part))
+                    out.extend(parser.flush())
+                    self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ' answer')
+                    self.assertFalse([item for kind, item in out if kind == 'tool_call'])
+
+    def test_slash_led_labeled_brace_prose_does_not_hide_later_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for value in ('{/usr/bin visible answer ', '{ /usr/bin visible answer '):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value)
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_unquoted_url_inside_labeled_example_does_not_hide_later_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        value = '{"x": http://example.com/a} visible answer '
+        out = self.parse([malformed + orphan + ', "Result": ' + value + good])
+        self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value)
+        calls = [item for kind, item in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
     def test_inner_interrupted_array_close_does_not_expose_outer_entries(self):
         malformed = '{"id":"x","type":"function" , }'
         bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
@@ -671,6 +712,11 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": { /* } */ "x": ' + bad_call + ' } visible answer ' + good_call,
             unresolved_malformed + ' "function":[' + unresolved_nested + '] answer',
             unresolved_malformed + ' "function":' + unresolved_nested + ' answer',
+            unresolved_malformed + ' /*x*/"function":[' + unresolved_nested + '] answer',
+            unresolved_malformed + ' //x\n"function":[' + unresolved_nested + '] answer',
+            unresolved_malformed + ' /*x*/"function"/*x*/:/*x*/[' + unresolved_nested + '] answer',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {/usr/bin visible answer ' + good_call,
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"x": http://example.com/a} visible answer ' + good_call,
             malformed + ' "function" means ordinary prose',
             malformed + ' "function": ordinary prose',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',
