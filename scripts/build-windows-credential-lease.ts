@@ -83,8 +83,8 @@ export async function buildWindowsCredentialLease(outputDirectory = join(root, '
     await recordCredentialLeaseBuild(artifact, sourcePath, builder, cache, compileInputs);
     return artifact;
   } finally {
-    await rm(extract, { recursive: true, force: true });
-    await rm(compileDirectory, { recursive: true, force: true });
+    await rm(extract, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
+    await rm(compileDirectory, { recursive: true, force: true, maxRetries: 20, retryDelay: 250 });
   }
 }
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

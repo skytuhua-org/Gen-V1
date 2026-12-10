@@ -84,7 +84,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
  // Empty-transcript gate (issue #1724): the trigger is disabled and the shortcut is a no-op
  // while the transcript has no messages; emptiness is observed on the transcript DOM so all
  // three mount points (canvas, embedded, scoped) share one source of truth.
- const [empty,setEmpty]=useState(true);
+ const [empty,setEmpty]=useState(true),[transcriptVersion,setTranscriptVersion]=useState(0);
  // The bar overlays pane chrome and can be clipped by narrow split surfaces: cap its
  // width to the measured conversation width so the field never hides inside the clip.
  const [barMax,setBarMax]=useState<number|null>(null);
@@ -145,6 +145,32 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   if(!root||!active)return;
   return registerFindShortcut({scope:root,transcript,empty,extraRoot:headerTarget,show:element=>showFromShortcut.current(element)});
  },[active,empty,scope,transcript,headerTarget]);
+ // Error-boundary recovery can replace the transcript element without any
+ // commit from this sibling component, while the ref object itself remains
+ // stable. Watch the stable owner scope for identity/connectivity changes and
+ // version them into the scan effect below; otherwise Find keeps observing the
+ // discarded transcript and never searches the recovered messages. Scope refs
+ // can be unavailable during the first child layout pass, so attachment is a
+ // lazy no-op on later renders rather than a one-shot mount attempt.
+ const transcriptObserver=useRef<{root:HTMLElement;observer:MutationObserver}|null>(null);
+ useLayoutEffect(()=>{
+  const root=scope.current;
+  if(!root||transcriptObserver.current?.root===root)return;
+  transcriptObserver.current?.observer.disconnect();
+  let attached=transcript.current,connected=attached?.isConnected??false;
+  const observer=new MutationObserver(()=>{
+   const next=transcript.current,nextConnected=next?.isConnected??false;
+   if(next===attached&&nextConnected===connected)return;
+   attached=next;connected=nextConnected;
+   setTranscriptVersion(value=>value+1);
+  });
+  observer.observe(root,{childList:true,subtree:true});
+  transcriptObserver.current={root,observer};
+ });
+ useLayoutEffect(()=>()=>{
+  transcriptObserver.current?.observer.disconnect();
+  transcriptObserver.current=null;
+ },[transcriptObserver]);
  useLayoutEffect(()=>{
   if(open){input.current?.focus();return;}
   if(!restoreFocus.current)return;
@@ -168,7 +194,7 @@ export function useConversationFindControls({ownerKey,transcript,scope,active=tr
   };
   scan();const stopScan=coalescedTranscriptScan(root,()=>Boolean(query),scan);
   return()=>{stopScan();highlightConversation(root.ownerDocument,id,[],-1);};
- },[open,active,query,includeSurfaces,ownerKey,transcript,id,jump]);
+ },[open,active,query,includeSurfaces,ownerKey,transcript,transcriptVersion,id,jump]);
  const triggerButton=active?<button ref={trigger} type="button" className="quiet conversation-find-trigger" aria-label="Find in conversation" disabled={empty} aria-disabled={empty||undefined} aria-keyshortcuts={empty?undefined:ariaKeyShortcuts(['find-in-conversation'])} title={empty?'No messages to search':`Find in conversation (${shortcutKeys('Ctrl+F')})`} onClick={event=>{opener.current=event.currentTarget;setOpen(true);}}><Search size={14}/></button>:null;
  const bar=active?<div className={`conversation-find${frameMounted?' conversation-find-frame':''}`} style={barMax?{maxWidth:barMax}:undefined} role="search" aria-label="Find in conversation" onKeyDown={event=>{
   if(event.nativeEvent.isComposing||event.keyCode===229)return;
