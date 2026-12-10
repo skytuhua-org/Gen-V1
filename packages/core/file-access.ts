@@ -111,7 +111,10 @@ foreach ($encodedPath in '${encoded}' -split ';') {
   $path = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($encodedPath))
   try { $item = Get-Item -LiteralPath $path -Force -ErrorAction Stop } catch { exit 10 }
   if (($item.Attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { exit 11 }
-  try { $acl = Get-Acl -LiteralPath $path -ErrorAction Stop } catch { exit 12 }
+  try {
+    if ($item.PSIsContainer) { $acl = [System.IO.Directory]::GetAccessControl($path) }
+    else { $acl = [System.IO.File]::GetAccessControl($path) }
+  } catch { Write-Output "12|$path|$($_.Exception.GetType().FullName): $($_.Exception.Message)"; exit 12 }
   function ConvertTo-SidText($identity) {
     if ($null -eq $identity) { return $null }
     if ($identity -is [System.Security.Principal.SecurityIdentifier]) { return $identity.Value }
