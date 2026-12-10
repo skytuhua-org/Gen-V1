@@ -141,8 +141,9 @@ export function useModelCatalog({
   const markExplicitModelChoice=useCallback(()=>{
     const resolution=modelResolutionRef.current;
     // R05: a composer pick under a project default never rewrites the global default.
-    if(!pickWritesGlobalDefault(resolution)){const next={...resolution,source:'explicit' as ModelSource,reasoningDropped:false};modelResolutionRef.current=next;setModelResolution(next);return;}
+    if(!pickWritesGlobalDefault(resolution)){const next={...resolution,source:'explicit' as ModelSource,reasoningDropped:false};modelResolutionRef.current=next;setModelResolution(next);return false;}
     if(resolution.source&&resolution.source!=='bound'){const next={...resolution,source:'explicit' as ModelSource};modelResolutionRef.current=next;setModelResolution(next);}
+    return true;
   },[]);
 
   useEffect(()=>onAccountCatalogChanged(async target=>{

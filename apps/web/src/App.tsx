@@ -805,7 +805,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     setModelId(id);
     const ownerKey=thread?.id??'new';
     await journalWrite(modelChoiceKey(ownerKey),id).catch(()=>reportError('The model choice could not be saved.'));
-    markExplicitModelChoice();
+    if(!markExplicitModelChoice())return;
     void command('settings.update', { modelId: id }).then(() => refresh()).catch(error => reportError(messageOf(error)));
   };
 
