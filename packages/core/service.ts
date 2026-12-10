@@ -103,8 +103,9 @@ import { nativeContextProjectionSchema, inferenceBudgetSchema, INPUT_BATCH_LIMIT
 import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
+import {ServiceControlFacade, controlThreadOwner} from './service-control.ts';
 import type {ControlDriverOperations} from './desktop-control.ts';
-import {controlTargetIdentityV1Schema, controlModeSchema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
+import {controlTargetIdentityV1Schema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
 import {hostname} from 'node:os';
 import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1} from '../contracts/source-selection.ts';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
@@ -249,6 +250,7 @@ export class Service {
   readonly sourceWorkbench: SourceWorkbench;
   readonly controlConsent: BrowserConsentHost;
   readonly controlRuntime: ControlRuntime;
+  private readonly controlFacade: ServiceControlFacade;
   private readonly controlDevice: { deviceId: string; sessionId: string };
   readonly research:PersonalResearchRepository;
   readonly planning: PlanningCoordinator;
@@ -438,8 +440,14 @@ export class Service {
     this.controlRuntime = new ControlRuntime(store, this.controlConsent, { registry: hostControlDriverRegistry, device: this.controlDevice, artifactRoot: store.dataDir, currentOwner: threadId => {
       if (this.closed) return null;
       const thread = store.get<Thread>('thread', threadId);
-      return thread && !store.get('archivedThread', threadId) ? this.controlOwner(thread) : null;
+      return thread && !store.get('archivedThread', threadId) ? controlThreadOwner(thread) : null;
     } });
+    this.controlFacade = new ServiceControlFacade({
+      isClosed: () => this.closed,
+      thread: threadId => this.thread(threadId),
+      controlRuntime: this.controlRuntime,
+      controlConsent: this.controlConsent,
+    });
     this.sourceWorkbench = new SourceWorkbench(store, requestId => this.requestCustody.release(requestId, 'cancelled'), {
       requestContextEnabled: () => this.requestContextEnabled(),
       readVerificationCurrent: async threadId => this.readVerificationBasis(threadId),
@@ -836,86 +844,25 @@ export class Service {
     this.thread(threadId); return this.programHost.range(threadId, programId, resultRef, range);
   }
 
-  /** M16 C3/C4: the single approved driver attaches through host composition
-   * (the private desktop sidecar channel), never through a command or tool. */
   attachControlDriver(driver: ControlDriverOperations, registrations: readonly ControlDriverRegistrationV1[]): void {
-    this.assertControlOpen();
-    for (const registration of registrations) {
-      try { hostControlDriverRegistry.register(registration); }
-      catch (error) {
-        if (error instanceof HarnessError && error.code === 'REGISTRY_CONFLICT') continue;
-        throw error;
-      }
-    }
-    this.controlRuntime.attachDriver(driver);
+    this.controlFacade.attachDriver(driver, registrations);
   }
-  detachControlDriver(): void { this.controlRuntime.detachDriver(); }
+  detachControlDriver(): void { this.controlFacade.detachDriver(); }
 
-  private assertControlOpen(): void {
-    if (this.closed) throw new HarnessError('CANCELLED_RUN', 'The workspace has closed.');
-  }
-
-  private controlOwner(thread: Thread): ToolOwner {
-    return { ...ownerFor(thread), runId: null };
-  }
-
-  /** S02/U02: approved-driver candidate targets for a pending consent. */
   async controlTargets(threadId: string, mode: unknown) {
-    this.assertControlOpen();
-    const parsed = controlModeSchema.parse(mode);
-    const owner = this.controlOwner(this.thread(threadId));
-    const pending = this.controlConsent.surfaceModel(threadId).pendingConsent;
-    if (pending?.state !== 'PENDING' || pending.mode !== parsed || !isDeepStrictEqual(pending.owner, owner)) {
-      throw new HarnessError('CAPABILITY_DENIED', 'Target selection requires a pending consent for this mode.');
-    }
-    const offer = await this.controlRuntime.targets(parsed, threadId, pending.consentId);
-    try {
-      this.assertControlOpen();
-      const currentOwner = this.controlOwner(this.thread(threadId));
-      const control = this.controlConsent.surfaceModel(threadId);
-      if (control.state !== 'consent' || control.pendingConsent?.consentId !== pending.consentId ||
-          !isDeepStrictEqual(pending.owner, currentOwner)) {
-        throw new HarnessError('CAPABILITY_DENIED', 'The consent changed while selecting targets.');
-      }
-      this.controlRuntime.recordTargetOffer(threadId, offer);
-      return { candidates: offer.candidates, control };
-    } catch (error) {
-      void this.controlRuntime.discardTargetOffer(threadId, offer.offer);
-      throw error;
-    }
+    return this.controlFacade.targets(threadId, mode);
   }
 
-  /** S05: a consented observation only — bytes stay under the host artifact
-   * root and the store keeps the digest (S08). */
   async controlCapture(threadId: string) {
-    this.assertControlOpen();
-    this.thread(threadId);
-    return this.controlRuntime.capture(threadId);
+    return this.controlFacade.capture(threadId);
   }
 
-  /** Fresh observation straight from the driver for pre-dispatch binding. */
   async controlObserve(threadId: string) {
-    this.assertControlOpen();
-    this.thread(threadId);
-    const { observation } = await this.controlRuntime.observe(threadId);
-    return { observation };
+    return this.controlFacade.observe(threadId);
   }
 
-  /** One consent-admitted input action through the serialized dispatcher;
-   * the durable 'controlAction' record lands after settle (D05/M02). The
-   * observation is re-taken from the driver here — client-supplied
-   * observations are never dispatch authority (S06). */
   async controlAction(threadId: string, input: { action?: unknown; parameters?: unknown }) {
-    this.assertControlOpen();
-    const thread = this.thread(threadId);
-    const owner = this.controlOwner(thread);
-    const { grantId, observation } = await this.controlRuntime.observe(threadId);
-    return this.controlRuntime.action(threadId, owner, {
-      grantId,
-      action: String(input.action ?? ''),
-      parameters: input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters) ? input.parameters as Record<string, unknown> : {},
-      observation,
-    });
+    return this.controlFacade.action(threadId, input);
   }
   hasGate(threadId: string): boolean { return this.store.all<InputRequest>("request", threadId).some(r => r.status === "pending"); }
   private isAccountBound(thread:Thread):boolean {
@@ -1667,7 +1614,7 @@ export class Service {
     if(command.type==='control.request')return this.store.command(command,()=>{
       const thread=this.thread(command.threadId!),mode=p.mode;
       if(mode!=='FRESH_VERIFICATION_BROWSER'&&mode!=='CONSENTED_EXISTING_TAB'&&mode!=='SELECTED_DESKTOP_APPLICATION')throw new HarnessError('INVALID_INPUT','Choose a control mode.');
-      const owner=this.controlOwner(thread);
+      const owner=controlThreadOwner(thread);
       const OPS=['CLICK','TYPE','KEYPRESS','UPLOAD','DOWNLOAD','NAVIGATE'] as const;
       const operations=Array.isArray(p.operations)?p.operations.filter((o):o is (typeof OPS)[number]=>typeof o==='string'&&(OPS as readonly string[]).includes(o)):[];
       void this.controlRuntime.discardTargetOffer(thread.id);
@@ -1678,7 +1625,7 @@ export class Service {
       const thread=this.thread(command.threadId!);
       const consentId=text(p,'consentId',200);
       const target=controlTargetIdentityV1Schema.parse(p.target);
-      const owner=this.controlOwner(thread);
+      const owner=controlThreadOwner(thread);
       const grant=this.controlRuntime.grant(consentId,owner,target);
       return {grant,control:this.controlConsent.surfaceModel(thread.id)};
     });
