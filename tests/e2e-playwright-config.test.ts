@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { e2ePlaywrightConfig } from './e2e/playwright-config-factory.ts';
+import { e2ePlaywrightConfig, resolveE2eOutputDir } from './e2e/playwright-config-factory.ts';
 import { browserSuites, shardBrowserSuites } from '../scripts/browser-suites.ts';
 
 const env = 'GEN_E2E_FACTORY_OUTPUT_TEST';
@@ -48,6 +48,60 @@ it('materializes the reviewed output, timeout, and Corepack invocation parity', 
   expect(visual.expect).toBeUndefined();
   const usage = (await import('./e2e/usage-context.playwright.config.ts')).default;
   expect(usage.webServer).toMatchObject({ command: 'corepack pnpm exec vite --host 127.0.0.1 --port 5413 --strictPort' });
+});
+
+it('preserves the original per-spec contracts inside consolidated core lanes', async () => {
+  const flow = (await import('./e2e/app-core-flow.playwright.config.ts')).default;
+  expect(flow.expect).toBeUndefined();
+  expect(flow.outputDir).toBe(resolve(import.meta.dirname, '..', 'test-results'));
+  expect(flow.projects).toEqual([
+    expect.objectContaining({ name: 'plan-presentation', testMatch: 'plan-presentation.spec.ts', timeout: 30000, expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'history-menu', testMatch: 'history-menu.spec.ts' }),
+    expect.objectContaining({ name: 'resume-interruption', testMatch: 'resume-interruption.spec.ts' }),
+    expect.objectContaining({ name: 'network-proxy-settings', testMatch: 'network-proxy-settings.spec.ts' }),
+  ]);
+  for (const project of flow.projects!.slice(1)) {
+    expect(project).not.toHaveProperty('timeout');
+    expect(project).not.toHaveProperty('expect');
+  }
+
+  const media = (await import('./e2e/app-core-media.playwright.config.ts')).default;
+  expect(media.projects).toEqual([
+    expect.objectContaining({ name: 'fidelity', testMatch: ['progressive-fidelity.spec.ts', 'graph-fidelity.spec.ts', 'signing-fidelity.spec.ts'], expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'floating', testMatch: ['planning-ui.spec.ts', 'floating-windows.spec.ts'], timeout: 45000, expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'smooth-operational', testMatch: 'operational-smoothness.spec.ts', timeout: 45000, expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'smooth-pdf', testMatch: ['document-smoothness.spec.ts', 'image-compare.spec.ts'], timeout: 45000, expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 't3-centered', testMatch: 't3-centered.spec.ts', timeout: 45000, expect: { timeout: 15000 } }),
+  ]);
+
+  expect(media.projects![0]).not.toHaveProperty('timeout');
+
+  const shell = (await import('./e2e/app-core-shell.playwright.config.ts')).default;
+  expect(shell.projects).toEqual([expect.objectContaining({ name: 'shell', testMatch: 'frontend.spec.ts', expect: { timeout: 15000 } })]);
+  expect(shell.projects![0]).not.toHaveProperty('timeout');
+  const tasks = (await import('./e2e/app-core-tasks.playwright.config.ts')).default;
+  expect(tasks.projects).toEqual([
+    expect.objectContaining({ name: 'pdf', testMatch: 'document-preview.spec.ts', timeout: 45000, expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'everyday', testMatch: 'everyday-ui.spec.ts', timeout: 45000, expect: { timeout: 15000 } }),
+    expect.objectContaining({ name: 'task-interface', testMatch: ['task-interface.spec.ts', 'artifact-style.spec.ts'], expect: { timeout: 15000 } }),
+  ]);
+  expect(tasks.projects![2]).not.toHaveProperty('timeout');
+
+  const interaction = (await import('./e2e/ui-shell-core-interaction.playwright.config.ts')).default;
+  expect(interaction.outputDir).toBe(resolve(import.meta.dirname, '..', '.harness-ui-shell', 'overlays'));
+  expect(interaction.projects).toEqual([
+    expect.objectContaining({ name: 'ui-shell-controls', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-ui-shell', 'controls') }),
+    expect.objectContaining({ name: 'ui-shell-overlays', timeout: 20000, outputDir: resolve(import.meta.dirname, '..', '.harness-ui-shell', 'overlays') }),
+  ]);
+  const pickers = (await import('./e2e/ui-shell-core-pickers.playwright.config.ts')).default;
+  expect(pickers.outputDir).toBe(resolve(import.meta.dirname, '..', '.harness-ui-shell', 'project-picker'));
+  expect(pickers.projects).toEqual([
+    expect.objectContaining({ name: 'project-picker', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-ui-shell', 'project-picker') }),
+    expect.objectContaining({ name: 'saved-layout-chooser', timeout: 15000, outputDir: resolve(import.meta.dirname, '..', '.harness-layout') }),
+  ]);
+
+  vi.stubEnv('PROJECT_EVIDENCE_DIR', 'custom-picker-output');
+  expect(resolveE2eOutputDir('../../.harness-ui-shell/project-picker', 'PROJECT_EVIDENCE_DIR')).toBe(resolve(import.meta.dirname, 'e2e', 'custom-picker-output'));
 });
 
 it('keeps consolidated core suite coverage split across scheduled shards', () => {
