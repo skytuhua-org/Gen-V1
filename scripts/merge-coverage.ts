@@ -152,8 +152,9 @@ export function coverageThresholdViolations(summary:CoverageScopeSummary,thresho
   for(const key of ['statements','functions','branches'] as const){
     const minimum=thresholds[key];
     if(minimum===undefined)continue;
-    const actual=summary[key].pct;
-    if(actual+1e-9<minimum)violations.push(`${scopeName} ${key} coverage ${actual}% is below the ${minimum}% threshold (${summary[key].covered}/${summary[key].total})`);
+    const metric=summary[key];
+    const actualRatio=metric.total?(metric.covered/metric.total)*100:100;
+    if(actualRatio+1e-9<minimum)violations.push(`${scopeName} ${key} coverage ${metric.pct}% is below the ${minimum}% threshold (${metric.covered}/${metric.total})`);
   }
   return violations;
 }

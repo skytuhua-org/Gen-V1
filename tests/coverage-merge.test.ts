@@ -2,7 +2,7 @@ import {describe,expect,it} from 'vitest';
 import {mkdtempSync,mkdirSync,writeFileSync,readFileSync,existsSync,rmSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {mergeCoverageMaps,mergeCoverageShards,normalizeCoverageKey,summarizeCoverageMap} from '../scripts/merge-coverage.ts';
+import {coverageThresholdViolations,mergeCoverageMaps,mergeCoverageShards,normalizeCoverageKey,summarizeCoverageMap} from '../scripts/merge-coverage.ts';
 
 const entry=(hits:Record<string,number>,mapSeed='shared')=>({
   path:'x',
@@ -151,6 +151,18 @@ describe('coverage shard aggregation (#3731)',()=>{
     }finally{rmSync(dir,{recursive:true,force:true});}
   });
 
+  it('uses unrounded coverage ratios for threshold decisions',()=>{
+    const summary={
+      files:1,
+      statements:{covered:16999,total:20000,pct:85},
+      functions:{covered:17000,total:20000,pct:85},
+      branches:{covered:16999,total:20000,pct:85},
+    };
+    const violations=coverageThresholdViolations(summary,{statements:85,functions:85,branches:85},'server-core');
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('server-core statements coverage 85% is below the 85% threshold (16999/20000)');
+    expect(violations[1]).toContain('server-core branches coverage 85% is below the 85% threshold (16999/20000)');
+  });
   it('refuses to publish a partial aggregate when a shard is missing',()=>{
     const dir=fixture([1,2,4]);
     try{
