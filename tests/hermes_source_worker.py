@@ -98,7 +98,7 @@ def scripted_acp() -> None:
                     "acpPreamble": "active ACP agent backend" in prompt,
                     "toolContract": "Available tools (OpenAI function schema)." in prompt or "Tools; emit only <tool_call>" in prompt,
                     "compactToolContract": "Tools; emit only <tool_call>" in prompt,
-                    "compactToolSchema": "host_gate(...): A fixture gate" in prompt,
+                    "compactToolSchema": "host_gate(path:string; edits:{find:string len1..100000; replace:string len<=100000}[] items1..100): A fixture gate" in prompt,
                     "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
                     "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
                     "system": "plain lane system" in prompt,
@@ -813,7 +813,7 @@ class WorkerFixture(unittest.TestCase):
         full_shape = json.loads(settled["result"]["final_response"])
         self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
         tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
-            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}},
+            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "additionalProperties": False, "required": ["edits", "path"], "properties": {"path": {"type": "string"}, "edits": {"minItems": 1, "maxItems": 100, "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["find", "replace"], "properties": {"find": {"type": "string", "minLength": 1, "maxLength": 100000}, "replace": {"type": "string", "maxLength": 100000}}}}}}},
             {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},
         ], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
         self.request("agent.start", tool_params)
@@ -827,7 +827,7 @@ class WorkerFixture(unittest.TestCase):
         fallback_params = dict(tool_params)
         fallback_params["ctx"] = {"threadId": "fallback-tool-shape", "runId": "four"}
         fallback_params["sessionPath"] = self.session_path("fallback-tool-shape")
-        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "properties": {"value": {"type": "string"}}}}}}]
+        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "oneOf": [{"type": "string"}], "properties": {"value": {"type": "string"}}}}}}]
         self.request("agent.start", fallback_params)
         fallback_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
         self.assertFalse(fallback_shape["compactToolContract"])
