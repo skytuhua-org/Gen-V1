@@ -214,10 +214,10 @@ describe('M05 bounded extraction validation', () => {
   const options = { assertedBy: 'project-extractor', observedAt: stamp };
 
   it('returns proposals with exact source custody and never promotes inferred claims into accepted facts', () => {
-    const value = validateMemoryExtraction(cut(), [candidate()], { ...options, usage: { modelCalls: 1, inputTokens: 44, outputTokens: 12, cost: 0.004 } });
+    const value = validateMemoryExtraction(cut(), [candidate()], { ...options, usage: { modelCalls: 1, inputTokens: 44, outputTokens: 12, cacheReadTokens: 20, cacheWriteTokens: 6, cost: 0.004 } });
     expect(value.items).toHaveLength(1);
     expect(value.items[0]).toMatchObject({ scope: 'PROJECT', state: 'PROPOSED', kind: 'FACT', sourceRefs: [source().ref], reviewDecision: null, assertedBy: { kind: 'AGENT', id: 'project-extractor' } });
-    expect(value.usage).toMatchObject({ modelCalls: 1, inputTokens: 44, outputTokens: 12, cost: 0.004 });
+    expect(value.usage).toMatchObject({ modelCalls: 1, inputTokens: 44, outputTokens: 12, cacheReadTokens: 20, cacheWriteTokens: 6, cost: 0.004 });
     expect(value.usage.inputBytes).toBeGreaterThan(0); expect(value.usage.outputBytes).toBeGreaterThan(0);
   });
 

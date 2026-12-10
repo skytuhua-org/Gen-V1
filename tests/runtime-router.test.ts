@@ -17,7 +17,7 @@ const input=(modelId='openai/model'):StartRun=>({threadId:'thread',runId:'run',e
 function adapter(){
  let callbacks:RuntimeCallbacks;
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
- return {runtime,event:(type:string)=>callbacks.onEvent({...input(),type}),tool:()=>callbacks.onTool({name:'ui_inspect',args:{}},input())};
+ return {runtime,event:(type:string,extra:Record<string,unknown>={})=>callbacks.onEvent({...input(),...extra,type}),tool:()=>callbacks.onTool({name:'ui_inspect',args:{}},input())};
 }
 function fixture(accounts?:RuntimeAccountResolver){
  const pi=adapter(),official=adapter(),callbacks:RuntimeCallbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))};
@@ -30,6 +30,16 @@ it('passes model-only input projection only into the Pi native adapter',()=>{
  createRuntime({dataDir:root,modelOnly:true,projectSemanticInput:true},{pi:piFactory,official:officialFactory});
  expect(piFactory).toHaveBeenCalledWith({dataDir:root,modelOnly:true,projectSemanticInput:true});
  expect(officialFactory).toHaveBeenCalledExactlyOnceWith({dataDir:root,modelOnly:true});
+});
+
+it('caps context-auxiliary output at the host boundary',async()=>{
+ const pi=adapter(),official=adapter(),callbacks:RuntimeCallbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))};
+ const runtime=createRuntime({dataDir:root,purpose:'context-auxiliary'},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure(callbacks);
+ const run=input('openai/model');await runtime.start(run);
+ pi.event('assistant.delta',{delta:'x'.repeat(16*1024+1)});
+ expect(callbacks.onEvent).toHaveBeenCalledWith({...run,type:'error',code:'CONTEXT_AUXILIARY_OUTPUT_LIMIT',message:'The context auxiliary output exceeded its output limit.'});
+ expect(pi.runtime.cancel).toHaveBeenCalledWith(run);
+ await runtime.dispose();
 });
 
 it('passes eval retry parity only into the Pi native adapter',()=>{

@@ -7,7 +7,8 @@ import type { ProgramExecutor, PythonKernelIdentity } from '../contracts/tool-pr
 import { Store, digest } from '../storage/store.ts';
 import { ToolDisclosure } from './tool-disclosure.ts';
 import { PrivateToolResults } from './tool-results.ts';
-import { ToolPrograms, storedToolPrograms, toolProgramStoreRow, type ToolProgramResult } from './tool-programs.ts';
+import { ToolPrograms, type ToolProgramResult } from './tool-programs.ts';
+import { storedToolPrograms, toolProgramStoreRow } from './tool-programs-state.ts';
 import { PythonKernels, PYTHON_RESET_NOTICE, pythonKernelKey, storedPythonKernels, type PythonKernelFactory } from './python-kernels.ts';
 import { createToolProgramFlags, type M12FlagKey } from './capability-flags.ts';
 import type { ToolAuthority } from './tool-authority.ts';

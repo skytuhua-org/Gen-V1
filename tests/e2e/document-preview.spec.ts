@@ -147,7 +147,7 @@ test('cyclic Kids and parent chains receive a fast explicit page-tree denial', a
   expect(results).toEqual([expect.stringContaining('Invalid PDF page tree'), expect.stringContaining('Invalid PDF page tree')]);
 });
 
-test('draft abort and the hard deadline reject requests while the shared worker and Settings remain usable', async ({ page }) => {
+test('draft abort stays request-local and the hard deadline replaces the draft worker while Settings remain usable', async ({ page }) => {
   test.setTimeout(40_000);
   const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await observeDraftWorkersBeforeLoad(page); await page.goto('/');
   await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
@@ -167,7 +167,14 @@ test('draft abort and the hard deadline reject requests while the shared worker 
   const result = await pending;
   expect(result.aborted).toBe('AbortError'); expect(result.timedOut).toContain('time limit');
   expect(result.elapsed).toBeGreaterThanOrEqual(14_000); expect(result.elapsed).toBeLessThan(18_000);
-  expect(await page.evaluate(() => (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.map(worker => worker.terminated))).toEqual([false]);
+  await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
+  const replacement = await page.evaluate(async original => {
+    Object.assign(window, { __holdDraftRequests: false });
+    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const draft = await createPdfDraft(new Uint8Array(original));
+    return { draftBytes: draft.bytes.length, terminated: (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.map(worker => worker.terminated) };
+  }, Array.from(bytes));
+  expect(replacement.draftBytes).toBeGreaterThan(0); expect(replacement.terminated).toEqual([true, false]);
 });
 
 test('replacement state and unmount reuse the shared draft worker without per-edit worker churn', async ({ page }) => {

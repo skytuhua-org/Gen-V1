@@ -18,6 +18,8 @@ interface ClientOptions {
  onFailure?:(error:Error)=>void;
 }
 const MAX_FRAME_BYTES=32*1024*1024;
+const MAX_STDERR_TAIL_CHARS=4096;
+const MAX_STDERR_DIAGNOSTIC_CHARS=800;
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
 
@@ -34,6 +36,7 @@ export class HermesClient {
  private stopping?:Promise<void>;
  private closed=false;
  private buffer='';
+ private stderrTail='';
  private pending=new Map<string,Pending>();
  private hostCalls=new Set<Promise<unknown>>();
  private guard?:Promise<void>;
@@ -52,7 +55,7 @@ export class HermesClient {
    const child=spawn(python.executable,python.args,{cwd:home,env:environment(home),windowsHide:true,detached:process.platform!=='win32',stdio:['pipe','pipe','pipe']});this.child=child;
    child.stdout.setEncoding('utf8');child.stdout.on('data',(chunk:string)=>this.receive(chunk));
    child.stdout.on('error',()=>this.fail('HERMES_PIPE'));
-   child.stderr.on('data',()=>{});child.stderr.on('error',()=>this.fail('HERMES_PIPE'));
+   child.stderr.setEncoding('utf8');child.stderr.on('data',(chunk:string)=>{this.stderrTail=(this.stderrTail+chunk).slice(-MAX_STDERR_TAIL_CHARS);});child.stderr.on('error',()=>this.fail('HERMES_PIPE'));
    child.stdin.on('error',()=>this.fail('HERMES_PIPE'));
    child.on('error',()=>this.fail('HERMES_START_FAILED'));
    child.once('exit',()=>{if(!this.closed)this.fail('HERMES_EXITED');});
@@ -99,8 +102,12 @@ export class HermesClient {
    try{this.send({id,method,params});}catch(error){clearTimeout(timer);this.pending.delete(id);reject(error);}
   });
  }
+ private stderrDiagnostic():string {
+  const text=this.stderrTail.replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g,'').replace(/\s+/g,' ').trim();
+  return text?' Worker stderr: '+(text.length>MAX_STDERR_DIAGNOSTIC_CHARS?'...'+text.slice(-MAX_STDERR_DIAGNOSTIC_CHARS):text):'';
+ }
  private fail(code:string):void {
-  if(this.closed)return;const error=new HarnessError(code,'The Hermes source worker stopped before completing its request.');
+  if(this.closed)return;const error=new HarnessError(code,'The Hermes source worker stopped before completing its request.'+this.stderrDiagnostic());
   this.closed=true;for(const pending of this.pending.values()){clearTimeout(pending.timer);pending.reject(error);}this.pending.clear();
   try{this.options.onFailure?.(error);}catch{/* An observer cannot prevent owned teardown. */}
   this.stopping??=this.stop();void this.stopping.catch(()=>{});

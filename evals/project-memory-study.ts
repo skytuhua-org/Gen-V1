@@ -39,7 +39,7 @@ export function scoreMemoryStudyOutput(test: StudyCase, text: string) {
   const assertions = {timestamp: value.timestamp === test.expected.timestamp, amount: value.amount === test.expected.amount, exactFields: Object.keys(value).sort().join(',') === 'amount,timestamp'};
   return {correct: Object.values(assertions).every(Boolean), assertions};
 }
-export interface MemoryStudyOptions { destination: string; host?: string; modelId?: string; projectId?: string; sourceThreadId?: string; timeoutMs?: number; repetitions?: number; signal?: AbortSignal }
+export interface MemoryStudyOptions { destination: string; host?: string; modelId?: string; projectId?: string; sourceThreadId?: string; timeoutMs?: number; repetitions?: number; signal?: AbortSignal; launchToken?: string }
 type ReportedUsage = Pick<RuntimeUsage, 'cost' | 'inputTokens' | 'outputTokens'>;
 interface StudyRun { caseId: string; arm: 'thread-note-only' | 'project-memory'; threadId: string; requestId: string; contextGeneration: number; correct: boolean; assertions: ReturnType<typeof scoreMemoryStudyOutput>['assertions']; injectedBytes: number; selectedRevisions: {itemId: string; revision: number}[]; output: string; elapsedMs: number; foregroundCost: number | null; inputTokens: number | null; outputTokens: number | null; reportedUsage: ReportedUsage; sessionPath: string; modelId: string; accountId: string | null; thinkingLevel: string | null }
 const scopeKey = (scope: MemoryScope) => JSON.stringify([scope.projectId, scope.projectIdentity, scope.threadId, scope.accountId, scope.bindingDigest]);
@@ -53,10 +53,17 @@ const reportedUsage = (usage?: RuntimeUsage): ReportedUsage => {
  * guesses an origin, changes accounts, or enables host capability flags. */
 export async function runMemoryStudy(options: MemoryStudyOptions) {
   if (!options.destination) throw new Error('An explicit new output directory is required.');
+  if (options.launchToken !== undefined && !/^[a-f0-9]{32,128}$/i.test(options.launchToken)) throw new Error('Use the exact desktop launch token for a production host.');
+  let origin: URL | undefined, reportHost: string | null = null;
+  if (options.host) {
+    origin = new URL(options.host);
+    if (origin.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Use the supplied actual local host HTTP origin; paste the launch token into HARNESS_LAUNCH_TOKEN instead of the host URL.');
+    reportHost = origin.origin;
+  }
   const destination = resolve(options.destination); await mkdir(destination);
   const report = {
     schemaVersion: 1, study: 'project-memory-v3-repeated-tasks', status: 'MANIFEST_ONLY', createdAt: new Date().toISOString(),
-    execution: {host: options.host ?? null, modelId: options.modelId ?? null, providerId: null as string | null, accountId: null as string | null, thinkingLevel: null as string | null, projectId: options.projectId ?? null, sourceThreadId: options.sourceThreadId ?? null, repetitions: options.repetitions ?? 1, providerCalls: 0 as number | null, foregroundSubmissions: 0},
+    execution: {host: reportHost, modelId: options.modelId ?? null, providerId: null as string | null, accountId: null as string | null, thinkingLevel: null as string | null, projectId: options.projectId ?? null, sourceThreadId: options.sourceThreadId ?? null, repetitions: options.repetitions ?? 1, providerCalls: 0 as number | null, foregroundSubmissions: 0},
     fixtureDigest: createHash('sha256').update(JSON.stringify({policy: MEMORY_STUDY_POLICY, cases: MEMORY_STUDY_CASES})).digest('hex'),
     offlineCorpus: {version: offlineCorpus.version, digest: offlineCorpusDigest, ledger: MEMORY_STUDY_OFFLINE_LEDGER},
     runs: [] as StudyRun[], auxiliaryBefore: null as MemoryUsageReport | null, auxiliaryAfter: null as MemoryUsageReport | null,
@@ -68,16 +75,15 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
   };
   const save = async () => {await writeFile(join(destination, 'results.json'), JSON.stringify(report, null, 2) + '\n'); return report;};
   await writeFile(join(destination, 'frozen-cases.json'), JSON.stringify({policy: MEMORY_STUDY_POLICY, cases: MEMORY_STUDY_CASES, fixtureDigest: report.fixtureDigest}, null, 2) + '\n', {flag: 'wx'});
-  if (!options.host || !options.modelId || !options.projectId || !options.sourceThreadId) return save();
-  const origin = new URL(options.host);
-  if (origin.protocol !== 'http:' || !['localhost', '127.0.0.1', '[::1]'].includes(origin.hostname) || origin.username || origin.password || origin.pathname !== '/' || origin.search || origin.hash) throw new Error('Use the supplied actual local host HTTP origin.');
+  if (!origin || !options.modelId || !options.projectId || !options.sourceThreadId) return save();
+  const liveOrigin = origin;
   const timeoutMs = options.timeoutMs ?? 120_000;
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1000 || timeoutMs > 300_000) throw new Error('Choose a bounded per-task deadline.');
   const repetitions = options.repetitions ?? 1;
   if (!Number.isSafeInteger(repetitions) || repetitions < 1 || repetitions > 10) throw new Error('Choose between 1 and 10 bounded repetitions per arm.');
   let cookie = '', csrf = '', activeThread: string | null = null, sourceScope: MemoryScope | undefined;
   const request = async (path: string, body?: unknown, recovery = false): Promise<unknown> => {
-    const response = await fetch(new URL(path, origin), {method: body === undefined ? 'GET' : 'POST', redirect: 'error', headers: {...(cookie ? {cookie} : {}), ...(body === undefined ? {} : {'content-type': 'application/json', 'x-harness-csrf': csrf})}, ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: options.signal && !recovery ? AbortSignal.any([options.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)});
+    const response = await fetch(new URL(path, liveOrigin), {method: body === undefined ? 'GET' : 'POST', redirect: 'error', headers: {...(cookie ? {cookie} : {}), ...(path === '/api/bootstrap' && options.launchToken ? {'x-harness-launch': options.launchToken} : {}), ...(body === undefined ? {} : {'content-type': 'application/json', 'x-harness-csrf': csrf})}, ...(body === undefined ? {} : {body: JSON.stringify(body)}), signal: options.signal && !recovery ? AbortSignal.any([options.signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000)});
     const cookies = response.headers.getSetCookie(); if (cookies.length) cookie = cookies.map(value => value.split(';', 1)[0]).join('; ');
     const value = await response.json(); if (!response.ok) throw new Error(`The live host rejected ${path} (${response.status}).`); return value;
   };
@@ -210,7 +216,7 @@ export async function runMemoryStudy(options: MemoryStudyOptions) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2), values: Record<string, string> = {};
-  for (let index = 0; index < args.length; index += 2) {if (!['--out', '--host', '--model', '--project', '--source-thread', '--repetitions', '--timeout-ms'].includes(args[index]) || !args[index + 1]) throw new Error('Use --out NEW_DIRECTORY [--host ACTUAL_ORIGIN --model ACTUAL_ID --project DISPOSABLE_PROJECT_ID --source-thread SOURCE_THREAD_ID] [--repetitions 1..10] [--timeout-ms 1000..300000].'); values[args[index]] = args[index + 1];}
+  for (let index = 0; index < args.length; index += 2) {if (!['--out', '--host', '--model', '--project', '--source-thread', '--repetitions', '--timeout-ms'].includes(args[index]) || !args[index + 1]) throw new Error('Use --out NEW_DIRECTORY [--host ACTUAL_ORIGIN --model ACTUAL_ID --project DISPOSABLE_PROJECT_ID --source-thread SOURCE_THREAD_ID] [--repetitions 1..10] [--timeout-ms 1000..300000]; supply a production launch token only through HARNESS_LAUNCH_TOKEN in the process environment.'); values[args[index]] = args[index + 1];}
   const control = new AbortController(); process.once('SIGINT', () => control.abort()); process.once('SIGTERM', () => control.abort());
-  runMemoryStudy({destination: values['--out'], host: values['--host'], modelId: values['--model'], projectId: values['--project'], sourceThreadId: values['--source-thread'], repetitions: values['--repetitions'] === undefined ? undefined : Number(values['--repetitions']), timeoutMs: values['--timeout-ms'] === undefined ? undefined : Number(values['--timeout-ms']), signal: control.signal}).then(report => {console.log(JSON.stringify({status: report.status, summary: report.summary, gates: report.gates}, null, 2)); if (report.status !== 'EXECUTED') process.exitCode = 2;}, error => {console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1;});
+  runMemoryStudy({destination: values['--out'], host: values['--host'], modelId: values['--model'], projectId: values['--project'], sourceThreadId: values['--source-thread'], repetitions: values['--repetitions'] === undefined ? undefined : Number(values['--repetitions']), timeoutMs: values['--timeout-ms'] === undefined ? undefined : Number(values['--timeout-ms']), launchToken: process.env.HARNESS_LAUNCH_TOKEN, signal: control.signal}).then(report => {console.log(JSON.stringify({status: report.status, summary: report.summary, gates: report.gates}, null, 2)); if (report.status !== 'EXECUTED') process.exitCode = 2;}, error => {console.error(error instanceof Error ? error.message : String(error)); process.exitCode = 1;});
 }

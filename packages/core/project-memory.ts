@@ -1,16 +1,14 @@
-import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, realpathSync, renameSync, writeSync } from 'node:fs';
+import { constants, closeSync, existsSync, fsyncSync, lstatSync, openSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from './hash.ts';
-import { dirname, join, resolve } from 'node:path';
-import { z } from 'zod';
+import { join } from 'node:path';
 import { HarnessError, type HostCommand, type Message, type RunContext, type Thread } from '../contracts/index.ts';
-import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memoryRevisionRefSchema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
+import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
 import { digest, Store } from '../storage/store.ts';
 import { ProjectTools } from '../workspace/tools.ts';
 import { storedAuthorityResource } from './authority-entity-state.ts';
 import { storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
 import { capabilityEnabled } from './capability-flags.ts';
-import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { projectMemoryDeletionLedgerPath } from './security.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
 import { memoryUsageReportSchema, type MemoryUsageReport } from '../contracts/project-memory.ts';
@@ -18,68 +16,48 @@ import { validateMemoryExtraction, type MemoryCheckpointV1, type MemoryConsolida
 import { sourceRefsV1Schema, type LogicalOwnerV1, type SourceRefV1 } from '../contracts/source-selection.ts';
 import type { RetainedFileSource } from './source-workbench.ts';
 
+import {
+  checkedStoredMemory,
+  checkedText,
+  configSchema,
+  deletionSchema,
+  derivedSchema,
+  fail,
+  invalidStoredMemory,
+  memorySourceSnapshotSchema,
+  parseStoredMemoryJson,
+  physicalMatches,
+  stamp,
+  sqlEntityJson,
+  sqlJson,
+  storedMemorySchema,
+  type Config,
+  type Deletion,
+  type Derived,
+  type LedgerIdentity,
+} from './project-memory-state.ts';
+import { ProjectMemorySourceCustody } from './project-memory-sources.ts';
+import {
+  assertDeletionFence as assertProjectMemoryDeletionFence,
+  mergeDeletion,
+  ordinaryLedger,
+  ledgerIdentity,
+  quarantineDamagedDeletionMirror,
+  readDeletionLedger,
+  syncLedgerDirectory,
+  writeDeletion,
+} from './project-memory-deletion-ledger.ts';
+
+export { projectMemoryAuxiliaryRecoveryRows } from './project-memory-state.ts';
+
 export interface ProjectMemoryOptions {
   enabled?: () => boolean;
   readFileSource?: (owner: LogicalOwnerV1, ref: SourceRefV1) => RetainedFileSource;
 }
-interface Config { id: string; revision: number; enabled: boolean; sourceThreadIds: string[]; watermark: number }
-interface Deletion { profileId: string; projectId: string; accountId: string | null; tombstone: MemoryTombstoneV1 }
-interface PhysicalRoot { path: string; identity: { dev: string; ino: string } }
-interface Derived { id: string; projectIdentity: string; accountId: string | null; refs: { itemId: string; revision: number }[]; valid: boolean }
-interface LedgerIdentity { path: string; dev: string; ino: string }
-const storedMemorySchema = z.strictObject({ item: memoryItemV1Schema, profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), lastUsedAt: z.string().nullable() });
-const deletionSchema = z.strictObject({ profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), tombstone: memoryTombstoneV1Schema });
-const DELETION_LEDGER_MAX_BYTES = 64 * 1024 * 1024, DELETION_LEDGER_LINE_MAX_BYTES = 2 * 1024 * 1024;
-const configSchema = z.strictObject({ id: z.string().min(1), revision: z.number().int().nonnegative(), enabled: z.boolean(), sourceThreadIds: z.array(z.string().min(1)).max(200), watermark: z.number().int().nonnegative() });
-const memorySourceSnapshotSchema = z.strictObject({ ref: memorySourceRefV1Schema, projectIdentity: z.string().min(1), accountId: z.string().nullable(), content: z.string(), label: z.string(), fileGrant: z.strictObject({ resourceId: z.string().min(1), grantDigest: z.string().min(1) }).optional() });
-const derivedSchema = z.looseObject({ id: z.string().min(1), projectIdentity: z.string().min(1), accountId: z.string().nullable(), refs: z.array(memoryRevisionRefSchema).max(LIMITS.items), valid: z.boolean() });
-function invalidStoredMemory(): never { fail('Stored project memory is invalid.', 'INVALID_MEMORY'); }
-function parseStoredMemoryJson<T>(schema: z.ZodType<T>, body: string): T {
-  try { return schema.parse(JSON.parse(body)); }
-  catch { invalidStoredMemory(); }
-}
-function checkedStoredMemory<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidStoredMemory();
-  return parsed.data;
-}
-
-const memoryAuxiliaryRecoverySchema = z.looseObject({
-  id: z.string().min(1), status: z.string().min(1), settled: z.boolean(),
-  interrupted: z.boolean().nullable().optional(),
-  usage: z.looseObject({ modelCalls: z.number().int().nonnegative() }),
-});
-type MemoryAuxiliaryRecoveryValue = z.infer<typeof memoryAuxiliaryRecoverySchema>;
-/** Recovery scans every usage row without SQLite JSON extraction so malformed
- * authority reaches the controlled memory boundary instead of raw SQLite. */
-export function projectMemoryAuxiliaryRecoveryRows(store: Store): { id: string; threadId: string | null; value: MemoryAuxiliaryRecoveryValue }[] {
-  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('projectMemoryAuxiliaryUsage') as { id: string; threadId: string | null; body: string }[];
-  const selected: { id: string; threadId: string | null; value: MemoryAuxiliaryRecoveryValue }[] = [];
-  for (const row of rows) {
-    const raw = parseStoredMemoryJson(z.unknown(), row.body);
-    if (raw && typeof raw === 'object' && !Array.isArray(raw) && ((raw as {settled?: unknown}).settled === true || (raw as {interrupted?: unknown}).interrupted === true)) continue;
-    const value = checkedStoredMemory(memoryAuxiliaryRecoverySchema, raw);
-    if (value.id !== row.id) invalidStoredMemory();
-    if (value.settled === false && value.interrupted !== true) selected.push({ id: row.id, threadId: row.threadId, value });
-  }
-  return selected;
-}
-const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
-const sqlEntityJson = (path: string): string => `CASE WHEN json_valid(entity.body)=1 THEN json_extract(entity.body,'${path}') END`;
-const stamp = () => new Date().toISOString();
-function fail(message: string, code = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
-
-function checkedText(text: string): string {
-  if (!text.trim() || Buffer.byteLength(text) > LIMITS.textBytes || memoryContainsSecret(text) || text.includes('\0')) fail('Keep memory under 2 KiB and omit credentials and private keys.');
-  return text.trim();
-}
-function physicalMatches(root: PhysicalRoot, kind: 'directory' | 'file' = 'directory'): boolean {
-  try { const info = lstatSync(root.path, { bigint: true }), normalize = (path: string) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path); return (kind === 'directory' ? info.isDirectory() : info.isFile()) && !info.isSymbolicLink() && normalize(realpathSync(root.path)) === normalize(root.path) && String(info.dev) === root.identity.dev && String(info.ino) === root.identity.ino; } catch { return false; }
-}
-
 /** Host-owned memory admission and storage. Models never receive its mutation API. */
 export class ProjectMemory {
   private readonly tools: ProjectTools;
+  private readonly sourceCustody: ProjectMemorySourceCustody;
   private readonly profileId: string;
   private readonly deletions = new Map<string, Deletion>();
   private readonly deletionPath: string;
@@ -111,6 +89,15 @@ export class ProjectMemory {
       });
     }
     this.tools = new ProjectTools(store); this.enabled = options.enabled ?? (() => capabilityEnabled('memory.projectV1'));
+    this.sourceCustody = new ProjectMemorySourceCustody(store, {
+      requireEnabled: access => this.requireEnabled(access),
+      assertAccess: access => this.assertAccess(access),
+      assertJsonRows: kind => this.assertJsonRows(kind),
+      sourceThread: (access, threadId) => { this.sourceThread(access, threadId); },
+      settled: (access, threadId) => { this.settled(access, threadId); },
+      sourceExcluded: (access, ref) => this.sourceExcluded(access, ref),
+      deletionSourceExclusions: access => this.deletionEntries(access).flatMap(entry => entry.tombstone.sourceExclusions.map(source => source.digest)),
+    });
     const profile = lstatSync(store.dataDir, { bigint: true });
     this.profileId = digest({ path: store.dataDir, dev: String(profile.dev), ino: String(profile.ino) });
     this.deletionPath = join(store.dataDir, 'project-memory-deletions.jsonl');
@@ -141,28 +128,7 @@ export class ProjectMemory {
     `);
     this.loadDeletions();
   }
-  private ledgerIdentity(path: string, fd: number): LedgerIdentity {
-    const file = fstatSync(fd, { bigint: true });
-    if (!file.isFile() || file.nlink !== 1n || file.size > BigInt(DELETION_LEDGER_MAX_BYTES) || (process.platform !== 'win32' && ((file.mode & 0o077n) !== 0n || (process.getuid && file.uid !== BigInt(process.getuid()))))) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
-    return { path, dev: String(file.dev), ino: String(file.ino) };
-  }
-  private ordinaryLedger(path: string): void {
-    const file = lstatSync(path);
-    if (!file.isFile() || file.isSymbolicLink() || file.nlink !== 1) fail('The memory deletion ledger must be an ordinary private file.', 'MEMORY_DELETION_LEDGER');
-  }
-  private assertDeletionFence(): void {
-    if (!this.fenceIdentity) return;
-    let fd: number | undefined;
-    try {
-      this.ordinaryLedger(this.fencePath);
-      fd = openSync(this.fencePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-      if (digest(this.ledgerIdentity(this.fencePath, fd)) !== digest(this.fenceIdentity)) fail('The enrolled deletion ledger changed.', 'MEMORY_DELETION_LEDGER');
-    } catch { fail('The enrolled memory deletion ledger needs recovery.', 'MEMORY_DELETION_LEDGER'); }
-    finally { if (fd !== undefined) closeSync(fd); }
-  }
-  private syncLedgerDirectory(path: string): void {
-    if (process.platform !== 'win32') { const directory = openSync(dirname(path), constants.O_RDONLY); try { fsyncSync(directory); } finally { closeSync(directory); } }
-  }
+  private assertDeletionFence(): void { assertProjectMemoryDeletionFence(this.fencePath, this.fenceIdentity); }
   private ensureDeletionFence(): void {
     if (this.fenceIdentity) {
       this.assertDeletionFence();
@@ -170,77 +136,29 @@ export class ProjectMemory {
     }
     let fd: number;
     try { fd = openSync(this.fencePath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; this.ordinaryLedger(this.fencePath); fd = openSync(this.fencePath, constants.O_WRONLY | constants.O_NOFOLLOW); }
-    try { this.fenceIdentity = this.ledgerIdentity(this.fencePath, fd); fsyncSync(fd); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; ordinaryLedger(this.fencePath); fd = openSync(this.fencePath, constants.O_WRONLY | constants.O_NOFOLLOW); }
+    try { this.fenceIdentity = ledgerIdentity(this.fencePath, fd); fsyncSync(fd); }
     finally { closeSync(fd); }
-    this.syncLedgerDirectory(this.fencePath);
+    syncLedgerDirectory(this.fencePath);
     this.loadDeletions();
     // Carry forward any older local deletion records before enrollment can succeed.
-    for (const entry of this.deletions.values()) this.writeDeletion(this.fencePath, entry, this.fenceIdentity);
+    for (const entry of this.deletions.values()) writeDeletion(this.fencePath, entry, this.fenceIdentity);
     this.store.internal('project.memory.ledger.enrolled', null, () => { this.store.put('projectMemoryLedger', this.profileId, null, this.fenceIdentity); return { enrolled: true }; });
-  }
-  private readDeletionLedger(path: string): { entries: Deletion[]; corrupt: boolean } {
-    this.ordinaryLedger(path);
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    const entries: Deletion[] = [];
-    try {
-      this.ledgerIdentity(path, fd);
-      const before = fstatSync(fd);
-      let position = 0, pending = Buffer.alloc(0), corrupt = false;
-      const parseLine = (line: Buffer) => {
-        if (!line.length) return;
-        if (line.length > DELETION_LEDGER_LINE_MAX_BYTES) { corrupt = true; return; }
-        try { entries.push(deletionSchema.parse(JSON.parse(line.toString('utf8')))); }
-        catch { corrupt = true; }
-      };
-      const chunk = Buffer.allocUnsafe(64 * 1024);
-      while (!corrupt && position < before.size) {
-        const count = readSync(fd, chunk, 0, Math.min(chunk.length, before.size - position), position);
-        if (!count) break;
-        position += count;
-        pending = pending.length ? Buffer.concat([pending, chunk.subarray(0, count)]) : Buffer.from(chunk.subarray(0, count));
-        let newline = pending.indexOf(0x0a);
-        while (!corrupt && newline >= 0) {
-          parseLine(pending.subarray(0, newline));
-          pending = pending.subarray(newline + 1);
-          newline = pending.indexOf(0x0a);
-        }
-        if (pending.length > DELETION_LEDGER_LINE_MAX_BYTES) corrupt = true;
-      }
-      if (!corrupt && position === before.size) parseLine(pending);
-      const after = fstatSync(fd);
-      if (corrupt || position !== before.size || after.size !== before.size || !after.isFile() || after.nlink !== 1) return { entries, corrupt: true };
-      return { entries, corrupt: false };
-    } finally { closeSync(fd); }
-  }
-  private mergeDeletion(entry: Deletion): void {
-    const old = this.deletions.get(entry.tombstone.itemId);
-    if (!old || old.tombstone.deletionRevision < entry.tombstone.deletionRevision) this.deletions.set(entry.tombstone.itemId, entry);
-    else if (old.tombstone.deletionRevision === entry.tombstone.deletionRevision) this.deletions.set(entry.tombstone.itemId, { ...old, tombstone: memoryTombstoneV1Schema.parse({ ...old.tombstone,
-      sourceExclusions: [...new Map([...old.tombstone.sourceExclusions, ...entry.tombstone.sourceExclusions].map(ref => [digest(ref), ref])).values()],
-      affectedDerivedArtifacts: [...new Set([...old.tombstone.affectedDerivedArtifacts, ...entry.tombstone.affectedDerivedArtifacts])],
-      purgeStatus: old.tombstone.purgeStatus === 'COMPLETE' || entry.tombstone.purgeStatus === 'COMPLETE' ? 'COMPLETE' : 'PENDING',
-    }) });
-  }
-  private quarantineDamagedDeletionMirror(): void {
-    const suffix = `${stamp().replace(/[:.]/g, '-')}-${randomUUID()}`;
-    renameSync(this.deletionPath, `${this.deletionPath}.damaged-${suffix}`);
-    this.syncLedgerDirectory(this.deletionPath);
   }
   private deletionFenceEnrolled(): boolean {
     return Boolean(this.fenceIdentity && digest(this.store.get('projectMemoryLedger', this.profileId)) === digest(this.fenceIdentity));
   }
   private loadDeletions(): void {
-    const fence = existsSync(this.fencePath) ? this.readDeletionLedger(this.fencePath) : { entries: [], corrupt: false };
+    const fence = existsSync(this.fencePath) ? readDeletionLedger(this.fencePath) : { entries: [], corrupt: false };
     // The sibling fence is authoritative. If it cannot be parsed, the local
     // mirror cannot prove that the externally acknowledged history is complete.
     if (fence.corrupt) fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER');
     let mirrorEntries: Deletion[] = [], recoverMirror = false;
     if (existsSync(this.deletionPath)) {
-      const mirror = this.readDeletionLedger(this.deletionPath);
+      const mirror = readDeletionLedger(this.deletionPath);
       if (mirror.corrupt) {
         if (!this.deletionFenceEnrolled()) fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER');
-        this.quarantineDamagedDeletionMirror();
+        quarantineDamagedDeletionMirror(this.deletionPath);
         recoverMirror = true;
       } else mirrorEntries = mirror.entries;
     } else if (fence.entries.length && this.deletionFenceEnrolled()) {
@@ -248,8 +166,8 @@ export class ProjectMemory {
       // from the already validated, enrolled fence, without touching the fence.
       recoverMirror = true;
     }
-    for (const entry of [...mirrorEntries, ...fence.entries]) this.mergeDeletion(entry);
-    if (recoverMirror) for (const entry of fence.entries) this.writeDeletion(this.deletionPath, entry);
+    for (const entry of [...mirrorEntries, ...fence.entries]) mergeDeletion(this.deletions, entry);
+    if (recoverMirror) for (const entry of fence.entries) writeDeletion(this.deletionPath, entry);
     // The sibling fence survives SQLite-only and in-place whole-profile restoration.
     const missing = [...this.deletions.values()].filter(entry => entry.profileId === this.profileId).map(entry => this.reconcileArtifacts(entry));
     if (missing.length) this.store.internal('project.memory.deletions.reconciled', null, () => {
@@ -257,25 +175,12 @@ export class ProjectMemory {
       return { count: missing.length };
     });
   }
-  private writeDeletion(path: string, entry: Deletion, expected?: LedgerIdentity): void {
-    const current = existsSync(path) ? lstatSync(path) : null;
-    if (current && (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1 || current.size > DELETION_LEDGER_MAX_BYTES)) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
-    const fd = openSync(path, constants.O_WRONLY | (expected ? 0 : constants.O_CREAT) | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
-    try {
-      const identity = this.ledgerIdentity(path, fd);
-      if (expected && digest(identity) !== digest(expected)) fail('The enrolled deletion ledger changed.', 'MEMORY_DELETION_LEDGER');
-      const bytes = Buffer.from(JSON.stringify(entry) + '\n');
-      if (fstatSync(fd).size + bytes.length > DELETION_LEDGER_MAX_BYTES) fail('The deletion ledger needs bounded maintenance before more writes.', 'MEMORY_DELETION_LEDGER');
-      let offset = 0; while (offset < bytes.length) offset += writeSync(fd, bytes, offset); fsyncSync(fd);
-    } finally { closeSync(fd); }
-    if (!current) this.syncLedgerDirectory(path);
-  }
   private appendDeletion(entry: Deletion): void {
     this.assertDeletionFence();
     if (!this.fenceIdentity) fail('A deletion ledger must be enrolled before Forget.', 'MEMORY_DELETION_LEDGER');
-    this.writeDeletion(this.fencePath, entry, this.fenceIdentity);
+    writeDeletion(this.fencePath, entry, this.fenceIdentity);
     this.deletions.set(entry.tombstone.itemId, structuredClone(entry));
-    this.writeDeletion(this.deletionPath, entry);
+    writeDeletion(this.deletionPath, entry);
   }
   /** Synchronous attestation for an already admitted host lifecycle transaction. */
   currentAccess(projectId: string, threadId: string): MemoryAccess {
@@ -338,64 +243,11 @@ export class ProjectMemory {
   tombstones(access: MemoryAccess): MemoryTombstoneV1[] { this.assertAccess(access); return this.deletionEntries(access).map(entry => ({ ...structuredClone(entry.tombstone), purgeStatus: this.retainedCopies(entry) ? 'PENDING' : entry.tombstone.purgeStatus })); }
   private isDeleted(access: MemoryAccess, id: string): boolean { const stored = this.deletions.get(id) ?? this.store.get('projectMemoryTombstone', id); const entry = stored ? checkedStoredMemory(deletionSchema, stored) : undefined; return !!entry && entry.tombstone.projectIdentity === access.projectIdentity && entry.accountId === access.accountId; }
   private sourceExcluded(access: MemoryAccess, ref: MemorySourceRefV1): boolean { return this.deletionEntries(access).some(entry => entry.tombstone.sourceExclusions.some(source => source.digest === ref.digest)); }
-  sourceAvailable(access: MemoryAccess, ref: MemorySourceRefV1): boolean {
-    try { this.assertAccess(access); return this.authorizedSource(access, ref, new Set(this.deletionEntries(access).flatMap(entry => entry.tombstone.sourceExclusions.map(source => source.digest)))); }
-    catch { return false; }
-  }
-  private authorizedSource(access: MemoryAccess, ref: MemorySourceRefV1, excluded: ReadonlySet<string>): boolean {
-    try { this.sourceThread(access, ref.ownerThreadId); if (excluded.has(ref.digest)) return false;
-      const storedSource = this.store.get('projectMemorySource', digest(ref));
-      const source = storedSource ? checkedStoredMemory(memorySourceSnapshotSchema, storedSource) : undefined;
-      if (ref.sourceKind === 'FILE') {
-        const grant = source?.fileGrant && storedAuthorityResource(this.store, source.fileGrant.resourceId);
-        if (!grant || grant.threadId !== ref.ownerThreadId || !['project', 'file'].includes(grant.kind) || !grant.identity || !physicalMatches({path: grant.path, identity: grant.identity}, grant.kind === 'file' ? 'file' : 'directory') || digest(grant) !== source!.fileGrant!.grantDigest) return false;
-      }
-      return !!source && digest(source.ref) === digest(ref) && source.projectIdentity === access.projectIdentity && source.accountId === access.accountId && sha256Hex(source.content) === ref.digest;
-    } catch { return false; }
-  }
-  private saveSource(access: MemoryAccess, source: MemorySourceSnapshot): MemorySourceRefV1 {
-    this.requireEnabled(access); this.settled(access, source.ref.ownerThreadId);
-    if (Buffer.byteLength(source.content) > LIMITS.sourceBytes || memoryContainsSecret(source.content) || this.sourceExcluded(access, source.ref)) fail('The source is secret-bearing, excluded, or exceeds the bounded source cut.');
-    const key = digest(source.ref), storedExisting = this.store.get('projectMemorySource', key);
-    const existing = storedExisting ? checkedStoredMemory(memorySourceSnapshotSchema, storedExisting) : undefined;
-    if (existing) { if (digest(existing) !== digest(source)) fail('Source digest collision.'); if (!this.sourceAvailable(access, existing.ref)) fail('The retained source is no longer authorized.', 'MEMORY_SOURCE_DENIED'); return structuredClone(existing.ref); }
-    // A retry preserves the first immutable capture. Scope and all revision /
-    // grant fields participate in the indexed lookup; plaintext equality and
-    // current authorization are checked before any retained ref is returned.
-    this.assertJsonRows('projectMemorySource');
-    const previous = this.store.db.prepare(`SELECT body FROM entities INDEXED BY project_memory_sources_revision_v2
-      WHERE kind='projectMemorySource' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ?
-      AND ${sqlJson('$.ref.ownerThreadId')}=? AND ${sqlJson('$.ref.sourceKind')}=? AND ${sqlJson('$.ref.sourceId')}=?
-      AND ${sqlJson('$.ref.sourceRevision')}=? AND ${sqlJson('$.ref.digest')}=? AND ${sqlJson('$.ref.observedStatus')}=?
-      AND ${sqlJson('$.fileGrant.resourceId')} IS ? AND ${sqlJson('$.fileGrant.grantDigest')} IS ?
-      ORDER BY ${sqlJson('$.ref.capturedSeq')},id LIMIT 1`).get(source.projectIdentity, source.accountId, source.ref.ownerThreadId, source.ref.sourceKind, source.ref.sourceId, source.ref.sourceRevision, source.ref.digest, source.ref.observedStatus, source.fileGrant?.resourceId ?? null, source.fileGrant?.grantDigest ?? null) as {body: string} | undefined;
-    if (previous) {
-      const retained = parseStoredMemoryJson(memorySourceSnapshotSchema, previous.body);
-      if (digest({...retained, ref: {...retained.ref, capturedSeq: source.ref.capturedSeq}}) === digest(source) && this.sourceAvailable(access, retained.ref)) return structuredClone(retained.ref);
-    }
-    const count = (this.store.db.prepare(`SELECT count(*) AS n FROM entities WHERE kind='projectMemorySource' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=?`).get(access.projectIdentity) as { n: number }).n;
-    if (count >= 1000) fail('The retained source limit was reached.');
-    this.store.internal('project.memory.source.captured', access.threadId, () => { this.assertAccess(access); this.settled(access, source.ref.ownerThreadId); this.store.put('projectMemorySource', key, source.ref.ownerThreadId, source); return { digest: source.ref.digest, sourceRevision: source.ref.sourceRevision }; });
-    return structuredClone(source.ref);
-  }
-  captureMessage(access: MemoryAccess, messageId: string): MemorySourceRefV1 {
-    this.requireEnabled(access); const message = this.store.get<Message>('message', messageId);
-    if (!message || message.role === 'activity') fail('This exact source message is unavailable.', 'NOT_FOUND');
-    this.settled(access, message!.threadId);
-    const ref = memorySourceRefV1Schema.parse({ ownerThreadId: message!.threadId, sourceKind: 'MESSAGE', sourceId: message!.id, sourceRevision: digest({ role: message!.role, createdAt: message!.createdAt, content: message!.content }), capturedSeq: this.store.sequence, digest: sha256Hex(message!.content), observedStatus: message!.role === 'assistant' ? 'PROPOSED' : 'REPORTED' });
-    return this.saveSource(access, { ref, projectIdentity: access.projectIdentity, accountId: access.accountId, content: message!.content, label: `${message!.role} message ${message!.id}` });
-  }
-  async captureFile(access: MemoryAccess, resourceId: string, relativePath?: string): Promise<MemorySourceRefV1> {
-    this.requireEnabled(access); this.settled(access, access.threadId);
-    const resource = storedAuthorityResource(this.store, resourceId);
-    if (!resource || resource.threadId !== access.threadId || !['project', 'file'].includes(resource.kind) || !resource.identity || !physicalMatches({path: resource.path, identity: resource.identity}, resource.kind === 'file' ? 'file' : 'directory')) fail('The source file needs a current physically bound owning resource grant.', 'MEMORY_SOURCE_DENIED');
-    const bytes = await withResourceGrant(resource!, this.store.dataDir, relativePath, false, new AbortController().signal, path => readBoundFile(path, LIMITS.sourceBytes));
-    this.assertAccess(access); this.settled(access, access.threadId);
-    if (digest(resource) !== digest(storedAuthorityResource(this.store, resourceId))) fail('The file grant changed.', 'CAPABILITY_DENIED');
-    let content: string; try { content = new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch { fail('Only UTF-8 source files can be retained.'); }
-    const ref = memorySourceRefV1Schema.parse({ ownerThreadId: access.threadId, sourceKind: 'FILE', sourceId: `${resourceId}:${relativePath ?? ''}`, sourceRevision: sha256Hex(content!), capturedSeq: this.store.sequence, digest: sha256Hex(content!), observedStatus: 'OBSERVED' });
-    return this.saveSource(access, { ref, projectIdentity: access.projectIdentity, accountId: access.accountId, content: content!, label: relativePath ?? resource!.label, fileGrant: { resourceId, grantDigest: digest(resource) } });
-  }
+  sourceAvailable(access: MemoryAccess, ref: MemorySourceRefV1): boolean { return this.sourceCustody.sourceAvailable(access, ref); }
+  private authorizedSource(access: MemoryAccess, ref: MemorySourceRefV1, excluded: ReadonlySet<string>): boolean { return this.sourceCustody.authorizedSource(access, ref, excluded); }
+  private saveSource(access: MemoryAccess, source: MemorySourceSnapshot): MemorySourceRefV1 { return this.sourceCustody.saveSource(access, source); }
+  captureMessage(access: MemoryAccess, messageId: string): MemorySourceRefV1 { return this.sourceCustody.captureMessage(access, messageId); }
+  async captureFile(access: MemoryAccess, resourceId: string, relativePath?: string): Promise<MemorySourceRefV1> { return this.sourceCustody.captureFile(access, resourceId, relativePath); }
   propose(access: MemoryAccess, input: { kind: MemoryItemV1['kind']; text: string; sourceRefs: MemorySourceRefV1[]; expiresAt?: string | null; sensitivity?: MemoryItemV1['sensitivity'] }, assertedBy: MemoryItemV1['assertedBy']): MemoryItemV1 {
     this.requireEnabled(access); this.settled(access, access.threadId);
     if (input.kind === 'PREFERENCE') fail('Reusable preferences require a separately confirmed source cut.');
@@ -577,13 +429,15 @@ export class ProjectMemory {
   usage(access: MemoryAccess): MemoryUsageReport {
     this.assertAccess(access);
     type Spend = MemoryUsageReport['extraction'];
-    const zero = (): Spend => ({modelCalls: 0, inputTokens: 0, outputTokens: 0, cost: 0, pending: 0});
+    const zero = (): Spend => ({modelCalls: 0, inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0, cost: 0, pending: 0});
     this.assertJsonRows('projectMemoryAuxiliaryUsage');
     this.assertJsonRows('projectMemoryRequestUsage');
     const rows = this.store.db.prepare(`SELECT ${sqlJson('$.phase')} AS phase,
       COALESCE(SUM(${sqlJson('$.usage.modelCalls')}),0) AS modelCalls,
       CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.inputTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.inputTokens')}),0) END AS inputTokens,
       CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.outputTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.outputTokens')}),0) END AS outputTokens,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cacheReadTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cacheReadTokens')}),0) END AS cacheReadTokens,
+      CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cacheWriteTokens')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cacheWriteTokens')}),0) END AS cacheWriteTokens,
       CASE WHEN SUM(CASE WHEN ${sqlJson('$.usage.modelCalls')}>0 AND ${sqlJson('$.usage.cost')} IS NULL THEN 1 ELSE 0 END)>0 THEN NULL ELSE COALESCE(SUM(${sqlJson('$.usage.cost')}),0) END AS cost,
       COUNT(DISTINCT CASE WHEN ${sqlJson('$.settled')}<>1 AND COALESCE(${sqlJson('$.interrupted')},0)<>1 THEN COALESCE(${sqlJson('$.sourceRunId')},id) ELSE NULL END) AS pending
       FROM entities INDEXED BY project_memory_auxiliary_scope_v2 WHERE kind='projectMemoryAuxiliaryUsage' AND json_valid(body)=1 AND ${sqlJson('$.projectIdentity')}=? AND ${sqlJson('$.accountId')} IS ? AND ${sqlJson('$.profileId')}=? GROUP BY ${sqlJson('$.phase')}`).all(access.projectIdentity, access.accountId, access.profileId) as (Spend & {phase: string})[];

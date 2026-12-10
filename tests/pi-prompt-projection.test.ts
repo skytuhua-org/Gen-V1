@@ -38,7 +38,7 @@ it('extracts the exact semantic JSON body inside the backward-compatible envelop
 });
 
 type Cancellation = 'before-dispatch' | 'after-dispatch';
-type EphemeralPurpose = 'prediction' | 'memory-extraction' | 'composer-enhance';
+type EphemeralPurpose = 'prediction' | 'memory-extraction' | 'composer-enhance' | 'context-auxiliary';
 async function capture(name: string, projectSemanticInput: boolean, modifyPrevious = false, cancel?: Cancellation, transportSessionId?: string, purpose?: EphemeralPurpose, sharedDataDir?: string) {
   vi.resetModules();
   const sdk = await import('@earendil-works/pi-coding-agent');
@@ -52,6 +52,8 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
   const ipc = new EventEmitter();
   const events: RuntimeEvent[] = [];
   const requests: ProviderRequest[] = [];
+  const streamOptions: unknown[] = [];
+  let suppliedSettings: unknown;
   let session: AgentSession | undefined;
   let priorCalled = false;
   let releaseSelection!: () => void;
@@ -66,6 +68,8 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
   const selected = { runtime: nativeRuntime, model, sdk: {
     ...sdk,
     async createAgentSession(options: Parameters<typeof sdk.createAgentSession>[0]) {
+      if (!options?.settingsManager) throw Error('Expected the worker to supply settings.');
+      suppliedSettings = options.settingsManager.getSettings();
       const created = await sdk.createAgentSession({
         ...options,
         settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: 'off', retry: { enabled: false }, compaction: { enabled: false } }),
@@ -84,8 +88,10 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
           return { ...message, content };
         });
       };
-      session.agent.streamFunction = (model, context, options) => nativeRuntime.streamSimple(model, context, {
-        ...options, apiKey: 'synthetic-offline-key', maxRetries: 0,
+      session.agent.streamFunction = (model, context, options) => {
+        streamOptions.push(options);
+        return nativeRuntime.streamSimple(model, context, {
+        ...options, apiKey: 'sk-synthetic-offline-key', maxRetries: 0,
         async fetch(input, init) {
           requests.push(JSON.parse(typeof init?.body === 'string' ? init.body : await new Request(input, init).text()));
           if (cancel === 'after-dispatch') {
@@ -103,7 +109,8 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
           };
           return new Response('data: ' + JSON.stringify({ type: 'response.completed', response }) + '\n\n', { headers: { 'content-type': 'text/event-stream' } });
         },
-      });
+        });
+      };
       return created;
     },
   } };
@@ -136,7 +143,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       expect(requests).toHaveLength(0);
       expect(events.some(event => event.type === 'input.processing')).toBe(false);
       expect(exited).toHaveBeenCalledTimes(1);
-      return { request: requests[0], wire: originalWire };
+      return { request: requests[0], wire: originalWire, settings: suppliedSettings, streamOptions };
     }
     await start;
     if (cancel === 'after-dispatch') {
@@ -151,7 +158,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       expect(requests).toHaveLength(1);
       expect(external).not.toHaveBeenCalled();
       expect(exited).toHaveBeenCalledTimes(1);
-      return { request: requests[0], wire: originalWire };
+      return { request: requests[0], wire: originalWire, settings: suppliedSettings, streamOptions };
     }
     await vi.waitFor(() => expect(events.some(event => event.type === 'settled')).toBe(true));
     expect(events.filter(event => event.type === 'input.processing').map(event => event.inputIds)).toEqual([input.inputIds]);
@@ -170,7 +177,7 @@ async function capture(name: string, projectSemanticInput: boolean, modifyPrevio
       runtime = createPiRuntime({ dataDir, modelOnly: true, projectSemanticInput });
       expect(await runtime.history(sessionPath as string)).toEqual(input.inputIds);
     }
-    return { request: requests[0], wire: originalWire };
+    return { request: requests[0], wire: originalWire, settings: suppliedSettings, streamOptions };
   } finally {
     releaseSelection();
     try { await runtime?.dispose(); await session?.abort(); session?.dispose(); }
@@ -230,8 +237,17 @@ it('keeps ephemeral system prefixes stable inside one transport cache scope', as
     expect(first.request.prompt_cache_key).toBe(stable);
     expect(second.request.prompt_cache_key).toBe(stable);
     expect(instruction(first.request)).toEqual(instruction(second.request));
-    expect(JSON.parse(providerUserText(first.request)!)).toEqual({ prompt, resources: [] });
+    expect(providerUserText(first.request)).toBe(prompt);
   } finally { await rm(dataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 }); }
+});
+
+it('bounds context-auxiliary inference as one-shot, retry-free and output-capped', async () => {
+  const stable = 'context-auxiliary-' + 'c'.repeat(46);
+  const result = await capture('context-bounded', true, false, undefined, stable, 'context-auxiliary');
+  expect(result.settings).toMatchObject({ retry: { enabled: false, maxRetries: 0 }, compaction: { enabled: false } });
+  expect(result.streamOptions[0]).toMatchObject({ maxTokens: 4096 });
+  expect(result.request.prompt_cache_key).toBe(stable);
+  expect(result.request.tools ?? []).toEqual([]);
 });
 
 it('keeps the existing SDK context output if it changed the staged envelope', async () => {
@@ -244,6 +260,28 @@ it('keeps cancellation and owner fences through the real opt-in worker path', as
   await capture('before', true, false, 'before-dispatch');
   const result = await capture('after', true, false, 'after-dispatch');
   expect(JSON.parse(providerUserText(result.request)!)).toEqual({ prompt, resources: [] });
+});
+
+it('projects exact raw prompt bytes for purpose-scoped empty-resource inputs only', async () => {
+  type Transform = NonNullable<AgentSession['agent']['transformContext']>;
+  const previous: Transform = async messages => structuredClone(messages);
+  const agent = { transformContext: previous };
+  const projection = installInputProjection({ agent } as unknown as AgentSession, () => true, true);
+  const input = { ...makeInput('raw'), prompt: 'Quoted JSON:\n{"message":"line one\\nline \\"two\\""}' };
+  const wire = envelope.encodeInput(input);
+  const message = { role: 'user' as const, content: wire, timestamp: 1 };
+  projection.stage(wire);
+  projection.observe(message);
+  expect(await agent.transformContext([message])).toEqual([{ ...message, content: input.prompt }]);
+  expect(Buffer.byteLength(input.prompt)).toBeLessThan(Buffer.byteLength(envelope.encodeSemanticInput(input)));
+  expect(message.content).toBe(wire);
+
+  const withResources = { ...makeInput('resources'), resources: [{ kind: 'file' as const, id: 'res-raw', path: '/private-ignored', threadId: 'thread-resources', label: 'example', writable: false, createdAt: '2026-12-01' }] };
+  const resourceWire = envelope.encodeInput(withResources);
+  const resourceMessage = { role: 'user' as const, content: resourceWire, timestamp: 2 };
+  projection.stage(resourceWire);
+  projection.observe(resourceMessage);
+  expect(await agent.transformContext([resourceMessage])).toEqual([{ ...resourceMessage, content: envelope.encodeSemanticInput(withResources) }]);
 });
 
 it.each(['handled', 'throws', 'sync-throws', 'no-ack'] as const)('discards an exact wire after the start admission %s', async outcome => {
