@@ -1,3 +1,4 @@
+import { clamp } from "../../../../packages/ui-shell/format-utils";
 import {
 	useCallback,
 	useEffect,
@@ -13,37 +14,15 @@ import {
 } from "../../../../packages/contracts/preferences";
 import { ariaShortcut, shortcutKeys, shortcutPlatform } from "../keyboard-bindings";
 import { matchesShortcut } from "../shell-layout";
-
-/** One logical source line; `end` excludes its separator, which is text[start..end] never contains one. */
-interface SourceLine {
-	start: number;
-	end: number;
-}
-/** Splits on LF, CRLF or bare CR; every separator delimits exactly one logical line and a trailing separator leaves one empty last line. */
-export function parseSourceLines(text: string): SourceLine[] {
-	const lines: SourceLine[] = [];
-	let at = 0;
-	for (const match of text.matchAll(/\r\n|\r|\n/g)) {
-		lines.push({ start: at, end: match.index });
-		at = match.index + match[0].length;
-	}
-	lines.push({ start: at, end: text.length });
-	return lines;
-}
-function clamp(value: number, low: number, high: number) {
-	return Math.max(low, Math.min(high, value));
-}
-/** Rows outside the host logical-line model, including the preview's phantom trailing row, are not attribution picks. */
-export function canPickLineAttributionRow(row: number, lineCount: number): boolean {
-	return Number.isInteger(row) && row >= 1 && row <= lineCount;
-}
-/** Strict whole-number parse: optional whitespace, optional sign, base-10 digits only; null rejects fractions, exponents, letters and unsafe integers. */
-export function parseGoToLine(raw: string): number | null {
-	const trimmed = raw.trim();
-	if (!/^[+-]?\d+$/.test(trimmed)) return null;
-	const value = Number(trimmed);
-	return Number.isSafeInteger(value) ? value : null;
-}
+import {
+	canPickLineAttributionRow,
+	centeredTextLineTop,
+	estimateTextLineHeight,
+	lowerTextLineIndex,
+	parseGoToLine,
+	parseSourceLines,
+	textLineOffsets,
+} from "./text-preview-layout";
 
 interface ProjectTextPreviewProps {
 	text: string;
@@ -94,36 +73,20 @@ export function ProjectTextPreview({
 	const measureQueue = useRef<Map<number, number>>(new Map());
 
 	const total = lines.length;
-	// Estimated height for an unmeasured row: one line no-wrap; in wrap guess by character count per row width.
 	const estimate = useCallback(
-		(index: number) => {
-			if (!wrap) return lineHeight;
-			const known = measured.get(index);
-			if (known !== undefined) return Math.max(lineHeight, known);
-			const cols = Math.max(1, Math.floor((view.widthGuess ?? 1) / charWidth));
-			return (
-				lineHeight *
-				Math.max(1, Math.ceil((lines[index]!.end - lines[index]!.start) / cols))
-			);
-		},
+		(index: number) =>
+			estimateTextLineHeight(
+				{ lines, wrap, measured, widthGuess: view.widthGuess, lineHeight, charWidth },
+				index,
+			),
 		[wrap, measured, lineHeight, charWidth, lines, view],
 	);
-	const { prefix, fullHeight } = useMemo(() => {
-		const prefix = new Float64Array(total + 1);
-		for (let i = 0; i < total; i++) prefix[i + 1] = prefix[i]! + estimate(i);
-		return { prefix, fullHeight: prefix[total]! };
-	}, [estimate, total]);
+	const { prefix, fullHeight } = useMemo(
+		() => textLineOffsets(total, estimate),
+		[estimate, total],
+	);
 	const lower = useCallback(
-		(offset: number) => {
-			let low = 0,
-				high = total;
-			while (low < high) {
-				const mid = (low + high) >> 1;
-				if (prefix[mid + 1]! <= offset) low = mid + 1;
-				else high = mid;
-			}
-			return low;
-		},
+		(offset: number) => lowerTextLineIndex(prefix, total, offset),
 		[prefix, total],
 	);
 	// Latest layout values for event handlers registered once.
@@ -148,11 +111,7 @@ export function ProjectTextPreview({
 			const prefix = prefixRef.current,
 				rowTop = prefix[index]!,
 				rowHeight = Math.max(lineHeight, estimate(index));
-			const top = clamp(
-				rowTop + rowHeight / 2 - scroller.clientHeight / 2,
-				0,
-				Math.max(0, prefix[total]! - scroller.clientHeight),
-			);
+			const top = centeredTextLineTop(prefix, total, index, rowHeight, scroller.clientHeight);
 			scroller.scrollTop = top;
 			anchorRef.current = { line: index, delta: top - rowTop };
 			return true;

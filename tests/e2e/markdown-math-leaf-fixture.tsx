@@ -34,4 +34,6 @@ function Fixture() {
   </>;
 }
 
-createRoot(root).render(<StrictMode><Fixture /></StrictMode>);
+const rootHost = root as HTMLElement & {__genRoot?: ReturnType<typeof createRoot>};
+if (!rootHost.__genRoot) rootHost.__genRoot = createRoot(rootHost);
+rootHost.__genRoot.render(<StrictMode><Fixture /></StrictMode>);

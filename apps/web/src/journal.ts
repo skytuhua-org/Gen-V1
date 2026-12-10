@@ -76,7 +76,11 @@ export async function settleJournalHandoff(keys:readonly string[]):Promise<void>
  for(;;){const pending=new Set([...pendingRecoveries,...keys.flatMap(key=>[...observedKey(key).pending])]);if(!pending.size)return;await Promise.all([...pending]);}
 }
 const journalChannel=typeof window!=='undefined'&&typeof BroadcastChannel==='function'?new BroadcastChannel('harness:journal-changes:v1'):undefined;
-const journalSender=crypto.randomUUID();
+// crypto.randomUUID requires a secure context; plain-HTTP deployments and
+// insecure test pages still need journal identity/generation values. They are
+// only ever compared for equality, never format-validated.
+const randomId=():string=>typeof crypto.randomUUID==='function'?crypto.randomUUID():'id-'+Date.now().toString(36)+'-'+Math.random().toString(36).slice(2)+Math.random().toString(36).slice(2);
+const journalSender=randomId();
 function notifyOtherWindows(key:string,generation:string){journalChannel?.postMessage({key,generation,sender:journalSender});}
 if(journalChannel)journalChannel.onmessage=event=>{const value=event.data;if(!value||value.sender===journalSender||typeof value.key!=='string'||value.key.length>2048||typeof value.generation!=='string'||value.generation.length>128)return;const key=value.key;void observeJournalOperation([key],'read',()=>open().then(db=>new Promise<JournalRecord|undefined>((resolve,reject)=>{const request=db.transaction('entries').objectStore('entries').get(key);request.onsuccess=()=>resolve(request.result);request.onerror=()=>reject(request.error);}))).then(record=>{if(!record||record.generation!==value.generation||pendingRecord(key)&&pendingRecord(key)?.generation!==record.generation)return;const previous=memory.get(key);if(previous&&previous.updatedAt>record.updatedAt)return;memory.set(key,record);observeJournalRecord(key,record);notifyLocal(key,record.value);}).catch(()=>{});};
 export async function journalFlush(){while(writes.size)await Promise.all([...writes]);const failed=[...failedWrites].filter(([key,record])=>memory.get(key)?.generation===record.generation);if(failed.length)await Promise.all(failed.map(([key,record])=>persist(key,record)));}
@@ -141,9 +145,27 @@ export async function journalReadRecord<T>(key: string): Promise<JournalRecord<T
   });
   });
 }
+export async function journalRefreshRecord<T>(key: string): Promise<JournalRecord<T> | undefined> {
+  return observeJournalOperation([key],'read',async()=>{
+  const staged = pendingRecord(key);
+  const db = await open();
+  const record = await new Promise<JournalRecord<T> | undefined>((resolve, reject) => {
+    const request = db.transaction('entries').objectStore('entries').get(key);
+    request.onsuccess = () => resolve(request.result as JournalRecord<T> | undefined);
+    request.onerror = () => reject(request.error);
+  });
+  if (staged && staged.generation !== record?.generation) return memory.get(key) as JournalRecord<T> | undefined;
+  const previous = memory.get(key);
+  if (previous && (!record || previous.updatedAt > record.updatedAt)) return previous as JournalRecord<T>;
+  if (!record) return previous as JournalRecord<T> | undefined;
+  memory.set(key, record); observeJournalRecord(key, record);
+  if (previous?.generation !== record.generation) notifyLocal(key, record.value);
+  return record;
+  });
+}
 export async function journalRead<T>(key: string): Promise<T | undefined> { return (await journalReadRecord<T>(key))?.value; }
 export async function journalWrite(key: string, value: unknown) {
-  const record: JournalRecord = { value, updatedAt: Math.max(Date.now(), (memory.get(key)?.updatedAt ?? 0) + 1), generation: crypto.randomUUID() };
+  const record: JournalRecord = { value, updatedAt: Math.max(Date.now(), (memory.get(key)?.updatedAt ?? 0) + 1), generation: randomId() };
   return observeJournalOperation([key],'write',async()=>{
   stage(key, record);
   memory.set(key, record); observeJournalRecord(key, record);
@@ -171,7 +193,7 @@ export async function journalCompareAndSwap(key: string, generation: string | un
     request.onsuccess = () => {
       const durable = request.result as JournalRecord | undefined, local = memory.get(key);
       if (durable?.generation !== generation || local?.generation !== generation) return;
-      const record = { value, updatedAt: Math.max(Date.now(), (local?.updatedAt ?? 0) + 1, (durable?.updatedAt ?? 0) + 1), generation: crypto.randomUUID() };
+      const record = { value, updatedAt: Math.max(Date.now(), (local?.updatedAt ?? 0) + 1, (durable?.updatedAt ?? 0) + 1), generation: randomId() };
       entries.put(record, key);
       replacement = record;
     };
@@ -202,7 +224,7 @@ export async function journalCompareAndSwapMany(changes:readonly JournalChange[]
   for(const [key]of expected){const request=entries.get(key);request.onsuccess=()=>{
    durable.set(key,request.result as JournalRecord|undefined);if(--pending)return;
    if([...expected].some(([name,generation])=>memory.get(name)?.generation!==generation||durable.get(name)?.generation!==generation))return;
-   try{for(const change of changes){const record={value:change.value,updatedAt:Math.max(Date.now(),(memory.get(change.key)?.updatedAt??0)+1,(durable.get(change.key)?.updatedAt??0)+1),generation:crypto.randomUUID()};entries.put(record,change.key);replacements.set(change.key,record);}}
+   try{for(const change of changes){const record={value:change.value,updatedAt:Math.max(Date.now(),(memory.get(change.key)?.updatedAt??0)+1,(durable.get(change.key)?.updatedAt??0)+1),generation:randomId()};entries.put(record,change.key);replacements.set(change.key,record);}}
    catch(cause){failed=cause;transaction.abort();}
   };}
   transaction.oncomplete=()=>{

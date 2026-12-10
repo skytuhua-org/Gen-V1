@@ -15,6 +15,7 @@ import './document-preview.css';
 import { ArtifactInline } from './task-context';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
 import {toast} from '../../../packages/ui-shell/Toast';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const MAX_BYTES = 20 * 1024 * 1024, MAX_PAGES = 200, MAX_PIXELS = 8_000_000;
 const TASK_TIMEOUT = 15_000;
@@ -24,13 +25,13 @@ type Rectangle = { left: number; top: number; width: number; height: number };
 let rendererPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | undefined;
 
 /** Vite emits a local worker asset. No CDN, PDF iframe, scripting manager or annotation DOM. */
-export function loadPdfRenderer() {
+function loadPdfRenderer() {
   return rendererPromise ??= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([renderer, worker]) => {
     renderer.GlobalWorkerOptions.workerSrc = worker.default; return renderer;
   }).catch(error => { rendererPromise = undefined; throw error; });
 }
 
-export function resourceContentUrl(resourceId: string, resourcePath?: string) {
+function resourceContentUrl(resourceId: string, resourcePath?: string) {
   const parsed = DOCUMENT_SCHEMAS.DocumentPreview.parse({ resourceId, ...(resourcePath === undefined ? {} : { resourcePath }) });
   const query = parsed.resourcePath === undefined ? '' : `?${new URLSearchParams({ path: parsed.resourcePath })}`;
   return `/api/resources/${encodeURIComponent(parsed.resourceId)}/content${query}`;
@@ -62,9 +63,8 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
   return bytes;
 }
 
-export { createPdfDraft } from './pdf-draft';
 
-const message = (error: unknown) => error instanceof Error ? error.message : 'The PDF preview could not be displayed.';
+const message = (error: unknown) => errorMessage(error, 'The PDF preview could not be displayed.');
 const destroy = (task: PDFDocumentLoadingTask) => { void task.destroy().catch(() => {}); };
 const grantIdentity = (grant: DocumentEvidence['resources'][number] | undefined) => grant ? JSON.stringify([grant.id, grant.threadId, grant.path, grant.identity]) : '';
 

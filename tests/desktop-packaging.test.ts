@@ -1,12 +1,14 @@
 import {describe,it,expect,vi} from 'vitest';
-import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES} from '../scripts/desktop-assets.ts';
+import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES,hashDesktopSupplyChainArtifact,assertPackagedNativeArtifacts,REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS} from '../scripts/desktop-assets.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
 import {chmodSync,copyFileSync,mkdirSync,mkdtempSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
-import {join} from 'node:path';
+import {fileURLToPath} from 'node:url';
+import {dirname,join} from 'node:path';
+import {collectSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainComponent,type SupplyChainFileDigest} from '../scripts/supply-chain-assets.ts';
 
 describe('desktop distribution custody',()=>{
  it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
@@ -229,4 +231,141 @@ it.skipIf(process.platform==='win32')('runs JavaScript build tasks with the same
  }finally{
   rmSync(root,{recursive:true,force:true});
  }
+});
+
+describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>{
+ it('stages and verifies required legal entries fail-closed (T04 negative custody)',async()=>{
+  const {assertRequiredRuntimeFiles}=await import('../scripts/desktop-assets.ts');
+  const dir=mkdtempSync(join(tmpdir(),'legal-stage-'));
+  try{
+   for(const file of REQUIRED_RUNTIME_FILES){
+    const target=join(dir,file);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,'staged');
+   }
+   await expect(assertRequiredRuntimeFiles(dir)).resolves.toBeUndefined();
+   rmSync(join(dir,'host/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+   writeFileSync(join(dir,'host/LICENSE'),'staged');
+   rmSync(join(dir,'host/third-party/vespin/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+   rmSync(join(dir,'node/LICENSE'));
+   await expect(assertRequiredRuntimeFiles(dir)).rejects.toThrow();
+  }finally{
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+ it('stages the real legal payloads through stageLegalFiles and the verifier guards them (T04 seam)',async()=>{
+  const {stageLegalFiles,assertRequiredRuntimeFiles}=await import('../scripts/desktop-assets.ts');
+  const dir=mkdtempSync(join(tmpdir(),'legal-seam-')),source=join(dir,'source'),resources=join(dir,'resources'),host=join(resources,'host');
+  try{
+   mkdirSync(join(source,'third-party/vespin'),{recursive:true});
+   writeFileSync(join(source,'LICENSE'),'root-license-body');
+   writeFileSync(join(source,'THIRD_PARTY_NOTICES.md'),'notices-body');
+   writeFileSync(join(source,'third-party/vespin/LICENSE'),'vespin-license-body');
+   writeFileSync(join(source,'third-party/vespin/NOTICE'),'vespin-notice-body');
+   mkdirSync(host,{recursive:true});
+   // Synthesize only the non-legal required entries; the four legal payloads must arrive through the real copy seam.
+   const legal=new Set(['host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE']);
+   for(const file of REQUIRED_RUNTIME_FILES){
+    if(legal.has(file))continue;
+    const target=join(resources,file);
+    mkdirSync(dirname(target),{recursive:true});
+    writeFileSync(target,'staged');
+   }
+   await stageLegalFiles(source,host);
+   // Positive: the real copy seam lands exact payload bytes in the host layout.
+   expect(readFileSync(join(host,'LICENSE'),'utf8')).toBe('root-license-body');
+   expect(readFileSync(join(host,'THIRD_PARTY_NOTICES.md'),'utf8')).toBe('notices-body');
+   expect(readFileSync(join(host,'third-party/vespin/LICENSE'),'utf8')).toBe('vespin-license-body');
+   expect(readFileSync(join(host,'third-party/vespin/NOTICE'),'utf8')).toBe('vespin-notice-body');
+   // Positive: with the seam staged, the afterPack verifier accepts the resources layout.
+   await expect(assertRequiredRuntimeFiles(resources)).resolves.toBeUndefined();
+   // Negative: deleting any seam-staged legal payload trips the same verifier.
+   for(const file of ['LICENSE','THIRD_PARTY_NOTICES.md','third-party/vespin/LICENSE','third-party/vespin/NOTICE']){
+    const target=join(host,file),body=readFileSync(target,'utf8');
+    rmSync(target);
+    await expect(assertRequiredRuntimeFiles(resources),file).rejects.toThrow('Packaged runtime is incomplete');
+    writeFileSync(target,body);
+   }
+   // Negative: a missing source payload fails staging instead of silently skipping it.
+   rmSync(join(source,'THIRD_PARTY_NOTICES.md'));
+   const second=join(dir,'host2');mkdirSync(second,{recursive:true});
+   await expect(stageLegalFiles(source,second)).rejects.toThrow();
+  }finally{
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+ it('requires the seven legal/runtime entries',()=>{
+  expect(REQUIRED_RUNTIME_FILES).toEqual(expect.arrayContaining([
+   'host/LICENSE','host/THIRD_PARTY_NOTICES.md','host/third-party/vespin/LICENSE','host/third-party/vespin/NOTICE',
+   'host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE'
+  ]));
+ });
+ it('keeps the builder, factored manifest, and package resolver pin in agreement',async()=>{
+  const {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT}=await import('../scripts/electron-release-identity.ts');
+  const packageJsonPath=fileURLToPath(new URL('../package.json',import.meta.url));
+  const pkg=JSON.parse(readFileSync(packageJsonPath,'utf8')) as {devDependencies:{electron:string}};
+  const input=assertPackagedElectronPin(packageJsonPath);
+  expect(input.version).toBe(pkg.devDependencies.electron);
+  expect(PACKAGED_ELECTRON_VERSION).toBe(pkg.devDependencies.electron);
+  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(pkg.devDependencies.electron);
+  const manifest=desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:input.version,integrationPython:{mode:'test'},hermes:{pythonVersion:'python-test',files:0,bytes:0,sourceCommit:'source-test'},files:[]});
+  expect(manifest.electronVersion).toBe(pkg.devDependencies.electron);
+  expect(ELECTRON_HEADERS_INPUT).toMatchObject({name:`node-v${pkg.devDependencies.electron}-headers.tar.gz`,sha256:input.headers.sha256,url:input.headers.url});
+  expect(ELECTRON_NODE_LIB_INPUT).toMatchObject({name:'win-x64/node.lib',sha256:input.nodeLib.sha256,url:input.nodeLib.url});
+ });
+ it('rejects a changed Electron version without a keyed pin before network access',async()=>{
+  const {assertPackagedElectronPin}=await import('../scripts/electron-release-identity.ts');
+  const dir=mkdtempSync(join(tmpdir(),'electron-pin-'));
+  const target=join(dir,'package.json');
+  writeFileSync(target,JSON.stringify({devDependencies:{electron:'45.2.0'}}));
+  const fetchSpy=vi.spyOn(globalThis,'fetch').mockImplementation(()=>{throw new Error('unexpected network access');});
+  try{
+   expect(()=>assertPackagedElectronPin(target)).toThrow('No reviewed Electron build-input pin exists for 45.2.0.');
+   expect(fetchSpy).not.toHaveBeenCalled();
+  }finally{
+   fetchSpy.mockRestore();
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+});
+
+
+describe('desktop supply-chain provenance manifest',()=>{
+ const digest=(letter:string)=>letter.repeat(64);
+ const digestFile=(path:string,letter='a',bytes=1):SupplyChainFileDigest=>({path,bytes,sha256:digest(letter)});
+ const component=(id:string,kind:SupplyChainComponent['kind'],overrides:Partial<SupplyChainComponent>={}):SupplyChainComponent=>({id,kind,version:id+'-1',required:true,lockfiles:[digestFile('locks/'+id+'.json')],artifacts:[],fileCount:1,byteCount:1,...overrides});
+ const fixture=(nativeArtifacts=REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS.map((path,index)=>digestFile(path,String(index+1),index+2)))=>collectSupplyChainEvidence([
+  component('node','runtime'),component('electron','runtime'),component('git','toolchain',{fileCount:11,byteCount:22}),
+  component('hermes','payload'),component('integrations','payload'),component('native','native',{artifacts:nativeArtifacts,fileCount:nativeArtifacts.length,byteCount:nativeArtifacts.reduce((total,file)=>total+file.bytes,0)}),
+ ]);
+ it('embeds schema-valid evidence exactly once with collector counts and hashes',()=>{
+  const evidence=fixture(),manifest=desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:'electron-test',integrationPython:{mode:'test'},hermes:{pythonVersion:'python-test',files:0,bytes:0,sourceCommit:'source-test'},supplyChain:evidence,files:[]});
+  expect(manifest.supplyChain).toEqual(evidence);
+  expect(JSON.stringify(manifest).match(/"supplyChain"/g)).toHaveLength(1);
+  expect(serializeSupplyChainEvidence(manifest.supplyChain!)).toBe(serializeSupplyChainEvidence(evidence));
+  expect(manifest.supplyChain?.components.find(item=>item.id==='git')).toMatchObject({fileCount:11,byteCount:22});
+  expect(manifest.supplyChain?.components.find(item=>item.id==='native')?.artifacts[0]).toEqual(evidence.components.find(item=>item.id==='native')?.artifacts[0]);
+ });
+ it('rejects evidence with a missing required component before manifest completion',()=>{
+  const incomplete=structuredClone(fixture());incomplete.components=incomplete.components.filter(item=>item.id!=='hermes');
+  expect(()=>desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:'electron-test',integrationPython:{mode:'test'},hermes:{},supplyChain:incomplete,files:[]})).toThrow(/component hermes is absent/);
+ });
+ it('validates required native artifact digests against packaged files and rejects drift',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'desktop-native-evidence-'));
+  try{
+   const artifacts:SupplyChainFileDigest[]=[];
+   for(const [index,path] of REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS.entries()){
+    const target=join(root,...path.split('/'));await mkdir(dirname(target),{recursive:true});await writeFile(target,'native-'+index);
+    artifacts.push(await hashDesktopSupplyChainArtifact(root,path,path));
+   }
+   const evidence=fixture(artifacts);
+   await expect(assertPackagedNativeArtifacts(root,evidence)).resolves.toBeUndefined();
+   await writeFile(join(root,...REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS[1].split('/')),'changed');
+   await expect(assertPackagedNativeArtifacts(root,evidence)).rejects.toThrow(/differs from supply-chain evidence/);
+   const missing=fixture(artifacts.slice(0,2));
+   await expect(assertPackagedNativeArtifacts(root,missing)).rejects.toThrow(/missing native artifact/);
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:5});}
+ });
 });

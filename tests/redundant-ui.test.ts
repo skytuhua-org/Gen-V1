@@ -46,9 +46,14 @@ describe('proven duplicate removals',()=>{
   const html=renderToStaticMarkup(createElement(ProjectContextCard,{context,onShowChanges:()=>{},composerChangesAvailable:true}));
   expect(html).not.toContain('>Changes</span>');expect(html).toContain('>main</span>');expect(html).toContain('Project tools');
  });
- it('removes footer detail rows when an owner and Usage destination exist',()=>{
+ it('uses a direct compact launcher when an owner and Usage destination exist',()=>{
   const html=renderToStaticMarkup(createElement(UsageFooter,{usage,visible:true,threadId:'a',onOpenUsage:()=>{}}));
-  expect(html).not.toContain('<dl>');expect(html).toContain('Open Usage');expect(html).toContain('18,321 input tokens');
+  expect(html).not.toContain('<dl>');expect(html).toContain('summary-usage-launcher');expect(html).toContain('aria-label="Open Usage details"');expect(html).toContain('aria-describedby=');expect(html).toContain('18,321 input tokens');expect(html).toContain('lucide-arrow-up-right');
+  expect(html).not.toContain('aria-expanded');expect(html).not.toContain('lucide-chevron-down');expect(html).not.toContain('data-collapsed');
+ });
+ it('keeps an unreported input count honest in the direct launcher',()=>{
+  const html=renderToStaticMarkup(createElement(UsageFooter,{visible:true,threadId:'a',onOpenUsage:()=>{}}));
+  expect(html).toContain('summary-usage-launcher');expect(html).toContain('Not reported');expect(html).not.toContain('NaN');
  });
  it.each([{threadId:'a'}, {onOpenUsage:()=>{}}, {}])('retains full details without a proven owner destination: %j',props=>{
   const html=renderToStaticMarkup(createElement(UsageFooter,{usage,visible:true,...props}));
@@ -80,12 +85,12 @@ describe('proven duplicate removals',()=>{
   expect(app).toContain('overview={projectOverview}');
  });
  it('opts the unified top-bar summary owner into the retained composer Changes route',()=>{
-  const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8');
+  const app=readFileSync(new URL('../apps/web/src/App.tsx',import.meta.url),'utf8'),composer=readFileSync(new URL('../apps/web/src/Composer.tsx',import.meta.url),'utf8');
   const summaries=app.split('<ProjectContextSurface').slice(1).filter(value=>/key=\{(thread|candidateThread)\?\.id\?\?'new'\}/.test(value));
   expect(summaries).toHaveLength(1);
   for(const summary of summaries)expect(summary.split('/>')[0]).toContain('composerChangesAvailable={composerChangesAvailable}');
   expect(app).toContain('overviewControl={overviewControl}');
-  expect(app).toContain('ready&&!busy');
+  expect(composer).toContain('ready&&!busy');
   expect(app).toContain('available&&embeddedActive&&!threadHeld');
  });
  it('respects the footer visibility preference',()=>{expect(renderToStaticMarkup(createElement(UsageFooter,{usage,visible:false}))).toBe('');});

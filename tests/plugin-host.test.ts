@@ -1,4 +1,5 @@
 import {sha256Hex as hash} from '../packages/core/hash.ts';
+import * as crypto from 'node:crypto';
 import fs,{mkdtemp,mkdir,readFile,writeFile,symlink,rm} from 'node:fs/promises';
 import {syncBuiltinESMExports} from 'node:module';
 import {tmpdir} from 'node:os';
@@ -6,7 +7,7 @@ import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {describe,expect,it,vi} from 'vitest';
 import {installPluginPackage,loadInstalledPlugins,removePlugin,type PluginRegistry} from '../packages/plugins/host.ts';
-import {verifyPluginPackage} from '../packages/plugins/installation.ts';
+import {validatePluginPackage,validateVerifiedPluginPackage,verifyPluginPackage} from '../packages/plugins/installation.ts';
 import {pluginManifestSchema,pluginSurfaceSchema} from '../packages/plugins/contracts.ts';
 
 const manifest={id:'example-company',name:'Example company',version:'1.0.0',apiVersion:1,compatibleGenVersions:'>=0.6.3 <0.7.0',frontendEntry:'frontend/index.html',hostEntry:'host/main.mjs'};
@@ -59,6 +60,16 @@ describe('trusted separately installed plug-ins',()=>{
  it('rejects undeclared files and inventory traversal',async()=>{const f=await fixture();await writeFile(join(f.source,'unlisted.txt'),'extra');await expect(installPluginPackage(f.source,f.root,f.digest,'0.6.3')).rejects.toThrow(/undeclared/i);const g=await fixture();g.inventory.files[0].path='../outside';const raw=JSON.stringify(g.inventory);await writeFile(join(g.source,'plugin-files.json'),raw);await expect(installPluginPackage(g.source,g.root,hash(raw),'0.6.3')).rejects.toThrow();});
  it('rejects linked package files without following them',async()=>{const f=await fixture();await symlink(f.source,join(f.source,'linked'),'junction');await expect(installPluginPackage(f.source,f.root,f.digest,'0.6.3')).rejects.toThrow(/link/i);});
  it('rechecks installed integrity before loading or serving and never serves host source',async()=>{const f=await fixture(),installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');await writeFile(join(installed.directory,'frontend/index.html'),'changed');await expect(registry.readAsset(manifest.id,'frontend/index.html')).rejects.toThrow(/integrity/i);const fresh=await loadInstalledPlugins(f.root,'0.6.3');expect(fresh.list()).toEqual([]);expect(fresh.failures().map(failure=>failure.id)).toEqual([manifest.id]);await fresh.close();await registry.close();});
+ it('accepts underscore operation names and rejects colon or reserved operation names at activation',async()=>{
+  const valid=await fixture({host:`export default {async activate(){return {operations:{state_read:async()=>({ok:true})},close:async()=>{}}}};`});
+  await installPluginPackage(valid.source,valid.root,valid.digest,'0.6.3');const registry=await loadInstalledPlugins(valid.root,'0.6.3');
+  expect(await registry.dispatch(manifest.id,'state_read',null,new AbortController().signal)).toEqual({ok:true});await registry.close();
+  for(const name of ['state:read','constructor']){
+   const invalid=await fixture({host:`export default {async activate(){return {operations:{${JSON.stringify(name)}:async()=>null},close:async()=>{}}}};`});
+   await installPluginPackage(invalid.source,invalid.root,invalid.digest,'0.6.3');const rejected=await loadInstalledPlugins(invalid.root,'0.6.3');
+   expect(rejected.list()).toEqual([]);expect(rejected.failures().map(failure=>failure.id)).toEqual([manifest.id]);await rejected.close();
+  }
+ });
  it('rejects absent operations, oversized JSON and preaborted requests without dispatch',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');await expect(registry.dispatch(manifest.id,'message.send',{},new AbortController().signal)).rejects.toThrow(/operation/i);await expect(registry.dispatch(manifest.id,'echo',{text:'x'.repeat(300_000)},new AbortController().signal)).rejects.toThrow(/large/i);const abort=new AbortController();abort.abort();await expect(registry.dispatch(manifest.id,'echo',{},abort.signal)).rejects.toThrow(/abort/i);await registry.close();});
  it('validates native surfaces only through the installed host and refuses URL or personal identity fields',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3'),surface={kind:'plugin' as const,pluginId:manifest.id,scopeId:'approved',surfaceId:'plan',resourceId:'task'};expect(await registry.validateSurface(surface)).toBe(true);expect(await registry.validateSurface({...surface,scopeId:'other'})).toBe(false);expect(pluginSurfaceSchema.safeParse({...surface,url:'https://example.com'}).success).toBe(false);expect(pluginSurfaceSchema.safeParse({...surface,threadId:'personal'}).success).toBe(false);await registry.close();expect(await registry.validateSurface(surface)).toBe(false);});
  it('checks installed plug-in compatibility before public updates',async()=>{const f=await fixture();await installPluginPackage(f.source,f.root,f.digest,'0.6.3');const registry=await loadInstalledPlugins(f.root,'0.6.3');expect(await registry.compatibleWith('0.6.4')).toEqual({compatible:true,blockers:[]});expect(await registry.compatibleWith('0.7.0')).toMatchObject({compatible:false,blockers:[{pluginId:manifest.id}]});expect((await registry.compatibleWith('not-a-version')).compatible).toBe(false);await registry.close();});
@@ -150,6 +161,60 @@ it('verifies payload files twice during dispatch without reading them into whole
   expect(wholeReads.mock.calls.map(([path])=>String(path)).filter(path=>payloads.includes(path))).toHaveLength(0);
   expect(opened.mock.calls.map(([path])=>String(path)).filter(path=>payloads.includes(path))).toEqual([...payloads,...payloads]);
  }finally{vi.restoreAllMocks();syncBuiltinESMExports();await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('uses byte-exact cached evidence instead of repeated payload hashing during dispatch',async()=>{
+ const f=await fixture({frontend:'<p>Company records</p>\n'.repeat(4000)});
+ let registry:PluginRegistry|undefined;
+ try{
+  const installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+  registry=await loadInstalledPlugins(f.root,'0.6.3');
+  const mutable=(crypto as unknown as {default:{createHash:typeof crypto.createHash}}).default,original=mutable.createHash;
+  let digestCalls=0;
+  mutable.createHash=((...args:Parameters<typeof original>)=>{digestCalls++;return original(...args);}) as typeof original;syncBuiltinESMExports();
+  try{
+   await expect(validatePluginPackage(installed.directory,f.digest)).resolves.toMatchObject({id:manifest.id});
+   expect(digestCalls).toBeGreaterThan(0);digestCalls=0;
+   await expect(registry.dispatch(manifest.id,'echo',{scope:'project'},new AbortController().signal)).resolves.toMatchObject({input:{scope:'project'}});
+   expect(digestCalls).toBe(0);
+  }finally{mutable.createHash=original;syncBuiltinESMExports();}
+ }finally{vi.restoreAllMocks();syncBuiltinESMExports();await registry?.close();await rm(f.directory,{recursive:true,force:true});}
+});
+
+it('rejects payload truncation after the final matching chunk',async()=>{
+ const f=await fixture(),verified=await verifyPluginPackage(f.source,f.digest);
+ for(const mode of ['fresh','trusted'] as const){
+  const target=join(f.source,'frontend/index.html'),originalOpen=fs.open;
+  const opened=vi.spyOn(fs,'open').mockImplementation((async(path:string)=>{
+   const handle=await originalOpen(path,'r');
+   if(String(path)!==target)return handle;
+   const stat=handle.stat.bind(handle),read=handle.read.bind(handle),close=handle.close.bind(handle);let stats=0;
+   return {
+    stat:async(...statArgs:unknown[])=>{stats++;const info=await stat(...statArgs as []);if(stats>1)return Object.assign(Object.create(Object.getPrototypeOf(info)),info,{size:info.size-1});return info;},
+    read:async(buffer:Buffer,offset:number,length:number,position:number)=>read(buffer,offset,length,position),
+    close,
+   } as never;
+  }) as never);
+  syncBuiltinESMExports();
+  const verify=()=>mode==='trusted'?validateVerifiedPluginPackage(verified):validatePluginPackage(f.source,f.digest);
+  try{await expect(verify()).rejects.toThrow(/integrity/i);}
+  finally{opened.mockRestore();syncBuiltinESMExports();}
+ }
+ await expect(validatePluginPackage(f.source,f.digest)).resolves.toMatchObject({id:manifest.id});
+ await expect(validateVerifiedPluginPackage(verified)).resolves.toMatchObject({id:manifest.id});
+ await rm(f.directory,{recursive:true,force:true});
+});
+
+it('fails closed when an installed inventory becomes malformed after activation',async()=>{
+ const f=await fixture();
+ let registry:PluginRegistry|undefined;
+ try{
+  const installed=await installPluginPackage(f.source,f.root,f.digest,'0.6.3');
+  registry=await loadInstalledPlugins(f.root,'0.6.3');
+  await writeFile(join(installed.directory,'plugin-files.json'),'{malformed');
+  await expect(registry.dispatch(manifest.id,'echo',null,new AbortController().signal)).rejects.toThrow(/inventory digest/i);
+  await expect(registry.readAsset(manifest.id,'frontend/index.html')).rejects.toThrow(/inventory digest/i);
+ }finally{await registry?.close();await rm(f.directory,{recursive:true,force:true});}
 });
 
 it('refuses to return a dispatch result after a same-length asset change during the operation',async()=>{

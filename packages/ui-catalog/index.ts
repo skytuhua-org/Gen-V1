@@ -123,6 +123,19 @@ export function validateSurface(spec: unknown): void {
       if (node.type === "Steps" && node.children?.length && node.children.length !== (node.props.steps as unknown[]).length) throw new Error("Steps and child panels must match");
       for (const child of node.children ?? []) if (!Object.hasOwn(parsed.elements, child)) throw new Error(`Dangling reference ${child}`);
     }
+    // Child references are ownership edges, not DAG references. Sharing or
+    // repeating one child expands exponentially during rendering even though
+    // the serialized graph itself is small; the root likewise cannot be
+    // admitted as descendant content.
+    const childOwner = new Map<string, string>();
+    for (const id of ids) {
+      for (const child of parsed.elements[id].children ?? []) {
+        if (child === parsed.root) throw new Error("Surface root cannot be a child");
+        const owner = childOwner.get(child);
+        if (owner !== undefined) throw new Error(`Shared child reference ${child}`);
+        childOwner.set(child, id);
+      }
+    }
     const active = new Set<string>(), heights = new Map<string, number>();
     function height(id: string): number {
       if (active.has(id)) throw new Error("Surface graph contains a cycle");

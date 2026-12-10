@@ -161,6 +161,19 @@ describe('queryOsv pagination and failure handling', () => {
     expect(norm.coverage.join()).toMatch(/detail-missing-OSV-BAD/);
   });
 
+  it('rejects malformed nested advisory severity evidence before normalization', async () => {
+    const malformedDetail = {...vuln('OSV-NESTED'), database_specific: {severity: 1}};
+    const malformed: OsvTransport = async (url) => {
+      if (url.includes('/vulns/')) return okJson(malformedDetail);
+      return okJson({results: [{vulns: [{id: 'OSV-NESTED', modified: 'm'}]}]});
+    };
+    const scan = await queryOsv([occ('a', '1.0.0')], {transport: malformed});
+    expect(scan.status).toBe('partial');
+    expect(scan.details['OSV-NESTED']).toBeUndefined();
+    expect(scan.coverage.join()).toMatch(/osv-detail-OSV-NESTED: OSV_RESPONSE_INVALID/);
+    expect(() => normalizeFindings([occ('a', '1.0.0')], scan)).not.toThrow();
+  });
+
   it('uses the shared follow-up cap as partial coverage instead of inventing detail evidence', async () => {
     const ids = Array.from({length: OSV_LIMITS.maxFollowups + 1}, (_, i) => 'OSV-CAP-' + i);
     const replies: Record<string, unknown[]> = {'https://api.osv.dev/v1/querybatch': [{results: [{vulns: ids.map(id => ({id, modified: 'm'}))}]}]};
@@ -327,6 +340,13 @@ describe('normalizeFindings', () => {
     expect(n.findings[0].severity).toBe('critical');
   });
 
+  it('does not match affected package evidence with a contradictory ecosystem', () => {
+    const missing = {'OSV-NO-ECO': vuln('OSV-NO-ECO', {affected: [{package: {name: 'a'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}]}]}]})};
+    expect(normalizeFindings([occ('a', '1.0.0')], scanFor(missing)).findings).toHaveLength(1);
+    const other = {'OSV-OTHER-ECO': vuln('OSV-OTHER-ECO', {affected: [{package: {ecosystem: 'PyPI', name: 'a'}, ranges: [{type: 'SEMVER', events: [{introduced: '0'}]}]}]})};
+    expect(normalizeFindings([occ('a', '1.0.0')], scanFor(other)).findings).toEqual([]);
+  });
+
   it('uses explicit versions lists to establish affected state', () => {
     const records = {'OSV-7': vuln('OSV-7', {affected: [{package: {ecosystem: 'npm', name: 'a'}, versions: ['1.0.0'], ranges: []}]})};
     const n = normalizeFindings([occ('a', '1.0.0')], scanFor(records));
@@ -346,6 +366,14 @@ describe('severity derivation', () => {
     expect(cvss31BaseScore('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')).toBe(9.8);
     expect(cvss31BaseScore('CVSS:3.1/AV:L/AC:H/PR:H/UI:R/S:U/C:L/I:N/A:N')).toBe(1.8);
     expect(cvss31BaseScore('not-a-vector')).toBeNull();
+    expect(cvss31BaseScore('CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H/E:F')).toBeNull();
+    expect(cvss31BaseScore('CVSS:3.1/AV:N/AV:A/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H')).toBeNull();
+  });
+  it('rejects malformed stored database severity evidence without crashing', () => {
+    const malformed = vuln('OSV-BAD-SEVERITY', {database_specific: {severity: 1 as unknown as string}});
+    const n = normalizeFindings([occ('a', '1.0.0')], {outcomes: [{index: 0, vulns: [{id: 'OSV-BAD-SEVERITY', modified: 'm'}], indeterminate: false}], details: {'OSV-BAD-SEVERITY': malformed}});
+    expect(n.findings).toEqual([]);
+    expect(n.coverage.join()).toMatch(/detail-invalid-OSV-BAD-SEVERITY/);
   });
   it('maps database_specific severity and falls back to CVSS', () => {
     const records = {'OSV-10': vuln('OSV-10', {database_specific: {}, severity: [{type: 'CVSS_V3', score: 'CVSS:3.1/AV:N/AC:L/PR:N/UI:N/S:U/C:H/I:H/A:H'}]})};

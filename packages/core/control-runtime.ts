@@ -9,6 +9,7 @@ import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   CONTROL_GRANT_TTL_MS,
   storedCaptureV1Schema,
+  targetObservationV1Schema,
   type ControlActionV1,
   type ControlMode,
   type ControlTargetCandidateV1,
@@ -18,6 +19,7 @@ import {
 } from '../contracts/interactive-control.ts';
 import type { Store } from '../storage/store.ts';
 import { sameTargetIdentity, storedInteractiveGrant, type BrowserConsentHost, type ControlDriverRegistry } from './browser-consent.ts';
+import { redactControlParameters } from './control-redaction.ts';
 import { ControlDispatcher, type ControlDriverOperations, type QueuedControlAction } from './desktop-control.ts';
 
 /** M16 C3/C4 host runtime (followup/m16-windows-control-bridge). Owns the
@@ -263,13 +265,14 @@ export class ControlRuntime {
     }
     const kind = input.action as Exclude<ActionKind, 'CAPTURE'>;
     this.consent.authorizeAction(grant, kind);
-    if (!input.observation || typeof input.observation !== 'object') throw new HarnessError('INVALID_INPUT', 'A fresh target observation is required.');
-    const observation = input.observation as import('../contracts/interactive-control.ts').TargetObservationV1;
-    this.consent.validateTarget(grant, observation.target, observation.target.origin);
+    const observation = targetObservationV1Schema.parse(input.observation);
+    const state = this.consent.validateTarget(grant, observation.target, observation.target.origin);
+    if (state !== 'ACTIVE') throw new HarnessError(state === 'NEEDS_NEW_PERMISSION' ? 'NEEDS_NEW_PERMISSION' : 'CAPABILITY_DENIED', 'The controlled target needs renewed consent.');
     const dispatcher = this.dispatcherFor(threadId, grant);
+    const redactedParameters = redactControlParameters(input.parameters ?? {});
     const item = dispatcher.enqueue({
       grant,
-      action: { action: kind, redactedParameters: input.parameters ?? {} },
+      action: { action: kind, redactedParameters, executionParameters: input.parameters ?? {} },
       observation,
     });
     const settled = await item.settled!;
@@ -284,7 +287,7 @@ export class ControlRuntime {
    * callers enqueue input only against a current observation (S06). */
   async observe(threadId: string) {
     const grant = this.activeGrant(threadId);
-    const observation = await this.requireDriver().observe(grant.target);
+    const observation = targetObservationV1Schema.parse(await this.requireDriver().observe(grant.target));
     this.requireCurrentGrant(threadId, grant.grantId);
     const state = this.consent.validateTarget(grant, observation.target, observation.target.origin);
     if (state !== 'ACTIVE') throw new HarnessError(state === 'NEEDS_NEW_PERMISSION' ? 'NEEDS_NEW_PERMISSION' : 'CAPABILITY_DENIED', 'The controlled target needs renewed consent.');

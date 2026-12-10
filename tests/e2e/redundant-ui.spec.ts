@@ -80,9 +80,9 @@ test('a parked conversation float resizes with the focused keyboard handle',asyn
  await page.keyboard.press('ArrowRight');
  await expect.poll(geometry).toEqual({...start,width:start.width+8});
  await page.keyboard.press('Shift+ArrowDown');
- await expect.poll(geometry).toEqual({...start,width:start.width+8,height:start.height+24});
+ await expect.poll(geometry).toEqual({...start,width:start.width+8,height:start.height+32});
  await page.keyboard.press('ArrowLeft');await page.keyboard.press('ArrowUp');
- const resized={...start,height:start.height+16};
+ const resized={...start,height:start.height+24};
  await expect.poll(geometry).toEqual(resized);
  await page.keyboard.press('Enter');await page.keyboard.press('Space');
  expect(await geometry()).toEqual(resized);
@@ -158,12 +158,18 @@ for(const width of [1440,1024,768])test(`reduced UI keeps its destinations at ${
  await page.setViewportSize({width,height:1000});await page.goto('/redundant-ui');
  await expect(page.getByRole('button',{name:'work/layout',exact:true})).toBeVisible();
  await expect(page.locator('.project-context-card').getByRole('button',{name:/^Changes/})).toHaveCount(0);
- await expect(page.locator('.floating-usage-details dl')).toHaveCount(0);
+ await expect(page.locator('.floating-usage-details')).toHaveCount(0);
+ const launcher=page.getByRole('button',{name:'Open Usage details',exact:true});
+ await expect(launcher).toBeVisible();await expect(launcher).toContainText('18,321 input tokens');
+ await expect(launcher).toHaveAccessibleDescription('18,321 input tokens');
+ expect(await launcher.getAttribute('aria-expanded')).toBeNull();
+ await expect(page.locator('.summary-usage-launcher .lucide-chevron-down')).toHaveCount(0);
+ await expect(page.locator('.summary-usage-launcher .lucide-arrow-up-right')).toHaveCount(1);
  const changes=page.getByRole('button',{name:'Inspect changes',exact:true});await changes.focus();await page.keyboard.press('Enter');
  await expect(page.getByRole('region',{name:'Tool destination'})).toContainText('new live value');
  await expect(page.getByRole('region',{name:'Tool destination'})).toContainText('+4 −2');
  expect(await page.evaluate(()=>(window as unknown as {wo5Requests:unknown[]}).wo5Requests)).toContainEqual({path:'/api/projects/project-one/git',threadId:'thread-a',method:'GET'});
- const open=page.getByRole('button',{name:'Open Usage',exact:true});await open.focus();await page.keyboard.press('Enter');
+ const open=page.getByRole('button',{name:'Open Usage details',exact:true});await open.focus();await page.keyboard.press('Enter');
  const dialog=page.getByRole('dialog',{name:'Usage',exact:true});await expect(dialog).toContainText('Audit the workspace');await expect(dialog).not.toContainText('Another owner');
  await expect(dialog).toContainText('0.012345');
  await page.screenshot({path:info.outputPath(`6-usage-${width}.png`),fullPage:true});
@@ -182,7 +188,7 @@ for(const mode of ['custom','scoped','detached'])test(`retains the overview rout
  await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toHaveCount(0);
  if(mode==='detached'){
   await expect(page.locator('.floating-usage-details')).toContainText('18,321');await expect(page.locator('.floating-usage-details')).toContainText('67.9%');
-  await expect(page.getByRole('button',{name:'Open Usage',exact:true})).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Open Usage details',exact:true})).toHaveCount(0);
  }
 });
 test('a proven custom owner can use the equivalent composer action',async({page})=>{
@@ -192,6 +198,28 @@ test('a proven custom owner can use the equivalent composer action',async({page}
 });
 test('ownerless usage retains details rather than assuming a destination',async({page})=>{
  await page.goto('/redundant-ui?mode=ownerless');await expect(page.locator('.floating-usage-details dl')).toContainText('Input tokens');
+});
+test('touch density keeps the 390px usage launcher compact and inside the viewport',async({page})=>{
+ await page.setViewportSize({width:390,height:700});await page.goto('/redundant-ui');
+ await page.evaluate(()=>{document.documentElement.dataset.density='touch';});
+ const open=page.getByRole('button',{name:'Open Usage details',exact:true});await expect(open).toBeVisible();
+ await expect.poll(async()=>(await open.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+ await expect(open.locator('.lucide-arrow-up-right')).toBeVisible();
+ expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+ await open.click();await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
+});
+for(const theme of ['light','dark'] as const)test(`usage launcher text meets contrast in ${theme} theme`,async({page})=>{
+ await page.goto('/redundant-ui');const open=page.getByRole('button',{name:'Open Usage details',exact:true});await expect(open).toBeVisible();
+ await page.evaluate(selectedTheme=>{document.documentElement.dataset.theme=selectedTheme;},theme);await page.waitForTimeout(150);
+ const ratios=await open.evaluate((element)=>{
+  const parse=(color:string)=>{const parts=color.match(/[\d.]+/g)?.map(Number);if(!parts||parts.length<3)throw new Error(`Unexpected color ${color}`);return parts.slice(0,3).map(value=>value/255);};
+  const channel=(value:number)=>value<=0.04045?value/12.92:((value+0.055)/1.055)**2.4;
+  const luminance=(color:string)=>{const [red,green,blue]=parse(color).map(channel);return 0.2126*red+0.7152*green+0.0722*blue;};
+  const contrast=(foreground:string,background:string)=>{const first=luminance(foreground),second=luminance(background);return (Math.max(first,second)+0.05)/(Math.min(first,second)+0.05);};
+  const background=getComputedStyle(element.closest('section')!).backgroundColor;
+  return [contrast(getComputedStyle(element.querySelector('strong')!).color,background),contrast(getComputedStyle(element.querySelector('.summary-usage-metric')!).color,background)];
+ });
+ for(const ratio of ratios)expect(ratio).toBeGreaterThanOrEqual(4.5);
 });
 test('Memory preserves its unsaved draft through navigation and reload',async({page})=>{
  await page.goto('/redundant-ui');await page.getByRole('button',{name:'Memory',exact:true}).click();
@@ -208,8 +236,8 @@ test('retained destinations surface actual loading/error/empty boundaries',async
  await page.evaluate(()=>window.dispatchEvent(new Event('redundant-release')));await expect(page.getByRole('button',{name:'work/layout',exact:true})).toBeVisible();
  await page.goto('/redundant-ui?state=error');await expect(page.locator('.project-context-card').getByRole('alert')).toContainText('could not load');
  await page.goto('/redundant-ui?state=empty');await expect(page.locator('.project-context-card')).toContainText('No project connected.');
- await page.goto('/redundant-ui?state=usage-loading');await page.getByRole('button',{name:'Open Usage',exact:true}).click();await expect(page.getByRole('dialog').getByRole('status')).toContainText('Refreshing usage');
- await page.goto('/redundant-ui?state=usage-error');await page.getByRole('button',{name:'Open Usage',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Usage refresh failed');
+ await page.goto('/redundant-ui?state=usage-loading');await page.getByRole('button',{name:'Open Usage details',exact:true}).click();await expect(page.getByRole('dialog').getByRole('status')).toContainText('Refreshing usage');
+ await page.goto('/redundant-ui?state=usage-error');await page.getByRole('button',{name:'Open Usage details',exact:true}).click();await expect(page.getByRole('dialog').getByRole('alert')).toContainText('Usage refresh failed');
 });
 test('Diff surface disconnected state uses the shared connect-folder notice (#1560)',async({page},info)=>{
  await page.goto('/redundant-ui?state=disconnected');
@@ -226,8 +254,10 @@ test('Diff surface disconnected state uses the shared connect-folder notice (#15
 for(const motion of ['reduced','off'])test(`light/zoom keyboard destinations respect ${motion} motion`,async({page})=>{
  await page.emulateMedia({reducedMotion:'reduce'});await page.goto('/redundant-ui');
  await page.evaluate(motion=>{document.documentElement.dataset.theme='light';document.documentElement.dataset.motion=motion;document.documentElement.style.zoom='1.25';},motion);
- const opener=page.getByRole('button',{name:'Open Usage',exact:true});await opener.focus();
- expect(await opener.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
+ const opener=page.getByRole('button',{name:'Open Usage details',exact:true});await opener.focus();
+ expect(await opener.evaluate(el=>getComputedStyle(el).outlineStyle)).not.toBe('none');expect(await opener.evaluate(el=>parseFloat(getComputedStyle(el).transitionDuration))).toBeLessThan(0.1);
+ await page.keyboard.press('Enter');await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
+ await page.keyboard.press('Escape');await expect(opener).toBeFocused();await page.keyboard.press('Space');await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();
  await page.keyboard.press('Escape');await expect(opener).toBeFocused();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
 });
 
@@ -256,7 +286,11 @@ for(const width of [1440,620])test(`keyboard moves a conversation between areas 
   await expect(page.getByRole('option',{name:'Audit the workspace',exact:true})).toBeFocused();
   await page.keyboard.press('Enter');
  }
- await actions.focus();await page.keyboard.press('Enter');
+ await actions.focus();
+ await expect.poll(async()=>source.evaluate(node=>node.classList.contains('is-focused'))).toBe(true);
+ await expect(page.locator('.split-workspace')).not.toHaveAttribute('aria-busy','true');
+ await expect(actions).toBeEnabled();
+ await page.keyboard.press('Enter');
  await expect(move).toBeEnabled();
  await page.keyboard.press('Home');
  for(let step=0;step<4 && !await move.evaluate(node=>node===document.activeElement);step++) await page.keyboard.press('ArrowDown');

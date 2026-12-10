@@ -6,10 +6,10 @@ import {createOfficialRuntime} from '../runtime-official/index.ts';
 import {isConnectionProviderId,isOfficialRuntimeProviderId,SUBSCRIPTION_PROVIDER_IDS,OFFICIAL_RUNTIME_PROVIDER_IDS,type ConnectionProviderId,type OfficialRuntimeProviderId} from '../contracts/connections.ts';
 import type {AccountUseLease,ConnectionAccount,RuntimeAccountResolver} from '../contracts/accounts.ts';
 import {accountProfileRoot,withAccountProfile} from './account-profile.ts';
-import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from './model-only.ts';
+import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,ENHANCE_MAX_OUTPUT_BYTES,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from './model-only.ts';
 
 type Provider='pi'|OfficialRuntimeProviderId;
-type Factories={pi:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose;retryDisabled?:boolean})=>RuntimeAdapter;official:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose})=>RuntimeAdapter};
+type Factories={pi:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean})=>RuntimeAdapter;official:(options:{dataDir:string;modelOnly?:boolean;purpose?:ModelPurpose})=>RuntimeAdapter};
 type Pair={root:string;pi?:RuntimeAdapter;official?:RuntimeAdapter};
 type Selection={provider:Provider;adapter:RuntimeAdapter;modelId:string;accountId:string|null};
 type Owner=Selection&{ctx:RunContext;closed:boolean;closing?:Promise<void>;lease?:AccountUseLease;outputBytes?:number;memoryCheckpoint?:StartRun['memoryCheckpoint']};
@@ -17,7 +17,7 @@ const key=(ctx:RunContext)=>JSON.stringify([ctx.threadId,ctx.runId,ctx.epoch]);
 const providerForModel=(modelId:string):Provider=>{const provider=modelId.split('/')[0];return isOfficialRuntimeProviderId(provider)?provider:'pi';};
 
 /** Routes execution; each adapter retains its own protocol, auth and session validation. */
-export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;retryDisabled?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
+export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountResolver;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean},factories:Factories={pi:createPiRuntime,official:createOfficialRuntime}):RuntimeAdapter{
  const modelOnly=options.modelOnly||options.purpose==='prediction'||options.purpose==='memory-extraction'||options.purpose==='context-auxiliary'||options.purpose==='composer-enhance';
  const root=resolve(options.dataDir),pairs=new Map<string|null,Pair>(),owners=new Map<string,Owner>(),adapters=new Set<RuntimeAdapter>(),probes=new Map<string,{adapter:RuntimeAdapter;lease:AccountUseLease}>(),retirements=new Map<RuntimeAdapter,Promise<boolean>>();
  let callbacks:RuntimeCallbacks|undefined,disposed=false,disposing:Promise<void>|undefined;
@@ -36,7 +36,7 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
  }
  function createAdapter(kind:'pi'|'official',dataDir:string):RuntimeAdapter {
   const adapterOptions=modelOnly?{dataDir,modelOnly:true,...(options.purpose&&(kind==='pi'||options.purpose!=='context-auxiliary')?{purpose:options.purpose}:{})}:{dataDir};
-  const adapter=kind==='pi'&&options.retryDisabled===true?factories.pi({...adapterOptions,retryDisabled:true}):factories[kind](adapterOptions);
+  const adapter=kind==='pi'?factories.pi({...adapterOptions,...(options.projectSemanticInput===true?{projectSemanticInput:true}:{}),...(options.retryDisabled===true?{retryDisabled:true}:{})}):factories.official(adapterOptions);
   const reportNativeUsage=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
    try{
     const {threadId,runId,epoch}=owner(ctx,adapter).ctx;
@@ -46,11 +46,15 @@ export function createRuntime(options:{dataDir:string;accounts?:RuntimeAccountRe
   adapter.configure({
    onEvent(event){
     let current:Owner;try{current=owner(event,adapter);}catch{return;}
-    if((options.purpose==='prediction'||options.purpose==='composer-enhance')&&(event.type==='assistant.delta'||event.type==='assistant.message')){
-     const outputLimit=options.purpose==='prediction'?PREDICTION_MAX_OUTPUT_BYTES:ENHANCE_MAX_OUTPUT_BYTES;
+    if((options.purpose==='prediction'||options.purpose==='composer-enhance'||options.purpose==='context-auxiliary')&&(event.type==='assistant.delta'||event.type==='assistant.message')){
+     const outputLimit=options.purpose==='prediction'?PREDICTION_MAX_OUTPUT_BYTES:options.purpose==='composer-enhance'?ENHANCE_MAX_OUTPUT_BYTES:CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES;
      const bytes=Buffer.byteLength(String(event.type==='assistant.delta'?event.delta??'':event.content??''));
      if(event.type==='assistant.delta')current.outputBytes=(current.outputBytes??0)+bytes;
-     if(bytes>outputLimit||(current.outputBytes??0)>outputLimit){void close(current).catch(()=>{});callbacks?.onEvent(options.purpose==='prediction'?{...current.ctx,type:'error',code:'PREDICTION_OUTPUT_LIMIT',message:'The prediction exceeded its output limit.'}:{...current.ctx,type:'error',code:'ENHANCE_OUTPUT_LIMIT',message:'The enhancement exceeded its output limit.'});return;}
+     if(bytes>outputLimit||(current.outputBytes??0)>outputLimit){
+      void close(current).catch(()=>{});
+      callbacks?.onEvent(options.purpose==='prediction'?{...current.ctx,type:'error',code:'PREDICTION_OUTPUT_LIMIT',message:'The prediction exceeded its output limit.'}:options.purpose==='composer-enhance'?{...current.ctx,type:'error',code:'ENHANCE_OUTPUT_LIMIT',message:'The enhancement exceeded its output limit.'}:{...current.ctx,type:'error',code:'CONTEXT_AUXILIARY_OUTPUT_LIMIT',message:'The context auxiliary output exceeded its output limit.'});
+      return;
+     }
     }
     if(event.type==='settled'){
      void close(current).then(()=>{if(!disposed)callbacks?.onEvent(event);},()=>{if(!disposed)callbacks?.onEvent({...current.ctx,type:'error',message:'The native runtime could not close. Account sign-in remains blocked.'});});return;

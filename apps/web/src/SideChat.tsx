@@ -3,6 +3,7 @@ import { storageKeyFor, readString, writeString, remove } from './local-store';
 import {displayThreadTitle} from './thread-title';
 import {ArrowUp,CircleStop,LoaderCircle,Plus} from 'lucide-react';
 import type {Snapshot,Thread} from '../../../packages/contracts';
+import {getPreferences} from '../../../packages/contracts/preferences';
 import {command} from './api';
 import {FloatingWindow} from './FloatingWindow';
 import {Markdown} from './Markdown';
@@ -46,7 +47,10 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
  const send=async(content=draft)=>{
   assertSendable(content);
   if(!content.trim())return;
-  sending.current=true;setBusy(true);setError('');const generation=journalGeneration(draftKey);
+  sending.current=true;setBusy(true);setError('');
+  // The caller captures the generation before async work; the CAS primitive
+  // flushes pending same-key writes before comparing durable state.
+  const generation=journalGeneration(draftKey);
   try{
    let id=side?.id,newGeneration:string|undefined,copiedGeneration:string|undefined;
    if(!id){
@@ -81,7 +85,7 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
    </div>
    {error&&<p className="side-chat-error error-text" role="status">{error}</p>}
    {side&&['stopped','interrupted','failed'].includes(side.status)?<div className="side-chat-resume"><span>{side.status==='stopped'?'Side response stopped.':'Side response interrupted.'}</span><button className="secondary" disabled={busy||!modelId} onClick={()=>void execute('run.resume')}>Resume side response</button></div>:<form className="side-chat-composer" onSubmit={event=>{event.preventDefault();void send().catch(()=>{});}}>
-    <textarea ref={input} aria-label="Side question" placeholder="Ask a side question…" rows={2} value={draft} disabled={!ready} onChange={event=>updateDraft(event.target.value)} onKeyDown={event=>{if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return;if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send().catch(()=>{});}}}/>
+    <textarea ref={input} aria-label="Side question" spellCheck={getPreferences(snapshot.settings).composerSpellcheck} placeholder="Ask a side question…" rows={2} value={draft} disabled={!ready} onChange={event=>updateDraft(event.target.value)} onKeyDown={event=>{if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return;if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send().catch(()=>{});}}}/>
     {working?<button type="button" className="icon-button" aria-label="Stop side response" disabled={busy} onClick={()=>void execute('run.stop')}><CircleStop size={19}/></button>:<button className="send-button" aria-label="Send side question" disabled={busy||!ready||!draft.trim()||!modelId}>{busy?<LoaderCircle size={16} className="spinning"/>:<ArrowUp size={17}/>}</button>}
    </form>}
   </div>

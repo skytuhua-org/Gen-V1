@@ -2,7 +2,7 @@ import {afterEach, expect, it} from 'vitest';
 import {closeSync, ftruncateSync, mkdtempSync, openSync, rmSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
-import {sourceDigest, sourceDigestSync} from '../packages/core/project-verification';
+import {sourceDigest, sourceDigestSync} from '../packages/core/verification-source-digest.ts';
 
 const roots: string[] = [];
 afterEach(() => {for (const root of roots.splice(0)) rmSync(root, {recursive: true, force: true});});

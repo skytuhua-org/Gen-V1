@@ -24,12 +24,12 @@ const module = (name: string) => `apps/web/src/${name}`;
 /** The only declaration of a shortcut. Handlers, Settings rows and the reference all read it. */
 export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'quick-ask', label: 'Open quick ask from any app', scope: 'System', preference: 'quickAsk', handlers: ['apps/desktop/quick-ask.ts']},
-  {id: 'search', label: 'Search threads', scope: 'Global', preference: 'search', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
-  {id: 'new-thread', label: 'New thread', scope: 'Global', preference: 'newThread', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
-  {id: 'toggle-sidebar', label: 'Toggle sidebar', scope: 'Global', preference: 'toggleSidebar', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
-  {id: 'toggle-workspace-panel', label: 'Toggle workspace panel', scope: 'Workspace', preference: 'toggleRightPanel', handlers: [module('App.tsx')]},
-  {id: 'open-settings', label: 'Open settings', scope: 'Global', preference: 'openSettings', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
-  {id: 'stop-run', label: 'Stop active run', scope: 'Global', preference: 'stop', handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
+  {id: 'search', label: 'Search threads', scope: 'Global', preference: 'search', handlers: [module('useConversationKeyboardShortcuts.ts'), module('WorkspaceHost.tsx')]},
+  {id: 'new-thread', label: 'New thread', scope: 'Global', preference: 'newThread', handlers: [module('useConversationKeyboardShortcuts.ts'), module('WorkspaceHost.tsx')]},
+  {id: 'toggle-sidebar', label: 'Toggle sidebar', scope: 'Global', preference: 'toggleSidebar', handlers: [module('useConversationKeyboardShortcuts.ts'), module('WorkspaceHost.tsx')]},
+  {id: 'toggle-workspace-panel', label: 'Toggle workspace panel', scope: 'Workspace', preference: 'toggleRightPanel', handlers: [module('useConversationKeyboardShortcuts.ts')]},
+  {id: 'open-settings', label: 'Open settings', scope: 'Global', preference: 'openSettings', handlers: [module('useConversationKeyboardShortcuts.ts'), module('WorkspaceHost.tsx')]},
+  {id: 'stop-run', label: 'Stop active run', scope: 'Global', preference: 'stop', handlers: [module('useConversationKeyboardShortcuts.ts'), module('WorkspaceHost.tsx')]},
   {id: 'find-in-conversation', label: 'Find in the conversation', scope: 'Conversation', chords: ['Ctrl+F'], handlers: [module('ConversationFind.tsx')]},
   {id: 'focus-notifications', label: 'Focus the newest notification', scope: 'Global', chords: ['Alt+N'], handlers: ['packages/ui-shell/Toast.tsx']},
   {id: 'find-next-match', label: 'Next match', scope: 'Conversation', chords: ['Enter'], handlers: [module('ConversationFind.tsx')]},
@@ -50,16 +50,16 @@ export const KEYBOARD_BINDINGS: readonly KeyboardBinding[] = [
   {id: 'thread-reorder-down', label: 'Move a focused thread down', scope: 'Sidebar', chords: ['Alt+ArrowDown'], handlers: [module('sidebar-reorder.ts')]},
   {id: 'sidebar-search-clear', label: 'Clear the thread search or leave the empty search field', scope: 'Sidebar', chords: ['Escape'], handlers: [module('ShellSidebar.tsx')]},
   {id: 'thread-drag-cancel', label: 'Cancel a sidebar drag', scope: 'Sidebar', chords: ['Escape'], handlers: [module('sidebar-reorder.ts')]},
-  {id: 'thread-cycle-forward', label: 'Next open thread', scope: 'Sidebar', preference: 'threadCycleForward', hint: 'Hold the modifier to preview threads, ↑/↓ or the chord again to move, release to open', handlers: [module('App.tsx')]},
-  {id: 'thread-cycle-backward', label: 'Previous open thread', scope: 'Sidebar', preference: 'threadCycleBackward', handlers: [module('App.tsx')]},
-  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((slot): KeyboardBinding => ({id: `thread-sidebar-${slot}`, label: `Sidebar thread ${slot}`, scope: 'Sidebar', preference: `threadSidebar${slot}` as keyof UiPreferences['keybindings'], handlers: [module('App.tsx')]})),
-  {id: 'thread-next-unread', label: 'Next unread thread', scope: 'Sidebar', preference: 'threadNextUnread', handlers: [module('App.tsx')]},
+  {id: 'thread-cycle-forward', label: 'Next open thread', scope: 'Sidebar', preference: 'threadCycleForward', hint: 'Hold the modifier to preview threads, ↑/↓ or the chord again to move, release to open', handlers: [module('useConversationKeyboardShortcuts.ts')]},
+  {id: 'thread-cycle-backward', label: 'Previous open thread', scope: 'Sidebar', preference: 'threadCycleBackward', handlers: [module('useConversationKeyboardShortcuts.ts')]},
+  ...[1, 2, 3, 4, 5, 6, 7, 8, 9].map((slot): KeyboardBinding => ({id: `thread-sidebar-${slot}`, label: `Sidebar thread ${slot}`, scope: 'Sidebar', preference: `threadSidebar${slot}` as keyof UiPreferences['keybindings'], handlers: [module('useConversationKeyboardShortcuts.ts')]})),
+  {id: 'thread-next-unread', label: 'Next unread thread', scope: 'Sidebar', preference: 'threadNextUnread', handlers: [module('useConversationKeyboardShortcuts.ts')]},
   {id: 'settings-next-section', label: 'Select next section', scope: 'Settings', chords: ['ArrowDown'], handlers: [module('Settings.tsx')]},
   {id: 'settings-previous-section', label: 'Select previous section', scope: 'Settings', chords: ['ArrowUp'], handlers: [module('Settings.tsx')]},
   {id: 'settings-first-section', label: 'Select first section', scope: 'Settings', chords: ['Home'], handlers: [module('Settings.tsx')]},
   {id: 'settings-last-section', label: 'Select last section', scope: 'Settings', chords: ['End'], handlers: [module('Settings.tsx')]},
   {id: 'settings-clear-search', label: 'Clear the settings search', scope: 'Settings', chords: ['Escape'], handlers: [module('Settings.tsx')]},
-  {id: 'show-shortcuts', label: 'Show keyboard shortcuts', scope: 'Global', chords: ['Shift+?'], handlers: [module('App.tsx'), module('WorkspaceHost.tsx')]},
+  {id: 'show-shortcuts', label: 'Show keyboard shortcuts', scope: 'Global', chords: ['Shift+?'], handlers: [module('useConversationKeyboardShortcuts.ts'), module('WorkspaceHost.tsx')]},
   {id: 'window-move', label: 'Move the focused window', scope: 'Workspace', chords: ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'], hint: 'Hold Shift to resize it, or Alt for 2 px steps', handlers: [module('FloatingWindow.tsx')]},
   {id: 'window-restore', label: 'Return the focused window to its edge position', scope: 'Workspace', chords: ['Home'], handlers: [module('FloatingWindow.tsx')]},
   {id: 'window-close', label: 'Close or collapse the focused window', scope: 'Workspace', chords: ['Escape'], handlers: [module('FloatingWindow.tsx')]},
@@ -78,6 +78,43 @@ export const PREFERENCE_BINDINGS: readonly {preference: keyof UiPreferences['key
 /** Thread-switching preferences that must keep a primary modifier so plain typing is never intercepted. */
 export const MODIFIER_REQUIRED_BINDINGS: ReadonlySet<keyof UiPreferences['keybindings']> = new Set(['threadCycleForward', 'threadCycleBackward', 'threadNextUnread', 'threadSidebar1', 'threadSidebar2', 'threadSidebar3', 'threadSidebar4', 'threadSidebar5', 'threadSidebar6', 'threadSidebar7', 'threadSidebar8', 'threadSidebar9']);
 
+const LEGACY_THREAD_SWITCHING_DEFAULTS = {
+  threadCycleForward: 'Ctrl+Tab',
+  threadCycleBackward: 'Ctrl+Shift+Tab',
+  threadSidebar1: 'Ctrl+1',
+  threadSidebar2: 'Ctrl+2',
+  threadSidebar3: 'Ctrl+3',
+  threadSidebar4: 'Ctrl+4',
+  threadSidebar5: 'Ctrl+5',
+  threadSidebar6: 'Ctrl+6',
+  threadSidebar7: 'Ctrl+7',
+  threadSidebar8: 'Ctrl+8',
+  threadSidebar9: 'Ctrl+9',
+} as const;
+const BROWSER_THREAD_SWITCHING_DEFAULTS = {
+  threadCycleForward: 'Alt+Shift+ArrowRight',
+  threadCycleBackward: 'Alt+Shift+ArrowLeft',
+  threadSidebar1: 'Alt+Shift+1',
+  threadSidebar2: 'Alt+Shift+2',
+  threadSidebar3: 'Alt+Shift+3',
+  threadSidebar4: 'Alt+Shift+4',
+  threadSidebar5: 'Alt+Shift+5',
+  threadSidebar6: 'Alt+Shift+6',
+  threadSidebar7: 'Alt+Shift+7',
+  threadSidebar8: 'Alt+Shift+8',
+  threadSidebar9: 'Alt+Shift+9',
+} as const;
+
+/** Browser builds substitute deliverable defaults only for unmodified legacy thread-switching defaults; desktop values never change. */
+export function resolveKeybindingsForPlatform(keybindings: UiPreferences['keybindings'], desktop: boolean): UiPreferences['keybindings'] {
+  if (desktop) return keybindings;
+  const resolved = {...keybindings};
+  for (const key of Object.keys(LEGACY_THREAD_SWITCHING_DEFAULTS) as (keyof typeof LEGACY_THREAD_SWITCHING_DEFAULTS)[]) {
+    if (keybindings[key] === LEGACY_THREAD_SWITCHING_DEFAULTS[key]) resolved[key] = BROWSER_THREAD_SWITCHING_DEFAULTS[key];
+  }
+  return resolved;
+}
+
 /** Splits a canonical chord with the same literal-plus rule matchesShortcut applies. */
 export function readChord(chord: string) {
   const binding = chord.toLowerCase().trim(), plus = binding === '+' || binding.endsWith('++');
@@ -86,10 +123,19 @@ export function readChord(chord: string) {
 }
 
 type ChordShape = {key: string; shift: boolean; alt: boolean; any: boolean; meta: boolean};
+const shiftedDigitKeys: Record<string, string> = {'!': '1', '@': '2', '#': '3', '$': '4', '%': '5', '^': '6', '&': '7', '*': '8', '(': '9'};
 const chordShape = (chord: string): ChordShape => {
-  const {modifiers, key} = readChord(chord);
-  return {key: key === 'comma' ? ',' : key === 'esc' ? 'escape' : key, shift: modifiers.includes('shift'), alt: modifiers.includes('alt'), any: modifiers.includes('ctrl') || modifiers.includes('mod'), meta: modifiers.includes('meta')};
+  const {modifiers, key: rawKey} = readChord(chord), shift = modifiers.includes('shift');
+  const key = rawKey === 'comma' ? ',' : rawKey === 'esc' ? 'escape' : rawKey;
+  return {key: shift ? shiftedDigitKeys[key] ?? key : key, shift, alt: modifiers.includes('alt'), any: modifiers.includes('ctrl') || modifiers.includes('mod'), meta: modifiers.includes('meta')};
 };
+
+/** Canonical key spelling captured for a chord. Shifted number-row symbols name the physical digit because the matcher uses that physical key. */
+export function captureKeyForChord(event: Pick<KeyboardEvent, 'key' | 'code' | 'shiftKey'>): string {
+  const digit = event.shiftKey && /^(?:Digit|Numpad)[1-9]$/.test(event.code ?? '') ? event.code.at(-1) : null;
+  const key = digit ?? event.key;
+  return key === ',' ? 'Comma' : key === ' ' ? 'Space' : key.length === 1 ? key.toUpperCase() : key;
+}
 const chordsOverlap = (a: ChordShape, b: ChordShape) => a.key === b.key && a.shift === b.shift && a.alt === b.alt && (a.any || a.meta) === (b.any || b.meta);
 
 /** True when a thread-switching chord has no primary modifier — those rows reject it so typing is never intercepted. */
@@ -111,7 +157,7 @@ export function findChordConflict(chord: string, exclude: keyof UiPreferences['k
 
 const macModifiers: Record<string, string> = {ctrl: '⌘', meta: '⌘', alt: '⌥', shift: '⇧'};
 const displayModifiers: Record<string, string> = {ctrl: 'Ctrl', meta: 'Meta', alt: 'Alt', shift: 'Shift'};
-const displayKeys: Record<string, string> = {comma: ',', esc: 'Esc', escape: 'Esc', home: 'Home', end: 'End', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '↩', space: 'Space'};
+const displayKeys: Record<string, string> = {comma: ',', esc: 'Esc', escape: 'Esc', home: 'Home', end: 'End', tab: 'Tab', arrowup: '↑', arrowdown: '↓', arrowleft: '←', arrowright: '→', enter: '↩', space: 'Space'};
 const spellKey = (key: string, named: string | undefined) => named ?? (/^[a-z]$/.test(key) ? key.toUpperCase() : key);
 const ariaModifiers: Record<string, string> = {ctrl: 'Control', meta: 'Meta', alt: 'Alt', shift: 'Shift'};
 const ariaKeys: Record<string, string> = {comma: ',', esc: 'Escape', escape: 'Escape', enter: 'Enter', home: 'Home', tab: 'Tab', arrowup: 'ArrowUp', arrowdown: 'ArrowDown', arrowleft: 'ArrowLeft', arrowright: 'ArrowRight', space: 'Space'};

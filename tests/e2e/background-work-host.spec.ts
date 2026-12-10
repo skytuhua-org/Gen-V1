@@ -126,7 +126,8 @@ test('actual App binds one human response to the exact background request', asyn
   const seeded = await seedHumanStep(host);
   await openBackgroundWork(page);
   const owned = card(page, seeded.work.workId);
-  await expect(owned).toContainText(seeded.requestId);
+  await expect(owned).not.toContainText(seeded.requestId);
+  await expect(owned).toContainText('Action needed');
   await expect(owned).toContainText('revision 1');
   await expect(owned.locator('.background-state').first()).toHaveText('Waiting for you');
 
@@ -467,7 +468,7 @@ test('actual host denies unauthenticated and forged-CSRF human commands before s
   expect(unauthenticated.status).toBe(401);
 
   const forgedStatus = await page.evaluate(async command => {
-    await fetch('/api/bootstrap');
+    await fetch('/api/bootstrap', { headers: new URLSearchParams(location.hash.slice(1)).get('launch') ? { 'x-harness-launch': new URLSearchParams(location.hash.slice(1)).get('launch')! } : undefined });
     const response = await fetch('/api/commands', { method: 'POST', headers: { 'content-type': 'application/json', 'x-harness-csrf': 'forged-csrf' }, body: JSON.stringify(command) });
     return response.status;
   }, body);

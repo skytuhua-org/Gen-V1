@@ -1,13 +1,13 @@
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {pluginIdSchema,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
-import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validatePluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
+import {pluginIdSchema,isPluginOperationName,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
+import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validateVerifiedPluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
 export {installPluginPackage,removePlugin} from './installation.ts';
 
 interface LoadedPlugin {record:ActivePlugin;verified:VerifiedPackage;instance?:PluginHostInstance;pending:Set<AbortController>;closeConfirmed?:boolean}
 /** The live registry of installed plug-ins returned by `loadInstalledPlugins`.
- * Every read re-checks the index and package digest, so a tampered or replaced
- * package fails closed rather than serving stale trust. Incompatible plug-ins
+ * Every read re-checks the index and byte-exact package contents, so a tampered
+ * or replaced package fails closed rather than serving stale trust. Incompatible plug-ins
  * stay listed but never activate; their errors surface via `failures`. */
 export interface PluginRegistry {
  list():PluginManifest[];
@@ -48,7 +48,7 @@ function jsonCopy(value:unknown,maxBytes:number):unknown{
 function hostInstance(value:unknown):PluginHostInstance{
  if(!value||typeof value!=='object'||Array.isArray(value))throw unavailable();const host=value as PluginHostInstance;
  if(!host.operations||typeof host.operations!=='object'||Array.isArray(host.operations)||typeof host.close!=='function'||host.validateSurface!==undefined&&typeof host.validateSurface!=='function'||host.isBusy!==undefined&&typeof host.isBusy!=='function')throw unavailable();
- if(Object.entries(host.operations).some(([name,operation])=>!/^[a-z][a-zA-Z0-9_.-]{0,79}$/.test(name)||['constructor','prototype'].includes(name)||typeof operation!=='function'))throw unavailable();return host;
+ if(Object.entries(host.operations).some(([name,operation])=>!isPluginOperationName(name)||typeof operation!=='function'))throw unavailable();return host;
 }
 const contentTypes:Record<string,string>={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp',woff:'font/woff',woff2:'font/woff2',ico:'image/x-icon'};
 
@@ -83,7 +83,7 @@ export async function loadInstalledPlugins(root:string,genVersion:string):Promis
  const current=async(id:string,requireHost=false)=>{
   if(closed||!pluginIdSchema.safeParse(id).success)throw unavailable();const entry=loaded.get(id),active=(await readPluginIndex(root)).find(row=>row.id===id);
   if(!entry||!active||active.version!==entry.record.version||active.digest!==entry.record.digest||requireHost&&!entry.instance){if(entry)for(const request of entry.pending)request.abort();throw unavailable();}
-  await validatePluginPackage(entry.verified.directory,entry.record.digest);
+  await validateVerifiedPluginPackage(entry.verified);
   const latest=(await readPluginIndex(root)).find(row=>row.id===id);if(closed||!latest||latest.version!==entry.record.version||latest.digest!==entry.record.digest){for(const request of entry.pending)request.abort();throw unavailable();}return entry;
  };
  return {
