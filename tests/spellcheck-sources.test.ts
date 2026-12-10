@@ -6,7 +6,7 @@ import { test, expect } from 'vitest';
 const read = (path: string) => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
 
 test('every prompt textarea takes the composer spellcheck preference', () => {
-  expect(read('apps/web/src/App.tsx')).toContain('spellCheck={preferences.composerSpellcheck}');
+  expect(read('apps/web/src/Composer.tsx')).toContain('spellCheck={preferences.composerSpellcheck}');
   expect(read('apps/web/src/SideChat.tsx')).toContain('spellCheck={getPreferences(snapshot.settings).composerSpellcheck}');
   expect(read('apps/web/src/ScopedConversationComposer.tsx')).toContain('spellCheck={spellcheck === true}');
   expect(read('apps/web/src/agents-workspace/AgentsWorkspace.tsx')).toContain('spellCheck={preferences?.composerSpellcheck === true}');
@@ -14,7 +14,7 @@ test('every prompt textarea takes the composer spellcheck preference', () => {
   expect(workspaceHost).toContain('composerSpellcheck: preferences.composerSpellcheck');
   expect(workspaceHost).toContain('setSpellcheck?.({ enabled: preferences.composerSpellcheck, language: preferences.spellcheckLanguage })');
   expect(workspaceHost).toContain('[desktop?.bridge, desktop?.context.surface.kind, preferences.composerSpellcheck, preferences.spellcheckLanguage]');
-  const app = read('apps/web/src/App.tsx');
+  const app = read('apps/web/src/App.tsx') + read('apps/web/src/CanvasThread.tsx');
   expect(app.match(/spellcheck=\{getPreferences\(snapshot\.settings\)\.composerSpellcheck\}/g)?.length).toBe(2); // SideThreadComposer call sites
 });
 

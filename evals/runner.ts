@@ -7,24 +7,30 @@ import { CASES, CASESET_SHA256, CASESET_VERSION, scoreResults, type EvalResult, 
 import { createFixtures } from "../scripts/create-fixtures.ts";
 import type { Snapshot, HostCommand, ModelInfo, CommandReceipt } from "../packages/contracts/index.ts";
 
-export interface EvalOptions { destination: string; host?: string; modelId?: string; repetitions?: number; timeoutMs?: number; signal?: AbortSignal }
+export interface EvalOptions { destination: string; host?: string; modelId?: string; repetitions?: number; timeoutMs?: number; signal?: AbortSignal; launchToken?: string }
 export async function runEvals(options: EvalOptions) {
   const destination = resolve(options.destination), repetitions = options.repetitions ?? 3;
   if (!options.destination || !Number.isInteger(repetitions) || repetitions < 1 || repetitions > 3) throw new Error("Explicit new destination and 1..3 repetitions are required");
+  if (options.launchToken !== undefined && !/^[a-f0-9]{32,128}$/i.test(options.launchToken)) throw new Error("Use the exact desktop launch token for a production host.");
+  let host: URL | undefined, reportHost: string | null = null;
+  if (options.host) {
+    host = new URL(options.host);
+    if (host.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(host.hostname) || host.username || host.password || host.pathname !== "/" || host.search || host.hash) throw new Error("Use the actual local host's HTTP origin; paste the launch token into HARNESS_LAUNCH_TOKEN instead of the host URL");
+    reportHost = host.origin;
+  }
   options.signal?.throwIfAborted();
   await mkdir(destination); // Exclusive output; never reuse an earlier evaluation run.
   const results: EvalResult[] = [];
   const save = async () => {
-    const report = { createdAt: new Date().toISOString(), host: options.host ?? null, modelId: options.modelId ?? null, results, score: scoreResults(results, repetitions) };
+    const report = { createdAt: new Date().toISOString(), host: reportHost, modelId: options.modelId ?? null, results, score: scoreResults(results, repetitions) };
     await writeFile(join(destination, "results.json"), JSON.stringify(report, null, 2)); return report;
   };
   await writeFile(join(destination, "frozen-cases.json"), JSON.stringify({ version: CASESET_VERSION, sha256: CASESET_SHA256, cases: CASES }, null, 2), { flag: "wx" });
-  if (!options.host || !options.modelId) return save(); // Honest unexecuted manifest, with all gates pending.
-  const host = new URL(options.host);
-  if (host.protocol !== "http:" || !["localhost", "127.0.0.1", "[::1]"].includes(host.hostname) || host.username || host.password || host.pathname !== "/") throw new Error("Use the actual local host's HTTP origin");
+  if (!host || !options.modelId) return save(); // Honest unexecuted manifest, with all gates pending.
+  const liveHost = host;
   let cookie = "", csrf = "";
   async function request(path: string, body?: HostCommand, signal: AbortSignal | null | undefined = options.signal) {
-    const response = await fetch(new URL(path, host), { method: body ? "POST" : "GET", redirect: "error", headers: { ...(cookie ? { cookie } : {}), ...(body ? { "content-type": "application/json", "x-harness-csrf": csrf } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
+    const response = await fetch(new URL(path, liveHost), { method: body ? "POST" : "GET", redirect: "error", headers: { ...(cookie ? { cookie } : {}), ...(path === "/api/bootstrap" && options.launchToken ? { "x-harness-launch": options.launchToken } : {}), ...(body ? { "content-type": "application/json", "x-harness-csrf": csrf } : {}) }, ...(body ? { body: JSON.stringify(body) } : {}), signal: signal ? AbortSignal.any([signal, AbortSignal.timeout(15_000)]) : AbortSignal.timeout(15_000) });
     const cookies = response.headers.getSetCookie(); if (cookies.length) cookie = cookies.map(c => c.split(";", 1)[0]).join("; ");
     const value = await response.json() as unknown;
     if (!response.ok) throw new Error(`Host ${path} ${response.status}: ${JSON.stringify(value)}`);
@@ -92,12 +98,12 @@ export function observeCase(testCase: EvalCase, repetition: number, modelId: str
 }
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   const args = process.argv.slice(2), values: Record<string, string> = {};
-  for (let i = 0; i < args.length; i += 2) { if (!["--out", "--host", "--model", "--repetitions"].includes(args[i]) || !args[i + 1]) throw new Error("Usage: pnpm eval --out <NEW-directory> [--host http://localhost:4317 --model <actual-id> --repetitions 3]"); values[args[i]] = args[i + 1]; }
+  for (let i = 0; i < args.length; i += 2) { if (!["--out", "--host", "--model", "--repetitions"].includes(args[i]) || !args[i + 1]) throw new Error("Usage: pnpm eval --out <NEW-directory> [--host http://localhost:4317 --model <actual-id> --repetitions 3]; supply a production launch token only through HARNESS_LAUNCH_TOKEN in the process environment"); values[args[i]] = args[i + 1]; }
   if (values["--repetitions"] !== undefined && !/^\d+$/.test(values["--repetitions"])) throw new Error("--repetitions requires a decimal integer from 1 to 3");
   if (!values["--out"]) { console.error("Required: --out <NEW-directory>. Without --host and --model, creates an honest pending report only."); process.exitCode = 2; }
   else {
     const controller = new AbortController();
     for (const signal of ["SIGINT", "SIGTERM"] as const) process.once(signal, () => controller.abort(new Error(`Evaluation interrupted by ${signal}`)));
-    runEvals({ destination: values["--out"], host: values["--host"], modelId: values["--model"], repetitions: values["--repetitions"] ? Number(values["--repetitions"]) : 3, signal: controller.signal }).then(report => { console.log(JSON.stringify(report.score, null, 2)); if (report.score.status !== "pass") process.exitCode = 2; }).catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
+    runEvals({ destination: values["--out"], host: values["--host"], modelId: values["--model"], repetitions: values["--repetitions"] ? Number(values["--repetitions"]) : 3, launchToken: process.env.HARNESS_LAUNCH_TOKEN, signal: controller.signal }).then(report => { console.log(JSON.stringify(report.score, null, 2)); if (report.score.status !== "pass") process.exitCode = 2; }).catch(error => { console.error(error instanceof Error ? error.message : error); process.exitCode = 1; });
   }
 }

@@ -46,9 +46,9 @@ vi.mock('node:fs/promises', async (load) => {
 afterEach(async()=>{vi.restoreAllMocks();vi.unstubAllEnvs();readFixtureAsset.mockClear();});
 
 async function fixture() {
-  const result = await serverTestApp('request-rate-limit-', { removeRoot: true });
+  const launchToken = 'f'.repeat(64), result = await serverTestApp('request-rate-limit-', { removeRoot: true, serverOptions: { dev: false, launchToken } });
   const session = async () => {
-    const response=await result.app.inject({url:'/api/bootstrap',headers:result.host});
+    const response=await result.app.inject({url:'/api/bootstrap',headers:{...result.host,'x-harness-launch':launchToken}});
     return {...result.host,cookie:String(response.headers['set-cookie']).split(';')[0],'x-harness-csrf':String(response.json().csrfToken)};
   };
   return {...result,dir:result.root,session};
