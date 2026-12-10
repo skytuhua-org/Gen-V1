@@ -2814,6 +2814,8 @@
     "tests/conversation-message-time.test.ts",
     "tests/conversation-placement.test.ts",
     "tests/conversation-reading-anchor.test.ts",
+    "tests/conversation-render-containment.test.tsx",
+    "tests/conversation-render-recovery.test.tsx",
     "tests/conversation-scroll.test.ts",
     "tests/core-hash.test.ts",
     "tests/core-units-1014.test.ts",
