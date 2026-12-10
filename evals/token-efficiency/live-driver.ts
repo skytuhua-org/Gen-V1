@@ -315,6 +315,17 @@ function preparedReceiptHandoff(snapshot: Snapshot, threadId: string): boolean {
   if (typeof lastAssistant !== 'string' || !PREPARED_RECEIPT_HANDOFF.test(lastAssistant)) return false;
   return snapshot.operations.some(row => row.threadId === threadId && (row.kind === 'file.replace' || row.kind === 'repository.test'));
 }
+function approvedOperationReceiptsDelivered(snapshot: Snapshot, threadId: string): boolean {
+  const receiptsNeeded = snapshot.operations.filter(row => row.threadId === threadId
+    && row.approved === true
+    && (row.kind === 'file.replace' || row.kind === 'repository.test')
+    && (row.status === 'succeeded' || row.status === 'failed'));
+  if (!receiptsNeeded.length) return true;
+  const userText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user')
+    .map(message => message.content).filter((content): content is string => typeof content === 'string');
+  return receiptsNeeded.every(operation => userText.some(content => content.includes('operation ' + operation.id)));
+}
+
 export function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
   const thread = snapshot.threads.find(row => row.id === threadId);
   if (!thread) return null;
@@ -322,7 +333,7 @@ export function terminalStatus(snapshot: Snapshot, threadId: string): string | n
   // A bounded write/test handoff is not task completion: operation receipts are
   // intentionally delivered as a follow-up turn. Treating that first public
   // response as settlement can archive the thread before the true final answer.
-  if (thread.status === 'ready' && !thread.runId && !preparedReceiptHandoff(snapshot, threadId) && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
+  if (thread.status === 'ready' && !thread.runId && !preparedReceiptHandoff(snapshot, threadId) && approvedOperationReceiptsDelivered(snapshot, threadId) && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
   return null;
 }
 
@@ -545,6 +556,12 @@ async function repositoryTestApprovalSafe(args: unknown, root: string, fixtures:
 }
 
 async function approveScopedOperations(side: HostSide, threadId: string, snapshot: Snapshot, root: string, fixtures: Record<string, string>): Promise<void> {
+  const thread = snapshot.threads.find(row => row.id === threadId);
+  // Wait for the model turn to go idle before acting as the eval operator.
+  // Approving the first visible prepared write while later same-run writes are
+  // still being prepared creates partial receipt batches that measure a driver
+  // polling race rather than the harness under test.
+  if (!thread || thread.runId || thread.status === 'working') return;
   for (const operation of snapshot.operations) {
     const row = operation as { threadId?: string; status?: string; kind?: string; args?: unknown; id?: string; revision?: number };
     if (row.threadId !== threadId || row.status !== 'prepared') continue;

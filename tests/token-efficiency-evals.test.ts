@@ -270,11 +270,17 @@ it('does not settle a prepared write or test handoff before receipt continuation
   const operation = { id: 'operation', threadId: 'thread', revision: 1, kind: 'file.replace', description: '', args: {}, resourceIds: [], preconditions: {}, status: 'succeeded', approved: true, createdAt: '' };
   const handoff = { id: 'm1', threadId: 'thread', role: 'assistant', content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.', createdAt: '' };
   const final = { ...handoff, id: 'm2', content: 'The confirmed write receipts are complete.' };
+  const receipt = { id: 'u1', threadId: 'thread', role: 'user', content: 'Executor receipt: operation operation (file.replace) is succeeded.', createdAt: '' };
+  const second = { ...operation, id: 'second-operation' };
+  const secondReceipt = { ...receipt, id: 'u2', content: 'Executor receipt: operation second-operation (file.replace) is succeeded.' };
   const base = { threads: [thread], operations: [operation], messages: [handoff] } as unknown as Snapshot;
   expect(terminalStatus(base, 'thread')).toBeNull();
-  expect(terminalStatus({ ...base, messages: [handoff, final] } as unknown as Snapshot, 'thread')).toBe('completed');
+  expect(terminalStatus({ ...base, messages: [handoff, final] } as unknown as Snapshot, 'thread')).toBeNull();
+  expect(terminalStatus({ ...base, messages: [handoff, final, receipt] } as unknown as Snapshot, 'thread')).toBe('completed');
+  expect(terminalStatus({ ...base, operations: [operation, second], messages: [handoff, final, receipt] } as unknown as Snapshot, 'thread')).toBeNull();
+  expect(terminalStatus({ ...base, operations: [operation, second], messages: [handoff, final, receipt, secondReceipt] } as unknown as Snapshot, 'thread')).toBe('completed');
   expect(terminalStatus({ ...base, operations: [] } as unknown as Snapshot, 'thread')).toBe('completed');
-  expect(terminalStatus({ ...base, threads: [{ ...thread, status: 'working', runId: 'receipt-run' }] } as unknown as Snapshot, 'thread')).toBeNull();
+  expect(terminalStatus({ ...base, operations: [], threads: [{ ...thread, status: 'working', runId: 'receipt-run' }] } as unknown as Snapshot, 'thread')).toBeNull();
 });
 
 it('extracts only exact structured-artifact JSON answers for live smoke evidence', () => {
