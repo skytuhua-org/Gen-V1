@@ -79,12 +79,24 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
     if incremental_persistence_failed or not scoped_prepare_handoff_terminal(result):
         return False
     messages = result.get("messages") or []
-    if not any(scoped_prepared_replacement(message) for message in messages):
+    # Prepared operations remain in the resumed session history after their
+    # executor receipts arrive. Only a preparation after the latest user input
+    # belongs to this turn; otherwise every receipt continuation would be
+    # overwritten with the original preparation handoff.
+    last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
+    write_indexes = [index for index, message in enumerate(messages) if scoped_prepared_replacement(message)]
+    if not write_indexes or max(write_indexes) <= last_user:
         return False
     for message in reversed(messages):
         if isinstance(message, dict) and message.get("role") == "assistant":
             message["content"] = SCOPED_WRITE_HANDOFF
             break
+    # Upstream stamps the pending-tool recovery as a loop_error before this host
+    # boundary can recognize the prepared operation. A positive handoff is a
+    # coherent non-failure terminal envelope, so those verdict fields must not
+    # survive merely because `failed` was reset.
+    for key in ("error", "failure_reason", "failure_retryable"):
+        result.pop(key, None)
     result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
     return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
