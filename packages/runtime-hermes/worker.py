@@ -124,6 +124,7 @@ class ACPStreamParser:
         self.decoder = json.JSONDecoder()
         self.buffer = ""
         self.in_tool = False
+        self.invalid_object = None
 
     def feed(self, text):
         if not isinstance(text, str) or not text:
@@ -136,9 +137,352 @@ class ACPStreamParser:
     def flush(self):
         return self._drain(final=True)
 
+    def _json_object_status(self, text):
+        """Classify text starting at `{` as a complete, incomplete, or invalid JSON object prefix."""
+        class NeedMore(Exception):
+            pass
+        class Invalid(Exception):
+            pass
+
+        def need(index):
+            if index >= len(text):
+                raise NeedMore()
+
+        def skip(index):
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
+
+        def string(index):
+            index += 1
+            while True:
+                need(index)
+                char = text[index]
+                if char == '"':
+                    return index + 1
+                if char == "\\":
+                    index += 1
+                    need(index)
+                    escape = text[index]
+                    if escape in '"\\/bfnrt':
+                        index += 1
+                        continue
+                    if escape == "u":
+                        for digit in range(index + 1, index + 5):
+                            need(digit)
+                            if text[digit] not in "0123456789abcdefABCDEF":
+                                raise Invalid()
+                        index += 5
+                        continue
+                    raise Invalid()
+                if ord(char) < 32:
+                    raise Invalid()
+                index += 1
+
+        def number(index):
+            if text[index] == "-":
+                index += 1
+                need(index)
+            if text[index] == "0":
+                index += 1
+            elif text[index] in "0123456789":
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            else:
+                raise Invalid()
+            if index < len(text) and text[index] == ".":
+                index += 1
+                need(index)
+                if text[index] not in "0123456789":
+                    raise Invalid()
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            if index < len(text) and text[index] in "eE":
+                index += 1
+                if index < len(text) and text[index] in "+-":
+                    index += 1
+                need(index)
+                if text[index] not in "0123456789":
+                    raise Invalid()
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            return index
+
+        def literal(index, word):
+            for offset, char in enumerate(word):
+                need(index + offset)
+                if text[index + offset] != char:
+                    raise Invalid()
+            return index + len(word)
+
+        def value(index, depth):
+            if depth > 100:
+                raise NeedMore()
+            index = skip(index)
+            need(index)
+            char = text[index]
+            if char == '"':
+                return string(index)
+            if char == "{":
+                return obj(index, depth + 1)
+            if char == "[":
+                return array(index, depth + 1)
+            if char == "t":
+                return literal(index, "true")
+            if char == "f":
+                return literal(index, "false")
+            if char == "n":
+                return literal(index, "null")
+            if char == "-" or char in "0123456789":
+                return number(index)
+            raise Invalid()
+
+        def obj(index, depth):
+            index = skip(index + 1)
+            need(index)
+            if text[index] == "}":
+                return index + 1
+            while True:
+                index = skip(index)
+                need(index)
+                if text[index] != '"':
+                    raise Invalid()
+                index = string(index)
+                index = skip(index)
+                need(index)
+                if text[index] != ":":
+                    raise Invalid()
+                index = value(index + 1, depth)
+                index = skip(index)
+                need(index)
+                if text[index] == "}":
+                    return index + 1
+                if text[index] != ",":
+                    raise Invalid()
+                index += 1
+
+        def array(index, depth):
+            index = skip(index + 1)
+            need(index)
+            if text[index] == "]":
+                return index + 1
+            while True:
+                index = value(index, depth)
+                index = skip(index)
+                need(index)
+                if text[index] == "]":
+                    return index + 1
+                if text[index] != ",":
+                    raise Invalid()
+                index += 1
+
+        try:
+            return "complete", obj(0, 0)
+        except NeedMore:
+            return "incomplete", None
+        except Invalid:
+            return "invalid", None
+
+    def _invalid_protocol_shape(self, text):
+        """Recognize malformed bare-call envelopes without mistaking set/prose examples for protocol."""
+        # The bare upstream call envelope has one canonical top-level order:
+        # id?, type=function, then function. This small scanner is deliberately
+        # tolerant of missing colons/commas and chunk-truncated prefixes: once a
+        # canonical malformed prefix is visible, later bytes cannot be proven to
+        # be prose. Complete nested/later markers and ordinary JavaScript values
+        # such as functionName still fail this scan and remain public.
+        def skip_space(index):
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
+
+        def quoted(index):
+            if index >= len(text) or text[index] != '"':
+                return None, index, False
+            value = []
+            index += 1
+            escape = False
+            while index < len(text):
+                char = text[index]
+                if escape:
+                    value.append(char)
+                    escape = False
+                elif char == "\\":
+                    escape = True
+                elif char == '"':
+                    return "".join(value), index + 1, True
+                else:
+                    value.append(char)
+                index += 1
+            return "".join(value), index, False
+
+        def key_matches(value, complete, expected):
+            return value == expected if complete else expected.startswith(value)
+
+        def scan_type_value(index):
+            if index >= len(text):
+                return None, index
+            if text[index] == '"':
+                value, end, complete = quoted(index)
+                if not key_matches(value, complete, "function"):
+                    return False, end
+                if not complete:
+                    return None, end
+                return True, skip_space(end)
+            match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[index:])
+            if not match:
+                return False, index
+            token = match.group(0)
+            end = index + len(token)
+            if token != "function":
+                # A chunk boundary can hide the rest of the exact literal, but a
+                # complete longer identifier such as functionName is ordinary prose.
+                if len(token) < len("function") and "function".startswith(token) and end == len(text):
+                    return None, end
+                return False, end
+            return True, skip_space(end)
+
+        def scan_function_key(index):
+            if index >= len(text):
+                return None
+            if text[index] == ",":
+                index = skip_space(index + 1)
+                if index >= len(text):
+                    return None
+            key, end, complete = quoted(index)
+            if key is None or not key_matches(key, complete, "function"):
+                return False
+            if not complete:
+                return None
+            index = skip_space(end)
+            if index >= len(text):
+                return None
+            # Once the canonical type/function key sequence is present, a missing
+            # colon or missing value is still malformed protocol syntax. Only the
+            # visible TypeScript optional-key marker positively disproves protocol.
+            return text[index] != "?"
+
+        def scan_type_key(index):
+            key, end, complete = quoted(index)
+            if key is None or not key_matches(key, complete, "type"):
+                return False
+            index = skip_space(end)
+            if index < len(text) and text[index] == ":":
+                index = skip_space(index + 1)
+            if index >= len(text):
+                return None
+            matched, index = scan_type_value(index)
+            if matched is False:
+                return False
+            if matched is None:
+                return None
+            return scan_function_key(index)
+
+        def scan_id_first(index):
+            index = skip_space(index)
+            if index < len(text) and text[index] == ":":
+                index = skip_space(index + 1)
+            if index >= len(text):
+                return None
+            value, end, complete = quoted(index)
+            if value is None:
+                return False
+            index = skip_space(end)
+            if index >= len(text):
+                return None
+            if text[index] == ",":
+                index = skip_space(index + 1)
+                if index >= len(text):
+                    return None
+            return scan_type_key(index)
+
+        index = skip_space(1)
+        key, end, complete = quoted(index)
+        if key is None:
+            return False
+        if key_matches(key, complete, "id"):
+            return scan_id_first(end)
+        if key_matches(key, complete, "type"):
+            return scan_type_key(index)
+        return False
+
+    def _scan_invalid_object(self, text):
+        """Consume the balanced shape of an already invalid object candidate.
+
+        This is deliberately structural rather than a JSON parse: nested braces
+        remain example content even when a trailing comma or other syntax error
+        made the outer object invalid. Strings still hide braces, because a
+        brace inside a quoted example never starts a top-level call.
+        """
+        state = self.invalid_object
+
+        def retain(piece):
+            state["bytes"] += len(piece.encode("utf-8", errors="ignore"))
+            if state["bytes"] > self.MAX_BUFFER:
+                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+            state["parts"].append(piece)
+
+        for index, char in enumerate(text):
+            if state["in_string"]:
+                if state["escape"]:
+                    state["escape"] = False
+                elif char == "\\":
+                    state["escape"] = True
+                elif char == '"':
+                    state["in_string"] = False
+                continue
+            if char == '"':
+                state["in_string"] = True
+            elif char == "{":
+                state["depth"] += 1
+            elif char == "}":
+                state["depth"] -= 1
+                if state["depth"] == 0:
+                    piece = text[:index + 1]
+                    release = None
+                    if state["suppress"] is None:
+                        retain(piece)
+                        raw = "".join(state["parts"])
+                        # At a complete object boundary the evidence is final:
+                        # a disproven canonical prefix is prose, while a still
+                        # ambiguous canonical malformed prefix stays fail-closed.
+                        if self._invalid_protocol_shape(raw) is False:
+                            release = raw
+                    elif state["suppress"] is False:
+                        release = piece
+                    self.invalid_object = None
+                    return index + 1, release
+        if state["suppress"] is None:
+            retain(text)
+            raw = "".join(state["parts"])
+            shape = self._invalid_protocol_shape(raw)
+            if shape is False:
+                # More input can disprove an initially ambiguous canonical prefix
+                # before the object closes. Release the example at that point rather
+                # than letting an open brace erase the rest of the reply.
+                state["suppress"] = False
+                state["parts"] = []
+                state["bytes"] = 0
+                return len(text), raw
+            if shape is True:
+                state["suppress"] = True
+                state["parts"] = []
+                state["bytes"] = 0
+        elif state["suppress"] is False:
+            return len(text), text
+        return len(text), None
+
     def _emit_text_or_json(self, text, out, final):
-        """Emit ordinary text immediately, but hold a possible bare-JSON call until complete."""
+        """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
         while text:
+            if self.invalid_object is not None:
+                end, release = self._scan_invalid_object(text)
+                if release is not None:
+                    out.append(("text", release))
+                text = text[end:]
+                if self.invalid_object is not None:
+                    return ""
+                continue
             brace = text.find("{")
             if brace < 0:
                 if text:
@@ -157,7 +501,21 @@ class ACPStreamParser:
                     if not compact.startswith('{"id":') and not compact.startswith('{"type":"function"'):
                         out.append(("text", text))
                     return ""
-                return text
+                status, _end = self._json_object_status(text)
+                if status == "incomplete":
+                    return text
+                first = 1
+                while first < len(text) and text[first] in " \t\r\n":
+                    first += 1
+                if first < len(text) and text[first] != '"':
+                    # Brace prose is not an object candidate at all. Re-scanning after
+                    # the brace preserves a later top-level call in the same chunk.
+                    out.append(("text", "{"))
+                    text = text[1:]
+                    continue
+                suppress = self._invalid_protocol_shape(text)
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0}
+                continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
             if calls and not cleaned:

@@ -149,6 +149,32 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
 
+    def test_incremental_prose_with_ordinary_braces_streams_before_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('if (x) {')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) ')
+        out.extend(parser.feed('x}'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) {x}')
+        self.assertEqual(parser.flush(), [])
+
+    def test_template_braces_stream_without_waiting_for_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('template {na')
+        out.extend(parser.feed('me} done'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'template {name} done')
+        self.assertEqual(parser.flush(), [])
+
+    def test_ordinary_brace_text_does_not_hide_a_later_bare_tool_call(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse(['ordinary {name} ', call[:24], call[24:], ' after'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {name}  after')
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_protocol_buffer_cap_still_rejects_oversized_unterminated_input(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        with self.assertRaisesRegex(ValueError, 'bounded limit'):
+            parser.feed('{"id":"' + ('x' * (1024 * 1024)))
+
     def test_terminal_complete_tool_json_recovers_missing_close_delimiter(self):
         body = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"path": "scenario.json"})}})
         out = self.parse(['safe <tool_call>' + body])
@@ -209,6 +235,172 @@ class ACPStreamParserFixture(unittest.TestCase):
         out = self.parse([raw[:18], raw[18:]])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_nested_tool_call_json_example_remains_public_across_chunks(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + '} done'
+        pieces = [raw[index:index + 7] for index in range(0, len(raw), 7)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_nested_function_json_example_without_id_remains_public_across_chunks(self):
+        nested = json.dumps({"function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + '} done'
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_bare_tool_call_after_invalid_brace_prose_in_same_chunk_is_not_lost(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('if (x) { then ' + call[:24])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) { then ')
+        out.extend(parser.feed(call[24:]))
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+        self.assertEqual(parser.flush(), [])
+
+    def test_invalid_quoted_brace_example_streams_without_waiting_for_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('example {"foo",')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'example {"foo",')
+        out.extend(parser.feed(' after'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'example {"foo", after')
+        self.assertEqual(parser.flush(), [])
+
+    def test_nested_tool_call_inside_trailing_comma_example_remains_public(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + ',} done'
+        pieces = [raw[index:index + 7] for index in range(0, len(raw), 7)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_envelope_is_withheld_as_protocol(self):
+        malformed = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"},}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_function_envelope_without_id_is_withheld_as_protocol(self):
+        malformed = '{"type":"function","function":{"name":"skill_view","arguments":"{}"},}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_colon_after_id_is_withheld(self):
+        malformed = '{"id" "x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_unquoted_type_value_is_withheld(self):
+        malformed = '{"id":"x","type":function,"function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_colon_before_type_value_is_withheld(self):
+        malformed = '{"type" "function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_type_identifier_example_remains_public(self):
+        example = '{"type": functionName}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_split_open_function_identifier_example_is_released_once_disproven(self):
+        example = '{"type": functionName, "note": "open example"\n'
+        raw = example + 'explanation follows'
+        cut = raw.index('fun') + 2
+        out = self.parse([raw[:cut], raw[cut:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_typescript_optional_function_key_example_remains_public(self):
+        example = '{"type":"function","function"?: Handler}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_type_marker_after_closed_id_example_does_not_hide_the_example(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        example = '{"id" "x"} '
+        out = self.parse([example + call])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_nested_type_marker_inside_id_example_does_not_hide_the_example(self):
+        example = '{"id" "x","nested":{"type":"function","function":{"name":"skill_view"}}}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_colon_after_function_key_is_withheld(self):
+        malformed = '{"id":"x","type":"function","function" {"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_function_value_is_withheld(self):
+        for malformed in (
+            '{"id":"x","type":"function","function"}',
+            '{"id":"x","type":"function","function":}',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_split_before_function_key_never_leaks(self):
+        malformed = '{"id" "x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for index in range(0, len(malformed), 4):
+            out.extend(parser.feed(malformed[index:index + 4]))
+        out.extend(parser.feed('plain answer'))
+        out.extend(parser.flush())
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'plain answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_never_leaks_across_chunks(self):
+        malformed = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"},}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for index in range(0, len(malformed), 5):
+            out.extend(parser.feed(malformed[index:index + 5]))
+        out.extend(parser.feed('plain answer'))
+        out.extend(parser.flush())
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'plain answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_bare_tool_call_after_malformed_quoted_example_in_same_chunk_still_runs(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        malformed = 'example {"foo",} '
+        out = self.parse([malformed + call])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), malformed)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_python_set_starting_with_protocol_words_remains_public(self):
+        raw = 'use {"id", "type"} literally'
+        pieces = [raw[index:index + 4] for index in range(0, len(raw), 4)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_early_invalid_nested_example_remains_public_and_later_call_runs_across_chunks(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        malformed = 'example {"outer" 1,' + nested + '} '
+        raw = malformed + call
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), malformed)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
 
     def test_malformed_closed_tool_block_is_withheld_without_swallowing_answer(self):
         raw = '<tool_call>{"id":"x","type":"function","function":{"arguments":"{}"}}</tool_call>answer'
