@@ -120,24 +120,28 @@ foreach ($encodedPath in '${encoded}' -split ';') {
     try { return $identity.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { return $null }
   }
   try { $ownerSid = ConvertTo-SidText((New-Object System.Security.Principal.NTAccount($acl.Owner))) } catch { exit 13 }
-  if ($null -eq $ownerSid) { exit 13 }
+  if ($null -eq $ownerSid) { Write-Output "13|$path|$($acl.Owner)"; exit 13 }
   $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
-  if ($ownerSid -ne $currentSid -and $ownerSid -ne 'S-1-5-18' -and $ownerSid -ne 'S-1-5-32-544') { exit 14 }
+  if ($ownerSid -ne $currentSid -and $ownerSid -ne 'S-1-5-18' -and $ownerSid -ne 'S-1-5-32-544') { Write-Output "14|$path|$ownerSid|$currentSid"; exit 14 }
   $dangerousRights = [System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [System.Security.AccessControl.FileSystemRights]::Delete -bor [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [System.Security.AccessControl.FileSystemRights]::TakeOwnership
   foreach ($ace in $acl.Access) {
     try { $sid = ConvertTo-SidText($ace.IdentityReference) } catch { exit 16 }
-    if ($null -eq $sid) { exit 16 }
+    if ($null -eq $sid) { Write-Output "16|$path|$($ace.IdentityReference)"; exit 16 }
     # Owner placeholders are constrained by the owner check above; unlike broad
     # group SIDs, they cannot grant write access to another local principal.
     $trustedSid = $sid -eq $currentSid -or $sid -eq 'S-1-5-18' -or $sid -eq 'S-1-5-32-544' -or $sid -eq 'S-1-3-4' -or $sid -eq 'S-1-3-0'
-    if (-not $trustedSid -and $ace.AccessControlType -eq 'Allow' -and (($ace.FileSystemRights -band $dangerousRights) -ne 0)) { exit 15 }
+    if (-not $trustedSid -and $ace.AccessControlType -eq 'Allow' -and (($ace.FileSystemRights -band $dangerousRights) -ne 0)) { Write-Output "15|$path|$sid|$($ace.FileSystemRights)"; exit 15 }
   }
 }
 exit 0
 `;
   const encodedCommand = Buffer.from(script, "utf16le").toString("base64");
   const result = spawnSync(windowsPowerShellExecutable(), ["-NoLogo", "-NoProfile", "-NonInteractive", "-EncodedCommand", encodedCommand], { stdio: "pipe", windowsHide: true, timeout: 5_000 });
-  if (result.error || result.status !== 0) throw new Error("Path-guard cache custody could not be verified");
+  if (result.error || result.status !== 0) {
+    const output = result.stdout?.toString().trim().replace(/\s+/g, " ").slice(0, 240);
+    const detail = result.error ? result.error.message : `exit ${result.status}`;
+    throw new Error(`Path-guard cache custody could not be verified (${detail}${output ? `: ${output}` : ""})`);
+  }
 }
 export function isWindowsPathGuardExecutable(file: string): boolean {
   const normalized = file.replace(/\\/g, "/");
