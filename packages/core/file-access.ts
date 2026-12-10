@@ -114,12 +114,11 @@ foreach ($encodedPath in '${encoded}' -split ';') {
   try { $ownerSid = (New-Object System.Security.Principal.NTAccount($acl.Owner)).Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { exit 13 }
   $currentSid = [System.Security.Principal.WindowsIdentity]::GetCurrent().User.Value
   if ($ownerSid -ne $currentSid -and $ownerSid -ne 'S-1-5-18' -and $ownerSid -ne 'S-1-5-32-544') { exit 14 }
+  $dangerousRights = [System.Security.AccessControl.FileSystemRights]::WriteData -bor [System.Security.AccessControl.FileSystemRights]::AppendData -bor [System.Security.AccessControl.FileSystemRights]::WriteExtendedAttributes -bor [System.Security.AccessControl.FileSystemRights]::WriteAttributes -bor [System.Security.AccessControl.FileSystemRights]::DeleteSubdirectoriesAndFiles -bor [System.Security.AccessControl.FileSystemRights]::Delete -bor [System.Security.AccessControl.FileSystemRights]::ChangePermissions -bor [System.Security.AccessControl.FileSystemRights]::TakeOwnership
   foreach ($ace in $acl.Access) {
     try { $sid = $ace.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } catch { continue }
-    if (($sid -eq 'S-1-1-0' -or $sid -eq 'S-1-5-32-545' -or $sid -eq 'S-1-5-11') -and $ace.AccessControlType -eq 'Allow') {
-      $rights = [string]$ace.FileSystemRights
-      if ($rights -match 'FullControl|Modify|Write') { exit 15 }
-    }
+    $trustedSid = $sid -eq $currentSid -or $sid -eq 'S-1-5-18' -or $sid -eq 'S-1-5-32-544'
+    if (-not $trustedSid -and $ace.AccessControlType -eq 'Allow' -and (($ace.FileSystemRights -band $dangerousRights) -ne 0)) { exit 15 }
   }
 }
 exit 0

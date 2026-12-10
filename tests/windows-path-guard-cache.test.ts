@@ -143,4 +143,26 @@ describe('Windows path-guard executable cache', () => {
     expect(command.executable.toLowerCase()).toContain('powershell.exe');
     expect(command.args.join(' ')).toContain('windows-path-guard.ps1');
   });
+
+  test('granular write and control cache custody falls back safely', async () => {
+    for (const rights of ['(OI)(CI)(WD)', '(AD)', '(DC)', '(WDAC)', '(WO)', '(DE)']) {
+      process.env.LOCALAPPDATA = temporaryLocalAppData();
+      const cache = join(process.env.LOCALAPPDATA, 'Gen', 'path-guard');
+      mkdirSync(cache, {recursive: true});
+      const granted = spawnSync('icacls', [cache, '/grant', `*S-1-1-0:${rights}`], {encoding: 'utf8', windowsHide: true});
+      expect(granted.status).toBe(0);
+      const command = await selectCommand();
+      expectPowerShellFallback(command);
+    }
+  });
+
+  test('delegated local-account write cache custody falls back safely', async () => {
+    process.env.LOCALAPPDATA = temporaryLocalAppData();
+    const cache = join(process.env.LOCALAPPDATA, 'Gen', 'path-guard');
+    mkdirSync(cache, {recursive: true});
+    const granted = spawnSync('icacls', [cache, '/grant', '*S-1-5-19:(OI)(CI)(WD)'], {encoding: 'utf8', windowsHide: true});
+    expect(granted.status).toBe(0);
+    const command = await selectCommand();
+    expectPowerShellFallback(command);
+  });
 });
