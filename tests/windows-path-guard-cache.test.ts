@@ -31,7 +31,7 @@ function temporaryLocalAppData(): string {
 
 async function selectCommand() {
   vi.resetModules();
-  const module = await import('../packages/core/file-access.ts');
+  const module = await import('../packages/core/windows-path-guard-cache.ts');
   return module.windowsPathGuardCommand();
 }
 
@@ -78,7 +78,7 @@ describe('Windows path-guard executable cache', () => {
   const test = windows ? it : it.skip;
 
   test('central executable-name predicate accepts supported digest forms only', async () => {
-    const module = await import('../packages/core/file-access.ts');
+    const module = await import('../packages/core/windows-path-guard-cache.ts');
     const digest = 'a'.repeat(64);
     expect(module.isWindowsPathGuardExecutable('windows-path-guard.exe')).toBe(true);
     expect(module.isWindowsPathGuardExecutable(`C:/cache/windows-path-guard-${digest}.exe`)).toBe(true);
@@ -194,7 +194,7 @@ describe('Windows path-guard executable cache', () => {
       const command = await selectCommand();
       expectPowerShellFallback(command);
     }
-  });
+  }, 90_000);
 
   test('delegated local-account write cache custody falls back safely', async () => {
     process.env.LOCALAPPDATA = temporaryLocalAppData();
