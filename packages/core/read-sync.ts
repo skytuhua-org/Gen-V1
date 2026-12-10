@@ -34,7 +34,7 @@ import {
 } from './read-sync-state.ts';
 
 export { ReadSyncClient } from './read-sync-client.ts';
-export type { ReadSyncTransport, RemoteSubmissionResult } from './read-sync-client.ts';
+export type { ReadSyncTransport } from './read-sync-client.ts';
 
 /** M17 bounded read synchronization (S04/S05/S06/D04/D05/D06). The host is
  * the only Store writer; this module only reads the public task/evidence
