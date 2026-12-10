@@ -442,6 +442,20 @@ async function collectUsage(side: HostSide, threadId: string): Promise<Pick<Row,
   } finally { store.close(); }
 }
 
+/** Provider usage/accounting can close just after the user-visible run settles.
+ * Poll briefly before archiving a disposable thread so a trailing account-use
+ * receipt is not mistaken for unmeasurable task work. Incomplete evidence after
+ * the grace period is still preserved and reported honestly. */
+async function collectSettledUsage(side: HostSide, threadId: string, timeoutMs = 7500): Promise<Pick<Row, 'usage' | 'usageCoverage'>> {
+  const deadline = Date.now() + timeoutMs;
+  let latest = await collectUsage(side, threadId);
+  while (latest.usageCoverage !== 'complete' && Date.now() < deadline) {
+    await new Promise(resolve => setTimeout(resolve, 150));
+    latest = await collectUsage(side, threadId);
+  }
+  return latest;
+}
+
 // Live-supported lanes: every check in these categories is evaluable against
 // production-host telemetry, the shared workspace filesystem, or the isolated
 // frozen-vector test harness. ui/browser-interaction and long-running lanes
@@ -736,13 +750,13 @@ async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['sl
     await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, task.turns[0]!, 0) }, threadId);
     let settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
     if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
-    const usage = await collectUsage(side, threadId);
+    const usage = await collectSettledUsage(side, threadId);
     await side.client.command('thread.archive', {}, threadId).catch(() => undefined);
     return { usage: (usage.usage ?? []).map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })), usageCoverage: usage.usageCoverage ?? 'unknown', settled: settled.status === 'completed', settledAtMs: Date.now() };
   } catch {
     if (threadId) {
       try {
-        const usage = await collectUsage(side, threadId);
+        const usage = await collectSettledUsage(side, threadId);
         await side.client.command('thread.archive', {}, threadId).catch(() => undefined);
         return { usage: (usage.usage ?? []).map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })), usageCoverage: usage.usageCoverage ?? 'unknown', settled: false, settledAtMs: Date.now() };
       } catch { /* fall through to unknown coverage */ }
@@ -799,7 +813,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       turnsCompleted++;
     }
     if (!settled) throw new Error('case dispatched no turns');
-    const usage = await collectUsage(side, threadId);
+    const usage = await collectSettledUsage(side, threadId);
     if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
     return { row: {
       ...base,
