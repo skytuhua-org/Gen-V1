@@ -195,7 +195,7 @@ export interface ManagedChildWorkspaceHooksOptions{
   * loader; the default path is the only artifact/probe-bound native proof. */
  provenBackendLoader?:ManagedChildProvenBackendLoader;
 }
-export interface ManagedChildProvenBackend{
+interface ManagedChildProvenBackend{
  backend:ObservedVerificationBackend;
  nodeExecutable:string;
  nodeSha256:string;
