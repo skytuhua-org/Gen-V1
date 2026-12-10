@@ -494,12 +494,40 @@ function operationPathsWithin(args: unknown, root: string): boolean {
   return sawPath && contained;
 }
 
-async function approveScopedOperations(side: HostSide, threadId: string, snapshot: Snapshot, root: string): Promise<void> {
+async function repositoryTestApprovalSafe(args: unknown, root: string, fixtures: Record<string, string>): Promise<boolean> {
+  if (!args || typeof args !== 'object' || Array.isArray(args)) return false;
+  const testFile = (args as { testFile?: unknown }).testFile;
+  if (typeof testFile !== 'string' || testFile.startsWith('/') || /^[A-Za-z]:[\\/]/.test(testFile)) return false;
+  const parts = testFile.split(/[\\/]+/);
+  if (!parts.length || parts.some(part => !part || part === '.' || part === '..')) return false;
+  const fixtureText = fixtures[parts.join('/')];
+  if (fixtureText === undefined) return false;
+  const binding = (args as { executionBinding?: unknown }).executionBinding;
+  const cwd = binding && typeof binding === 'object' && !Array.isArray(binding)
+    ? (binding as { cwd?: unknown }).cwd : undefined;
+  const cwdPath = cwd && typeof cwd === 'object' && !Array.isArray(cwd)
+    ? (cwd as { path?: unknown }).path : undefined;
+  const argv = binding && typeof binding === 'object' && !Array.isArray(binding)
+    ? (binding as { argv?: unknown }).argv : undefined;
+  const base = resolve(root);
+  const launchInside = typeof cwdPath === 'string' && (resolve(cwdPath) === base || resolve(cwdPath).startsWith(base + sep));
+  const exactLaunch = Array.isArray(argv) && argv.length === 3 && argv[0] === '--test' && argv[1] === '--' && argv[2] === testFile;
+  if (!launchInside || !exactLaunch) return false;
+  try {
+    const current = await readFile(join(base, ...parts));
+    return current.equals(Buffer.from(fixtureText, 'utf8'));
+  } catch { return false; }
+}
+
+async function approveScopedOperations(side: HostSide, threadId: string, snapshot: Snapshot, root: string, fixtures: Record<string, string>): Promise<void> {
   for (const operation of snapshot.operations) {
     const row = operation as { threadId?: string; status?: string; kind?: string; args?: unknown; id?: string; revision?: number };
     if (row.threadId !== threadId || row.status !== 'prepared') continue;
-    if (!/file|replace|edit|write/i.test(String(row.kind ?? ''))) continue;
-    if (!operationPathsWithin(row.args, root)) continue;
+    const kind = String(row.kind ?? '');
+    const safe = kind === 'repository.test'
+      ? await repositoryTestApprovalSafe(row.args, root, fixtures)
+      : /file|replace|edit|write/i.test(kind) && operationPathsWithin(row.args, root);
+    if (!safe) continue;
     if (typeof row.id !== 'string' || typeof row.revision !== 'number') continue;
     await side.client.command('operation.approve', { operationId: row.id, revision: row.revision }, threadId).catch(() => undefined);
   }
@@ -702,7 +730,7 @@ async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['sl
       const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId }, threadId);
       if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the cache-warmup fixture root');
     }
-    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
+    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot, task.fixtures)) : undefined;
     await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, task.turns[0]!, 0) }, threadId);
     let settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
     if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
@@ -757,7 +785,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
       const grant = await side.client.command('resource.grant', { path: resolve(fixtureRoot), kind: 'project', writable, label: slot.caseId }, threadId);
       if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the disposable fixture root');
     }
-    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot)) : undefined;
+    const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot, task.fixtures)) : undefined;
     let settled: Awaited<ReturnType<typeof awaitSettlement>> | undefined;
     let turnsCompleted = 0;
     for (const [turnIndex, turn] of task.turns.entries()) {
