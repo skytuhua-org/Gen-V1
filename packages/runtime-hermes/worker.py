@@ -342,6 +342,23 @@ class ACPStreamParser:
                 return False, end
             return True, skip_space(end)
 
+        def skip_space_and_comments(index):
+            while True:
+                index = skip_space(index)
+                if text.startswith("//", index):
+                    newline = text.find(chr(10), index + 2)
+                    if newline < 0:
+                        return index, False
+                    index = newline + 1
+                    continue
+                if text.startswith("/*", index):
+                    close = text.find("*/", index + 2)
+                    if close < 0:
+                        return index, False
+                    index = close + 2
+                    continue
+                return index, True
+
         def scan_function_key(index):
             if index >= len(text):
                 return None
@@ -357,10 +374,37 @@ class ACPStreamParser:
             index = skip_space(end)
             if index >= len(text):
                 return None
+            marker, comments_complete = skip_space_and_comments(end)
+            if not comments_complete and marker >= len(text):
+                return None
+            # TypeScript optional keys and quoted JavaScript methods are ordinary
+            # examples, not malformed protocol. Comments may appear before the
+            # optional marker without changing that disproof.
+            if marker < len(text) and text[marker] in "?(":
+                return False
+            if text[index] == ":":
+                value, value_comments_complete = skip_space_and_comments(index + 1)
+                if not value_comments_complete and value >= len(text):
+                    return None
+                if value >= len(text):
+                    return None
+                if text[value] == "{":
+                    return True
+                match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[value:])
+                if match:
+                    token = match.group(0)
+                    token_end = value + len(token)
+                    if token == "function":
+                        if token_end == len(text):
+                            return None
+                        if not re.match(r'[A-Za-z0-9_$]', text[token_end]):
+                            return False
+                    elif len(token) < len("function") and "function".startswith(token) and token_end == len(text):
+                        return None
             # Once the canonical type/function key sequence is present, a missing
-            # colon or missing value is still malformed protocol syntax. Only the
-            # visible TypeScript optional-key marker positively disproves protocol.
-            return text[index] != "?"
+            # colon, missing value, or non-method malformed value is still fail-closed
+            # protocol syntax rather than public chat text.
+            return True
 
         def scan_type_key(index):
             key, end, complete = quoted(index)

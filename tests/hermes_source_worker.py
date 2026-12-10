@@ -327,6 +327,24 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_typescript_optional_function_key_with_comment_example_remains_public(self):
+        example = '{"type":"function","function"/* optional */?: Handler}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_quoted_function_method_example_remains_public(self):
+        example = '{"type":"function","function"(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_type_marker_after_closed_id_example_does_not_hide_the_example(self):
         call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
         example = '{"id" "x"} '
