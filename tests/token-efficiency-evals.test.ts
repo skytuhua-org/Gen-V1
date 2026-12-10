@@ -672,9 +672,9 @@ async function writeRepoScaleFixture(root: string, fixtures: Readonly<Record<str
   }
 }
 
-it('keeps repo-scale holdout fixtures inactive and validates their hidden verifier offline', async () => {
+it('activates repo-scale measurement fixtures and validates their hidden verifier offline', async () => {
   expect(repoScaleHoldout).toHaveLength(3);
-  expect(cases.some(row => row.id.startsWith('repo-scale-'))).toBe(false);
+  expect(cases.some(row => row.id.startsWith('repo-scale-'))).toBe(true);
   expect(() => repoScaleVerifierSource('repo-scale-unknown')).toThrow('Not a frozen repo-scale evaluation case');
   const corrections: Readonly<Record<string, string>> = {
     'repo-scale-inventory-audit': inventoryReferenceSolution,
