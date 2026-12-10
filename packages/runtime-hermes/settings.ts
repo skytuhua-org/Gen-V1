@@ -313,17 +313,41 @@ const SCOPED_VERIFICATION_EXECUTION = /\b(?:run|execute|perform|invoke)\s+(?:the
 const SCOPED_MULTI_FILE_TASK = /\b(?:multi-file|multiple files)\b|\bcoordinating\b[^\n.]*\bmodules?\b/i;
 
 const AUTHORIZED_WRITE_PATH_CAPTURE=/(?:^|[^\w/])(?:\.\/|\/)?((?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.[A-Za-z][A-Za-z0-9]*)\b/g;
+const AUTHORIZED_WRITE_START=/\b(?:may|can|are\s+allowed\s+to)\s+(?:only\s+)?edit(?:\s+only)?\b/gi;
+const AUTHORIZED_WRITE_END=/[;\n!?]|\.(?=\s|$)|\bonly\b(?=\s*(?:[,;\n!?]|\.(?=\s|$)|$)|\s+(?:leave|do|keep|but)\b)/i;
+const AUTHORIZED_WRITE_RESIDUE=/^(?:[\s,`'\"()\[\]{}]|and|only)+$/i;
+
+function authorizedWriteSpans(text: string): string[] {
+  const spans: string[] = [];
+  for (const start of text.matchAll(AUTHORIZED_WRITE_START)) {
+    const tail = text.slice(start.index + start[0].length, start.index + start[0].length + 800);
+    const end = AUTHORIZED_WRITE_END.exec(tail);
+    spans.push(tail.slice(0, end?.index ?? tail.length));
+  }
+  return spans;
+}
+
+function authorizedWritePathParse(spans: string[]): { paths: string[]; invalid: boolean } {
+  const paths = new Set<string>();
+  for (const authorization of spans) {
+    let spanPathCount = 0;
+    for (const match of authorization.matchAll(new RegExp(AUTHORIZED_WRITE_PATH_CAPTURE.source, 'g'))) if (match[1]) { paths.add(match[1]); spanPathCount++; }
+    const residue = authorization.replace(new RegExp(AUTHORIZED_WRITE_PATH_CAPTURE.source, 'g'), ' ');
+    if (!spanPathCount || !AUTHORIZED_WRITE_RESIDUE.test(residue)) return { paths: [], invalid: true };
+  }
+  return { paths: [...paths], invalid: false };
+}
 
 function authorizedWritePaths(text: string): string[] {
-  const paths = new Set<string>();
-  for (const authorization of text.matchAll(/\b(?:may|can|are\s+allowed\s+to)\s+(?:only\s+)?edit(?:\s+only)?\b([\s\S]{0,800}?)(?:\bonly\b|[;\n!?]|$)/gi)) {
-    for (const match of authorization[1].matchAll(new RegExp(AUTHORIZED_WRITE_PATH_CAPTURE.source, 'g'))) if (match[1]) paths.add(match[1]);
-  }
-  return [...paths];
+  const parsed = authorizedWritePathParse(authorizedWriteSpans(text));
+  return parsed.invalid ? [] : parsed.paths;
 }
 
 function hasMultipleAuthorizedWritePaths(text: string): boolean {
-  return authorizedWritePaths(text).length > 1;
+  const spans = authorizedWriteSpans(text);
+  if (!spans.length) return false;
+  const parsed = authorizedWritePathParse(spans);
+  return parsed.invalid || parsed.paths.length !== 1;
 }
 
 const SCOPED_WRITE_HANDOFF_TEXT = 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.';
