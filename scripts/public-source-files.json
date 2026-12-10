@@ -209,6 +209,7 @@
     "apps/web/src/Settings.tsx",
     "apps/web/src/SettingsTransfer.tsx",
     "apps/web/src/ShellSidebar.tsx",
+    "apps/web/src/ShellSidebarChrome.tsx",
     "apps/web/src/SideChat.tsx",
     "apps/web/src/SignaturePad.tsx",
     "apps/web/src/SkillLibrary.tsx",
