@@ -67,6 +67,13 @@ def scripted_acp() -> None:
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
             elif "SCOPED_RECEIPT_FIXTURE" in prompt:
                 content = "receipt sees original=" + str(int("SCOPED_WRITE_FIXTURE" in prompt))
+            elif "SCOPED_WRITE_LOOP_FIXTURE" in prompt:
+                if "scoped-read-result" in prompt:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-prepare-loop", "type": "function", "function": {"name": "file_replace_prepare", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"})}}) + '</tool_call>'
+                else:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-read-loop", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs"})}}) + '</tool_call>'
+            elif "SCOPED_TEST_LOOP_FIXTURE" in prompt:
+                content = '<tool_call>' + json.dumps({"id": "scoped-test-loop", "type": "function", "function": {"name": "repository_test_prepare", "arguments": json.dumps({"resourceId": "project", "testFile": "tests/public.test.mjs"})}}) + '</tool_call>'
             elif "SCOPED_WRITE_FIXTURE" in prompt:
                 if "scoped-prepare-result" in prompt:
                     content = "unexpected scoped final"
@@ -671,6 +678,8 @@ class WorkerFixture(unittest.TestCase):
                     result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                     if self.scoped_prepare_failed:
                         result["status"] = "failed"
+                if call["name"] == "repository_test_prepare":
+                    result = {"id": "scoped-test-result", "threadId": "scoped-write", "revision": 1, "kind": "repository.test", "status": "prepared", "args": {"resourceId": "project", "testFile": "tests/public.test.mjs", "recipe": "node-test"}, "resourceIds": ["project"], "preconditions": {"testSha256": "before"}, "description": "fixture repository test", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -708,6 +717,8 @@ class WorkerFixture(unittest.TestCase):
                     result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                     if self.scoped_prepare_failed:
                         result["status"] = "failed"
+                if call["name"] == "repository_test_prepare":
+                    result = {"id": "scoped-test-result", "threadId": "scoped-write", "revision": 1, "kind": "repository.test", "status": "prepared", "args": {"resourceId": "project", "testFile": "tests/public.test.mjs", "recipe": "node-test"}, "resourceIds": ["project"], "preconditions": {"testSha256": "before"}, "description": "fixture repository test", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
@@ -832,6 +843,33 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
         for key in ("error", "failure_reason", "failure_retryable"):
             self.assertNotIn(key, result)
+
+    def test_project_coding_lane_stops_write_loop_immediately_after_successful_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "project-write-loop-stop"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_LOOP_FIXTURE", "hostTools": tools,
+                  "maxIterations": 6, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "project-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertEqual(self.host_calls.count("file_replace_prepare"), 1, self.host_calls)
+
+    def test_project_coding_lane_stops_test_loop_immediately_after_successful_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "project-test-loop-stop"
+        tools = [{"name": "repository_test_prepare", "description": "Prepare a repository test", "parameters": {"type": "object", "properties": {}}}]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_TEST_LOOP_FIXTURE", "hostTools": tools,
+                  "maxIterations": 6, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "project-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The repository test is prepared for approval. I will confirm the test receipt before calling it complete.")
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertEqual(self.host_calls.count("repository_test_prepare"), 1, self.host_calls)
 
     def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})

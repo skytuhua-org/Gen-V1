@@ -78,8 +78,10 @@ async function fixture(options: {browser?: boolean; serverLifetime?: number; bro
   }
   const prepare = (args: Record<string, unknown> = input) => service.tool({name: 'verification_prepare', args}, ctx) as Promise<Operation>;
   const approve = (operation: Operation) => service.command({id: randomUUID(), type: 'operation.approve', threadId: thread.id, payload: {operationId: operation.id, revision: operation.revision}});
-  const execute = async () => {const operation = await prepare(); await approve(operation); await service.dispatchOperation(operation.id); await service.deliverOutbox(thread.id); return operation;};
-  const finish = async () => {await service.deliverOutbox(thread.id); await service.tool({name: 'task_finish', args: {outcome: 'done'}}, ctx); return store.all<DeliverableAssessmentV1>('assessment', thread.id).at(-1)!;};
+  // This suite drives task_finish directly inside one persistent fixture run; receipt follow-up delivery is covered elsewhere.
+  const acceptOperationReceipts = () => {const receipts = store.all<{id: string; status: string; runId: string | null; enteredRuntime?: boolean}>('outbox', thread.id).filter(receipt => receipt.id.startsWith('operation-result:') && receipt.status !== 'handled'); if (receipts.length) store.internal('fixture.operationReceipts.accepted', thread.id, () => {for (const receipt of receipts) store.put('outbox', receipt.id, thread.id, {...receipt, status: 'processing', runId: ctx.runId, enteredRuntime: true});});};
+  const execute = async () => {const operation = await prepare(); await approve(operation); await service.dispatchOperation(operation.id); await service.deliverOutbox(thread.id); acceptOperationReceipts(); return operation;};
+  const finish = async () => {await service.deliverOutbox(thread.id); acceptOperationReceipts(); await service.tool({name: 'task_finish', args: {outcome: 'done'}}, ctx); return store.all<DeliverableAssessmentV1>('assessment', thread.id).at(-1)!;};
   return {root, executable, config, events, serverStarted, browserEntered, store, service, thread, ctx, input, backend, factory, trust, launched, terminated, prepare, approve, execute, finish};
 }
 
