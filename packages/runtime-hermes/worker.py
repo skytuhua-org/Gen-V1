@@ -141,6 +141,49 @@ def project_stale_read_elided_messages(messages):
         rendered.append(message)
     return rendered if changed else messages
 
+STATE_TOOL_CALL_NAMES = {"file_replace_prepare", "file_patch_prepare", "repository_test_prepare"}
+STATE_TOOL_INTERNAL_ARGUMENTS = {"resourceId", "baseSha256"}
+
+def state_tool_call_arguments(call):
+    if not isinstance(call, dict):
+        return None
+    function = call.get("function") if isinstance(call.get("function"), dict) else {}
+    name = function.get("name") or call.get("name")
+    if name not in STATE_TOOL_CALL_NAMES:
+        return None
+    arguments = function.get("arguments", call.get("arguments"))
+    if isinstance(arguments, str):
+        try:
+            arguments = json.loads(arguments)
+        except Exception:
+            return None
+    if not isinstance(arguments, dict):
+        return None
+    return name, {key: value for key, value in arguments.items() if key not in STATE_TOOL_INTERNAL_ARGUMENTS}
+
+def project_state_tool_call_rendered_messages(messages):
+    if not isinstance(messages, list):
+        return messages
+    rendered = []
+    changed = False
+    for message in messages:
+        if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("tool_calls"), list):
+            entries = []
+            for call in message["tool_calls"]:
+                parsed = state_tool_call_arguments(call)
+                if parsed:
+                    name, arguments = parsed
+                    entries.append(name + ": " + json.dumps(arguments, ensure_ascii=False, separators=(",", ":")))
+            if entries:
+                addition = "Prepared state-changing tool-call arguments for continuity; host receipts determine whether they took effect:\n" + "\n".join(entries)
+                content = message_text_content(message.get("content"))
+                replacement = dict(message)
+                replacement["content"] = (content + "\n\n" if content else "") + addition
+                message = replacement
+                changed = True
+        rendered.append(message)
+    return rendered if changed else messages
+
 FALSE_PREPARED_WRITE_CORRECTION = 'Host correction: the previous response claimed a replacement was prepared, but no file_replace_prepare or file_patch_prepare call returned a prepared operation after the latest user input. Continue the bounded repair with the required preparation tool, or report honestly what is blocking preparation. Never claim a prepared operation without that tool result.'
 FALSE_PREPARED_TEST_CORRECTION = 'Host correction: the previous response claimed a repository test was prepared, but no repository_test_prepare call returned a prepared operation after the latest user input. Continue with the required preparation tool, or report honestly what is blocking preparation. Never claim a prepared operation without that tool result.'
 
@@ -725,7 +768,8 @@ class Worker:
             verbose_format_messages_as_prompt = acp_client._format_messages_as_prompt
 
             def compressed_format_messages_as_prompt(messages, *args, **kwargs):
-                return verbose_format_messages_as_prompt(project_stale_read_elided_messages(messages), *args, **kwargs)
+                projected = project_state_tool_call_rendered_messages(project_stale_read_elided_messages(messages))
+                return verbose_format_messages_as_prompt(projected, *args, **kwargs)
 
             acp_client._format_messages_as_prompt = compressed_format_messages_as_prompt
             import agent.system_prompt as system_prompt
