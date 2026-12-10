@@ -437,9 +437,10 @@ jobs:
           pattern: coverage-shard-*-${{ github.run_id }}-${{ github.run_attempt }}
           path: coverage-shards
 
-      # Missing shards or divergent maps fail this job loudly rather than
-      # publishing a partial aggregate as complete (#3731).
-      - name: Merge shard coverage maps
+      # Missing shards, divergent maps, or a server/core coverage regression
+      # below the checked-in baseline fail this job loudly rather than
+      # publishing a partial or regressed aggregate as complete (#3731).
+      - name: Merge shard coverage maps and enforce scoped thresholds
         run: corepack pnpm exec tsx scripts/merge-coverage.ts coverage-shards 4 coverage-merged/coverage-final.json
 
       - name: Upload merged coverage report
