@@ -1,61 +1,36 @@
 import {buildToolRegistry} from "./tool-authority.ts";
-import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { stat } from "node:fs/promises";
-import { z } from "zod";
 import { HarnessError, type HostCommand, type Thread } from "../contracts/index.ts";
-import { Sha256Hex } from "../contracts/hashing.ts";
 import type { ToolOwner } from "../contracts/tool-effects.ts";
 import type { ApprovedLaunch, ExecutionBackend } from "./execution-policy.ts";
 import type { LaunchedProcess } from "./project-verification.ts";
 import { canonicalRootIdentity, type RootIdentity } from "./project-trust.ts";
 import { canonical } from "./security.ts";
-import { readLinuxProcTextSync } from "./linux-proc-file.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
-import { Store, digest } from "../storage/store.ts";
-import { validateJson } from "./widgets.ts";
+import { Store } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
-import { DurableWakeupScheduler, waitForBackgroundDrain, type DeliveryOutcome, type WakeupDelivery, type WakeupRecord } from "./durable-wakeups.ts";
+import { DurableWakeupScheduler, waitForBackgroundDrain, type DeliveryOutcome, type WakeupDelivery } from "./durable-wakeups.ts";
 import {
-  BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema, humanStepV1Schema, intakeV1Schema, wakeupV1Schema,
-  type BackgroundOutcome, type BackgroundOutputPublisherV1, type BackgroundWorkKind, type BackgroundWorkV1, type HumanStepV1,
+  BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema,
+  type BackgroundOutcome, type BackgroundOutputPublisherV1, type BackgroundWorkKind, type HumanStepV1,
   type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1, type ReviewForkSourceCutV1,
 } from "../contracts/background-work.ts";
+import type { BackgroundWorkRecord, ExitReceipt, ServiceJobMetadataV1 } from "./background-work-state.ts";
+import {
+  storedContinuationOutbox, storedExitReceipt, storedIdleOptIn, storedIdleOptIns, storedIntake, storedOutput,
+  storedThread, storedWakeup, storedWork, storedWorks,
+} from "./background-work-state.ts";
+import { BackgroundWorkHumanSteps } from "./background-work-human-steps.ts";
+import { captureCreationToken, trimOutputWindow, verifyProcessIdentity, type CommandSession } from "./background-work-process.ts";
+export type { BackgroundWorkRecord, ExitReceipt } from "./background-work-state.ts";
+export { captureCreationToken, verifyProcessIdentity } from "./background-work-process.ts";
 
 const READ_ONLY_REVIEW_TOOL_NAMES = new Set(buildToolRegistry().filter(entry => entry.risk === "READ").map(entry => entry.id));
 
 /** M10 owned background work. The host Store remains the only writer and the
  * only permission authority; every async dispatch happens outside Store
  * transactions. RUN-lifetime work never promises survival across host loss. */
-
-export interface BackgroundWorkRecord extends BackgroundWorkV1 {
-  title: string;
-  command: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> } | null;
-  profileId: string | null;
-  intakeId: string | null;
-  projectId: string | null;
-  idleProfileId: string | null;
-  parentThreadId: string | null;
-  advisory: boolean;
-  invalidated: boolean;
-  /** Accepted human-response inputs whose first foreground run is an explicit
-   * continuation of this parked work. The bound epoch/run pair is exact; it
-   * never authorizes later independent foreground authority. */
-  ownerContinuations?: { inputId: string; epoch: number | null; runId: string | null; acceptedEpoch?: number }[];
-  startedAtMs: number | null;
-  settledAtMs: number | null;
-  lastRunAtMs: number | null;
-  error: string | null;
-  launchAdmission?: {
-    backendId: string; backendConfigurationDigest: string | null; platformProofRef: string | null;
-    profileId: string; profileVersion: number; executableSha256: string; argv: string[]; cwd: string;
-    readRoots?: string[]; writeRoots?: string[]; networkPolicy?: ApprovedLaunch["networkPolicy"]; secretRefs?: string[];
-    admittedAt: string; serviceJob?: ServiceJobMetadataV1;
-  };
-  createdAt: string;
-  updatedAt: string;
-  history: { from: string | null; to: string; at: string; note?: string }[];
-}
 
 export interface OwnedCommandSpec {
   executable: string; argv: string[]; cwd: string; environment?: Record<string, string>;
@@ -64,7 +39,6 @@ export interface OwnedCommandSpec {
    * object is part of the immutable service spec digest. */
   teardown?: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string>; timeoutMs?: number };
 }
-export interface ExitReceipt { pid: number; creationToken: string | null; exitCode: number | null; signal: string | null; observedAt: string }
 interface IdleExecutionResult { outcome: BackgroundOutcome; teardownConfirmed: boolean; advisory?: unknown; error?: string }
 
 async function executeIdle(
@@ -96,9 +70,6 @@ type ObservedBackend = ExecutionBackend & {
 };
 type ExecutionGateDecision = { allowed: true; launch: ApprovedLaunch; backend: ObservedBackend } | { allowed: false; reason: string };
 
-export interface ServiceJobMetadataV1 {
-  adapterId: string; jobName: string; specDigest: string; registeredAt: string;
-}
 export interface ServiceSupervisorAdapter {
   readonly proven: boolean;
   launch(input: {
@@ -141,246 +112,9 @@ export interface BackgroundWorkOptions {
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-/* Durable background rows are authority for process custody, exactly-once
- * replay, owner fencing and historical output. Validate the fields this
- * coordinator interprets plus exact storage key/custody before use. */
-function invalidBackgroundState(): never {
-  throw new HarnessError("BACKGROUND_STORE_INVALID", "Durable background work state is invalid.");
-}
-function checkedBackgroundState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidBackgroundState();
-  return parsed.data;
-}
-function backgroundJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidBackgroundState(); }
-}
-function backgroundRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: backgroundJson(row.body) };
-}
-function backgroundRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  const rows = store.db.prepare("SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid").all(kind) as { id: string; threadId: string | null; body: string }[];
-  return rows.map(row => ({ id: row.id, threadId: row.threadId, value: backgroundJson(row.body) }));
-}
-
-const safeMs = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
-const durableId = z.string().min(1).max(200);
-const durableStamp = z.string().min(1);
-const backgroundThreadSchema = z.looseObject({
-  id: z.string().min(1), epoch: z.number().int().nonnegative().optional(), runId: z.string().nullable().optional(),
-  projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(), accountId: z.string().nullable().optional(),
-});
-const backgroundWorkRecordSchema = backgroundWorkV1Schema.extend({
-  title: z.string().max(200),
-  command: z.strictObject({
-    executable: z.string().min(1), argv: z.array(z.string()).max(64), cwd: z.string().min(1),
-    environment: z.record(z.string(), z.string()).optional(),
-  }).nullable(),
-  profileId: durableId.nullable(), intakeId: durableId.nullable(), projectId: durableId.nullable(), idleProfileId: durableId.nullable(), parentThreadId: durableId.nullable(),
-  advisory: z.boolean(), invalidated: z.boolean(),
-  ownerContinuations: z.array(z.strictObject({ inputId: z.string().min(1).max(500), epoch: z.number().int().nonnegative().nullable(), runId: z.string().nullable(), acceptedEpoch: z.number().int().nonnegative().optional() })).max(32).optional(),
-  startedAtMs: safeMs.nullable(), settledAtMs: safeMs.nullable(), lastRunAtMs: safeMs.nullable(), error: z.string().nullable(),
-  launchAdmission: z.strictObject({
-    backendId: z.string().min(1), backendConfigurationDigest: z.string().nullable(), platformProofRef: z.string().nullable(),
-    profileId: z.string().min(1), profileVersion: z.number().int().positive(), executableSha256: Sha256Hex,
-    argv: z.array(z.string()), cwd: z.string().min(1),
-    readRoots: z.array(z.string()).max(64).optional(), writeRoots: z.array(z.string()).max(64).optional(),
-    networkPolicy: z.discriminatedUnion("mode", [
-      z.strictObject({ mode: z.literal("none") }),
-      z.strictObject({ mode: z.literal("allowlist"), origins: z.array(z.string().max(2048)).min(1).max(256) }),
-    ]).optional(),
-    secretRefs: z.array(z.string()).max(64).optional(), admittedAt: durableStamp,
-    serviceJob: z.strictObject({ adapterId: z.string().min(1), jobName: z.string().min(1), specDigest: Sha256Hex, registeredAt: durableStamp }).optional(),
-  }).optional(),
-  createdAt: durableStamp, updatedAt: durableStamp,
-  history: z.array(z.strictObject({ from: z.string().nullable(), to: z.string().min(1), at: durableStamp, note: z.string().optional() })).max(50),
-});
-const backgroundOutputSchema = z.strictObject({
-  workId: durableId, output: z.string().refine(value => Buffer.byteLength(value, "utf8") <= BACKGROUND_SCHEDULER_LIMITS.outputWindowBytes),
-  start: safeMs, updatedAt: durableStamp,
-});
-const exitReceiptSchema = z.strictObject({
-  pid: z.number().int().positive(), creationToken: z.string().nullable(), exitCode: z.number().int().nullable(), signal: z.string().nullable(), observedAt: durableStamp,
-});
-const idleOptInSchema = z.strictObject({
-  projectId: durableId, profileId: durableId, enabled: z.boolean(),
-  intervalMs: z.number().int().min(BACKGROUND_SCHEDULER_LIMITS.idleMinIntervalMs), updatedAt: durableStamp,
-});
-const humanAnswerReceiptSchema = z.strictObject({
-  responseDigest: Sha256Hex, inputId: z.string().min(1).max(500), requestRevision: z.number().int().positive(), acceptedAt: durableStamp, commandId: z.string().min(1),
-});
-const continuationOutboxSchema = z.looseObject({
-  threadId: z.string().min(1), runId: z.string().nullable().optional(),
-});
-const backgroundRequestSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), revision: z.number().int().positive(), status: z.string().min(1),
-});
-const backgroundIntakeSchema = intakeV1Schema.extend({
-  issueUpdatedAt: durableStamp, updatedAt: durableStamp, rejectionReason: z.string().max(200).nullable(),
-  decision: z.strictObject({ commandId: z.string().min(1), at: durableStamp, threadId: z.string().nullable() }).nullable(),
-});
-const backgroundWakeupSchema = wakeupV1Schema.extend({
-  nextDueAtMs: safeMs.nullable(), lastProcessedDueAtMs: safeMs.nullable(), paused: z.boolean(), skippedTotal: z.number().int().min(0),
-  lastRunAtMs: safeMs.nullable(), blockedReason: z.string().nullable(), createdAt: durableStamp, updatedAt: durableStamp,
-});
-
-function checkedWork(value: unknown, rowId: string, rowThreadId: string | null): BackgroundWorkRecord {
-  const work = checkedBackgroundState(backgroundWorkRecordSchema, value) as BackgroundWorkRecord;
-  if (work.workId !== rowId || rowThreadId !== work.owner.threadId) invalidBackgroundState();
-  return work;
-}
-function storedWork(store: Store, workId: string): BackgroundWorkRecord | null {
-  const row = backgroundRow(store, "backgroundWork", workId);
-  return row ? checkedWork(row.value, workId, row.threadId) : null;
-}
-function storedWorks(store: Store): BackgroundWorkRecord[] {
-  return backgroundRows(store, "backgroundWork").map(row => checkedWork(row.value, row.id, row.threadId));
-}
-function checkedOutput(value: unknown, rowId: string, rowThreadId: string | null): z.infer<typeof backgroundOutputSchema> {
-  const output = checkedBackgroundState(backgroundOutputSchema, value);
-  if (output.workId !== rowId || rowThreadId !== null) invalidBackgroundState();
-  return output;
-}
-function storedOutput(store: Store, workId: string): z.infer<typeof backgroundOutputSchema> | null {
-  const row = backgroundRow(store, "backgroundOutput", workId);
-  return row ? checkedOutput(row.value, workId, row.threadId) : null;
-}
-function storedExitReceipt(store: Store, workId: string): ExitReceipt | null {
-  const row = backgroundRow(store, "backgroundExitReceipt", workId);
-  if (!row) return null;
-  const receipt = checkedBackgroundState(exitReceiptSchema, row.value);
-  if (row.threadId !== null) invalidBackgroundState();
-  return receipt;
-}
-function checkedIdleOptIn(value: unknown, rowId: string, rowThreadId: string | null): z.infer<typeof idleOptInSchema> {
-  const optIn = checkedBackgroundState(idleOptInSchema, value);
-  if (rowThreadId !== null || JSON.stringify([optIn.projectId, optIn.profileId]) !== rowId) invalidBackgroundState();
-  return optIn;
-}
-function storedIdleOptIn(store: Store, key: string): z.infer<typeof idleOptInSchema> | null {
-  const row = backgroundRow(store, "backgroundIdleOptIn", key);
-  return row ? checkedIdleOptIn(row.value, key, row.threadId) : null;
-}
-function storedIdleOptIns(store: Store): z.infer<typeof idleOptInSchema>[] {
-  return backgroundRows(store, "backgroundIdleOptIn").map(row => checkedIdleOptIn(row.value, row.id, row.threadId));
-}
-function checkedHumanStep(value: unknown, rowId: string, rowThreadId: string | null): HumanStepV1 {
-  const step = checkedBackgroundState(humanStepV1Schema, value);
-  if (step.requestId !== rowId || rowThreadId !== step.owner.threadId || step.resumeBinding.threadId !== step.owner.threadId) invalidBackgroundState();
-  return step;
-}
-function storedHumanStep(store: Store, requestId: string): HumanStepV1 | null {
-  const row = backgroundRow(store, "humanStep", requestId);
-  return row ? checkedHumanStep(row.value, requestId, row.threadId) : null;
-}
-function storedHumanSteps(store: Store): HumanStepV1[] {
-  return backgroundRows(store, "humanStep").map(row => checkedHumanStep(row.value, row.id, row.threadId));
-}
-function humanReceiptKeyParts(rowId: string): [string, number] {
-  try {
-    const parsed = JSON.parse(rowId) as unknown;
-    if (Array.isArray(parsed) && parsed.length === 2 && typeof parsed[0] === "string" && Number.isSafeInteger(parsed[1]) && parsed[1] > 0) return [parsed[0], parsed[1] as number];
-  } catch { /* handled below */ }
-  invalidBackgroundState();
-}
-function storedHumanAnswerReceipt(store: Store, rowId: string, ownerThreadId: string): z.infer<typeof humanAnswerReceiptSchema> | null {
-  const row = backgroundRow(store, "humanAnswerReceipt", rowId);
-  if (!row) return null;
-  const receipt = checkedBackgroundState(humanAnswerReceiptSchema, row.value);
-  const [requestId, revision] = humanReceiptKeyParts(rowId);
-  if (row.threadId !== ownerThreadId || receipt.requestRevision !== revision || receipt.inputId !== `human:${requestId}:${revision}`) invalidBackgroundState();
-  return receipt;
-}
-function storedRequest(store: Store, requestId: string): { id: string; threadId: string; revision: number; status: string; response?: unknown } | null {
-  const row = backgroundRow(store, "request", requestId);
-  if (!row) return null;
-  const request = checkedBackgroundState(backgroundRequestSchema, row.value) as { id: string; threadId: string; revision: number; status: string; response?: unknown };
-  if (request.id !== requestId || row.threadId !== request.threadId) invalidBackgroundState();
-  return request;
-}
-function storedIntake(store: Store, intakeId: string): z.infer<typeof backgroundIntakeSchema> | null {
-  const row = backgroundRow(store, "intakeRecord", intakeId);
-  if (!row) return null;
-  const intake = checkedBackgroundState(backgroundIntakeSchema, row.value);
-  if (intake.intakeId !== intakeId || row.threadId !== null) invalidBackgroundState();
-  return intake;
-}
-function storedWakeup(store: Store, wakeupId: string): WakeupRecord | null {
-  const row = backgroundRow(store, "backgroundWakeup", wakeupId);
-  if (!row) return null;
-  const wakeup = checkedBackgroundState(backgroundWakeupSchema, row.value) as WakeupRecord;
-  if (wakeup.wakeupId !== wakeupId || row.threadId !== null) invalidBackgroundState();
-  return wakeup;
-}
-function storedThread(store: Store, threadId: string): Thread | null {
-  const row = backgroundRow(store, "thread", threadId);
-  if (!row) return null;
-  const thread = checkedBackgroundState(backgroundThreadSchema, row.value) as unknown as Thread;
-  if (thread.id !== threadId || row.threadId !== threadId) invalidBackgroundState();
-  return thread;
-}
-
-/** Exact creation identity: Linux uses /proc/<pid>/stat starttime (field 22);
- * Windows uses the instance creation time. Other platforms stay unproven so
- * reads/stops return UNKNOWN rather than signal a possibly reused PID. */
-export function captureCreationToken(pid: number, platform: string = process.platform): string | null {
-  if (platform === "linux") {
-    try {
-      const stat = readLinuxProcTextSync(`/proc/${pid}/stat`, 8 * 1024);
-      const rest = stat.slice(stat.lastIndexOf(")") + 2).trim().split(/\s+/);
-      return rest[19] ?? null;
-    } catch { return null; }
-  }
-  if (platform === "win32") {
-    try {
-      // Win32 StartTime has 100ns resolution and is exposed through the OS's
-      // process object. PID alone is never accepted; the ISO timestamp is the
-      // creation token for exact PID+instance comparison.
-      // Prefer the WMI command-line boundary because powershell.exe startup
-      // can exceed the short launch-capture window on Server installations.
-      const wmic = spawnSync("wmic.exe", ["process", "where", `processid=${pid}`, "get", "creationdate", "/format:list"], { encoding: "utf8", timeout: 1_500, windowsHide: true });
-      const wmicToken = wmic.status === 0 ? (wmic.stdout.match(/CreationDate=(\d{14}\.\d{6}[+-]\d{3})/)?.[1] ?? "") : "";
-      if (wmicToken) return wmicToken;
-      const result = spawnSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", `(Get-Process -Id ${pid} -ErrorAction Stop).StartTime.ToUniversalTime().ToString('o')`], { encoding: "utf8", timeout: 5_000, windowsHide: true });
-      const token = result.status === 0 ? result.stdout.trim() : "";
-      return /^\d{4}-\d{2}-\d{2}T/.test(token) ? token : null;
-    } catch { return null; }
-  }
-  return null;
-}
-export function verifyProcessIdentity(identity: ProcessIdentityV1, platform: string = process.platform): "MATCH" | "MISMATCH" | "GONE" | "UNPROVEN" {
-  if (!identity.creationToken) return "UNPROVEN";
-  if (platform !== "linux" && platform !== "win32") return "UNPROVEN";
-  const current = captureCreationToken(identity.pid, platform);
-  if (current === null) return "GONE";
-  return current === identity.creationToken ? "MATCH" : "MISMATCH";
-}
-
-interface CommandSession {
-  workId: string;
-  process: LaunchedProcess;
-  launchControl: AbortController;
-  identity: ProcessIdentityV1;
-  output: string;
-  /** Byte offset of the first retained byte in the original stream. */
-  start: number;
-  persistedBytes: number;
-  lastPersistAt: number;
-  exited: boolean;
-  exitReceipt: ExitReceipt | null;
-  stopOutcome: "CANCELLED" | "FAILED" | null;
-  teardown: Promise<void> | null;
-  /** One decoder per captured stream so multi-byte scalars split across
-   * chunks are never replaced with U+FFFD. */
-  decoders: TextDecoder[];
-  outputCursor: number;
-  streamCursor: [number, number];
-  done: Promise<void>;
-}
-
 export class BackgroundWorkCoordinator {
   readonly scheduler: DurableWakeupScheduler;
+  private readonly humanStepBoundary: BackgroundWorkHumanSteps;
   private readonly store: Store;
   private readonly now: () => number;
   private readonly isEnabled: (key: M10FlagKey) => boolean;
@@ -422,6 +156,17 @@ export class BackgroundWorkCoordinator {
       enabled: () => !this.draining && this.isEnabled("jobs.backgroundV1"),
       deliver: delivery => this.deliverWakeup(delivery),
       revalidate: delivery => this.revalidateDelivery(delivery),
+    });
+    this.humanStepBoundary = new BackgroundWorkHumanSteps({
+      store: this.store,
+      now: this.now,
+      isEnabled: this.isEnabled,
+      currentThread: this.currentThread,
+      enqueueFollowUp: this.enqueueFollowUp,
+      scheduler: this.scheduler,
+      requireWork: workId => this.requireWork(workId),
+      transition: (work, state, patch, note) => this.transition(work, state, patch, note),
+      revalidateOwner: work => this.revalidateOwner(work),
     });
   }
 
@@ -841,13 +586,13 @@ export class BackgroundWorkCoordinator {
           const tail = decoder.decode();
           if (tail) { session.output += tail; changed = true; }
         }
-        if (changed) this.trimOutputWindow(session);
+        if (changed) trimOutputWindow(session, BACKGROUND_SCHEDULER_LIMITS.outputWindowBytes);
       } else {
         const log = await processHandle.log();
         if (log.text !== session.output) {
           session.output = log.text;
           changed = true;
-          this.trimOutputWindow(session);
+          trimOutputWindow(session, BACKGROUND_SCHEDULER_LIMITS.outputWindowBytes);
         }
         if (log.truncated && session.output.length === 0) {
           session.output = "";
@@ -984,20 +729,6 @@ export class BackgroundWorkCoordinator {
     return this.attachCommandProcess(workId, processHandle, new AbortController(), launchAdmission);
   }
 
-  /** Bounds the retained window by BYTES on a scalar boundary; `start`
-   * advances by the dropped byte count so cursors stay byte offsets. */
-  private trimOutputWindow(session: CommandSession): void {
-    const excess = Buffer.byteLength(session.output, "utf8") - BACKGROUND_SCHEDULER_LIMITS.outputWindowBytes;
-    if (excess <= 0) return;
-    let chars = 0, dropped = 0;
-    for (const ch of session.output) {
-      dropped += Buffer.byteLength(ch, "utf8"); chars += ch.length;
-      if (dropped >= excess) break;
-    }
-    session.output = session.output.slice(chars);
-    session.start += dropped;
-  }
-
   private persistOutput(session: CommandSession, force: boolean): void {
     const stamp = this.now();
     if (!force && stamp - session.lastPersistAt < 250) return;
@@ -1127,11 +858,9 @@ export class BackgroundWorkCoordinator {
    * owner still matches; after a later independent epoch this link is stale. */
   private hasAdmittedContinuation(work: BackgroundWorkRecord, thread: Thread): boolean {
     for (const continuation of work.ownerContinuations ?? []) {
-      const row = backgroundRow(this.store, "outbox", continuation.inputId);
-      if (!row || row.threadId !== work.owner.threadId) continue;
-      const input = continuationOutboxSchema.safeParse(row.value);
-      if (!input.success || input.data.threadId !== work.owner.threadId || typeof input.data.runId !== "string") continue;
-      if (continuation.epoch === null || continuation.runId === null || input.data.runId !== continuation.runId) continue;
+      const input = storedContinuationOutbox(this.store, continuation.inputId, work.owner.threadId);
+      if (!input) continue;
+      if (continuation.epoch === null || continuation.runId === null || input.runId !== continuation.runId) continue;
       if (thread.epoch === continuation.epoch && (thread.runId == null || thread.runId === continuation.runId)) return true;
     }
     return false;
@@ -1326,109 +1055,19 @@ export class BackgroundWorkCoordinator {
   // ---- human handoffs (S05, D04, T04) ----
 
   requestHumanStep(command: HostCommand, input: { requestId: string; owner: ToolOwner; questionRevision: number; responseSchema: Record<string, unknown>; requiredAction: "answer" | "approval" | "credential"; workId: string }): HumanStepV1 {
-    if (!this.isEnabled("jobs.backgroundV1")) throw new HarnessError("BACKGROUND_DISABLED", "Background work is not enabled by this host.");
-    return this.store.command(command, () => {
-      const work = this.requireWork(input.workId);
-      if (work.owner.threadId !== input.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "The human step must belong to the work owner.");
-      if (input.requiredAction === "credential" && Object.keys(input.responseSchema).length)
-        throw new HarnessError("CREDENTIAL_SURFACE_REQUIRED", "Credential entry uses the secure host surface, never plaintext message content.");
-      const previous = storedHumanStep(this.store, input.requestId);
-      if (previous && previous.questionRevision >= input.questionRevision && previous.deliveryState === "PENDING")
-        throw new HarnessError("STALE_REQUEST", "A newer or equal request revision is already pending.");
-      if (previous && previous.deliveryState === "PENDING")
-        this.store.put("humanStep", input.requestId, previous.owner.threadId, { ...previous, deliveryState: "SUPERSEDED" });
-      const step = humanStepV1Schema.parse({
-        requestId: input.requestId, owner: input.owner, questionRevision: input.questionRevision,
-        responseSchema: input.responseSchema, requiredAction: input.requiredAction, deliveryState: "PENDING",
-        resumeBinding: { workId: input.workId, threadId: work.owner.threadId },
-      });
-      this.store.put("humanStep", input.requestId, input.owner.threadId, step);
-      if (work.state !== "SETTLED" && work.state !== "UNKNOWN") this.transition(work, "WAITING_HUMAN", {}, "Waiting for a human response.");
-      return step;
-    }).result as HumanStepV1;
+    return this.humanStepBoundary.requestHumanStep(command, input);
   }
 
   respondHumanStep(command: HostCommand, input: { requestId: string; revision: number; response: unknown }): { inputId: string; replayed: boolean; requestRevision: number } {
-    const accepted = this.store.command(command, () => {
-      const step = storedHumanStep(this.store, input.requestId);
-      if (!step) throw new HarnessError("NOT_FOUND", "Human step unavailable.");
-      if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
-      const receiptKey = JSON.stringify([input.requestId, input.revision]);
-      const prior = storedHumanAnswerReceipt(this.store, receiptKey, step.owner.threadId);
-      const responseDigest = digest(input.response);
-      if (prior) {
-        if (prior.responseDigest === responseDigest) return { inputId: prior.inputId, replayed: true, requestRevision: prior.requestRevision };
-        throw new HarnessError("CONFLICT", "A different answer was already accepted for this request revision.");
-      }
-      if (step.deliveryState === "SUPERSEDED" || step.deliveryState === "DECLINED" || input.revision !== step.questionRevision)
-        throw new HarnessError("STALE_REQUEST", "This question revision is no longer pending.");
-      if (step.deliveryState === "ANSWERED") throw new HarnessError("STALE_REQUEST", "This question was already answered.");
-      if (step.requiredAction === "credential") throw new HarnessError("CREDENTIAL_SURFACE_REQUIRED", "Use the secure credential surface; answers are not a secret-entry channel.");
-      validateJson(step.responseSchema, input.response);
-      const work = this.requireWork(step.resumeBinding.workId);
-      if (work.owner.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "The resume binding changed owner.");
-      // A stale answer must not cross a revoked or drifted owner boundary: the
-      // question was issued under the admitted run/epoch, project and account.
-      const owner = this.revalidateOwner(work);
-      if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
-      const inputId = `human:${input.requestId}:${input.revision}`;
-      const ownerThread = this.currentThread(work.owner.threadId);
-      if (!ownerThread) throw new HarnessError("CAPABILITY_DENIED", "The owning task can no longer receive this response (OWNER_REVOKED).");
-      const envelope = { type: "human-step-response", requestId: input.requestId, requestRevision: input.revision, workId: work.workId, response: input.response };
-      if (!this.store.get("outbox", inputId)) {
-        if (!this.enqueueFollowUp) throw new HarnessError("FOLLOW_UP_UNAVAILABLE", "This host cannot enqueue the durable follow-up.");
-        this.enqueueFollowUp({ id: inputId, threadId: step.resumeBinding.threadId, content: `Human response for ${input.requestId}\n${JSON.stringify(envelope)}` });
-      }
-      // Stop/revocation consumes one epoch before any post-stop run, so only
-      // the current or immediately following foreground epoch can be this continuation.
-      const ownerContinuations = [...(work.ownerContinuations ?? []).filter(item => item.inputId !== inputId), { inputId, epoch: null, runId: null, acceptedEpoch: ownerThread.epoch + 1 }].slice(-32);
-      const continuedWork = this.transition(work, work.state, { ownerContinuations }, "Human response admitted as a bounded owner continuation.");
-      this.store.put("humanAnswerReceipt", receiptKey, step.owner.threadId, { responseDigest, inputId, requestRevision: input.revision, acceptedAt: iso(this.now()), commandId: command.id });
-      this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "ANSWERED" });
-      const request = storedRequest(this.store, input.requestId);
-      if (request && request.threadId === step.owner.threadId && request.status === "pending" && request.revision === input.revision)
-        this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "accepted", response: input.response });
-      if (continuedWork.state === "WAITING_HUMAN") this.transition(continuedWork, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
-      return { inputId, replayed: false, requestRevision: input.revision, workId: work.workId };
-    }).result as { inputId: string; replayed: boolean; requestRevision: number; workId?: string };
-    if (!accepted.replayed && accepted.workId) {
-      // Release schedules parked by the human wait, then surface the answer as
-      // an allowlisted host event for host-event wakeups bound to it.
-      this.scheduler.resumeBlockedForWork(accepted.workId, "WAITING_HUMAN");
-      this.scheduler.hostEvent("humanStep.answered", input.requestId, accepted.inputId);
-      this.scheduler.hostEvent("humanStep.answered", accepted.workId, accepted.inputId);
-    }
-    return { inputId: accepted.inputId, replayed: accepted.replayed, requestRevision: accepted.requestRevision };
+    return this.humanStepBoundary.respondHumanStep(command, input);
   }
 
   declineHumanStep(command: HostCommand, input: { requestId: string; revision: number }): { declined: true; workId: string } {
-    return this.store.command(command, () => {
-      const step = storedHumanStep(this.store, input.requestId);
-      if (!step) throw new HarnessError("NOT_FOUND", "Human step unavailable.");
-      if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
-      if (step.deliveryState !== "PENDING" || input.revision !== step.questionRevision)
-        throw new HarnessError("STALE_REQUEST", "This question revision is no longer pending.");
-      const work = this.requireWork(step.resumeBinding.workId);
-      const owner = this.revalidateOwner(work);
-      if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
-      this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "DECLINED" });
-      const request = storedRequest(this.store, input.requestId);
-      if (request && request.threadId === step.owner.threadId && request.status === "pending")
-        this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "withdrawn" });
-      // Decline settles the request as declined, never approved; no approval
-      // grant is created and no follow-up is enqueued.
-      if (work.state !== "SETTLED" && work.state !== "UNKNOWN") this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "The human step was declined." });
-      return { declined: true as const, workId: work.workId };
-    }).result as { declined: true; workId: string };
+    return this.humanStepBoundary.declineHumanStep(command, input);
   }
 
   humanSteps(threadId?: string): HumanStepV1[] {
-    // Bounded like works(), but pending steps rank first: a step the host is
-    // waiting on must never age out of the read surface behind history.
-    return storedHumanSteps(this.store)
-      .filter(step => threadId === undefined || step.owner.threadId === threadId)
-      .sort((a, b) => (a.deliveryState === "PENDING" ? 0 : 1) - (b.deliveryState === "PENDING" ? 0 : 1))
-      .slice(0, 200);
+    return this.humanStepBoundary.humanSteps(threadId);
   }
 
   /** Allowlisted host events reach HOST_EVENT wakeups by exact correlation
@@ -1463,6 +1102,15 @@ export class BackgroundWorkCoordinator {
 
   // ---- recovery, shutdown and rollback ----
 
+  /** Compare service root authority, not its legacy string spelling. New
+   * admissions already store canonical roots; canonicalizing them again is
+   * stable, while unavailable roots fail closed. */
+  private async canonicalServiceRoots(roots: readonly string[] | undefined): Promise<string[] | null> {
+    if (!roots) return null;
+    try { return await Promise.all(roots.map(root => canonical(root))); }
+    catch { return null; }
+  }
+
   private async recoverServiceProcesses(): Promise<void> {
     const available = this.isEnabled("jobs.serviceLifetimeV1") && this.serviceSupervisor?.proven === true;
     if (!available) {
@@ -1486,6 +1134,14 @@ export class BackgroundWorkCoordinator {
         }
         const decision = await this.executionGate({ profileId: work.profileId ?? "trusted-host", spec: work.command });
         const admitted = work.launchAdmission;
+        const [decisionReadRoots, decisionWriteRoots, admittedReadRoots, admittedWriteRoots] = decision.allowed && admitted
+          ? await Promise.all([
+            this.canonicalServiceRoots(decision.launch.readRoots),
+            this.canonicalServiceRoots(decision.launch.writeRoots),
+            this.canonicalServiceRoots(admitted.readRoots),
+            this.canonicalServiceRoots(admitted.writeRoots),
+          ])
+          : [null, null, null, null];
         const sameLaunch = decision.allowed && admitted
           && decision.backend.backendId === admitted.backendId
           && (decision.backend.configurationDigest ?? null) === admitted.backendConfigurationDigest
@@ -1495,8 +1151,8 @@ export class BackgroundWorkCoordinator {
           && decision.launch.executableSha256 === admitted.executableSha256
           && decision.launch.cwd === admitted.cwd
           && JSON.stringify(decision.launch.argv) === JSON.stringify(admitted.argv)
-          && JSON.stringify(decision.launch.readRoots) === JSON.stringify(admitted.readRoots)
-          && JSON.stringify(decision.launch.writeRoots) === JSON.stringify(admitted.writeRoots)
+          && decisionReadRoots !== null && JSON.stringify(decisionReadRoots) === JSON.stringify(admittedReadRoots)
+          && decisionWriteRoots !== null && JSON.stringify(decisionWriteRoots) === JSON.stringify(admittedWriteRoots)
           && JSON.stringify(decision.launch.networkPolicy) === JSON.stringify(admitted.networkPolicy)
           && JSON.stringify(decision.launch.secretRefs) === JSON.stringify(admitted.secretRefs)
           && typeof decision.backend.prepareServiceLaunch === "function";
@@ -1560,7 +1216,10 @@ export class BackgroundWorkCoordinator {
     let cancelled = 0, uncertain = wakeups.uncertain;
     this.store.internal("background.work.draining", null, () => {
       for (const work of storedWorks(this.store)) {
-        if (work.state === "QUEUED" || work.state === "WAITING_EVENT") {
+        const pending = work.state === "QUEUED" || work.state === "WAITING_EVENT";
+        // Pending idle work has not started external execution for this
+        // occurrence; its durable wakeup is the restart recovery authority.
+        if (pending && work.idleProfileId === null) {
           this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "Cancelled during shutdown." });
           cancelled++;
         }

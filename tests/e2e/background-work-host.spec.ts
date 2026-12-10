@@ -468,7 +468,7 @@ test('actual host denies unauthenticated and forged-CSRF human commands before s
   expect(unauthenticated.status).toBe(401);
 
   const forgedStatus = await page.evaluate(async command => {
-    await fetch('/api/bootstrap');
+    await fetch('/api/bootstrap', { headers: new URLSearchParams(location.hash.slice(1)).get('launch') ? { 'x-harness-launch': new URLSearchParams(location.hash.slice(1)).get('launch')! } : undefined });
     const response = await fetch('/api/commands', { method: 'POST', headers: { 'content-type': 'application/json', 'x-harness-csrf': 'forged-csrf' }, body: JSON.stringify(command) });
     return response.status;
   }, body);

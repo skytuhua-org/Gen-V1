@@ -186,7 +186,7 @@ jobs:
               continue
             }
             if ($signature.Status -ne 'Valid') { throw "Unsigned or invalid release artifact: $name" }
-            if (-not $signature.SignerCertificate.Subject.Contains('CN=' + $env:HARNESS_WINDOWS_PUBLISHER_NAME)) { throw "Unsigned or invalid release artifact: $name" }
+            & (Join-Path $PWD 'scripts/verify-authenticode-publisher.ps1') -Subject $signature.SignerCertificate.Subject -ExpectedPublisher $env:HARNESS_WINDOWS_PUBLISHER_NAME -ArtifactName $name
             if ($null -eq $signature.TimeStamperCertificate) { throw "Unsigned or invalid release artifact: $name" }
             Write-Output ($name + ': ' + $signature.Status + ' ' + $signature.SignerCertificate.Thumbprint)
           }

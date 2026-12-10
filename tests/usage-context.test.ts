@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { EMPTY_USAGE, type Thread } from '../packages/contracts';
+import { expect as browserExpect } from '@playwright/test';
+import { bundledBrowserFixture } from './fixtures/bundled-browser.ts';
+import { EMPTY_USAGE, type CompactionOutcomeV1, type Thread } from '../packages/contracts';
 import { contextSegments } from '../apps/web/src/ContextMeter';
-import { acceptedCompaction, ownedCompaction, type ContextCompactionReport } from '../apps/web/src/ContextInspector';
+import { acceptedCompaction, compactionOutcomeText, ownedCompaction, ownedCompactionOutcome, visibleCompactionOutcomeText, compactionErrorAfterOutcome, compactionRejectionIsSynchronous, type ContextCompactionReport } from '../apps/web/src/ContextInspector';
 import { runtimeUsageReport, usageCost, usageCount, usagePercent, usageReset } from '../apps/web/src/usage-presentation';
 
 describe('reported context measurements', () => {
@@ -56,6 +58,35 @@ describe('compaction evidence ownership', () => {
   });
 });
 
+
+describe('typed compaction outcomes', () => {
+  const thread = { id: 'owner', sessionPath: '/session', epoch: 2, runId: null, status: 'ready' } as Thread;
+  const outcome: CompactionOutcomeV1 = { version: 1, status: 'completed', reason: 'manual', runId: 'compact-run', threadId: 'owner', completedAt: '2026-01-01T00:00:00Z', beforeContextTokens: 604100, afterContextTokens: 76700 };
+  it('uses exact completion, cancellation and failure copy', () => {
+    expect(compactionOutcomeText(outcome)).toBe('Context compacted — freed 527.4K tokens');
+    expect(compactionOutcomeText({ ...outcome, beforeContextTokens: null })).toBe('Context compacted');
+    expect(compactionOutcomeText({ ...outcome, afterContextTokens: 604100 })).toBe('Context compacted');
+    expect(compactionOutcomeText({ ...outcome, status: 'cancelled' })).toBe('Context compaction cancelled');
+    expect(compactionOutcomeText({ ...outcome, status: 'failed' })).toBe('Context compaction failed');
+  });
+  it('keeps synchronous compaction rejection copy authoritative over an older outcome', () => {
+    expect(visibleCompactionOutcomeText('', outcome)).toBe('Context compacted — freed 527.4K tokens');
+    expect(visibleCompactionOutcomeText('Context could not be compacted. Try again.', outcome)).toBeUndefined();
+    expect(compactionErrorAfterOutcome('Context could not be compacted. Try again.', 'owner:compact-run:done', 'owner:compact-run:done')).toBe('Context could not be compacted. Try again.');
+    expect(compactionErrorAfterOutcome('Context could not be compacted. Try again.', 'owner:compact-run-2:done', 'owner:compact-run:done')).toBe('');
+    expect(compactionRejectionIsSynchronous(undefined, undefined)).toBe(true);
+    expect(compactionRejectionIsSynchronous(undefined, 'owner:compact-run:done')).toBe(false);
+  });
+  it('accepts only exact well-formed ownership and rejects foreign or malformed outcomes', () => {
+    expect(ownedCompactionOutcome(thread, outcome)).toMatchObject({ runId: 'compact-run' });
+    expect(ownedCompactionOutcome({ ...thread, id: 'other' }, outcome)).toBeUndefined();
+    expect(ownedCompactionOutcome({ ...thread, sessionPath: null }, outcome)).toBeUndefined();
+    expect(ownedCompactionOutcome(thread, { ...outcome, version: 2 as never })).toBeUndefined();
+    expect(ownedCompactionOutcome(thread, { ...outcome, beforeContextTokens: 1.5 })).toBeUndefined();
+    expect(ownedCompactionOutcome(thread, { ...outcome, status: 'accepted' as never })).toBeUndefined();
+  });
+});
+
 describe('reported usage presentation', () => {
   it('retains reported zero and precision while rejecting invalid metrics', () => {
     expect(usageCount(0)).toBe('0'); expect(usageCount(null)).toBe('Not reported');
@@ -84,4 +115,66 @@ it('does not invent a reset time or timezone for incomplete provider dates', () 
     expect(usageReset(label)).toBe(label);
   }
   expect(usageReset('2030-01-01T12:34:56+02:00')).not.toContain('T12:34');
+});
+
+const fixture = `import React from 'react';
+import { createRoot } from 'react-dom/client';
+import { ContextMeter } from './apps/web/src/ContextMeter';
+import { nextNonmodalFocusable } from './packages/ui-shell/Popover';
+window.nextNonmodalFocusable = nextNonmodalFocusable;
+window.renderContextMeter = () => createRoot(document.getElementById('root')).render(<ContextMeter usage={{
+  contextTokens: 6000, contextWindow: 10000, contextBreakdown: [
+    { label: 'System', tokens: 1000 }, { label: 'Tools & MCP', tokens: 500, subitems: [{ label: 'Reported tool instructions', tokens: 500 }] },
+    { label: 'Skills', tokens: 500 }, { label: 'Messages', tokens: 4000 }, { label: 'Reserved', tokens: 1000 }, { label: 'Free', tokens: 3000 },
+  ],
+}} />);`;
+
+const bundled = bundledBrowserFixture(fixture);
+
+it('nextNonmodalFocusable uses document order and skips disabled, hidden, inert, and popover controls', async () => {
+  const page = await bundled.open();
+  const result = await page.evaluate(() => {
+    document.body.innerHTML = `<button id="before">Before</button><button id="anchor">Anchor</button><button id="disabled" disabled>Disabled</button><button id="hidden" style="display:none">Hidden</button><button id="inert" inert>Inert</button><div class="ui-popover"><button id="portal">Portal</button></div><button id="next">Next</button>`;
+    const anchor = document.getElementById('anchor') as HTMLButtonElement;
+    const first = (window as unknown as { nextNonmodalFocusable(anchor: HTMLElement): HTMLElement }).nextNonmodalFocusable(anchor).id;
+    document.getElementById('next')?.remove();
+    const fallback = (window as unknown as { nextNonmodalFocusable(anchor: HTMLElement): HTMLElement }).nextNonmodalFocusable(anchor).id;
+    return { first, fallback };
+  });
+  expect(result).toEqual({ first: 'next', fallback: 'anchor' });
+});
+
+it('keeps category rows collapsed until hover preview latency and exposes exact disclosure labels', async () => {
+  const page = await bundled.open();
+  await page.evaluate(() => (window as unknown as { renderContextMeter(): void }).renderContextMeter());
+  const rows = page.locator('.context-category-row');
+  await browserExpect(rows).toHaveCount(6);
+  await browserExpect(rows.locator('span')).toHaveText(['System', 'Tools & MCP', 'Skills', 'Messages', 'Reserved', 'Free']);
+  for (const row of await rows.all()) {
+    await browserExpect(row).toHaveAttribute('type', 'button');
+    await browserExpect(row).toHaveAttribute('aria-expanded', 'false');
+    await browserExpect(row).not.toHaveAttribute('aria-controls');
+    await browserExpect(row).not.toHaveAttribute('aria-describedby');
+  }
+  const system = page.getByRole('button', { name: /^System/ }), detail = page.getByRole('region', { name: 'System context breakdown' });
+  await system.hover(); await page.waitForTimeout(40); await browserExpect(detail).toHaveCount(0);
+  await page.waitForTimeout(130); await browserExpect(detail).toBeVisible();
+  await browserExpect(system).toHaveAttribute('aria-expanded', 'false');
+  await browserExpect(system).toHaveAttribute('aria-describedby', await detail.getAttribute('id') ?? 'missing');
+});
+
+it('commits with Enter, closes with Space, suppresses focused reopen after Escape, and keeps one detail open', async () => {
+  const page = await bundled.open();
+  await page.evaluate(() => (window as unknown as { renderContextMeter(): void }).renderContextMeter());
+  const system = page.getByRole('button', { name: /^System/ }), skills = page.getByRole('button', { name: /^Skills/ });
+  const systemDetail = page.getByRole('region', { name: 'System context breakdown' });
+  await system.focus(); await page.keyboard.press('Enter');
+  await browserExpect(system).toHaveAttribute('aria-expanded', 'true'); await browserExpect(systemDetail).toBeVisible();
+  await browserExpect(system).toHaveAttribute('aria-controls', await systemDetail.getAttribute('id') ?? 'missing');
+  await page.keyboard.press('Space'); await browserExpect(system).toHaveAttribute('aria-expanded', 'false'); await browserExpect(systemDetail).toHaveCount(0);
+  await page.keyboard.press('Enter'); await browserExpect(system).toHaveAttribute('aria-expanded', 'true');
+  await skills.focus(); await page.keyboard.press('Enter'); await browserExpect(system).toHaveAttribute('aria-expanded', 'false'); await browserExpect(systemDetail).toHaveCount(0);
+  await browserExpect(skills).toHaveAttribute('aria-expanded', 'true'); await browserExpect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(1);
+  await page.keyboard.press('Escape'); await browserExpect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(0);
+  await browserExpect(skills).toBeFocused(); await page.waitForTimeout(180); await browserExpect(page.getByRole('region', { name: /context breakdown/ })).toHaveCount(0);
 });

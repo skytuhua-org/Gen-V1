@@ -8,7 +8,7 @@ export const VIEWED_CAPACITY=1000;
 
 const pathRule=z.string().min(1).max(1024).refine(value=>!value.includes('\0')&&!value.includes(':')&&!/^[\\/]|(?:^|[\\/])\.\.(?:[\\/]|$)/.test(value),'invalid path');
 const entrySchema=z.strictObject({path:pathRule,fingerprint:z.string().regex(/^v1:[0-9a-f]{64}$/),changedSinceViewed:z.boolean(),snapshotRequestedAt:z.number().int().nonnegative().optional()});
-export const viewedRecordSchema=z.strictObject({version:z.literal(1),entries:z.array(entrySchema).max(VIEWED_CAPACITY)});
+const viewedRecordSchema=z.strictObject({version:z.literal(1),entries:z.array(entrySchema).max(VIEWED_CAPACITY)});
 export type ViewedRecord=z.infer<typeof viewedRecordSchema>;
 export const emptyViewedRecord=():ViewedRecord=>({version:1,entries:[]});
 
