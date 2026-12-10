@@ -184,7 +184,10 @@ export function windowsPathGuardCommand(): WindowsGuardCommand {
     const manifest = join(directory, "windows-path-guard.exe.manifest");
     writeFileSync(manifest, manifestXml);
     try {
-      const compiled = spawnSync(compiler, [...options, "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 10_000 });
+      // A cold in-box compiler can exceed ten seconds on a heavily loaded host;
+      // keep the one-time cache-miss compile bounded without mistaking that
+      // ordinary contention for compiler absence.
+      const compiled = spawnSync(compiler, [...options, "/win32manifest:" + manifest, "/out:" + draft, source], { stdio: "pipe", windowsHide: true, timeout: 30_000 });
       if (compiled.error || compiled.status !== 0 || !existsSync(draft)) return cachedWindowsGuardCommand;
       if (sha256Hex(readFileSync(source)) !== sha256Hex(sourceBytes)) return cachedWindowsGuardCommand;
       const mvid = createHash("sha256").update("gen-windows-path-guard-mvid\0" + sha256Hex(sourceBytes) + "\0" + sha256Hex(compilerBytes) + "\0" + options.join(" ")).digest().subarray(0, 16);

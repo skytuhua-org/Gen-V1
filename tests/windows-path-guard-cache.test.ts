@@ -46,7 +46,7 @@ function guardCompilerAvailable(): boolean {
   const draft = join(directory, 'windows-path-guard.exe');
   const manifest = join(directory, 'windows-path-guard.exe.manifest');
   writeFileSync(manifest, '<?xml version="1.0" encoding="utf-8"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application></assembly>');
-  const result = spawnSync(compiler, ['/nologo', '/target:exe', '/platform:x64', '/reference:System.Web.Extensions.dll', `/win32manifest:${manifest}`, `/out:${draft}`, source], {stdio: 'pipe', windowsHide: true, timeout: 15_000});
+  const result = spawnSync(compiler, ['/nologo', '/target:exe', '/platform:x64', '/reference:System.Web.Extensions.dll', `/win32manifest:${manifest}`, `/out:${draft}`, source], {stdio: 'pipe', windowsHide: true, timeout: 30_000});
   return compilerProbe = !result.error && result.status === 0 && existsSync(draft);
 }
 
@@ -118,7 +118,7 @@ describe('Windows path-guard executable cache', () => {
     const reference = await selectCommand();
     expect(reference.executable).toMatch(/windows-path-guard-[a-f0-9]{64}-[a-f0-9]{64}\.exe$/i);
     expect(sha256(reference.executable)).toBe(firstDigest);
-  }, 30_000);
+  }, 90_000);
 
   test('same-length wrong pre-existing cache bytes are never selected', async () => {
     process.env.LOCALAPPDATA = temporaryLocalAppData();
@@ -135,7 +135,7 @@ describe('Windows path-guard executable cache', () => {
     expect(repaired.args).toEqual([]);
     expect(sha256(repaired.executable)).toBe(correct);
     expect(sha256(repaired.executable)).not.toBe(createHash('sha256').update(Buffer.alloc(lstatSync(repaired.executable).size, 1)).digest('hex'));
-  }, 30_000);
+  }, 90_000);
 
   test('a reparse cache directory is refused rather than compiled into or executed', async () => {
     process.env.LOCALAPPDATA = temporaryLocalAppData();
@@ -172,7 +172,7 @@ describe('Windows path-guard executable cache', () => {
       return;
     }
     expect(command.args).toEqual([]);
-  }, 30_000);
+  }, 90_000);
 
   test('granular write and control cache custody falls back safely', async () => {
     for (const rights of ['(OI)(CI)(WD)', '(AD)', '(DC)', '(WDAC)', '(WO)', '(DE)']) {
