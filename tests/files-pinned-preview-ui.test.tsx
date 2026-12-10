@@ -55,7 +55,7 @@ function Fixture() {
   return <>
     <FilesPreviewStrip projectPreviews={previews} openPreview={() => { window.stripOpenPreview = true; }} emptyFocusRef={emptyFocusRef} />
     {active && <FilesPinControl selected={active} projectPreviews={previews} />}
-    <div ref={emptyFocusRef} tabIndex={-1}>Empty preview</div>
+    {!active && <div ref={emptyFocusRef} tabIndex={-1}>Empty preview</div>}
     <output>{window.actions.join(',')}</output>
   </>;
 }

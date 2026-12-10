@@ -55,7 +55,9 @@ export function FilesPreviewStrip({
 		pendingSlotFocus.current = null;
 		if (!focus) return;
 		if (focus.kind === "empty") {
-			emptyFocusRef.current?.focus({ preventScroll: true });
+			// The empty preview is a later sibling owned by the parent; this child
+			// layout effect can run before that ref is attached in the same commit.
+			queueMicrotask(() => emptyFocusRef.current?.focus({ preventScroll: true }));
 			return;
 		}
 		const target = selectRefs.current[focus.index];
