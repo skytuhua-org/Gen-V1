@@ -1,0 +1,14 @@
+{
+  "test-consumed-exports": [
+    "exports|apps/web/src/WorkspaceSurfaceBody.tsx|PullRequestsBody",
+    "exports|apps/web/src/files/line-attribution.tsx|previewLineFromPointer",
+    "exports|packages/ui-shell/Popover.tsx|nextNonmodalFocusable"
+  ],
+  "workspace-component-props-reexport": [
+    "types|apps/web/src/agents-workspace/index.ts|AgentsWorkspaceProps"
+  ],
+  "intentional-public-alias-groups": [
+    "duplicates|apps/web/src/account-api.ts|notifyAccountAuthChanged+notifyAccountCatalogChanged",
+    "duplicates|apps/web/src/plugin-frame-client.ts|journalFlush+pluginFlush+prepareEditorHandoff"
+  ]
+}

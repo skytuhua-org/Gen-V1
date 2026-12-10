@@ -177,9 +177,9 @@ it.runIf(process.platform === 'win32').each([false, true])('extracts an actually
   const auxiliaryStarts: StartRun[] = []; let auxiliaryCallbacks!: RuntimeCallbacks;
   const auxiliary: RuntimeAdapter = {configure(value) {auxiliaryCallbacks = value;}, models: async () => [], start: async input => {
     auxiliaryStarts.push(input);
-    const selected = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)).sources.find((source: MemorySourceSnapshot) => source.ref.sourceKind === 'FILE') as MemorySourceSnapshot;
+    const selected = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)).sources.find((source: {id: string; kind: string; content: string}) => source.kind === 'FILE') as {id: string; kind: string; content: string};
     expect(selected).toBeDefined();
-    auxiliaryCallbacks.onEvent({...input, type: 'assistant.message', content: JSON.stringify([{kind: 'DECISION', text: selected.content, sourceRefs: [selected.ref]}])});
+    auxiliaryCallbacks.onEvent({...input, type: 'assistant.message', content: JSON.stringify([{kind: 'DECISION', text: selected.content, sourceRefs: [selected.id]}])});
     auxiliaryCallbacks.onEvent({...input, type: 'settled'});
   }, followUp: async () => {}, compact: async () => {}, cancel: async () => {}, history: async () => [], dispose: vi.fn(async () => {})};
   const f = await fixture({memoryExtractionRuntimeFactory: () => auxiliary}), path = join(f.path, 'decisions.md');

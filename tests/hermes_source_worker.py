@@ -171,6 +171,25 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
 
+    def test_missing_close_delimiter_rejects_wrapped_tool_call_envelopes(self):
+        call = {"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}}
+        for body in (json.dumps([call]), json.dumps({"tool_calls": [call]})):
+            out = self.parse(['safe <tool_call>' + body])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_tool_example_inside_quoted_replacement_does_not_break_xml_call(self):
+        example = '<tool_call>{"id":"demo","type":"function","function":{"name":"example","arguments":"{}"}}</tool_call>'
+        arguments = json.dumps({"path": "src/solve.mjs", "content": "replace with " + example})
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": arguments}})
+        for close in ('', '</tool_call>'):
+            out = self.parse(['safe <tool_call>' + body + close])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            calls = [value for kind, value in out if kind == 'tool_call']
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0].function.name, 'file_replace_prepare')
+            self.assertEqual(calls[0].function.arguments, arguments)
+
     def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
         out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {"a":"<", "b":1} after')

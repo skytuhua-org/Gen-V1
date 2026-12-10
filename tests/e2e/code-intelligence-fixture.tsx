@@ -1,4 +1,4 @@
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {WorkspaceSurfaceBody} from '../../apps/web/src/WorkspaceSurfaceBody';
 import {taskFixture} from './task-interface-fixture';
 import '../../apps/web/src/styles.css';
@@ -26,4 +26,4 @@ window.fetch=async(input,options)=>{
  throw Error('Unexpected fixture request: '+url.pathname);
 };
 function Fixture(){return <WorkspaceSurfaceBody kind="diff" binding={{authority:{kind:'local'},threadId:'thread-a',projectId:'project-one'}} snapshot={snapshot} refresh={async()=>{}}/>}
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);
