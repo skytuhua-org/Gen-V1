@@ -22,11 +22,12 @@ describe('managed child host path validation', () => {
   it.each([
     '', '.', '..', '../x', 'x/../y', 'x//y', 'x/', '/absolute/path', 'C:/outside', 'C:relative', '\\\\server\\share',
     '.git', '.git ', '.git.', 'nested/.git/config', 'nested/.GIT/config', '.harness-directory-guard', 'nested/.harness-directory-guard/file', '.. ', 'x/.. /y', 'bad\0path',
+    'file.txt:evil', 'dir/file.txt:evil', 'file.txt::$DATA', 'CON', 'con', 'NUL', 'nul.txt', 'PRN.md', 'AUX', 'COM1', 'com9.txt', 'LPT1', 'lpt9.md',
   ])('rejects unsafe relative path %j', (value) => {
     expect(validManagedChildRelativePath(value)).toBe(false);
   });
 
-  it.each(['file.txt', 'dir/file.txt', 'dir\\file.txt', '.gitx/file.txt', 'nested/normal.txt', ' leading-space.txt', 'nbspace-end\u00a0'])('accepts ordinary relative path %j', (value) => {
+  it.each(['file.txt', 'dir/file.txt', 'dir\\file.txt', '.gitx/file.txt', 'nested/normal.txt', ' leading-space.txt', 'nbspace-end\u00a0', 'concat.txt', 'com0.txt', 'lpt10.txt', 'nullify.txt'])('accepts ordinary relative path %j', (value) => {
     expect(validManagedChildRelativePath(value)).toBe(true);
   });
 
@@ -94,6 +95,7 @@ describe.skipIf(process.platform !== 'win32')('managed child embedded worker rea
 
   it.each([
     '.git', '.git/config', '.git ', '.git.', 'nested/.git/config', '.harness-directory-guard', '.', '..', '../x', 'x/../y', '.. ', 'x/.. /y', 'file ', '/absolute/path', 'C:/outside', 'C:relative',
+    'file.txt:evil', 'dir/file.txt:evil', 'file.txt::$DATA', 'CON', 'con', 'NUL', 'nul.txt', 'PRN.md', 'AUX', 'COM1', 'com9.txt', 'LPT1', 'lpt9.md',
   ])('rejects embedded unsafe path %j before any effect', (value) => {
     const probe = `C:/managed-child-probe-${randomUUID()}`;
     const attempted = value === 'C:/outside' ? probe : value;
@@ -105,6 +107,15 @@ describe.skipIf(process.platform !== 'win32')('managed child embedded worker rea
     } finally {
       if (attempted === probe) rmSync(probe, { force: true });
     }
+  });
+
+  it('rejects an alternate-data-stream spelling without creating or writing its visible base file', () => {
+    const name = `adsprobe-${randomUUID()}.txt`;
+    const result = runWorker({ operation: 'write', path: `${name}:evil`, text: 'must-not-write' });
+    expect(result.status).toBe(2);
+    expect(result.stderr).toContain('invalid path');
+    expect(result.stdout).not.toContain('GEN_RESULT');
+    expect(existsSync(join(writeRoot, name))).toBe(false);
   });
 
   it('rejects nested metadata and dot-segment writes without creating their public targets', () => {

@@ -32,11 +32,15 @@ function readBoundedDescriptor(fd,maxBytes){
  if(length!==info.size||fs.fstatSync(fd).size!==info.size)throw new Error('bounded file input changed while reading');
  return bytes.subarray(0,length);
 }
+function windowsReservedDeviceName(part){
+ const base=part.split('.')[0].toUpperCase();
+ return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base);
+}
 function validRelativePath(value){
  if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
  if(/^[a-zA-Z]:/.test(value)||/^[\\/]/.test(value))return false;
  const parts=value.split(/[\\/]/);
- if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')))return false;
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')||part.includes(':')||windowsReservedDeviceName(part)))return false;
  return !parts.some(part=>{const lower=part.toLowerCase();return lower==='.git'||lower==='.harness-directory-guard';});
 }
 function verifyParentChain(root,parts){
@@ -270,11 +274,15 @@ export async function managedChildExecutionProfile(options:ManagedChildWorkspace
 }
 /** Lexical managed-child target validation enforced before launch. The embedded
  * worker repeats the same check inside the confined execution environment. */
+function windowsReservedDeviceName(part:string):boolean{
+ const base=part.split('.')[0].toUpperCase();
+ return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base);
+}
 export function validManagedChildRelativePath(value:string):boolean{
  if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
  if(/^[a-zA-Z]:/.test(value)||/^[\\/]/.test(value))return false;
  const parts=value.split(/[\\/]/);
- if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')))return false;
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')||part.includes(':')||windowsReservedDeviceName(part)))return false;
  return !parts.some(part=>{const lower=part.toLowerCase();return lower==='.git'||lower==='.harness-directory-guard';});
 }
 /** Production M08 managed-child seam. The proof hook allocates/validates the
