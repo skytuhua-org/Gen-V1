@@ -513,7 +513,16 @@ jobs:
       # vitest.linux.config.ts excludes tests measured to fail off Windows
       # (see issue #1318); every exclusion carries a reason in that file.
       - name: Run platform-independent tests
-        run: pnpm exec vitest run --config vitest.linux.config.ts
+        run: pnpm exec vitest run --config vitest.linux.config.ts --reporter=default --reporter=json --outputFile=test-results/durations/linux.json
+
+      - name: Preserve per-file Linux test durations
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-durations-${{ github.run_id }}-${{ github.run_attempt }}-linux
+          retention-days: 7
+          if-no-files-found: ignore
+          path: test-results/durations/**
 
   browser:
     name: Browser tests
