@@ -78,7 +78,11 @@ async function initialize(command: Command) {
     const owner = context;
     projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, command.purpose !== undefined);
   }
-  if(bounded)session.agent.streamFunction=enforceResponsesMaxOutputTokenCap(session.agent.streamFunction,prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS);
+  if(bounded){
+    const maxTokens=prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS;
+    const stream=session.agent.streamFunction;
+    session.agent.streamFunction=contextAuxiliary?enforceResponsesMaxOutputTokenCap(stream,maxTokens):(model,context,options)=>stream(model,context,{...options,maxTokens});
+  }
   if (command.measureAttemptUsage === true) {
     const measuredSession = session;
     const workerOwner = context;
