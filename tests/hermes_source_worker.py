@@ -340,6 +340,30 @@ class ACPStreamParserFixture(unittest.TestCase):
         failed = [messages[0], messages[1], {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is failed.  Replacement path: "src/changed.mjs".'}]
         self.assertIs(self.worker_module.project_stale_read_elided_messages(failed), failed)
 
+    def test_project_state_tool_call_arguments_are_rendered_for_write_continuity(self):
+        write_arguments = {'resourceId': 'resource', 'baseSha256': 'a' * 64, 'path': 'src/changed.mjs', 'content': 'export const current = true;\n', 'changeSummary': 'update current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+            {'id': 'read', 'type': 'function', 'function': {'name': 'repository_read', 'arguments': {'path': 'src/changed.mjs'}}},
+        ]}
+        test_call = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'test', 'type': 'function', 'function': {'name': 'repository_test_prepare', 'arguments': json.dumps({'resourceId': 'resource', 'testFile': 'tests/repair.test.mjs'})}}]}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, test_call]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIsNot(rendered[1], assistant)
+        self.assertEqual(assistant['content'], 'writes prepared')
+        self.assertIn('writes prepared', rendered[1]['content'])
+        self.assertIn('Prepared state-changing tool-call arguments for continuity', rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('export const current = true;\\n', rendered[1]['content'])
+        self.assertIn('file_patch_prepare: {"path":"src/index.mjs"', rendered[1]['content'])
+        self.assertNotIn('resourceId', rendered[1]['content'])
+        self.assertNotIn('baseSha256', rendered[1]['content'])
+        self.assertNotIn('repository_read:', rendered[1]['content'])
+        self.assertIn('repository_test_prepare: {"testFile":"tests/repair.test.mjs"}', rendered[2]['content'])
+        self.assertIs(self.worker_module.project_state_tool_call_rendered_messages([messages[0]])[0], messages[0])
+
     def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
         user = {'role': 'user', 'content': 'repair the project'}
         prepared_write = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
