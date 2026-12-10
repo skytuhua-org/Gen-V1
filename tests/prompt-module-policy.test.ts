@@ -393,6 +393,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('The host automatically injects current file hashes from your repository reads earlier in this conversation');
   expect(multiFile.systemPrompt).toContain('never copy or invent a hash yourself');
   expect(multiFile.systemPrompt).not.toContain('same-turn reads');
+  expect(multiFile.systemPrompt).toContain('check every existing in-scope helper for behavior that conflicts with the specification');
+  expect(multiFile.systemPrompt).toContain('a batch that omits a conflicting helper is incomplete');
   expect(multiFile.systemPrompt).toContain('Host write receipts are authoritative');
   for (const name of ['file_replace_prepare', 'file_patch_prepare']) {
     const writeTool = multiFile.hostTools?.find(tool => tool.name === name);
