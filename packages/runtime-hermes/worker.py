@@ -288,6 +288,62 @@ def parse_result(value):
     return json.loads(value) if isinstance(value, str) else value
 
 
+def json_close_delimiter_index(text, delimiter, start=0):
+    in_string = False
+    escaped = False
+    index = start
+    while index < len(text):
+        char = text[index]
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+        elif char == '"':
+            in_string = True
+        elif text.startswith(delimiter, index):
+            return index
+        index += 1
+    return -1
+
+def repair_final_json_missing_closers(text):
+    if not isinstance(text, str) or not text.strip():
+        return None
+    stack = []
+    in_string = False
+    escaped = False
+    for char in text:
+        if in_string:
+            if escaped:
+                escaped = False
+            elif char == "\\":
+                escaped = True
+            elif char == '"':
+                in_string = False
+            continue
+        if char == '"':
+            in_string = True
+        elif char in "{[":
+            stack.append(char)
+        elif char in "}]":
+            if not stack or (char == "}" and stack[-1] != "{") or (char == "]" and stack[-1] != "["):
+                return None
+            stack.pop()
+    if in_string or not stack:
+        return None
+    stripped = text.rstrip()
+    if not stripped or stripped[-1] in "{[,:":    # a missing value/key is not a missing closer
+        return None
+    closers = "".join("}" if opener == "{" else "]" for opener in reversed(stack))
+    repaired = text + closers
+    try:
+        json.loads(repaired)
+    except Exception:
+        return None
+    return repaired
+
 class ACPStreamParser:
     """Incremental admission filter for ACP text before Hermes may display it.
 
@@ -364,7 +420,18 @@ class ACPStreamParser:
                     _obj, json_end = self.decoder.raw_decode(self.buffer, json_start)
                 except json.JSONDecodeError:
                     if final:
-                        # An unterminated or malformed protocol block is internal syntax,
+                        close_index = json_close_delimiter_index(self.buffer, self.CLOSE, json_start)
+                        candidate_end = close_index if close_index >= 0 else len(self.buffer)
+                        repaired = repair_final_json_missing_closers(self.buffer[json_start:candidate_end])
+                        if repaired is not None:
+                            calls, _cleaned = self.extract_tool_calls(self.OPEN + repaired + self.CLOSE)
+                            for call in calls:
+                                out.append(("tool_call", call))
+                            if close_index >= 0:
+                                self.buffer = self.buffer[close_index + len(self.CLOSE):]
+                                self.in_tool = False
+                                continue
+                        # An unterminated or unrecoverably malformed protocol block is internal syntax,
                         # not public prose.
                         self.buffer = ""
                     break
@@ -759,7 +826,7 @@ class Worker:
                     lines.append(line)
                 sections = []
                 if lines:
-                    sections.append('Tools; emit only <tool_call>{"id":"1","type":"function","function":{"name":"NAME","arguments":"JSON"}}</tool_call>; arguments is a JSON string. Argument lists are closed unless ... is shown.\n' + "\n".join(lines))
+                    sections.append('Tools; emit only <tool_call>{"id":"1","type":"function","function":{"name":"NAME","arguments":{}}}</tool_call>; arguments is a JSON object. Argument lists are closed unless ... is shown.\n' + "\n".join(lines))
                 if tool_choice is not None:
                     sections.append(f"Tool choice hint: {json.dumps(tool_choice, ensure_ascii=False)}")
                 return sections

@@ -373,7 +373,7 @@ it('enforces the bounded project coding write-path allowlist, host hash custody,
  }finally{await f.runtime.dispose();}
 });
 
-it('carries host hash custody across an approved write receipt continuation only',async()=>{
+it('carries host hash custody across an operation receipt continuation only',async()=>{
  const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
  const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({approvedWriteHooks:true,projectRoot:'C:/repo',settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/one.mjs','docs/notes.md']})});
@@ -384,8 +384,8 @@ it('carries host hash custody across an approved write receipt continuation only
   let ctx={threadId:'thread',runId:'run',epoch:1};
   await f.source().options.onHostCall!({id:'read-notes',name:'repository_read',args:{path:'docs/notes.md'},ctx});
   const session=f.start().sessionPath as string;await f.settle();
-  const second=run({runId:'after',epoch:2,inputId:'operation-result:op',sessionPath:session,resources:[grant]}),receipt={operationId:'op',revision:1,inputId:second.inputId,origin:{threadId:'thread',runId:'run',epoch:1,modelId:second.modelId,accountId:null,sessionPath:session,projectId:'project',workspaceId:'workspace',projectRoot:'C:/repo'},delivery:{threadId:'thread',runId:'after',epoch:2},path:'C:/repo/src/one.mjs',sha256:hashes['src/one.mjs'],bytes:1};
-  await f.runtime.start({...second,completedWrites:[receipt]});
+  const second=run({runId:'after',epoch:2,inputId:'operation-result:op',sessionPath:session,resources:[grant]});
+  await f.runtime.start(second);
   ctx={threadId:'thread',runId:'after',epoch:2};
   const prepared=await f.source().options.onHostCall!({id:'write-notes',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx}) as Record<string,unknown>;
   expect(prepared).toMatchObject({path:'docs/notes.md'});

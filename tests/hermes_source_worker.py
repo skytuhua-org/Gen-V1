@@ -171,14 +171,34 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(calls[0].function.name, 'repository_read')
         self.assertEqual(calls[0].function.arguments, '{"path": "scenario.json"}')
 
+    def test_final_tool_json_recovers_unambiguous_missing_object_closers(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_patch_prepare", "arguments": {"path": "src/index.mjs", "edits": [{"find": "old", "replace": "new"}]}}})
+        missing_closers = body[:-2]
+        closed = self.parse(['safe <tool_call>' + missing_closers + '</tool_call>after'])
+        closed_calls = [value for kind, value in closed if kind == 'tool_call']
+        self.assertEqual(len(closed_calls), 1)
+        self.assertEqual(closed_calls[0].function.name, 'file_patch_prepare')
+        self.assertEqual(json.loads(closed_calls[0].function.arguments)['edits'][0]['replace'], 'new')
+        self.assertEqual(''.join(value for kind, value in closed if kind == 'text'), 'safe after')
+        unclosed_delimiter = self.parse(['safe <tool_call>' + missing_closers])
+        unclosed_calls = [value for kind, value in unclosed_delimiter if kind == 'tool_call']
+        self.assertEqual(len(unclosed_calls), 1)
+        self.assertEqual(unclosed_calls[0].function.name, 'file_patch_prepare')
+        embedded_body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": {"path": "src/index.mjs", "content": "literal </tool_call> text"}}})
+        embedded = self.parse(['safe <tool_call>' + embedded_body[:-2] + '</tool_call>after'])
+        embedded_calls = [value for kind, value in embedded if kind == 'tool_call']
+        self.assertEqual(len(embedded_calls), 1)
+        self.assertIn('literal </tool_call> text', json.loads(embedded_calls[0].function.arguments)['content'])
+        self.assertEqual(''.join(value for kind, value in embedded if kind == 'text'), 'safe after')
+
     def test_missing_close_delimiter_does_not_recover_malformed_or_nonterminal_json(self):
         valid = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}})
         nonterminal = self.parse(['safe <tool_call>' + valid + ' trailing'])
         self.assertEqual(''.join(value for kind, value in nonterminal if kind == 'text'), 'safe ')
         self.assertFalse([value for kind, value in nonterminal if kind == 'tool_call'])
-        incomplete = self.parse(['safe <tool_call>' + valid[:-1]])
-        self.assertEqual(''.join(value for kind, value in incomplete if kind == 'text'), 'safe ')
-        self.assertFalse([value for kind, value in incomplete if kind == 'tool_call'])
+        missing_value = self.parse(['safe <tool_call>' + valid[:valid.index('"arguments"')] + '"arguments":'])
+        self.assertEqual(''.join(value for kind, value in missing_value if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in missing_value if kind == 'tool_call'])
         invalid_call = valid.replace('"repository_read"', '7')
         malformed = self.parse(['safe <tool_call>' + invalid_call])
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
