@@ -1,4 +1,3 @@
-import {attestVerificationArtifacts} from './verification-artifacts.ts';
 import { storeThreadAttachment } from './generated-images.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
@@ -59,14 +58,14 @@ import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, t
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
-import { computeAssessment, observationMatchesThreadOwner, SecurityFindingLedger } from "./verification-gate.ts";
-import { assertVerificationSourceRoot, readVerificationSourceCut } from "./project-verification.ts";
+import { SecurityFindingLedger } from "./verification-gate.ts";
+import { assertVerificationSourceRoot } from "./project-verification.ts";
 import { VerificationWorkflow, isVerificationOperation, type VerificationReadBasis } from "./verification-workflow.ts";
 import { VerificationQa, type VerificationQaRuntimeFactory } from "./verification-qa.ts";
 import { VerificationRepair, type PreparedRepair } from "./verification-repair.ts";
 import { verificationPanelModel, type VerificationPanelModel } from "./verification-read-models.ts";
 import type { VerificationExecutorFactory } from "./verification-executor.ts";
-import { verificationDeclarationV1Schema, securityFindingV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1, type VisualObservationV1 } from "../contracts/verification.ts";
+import { verificationDeclarationV1Schema, securityFindingV1Schema } from "../contracts/verification.ts";
 const securityFindingInput = securityFindingV1Schema.omit({ updatedAt: true });
 const modelResultSelections: ReadonlyMap<string, ModelResultSelection> = new Map<string, ModelResultSelection>([
   ['repository_read', { kind: 'code', lines: { start: 1, count: 20 } }],
@@ -103,8 +102,10 @@ import { nativeContextProjectionSchema, inferenceBudgetSchema, INPUT_BATCH_LIMIT
 import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
+import {ServiceControlFacade, controlThreadOwner} from './service-control.ts';
+import {ServiceCompletion, type CompletionEvidence} from './service-completion.ts';
 import type {ControlDriverOperations} from './desktop-control.ts';
-import {controlTargetIdentityV1Schema, controlModeSchema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
+import {controlTargetIdentityV1Schema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
 import {hostname} from 'node:os';
 import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1} from '../contracts/source-selection.ts';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
@@ -124,12 +125,6 @@ import type {BackgroundWorkKind} from '../contracts/background-work.ts';
 type Outbox = WorkbenchQueuedInput & {messageId?:string;completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1;ciFailure?:CiStoredFailure};
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
 type FinishRecord = { inputIds: string[]; invalidated?: boolean; [key: string]: unknown };
-type CompletionEvidenceFailure = 'changed' | 'unreadable' | 'invalid' | 'unavailable';
-type CompletionEvidence = {
-  declarationDigest: string;
-  cut: Awaited<ReturnType<typeof readVerificationSourceCut>> | null;
-  failure: CompletionEvidenceFailure | null;
-};
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
@@ -249,6 +244,8 @@ export class Service {
   readonly sourceWorkbench: SourceWorkbench;
   readonly controlConsent: BrowserConsentHost;
   readonly controlRuntime: ControlRuntime;
+  private readonly controlFacade: ServiceControlFacade;
+  private readonly completion: ServiceCompletion;
   private readonly controlDevice: { deviceId: string; sessionId: string };
   readonly research:PersonalResearchRepository;
   readonly planning: PlanningCoordinator;
@@ -438,8 +435,14 @@ export class Service {
     this.controlRuntime = new ControlRuntime(store, this.controlConsent, { registry: hostControlDriverRegistry, device: this.controlDevice, artifactRoot: store.dataDir, currentOwner: threadId => {
       if (this.closed) return null;
       const thread = store.get<Thread>('thread', threadId);
-      return thread && !store.get('archivedThread', threadId) ? this.controlOwner(thread) : null;
+      return thread && !store.get('archivedThread', threadId) ? controlThreadOwner(thread) : null;
     } });
+    this.controlFacade = new ServiceControlFacade({
+      isClosed: () => this.closed,
+      thread: threadId => this.thread(threadId),
+      controlRuntime: this.controlRuntime,
+      controlConsent: this.controlConsent,
+    });
     this.sourceWorkbench = new SourceWorkbench(store, requestId => this.requestCustody.release(requestId, 'cancelled'), {
       requestContextEnabled: () => this.requestContextEnabled(),
       readVerificationCurrent: async threadId => this.readVerificationBasis(threadId),
@@ -472,6 +475,13 @@ export class Service {
     this.verification=new VerificationWorkflow(store,options.verificationExecutor,undefined,this.verificationEffects);
     this.verificationRepair=new VerificationRepair(store,this.verification,this.verificationEffects);
     this.verificationQa=new VerificationQa({store,work:()=>this.agentWork,runtimeFactory:options.verificationQaRuntimeFactory});
+    this.completion = new ServiceCompletion({
+      store,
+      assertRun: ctx => this.assertRun(ctx),
+      hasGate: threadId => this.hasGate(threadId),
+      readVerificationBasis: threadId => this.readVerificationBasis(threadId),
+      privateArgumentCommitment: call => this.effects.privateArgumentCommitment(call),
+    });
     this.programHost = new ToolProgramHost(store, { authority: this.authority, effects: this.effects,
       currentOwner: id => this.programOwner(id), retainedOwner: owner => this.assertRetainedProgramOwner(owner),
       executeRead: (call, owner, signal) => this.executeProgramRead(call, owner, signal) }, options.toolPrograms);
@@ -836,86 +846,25 @@ export class Service {
     this.thread(threadId); return this.programHost.range(threadId, programId, resultRef, range);
   }
 
-  /** M16 C3/C4: the single approved driver attaches through host composition
-   * (the private desktop sidecar channel), never through a command or tool. */
   attachControlDriver(driver: ControlDriverOperations, registrations: readonly ControlDriverRegistrationV1[]): void {
-    this.assertControlOpen();
-    for (const registration of registrations) {
-      try { hostControlDriverRegistry.register(registration); }
-      catch (error) {
-        if (error instanceof HarnessError && error.code === 'REGISTRY_CONFLICT') continue;
-        throw error;
-      }
-    }
-    this.controlRuntime.attachDriver(driver);
+    this.controlFacade.attachDriver(driver, registrations);
   }
-  detachControlDriver(): void { this.controlRuntime.detachDriver(); }
+  detachControlDriver(): void { this.controlFacade.detachDriver(); }
 
-  private assertControlOpen(): void {
-    if (this.closed) throw new HarnessError('CANCELLED_RUN', 'The workspace has closed.');
-  }
-
-  private controlOwner(thread: Thread): ToolOwner {
-    return { ...ownerFor(thread), runId: null };
-  }
-
-  /** S02/U02: approved-driver candidate targets for a pending consent. */
   async controlTargets(threadId: string, mode: unknown) {
-    this.assertControlOpen();
-    const parsed = controlModeSchema.parse(mode);
-    const owner = this.controlOwner(this.thread(threadId));
-    const pending = this.controlConsent.surfaceModel(threadId).pendingConsent;
-    if (pending?.state !== 'PENDING' || pending.mode !== parsed || !isDeepStrictEqual(pending.owner, owner)) {
-      throw new HarnessError('CAPABILITY_DENIED', 'Target selection requires a pending consent for this mode.');
-    }
-    const offer = await this.controlRuntime.targets(parsed, threadId, pending.consentId);
-    try {
-      this.assertControlOpen();
-      const currentOwner = this.controlOwner(this.thread(threadId));
-      const control = this.controlConsent.surfaceModel(threadId);
-      if (control.state !== 'consent' || control.pendingConsent?.consentId !== pending.consentId ||
-          !isDeepStrictEqual(pending.owner, currentOwner)) {
-        throw new HarnessError('CAPABILITY_DENIED', 'The consent changed while selecting targets.');
-      }
-      this.controlRuntime.recordTargetOffer(threadId, offer);
-      return { candidates: offer.candidates, control };
-    } catch (error) {
-      void this.controlRuntime.discardTargetOffer(threadId, offer.offer);
-      throw error;
-    }
+    return this.controlFacade.targets(threadId, mode);
   }
 
-  /** S05: a consented observation only — bytes stay under the host artifact
-   * root and the store keeps the digest (S08). */
   async controlCapture(threadId: string) {
-    this.assertControlOpen();
-    this.thread(threadId);
-    return this.controlRuntime.capture(threadId);
+    return this.controlFacade.capture(threadId);
   }
 
-  /** Fresh observation straight from the driver for pre-dispatch binding. */
   async controlObserve(threadId: string) {
-    this.assertControlOpen();
-    this.thread(threadId);
-    const { observation } = await this.controlRuntime.observe(threadId);
-    return { observation };
+    return this.controlFacade.observe(threadId);
   }
 
-  /** One consent-admitted input action through the serialized dispatcher;
-   * the durable 'controlAction' record lands after settle (D05/M02). The
-   * observation is re-taken from the driver here — client-supplied
-   * observations are never dispatch authority (S06). */
   async controlAction(threadId: string, input: { action?: unknown; parameters?: unknown }) {
-    this.assertControlOpen();
-    const thread = this.thread(threadId);
-    const owner = this.controlOwner(thread);
-    const { grantId, observation } = await this.controlRuntime.observe(threadId);
-    return this.controlRuntime.action(threadId, owner, {
-      grantId,
-      action: String(input.action ?? ''),
-      parameters: input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters) ? input.parameters as Record<string, unknown> : {},
-      observation,
-    });
+    return this.controlFacade.action(threadId, input);
   }
   hasGate(threadId: string): boolean { return this.store.all<InputRequest>("request", threadId).some(r => r.status === "pending"); }
   private isAccountBound(thread:Thread):boolean {
@@ -1667,7 +1616,7 @@ export class Service {
     if(command.type==='control.request')return this.store.command(command,()=>{
       const thread=this.thread(command.threadId!),mode=p.mode;
       if(mode!=='FRESH_VERIFICATION_BROWSER'&&mode!=='CONSENTED_EXISTING_TAB'&&mode!=='SELECTED_DESKTOP_APPLICATION')throw new HarnessError('INVALID_INPUT','Choose a control mode.');
-      const owner=this.controlOwner(thread);
+      const owner=controlThreadOwner(thread);
       const OPS=['CLICK','TYPE','KEYPRESS','UPLOAD','DOWNLOAD','NAVIGATE'] as const;
       const operations=Array.isArray(p.operations)?p.operations.filter((o):o is (typeof OPS)[number]=>typeof o==='string'&&(OPS as readonly string[]).includes(o)):[];
       void this.controlRuntime.discardTargetOffer(thread.id);
@@ -1678,7 +1627,7 @@ export class Service {
       const thread=this.thread(command.threadId!);
       const consentId=text(p,'consentId',200);
       const target=controlTargetIdentityV1Schema.parse(p.target);
-      const owner=this.controlOwner(thread);
+      const owner=controlThreadOwner(thread);
       const grant=this.controlRuntime.grant(consentId,owner,target);
       return {grant,control:this.controlConsent.surfaceModel(thread.id)};
     });
@@ -2936,7 +2885,7 @@ export class Service {
     }
     const widget = call.name === "ui_create_widget" ? widgetDefinition(a) : null;
     this.assertRun(ctx);
-    if (call.name === "task_finish") this.assertCompletionReady(ctx);
+    if (call.name === "task_finish") this.completion.assertCompletionReady<Outbox>(ctx);
     const completionEvidence = call.name === "task_finish" && hostFlagEnabled("verification.workflowV1") ? await this.prepareCompletionEvidence(ctx, signal) : null;
     const apply = () => {
       this.assertRun(ctx);
@@ -3001,7 +2950,7 @@ export class Service {
         return { findingId: recorded.findingId, status: recorded.status };
       }
       if (call.name === "task_finish") {
-        const current = this.assertCompletionReady(ctx);
+        const current = this.completion.assertCompletionReady<Outbox>(ctx);
         this.store.put("finish", ctx.runId, ctx.threadId, { outcome: a.outcome ?? a.summary, evidence: a.evidence ?? [], assessment: true, inputIds: current.map(i => i.id) });
         if (hostFlagEnabled("verification.workflowV1")) {
           const assessment = this.completionAssessment(ctx, call, completionEvidence);
@@ -3013,114 +2962,12 @@ export class Service {
     };
     return command ? this.store.command(command, apply).result : this.store.internal(call.name, ctx.threadId, apply);
   }
-  private assertCompletionReady(ctx: RunContext): Outbox[] {
-    if (this.hasGate(ctx.threadId) || this.store.all<Operation>("operation", ctx.threadId).some(o => ["running", "unknown", "prepared"].includes(o.status))) throw new HarnessError("REQUEST_GATED", "Resolve decisions and outstanding operations before completion");
-    const current = this.store.all<Outbox>("outbox", ctx.threadId).filter(i => i.status !== "handled" && !(i.status === 'persisted' && (i.sendMode === 'AFTER_CURRENT' || i.sourceFailure || i.sourceRecovery?.resumeRequired) && i.runId === null));
-    if (current.some(i => i.runId !== ctx.runId || !i.enteredRuntime)) throw new HarnessError("REQUEST_GATED", "There is unfinished input");
-    return current;
-  }
-
-  private completionEvidenceFailure(error: unknown): CompletionEvidenceFailure {
-    if (error instanceof HarnessError) {
-      if (error.code === 'BLOCKED_SOURCE_DRIFT') return 'changed';
-      if (error.code === 'CAPABILITY_DENIED') return 'invalid';
-      if (error.code === 'INVALID_RESOURCE' || error.code === 'RESOURCE_LIMIT') return 'unreadable';
-      throw error;
-    }
-    if (error instanceof Error && error.name === 'AbortError') throw error;
-    if (typeof error === 'object' && error !== null && typeof (error as {code?: unknown}).code === 'string') return 'unreadable';
-    throw error;
-  }
-
   private async prepareCompletionEvidence(ctx: RunContext, signal?: AbortSignal): Promise<CompletionEvidence | null> {
-    const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
-    if (!declaration) return null;
-    const declarationDigest = digest(declaration);
-    try {
-      signal?.throwIfAborted();
-      this.assertRun(ctx);
-      // A managed verification completion depends on the current approved
-      // executor/environment/recipe seal, not only byte-identical source files.
-      if (this.store.get('verificationManaged', ctx.threadId) && !(await this.readVerificationBasis(ctx.threadId))) return { declarationDigest, cut: null, failure: 'invalid' };
-      const cut = await readVerificationSourceCut(this.store, ctx.threadId, declaration, signal);
-      this.assertRun(ctx);
-      return { declarationDigest, cut, failure: null };
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      return { declarationDigest, cut: null, failure: this.completionEvidenceFailure(error) };
-    }
+    return this.completion.prepareCompletionEvidence(ctx, signal);
   }
 
-  private completionEvidenceMessage(failure: CompletionEvidenceFailure): string {
-    if (failure === 'changed') return 'completion source evidence changed before the completion write';
-    if (failure === 'unreadable') return 'completion source evidence is unreadable or invalid';
-    if (failure === 'invalid') return 'completion source evidence authority is invalid';
-    return 'current authorized source inputs are unavailable';
-  }
-
-  /** M06 additive completion projection. Runs synchronously inside the
-   * task_finish store transaction after asynchronous source preparation — no
-   * awaits or file-content reads. Verified only when every declared
-   * requirement carries a fresh PASS observation against the current
-   * source/environment digests and no external effect is unresolved. */
-  private completionAssessment(ctx: RunContext, call: ToolCall, prepared: CompletionEvidence | null = null): DeliverableAssessmentV1 | null {
-    const thread = this.assertRun(ctx);
-    const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
-    const observations: (CheckObservationV1 | VisualObservationV1)[] = [
-      ...this.store.all<CheckObservationV1>("checkObservation", ctx.threadId),
-      ...this.store.all<VisualObservationV1>("visualObservation", ctx.threadId),
-    ].filter(observation => observationMatchesThreadOwner(observation, thread));
-    if (!declaration && !observations.length) return null;
-    // When effect auditing wraps task_finish, the ledger admits this very call
-    // as DISPATCHED and settles it only after the body returns. That record is
-    // the invocation itself, not an outstanding external effect — exclude it by
-    // its argument commitment so audited completion does not block on itself.
-    const selfCommitment = this.effects.privateArgumentCommitment(call);
-    const unresolvedEffects = this.store.all<ToolEffectRecord>("toolEffect", ctx.threadId)
-      .filter(effect => !["SUCCEEDED", "FAILED", "CANCELLED", "DENIED"].includes(effect.state) || effect.state === "UNKNOWN_EXTERNAL_OUTCOME")
-      .filter(effect => !(effect.toolId === "task_finish" && effect.privateArgumentCommitment === selfCommitment))
-      .map(effect => effect.invocationId);
-    const empty = "0".repeat(64);
-    let sourceAvailable = false;
-    let evidenceFailure: CompletionEvidenceFailure = 'unavailable';
-    let sourceCut: { headSha: string | null; codeDigest: string; dependencyDigest: string; environmentId: string };
-    if (declaration) {
-      sourceCut = { headSha: null, codeDigest: empty, dependencyDigest: empty, environmentId: declaration.environmentId };
-      evidenceFailure = prepared?.failure ?? 'unavailable';
-      try {
-        if (!prepared || prepared.declarationDigest !== digest(declaration)) evidenceFailure = 'changed';
-        else if (prepared.cut) {
-          prepared.cut.assertCurrent();
-          sourceCut = { headSha: null, codeDigest: prepared.cut.codeDigest, dependencyDigest: prepared.cut.dependencyDigest, environmentId: prepared.cut.environmentId };
-          sourceAvailable = true;
-        }
-      } catch (error) {
-        evidenceFailure = this.completionEvidenceFailure(error);
-        sourceAvailable = false;
-      }
-    } else {
-      const last = observations.at(-1)!;
-      sourceCut = { headSha: null, codeDigest: last.codeDigest, dependencyDigest: last.dependencyDigest, environmentId: last.environmentId };
-    }
-    const evidenceMessage = sourceAvailable ? null : this.completionEvidenceMessage(evidenceFailure);
-    const assessment = computeAssessment({
-      threadId: ctx.threadId,
-      sourceCut,
-      requirements: declaration?.requirements ?? [],
-      observations,
-      artifactAttestations: attestVerificationArtifacts(this.store, observations, declaration?.requirements ?? []),
-      unresolvedEffects,
-      verifierIdentity: "service/" + ctx.runId,
-      provenance: "task_finish completion projection" + (evidenceMessage ? "; " + evidenceMessage : ""),
-    });
-    if (!sourceAvailable) {
-      for (const requirement of assessment.requirements) {
-        if (requirement.assessment === 'VERIFIED') requirement.assessment = 'UNVERIFIED';
-        requirement.missing = [...requirement.missing, evidenceMessage ?? 'current authorized source inputs are unavailable'].slice(0, 64);
-      }
-      if (assessment.label === 'VERIFIED') assessment.label = 'COMPLETED_UNVERIFIED';
-    }
-    return assessment;
+  private completionAssessment(ctx: RunContext, call: ToolCall, prepared: CompletionEvidence | null = null) {
+    return this.completion.completionAssessment(ctx, call, prepared);
   }
   // Approved operations interrupted between approval and dispatch never ran.
   // Restart them through the normal dispatch path once the thread can mutate
