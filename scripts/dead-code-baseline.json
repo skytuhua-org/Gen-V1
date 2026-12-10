@@ -2,7 +2,9 @@
   "test-consumed-exports": [
     "exports|apps/web/src/WorkspaceSurfaceBody.tsx|PullRequestsBody",
     "exports|apps/web/src/files/line-attribution.tsx|previewLineFromPointer",
-    "exports|packages/ui-shell/Popover.tsx|nextNonmodalFocusable"
+    "exports|packages/ui-shell/Popover.tsx|nextNonmodalFocusable",
+    "exports|apps/web/src/prompt-snippets.ts|parseSnippetLibrary",
+    "exports|apps/web/src/prompt-snippets.ts|snippetLibraryKey"
   ],
   "workspace-component-props-reexport": [
     "types|apps/web/src/agents-workspace/index.ts|AgentsWorkspaceProps"

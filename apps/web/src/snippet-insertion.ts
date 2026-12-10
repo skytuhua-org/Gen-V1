@@ -32,7 +32,7 @@ export function captureSelection(element: HTMLTextAreaElement, signature: string
 }
 
 /** Re-verify a capture immediately before mutating the DOM — element, owner and text must be unchanged. */
-export function captureStale(element: HTMLTextAreaElement, capture: SnippetCapture, signature: string): string | null {
+function captureStale(element: HTMLTextAreaElement, capture: SnippetCapture, signature: string): string | null {
   if (capture.signature !== signature) return 'The draft changed owner. Pick the insertion point again.';
   if (!element.isConnected || element.disabled || element.readOnly) return 'This composer is not editable right now.';
   if (element.value !== capture.text) return 'The draft changed since the snippet was chosen. Pick the insertion point again.';

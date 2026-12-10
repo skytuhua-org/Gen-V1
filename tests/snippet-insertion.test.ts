@@ -95,6 +95,18 @@ it('captures the remembered selection, inserts natively, fires exactly one owner
   expect(await page.evaluate('api.value() && (document.execCommand("undo"), api.value())')).toBe('before after');
   await page.close();
 });
+it('captures the caret on focus entry without any selection change (focus-capture regression)', async () => {
+  const page = await ready();
+  // Focus the textarea without any select/keyup/pointerup inside it: programmatic
+  // focus or a click landing on the existing caret must still seed the capture,
+  // otherwise insertion keeps failing until a second interaction.
+  await page.evaluate(() => { const el = document.querySelector('textarea')!; el.setSelectionRange(7, 7); el.blur(); el.focus(); });
+  await expect.poll(() => page.evaluate(() => api.capture())).toMatchObject({start: 7, end: 7});
+  const result = await page.evaluate('api.insert("X")');
+  expect(result).toMatchObject({ok: true});
+  expect(await page.evaluate('api.value()')).toBe('before Xafter');
+  await page.close();
+});
 it('forced fallback splices, reports the caret and the receipt undo restores the captured range', async () => {
   const page = await ready();
   await selectRange(page, 7, 12);

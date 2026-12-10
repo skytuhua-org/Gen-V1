@@ -1,12 +1,13 @@
 import { z } from 'zod';
 import { journalCompareAndSwap, journalGeneration, journalReadRecord, journalRefreshRecord, journalSubscribe, type JournalRecord } from './journal.ts';
 
-export const SNIPPET_LIMIT = 100, SNIPPET_NAME_LIMIT = 80, SNIPPET_BODY_LIMIT = 20_000, SNIPPET_LIBRARY_BYTES = 2_000_000;
+export const SNIPPET_NAME_LIMIT = 80, SNIPPET_BODY_LIMIT = 20_000;
+const SNIPPET_LIMIT = 100, SNIPPET_LIBRARY_BYTES = 2_000_000;
 const encoder = new TextEncoder();
 
 export interface PromptSnippet { id: string; name: string; body: string; createdAt: string; updatedAt: string }
 export interface SnippetLibrary { version: 1; profileId: string; snippets: PromptSnippet[] }
-export type SnippetError = 'validation' | 'conflict' | 'storage';
+type SnippetError = 'validation' | 'conflict' | 'storage';
 export type SnippetResult = { ok: true; library: SnippetLibrary; generation: string | undefined } | { ok: false; error: SnippetError; message: string };
 
 const fail = (error: SnippetError, message: string): SnippetResult => ({ ok: false, error, message });
@@ -17,17 +18,17 @@ export function snippetLibraryKey(profileId: string): string {
 }
 
 /** Trimmed NFC name; the uniqueness key is locale-independent so A==a and composed==decomposed. */
-export function normalizeSnippetName(name: string): string {
+function normalizeSnippetName(name: string): string {
   return name.trim().normalize('NFC');
 }
 const nameKey = (name: string) => normalizeSnippetName(name).toLowerCase();
 
 const nameSchema = z.string().transform(name => normalizeSnippetName(name)).refine(name => [...name].length >= 1 && [...name].length <= SNIPPET_NAME_LIMIT, `Keep the name between 1 and ${SNIPPET_NAME_LIMIT} characters.`).refine(name => !/[\p{Cc}\p{Cf}]/u.test(name), 'Names cannot contain control characters or line breaks.');
 const bodySchema = z.string().refine(body => body.length >= 1 && body.length <= SNIPPET_BODY_LIMIT, `Keep the body between 1 and ${SNIPPET_BODY_LIMIT} characters.`).refine(body => body.trim().length > 0, 'A snippet needs some non-whitespace text.').refine(body => !body.includes('\0'), 'Snippet bodies cannot contain NUL characters.');
-export const promptSnippetSchema = z.object({ id: z.string().uuid(), name: nameSchema, body: bodySchema, createdAt: z.string().datetime(), updatedAt: z.string().datetime() }).strict();
+const promptSnippetSchema = z.object({ id: z.string().uuid(), name: nameSchema, body: bodySchema, createdAt: z.string().datetime(), updatedAt: z.string().datetime() }).strict();
 const librarySchema = z.object({ version: z.literal(1), profileId: z.string().min(1).max(240), snippets: z.array(promptSnippetSchema).max(SNIPPET_LIMIT, `Keep at most ${SNIPPET_LIMIT} snippets.`) }).strict();
 
-export function sortSnippets(snippets: readonly PromptSnippet[]): PromptSnippet[] {
+function sortSnippets(snippets: readonly PromptSnippet[]): PromptSnippet[] {
   return [...snippets].sort((a, b) => nameKey(a.name).localeCompare(nameKey(b.name)) || a.id.localeCompare(b.id));
 }
 

@@ -23,7 +23,7 @@ export interface PromptSnippetsOwner {
 
 interface EditorState { mode: 'new' | 'edit'; id?: string; generation?: string; original: { name: string; body: string }; name: string; body: string; error: string }
 interface ConflictState { id?: string; name: string; body: string; latest: PromptSnippet | undefined; generation: string | undefined }
-export interface ConfirmState { snippet: PromptSnippet; generation?: string }
+interface ConfirmState { snippet: PromptSnippet; generation?: string }
 
 const defaultProfileId = () => (typeof window === 'undefined' ? 'default' : window.location.origin);
 
