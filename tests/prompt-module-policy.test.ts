@@ -400,6 +400,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('Use file_patch_prepare');
   expect(multiFile.systemPrompt).toContain('Do not repeat an unchanged test or invent verification');
   expect(multiFile.systemPrompt).toContain('Do not call the work complete while a concrete in-scope repair action or unresolved specification risk remains');
+  expect(multiFile.systemPrompt).toContain('never record an assumption that contradicts or weakens an explicit requirement');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
 
