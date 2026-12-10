@@ -40,6 +40,28 @@ it('returns a ready permalink for a legacy view whose HEAD sits on the admitted 
  const link=await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'));
  expect(link).toEqual({state:'ready',url:'https://github.com/acme/widgets/blob/'+head+'/one.txt',commit:head,repository:'acme/widgets',upstream:'origin/'+branch,path:'one.txt'});
 },60000);
+it('uses the current origin and configured upstream in a legacy checkout',async()=>{
+ const f=await fixture(),head=f.git('rev-parse','HEAD'),branch=f.git('rev-parse','--abbrev-ref','HEAD');
+ f.git('update-ref','refs/remotes/origin/'+branch,head);
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'acme/widgets',upstream:'origin/'+branch});
+ f.git('remote','set-url','origin','https://github.com/other/repo.git');
+ f.git('config','branch.'+branch+'.remote','origin');f.git('config','branch.'+branch+'.merge','refs/heads/release');
+ f.git('update-ref','refs/remotes/origin/release',head);
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'other/repo',upstream:'origin/release',commit:head});
+},60000);
+it('ignores initialized submodule gitlinks while linking unrelated regular files',async()=>{
+ const f=await fixture();mkdirSync(join(f.path,'vendor','nested'),{recursive:true});
+ f.git('update-index','--add','--cacheinfo','160000,'+f.git('rev-parse','HEAD')+',vendor/nested');f.git('commit','-qm','submodule');
+ const head=f.git('rev-parse','HEAD'),branch=f.git('rev-parse','--abbrev-ref','HEAD');f.git('update-ref','refs/remotes/origin/'+branch,head);
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',commit:head});
+},60000);
+it('reports no-origin without a retryable error for a plain folder',async()=>{
+ const root=await mkdtemp(join(tmpdir(),'gen-github-link-plain-')),path=join(root,'source');await mkdir(path);await writeFile(join(path,'one.txt'),'base\n');
+ const store=new Store(join(root,'data')),tools=new RealProjectTools(store,{git:process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git'});
+ cleanup.push(async()=>{await tools.dispose();store.close();await rm(root,{recursive:true,force:true,maxRetries:5});});
+ const receipt=await tools.connect({id:'connect',type:'workspace.project.connect',payload:{name:'Plain',path}}),projectId=(receipt.result as {projects:{id:string}[]}).projects[0]!.id;
+ expect(await tools.githubFileLink(projectId,undefined,'one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'no-origin'});
+},60000);
 it('returns a ready permalink from a managed worktree view',async()=>{
  const f=await fixture(),binding=await f.add('worker');
  const managed=(args:string[])=>execFileSync('git',['--git-dir',binding.workspace!.commonDirectory,...args],{windowsHide:true,encoding:'utf8'}).trim();

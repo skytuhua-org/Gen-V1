@@ -18,7 +18,7 @@ import {terminalDirectoryProofs} from './terminal-directory.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
-import {directoryIdentity,importGitFamily,nativeGit,nativeGitBytes,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {directoryIdentity,importGitFamily,nativeGit,nativeGitBytes,privateFamilyForBinding,readLegacyGitConfig,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
 import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
@@ -389,12 +389,14 @@ export class ProjectTools{
  async gitReviewOrigin(projectId:string,threadId?:string){return this.exclusive(projectId,async()=>{
   const binding=await this.binding(projectId,threadId),signal=new AbortController().signal;
   if(binding.workspace&&privateFamilyForBinding(this.store,binding.workspace))return this.git(binding.path,['remote','get-url','origin'],signal);
-  // Once enrolled, the Store-attested origin needs no source checkout or tracked-file projection.
-  const family=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
-  return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
-   if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
-   if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.',family.foreignOrigin?{foreignOrigin:true}:undefined);return family.origin;
-  });
+  // The guarded source config is authoritative on every read: a user may
+  // repoint origin or change branch upstreams after the initial enrollment.
+  await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
+  const root=storedWorkspaceProjectRoot(this.store,projectId),expected=binding.workspace?.identity??root?.identity;
+  if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
+  const config=await readLegacyGitConfig(binding.path,binding.workspace,signal,expected),origin=config.get('remote.origin.url');
+  if(!origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');
+  return origin;
  });}
  async gitComparison(projectId:string,threadId:string|undefined,input:unknown):Promise<ComparisonRead>{
   const{scope}=ComparisonScopeSchema.parse(input),binding=await this.binding(projectId,threadId);
@@ -740,18 +742,16 @@ export class ProjectTools{
   let resolved:string|null=null;
   try{resolved=await realpath(target);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
   if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
-  let origin:string|undefined;try{origin=await this.gitReviewOrigin(projectId,threadId);}catch(error){
-   const code=error instanceof HarnessError?error.code:undefined;
-   if(code==='GITHUB_REMOTE_REQUIRED')return{state:'unavailable',reason:(error as HarnessError).details&&(error as HarnessError).details!==null&&(error as {details?:{foreignOrigin?:boolean}}).details?.foreignOrigin?'origin-not-github':'no-origin'};
-   if(code==='GIT_ERROR')return{state:'unavailable',reason:'no-origin'};
-   if(code==='CAPABILITY_DENIED'||code==='NOT_FOUND'||code==='PROJECT_NOT_CONNECTED'||code==='CANCELLED')throw error;
-   return{state:'unavailable',reason:'check-failed'};
+  if(!bound.workspace){
+   try{const dot=await lstat(join(bound.path,'.git'));if(!dot.isDirectory()||dot.isSymbolicLink())return{state:'unavailable',reason:'no-origin'};}
+   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return{state:'unavailable',reason:'no-origin'};throw error;}
   }
-  const parsed=origin?parseGitHubOrigin(origin):undefined;
-  if(!parsed)return{state:'unavailable',reason:'origin-not-github'};
   return this.exclusive(projectId,()=>this.withGitOperation(projectId,threadId,false,async(metadata,worktree,signal)=>{
    const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,worktree,args,signal);
    try{
+    let origin:string;try{origin=(await git(['config','--get','remote.origin.url'])).trim();}catch{return{state:'unavailable',reason:'no-origin'};}
+    const parsed=parseGitHubOrigin(origin);
+    if(!parsed)return{state:'unavailable',reason:'origin-not-github'};
     let head:string;try{head=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
     let symbolic:string;try{symbolic=(await git(['rev-parse','--symbolic-full-name','HEAD'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
     if(symbolic==='HEAD')return{state:'unavailable',reason:'detached-head'} as GitHubFileLink;
