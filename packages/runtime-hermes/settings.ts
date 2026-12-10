@@ -323,6 +323,7 @@ const PROHIBITED_WRITE_END=/[;\n!?]|\.(?=\s|$)/i;
 const PROHIBITED_WRITE_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:must|should|shall|needs\s+to|has\s+to)\s+(?:remain|stay|be|be\s+kept|be\s+left)\s+(?:unchanged|unmodified|untouched)\b/i;
 const PROHIBITED_WRITE_NEGATIVE_AFTER=/^[\s`'"()\[\]{},]*(?:(?:must|should|shall|may)\s+not|cannot|can't|(?:(?:must|should|shall|may)\s+)?never|is\s+not\s+to\s+be|are\s+not\s+to\s+be)\s+(?:be\s+)?(?:edit(?:ed)?|modify|modified|change(?:d)?|update(?:d)?|alter(?:ed)?|touch(?:ed)?|overwrite|overwritten)\b/i;
 const PROHIBITED_WRITE_KEEP_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:unchanged|unmodified|untouched)\b/i;
+const PROHIBITED_WRITE_WRITABILITY_AFTER=/^[\s`'"()\[\]{},]*(?:read[- ]?only|not\s+writable|(?:is|are)\s+(?:read[- ]?only|not\s+writable)|(?:must|should|shall|needs\s+to|has\s+to)\s+(?:remain|stay|be|be\s+kept|be\s+left)\s+read[- ]?only|(?:must|should|shall|may)\s+not\s+be\s+writable|(?:cannot|can't)\s+be\s+writable)\b/i;
 
 type AuthorizedWriteSpan = { text: string; restrictive: boolean };
 
@@ -353,7 +354,7 @@ function prohibitedWritePaths(text: string): Set<string> {
     if (!path) continue;
     const pathEnd = (match.index ?? 0) + match[0].length;
     const after = text.slice(pathEnd, pathEnd + 180).split(PROHIBITED_WRITE_END)[0] ?? '';
-    if (PROHIBITED_WRITE_UNCHANGED_AFTER.test(after) || PROHIBITED_WRITE_NEGATIVE_AFTER.test(after)) {
+    if (PROHIBITED_WRITE_UNCHANGED_AFTER.test(after) || PROHIBITED_WRITE_NEGATIVE_AFTER.test(after) || PROHIBITED_WRITE_WRITABILITY_AFTER.test(after)) {
       paths.add(path);
       continue;
     }

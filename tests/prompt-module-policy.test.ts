@@ -480,12 +480,23 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     'src/helper.mjs may not be modified',
     'You may not modify src/helper.mjs',
     'keep src/helper.mjs unchanged',
+    'src/helper.mjs is read-only',
+    'src/helper.mjs is readonly',
+    'src/helper.mjs must stay read-only',
+    'src/helper.mjs is not writable',
+    'src/helper.mjs may not be writable',
+    'keep src/helper.mjs read-only',
   ]) {
     const equivalentProhibitionTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. ' + prohibition + '; leave verification files untouched.';
     const equivalentProhibition = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + equivalentProhibitionTask }, optedIn);
     expect(equivalentProhibition.answerLane).not.toBe('project-coding');
     expect(equivalentProhibition.plainAnswerLane).not.toBe(true);
   }
+
+  const explicitlyWritableTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. src/helper.mjs is writable; leave verification files untouched.';
+  const explicitlyWritable = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + explicitlyWritableTask }, optedIn);
+  expect(explicitlyWritable.answerLane).toBe('project-coding');
+  expect(explicitlyWritable.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
 
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
