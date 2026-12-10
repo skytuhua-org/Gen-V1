@@ -205,6 +205,19 @@ describe('widget watchdog timer suspension',()=>{
    expect(fixture.pings()).toHaveLength(2);
   }finally{fixture.cleanup();}
  });
+ it('fails a fresh unanswered challenge at its wall-clock deadline even when host ticks are severely throttled',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start();fixture.tick();
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.pings()).toHaveLength(2);
+   fixture.advance(1999);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   fixture.advance(2);fixture.tick();
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+   expect(fixture.pings()).toHaveLength(2);
+  }finally{fixture.cleanup();}
+ });
  it('does not repeatedly renew the startup deadline through continuous background throttling',async()=>{
   const fixture=widgetControllerFixture();
   try{
@@ -212,6 +225,16 @@ describe('widget watchdog timer suspension',()=>{
    fixture.advance(3000);fixture.tick();
    expect(fixture.failure()).toBeUndefined();
    for(let round=0;round<9;round++){fixture.advance(1000);fixture.tick();}
+   expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
+  }finally{fixture.cleanup();}
+ });
+ it('fails never-ready startup at its post-suspension wall-clock deadline even when host ticks are severely throttled',async()=>{
+  const fixture=widgetControllerFixture();
+  try{
+   await fixture.start({workerReady:false});
+   fixture.advance(3000);fixture.tick();
+   expect(fixture.failure()).toBeUndefined();
+   fixture.advance(2001);fixture.tick();
    expect(fixture.failure()).toBe('Generated app exceeded its execution limit. Its worker was terminated.');
   }finally{fixture.cleanup();}
  });
