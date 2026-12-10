@@ -327,6 +327,7 @@ class ACPStreamParserFixture(unittest.TestCase):
             receipt,
             read('src/changed.mjs', 'current file contents\n' * 30),
         ]
+        del messages[1]['tool_name']
         rendered = self.worker_module.project_stale_read_elided_messages(messages)
         first = json.loads(rendered[1]['content'])
         self.assertIn('stale pre-write repository_read elided', first['value']['text'])

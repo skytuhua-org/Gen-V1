@@ -88,11 +88,23 @@ def successful_file_replace_receipt_paths(message):
         return []
     return FILE_REPLACE_SUCCESS_RECEIPT_PATH.findall(message["content"])
 
+def message_text_content(content):
+    if isinstance(content, str):
+        return content
+    if isinstance(content, dict) and isinstance(content.get("text"), str):
+        return content["text"]
+    if isinstance(content, list):
+        return "\n".join(item if isinstance(item, str) else item.get("text", "") for item in content if isinstance(item, str) or (isinstance(item, dict) and isinstance(item.get("text"), str)))
+    return ""
+
 def project_read_path(message):
-    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "repository_read":
+    if not isinstance(message, dict) or message.get("role") != "tool":
         return None
-    content = message.get("content")
-    if not isinstance(content, str) or len(content) < STALE_PROJECT_READ_MIN_CHARS:
+    tool_name = message.get("tool_name") or message.get("name")
+    if tool_name is not None and tool_name != "repository_read":
+        return None
+    content = message_text_content(message.get("content"))
+    if len(content) < STALE_PROJECT_READ_MIN_CHARS:
         return None
     try:
         result = json.loads(content)
@@ -117,7 +129,7 @@ def project_stale_read_elided_messages(messages):
         path = project_read_path(message)
         if path and any(receipt_index > index and receipt_path == path for receipt_index, receipt_path in receipts):
             try:
-                content = json.loads(message["content"])
+                content = json.loads(message_text_content(message.get("content")))
                 content["value"]["text"] = "[stale pre-write repository_read elided; a later confirmed host write superseded this file state]"
                 content["value"]["stalePreWriteReadElided"] = True
                 replacement = dict(message)
