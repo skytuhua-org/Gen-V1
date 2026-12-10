@@ -37,6 +37,7 @@ export interface EditorUiState {
 	conflict: boolean;
 	unavailable: boolean;
 	saved: boolean;
+	sha256: string;
 }
 
 /** Imperative surface the parent uses for the unsaved-changes dialog and Done. */
@@ -321,6 +322,7 @@ export function ProjectFileEditor({
 			conflict: phase === "conflict" || phase === "comparing",
 			unavailable: phase === "unavailable",
 			saved: savedFlash,
+			sha256: shaRef.current,
 		});
 	}, [phase, dirtyNow, savedFlash, onState]);
 

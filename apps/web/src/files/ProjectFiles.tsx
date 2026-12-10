@@ -357,9 +357,20 @@ function ProjectFilesReader({
 			setNote(null);
 		}, 140);
 	};
+	const editorLinkClean = !!(
+		!editing ||
+		(editorUi &&
+			!editorUi.dirty &&
+			!editorUi.saving &&
+			!editorUi.conflict &&
+			!editorUi.unavailable)
+	);
+	const linkSha256 = editing ? editorUi?.sha256 : file?.sha256;
 	const accepted = !!(
 		selected &&
 		file &&
+		linkSha256 &&
+		editorLinkClean &&
 		!file.binary &&
 		!preview.pending &&
 		!preview.error
@@ -372,7 +383,7 @@ function ProjectFilesReader({
 					projectId: owner.projectId,
 					threadId: owner.threadId,
 					path: selected.path,
-					sha256: file!.sha256,
+					sha256: linkSha256!,
 				}
 			: null,
 	);
@@ -597,7 +608,10 @@ function ProjectFilesReader({
 			setConfirm({ name: selected?.name ?? "file", action });
 		else action();
 	};
-	const exitEdit = () => setEditing(false);
+	const exitEdit = () => {
+		setEditing(false);
+		preview.refresh();
+	};
 	const requestExit = () => {
 		if (editorApi.current?.isDirty())
 			setConfirm({ name: selected?.name ?? "file", action: exitEdit });
