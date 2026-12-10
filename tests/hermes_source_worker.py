@@ -316,6 +316,29 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(receipt_continuation['final_response'], completion)
 
 
+    def test_project_stale_read_elision_only_replaces_reads_superseded_by_write_receipts(self):
+        large_text = 'original file contents\n' * 30
+        read = lambda path, text=large_text: {'role': 'tool', 'tool_name': 'repository_read', 'content': json.dumps({'value': {'text': text, 'path': path}})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "x".'}
+        messages = [
+            {'role': 'user', 'content': 'repair the project'},
+            read('src/changed.mjs'),
+            read('src/unmodified.mjs'),
+            receipt,
+            read('src/changed.mjs', 'current file contents\n' * 30),
+        ]
+        rendered = self.worker_module.project_stale_read_elided_messages(messages)
+        first = json.loads(rendered[1]['content'])
+        self.assertIn('stale pre-write repository_read elided', first['value']['text'])
+        self.assertTrue(first['value']['stalePreWriteReadElided'])
+        self.assertEqual(first['value']['path'], 'src/changed.mjs')
+        self.assertIn('original file contents', json.loads(rendered[2]['content'])['value']['text'])
+        self.assertIn('current file contents', json.loads(rendered[4]['content'])['value']['text'])
+        unreceipted = messages[:3]
+        self.assertIs(self.worker_module.project_stale_read_elided_messages(unreceipted), unreceipted)
+        failed = [messages[0], messages[1], {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is failed.  Replacement path: "src/changed.mjs".'}]
+        self.assertIs(self.worker_module.project_stale_read_elided_messages(failed), failed)
+
     def test_host_tools_create_a_resolvable_harness_toolset(self):
         from tools.registry import registry
         from toolsets import resolve_toolset
