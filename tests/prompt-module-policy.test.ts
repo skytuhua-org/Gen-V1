@@ -461,6 +461,16 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const prohibitedPath = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + prohibitedPathTask }, optedIn);
   expect(prohibitedPath.answerLane).toBe('scoped-coding');
 
+  const prohibitedOverlapTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. Do not edit src/helper.mjs; leave verification files untouched.';
+  const prohibitedOverlap = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + prohibitedOverlapTask }, optedIn);
+  expect(prohibitedOverlap.answerLane).not.toBe('project-coding');
+  expect(prohibitedOverlap.plainAnswerLane).not.toBe(true);
+
+  const mutuallyExclusiveTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs only. You may edit src/helper.mjs only; leave verification files untouched.';
+  const mutuallyExclusive = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + mutuallyExclusiveTask }, optedIn);
+  expect(mutuallyExclusive.answerLane).not.toBe('project-coding');
+  expect(mutuallyExclusive.plainAnswerLane).not.toBe(true);
+
 
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
