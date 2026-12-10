@@ -20,6 +20,11 @@ interface ClientOptions {
 const MAX_FRAME_BYTES=32*1024*1024;
 const record=(value:unknown):value is Record<string,unknown>=>Boolean(value&&typeof value==='object'&&!Array.isArray(value));
 const root=resolve(dirname(fileURLToPath(import.meta.url)),'../..');
+const actionableHostToolErrors=new Set(['CAPABILITY_DENIED','PRECONDITION_FAILED','HERMES_TOOL_DENIED','HERMES_STALE_TOOL','CONTEXT_READ_LIMIT']);
+function hostToolError(error:unknown):{code:string;message:string} {
+ if(error instanceof HarnessError&&actionableHostToolErrors.has(error.code))return{code:error.code,message:error.message};
+ return{code:'HERMES_HOST_TOOL_FAILED',message:'The host tool could not complete.'};
+}
 
 function environment(home:string):NodeJS.ProcessEnv {
  const allowed=['SystemRoot','WINDIR','PATH','PATHEXT','TEMP','TMP','COMSPEC','SYSTEMDRIVE','OS','PROCESSOR_ARCHITECTURE','NUMBER_OF_PROCESSORS','LANG','LC_ALL'];
@@ -82,7 +87,7 @@ export class HermesClient {
    if(record(value.hostCall)){
     const call=value.hostCall;if(typeof call.id!=='string'||typeof call.name!=='string'||!record(call.args)){this.fail('HERMES_PROTOCOL');return;}
     const work=Promise.resolve().then(()=>{if(this.closed)throw new HarnessError('HERMES_CLOSED','The Hermes source worker has closed.');if(!this.options.onHostCall)throw new HarnessError('HERMES_TOOL_DENIED','No host tool is available to this source worker.');return this.options.onHostCall(call as unknown as HermesHostCall);});
-    this.hostCalls.add(work);void work.then(result=>{if(!this.closed)this.send({hostResult:{id:call.id,result}});},()=>{if(!this.closed)this.send({hostResult:{id:call.id,error:{code:'HERMES_HOST_TOOL_FAILED',message:'The host tool could not complete.'}}});}).catch(()=>this.fail('HERMES_PIPE')).finally(()=>this.hostCalls.delete(work));
+    this.hostCalls.add(work);void work.then(result=>{if(!this.closed)this.send({hostResult:{id:call.id,result}});},error=>{if(!this.closed)this.send({hostResult:{id:call.id,error:hostToolError(error)}});}).catch(()=>this.fail('HERMES_PIPE')).finally(()=>this.hostCalls.delete(work));
     continue;
    }
    if(typeof value.event==='string'){try{this.options.onEvent?.(value as unknown as HermesEvent);}catch{this.fail('HERMES_OBSERVER');return;}continue;}
