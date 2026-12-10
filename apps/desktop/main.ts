@@ -1,7 +1,7 @@
 import {app,BrowserWindow,WebContentsView,globalShortcut,ipcMain,session,screen,dialog,Menu,Tray,nativeImage,powerMonitor,shell,type IpcMainInvokeEvent,type Session} from 'electron';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
-import {readFile,writeFile,mkdir,rename,stat,lstat} from 'node:fs/promises';
+import {readFile,writeFile,mkdir,rename,stat,lstat,unlink} from 'node:fs/promises';
 import {mkdirSync,existsSync,writeSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {GITHUB_DEVICE_URL,githubDeviceAllowed} from './github-device-policy.ts';
@@ -26,7 +26,7 @@ import {createBrowserFind,type BrowserFindController} from './browser-find.ts';
 import {nextZoom,parseSavedZoom,zoomCommandFor,type ZoomCommand} from './app-zoom.ts';
 import {launchDesktopSignIn,parseDesktopSignInTarget} from './auth-launcher.ts';
 import {captureDesktopPlacement,createNormalBounds,parseDesktopPlacement,placeOnDesktopDisplay,restoreDesktopPlacement,retainDesktopPlacement,type DesktopDisplay,type DesktopPlacement} from './display-layout.ts';
-import type {ConnectionProviderId} from '../../packages/contracts/connections.ts';
+import {isConnectionProviderId,type ConnectionProviderId} from '../../packages/contracts/connections.ts';
 import {PERSONAL_INSTRUCTIONS_CHANNEL} from '../../packages/desktop-contract/index.ts';
 import {createAccountLoginFlows} from './account-login.ts';
 import {workspaceEvents} from './workspace-events.ts';
@@ -63,6 +63,30 @@ app.setName('Gen V1');
 const profileRoot=testData?resolve(testData,'desktop-profile'):join(app.getPath('appData'),'GenerativeHarnessDesktop');mkdirSync(profileRoot,{recursive:true});mkdirSync(join(profileRoot,'session'),{recursive:true});app.setPath('userData',profileRoot);app.setPath('sessionData',join(profileRoot,'session'));
 app.commandLine.appendSwitch('disable-quic');app.commandLine.appendSwitch('disable-features','WebTransport,DirectSockets');
 const stateFile=join(app.getPath('userData'),'desktop-windows.json');
+// #3702: a blocked sign-in survives shutdown as durable hold metadata so the
+// next launch re-publishes the guard instead of forgetting unconfirmed native
+// teardown. The record carries no credentials, content or private paths.
+const signInHoldFile=join(app.getPath('userData'),'signin-hold.json');
+async function writeSignInHold(flow:{id:string;providerId:string;state:string;accountId?:string|null}):Promise<void>{
+ await mkdir(dirname(signInHoldFile),{recursive:true});
+ await writeFile(signInHoldFile,JSON.stringify({version:1,flowId:flow.id,providerId:flow.providerId,accountId:flow.accountId??null,state:flow.state,recordedAt:new Date().toISOString()}),{encoding:'utf8',mode:0o600});
+}
+async function clearSignInHold():Promise<void>{try{await unlink(signInHoldFile);}catch{/* An absent hold record needs no clearing. */}}
+async function restoreSignInHold():Promise<void>{
+ let raw:unknown;
+ try{raw=JSON.parse((await readFile(signInHoldFile,'utf8')));}catch{return;}
+ const hold=raw as {version?:unknown;flowId?:unknown;providerId?:unknown;accountId?:unknown;state?:unknown}|null;
+ if(!hold||hold.version!==1||!desktopId(hold.flowId)||!isConnectionProviderId(hold.providerId)||hold.state!=='blocked')return;
+ // The account target is part of the guard: a hold recorded for an
+ // account-scoped sign-in must be restored against the same account, never
+ // the legacy/null target, or cancellation stops guarding the account whose
+ // native teardown is unconfirmed.
+ if(hold.accountId!==null&&hold.accountId!==undefined&&typeof hold.accountId!=='string')return;
+ if(typeof hold.accountId==='string'&&(hold.accountId.length===0||hold.accountId.length>256))return;
+ try{
+  signInFlows.adoptHeld({id:hold.flowId,providerId:hold.providerId,accountId:typeof hold.accountId==='string'?hold.accountId:null,state:'blocked',startedAt:new Date().toISOString(),updatedAt:new Date().toISOString(),message:'Native shutdown was not confirmed before the last shutdown.'});
+ }catch{/* An active flow already owns sign-in custody. */}
+}
 const bookmarkFile=join(app.getPath('userData'),'browser-bookmarks.json');
 let bookmarks:DesktopBrowserBookmark[]=[],bookmarkRevision=0,bookmarkNotice:string|undefined;
 let saved:SavedWindow[]=[],saveTimer:ReturnType<typeof setTimeout>|undefined,backend:ChildProcess|undefined,backendOrigin='',backendError:string|undefined,launchToken='',quitting=false,quitPending=false;
@@ -496,7 +520,7 @@ function registerIpc(){
  handle(channels.signIn,(_record,value)=>{const target=parseDesktopSignInTarget(value);return beginSignIn(target.provider,target.accountId);});
  handle(channels.signInStatus,(_record,value)=>{if(!desktopId(value))throw Error('Invalid sign-in flow.');return signInFlows.status(value);});
  handle(channels.activeSignIn,()=>signInFlows.current());
- handle(channels.cancelSignIn,(_record,value)=>{if(!desktopId(value))throw Error('Invalid sign-in flow.');return signInFlows.cancel(value);});
+ handle(channels.cancelSignIn,async(_record,value)=>{if(!desktopId(value))throw Error('Invalid sign-in flow.');const cancelled=await signInFlows.cancel(value);await clearSignInHold();return cancelled;});
  handle(channels.reset,record=>resetWindowPosition(record));
  handle(channels.zoom,(record,value)=>{if(value!=='in'&&value!=='out'&&value!=='reset')throw Error('Invalid zoom command');zoom(value,record);});
  handle(channels.zoomKeys,(record,value)=>{record.zoomPassthrough=value===true;});
@@ -737,7 +761,15 @@ async function closeApplication(){
  try{activeWorkAtClose=signInFlows.isBusy()||(await backendRequest('harness.update.readiness')).idle!==true;}catch{/* On probe failure keep the safe default and still confirm the close. */}
  const closeAttempts=[...windows.values()].map(record=>requestClose(record));
  if((await Promise.all(closeAttempts)).some(allow=>!allow)){for(const entry of windows.values())cancelClose(entry);restartForUpdate=false;return;}
- await signInFlows.close();
+ const signInBeforeClose=signInFlows.current();
+ try{await signInFlows.close();}catch{/* Unconfirmed native teardown must not trap the application in a half-closed state. */}
+ const heldSignIn=signInFlows.current();
+ if(heldSignIn&&heldSignIn.state==='blocked'){
+  activeWorkAtClose=true;
+  try{await writeSignInHold(heldSignIn);}catch{savedStateFlushed=false;}
+ }else if(signInBeforeClose){
+  await clearSignInHold();
+ }
  clearTimeout(saveTimer);try{await persistence.flush();}catch{layoutError=layoutWriteError='Workspace layout could not be saved.';}
  savedStateFlushed=!layoutError;
  try{await backendRequest('harness.layout.save',{layout:captureLayout()});}catch{savedStateFlushed=false;}
@@ -759,9 +791,8 @@ if(!app.requestSingleInstanceLock()){app.exit(0);}else{
  void app.whenReady().then(async()=>{
   startupDiagnostic('app-ready');
   if(!Number.isInteger(backendPort)||backendPort<1024||backendPort>65535||(!Number.isInteger(widgetPort)||widgetPort<1024||widgetPort>65535||backendPort===widgetPort))throw Error('Desktop backend ports are invalid');
-  await loadSaved();await loadBookmarks();startupDiagnostic('layout-ready');registerIpc();
+  await loadSaved();await restoreSignInHold();await loadBookmarks();startupDiagnostic('layout-ready');registerIpc();
   session.fromPartition('persist:harness').setSpellCheckerEnabled(false);
-
   powerMonitor.on('shutdown',()=>{osSessionEnding=true;});
   installApplicationMenu();installTray();startupDiagnostic('shell-ready');
   hiddenLaunch=process.argv.includes(LOGIN_ITEM_ARG)&&startHiddenAtLogin&&tray!==undefined;if(hiddenLaunch)startupDiagnostic('hidden-start');
