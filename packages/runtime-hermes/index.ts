@@ -70,7 +70,7 @@ export interface HermesRuntime extends HermesEngine {createTaskRuntime():Runtime
  fork(request:ReviewForkRequestV1):ReviewForkHandleV1&{runtime:RuntimeAdapter};
 }
 export interface HermesEngineOptions extends HermesRuntimeOptions {readOnly?:boolean;sharedLibrary?:(params:Record<string,unknown>,authority:HermesLibraryAuthority)=>Promise<unknown>;toolAllowlist?:readonly string[];requestBudget?:RequestBudget;admittedSourceMigration?:boolean;admittedReviewFork?:boolean}
-type Owner={automaticRefusalReported?:boolean;contextBinding?:NativeContextBinding;contextRequested?:boolean;contextReads?:number;toolSnapshot?:{sequence:number;count:number;schemaBytes:number;digest:string};progressiveTools?:ReturnType<typeof createProgressiveToolSession>;input:StartRun;source:HermesSourceClient;settings:HermesSettings;tools:Set<string>;path:string;broker:HermesBroker;known:Set<string>;tickets:Map<string,string[]>;entered:Set<string>;lease?:AccountUseLease;done:Promise<void>;finish:()=>void;foreground:boolean;review:boolean;uiSettled:boolean;closing?:Promise<void>;sourceClosing?:Promise<void>;cleanupFailure?:HarnessError;writes:Promise<void>;failure?:unknown;usage:RuntimeUsage[];maintenance?:RunContext;curation?:RunContext;lastMessage?:string;streamMessageId?:string;streamedText?:string;reviewAbort?:AbortController;reviewRelease?:()=>void;libraryRevoked?:boolean;libraryCalls:Set<Promise<unknown>>;directReadCache:Map<string,{digest:string;count:number}>;memoryCheckpoint?:StartRun['memoryCheckpoint'];checkpointWork?:Promise<unknown>;compactionProtection?:NativeCompactionEnvelopeV1;compactionCommitAttempted?:boolean;compactionCommitAccepted?:boolean};
+type Owner={automaticRefusalReported?:boolean;contextBinding?:NativeContextBinding;contextRequested?:boolean;contextReads?:number;toolSnapshot?:{sequence:number;count:number;schemaBytes:number;digest:string};progressiveTools?:ReturnType<typeof createProgressiveToolSession>;input:StartRun;source:HermesSourceClient;settings:HermesSettings;tools:Set<string>;path:string;broker:HermesBroker;known:Set<string>;tickets:Map<string,string[]>;entered:Set<string>;lease?:AccountUseLease;done:Promise<void>;finish:()=>void;foreground:boolean;review:boolean;uiSettled:boolean;closing?:Promise<void>;sourceClosing?:Promise<void>;cleanupFailure?:HarnessError;writes:Promise<void>;failure?:unknown;usage:RuntimeUsage[];maintenance?:RunContext;curation?:RunContext;lastMessage?:string;streamMessageId?:string;streamedText?:string;reviewAbort?:AbortController;reviewRelease?:()=>void;libraryRevoked?:boolean;libraryCalls:Set<Promise<unknown>>;directReadCache:Map<string,{digest:string;count:number}>;directProjectReadHashes:Map<string,string>;memoryCheckpoint?:StartRun['memoryCheckpoint'];checkpointWork?:Promise<unknown>;compactionProtection?:NativeCompactionEnvelopeV1;compactionCommitAttempted?:boolean;compactionCommitAccepted?:boolean};
 type Admission={input:StartRun;maintenance:boolean;curation?:RunContext;revoked:boolean;controller:AbortController;done:Promise<void>;finish():void};
 const same=(ctx:Record<string,unknown>|RunContext|undefined,input:StartRun)=>!!ctx&&ctx.threadId===input.threadId&&ctx.runId===input.runId&&ctx.epoch===input.epoch&&(!Object.hasOwn(ctx,'accountId')||('accountId' in ctx?ctx.accountId:null)===(input.accountId??null));
 const error=(code:string,message:string)=>new HarnessError(code,message);
@@ -82,18 +82,25 @@ const directProjectReadTools=new Set(['repository_files','repository_search','re
 const sha256Pattern=/^[a-f0-9]{64}$/;
 
 function implicitDirectProjectCall(owner:Owner,call:HermesHostCall):HermesHostCall {
+ let admitted=call;
  if(owner.settings.answerLane==='project-coding'&&(call.name==='file_replace_prepare'||call.name==='file_patch_prepare')){
   const path=call.args.path;
   if(typeof path!=='string'||!owner.settings.projectCodingWritePaths?.includes(path))
    throw error('CAPABILITY_DENIED','The bounded multi-file coding lane cannot write outside the user-authorized paths.');
+  if(call.args.expectedSha256!==undefined)
+   throw error('CAPABILITY_DENIED','The bounded multi-file coding lane uses host hash custody instead of model-copied hashes.');
+  const expectedSha256=owner.directProjectReadHashes.get(path);
+  if(!expectedSha256)
+   throw error('PRECONDITION_FAILED','Read this exact file in the current bounded coding turn before preparing its replacement.');
+  admitted={...admitted,args:{...admitted.args,expectedSha256}};
  }
- if(!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectResourceTools.has(call.name)||call.args.resourceId!==undefined)return call;
+ if(!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectResourceTools.has(call.name)||admitted.args.resourceId!==undefined)return admitted;
  const grants=owner.input.resources;
  if(grants.length!==1)throw error('HERMES_IMPLICIT_RESOURCE_UNAVAILABLE','The direct lane no longer has exactly one resource grant.');
  const [grant]=grants,writable=owner.settings.answerLane==='scoped-coding'||owner.settings.answerLane==='project-coding';
  if(grant.kind!=='project'||grant.threadId!==owner.input.threadId||grant.writable!==writable)
   throw error('HERMES_IMPLICIT_RESOURCE_UNAVAILABLE','The direct lane resource grant no longer matches its admitted lane.');
- return {...call,args:{...call.args,resourceId:grant.id}};
+ return {...admitted,args:{...admitted.args,resourceId:grant.id}};
 }
 
 function directProjectResult(name:string,lane:HermesSettings['answerLane'],result:unknown):unknown {
@@ -101,7 +108,7 @@ function directProjectResult(name:string,lane:HermesSettings['answerLane'],resul
  if(name==='file_replace_prepare'||name==='file_patch_prepare'){
   const operation=result as Record<string,unknown>,args=operation.args as Record<string,unknown>|undefined;
   if(operation.kind==='file.replace'&&typeof operation.id==='string'&&typeof operation.status==='string'&&args&&typeof args.path==='string'&&typeof args.expectedSha256==='string')
-   return {id:operation.id,kind:operation.kind,status:operation.status,approved:operation.approved===true,path:args.path,expectedSha256:args.expectedSha256,...(typeof args.changeSummary==='string'?{changeSummary:args.changeSummary}:{})};
+   return {id:operation.id,kind:operation.kind,status:operation.status,approved:operation.approved===true,path:args.path,...(lane==='project-coding'?{}:{expectedSha256:args.expectedSha256}),...(typeof args.changeSummary==='string'?{changeSummary:args.changeSummary}:{})};
   return result;
  }
  if(name==='repository_test_prepare'){
@@ -119,7 +126,7 @@ function directProjectResult(name:string,lane:HermesSettings['answerLane'],resul
  if(name==='repository_read'){
   if(typeof value.text!=='string'||typeof value.sha256!=='string'||!sha256Pattern.test(value.sha256)
    ||(typeof value.path!=='string'&&value.path!==null)||typeof value.resourceId!=='string')return result;
-  return {value:{text:value.text,sha256:value.sha256,path:value.path}};
+  return {value:{text:value.text,...(lane==='project-coding'?{}:{sha256:value.sha256}),path:value.path}};
  }
  if(name==='repository_files'){
   if(!Array.isArray(value.entries)||typeof value.truncated!=='boolean')return result;
@@ -166,6 +173,10 @@ function duplicateDirectProjectResult(name:string,omitted:string,compact:Record<
 }
 
 function directProjectResultWithRepeatGuard(owner:Owner,call:HermesHostCall,result:unknown):unknown {
+ if(owner.settings.answerLane==='project-coding'&&call.name==='repository_read'&&result&&typeof result==='object'&&!Array.isArray(result)){
+  const value=(result as {value?:unknown}).value as {path?:unknown;sha256?:unknown}|undefined;
+  if(typeof value?.path==='string'&&typeof value.sha256==='string'&&sha256Pattern.test(value.sha256))owner.directProjectReadHashes.set(value.path,value.sha256);
+ }
  const compact=directProjectResult(call.name,owner.settings.answerLane,result);
  if(compact===result||!directProjectLanes.has(owner.settings.answerLane??'')||!directProjectReadTools.has(call.name))return compact;
  const serialized=stableJson(compact),digest=createHash('sha256').update(serialized).digest('hex');
@@ -327,7 +338,10 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
   if(bounded){if((owner.contextReads??0)>=4)throw error('CONTEXT_READ_LIMIT','Wait for a context read to finish before requesting another.');owner.contextReads=(owner.contextReads??0)+1;}
   try{
    const admittedCall=implicitDirectProjectCall(owner,call);
-   if(admittedCall.name==='file_replace_prepare')owner.directReadCache.clear();
+   if(admittedCall.name==='file_replace_prepare'||admittedCall.name==='file_patch_prepare'){
+    owner.directReadCache.clear();
+    if(owner.settings.answerLane==='project-coding'&&typeof admittedCall.args.path==='string')owner.directProjectReadHashes.delete(admittedCall.args.path);
+   }
    const result=await callbacks.onTool({name:admittedCall.name,args:admittedCall.args},owner.input);
    if(active!==owner)throw error('HERMES_STALE_TOOL','This source call lost its owner.');
    return directProjectResultWithRepeatGuard(owner,admittedCall,result);
@@ -434,7 +448,7 @@ export function createHermesEngine(options:HermesEngineOptions,dependencies:Herm
   if(curation){ticket.curation=curation;emitContext(curation,'hermes.curation.started');}
   let reviewRelease:(()=>void)|undefined;
   try{const captured=currentPolicy?await settings(previous.input):previous.settings;admitted(ticket);if(method==='skills.curate')reviewRelease=await hermesReviewCapacity.acquire('review',null,ticket.controller.signal);admitted(ticket);const source=await ensure(captured);admitted(ticket);assertCheckpoint(source,params.memoryCheckpoint);if(params.compactionProtection!==undefined)assertCompaction(source);lease=options.accounts?.claimUse?.(previous.input.modelId.split('/')[0] as Parameters<NonNullable<RuntimeAccountResolver['claimUse']>>[0],previous.input.accountId??null);let release!:()=>void;const done=new Promise<void>(resolve=>{release=resolve;}),broker=await createHermesBroker({input:{...previous.input,...ctx},createRuntime:()=>nativeFactory(nativeOptions),onUsage:value=>{if(owner)usage(owner,value);},onObservation:value=>{if(owner)emit(owner,'model.observation',{observation:value});},...(callbacks?.onAttemptUsage&&{attemptPhase:method==='agent.compact'?'compaction' as const:method==='skills.curate'?'learning' as const:'background' as const,onAttemptUsage:receipt=>{if(owner&&active===owner)callbacks?.onAttemptUsage?.(receipt);}})});try{admitted(ticket);}catch(failure){await broker.close();throw failure;}
-   owner=active={...previous,source,settings:captured,broker,known:new Set(previous.known),tickets:new Map(previous.tickets),entered:new Set(),tools:new Set(),lease,done,finish:release,foreground:false,review:true,uiSettled:true,closing:undefined,writes:Promise.resolve(),usage:[],maintenance:ctx,curation,lastMessage:undefined,reviewAbort:undefined,reviewRelease,libraryRevoked:false,libraryCalls:new Set(),directReadCache:new Map(),memoryCheckpoint:params.memoryCheckpoint as StartRun['memoryCheckpoint'],checkpointWork:undefined,compactionProtection:method==='agent.compact'?params.compactionProtection as NativeCompactionEnvelopeV1|undefined:undefined,compactionCommitAttempted:false,compactionCommitAccepted:false};
+   owner=active={...previous,source,settings:captured,broker,known:new Set(previous.known),tickets:new Map(previous.tickets),entered:new Set(),tools:new Set(),lease,done,finish:release,foreground:false,review:true,uiSettled:true,closing:undefined,writes:Promise.resolve(),usage:[],maintenance:ctx,curation,lastMessage:undefined,reviewAbort:undefined,reviewRelease,libraryRevoked:false,libraryCalls:new Set(),directReadCache:new Map(),directProjectReadHashes:new Map(),memoryCheckpoint:params.memoryCheckpoint as StartRun['memoryCheckpoint'],checkpointWork:undefined,compactionProtection:method==='agent.compact'?params.compactionProtection as NativeCompactionEnvelopeV1|undefined:undefined,compactionCommitAttempted:false,compactionCommitAccepted:false};
    try{admitted(ticket);const result=await source.request<T>(method,{...params,...(owner.compactionProtection?{compactionContext:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch}}:{}),brokerURL:broker.url,jobKey:broker.key,modelId:previous.input.modelId,accountId:previous.input.accountId??null,sessionPath:previous.path,skillPolicy:captured.skillPolicy??{enabled:true,allowWrites:false},ctx:{threadId:previous.input.threadId,runId:previous.input.runId,epoch:previous.input.epoch,accountId:previous.input.accountId??null}});admitted(ticket);if(owner.compactionProtection&&(result as {compacted?:boolean}|null)?.compacted===true&&owner.compactionCommitAccepted!==true)throw error('HERMES_COMPACTION_UNCONFIRMED','The native source did not obtain protected host admission.');await finish(owner,{});return result;}catch(failure){if(owner.failure||ticket.revoked||disposed)await forceOwner(owner);else await finish(owner,{error:true});throw failure;}
   }catch(failure){if(!owner){reviewRelease?.();if(lease)options.accounts?.releaseUse?.(lease);if(curation)emitContext(curation,'hermes.cleanup.confirmed');}throw failure;}finally{ticket.finish();}
  }
@@ -525,7 +539,7 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
     };
     try{const broker=await createHermesBroker({input,createRuntime:()=>nativeFactory(nativeOptions),beforeInference,...(options.requestBudget?{budget:options.requestBudget}:{}),...(contextRequested?{contextBudget:{scope:contextBinding?.bindingDigest??null,previous:lastBudgetAnchor},onContextBudget:budget=>{if(active===owner&&owner.foreground)emit(owner,'context.budget',{provider:'hermes',budget});},onBudgetAnchor:anchor=>{if(active===owner)lastBudgetAnchor=anchor;}}:{}),onInput:async ids=>{if(active!==owner)return;const fresh=ids.filter(id=>!owner.entered.has(id));if(!fresh.length)return;owner.writes=owner.writes.then(async()=>{await safeFile(path+'.inputs.jsonl');await repairTornReceiptTail(path+'.inputs.jsonl',path,input.accountId??null);await appendFile(path+'.inputs.jsonl',JSON.stringify({threadId:input.threadId,accountId:input.accountId??null,inputIds:fresh})+'\n',{mode:0o600});for(const id of fresh)owner.entered.add(id);emit(owner,'input.processing',{inputIds:fresh});});await owner.writes;},onUsage:(value,metadata)=>{if(metadata.phase==='foreground')usage(owner,value);},onContextRequest:observation=>{if(active===owner&&owner.foreground){const view=owner.toolSnapshot;const {nativeContext,...observed}=observation;emit(owner,'context.request',{...observed,provider:'hermes',...(view?.sequence===observation.sequence?{toolSnapshot:view}:{}),...(nativeContext?.projection?{nativeSources:nativeContext.projection}:{}),...(nativeContext?.unavailableReason?{nativeSourcesUnavailable:nativeContext.unavailableReason}:{})});}},onStage:(stage,metadata)=>{if(active!==owner||metadata.phase!=='foreground')return;const activity=stageActivity[stage];if(activity)emit(owner,'usage',{usage:{activity}});},onObservation:value=>{emit(owner,'model.observation',{observation:value});},...(callbacks?.onAttemptUsage&&{onAttemptUsage:receipt=>{if(active===owner)callbacks?.onAttemptUsage?.(receipt);}})});
      try{admitted(ticket);}catch(failure){await broker.close();throw failure;}
-     owner=active={contextRequested,contextBinding,progressiveTools,input,source,settings:captured,tools:admittedTools,path,broker,known,tickets:new Map(),entered:new Set(),lease,done,finish:release,foreground:true,review:false,uiSettled:false,writes:Promise.resolve(),usage:[],libraryCalls:new Set(),directReadCache:new Map(),memoryCheckpoint:input.memoryCheckpoint};
+     owner=active={contextRequested,contextBinding,progressiveTools,input,source,settings:captured,tools:admittedTools,path,broker,known,tickets:new Map(),entered:new Set(),lease,done,finish:release,foreground:true,review:false,uiSettled:false,writes:Promise.resolve(),usage:[],libraryCalls:new Set(),directReadCache:new Map(),directProjectReadHashes:new Map(),memoryCheckpoint:input.memoryCheckpoint};
      revokeCaptured(captured);integrationConfig=structuredClone(captured.integrations??{enabled:[],ponytailMode:'off'});integrationProject=captured.projectRoot;admitted(ticket);const result=await source.request<{accepted?:boolean}>('agent.start',{ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,accountId:input.accountId??null,...(options.readOnly&&input.executionPhase==='background_review'?{phase:'background_review'}:{})},modelId:input.modelId,accountId:input.accountId??null,...(input.memoryCheckpoint?{memoryCheckpoint:input.memoryCheckpoint}:{}),...(input.automaticCompactionProtection?{automaticCompactionProtection:input.automaticCompactionProtection}:{}),prompt:captured.plainAnswerLane===true&&typeof captured.plainAnswerPrompt==='string'?captured.plainAnswerPrompt:encodeInput(input),...(captured.answerLane?{answerLane:captured.answerLane}:{}),...(captured.answerLane==='scoped-coding'?{maxIterations:captured.skillPolicy?.enabled===true?3:captured.scopedCodingPrimed===true?1:2}:captured.answerLane==='project-coding'?{maxIterations:8}:{}),...(captured.plainAnswerLane===true?{plainAnswerLane:true,...(captured.plainAnswerFreshSession===true?{plainAnswerFreshSession:true}:{})}:{}),...(options.approvedWriteHooks&&!options.readOnly?{completedWrites:completedWrites(input,captured)}:{}),inputIds:[...known],...(migrated?{history:migrated}:{}),integrations:integrationConfig,integrationRevision:settingsRevisions.get(captured)??integrationRevision,projectRoot:integrationProject,sessionId:input.threadId,sessionPath:path,thinkingLevel:input.thinkingLevel,systemPrompt,hostTools:tools,...(contextBinding?{contextCapture:{apiVersion:1,bindingDigest:contextBinding.bindingDigest}}:{}),...(progressiveTools?{progressiveTools:true}:{}),skillPolicy:captured.skillPolicy??{enabled:true,allowWrites:false},brokerURL:broker.url,jobKey:broker.key});admitted(ticket);if(result.accepted!==true)throw error('HERMES_SOURCE_REJECTED','The original source did not accept its conversation.');emit(owner,'session',{sessionPath:path,...(migrated?{migrated:true}:{})});
     }catch(failure){if(owner){owner.failure=failure;await forceOwner(owner);}else if(lease)options.accounts?.releaseUse?.(lease);throw failure;}
    }finally{ticket.finish();}

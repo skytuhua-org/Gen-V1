@@ -348,7 +348,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const provenanceDigest = createHash('sha256').update('scoped-coding-target' + String.fromCharCode(0) + primedEvidence).digest('hex');
   expect(JSON.parse(readFileSync(join(store.dataDir, 'hermes', 'host-evidence-provenance', provenanceDigest + '.json'), 'utf8'))).toMatchObject({ version: 1, kind: 'scoped-coding-target', path: 'src/solve.mjs', sha256: targetSha256 });
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(442);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(425);
   for (const tool of lane.hostTools ?? []) {
     expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');
@@ -388,8 +388,14 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>');
   expect(multiFile.systemPrompt).toContain('repository_read({path})');
   expect(multiFile.systemPrompt).toContain('Batch independent repository_read calls');
-  expect(multiFile.systemPrompt).toContain('file_replace_prepare({path,expectedSha256,content,changeSummary})');
-  expect(multiFile.systemPrompt).toContain('file_patch_prepare({path,expectedSha256,edits,changeSummary})');
+  expect(multiFile.systemPrompt).toContain('file_replace_prepare({path,content,changeSummary})');
+  expect(multiFile.systemPrompt).toContain('file_patch_prepare({path,edits,changeSummary})');
+  expect(multiFile.systemPrompt).toContain('host injects current file hashes');
+  for (const name of ['file_replace_prepare', 'file_patch_prepare']) {
+    const writeTool = multiFile.hostTools?.find(tool => tool.name === name);
+    expect(writeTool?.parameters.properties).not.toHaveProperty('expectedSha256');
+    expect(writeTool?.parameters.required ?? []).not.toContain('expectedSha256');
+  }
   expect(multiFile.systemPrompt).toContain('Use file_patch_prepare');
   expect(multiFile.systemPrompt).toContain('never invent verification or refuse solely because verification is unavailable');
   expect(multiFile.systemPrompt).toContain('not completion while you know a requirement or specification risk remains unresolved');
@@ -694,10 +700,10 @@ it('admits only an explicit first-turn read-only repository evidence request int
   expect(lane.answerLane).toBe('readonly-repository');
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nRepository tools use the sole granted read-only project implicitly.');
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['repository_files', 'repository_read', 'repository_search']);
-  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(832);
+  expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(808);
   expect(lane.hostTools?.find(tool => tool.name === 'repository_files')?.description).toBe('List granted project files; bounded, no symlinks.');
   expect(lane.hostTools?.find(tool => tool.name === 'repository_search')?.description).toBe('Fixed-string search granted UTF-8 files; bounded excerpts and hashes.');
-  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.description).toBe('Read one granted UTF-8 file with SHA-256 provenance.');
+  expect(lane.hostTools?.find(tool => tool.name === 'repository_read')?.description).toBe('Read one granted UTF-8 file.');
   for (const tool of lane.hostTools ?? []) {
     expect(tool.parameters).not.toHaveProperty('$schema');
     expect(tool.parameters.properties).not.toHaveProperty('resourceId');

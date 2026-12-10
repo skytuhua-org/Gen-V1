@@ -227,17 +227,18 @@ const MANAGED_WORKTREE_TOOLS:NonNullable<HermesSettings['hostTools']>=[
 const DIRECT_TOOL_DESCRIPTIONS: Record<string, string> = {
  repository_files: 'List granted project files; bounded, no symlinks.',
  repository_search: 'Fixed-string search granted UTF-8 files; bounded excerpts and hashes.',
- repository_read: 'Read one granted UTF-8 file with SHA-256 provenance.',
- file_replace_prepare: 'Prepare one UTF-8 file replacement at exact SHA-256; approval executes.',
- file_patch_prepare: 'Prepare exact anchored UTF-8 edits at exact SHA-256 without resending unchanged content; approval executes.',
+ repository_read: 'Read one granted UTF-8 file.',
+ file_replace_prepare: 'Prepare one UTF-8 file replacement; approval executes.',
+ file_patch_prepare: 'Prepare exact anchored UTF-8 edits; approval executes.',
  repository_test_prepare: 'Prepare exactly node --test -- one named test file; approval executes project code.',
 };
 
-function implicitSoleProjectTool(tool: NonNullable<HermesSettings['hostTools']>[number]): NonNullable<HermesSettings['hostTools']>[number] {
+function implicitSoleProjectTool(tool: NonNullable<HermesSettings['hostTools']>[number], hostHashCustody = false): NonNullable<HermesSettings['hostTools']>[number] {
  const parameters = structuredClone(tool.parameters) as Record<string, unknown>;
  const properties = parameters.properties;
  if (properties && typeof properties === 'object' && !Array.isArray(properties)) {
   delete (properties as Record<string, unknown>).resourceId;
+  if (hostHashCustody && (tool.name === 'file_replace_prepare' || tool.name === 'file_patch_prepare')) delete (properties as Record<string, unknown>).expectedSha256;
   for (const property of Object.values(properties)) {
    if (!property || typeof property !== 'object' || Array.isArray(property)) continue;
    const schema = property as Record<string, unknown>;
@@ -247,7 +248,7 @@ function implicitSoleProjectTool(tool: NonNullable<HermesSettings['hostTools']>[
  }
  delete parameters.$schema;
  if (Array.isArray(parameters.required)) {
-  const required = parameters.required.filter(name => name !== 'resourceId');
+  const required = parameters.required.filter(name => name !== 'resourceId' && !(hostHashCustody && (tool.name === 'file_replace_prepare' || tool.name === 'file_patch_prepare') && name === 'expectedSha256'));
   if (required.length) parameters.required = required;
   else delete parameters.required;
  }
@@ -359,11 +360,11 @@ const SCOPED_CODING_RESULT_DISCIPLINE = ' Never claim independent inspection or 
 const scopedCodingSystemPrompt = (hasActiveSkills: boolean, receiptContinuation: boolean, primedTarget = false) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the scoped coding fix directly' + (receiptContinuation ? '' : ' using only ' + (primedTarget ? 'file_replace_prepare' : 'repository_read and file_replace_prepare') + ' with the implicit grant') + '.' + directSkillGuidance(hasActiveSkills) + (receiptContinuation ? SCOPED_CODING_RECEIPT_GUIDANCE : scopedCodingPreparationGuidance(primedTarget)) + SCOPED_CODING_RESULT_DISCIPLINE;
 const PROJECT_CODING_ACTION = /\b(?:repair|implement|fix|correct|update|modify)\b/i;
 const PROJECT_CODING_SCOPE_CONSTRAINT = /\b(?:may|can|are\s+allowed\s+to)\s+edit\b[\s\S]{0,800}?\bonly\b|\bkeep edits within\b|\bedit only\b|\bonly edit\b/i;
-const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant existing files before writing. Batch independent repository_read calls in one turn when paths are already known. Keep writes within user-authorized paths and never touch verification files. Use file_patch_prepare with exact current SHA-256, exact uniquely occurring anchors and concise changeSummary when changing part of an existing file; use file_replace_prepare only when replacing most or all of a file. Batch all independent necessary replacements in one turn when practical, never prepare the same path twice, and stop after preparing replacements without claiming they were written. Do not prepare a repository test before its implementation replacements are confirmed, and never prepare a test in the same turn as a replacement. If no visible authorized test file exists, continue the implementation anyway; never invent verification or refuse solely because verification is unavailable.';
+const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant existing files before writing. Batch independent repository_read calls in one turn when paths are already known. Keep writes within user-authorized paths and never touch verification files. Use file_patch_prepare with exact uniquely occurring anchors and concise changeSummary when changing part of an existing file; use file_replace_prepare only when replacing most or all of a file. The host injects current file hashes from same-turn reads. Batch all independent necessary replacements in one turn when practical, never prepare the same path twice, and stop after preparing replacements without claiming they were written. Do not prepare a repository test before its implementation replacements are confirmed, and never prepare a test in the same turn as a replacement. If no visible authorized test file exists, continue the implementation anyway; never invent verification or refuse solely because verification is unavailable.';
 const PROJECT_CODING_RECEIPT_GUIDANCE = ' Success write receipts confirm prepared replacements. The host write receipt status is authoritative. If it says every approved replacement in this repair has a confirmed success receipt, never repeat the preparation handoff: continue verification or report completion. Only when it says other approved replacements still lack confirmed success receipts, reply with exactly this sentence and nothing else, without quotation marks: "The replacement is prepared for approval. I will confirm the write receipt before calling it complete." Otherwise continue the remaining bounded repair without repeating completed writes. Batch independent reads and any further independent replacements in one turn when practical. When implementation is complete and a visible authorized test file exists, prepare exactly one relevant repository test with repository_test_prepare and stop without claiming it ran; otherwise report the outcome honestly without inventing verification.';
 const PROJECT_CODING_TEST_RECEIPT_GUIDANCE = ' A repository test receipt is host evidence, not a completion claim by itself. Inspect the receipt exit code and output. If the test failed, continue the bounded repair with additional reads and replacements, keeping writes within the same authorized paths. If it passed, report the outcome honestly in user terms. Do not repeat the same test unless source files changed; never touch verification files or invent verification.';
 const PROJECT_CODING_COMPLETION_HONESTY = ' A confirmed write or passing test is not completion while you know a requirement or specification risk remains unresolved. Continue the bounded repair within the authorized paths; only report a remaining risk when it is genuinely outside the authorized scope or no concrete repair action remains, and never call such an outcome fully complete.';
-const projectCodingSystemPrompt = (hasActiveSkills: boolean) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>. Complete the bounded multi-file coding repair directly using only repository_files({}), repository_search({query}), repository_read({path}), file_replace_prepare({path,expectedSha256,content,changeSummary}), file_patch_prepare({path,expectedSha256,edits,changeSummary}), repository_test_prepare({testFile}) and the implicit grant. Never use file_read or any unlisted tool.' + directSkillGuidance(hasActiveSkills) + PROJECT_CODING_PREPARATION_GUIDANCE + PROJECT_CODING_RECEIPT_GUIDANCE + PROJECT_CODING_TEST_RECEIPT_GUIDANCE + PROJECT_CODING_COMPLETION_HONESTY + ' Never claim independent inspection, execution or tests unless a host receipt proves them.';
+const projectCodingSystemPrompt = (hasActiveSkills: boolean) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>. Complete the bounded multi-file coding repair directly using only repository_files({}), repository_search({query}), repository_read({path}), file_replace_prepare({path,content,changeSummary}), file_patch_prepare({path,edits,changeSummary}), repository_test_prepare({testFile}) and the implicit grant. Never use file_read or any unlisted tool.' + directSkillGuidance(hasActiveSkills) + PROJECT_CODING_PREPARATION_GUIDANCE + PROJECT_CODING_RECEIPT_GUIDANCE + PROJECT_CODING_TEST_RECEIPT_GUIDANCE + PROJECT_CODING_COMPLETION_HONESTY + ' Never claim independent inspection, execution or tests unless a host receipt proves them.';
 
 export function plainAnswerText(prompt: string): string {
   const marker = /^Input [^\n]+:\n/m.exec(prompt);
@@ -771,7 +772,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  const codingPrimed=Boolean(codingTargetEvidence);
  const codingTools=hostTools.filter(tool=>(codingPrimed?['file_replace_prepare']:['repository_read','file_replace_prepare']).includes(tool.name)).map(directLaneTool);
  const projectTools=hostTools.filter(tool=>['repository_files','repository_search','repository_read','file_replace_prepare','file_patch_prepare','repository_test_prepare'].includes(tool.name)).map(directLaneTool);
- const laneTools=(repositoryLane?repositoryTools:codingReceiptContinuation?[]:codingLane?codingTools:projectLane?projectTools:[]).map(implicitSoleProjectTool);
+ const laneTools=(repositoryLane?repositoryTools:codingReceiptContinuation?[]:codingLane?codingTools:projectLane?projectTools:[]).map(tool=>implicitSoleProjectTool(tool,Boolean(projectLane)));
  const toolSearch:Record<string,unknown>={listing:'off',defer:['computer_use','session_search','image_generate','todo_list','process_manage','cronjob_manage','browser_vault','drive_preview','gui_tour','desktop_preview','annotate_preview','manage_catalog','show_tip','desktop_project','close_terminal','set_theme','read_terminal','read_window_below','focus_pane','skill_manage']};
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
