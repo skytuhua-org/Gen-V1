@@ -149,6 +149,7 @@ interface CoverageThresholdConfig{
 
 export function coverageThresholdViolations(summary:CoverageScopeSummary,thresholds:{statements?:number;functions?:number;branches?:number},scopeName:string):string[]{
   const violations:string[]=[];
+  if(summary.files===0)violations.push(`${scopeName} coverage scope is absent from merged coverage (0 files)`);
   for(const key of ['statements','functions','branches'] as const){
     const minimum=thresholds[key];
     if(minimum===undefined)continue;

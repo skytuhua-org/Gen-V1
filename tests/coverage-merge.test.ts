@@ -163,6 +163,23 @@ describe('coverage shard aggregation (#3731)',()=>{
     expect(violations[0]).toContain('server-core statements coverage 85% is below the 85% threshold (16999/20000)');
     expect(violations[1]).toContain('server-core branches coverage 85% is below the 85% threshold (16999/20000)');
   });
+  it('fails closed when the configured server/core scope is absent',()=>{
+    const dir=mkdtempSync(join(tmpdir(),'cov-empty-scope-'));
+    try{
+      const sub=join(dir,'coverage-shard-1');
+      mkdirSync(sub,{recursive:true});
+      writeFileSync(join(sub,'coverage-final.json'),JSON.stringify({'/r/apps/web/a.ts':{
+        statementMap:{'1':{}},s:{'1':1},
+        fnMap:{'1':{}},f:{'1':1},
+        branchMap:{'0':{locations:[{}]}},b:{'0':[1]},
+      }}));
+      const output=join(dir,'out','coverage-final.json');
+      const summaryOutput=join(dir,'out','coverage-summary.json');
+      expect(()=>mergeCoverageShards(dir,[1],output,{summaryOutput,thresholdsPath:thresholdConfig(40)})).toThrow(/server-core coverage scope is absent from merged coverage \(0 files\)/);
+      expect(existsSync(summaryOutput)).toBe(true);
+    }finally{rmSync(dir,{recursive:true,force:true});}
+  });
+
   it('refuses to publish a partial aggregate when a shard is missing',()=>{
     const dir=fixture([1,2,4]);
     try{
