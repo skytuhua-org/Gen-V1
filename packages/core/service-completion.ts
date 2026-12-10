@@ -42,9 +42,9 @@ function completionEvidenceMessage(failure: CompletionEvidenceFailure): string {
   return 'current authorized source inputs are unavailable';
 }
 
-/** Verification completion evidence and assessment projection boundary. Source
- * preparation is asynchronous before the task_finish transaction; assessment
- * itself remains synchronous inside that transaction. */
+/** Completion readiness, verification evidence, and assessment projection
+ * boundary. Source preparation is asynchronous before the task_finish
+ * transaction; readiness checks and assessment remain synchronous inside it. */
 export class ServiceCompletion {
   constructor(private readonly deps: ServiceCompletionDeps) {}
 
