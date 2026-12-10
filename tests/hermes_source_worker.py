@@ -433,6 +433,17 @@ class ACPStreamParserFixture(unittest.TestCase):
                 self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
                 self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_orphan_function_tail_mismatched_close_does_not_swallow_reply(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":["{}"}'
+        valid = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        sample = malformed + tail + ' visible answer ' + valid
+        for pieces in ([sample], [sample[:len(malformed) + 20], sample[len(malformed) + 20:]]):
+            with self.subTest(piece_count=len(pieces)):
+                out = self.parse(pieces)
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
     def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
         malformed = '{"id":"x","type":"function" , }'
         pieces = [' ' * 50 for _ in range(1000)]
@@ -451,6 +462,7 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',
             malformed + ' "function":[{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}] answer',
             malformed + ' {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":["{}"} visible answer {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
         ]
         def shape(out):
             return (

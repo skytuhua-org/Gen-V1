@@ -586,11 +586,18 @@ class ACPStreamParser:
                         raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
                 elif char in "}]" and state["tail_stack"]:
                     expected = "}" if state["tail_stack"][-1] == "{" else "]"
-                    if char == expected:
-                        state["tail_stack"].pop()
-                        if not state["tail_stack"]:
-                            self.invalid_object = None
-                            return index + 1, None
+                    if char != expected:
+                        # A mismatched closer makes the continuation irreparably
+                        # malformed rather than merely incomplete. Suppress that
+                        # closer as part of the protocol fragment, then end the
+                        # fragment; otherwise an unclosed inner array can swallow
+                        # the entire public reply and every later valid bare call.
+                        self.invalid_object = None
+                        return index + 1, None
+                    state["tail_stack"].pop()
+                    if not state["tail_stack"]:
+                        self.invalid_object = None
+                        return index + 1, None
             elif char == "{":
                 state["depth"] += 1
             elif char == "}":
