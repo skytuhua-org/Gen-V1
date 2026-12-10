@@ -11,7 +11,7 @@ import {
 import type {PluginManifest} from './contracts.ts';
 import type {WorkerExit,WorkerLauncher,WorkerTransport} from './worker-transport.ts';
 export {assertWritableNamespaceDisjoint,createBackendWorkerLauncher,createSpawnWorkerLauncher} from './worker-transport.ts';
-export type {BackendWorkerOptions,SpawnWorkerOptions,WorkerExit,WorkerLauncher,WorkerTransport} from './worker-transport.ts';
+export type {WorkerExit,WorkerLauncher,WorkerTransport} from './worker-transport.ts';
 export {encodeWorkerFrame,WorkerFrameDecoder} from './worker-frame.ts';
 
 // M13 isolated extension lane. A worker is a separate owned process talking

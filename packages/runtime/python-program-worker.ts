@@ -17,7 +17,7 @@ import {
 export {
   PYTHON_PREFLIGHT_DIRECTORY_LIMITS, PYTHON_RETAINED_DATA_LIMITS,
   inspectPythonPrivateDirectory, inspectPythonRuntime, pythonProgramArguments, pythonRuntimeFingerprint,
-  type PythonPrivateDirectoryAccounting, type PythonRuntimeConfiguration, type PythonRuntimeInspection,
+  type PythonRuntimeConfiguration,
 } from './python-runtime-evidence.ts';
 
 const PLATFORM = 'linux-x64';

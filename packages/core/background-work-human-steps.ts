@@ -8,7 +8,7 @@ import { storedHumanAnswerReceipt, storedHumanStep, storedHumanSteps, storedRequ
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
-export interface BackgroundHumanStepScheduler {
+interface BackgroundHumanStepScheduler {
   resumeBlockedForWork(taskId: string, blockedReason: string): void;
   hostEvent(eventKind: string, correlationKey: string, hostEventId: string): unknown;
 }

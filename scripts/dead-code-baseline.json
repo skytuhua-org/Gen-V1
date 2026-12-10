@@ -45,5 +45,17 @@
   "hermes-runtime-boundary": [
     "types|packages/runtime-hermes/index.ts|HermesIntegrationConfig",
     "types|packages/runtime-hermes/index.ts|HermesLibraryAuthority"
+  ],
+  "inflight-round5-4329-round6-4347": [
+    "exports|tests/composer-catalog-host-fixture.ts|CATALOG_HOST_URL",
+    "exports|tests/verification-host-fixture.ts|VERIFICATION_HOST_URL",
+    "exports|packages/core/source-workbench-selection.ts|selectText",
+    "exports|packages/workspace/edit-journal-attribution.ts|editJournalCoverage",
+    "exports|packages/runtime/python-runtime-evidence.ts|noCheckpoint",
+    "exports|packages/core/read-sync-state.ts|invalidReadSyncState",
+    "exports|packages/core/tool-results-state.ts|parseStoredToolResultJson",
+    "exports|packages/core/tool-results-state.ts|storedToolResultValue",
+    "types|packages/core/agent-work.ts|AgentWorkChildUsageSink",
+    "types|packages/workspace/git-history-snapshots.ts|HistoryComparison"
   ]
 }
