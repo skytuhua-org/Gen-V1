@@ -185,7 +185,7 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
   const auxiliary = extractionAdapter((input, callbacks) => {
     const cut = extractionCut(input), source = cut.sources.find(source => source.content.includes('SQLite'))!;
     callbacks.onEvent({ ...input, type: 'assistant.message', messageId: 'proposal', content: JSON.stringify([{ kind: 'DECISION', text: 'SQLite is the selected project persistence mechanism.', sourceRefs: [source.id] }]) });
-    callbacks.onEvent({ ...input, type: 'usage', usage: { inputTokens: 40, outputTokens: 12, cost: 0.002 } });
+    callbacks.onEvent({ ...input, type: 'usage', usage: { inputTokens: 40, outputTokens: 12, cacheReadTokens: 25, cacheWriteTokens: 5, cost: 0.002 } });
     callbacks.onEvent({ ...input, type: 'settled' });
   });
   const factory = vi.fn((_job: MemoryExtractionJob) => auxiliary.runtime), f = await fixture({ memoryExtractionRuntimeFactory: factory });
@@ -207,7 +207,7 @@ it('extracts only the actual settled run through a fresh pinned tool-free auxili
   const current = await f.currentAccess(), view = f.service.projectMemory.read(current);
   expect(view.items).toHaveLength(1); expect(view.items[0].item).toMatchObject({ state: 'PROPOSED', assertedBy: { kind: 'AGENT' }, text: 'SQLite is the selected project persistence mechanism.' });
   expect(f.service.projectMemory.accepted(current)).toEqual([]);
-  expect(f.service.projectMemory.usage(current).extraction).toMatchObject({ modelCalls: 1, inputTokens: 40, outputTokens: 12, cost: 0.002, pending: 0 });
+  expect(f.service.projectMemory.usage(current).extraction).toMatchObject({ modelCalls: 1, inputTokens: 40, outputTokens: 12, cacheReadTokens: 25, cacheWriteTokens: 5, cost: 0.002, pending: 0 });
   f.callbacks().onEvent({ ...foreground, type: 'settled' });
   await f.service.deliverOutbox('thread'); expect(factory).toHaveBeenCalledOnce();
 });
@@ -268,7 +268,7 @@ it('recovers orphaned auxiliary reservations without replaying inference or eras
   });
   await f.service.recover();
   expect(factory).not.toHaveBeenCalled();
-  expect(f.service.projectMemory.usage(await f.currentAccess()).extraction).toMatchObject({ modelCalls: 1, inputTokens: null, outputTokens: null, cost: null, pending: 0 });
+  expect(f.service.projectMemory.usage(await f.currentAccess()).extraction).toMatchObject({ modelCalls: 1, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null, pending: 0 });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'memory-schedule:interrupted')).toMatchObject({ settled: true, interrupted: true, usage: { modelCalls: 0 } });
   expect(f.store.get('projectMemoryAuxiliaryUsage', 'interrupted-model-call')).toMatchObject({ settled: false, interrupted: true, usage: { modelCalls: 1, inputTokens: null, outputTokens: null, cost: null } });
 });

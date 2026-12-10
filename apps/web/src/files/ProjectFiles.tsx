@@ -17,7 +17,8 @@ import { FilesView, displayFilePath, type FilesEntry } from "./FilesView";
 import type { FileMenuAction } from "./FileContextMenu";
 import { FilesMarkdownPreview } from "./MarkdownPreview";
 import { isMarkdownFileName } from "./markdown-references";
-import { parseSourceLines, ProjectTextPreview } from "./ProjectTextPreview";
+import { ProjectTextPreview } from "./ProjectTextPreview";
+import { parseSourceLines } from "./text-preview-layout";
 import {
 	FilesModeToggle,
 	imageModeOptions,

@@ -30,7 +30,7 @@ export function preview(text: string): string {
   for (const part of text) {const size = Buffer.byteLength(part); if (bytes + size > WORKBENCH_LIMITS.maxPreviewBytes) break; value += part; bytes += size;}
   return value;
 }
-export function selectText(source: SelectedSourceV1, text: string): string {
+function selectText(source: SelectedSourceV1, text: string): string {
   let selected: string;
   if (source.kind === 'MESSAGE') {
     const {start, end, selectedTextDigest} = source.range;

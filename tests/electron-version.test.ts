@@ -27,7 +27,7 @@ describe('readPackageElectronVersion', () => {
   });
 
   it('reads the repository package.json by default', () => {
-    expect(readPackageElectronVersion()).toBe('45.5.0');
+    expect(readPackageElectronVersion()).toBe('45.6.1');
   });
 
   it.each([
@@ -59,17 +59,17 @@ describe('readPackageElectronVersion', () => {
 
 describe('electronBuildInputPin', () => {
   it('returns the reviewed pin for the keyed Electron version', () => {
-    expect(electronBuildInputPin('45.5.0')).toEqual({
-      version: '45.5.0',
+    expect(electronBuildInputPin('45.6.1')).toEqual({
+      version: '45.6.1',
       headers: {
-        name: 'node-v45.5.0-headers.tar.gz',
-        sha256: '6b1293280e4edd9a106ca34e22ffeb1c5cadeee5b474c5ac8b180fbf20eac81d',
-        url: 'https://artifacts.electronjs.org/headers/dist/v45.5.0/node-v45.5.0-headers.tar.gz',
+        name: 'node-v45.6.1-headers.tar.gz',
+        sha256: 'd8770b151d5c252ba2808c19cca3caefc38e862df02bfba6b0b187e932127989',
+        url: 'https://artifacts.electronjs.org/headers/dist/v45.6.1/node-v45.6.1-headers.tar.gz',
       },
       nodeLib: {
         name: 'win-x64/node.lib',
-        sha256: 'c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156',
-        url: 'https://artifacts.electronjs.org/headers/dist/v45.5.0/win-x64/node.lib',
+        sha256: '27dd137ec0edade74bbd9499a6e7927bc07586f32355e262ef2e4b0054c477f5',
+        url: 'https://artifacts.electronjs.org/headers/dist/v45.6.1/win-x64/node.lib',
       },
     });
   });

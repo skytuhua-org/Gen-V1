@@ -25,7 +25,7 @@ type Rectangle = { left: number; top: number; width: number; height: number };
 let rendererPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | undefined;
 
 /** Vite emits a local worker asset. No CDN, PDF iframe, scripting manager or annotation DOM. */
-export function loadPdfRenderer() {
+function loadPdfRenderer() {
   return rendererPromise ??= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([renderer, worker]) => {
     renderer.GlobalWorkerOptions.workerSrc = worker.default; return renderer;
   }).catch(error => { rendererPromise = undefined; throw error; });
@@ -63,7 +63,6 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
   return bytes;
 }
 
-export { createPdfDraft } from './pdf-draft';
 
 const message = (error: unknown) => errorMessage(error, 'The PDF preview could not be displayed.');
 const destroy = (task: PDFDocumentLoadingTask) => { void task.destroy().catch(() => {}); };
