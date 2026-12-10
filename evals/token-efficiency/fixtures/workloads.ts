@@ -591,6 +591,34 @@ export async function solve(input) {
           ],
         },
       ],
+      [
+        'object-leaf-replacement-provenance-cycles',
+        {
+          documents: [
+            { name: 'base', text: '{"mode":"safe","nested":{"a":1,"deep":{"x":true}},"leaf":1,"arr":[1],"obj":{"keep":true}}' },
+            { name: 'middle', text: '{"nested":null,"leaf":{"nestedLeaf":2},"arr":{"wrapped":false},"obj":false}' },
+            { name: 'overlay', text: '{"nested":{"b":0},"leaf":null,"arr":[0],"obj":{"z":"last"}}' },
+          ],
+        },
+        {
+          config: {
+            arr: [0],
+            leaf: null,
+            mode: 'safe',
+            nested: { b: 0 },
+            obj: { z: 'last' },
+          },
+          provenance: {
+            arr: 'overlay',
+            leaf: 'overlay',
+            mode: 'base',
+            'nested.b': 'overlay',
+            'obj.z': 'overlay',
+          },
+          migrations: [],
+          diagnostics: [],
+        },
+      ],
     ],
   ],
   [
