@@ -75,8 +75,7 @@ it('restarts an approved-but-undispatched operation through resume', async () =>
   // the normal path, and the recorded receipt is queued for delivery.
   await vi.waitFor(() => expect(x.calls).toEqual([op.id]));
   expect(x.store.get<Operation>('operation', op.id)!.status).toBe('succeeded');
-  // The recorded receipt is delivered once through the normal outbox path after the active resume turn settles.
-  x.finish(x.adapter.runs.at(-1)!);
+  // The recorded receipt is host evidence and enters the active resume turn once.
   await vi.waitFor(() => expect(x.adapter.runs.some(run => run.inputIds?.includes('operation-result:' + op.id))).toBe(true));
 });
 
@@ -190,7 +189,7 @@ it('re-delivers a recorded operation result once and never re-queues a handled i
   await vi.waitFor(() => expect(x.store.get<Record<string, unknown>>('outbox', receipt.id)?.status).toBe('handled'));
 });
 
-it('defers operation receipts until the active run settles while preserving steering', async () => {
+it('delivers active-run operation receipts after prioritizing user steering', async () => {
   const x = await setup();
   x.finish(x.adapter.runs.at(-1)!);
   await x.send('message.send', { content: 'start an active turn', modelId: 'test/model' }, x.threadId);
@@ -203,13 +202,10 @@ it('defers operation receipts until the active run settles while preserving stee
   const steering = x.seedInput({ content: 'user steering while the run is active' });
   const activeCount = x.adapter.runs.length;
   await x.service.deliverOutbox(x.threadId);
-  expect(x.adapter.runs.length).toBe(activeCount + 1);
-  expect(x.adapter.runs.at(-1)!.inputIds).toEqual([steering.id]);
-  expect(x.store.get<Record<string, unknown>>('outbox', receipt.id)).toMatchObject({ status: 'persisted', runId: null });
-  x.finish(x.adapter.runs.at(-1)!);
-  await x.service.deliverOutbox(x.threadId);
-  await vi.waitFor(() => expect(x.store.get<Record<string, unknown>>('outbox', receipt.id)?.status).not.toBe('persisted'));
-  await vi.waitFor(() => expect(x.adapter.runs.some(run => run.inputIds?.includes(receipt.id))).toBe(true));
+  expect(x.adapter.runs.length).toBe(activeCount + 2);
+  expect(x.adapter.runs.at(-2)!.inputIds).toEqual([steering.id]);
+  expect(x.adapter.runs.at(-1)!.inputIds).toEqual([receipt.id]);
+  expect(x.store.get<Record<string, unknown>>('outbox', receipt.id)).toMatchObject({ status: 'processing' });
 });
 
 it('retains a claimed write-hook receipt across restart without re-offering it', async () => {

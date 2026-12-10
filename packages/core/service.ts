@@ -2310,7 +2310,10 @@ export class Service {
     // by the same model run is already queued or running; unapproved user
     // decisions, unrelated operations and legacy records never create this wait.
     if (!activeRun) return !this.fileReplacementReceiptWaiting(input);
-    return !input.id.startsWith('operation-result:') && !input.completedWrite && !input.hookDiagnostic && input.sendMode !== 'AFTER_CURRENT';
+    // Ordinary operation receipts are host evidence, not user steering. Only
+    // completed-write hook custody and explicit after-current input must wait
+    // for an idle source turn.
+    return !input.completedWrite && !input.hookDiagnostic && input.sendMode !== 'AFTER_CURRENT';
   }
   /** A failed preparation is recoverable only with local proof that the
    * runtime call was never entered. A dispatched input remains ambiguous. */
@@ -2358,14 +2361,20 @@ export class Service {
     const preparingEpoch=thread.epoch;
     let requestContextId:string|undefined;
     let separatedSourceInputs = false;
+    let deferredActiveReceipts = false;
     let sourceInputs: Outbox[] = [];
     try{
     if(preparing&&this.options.prepareWorkspace){const captured=thread;await this.options.prepareWorkspace(thread);thread=this.thread(threadId);if(thread.epoch!==captured.epoch||thread.runId!==captured.runId||thread.status!==captured.status)throw new HarnessError('CANCELLED_RUN','The task changed while preparing its workspace.');}
     const eligible=this.store.all<Outbox>('outbox',threadId).filter(i=>this.outboxInputEligible(i,Boolean(thread.runId)));
-    separatedSourceInputs = eligible.some(input=>input.sourceRefs?.length);
-    const operationReceiptBatch = eligible.length > 1 && eligible.every(input => input.id.startsWith('operation-result:') && !input.sourceRefs?.length && !input.ciFailure)
-      && (eligible.every(input => input.completedWrite) || eligible.every(input => !input.completedWrite));
-    const inputs=this.requestContextEnabled()||separatedSourceInputs?(operationReceiptBatch?eligible.slice(0,32):eligible.slice(0,1)):eligible;if(!inputs.length)return;
+    const activeSteering=thread.runId?eligible.filter(input=>!input.id.startsWith('operation-result:')):[];
+    deferredActiveReceipts=activeSteering.length>0&&activeSteering.length<eligible.length;
+    // User steering keeps priority during an active turn; host receipts follow
+    // in a separate receipt-only admission so bounded lanes never confuse them.
+    const selectable=deferredActiveReceipts?activeSteering:eligible;
+    separatedSourceInputs = selectable.some(input=>input.sourceRefs?.length);
+    const operationReceiptBatch = selectable.length > 1 && selectable.every(input => input.id.startsWith('operation-result:') && !input.sourceRefs?.length && !input.ciFailure)
+      && (selectable.every(input => input.completedWrite) || selectable.every(input => !input.completedWrite));
+    const inputs=this.requestContextEnabled()||separatedSourceInputs?(operationReceiptBatch?selectable.slice(0,32):selectable.slice(0,1)):selectable;if(!inputs.length)return;
     const receiptBatchCustody = inputs.length > 1 && operationReceiptBatch;
     const custodyContent = receiptBatchCustody ? inputs.map(input => 'Input ' + input.id + ':\n' + input.content).join('\n\n') : inputs[0].content;
     sourceInputs = inputs.filter(input => input.sourceRefs?.length);
@@ -2482,7 +2491,7 @@ export class Service {
       else throw error;
     }finally{if(preparing)this.mainAdmissions.delete(threadId);}
     const activeRun = this.thread(threadId).runId;
-    if((this.requestContextEnabled()||separatedSourceInputs)&&this.store.all<Outbox>('outbox',threadId).some(input=>this.outboxInputEligible(input,Boolean(activeRun))))await this.deliverInputs(threadId);
+    if((this.requestContextEnabled()||separatedSourceInputs||deferredActiveReceipts)&&this.store.all<Outbox>('outbox',threadId).some(input=>this.outboxInputEligible(input,Boolean(activeRun))))await this.deliverInputs(threadId);
   }
   private runtimeFailure(ctx: RunContext, error: unknown): void {
     if (this.closed) return;
