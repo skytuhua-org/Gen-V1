@@ -542,7 +542,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
-  expect(projectReceiptLane.systemPrompt).toContain('without repeating completed writes or re-reading files solely to confirm success');
+  expect(projectReceiptLane.systemPrompt).toContain('without repeating completed writes');
+  expect(projectReceiptLane.systemPrompt).toContain('never re-read a same-turn prepared file');
   expect(projectReceiptLane.systemPrompt).toContain('Host write receipts are authoritative');
   expect(projectReceiptLane.systemPrompt).toContain('While approved replacements lack confirmed success receipts');
   expect(projectReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
