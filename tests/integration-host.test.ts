@@ -28,6 +28,16 @@ it('retains only the lane-selected read-only repository tools while disabling in
  expect(settings.plainAnswerLane).toBe(true);expect(settings.answerLane).toBe('readonly-repository');expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.projectRoot).toBeUndefined();
  expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['repository_read','repository_search']);
 });
+it('retains the lane-selected writable project tools while disabling integrations',async()=>{
+ const {host,store,thread,root}=await setup(undefined,true);
+ const grant={id:'project',kind:'project' as const,threadId:thread.id,path:root,label:'project',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ store.internal('fixture.grant',thread.id,()=>store.put('resource',grant.id,thread.id,grant));
+ const prompt='Repair this multi-file inventory reconciliation project. Implement every requirement in docs/reconcile-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing modules instead of bypassing the project structure. Keep input objects immutable, including nested arrays and rows. You may edit src/index.mjs, src/normalize.mjs, src/reconcile.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched. In docs/implementation-notes.md record concise provenance for the implemented rules and any remaining assumptions.';
+ const input:StartRun={threadId:thread.id,runId:thread.runId!,epoch:thread.epoch,inputId:'project-input',prompt,modelId:thread.modelId!,accountId:null,sessionPath:null,resources:[grant]};
+ const settings=await host.settingsFor(input);
+ expect(settings.plainAnswerLane).toBe(true);expect(settings.answerLane).toBe('project-coding');expect(settings.integrations).toEqual({enabled:[],ponytailMode:'off'});expect(settings.projectRoot).toBeUndefined();
+ expect(settings.hostTools?.map(tool=>tool.name).sort()).toEqual(['file_replace_prepare','repository_files','repository_read','repository_search','repository_test_prepare']);
+});
 it('uses only current stored thread authority and refuses tool-supplied account or path choices',async()=>{
  const {host}=await setup();await expect(host.additionalTool({name:'integration_list',args:{accountId:'foreign'}},{threadId:'owner',runId:'active-run',epoch:3})).rejects.toThrow(/arguments/i);
  await expect(host.additionalTool({name:'integration_list',args:{}},{threadId:'owner',runId:'old-run',epoch:3})).rejects.toThrow(/owner|stale|run/i);
