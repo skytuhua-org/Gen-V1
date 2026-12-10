@@ -558,7 +558,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     store.put('outbox', 'operation-result:operation-two', input.threadId, { id: 'operation-result:operation-two', threadId: input.threadId });
     store.put('operation', 'operation-two', input.threadId, {
       id: 'operation-two', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
-      args: { resourceId: project.id, path: 'src/normalize.mjs', content: 'fixed', expectedSha256: 'before' },
+      args: { resourceId: project.id, path: 'src/normalize.mjs', edits: [{ find: 'broken', replace: 'fixed' }], expectedSha256: 'before' },
       resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
     });
   });
