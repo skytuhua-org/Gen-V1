@@ -96,8 +96,15 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
     if incremental_persistence_failed or not scoped_prepare_handoff_terminal(result):
         return False
     messages = result.get("messages") or []
-    write_prepared = any(scoped_prepared_replacement(message) for message in messages)
-    test_prepared = any(project_prepared_test(message) for message in messages)
+    # Prepared operations remain in the resumed session history after their
+    # executor receipts arrive. Only a preparation after the latest user input
+    # belongs to this turn; otherwise every receipt continuation would be
+    # overwritten with the original preparation handoff.
+    last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
+    write_indexes = [index for index, message in enumerate(messages) if scoped_prepared_replacement(message)]
+    test_indexes = [index for index, message in enumerate(messages) if project_prepared_test(message)]
+    write_prepared = bool(write_indexes) and max(write_indexes) > last_user
+    test_prepared = bool(test_indexes) and max(test_indexes) > last_user
     if write_prepared == test_prepared:
         return False
     handoff = SCOPED_WRITE_HANDOFF if write_prepared else PROJECT_TEST_HANDOFF
@@ -105,6 +112,12 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
         if isinstance(message, dict) and message.get("role") == "assistant":
             message["content"] = handoff
             break
+    # Upstream stamps the pending-tool recovery as a loop_error before this host
+    # boundary can recognize the prepared operation. A positive handoff is a
+    # coherent non-failure terminal envelope, so those verdict fields must not
+    # survive merely because `failed` was reset.
+    for key in ("error", "failure_reason", "failure_retryable"):
+        result.pop(key, None)
     result.update(final_response=handoff, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
     return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})

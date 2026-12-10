@@ -533,7 +533,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('Batch independent reads and any further independent replacements');
-  expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
+  expect(projectReceiptLane.systemPrompt).toContain('still lack confirmed success receipts');
   expect(projectReceiptLane.systemPrompt).toContain('host write receipt status is authoritative');
   expect(projectReceiptLane.systemPrompt).toContain('never repeat the preparation handoff');
   expect(projectReceiptLane.systemPrompt).toBe(multiFile.systemPrompt);
@@ -542,6 +542,14 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).answerLane).toBe('project-coding');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).answerLane).toBe('project-coding');
+
+  store.internal('fixture.projectReceiptNaturalCompletion', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'All approved replacements are written.',
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).answerLane).toBe('project-coding');
+  store.internal('fixture.restoreProjectReceiptHandoff', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
+    ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The replacement is prepared for approval. I will confirm the write receipt before calling it complete.',
+  }));
 
   store.internal('fixture.projectBatchReceipt', input.threadId, () => {
     store.put('outbox', 'operation-result:operation-two', input.threadId, { id: 'operation-result:operation-two', threadId: input.threadId });
