@@ -266,7 +266,10 @@ it('resolves a crash-before-write commit step to not-applied and retries under a
  expect(inspected?.steps.commit.state).toBe('not-applied');
  // A prepared journal proves the write never began, but same-id re-execution
  // replays the sticky record, so the retry must use the next generation.
- const statuses=[status(),status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]}),status({files:[],head:next,revision:nextRevision})];
+ const staged=status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]});
+ // After the crash the worktree still holds the confirmed staged index, so
+ // every pre-commit status read carries the post-stage revision.
+ const statuses=[staged,staged,status({files:[],head:next,revision:nextRevision})];
  let index=0;
  vi.mocked(projects.gitStatus).mockImplementation(async()=>statuses[Math.min(index++,statuses.length-1)]!);
  vi.mocked(outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
@@ -274,8 +277,8 @@ it('resolves a crash-before-write commit step to not-applied and retries under a
   return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
  });
  vi.mocked(outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
-  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
-  if(id==='publish-1:commit')return{status:'prepared' as const,type:'project.commit'};
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage',result:{revision:stagedRevision}};
+  if(id==='publish-1:commit')return{status:'prepared' as const,type:'project.commit',revision:stagedRevision};
   return null;
  });
  vi.mocked(outcomes.execute).mockClear();
@@ -393,6 +396,62 @@ it('refuses to continue when the staged content changed after the review',async(
  const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
  await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
  expect(execute).not.toHaveBeenCalled();
+});
+
+it('refuses crash-before-commit resume when the staged content mutated before any commit envelope exists',async()=>{
+ // Crash window: staging journaled confirmed but the host died before the
+ // commit envelope was created. The confirmed stage outcome's post-stage
+ // revision is the only exact evidence; content mutated after the interruption
+ // must never be committed and pushed by the recovery.
+ const fixture=await uncertainFixture({status:'prepared',type:'project.commit'});
+ await fixture.publish.inspectOperation('project','thread');
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({revision:'e'.repeat(64),files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]}));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage',result:{revision:stagedRevision}};
+  return null;
+ });
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(execute).not.toHaveBeenCalled();
+});
+
+it('refuses crash-before-commit resume when no exact post-stage evidence exists',async()=>{
+ // A confirmed stage journal without its post-stage status result cannot bind
+ // the resume: refuse rather than commit whatever the mutable worktree holds.
+ const fixture=await uncertainFixture({status:'prepared',type:'project.commit'});
+ await fixture.publish.inspectOperation('project','thread');
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]}));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage'};
+  return null;
+ });
+ const execute=vi.mocked(fixture.outcomes.execute);execute.mockClear();
+ await expect(fixture.publish.execute('project',validRequest)).rejects.toMatchObject({code:'REVISION_CHANGED'});
+ expect(execute).not.toHaveBeenCalled();
+});
+
+it('resumes the crash-before-commit window bound to the confirmed stage outcome evidence',async()=>{
+ // Positive control for the same window: intact staged content matching the
+ // stage outcome's post-stage revision resumes and completes normally.
+ const fixture=await uncertainFixture({status:'prepared',type:'project.commit'});
+ await fixture.publish.inspectOperation('project','thread');
+ const staged=status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]});
+ const statuses=[staged,staged,status({files:[],head:next,revision:nextRevision})];
+ let index=0;
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>statuses[Math.min(index++,statuses.length-1)]!);
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage',result:{revision:stagedRevision}};
+  return null;
+ });
+ vi.mocked(fixture.outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ vi.mocked(fixture.outcomes.execute).mockClear();
+ const resumed=publishOperationV1Schema.parse(await fixture.publish.execute('project',validRequest));
+ // No commit envelope ever existed, so the first-generation commit id is used.
+ expect(vi.mocked(fixture.outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id)).toEqual(['publish-1:commit','publish-1:pr']);
+ expect(resumed.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}});
 });
 
 it('fences recovered commits: an inspect-resolved commit refuses later unreviewed heads',async()=>{

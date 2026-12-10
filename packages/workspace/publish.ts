@@ -51,6 +51,12 @@ function storedPublishOperation(store: Store, id: string): PublishOperationV1 | 
 function storedPublishOperations(store: Store, threadId: string): PublishOperationV1[] {
   return publishRows(store, kind, threadId).map(row => checkedPublishOperation(row.value, row.id, row.threadId));
 }
+// A confirmed stage outcome result is the post-stage git status; its revision
+// is the exact index state the stage write left behind.
+function postStageEvidenceRevision(result: unknown): string | undefined {
+  const revision = (result as { revision?: unknown } | null | undefined)?.revision;
+  return typeof revision === 'string' ? revision : undefined;
+}
 
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const duplicate = () => new HarnessError('DUPLICATE_COMMAND', 'Command ID reused with different content');
@@ -335,16 +341,25 @@ export class PublishService {
         // Once our own staging is journaled, the index revision legitimately
         // differs from the review; the head and file-selection invariants still
         // bind every byte the retry can commit.
-        const stagedAlready = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'))?.status === 'confirmed';
+        const stageJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'));
+        const stagedAlready = stageJournal?.status === 'confirmed';
         if (resumedStatus.head !== request.head || (!stagedAlready && resumedStatus.revision !== request.revision))
           throw new HarnessError('REVISION_CHANGED', 'The reviewed working copy changed. Refresh before publishing.');
         if (stagedAlready) {
           // Staging explains revision drift, but the commit envelope payload
           // pinned the exact post-staging index state when the original run
           // reached it: any later edit or restage moves the revision, and the
-          // retry must never commit content the review never covered.
+          // retry must never commit content the review never covered. In the
+          // crash-before-commit window no commit envelope exists yet, so the
+          // confirmed stage outcome's own post-stage status result is the only
+          // exact evidence; without it the resume must refuse rather than
+          // commit whatever the mutable worktree currently holds.
           const commitJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'commit'));
-          if (commitJournal?.revision !== undefined && resumedStatus.revision !== commitJournal.revision)
+          const postStageRevision = postStageEvidenceRevision(stageJournal?.result);
+          const pinnedRevision = commitJournal?.revision ?? postStageRevision;
+          if (pinnedRevision === undefined)
+            throw new HarnessError('REVISION_CHANGED', 'The staged content outcome evidence is incomplete. Refresh before publishing.');
+          if (resumedStatus.revision !== pinnedRevision)
             throw new HarnessError('REVISION_CHANGED', 'The staged content changed after the review. Refresh before publishing.');
         }
         const paths = resumedStatus.files.map((file) => file.path);
