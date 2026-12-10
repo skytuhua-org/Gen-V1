@@ -260,6 +260,36 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
 
+    def test_pending_tool_result_canonicalizes_prepared_repository_test(self):
+        handoff = self.worker_module.PROJECT_TEST_HANDOFF
+        prepared = {'role': 'tool', 'tool_name': 'repository_test_prepare', 'content': json.dumps({'id': 'operation-test', 'kind': 'repository.test', 'status': 'prepared'})}
+        assistant = {'role': 'assistant', 'content': 'test is ready'}
+        result = {'messages': [assistant, prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(result))
+        self.assertEqual(result['final_response'], handoff)
+        self.assertEqual(assistant['content'], handoff)
+        mixed = {'messages': [dict(assistant), dict(prepared), {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}],
+                 'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(mixed))
+
+
+    def test_host_tools_create_a_resolvable_harness_toolset(self):
+        from tools.registry import registry
+        from toolsets import resolve_toolset
+        worker = self.worker_module.Worker()
+        worker.registry = registry
+        try:
+            worker.register_host_tools([{'name': 'repository_read', 'description': 'fixture read', 'parameters': {'type': 'object', 'properties': {}}}])
+            self.assertIn('repository_read', resolve_toolset('harness'))
+            worker.register_host_tools([])
+            self.assertNotIn('repository_read', resolve_toolset('harness'))
+        finally:
+            for name in list(worker.host_names):
+                registry.deregister(name)
+            worker.host_names.clear()
+
+
 class ContextCaptureFixture(unittest.TestCase):
     def setUp(self):
         spec = importlib.util.spec_from_file_location("context_capture_fixture", ROOT / "packages/runtime-hermes/context_capture.py")
