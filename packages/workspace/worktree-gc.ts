@@ -11,13 +11,13 @@ import type { WorkspaceBinding } from "./tools.ts";
  * been inactive for this long. The maturity window is the uncertainty budget:
  * a thread whose state is being recovered or resumed stays protected because
  * any terminal write to it is newer than the cutoff (#3701). */
-export const WORKTREE_GC_MATURITY_MS = 24 * 60 * 60 * 1000;
+const WORKTREE_GC_MATURITY_MS = 24 * 60 * 60 * 1000;
 export const WORKTREE_GC_BATCH_LIMIT = 64;
 /** Receipts persist one bounded record per run so operators can see what was
  * collected, deferred or preserved without user content or private paths. */
-export const WORKTREE_GC_RECEIPT_LIMIT = 200;
+const WORKTREE_GC_RECEIPT_LIMIT = 200;
 
-export type WorktreeGcOutcome =
+type WorktreeGcOutcome =
   | "removed"
   | "would-remove"
   | "active-thread"
@@ -30,7 +30,7 @@ export type WorktreeGcOutcome =
   | "unverified"
   | "failed";
 
-export interface WorktreeGcEntry {
+interface WorktreeGcEntry {
   workspaceId: string;
   threadId: string;
   outcome: WorktreeGcOutcome;

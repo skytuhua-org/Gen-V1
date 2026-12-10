@@ -1,3 +1,4 @@
+import {readFileSync} from 'node:fs';
 import {expect, it, vi} from 'vitest';
 import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
@@ -51,4 +52,9 @@ it('skips the global settings write only while a project default exists', () => 
   expect(pickWritesGlobalDefault({projectDefault: {modelId: 'gpt-5'}})).toBe(false);
   expect(pickWritesGlobalDefault({projectDefault: null})).toBe(true);
   expect(pickWritesGlobalDefault({})).toBe(true);
+});
+
+it('keeps the project-default global-write fence in the App wiring', () => {
+  const app = readFileSync(new URL('../apps/web/src/App.tsx', import.meta.url), 'utf8');
+  expect(app).toContain('if(!markExplicitModelChoice())return;');
 });

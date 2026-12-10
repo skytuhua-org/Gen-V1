@@ -3,7 +3,7 @@
 // returns a CONFLICT apply result naming notes.txt; ?mode=disabled uses the
 // real disabledCheckpointAdapter restore seam (enabled:false + reason note).
 // Adapter calls are mirrored to window.__restoreCalls for order assertions.
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {FileCheckpoints} from '../../apps/web/src/FileCheckpoints';
 import {disabledCheckpointAdapter,type CheckpointOwner,type FileCheckpoint,type FileCheckpointAdapter} from '../../apps/web/src/file-checkpoint-api';
 import {RecordedDiffPanel} from '../../apps/web/src/WorkspacePanelBodies';
@@ -47,4 +47,4 @@ function Fixture(){
     recorded={<RecordedDiffPanel snapshot={snapshot} threadId="task-thread" preferences={DEFAULT_PREFERENCES}/>}/>
   </section></div></main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

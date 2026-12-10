@@ -12,6 +12,7 @@ import type {Thread} from '../packages/contracts/index.ts';
 import {copyBoundGitMetadata,withPathGuard} from '../packages/core/file-access.ts';
 import {directoryIdentity,importGitFamily,withLegacyGitView,type PrivateGitFamily} from '../packages/workspace/git-storage.ts';
 
+// Real Git/import process cases measured below 14s on the Windows shard; 30s keeps margin without a minute-long mask.
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
 async function fixture(){
@@ -40,7 +41,7 @@ it('imports once into protected private bare storage and creates three independe
  const committed=await f.tools.gitAction(f.projectId,'one',{type:'commit',message:'Managed fixture',revision:status.revision});expect(committed.head).not.toBe(status.head);
  const branched=await f.tools.gitAction(f.projectId,'one',{type:'branch',name:'fixture/independent',revision:committed.revision});expect(branched.branch).toBe('fixture/independent');
  expect((await f.tools.gitStatus(f.projectId,'two')).files).toHaveLength(0);expect((await f.tools.gitStatus(f.projectId,'three')).head).toBe(status.head);expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('base\n');
-},60000);
+},30000);
 it('does not consume original metadata after private import and ignores dependency bulk for managed status',async()=>{
  const f=await fixture(),binding=await f.add('one');await rename(join(f.path,'.git'),join(f.path,'original-metadata'));
  await mkdir(join(binding.path,'node_modules'));for(let start=0;start<10010;start+=100)await Promise.all(Array.from({length:Math.min(100,10010-start)},(_,i)=>writeFile(join(binding.path,'node_modules',String(start+i)),'dependency')));
@@ -48,14 +49,14 @@ it('does not consume original metadata after private import and ignores dependen
  expect(status.files).toEqual([expect.objectContaining({path:'new.bin',untracked:true,binary:true})]);
  await f.tools.gitAction(f.projectId,'one',{type:'stage',paths:['new.bin'],revision:status.revision});await writeFile(join(binding.path,'new.bin'),Buffer.from([0,5,2,3]));const binary=await f.tools.gitStatus(f.projectId,'one');
  expect(binary.files[0]?.binary).toBe(true);expect(binary.diff).toContain('Binary files');expect(binary.diff).toMatch(/index [0-9a-f]{40}\.\.[0-9a-f]{40}/);expect(binary.diff).not.toContain('GIT binary patch');
-},60000);
+},30000);
 it('keeps original bindings in place, reports tracked-only coverage and rejects legacy mutations',async()=>{
  const f=await fixture();await writeFile(join(f.path,'one.txt'),'legacy change\n');await writeFile(join(f.path,'untracked.txt'),'hidden from tracked projection');
  const status=await f.tools.gitStatus(f.projectId);expect(status).toMatchObject({mode:'legacy',gitWrite:false,untrackedIncluded:false});expect(status.diff).toContain('+legacy change');
  expect((await f.tools.binding(f.projectId)).path).toBe(f.path);expect(status.files.map(x=>x.path)).toEqual(['one.txt']);
  await expect(f.tools.gitAction(f.projectId,undefined,{type:'stage',paths:['one.txt'],revision:status.revision})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  f.git('commit','-qam','external');await rm(join(f.path,'one.txt'));expect((await f.tools.gitStatus(f.projectId)).files).toContainEqual(expect.objectContaining({path:'one.txt',worktree:'D'}));
-},60000);
+},30000);
 it.each(['identity','gitDirectoryIdentity','commonDirectoryIdentity']as const)('refuses stored %s substitution before managed Git starts',async(field)=>{
  const f=await fixture(),binding=await f.add('one'),saved=binding.workspace!;
  f.store.internal('fixture',null,()=>f.store.put('workspaceBinding',saved.id,'one',{...saved,[field]:{dev:'0',ino:'0'}}));
@@ -75,7 +76,7 @@ it('streams metadata beyond the unchanged ordinary snapshot budget with a bounde
  await expect(withPathGuard([{path:metadata,leaf:false,tree:true,readOnly:true}],signal,async()=>true)).rejects.toMatchObject({code:'RESOURCE_LIMIT'});
  await withPathGuard([{path:metadata,leaf:false,tree:true,readOnly:true,gitMetadataImport:true}],signal,async entries=>{expect(entries).toHaveLength(1);await copyBoundGitMetadata(entries[0]!,destination,signal,()=>{});});
  expect((await lstat(destination)).size).toBe(65*1024*1024);expect((await lstat(destination)).nlink).toBe(1);
-},60000);
+},30000);
 it('imports safe author and GitHub origin scalars and drops arbitrary source configuration',async()=>{
  const f=await fixture();f.git('remote','add','origin','https://github.com/example/project.git');f.git('config','credential.helper','DO_NOT_EXECUTE');f.git('config','core.worktree',join(f.root,'elsewhere'));f.git('config','maintenance.strategy','DO_NOT_EXECUTE');
  const binding=await f.add('one'),config=await readFile(join(binding.workspace!.commonDirectory,'config'),'utf8');
@@ -87,7 +88,7 @@ it('keeps a failed import unavailable and supports ordinary non-Git project sess
  await expect(f.add('broken')).rejects.toThrow();expect(f.store.get('workspaceGitFamily',f.projectId)).toBeNull();expect((await lstat(join(f.path,'.git'))).isDirectory()).toBe(true);
  const plain=join(f.root,'plain');await mkdir(plain);const result=await f.tools.connect({id:'plain',type:'workspace.project.connect',payload:{name:'Plain',path:plain}}),project=(result.result as {projects:{id:string;rootPath?:string}[]}).projects.find(p=>p.rootPath===plain)!;
  const thread={id:'plain',title:'Plain',projectId:project.id,projectName:'Plain',createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),status:'ready' as const,epoch:0,runId:null,modelId:null,sessionPath:null,kind:'main' as const};f.store.internal('fixture',null,()=>f.store.put('thread',thread.id,thread.id,thread));await expect(f.tools.prepareWorkspace(thread)).resolves.toBeUndefined();expect((await f.tools.binding(project.id,thread.id)).path).toBe(plain);
-},60000);
+},30000);
 it('refuses a legacy scratch view inside a broad source grant',async()=>{
  const f=await fixture();await f.add('one');const family=f.store.get<PrivateGitFamily>('workspaceGitFamily',f.projectId)!;
  await expect(withLegacyGitView(family,tmpdir(),undefined,'git',new AbortController().signal,async()=>true,await directoryIdentity(tmpdir()))).rejects.toThrow(/outside source grants/);
@@ -103,7 +104,7 @@ it('keeps incremental legacy objects out of the authoritative managed family',as
  await f.tools.gitAction(f.projectId,'one',{type:'stage',paths:['future.txt'],revision:before.revision});
  expect(execFileSync('git',['--git-dir='+common,'cat-file','blob',oid],{windowsHide:true,encoding:'utf8'})).toBe(wanted);
  execFileSync('git',['--git-dir='+common,'fsck','--full','--no-reflogs'],{windowsHide:true,stdio:'pipe'});
-},60000);
+},30000);
 
 it.each(['side','legacy-side']as const)('rejects %s conversations at the canonical project-tool binding',async(mode)=>{
  const f=await fixture();const now=new Date().toISOString(),thread:Thread={id:'read-only-side',title:'Side',projectId:f.projectId,projectName:'Fixture',createdAt:now,updatedAt:now,status:'ready',epoch:0,runId:null,modelId:null,sessionPath:null,...(mode==='side'?{kind:'side'}:{kind:'main',sideParentId:'parent'})};
@@ -141,7 +142,7 @@ it('returns a stable opaque bindingId on folder and file reads per admitted copy
  f.git('-C',one.path,'add','one.txt');f.git('-C',one.path,'commit','-qm','edit');
  const again=await f.tools.files(f.projectId,'bind-one'),sub=await f.tools.files(f.projectId,'bind-one','sub');
  expect(again.bindingId).toBe(folderA.bindingId);expect(sub.bindingId).toBe(folderA.bindingId);
-},60000);
+},30000);
 
 it('retries a recorded interrupted import without requiring or consuming its partial bytes',async()=>{
  const f=await fixture(),parent=join(f.store.dataDir,'git',f.projectId),staged=join(parent,'repository.git');
@@ -163,7 +164,7 @@ it('retries a recorded interrupted import without requiring or consuming its par
  expect(await readFile(join(staged,'incomplete-marker'),'utf8')).toBe('retained partial metadata');
  expect(await directoryIdentity(staged)).toEqual(identity);
  expect(await readFile(join(f.path,'one.txt'),'utf8')).toBe('base\n');
-},60000);
+},30000);
 
 it('holds an ambiguous legacy import intact without publishing it',async()=>{
  const f=await fixture(),staged=join(f.store.dataDir,'git',f.projectId,'repository.git');
@@ -222,7 +223,7 @@ it('mints stable per-file review identities that change only with their own endp
  const committed=await f.tools.gitStatus(f.projectId,'review-one');
  const committedTwo=committed.files.find(file=>file.path==='two.txt')!;
  expect((committedTwo.review!.unstaged as {fingerprint:string}).fingerprint).toBe((two.review!.unstaged as {fingerprint:string}).fingerprint);
-},60000);
+},30000);
 
 it('distinguishes same-size binary edits and gives owners that differ per worktree',async()=>{
  const f=await fixture(),one=await f.add('bin-one'),two=await f.add('bin-two');
@@ -236,7 +237,7 @@ it('distinguishes same-size binary edits and gives owners that differ per worktr
  await writeFile(join(one.path,'blob.bin'),Buffer.from([1,9,3]));
  const edited=await f.tools.gitStatus(f.projectId,'bin-one');
  expect((edited.files[0]!.review!.unstaged as {fingerprint:string}).fingerprint).not.toBe(first);
-},60000);
+},30000);
 
 it('leaves untracked and deleted-side rows without fingerprints and keeps legacy owners stable',async()=>{
  const f=await fixture(),binding=await f.add('mixed');
@@ -249,7 +250,7 @@ it('leaves untracked and deleted-side rows without fingerprints and keeps legacy
  const legacyA=await f.tools.gitStatus(f.projectId),legacyB=await f.tools.gitStatus(f.projectId);
  expect(legacyA.review?.owner).toBe(legacyB.review?.owner);
  expect(legacyA.files[0]?.review?.unstaged).toEqual({fingerprint:expect.any(String)});
-},60000);
+},30000);
 
 it('preserves cancellation raised during review identity computation',async()=>{
  const f=await fixture(),binding=await f.add('cancel-review');
@@ -259,4 +260,4 @@ it('preserves cancellation raised during review identity computation',async()=>{
  try{
   await expect(inner.status(binding.workspace!.gitDirectory,binding.path,controller.signal,true,'owner')).rejects.toMatchObject({code:'CANCELLED'});
  }finally{inner.fileReview=original;}
-},60000);
+},30000);
