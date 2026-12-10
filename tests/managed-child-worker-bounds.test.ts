@@ -22,7 +22,7 @@ describe('managed child host path validation', () => {
   it.each([
     '', '.', '..', '../x', 'x/../y', 'x//y', 'x/', '/absolute/path', 'C:/outside', 'C:relative', '\\\\server\\share',
     '.git', '.git ', '.git.', 'nested/.git/config', 'nested/.GIT/config', '.harness-directory-guard', 'nested/.harness-directory-guard/file', '.. ', 'x/.. /y', 'bad\0path',
-    'file.txt:evil', 'dir/file.txt:evil', 'file.txt::$DATA', 'CON', 'con', 'NUL', 'nul.txt', 'PRN.md', 'AUX', 'COM1', 'com9.txt', 'LPT1', 'lpt9.md', 'CONIN$', 'conin$', 'CONOUT$', 'conout$.txt', 'dir/CONIN$', 'dir/CONOUT$.txt',
+    'file.txt:evil', 'dir/file.txt:evil', 'file.txt::$DATA', 'CON', 'con', 'NUL', 'nul.txt', 'PRN.md', 'AUX', 'COM1', 'com9.txt', 'LPT1', 'lpt9.md', 'CONIN$', 'conin$', 'CONOUT$', 'conout$.txt', 'dir/CONIN$', 'dir/CONOUT$.txt', 'COM¹', 'com².txt', 'LPT³', 'dir/COM¹.txt',
   ])('rejects unsafe relative path %j', (value) => {
     expect(validManagedChildRelativePath(value)).toBe(false);
   });
@@ -95,7 +95,7 @@ describe.skipIf(process.platform !== 'win32')('managed child embedded worker rea
 
   it.each([
     '.git', '.git/config', '.git ', '.git.', 'nested/.git/config', '.harness-directory-guard', '.', '..', '../x', 'x/../y', '.. ', 'x/.. /y', 'file ', '/absolute/path', 'C:/outside', 'C:relative',
-    'file.txt:evil', 'dir/file.txt:evil', 'file.txt::$DATA', 'CON', 'con', 'NUL', 'nul.txt', 'PRN.md', 'AUX', 'COM1', 'com9.txt', 'LPT1', 'lpt9.md', 'CONIN$', 'conin$', 'CONOUT$', 'conout$.txt', 'dir/CONIN$', 'dir/CONOUT$.txt',
+    'file.txt:evil', 'dir/file.txt:evil', 'file.txt::$DATA', 'CON', 'con', 'NUL', 'nul.txt', 'PRN.md', 'AUX', 'COM1', 'com9.txt', 'LPT1', 'lpt9.md', 'CONIN$', 'conin$', 'CONOUT$', 'conout$.txt', 'dir/CONIN$', 'dir/CONOUT$.txt', 'COM¹', 'com².txt', 'LPT³', 'dir/COM¹.txt',
   ])('rejects embedded unsafe path %j before any effect', (value) => {
     const probe = `C:/managed-child-probe-${randomUUID()}`;
     const attempted = value === 'C:/outside' ? probe : value;
