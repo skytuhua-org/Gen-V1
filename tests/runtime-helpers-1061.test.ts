@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostTools,hostSystemPrompt,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,profileSystemPrompt,SIDE_SYSTEM_PROMPT,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -88,6 +88,26 @@ describe('createHostTools',()=>{
    vi.stubEnv('HARNESS_FLAG_VERIFICATION_WORKFLOW_V1','1');
    expect(createHostTools([],async()=>null).map(tool=>tool.name)).toEqual(expect.arrayContaining(['verification_declare','security_finding_record']));
   }finally{vi.unstubAllEnvs();}
+ });
+ it('uses an authority-matching planning-child profile and omits child-only progress tools from parents',async()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const domain=await loadDomainTools(),legacy=createHostTools(domain,async()=>null,[],{verificationWorkflow:false}),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),child=createHostTools(domain,async()=>null,[],{profile:'planning_child'}),childEnabled=createHostTools(domain,async()=>null,[],{profile:'planning_child',verificationWorkflow:true});
+  expect(legacy.map(tool=>tool.name)).toContain('agent_progress');
+  expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
+  expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
+  expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
+  expect(bytes(legacy)).toBe(28729);
+  expect(bytes(legacy)-bytes(full)).toBe(625);
+  expect(bytes(full)).toBe(28104);
+  expect(bytes(child)).toBe(5063);
+  expect(bytes(full)-bytes(child)).toBe(23041);
+ });
+ it('uses an authority-matching side profile with only the completion tool',async()=>{
+  const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
+  const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
+  expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
+  expect(bytes(side)).toBe(368);
+  expect(bytes(full)-bytes(side)).toBe(27736);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
@@ -179,5 +199,15 @@ describe('hostSystemPrompt',()=>{
   expect(policy).toContain('operation_execute can only execute the exact preapproved host intent');
   expect(policy).toContain('claim effects only from successful host receipts');
   expect(policy).toContain('Parent tool results and host-delivered inputs are authoritative');
+ });
+ it('uses the compact authority-matching child system prompt only for the planning-child profile',()=>{
+  const sdk={createExtensionRuntime:()=>({})} as never;
+  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
+  expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'side').getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
+  expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
+  expect(profileSystemPrompt('planning_child','remember this')).toContain('remember this');
+  expect(profileSystemPrompt('side','remember this')).toContain('Saved thread notes');
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(10397);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(10480);
  });
 });

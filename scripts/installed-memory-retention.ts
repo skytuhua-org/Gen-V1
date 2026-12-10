@@ -523,8 +523,10 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         observations.push({iteration, step: 'r10-installed-close-held-source-detail', transport: 'actual installed source response continued after owned route timing hold', lateDetailPublished: false, composerDraftPreserved: true, mutation: false, itemId: seed.items.edit.id});
 
         const threadButton = (title: string) => page.getByRole('button', {name: title + ' Completed', exact: true}).or(page.getByRole('button', {name: title + ' Ready', exact: true})).first();
-        const openSeededReview = async (title: string, projectName: string) => {
+        const openSeededReview = async (title: string, projectName: string, threadId: string) => {
           await threadButton(title).click({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await expect(threadButton(title)).toHaveAttribute('aria-current', 'page', {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
+          await expect(page.locator('.composer-dock[data-composer-thread="' + threadId + '"]').first()).toBeVisible({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
           if (await overviewTrigger.getAttribute('aria-expanded') !== 'true') await overviewTrigger.click();
           await expect(overviewTrigger).toHaveAttribute('aria-expanded', 'true');
           await expect(memoryButton).toBeEnabled({timeout: INSTALLED_UI_ACTION_TIMEOUT_MS});
@@ -551,7 +553,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
           await expect.poll(() => ownerReadCount, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(1);
           await closeReview();
-          await openSeededReview(fixture.emptyThreadTitle, fixture.emptyProjectName);
+          await openSeededReview(fixture.emptyThreadTitle, fixture.emptyProjectName, fixture.emptyThreadId);
         } finally {
           releaseOwnerRead();
           await expect.poll(() => ownerReadContinuations.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(ownerReadCount);
@@ -565,7 +567,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         observations.push({iteration, step: 'r10-installed-foreign-owner-held-read', transport: 'actual installed owner memory response executed at the host then held before browser fulfillment', lateOwnerRowsInForeignReview: false, foreignRowsEmpty: true, mutation: false, itemId: seed.items.edit.id});
 
         await closeReview();
-        await openSeededReview(fixture.threadTitle, fixture.projectName);
+        await openSeededReview(fixture.threadTitle, fixture.projectName, fixture.threadId);
         const ownerExport = (url: URL) => url.pathname === '/api/projects/' + seed.projectId + '/memory/export';
         let ownerExportCount = 0, releaseOwnerExport!: () => void;
         const ownerExportHold = new Promise<void>(resolve => {releaseOwnerExport = resolve;}), ownerExportContinuations: Promise<void>[] = [];
@@ -581,7 +583,7 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
           await panel.getByRole('button', {name: 'Export redacted JSON', exact: true}).click();
           await expect.poll(() => ownerExportCount, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(1);
           await closeReview();
-          await openSeededReview(fixture.emptyThreadTitle, fixture.emptyProjectName);
+          await openSeededReview(fixture.emptyThreadTitle, fixture.emptyProjectName, fixture.emptyThreadId);
         } finally {
           releaseOwnerExport();
           await expect.poll(() => ownerExportContinuations.length, {timeout: INSTALLED_UI_ACTION_TIMEOUT_MS}).toBe(ownerExportCount);
@@ -596,30 +598,30 @@ export async function verifyInstalledMemoryUI(page: Page, seed: InstalledMemoryS
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item.revision).toBe(2);
         observations.push({iteration, step: 'r10-installed-foreign-owner-held-export', transport: 'actual installed owner export response executed at the host then held before browser fulfillment', lateExportSuccessInForeignReview: false, nativeSaveNotOpenedBeforeOwnerCurrentCheck: true, mutation: false, itemId: seed.items.edit.id});
         await closeReview();
-        await openSeededReview(fixture.threadTitle, fixture.projectName);
+        await openSeededReview(fixture.threadTitle, fixture.projectName, fixture.threadId);
 
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         const ownerDraftEditor = panel.getByRole('textbox', {name: 'Memory text', exact: true}), firstOwnerDraft = 'First installed owner unsent correction draft.', secondOwnerDraft = 'Second installed owner unsent correction draft.';
         await ownerDraftEditor.fill(firstOwnerDraft);
         await closeReview();
-        await openSeededReview(fixture.secondThreadTitle, fixture.projectName);
+        await openSeededReview(fixture.secondThreadTitle, fixture.projectName, fixture.secondThreadId);
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         await expect(ownerDraftEditor).toHaveValue(fixture.initialText);
         await ownerDraftEditor.fill(secondOwnerDraft);
         await closeReview();
-        await openSeededReview(fixture.threadTitle, fixture.projectName);
+        await openSeededReview(fixture.threadTitle, fixture.projectName, fixture.threadId);
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         await expect(ownerDraftEditor).toHaveValue(firstOwnerDraft);
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
         await closeReview();
-        await openSeededReview(fixture.secondThreadTitle, fixture.projectName);
+        await openSeededReview(fixture.secondThreadTitle, fixture.projectName, fixture.secondThreadId);
         await row(seed.items.edit.id).getByRole('button', {name: 'Edit memory revision 2', exact: true}).click();
         await expect(ownerDraftEditor).toHaveValue(secondOwnerDraft);
         await panel.getByRole('button', {name: 'Cancel edit', exact: true}).click();
         expect((await readView(page, seed, expected)).items.find(item => item.item.id === seed.items.edit.id)?.item).toMatchObject({revision: 2, text: fixture.initialText});
         observations.push({iteration, step: 'r10-installed-owner-draft-isolation', itemId: seed.items.edit.id, firstOwnerThreadId: seed.threadId, secondOwnerThreadId: fixture.secondThreadId, foreignDraftTransferred: false, firstOwnerDraftRestored: true, secondOwnerDraftRestored: true, mutation: false});
         await closeReview();
-        await openSeededReview(fixture.threadTitle, fixture.projectName);
+        await openSeededReview(fixture.threadTitle, fixture.projectName, fixture.threadId);
       }
       await panel.getByRole('tab', {name: 'Accepted', exact: true}).focus();
       await page.keyboard.press('End');

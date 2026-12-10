@@ -1,13 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from './hash.ts';
-import { CONTEXT_AUXILIARY_MAX_PROMPT_BYTES, HarnessError, type RuntimeAdapter, type RuntimeUsage } from '../contracts/index.ts';
+import { CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES, CONTEXT_AUXILIARY_MAX_PROMPT_BYTES, HarnessError, type RuntimeAdapter, type RuntimeUsage } from '../contracts/index.ts';
 import { modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../contracts/model-request.ts';
 import type { CompactionBindingV1 } from '../contracts/request-context.ts';
 import { digest, type Store } from '../storage/store.ts';
 import { modelOnlyTransportSessionId } from '../runtime/model-only.ts';
 import { createShadowRelevancePhase, rememberBounded } from './context-relevance.ts';
 
-export const CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES = 16 * 1024;
+export { CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES } from '../contracts/index.ts';
 const CONTEXT_AUXILIARY_SUMMARY_RETENTION_MS = 24 * 60 * 60_000;
 
 export type ContextAuxiliaryPurpose = 'shadow-relevance' | 'compaction-precompute';
