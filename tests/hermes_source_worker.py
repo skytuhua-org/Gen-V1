@@ -345,6 +345,28 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_javascript_function_expression_with_comment_before_colon_remains_public(self):
+        example = '{"type":"function","function"/* handler */: function(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_named_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function handler(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_bare_function_keyword_value_is_withheld(self):
+        for malformed in (
+            '{"id":"x","type":"function","function": function}',
+            '{"id":"x","type":"function","function": function,}',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_type_marker_after_closed_id_example_does_not_hide_the_example(self):
         call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
         example = '{"id" "x"} '

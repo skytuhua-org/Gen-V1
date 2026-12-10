@@ -359,6 +359,27 @@ class ACPStreamParser:
                     continue
                 return index, True
 
+        def scan_function_expression(index):
+            cursor, comments_complete = skip_space_and_comments(index)
+            if not comments_complete and cursor >= len(text):
+                return None
+            if cursor >= len(text):
+                return None
+            if text[cursor] == "(":
+                return False
+            match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[cursor:])
+            if not match:
+                return True
+            name_end = cursor + len(match.group(0))
+            if name_end == len(text):
+                return None
+            cursor, comments_complete = skip_space_and_comments(name_end)
+            if not comments_complete and cursor >= len(text):
+                return None
+            if cursor >= len(text):
+                return None
+            return False if text[cursor] == "(" else True
+
         def scan_function_key(index):
             if index >= len(text):
                 return None
@@ -382,8 +403,8 @@ class ACPStreamParser:
             # optional marker without changing that disproof.
             if marker < len(text) and text[marker] in "?(":
                 return False
-            if text[index] == ":":
-                value, value_comments_complete = skip_space_and_comments(index + 1)
+            if marker < len(text) and text[marker] == ":":
+                value, value_comments_complete = skip_space_and_comments(marker + 1)
                 if not value_comments_complete and value >= len(text):
                     return None
                 if value >= len(text):
@@ -395,14 +416,11 @@ class ACPStreamParser:
                     token = match.group(0)
                     token_end = value + len(token)
                     if token == "function":
-                        if token_end == len(text):
-                            return None
-                        if not re.match(r'[A-Za-z0-9_$]', text[token_end]):
-                            return False
-                    elif len(token) < len("function") and "function".startswith(token) and token_end == len(text):
+                        return scan_function_expression(token_end)
+                    if len(token) < len("function") and "function".startswith(token) and token_end == len(text):
                         return None
             # Once the canonical type/function key sequence is present, a missing
-            # colon, missing value, or non-method malformed value is still fail-closed
+            # colon, missing value, or non-expression malformed value is still fail-closed
             # protocol syntax rather than public chat text.
             return True
 
