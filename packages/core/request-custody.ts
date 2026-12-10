@@ -196,7 +196,15 @@ export class RequestContextCustody {
   }
   async finalize(requestId: string, input: StartRun, sources: readonly RequestTextSource[], current: () => RequestContextBasis): Promise<Readonly<StartRun>> {
     const entry = this.entry(requestId); this.assertEntry(entry, current());
-    if (entry.phase !== 'claimed' || entry.inputId !== input.inputId || input.inputIds?.length !== 1) fail('A prepared request must own exactly one admitted input.');
+    const inputIds = input.inputIds ?? [];
+    if (entry.phase !== 'claimed' || entry.inputId !== input.inputId || !inputIds.length || inputIds[0] !== input.inputId || inputIds.length > 32 || new Set(inputIds).size !== inputIds.length) fail('A prepared request must own its admitted input.');
+    if (inputIds.length > 1) {
+      const userSources = sources.filter(source => source.category === 'USER');
+      if (inputIds.some(id => !id.startsWith('operation-result:')) || userSources.length !== 1
+        || requestPromptDigest(userSources[0].text) !== entry.preparation.promptDigest
+        || inputIds.some(id => !userSources[0].text.includes('Input ' + id + ':\n')))
+        fail('A prepared batch must contain exactly its admitted operation receipts.', 'INVALID_REQUEST_CONTEXT');
+    }
     entry.phase = 'finalizing';
     try {
       const hookInput = freezeRequestValue(input), extra = await this.hooks.finalize?.(entry.preparation, hookInput);
