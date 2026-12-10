@@ -34,7 +34,7 @@ function readBoundedDescriptor(fd,maxBytes){
 }
 function windowsReservedDeviceName(part){
  const base=part.split('.')[0].toUpperCase();
- return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base);
+ return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$)$/.test(base);
 }
 function validRelativePath(value){
  if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
@@ -276,7 +276,7 @@ export async function managedChildExecutionProfile(options:ManagedChildWorkspace
  * worker repeats the same check inside the confined execution environment. */
 function windowsReservedDeviceName(part:string):boolean{
  const base=part.split('.')[0].toUpperCase();
- return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])$/.test(base);
+ return /^(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9]|CONIN\$|CONOUT\$)$/.test(base);
 }
 export function validManagedChildRelativePath(value:string):boolean{
  if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
