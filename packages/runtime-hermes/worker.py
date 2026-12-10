@@ -45,7 +45,7 @@ HOST_CALL_TIMEOUT_SECONDS = 120
 SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
 PROJECT_TEST_HANDOFF = "The repository test is prepared for approval. I will confirm the test receipt before calling it complete."
 def scoped_prepared_replacement(message):
-    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "file_replace_prepare":
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) not in {"file_replace_prepare", "file_patch_prepare"}:
         return False
     content = message.get("content")
     if not isinstance(content, str):

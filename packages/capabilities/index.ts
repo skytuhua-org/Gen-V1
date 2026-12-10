@@ -79,6 +79,31 @@ async function signatureImages(ctx: DomainContext, args: PdfArgs, expected?: Rec
   return { images, hashes };
 }
 function utf8(bytes: Uint8Array): string { try { return new TextDecoder("utf-8", { fatal: true }).decode(bytes); } catch { throw new HarnessError("UNSUPPORTED_ENCODING", "Select a UTF-8 text file"); } }
+type FileReplaceWriteArgs = z.infer<typeof toolSchemas.file_replace_prepare> | z.infer<typeof toolSchemas.file_patch_prepare>;
+function parseFileReplaceWriteArgs(args: unknown): FileReplaceWriteArgs {
+  return args && typeof args === 'object' && Array.isArray((args as { edits?: unknown }).edits)
+    ? parse('file_patch_prepare', args)
+    : parse('file_replace_prepare', args);
+}
+function applyExactEdits(text: string, edits: z.infer<typeof toolSchemas.file_patch_prepare>['edits']): string {
+  if (edits.reduce((sum, edit) => sum + Buffer.byteLength(edit.find) + Buffer.byteLength(edit.replace), 0) > 512_000)
+    throw new HarnessError('RESOURCE_LIMIT', 'Exact edit payload exceeds 512 KiB');
+  let result = text;
+  for (const edit of edits) {
+    if (edit.find === edit.replace) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'An exact edit must change its anchor text');
+    const first = result.indexOf(edit.find);
+    if (first < 0) throw new HarnessError('PRECONDITION_FAILED', 'Exact edit anchor is absent from the verified file');
+    if (first !== result.lastIndexOf(edit.find)) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'Exact edit anchor must occur exactly once');
+    result = result.slice(0, first) + edit.replace + result.slice(first + edit.find.length);
+  }
+  if (result === text) throw new HarnessError('INVALID_TOOL_ARGUMENTS', 'Exact edits must change the file');
+  return result;
+}
+function fileReplaceContent(args: FileReplaceWriteArgs, sourceText: string): string {
+  const content = 'content' in args ? args.content : applyExactEdits(sourceText, args.edits);
+  if (Buffer.byteLength(content) > 2 * 1024 * 1024) throw new HarnessError('RESOURCE_LIMIT', 'Replacement content exceeds 2 MiB');
+  return content;
+}
 function provenance(resourceId: string, path: string | undefined, hash: string) { return `resource:${resourceId}${path ? `/${path}` : ""}; sha256:${hash}`; }
 function publish(ctx: DomainContext, value: unknown, source: string) {
   // SQLite values may include bytes or bigint; publish JSON-compatible data for every category.
@@ -249,11 +274,14 @@ export async function handleDomainTool(name: string, rawArgs: unknown, ctx: Doma
       return publish(ctx, result, `resource:${a.resourceId}; git diff; actual exit:${result.exitCode}`);
     }
     case "repository_log": { const a = parse("repository_log", rawArgs); return git(ctx, a.resourceId, ["log", `-n${a.limit ?? 10}`, "--format=%H%x09%aI%x09%s", "--no-decorate"]); }
-    case "file_replace_prepare": {
-      const a = parse("file_replace_prepare", rawArgs), source = await readResource(ctx, a.resourceId, a.path); utf8(source.bytes);
+    case "file_replace_prepare":
+    case "file_patch_prepare": {
+      const a: FileReplaceWriteArgs = name === 'file_patch_prepare' ? parse('file_patch_prepare', rawArgs) : parse('file_replace_prepare', rawArgs);
+      const source = await readResource(ctx, a.resourceId, a.path), sourceText = utf8(source.bytes);
       if (source.sha256 !== a.expectedSha256) throw new HarnessError("PRECONDITION_FAILED", "File hash changed before preparation");
+      const outputSha256 = sha256Hex(fileReplaceContent(a, sourceText));
       await ctx.resolveResource(a.resourceId, a.path, true);
-      return ctx.prepareOperation("file.replace", a, [a.resourceId], { sha256: source.sha256 }, `Replace ${a.path ?? a.resourceId} if SHA-256 ${source.sha256} still matches`);
+      return ctx.prepareOperation("file.replace", a, [a.resourceId], { sha256: source.sha256, outputSha256 }, `Replace ${a.path ?? a.resourceId} if SHA-256 ${source.sha256} still matches`);
     }
     case "repository_test_prepare": {
       const a = parse("repository_test_prepare", rawArgs);
@@ -300,24 +328,26 @@ export async function executeDomainOperation(operation: Operation, ctx: DomainCo
   ctx.progress(`Executing ${operation.kind}`);
   switch (operation.kind) {
     case "file.replace": {
-      const a = parse("file_replace_prepare", operation.args); operationResources(operation, [a.resourceId]);
+      const a = parseFileReplaceWriteArgs(operation.args); operationResources(operation, [a.resourceId]);
       if (operation.preconditions.sha256 !== a.expectedSha256) throw new HarnessError("PRECONDITION_FAILED", "Prepared file hash differs from arguments");
       return access(ctx, a.resourceId, a.path, true, async filename => {
       const source = await readResource(ctx, a.resourceId, a.path);
       if (source.sha256 !== operation.preconditions.sha256) throw new HarnessError("PRECONDITION_FAILED", "File hash changed since preparation");
+      const content = fileReplaceContent(a, utf8(source.bytes)), outputSha256 = sha256Hex(content);
+      if (typeof operation.preconditions.outputSha256 === 'string' && operation.preconditions.outputSha256 !== outputSha256) throw new HarnessError("PRECONDITION_FAILED", "Prepared file output hash differs from arguments");
       const info = await lstat(filename); if (!info.isFile() || info.isSymbolicLink()) throw new HarnessError("INVALID_RESOURCE", "Replacement requires a regular file");
       const temp = join(dirname(filename), `.${basename(filename)}.harness-${randomUUID()}.tmp`);
       const file = await open(temp, "wx", info.mode); let moved = false;
       const identity = await file.stat({ bigint: true });
       try {
-        await file.writeFile(a.content, "utf8"); await file.sync(); await file.close();
+        await file.writeFile(content, "utf8"); await file.sync(); await file.close();
         active(ctx); await ctx.resolveResource(a.resourceId, a.path, true);
         const preimage = await readResource(ctx, a.resourceId, a.path);
         if (preimage.sha256 !== operation.preconditions.sha256) throw new HarnessError("PRECONDITION_FAILED", "File changed immediately before replacement");
         await ctx.preWrite?.({path:source.filename,bytes:preimage.bytes,sha256:preimage.sha256});
-        await replaceOwnedFile(temp, filename, identity, sha256Hex(a.content), ctx.signal, operation.preconditions.sha256); moved = true;
+        await replaceOwnedFile(temp, filename, identity, outputSha256, ctx.signal, operation.preconditions.sha256); moved = true;
       } finally { await file.close().catch(() => {}); if (!moved) await removeOwnedFile(temp, identity, new AbortController().signal).catch(() => {}); }
-      const result = { resourceId: a.resourceId, path: a.path ?? null, sha256: sha256Hex(a.content), bytes: Buffer.byteLength(a.content) };
+      const result = { resourceId: a.resourceId, path: a.path ?? null, sha256: outputSha256, bytes: Buffer.byteLength(content) };
       ctx.completedWrite?.({path:filename,sha256:result.sha256,bytes:result.bytes});
       publish(ctx, result, `operation:${operation.id}; ${provenance(a.resourceId, a.path, result.sha256)}`); ctx.progress("File replacement complete", { completed: 1, total: 1 }); return result;
       });
@@ -394,9 +424,10 @@ export async function reconcileDomainOperation(operation: Operation, ctx: Domain
   const unknown = (message: string, result?: unknown): Reconciliation => ({ status: "unknown", basis: "unresolved", message, ...(result === undefined ? {} : { result }) });
   try { switch (operation.kind) {
     case "file.replace": {
-      const a = parse("file_replace_prepare", operation.args); operationResources(operation, [a.resourceId]);
+      const a = parseFileReplaceWriteArgs(operation.args); operationResources(operation, [a.resourceId]);
       const current = await readResource(ctx, a.resourceId, a.path);
-      if (current.sha256 === sha256Hex(a.content)) return { status: "succeeded", basis: "postcondition", result: { sha256: current.sha256, bytes: current.bytes.length }, message: "Current file matches the prepared replacement. This establishes the current postcondition, not which actor wrote it." };
+      const outputSha256 = typeof operation.preconditions.outputSha256 === 'string' ? operation.preconditions.outputSha256 : 'content' in a ? sha256Hex(a.content) : null;
+      if (outputSha256 && current.sha256 === outputSha256) return { status: "succeeded", basis: "postcondition", result: { sha256: current.sha256, bytes: current.bytes.length }, message: "Current file matches the prepared replacement. This establishes the current postcondition, not which actor wrote it." };
       return unknown(current.sha256 === operation.preconditions.sha256 ? "File matches its before hash; execution history remains unknown. No automatic retry." : "File matches neither before nor after hash; preserve concurrent edits. No automatic retry.", { sha256: current.sha256 });
     }
     case "pdf.export": {

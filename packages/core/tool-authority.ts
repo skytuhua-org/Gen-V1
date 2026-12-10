@@ -82,6 +82,7 @@ const CLASSIFICATION: Row[] = [
   ["text_import", "READ", "READ_RETRYABLE", READ_ROLES, "read", "none"],
   ["knowledge_publish", "WORKSPACE_WRITE", "PROVIDER_IDEMPOTENT", ["run", "planning_child"], "store", "none"],
   ["file_replace_prepare", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
+  ["file_patch_prepare", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["repository_test_prepare", "HOST_EXECUTE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["database_prepare", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],
   ["pdf_prepare", "WORKSPACE_WRITE", "NONREPLAYABLE", RUN, "domain-prepare", "operation"],

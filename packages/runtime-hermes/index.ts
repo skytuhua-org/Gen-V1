@@ -77,12 +77,12 @@ const error=(code:string,message:string)=>new HarnessError(code,message);
 const stageActivity:Record<string,RuntimeUsage['activity']>={queued:'queued',acquired:'starting',runtimeReady:'starting',requestSent:'generating',settled:'cleanup'};
 const sourceNames=new Set(['skills_list','skill_view','skill_manage']);
 const directProjectLanes=new Set(['readonly-repository','scoped-coding','project-coding']);
-const directProjectResourceTools=new Set(['repository_files','repository_search','repository_read','file_replace_prepare','repository_test_prepare']);
+const directProjectResourceTools=new Set(['repository_files','repository_search','repository_read','file_replace_prepare','file_patch_prepare','repository_test_prepare']);
 const directProjectReadTools=new Set(['repository_files','repository_search','repository_read']);
 const sha256Pattern=/^[a-f0-9]{64}$/;
 
 function implicitDirectProjectCall(owner:Owner,call:HermesHostCall):HermesHostCall {
- if(owner.settings.answerLane==='project-coding'&&call.name==='file_replace_prepare'){
+ if(owner.settings.answerLane==='project-coding'&&(call.name==='file_replace_prepare'||call.name==='file_patch_prepare')){
   const path=call.args.path;
   if(typeof path!=='string'||!owner.settings.projectCodingWritePaths?.includes(path))
    throw error('CAPABILITY_DENIED','The bounded multi-file coding lane cannot write outside the user-authorized paths.');
@@ -98,7 +98,7 @@ function implicitDirectProjectCall(owner:Owner,call:HermesHostCall):HermesHostCa
 
 function directProjectResult(name:string,lane:HermesSettings['answerLane'],result:unknown):unknown {
  if(!directProjectLanes.has(lane??'')||!result||typeof result!=='object'||Array.isArray(result))return result;
- if(name==='file_replace_prepare'){
+ if(name==='file_replace_prepare'||name==='file_patch_prepare'){
   const operation=result as Record<string,unknown>,args=operation.args as Record<string,unknown>|undefined;
   if(operation.kind==='file.replace'&&typeof operation.id==='string'&&typeof operation.status==='string'&&args&&typeof args.path==='string'&&typeof args.expectedSha256==='string')
    return {id:operation.id,kind:operation.kind,status:operation.status,approved:operation.approved===true,path:args.path,expectedSha256:args.expectedSha256,...(typeof args.changeSummary==='string'?{changeSummary:args.changeSummary}:{})};
