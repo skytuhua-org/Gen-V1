@@ -188,7 +188,7 @@ it('projects only current transport IDs out of exact provider messages and prese
   const second = await capture('second', true);
   expect(providerUserText(baseline.request)).toBe(baseline.wire);
   expect(providerUserText(first.request)).toBe(providerUserText(second.request));
-  expect(JSON.parse(providerUserText(first.request)!)).toEqual({ prompt, resources: [] });
+  expect(providerUserText(first.request)).toBe(prompt);
   expect(providerUserText(first.request)).not.toContain('run-first');
   const instruction = (request: ProviderRequest) => request.input.find(message => message.role === 'system' || message.role === 'developer')?.content;
   const firstSystem = instruction(first.request);
@@ -253,10 +253,10 @@ it('keeps the existing SDK context output if it changed the staged envelope', as
 it('keeps cancellation and owner fences through the real opt-in worker path', async () => {
   await capture('before', true, false, 'before-dispatch');
   const result = await capture('after', true, false, 'after-dispatch');
-  expect(JSON.parse(providerUserText(result.request)!)).toEqual({ prompt, resources: [] });
+  expect(providerUserText(result.request)).toBe(prompt);
 });
 
-it('projects exact raw prompt bytes for purpose-scoped empty-resource inputs only', async () => {
+it('projects exact raw prompt bytes for empty-resource inputs only', async () => {
   type Transform = NonNullable<AgentSession['agent']['transformContext']>;
   const previous: Transform = async messages => structuredClone(messages);
   const agent = { transformContext: previous };
