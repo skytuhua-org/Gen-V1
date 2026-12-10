@@ -333,8 +333,8 @@ const SCOPED_CODING_RESULT_DISCIPLINE = ' Never claim independent inspection or 
 const scopedCodingSystemPrompt = (hasActiveSkills: boolean, receiptContinuation: boolean, primedTarget = false) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the scoped coding fix directly' + (receiptContinuation ? '' : ' using only ' + (primedTarget ? 'file_replace_prepare' : 'repository_read and file_replace_prepare') + ' with the implicit grant') + '.' + directSkillGuidance(hasActiveSkills) + (receiptContinuation ? SCOPED_CODING_RECEIPT_GUIDANCE : scopedCodingPreparationGuidance(primedTarget)) + SCOPED_CODING_RESULT_DISCIPLINE;
 const PROJECT_CODING_ACTION = /\b(?:repair|implement|fix|correct|update|modify)\b/i;
 const PROJECT_CODING_SCOPE_CONSTRAINT = /\b(?:may|can|are\s+allowed\s+to)\s+edit\b[\s\S]{0,800}?\bonly\b|\bkeep edits within\b|\bedit only\b|\bonly edit\b/i;
-const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant existing files before writing. Keep writes within user-authorized paths and never touch verification files. Prepare at most one file replacement in a turn with file_replace_prepare, exact current SHA-256, complete content and concise changeSummary. After preparing a replacement, stop without claiming it was written. If no visible authorized test file exists, continue the implementation anyway; never invent verification or refuse solely because verification is unavailable.';
-const PROJECT_CODING_RECEIPT_GUIDANCE = ' A success write receipt confirms one prepared replacement. Continue the remaining bounded repair without repeating completed writes. Prepare at most one further replacement in a turn; when no further change is needed, report the outcome honestly without inventing verification.';
+const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant existing files before writing. Keep writes within user-authorized paths and never touch verification files. Use file_replace_prepare with exact current SHA-256, complete content and concise changeSummary. Batch all independent necessary replacements in one turn when practical, never prepare the same path twice, and stop after preparing replacements without claiming they were written. If no visible authorized test file exists, continue the implementation anyway; never invent verification or refuse solely because verification is unavailable.';
+const PROJECT_CODING_RECEIPT_GUIDANCE = ' Success write receipts confirm prepared replacements. If other prepared replacements still lack receipts, reply with exactly this sentence and nothing else, without quotation marks: "The replacement is prepared for approval. I will confirm the write receipt before calling it complete." Otherwise continue the remaining bounded repair without repeating completed writes. Batch any further independent replacements in one turn when practical; when no further change is needed, report the outcome honestly without inventing verification.';
 const projectCodingSystemPrompt = (hasActiveSkills: boolean, receiptContinuation: boolean) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>. Complete the bounded multi-file coding repair directly using only repository_files({}), repository_search({query}), repository_read({path}), file_replace_prepare({path,expectedSha256,content,changeSummary}), repository_test_prepare({testFile}) and the implicit grant. Never use file_read or any unlisted tool.' + directSkillGuidance(hasActiveSkills) + (receiptContinuation ? PROJECT_CODING_RECEIPT_GUIDANCE : PROJECT_CODING_PREPARATION_GUIDANCE) + ' Never claim independent inspection, execution or tests unless a host receipt proves them.';
 
 export function plainAnswerText(prompt: string): string {
@@ -406,6 +406,20 @@ function validCompletedWrite(input: StartRun, operationId: string): boolean {
   return writes.length === 1 && writes.every(write => write.operationId === operationId && write.inputId === input.inputId);
 }
 
+function validCompletedWriteBatch(input: StartRun): false | { inputIds: string[]; operationIds: string[] } {
+  const inputIds = input.inputIds ?? [input.inputId];
+  const writes = input.completedWrites ?? [];
+  if (!inputIds.length || inputIds.length > 32 || input.inputId !== inputIds[0] || new Set(inputIds).size !== inputIds.length || writes.length !== inputIds.length) return false;
+  const operationIds: string[] = [];
+  for (const inputId of inputIds) {
+    if (!inputId.startsWith('operation-result:')) return false;
+    const operationId = inputId.slice('operation-result:'.length);
+    if (!operationId || writes.filter(write => write.inputId === inputId && write.operationId === operationId).length !== 1) return false;
+    operationIds.push(operationId);
+  }
+  return new Set(operationIds).size === operationIds.length ? { inputIds, operationIds } : false;
+}
+
 /** A scoped coding lane may continue only for the terminal receipt of the exact
  * approved file replacement it prepared. The receipt is host-generated custody
  * evidence, not a new user instruction or another write approval. */
@@ -452,27 +466,34 @@ function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thr
  * replacement receipts. Later user turns must be host executor receipts only;
  * any real user steering returns to the full surface. */
 function projectCodingReceiptContinuation(store: Store, input: StartRun, thread: Thread, grant: ResourceGrant, priorMessages: Message[]): false | { writePaths: string[] } {
-  if (!input.inputId.startsWith('operation-result:') || !validCompletedWrite(input, input.inputId.slice('operation-result:'.length))) return false;
-  const operationId = input.inputId.slice('operation-result:'.length);
-  const operation = store.get<Operation>('operation', operationId);
-  if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
-    || operation.status !== 'succeeded'
-    || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
-  const args = operation.args;
-  if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+  const batch = validCompletedWriteBatch(input);
+  if (!batch) return false;
   const userTurns = priorMessages.filter(message => message.role === 'user').map(message => messageText(message.content));
   const lastAssistant = [...priorMessages].reverse().find(message => message.role === 'assistant');
   if (messageText(lastAssistant?.content) !== SCOPED_WRITE_HANDOFF_TEXT || !projectCodingText(userTurns[0] ?? '')) return false;
   const writePaths = authorizedWritePaths(userTurns[0] ?? '');
-  if (!writePaths.length || !writePaths.includes(args.path)) return false;
+  if (!writePaths.length) return false;
+  const operationPaths = new Set<string>();
+  for (const [index, operationId] of batch.operationIds.entries()) {
+    const operation = store.get<Operation>('operation', operationId);
+    if (!operation || operation.threadId !== thread.id || operation.kind !== 'file.replace' || operation.approved !== true
+      || operation.status !== 'succeeded'
+      || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) return false;
+    const args = operation.args;
+    if (args.resourceId !== grant.id || typeof args.path !== 'string' || typeof args.content !== 'string' || typeof args.expectedSha256 !== 'string') return false;
+    if (!writePaths.includes(args.path) || operationPaths.has(args.path)) return false;
+    operationPaths.add(args.path);
+    const receiptBlock = 'Input ' + batch.inputIds[index] + ':\nExecutor receipt: operation ' + operationId;
+    if (!input.prompt.includes(receiptBlock)) return false;
+  }
   return userTurns.slice(1).every(turn => /^Executor receipt: operation /.test(turn.trim()))
-    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + operationId) ? { writePaths } : false;
+    && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + batch.operationIds[0]) ? { writePaths } : false;
 }
 
 /** Conservative bounded multi-file coding lane for first-turn project repairs
  * with an explicit write-path allowlist. It keeps dynamic tool search and
- * generic skills out of the write loop while preserving one-operation-at-a-time
- * approval custody. */
+ * generic skills out of the write loop while preserving exact approved-receipt
+ * custody for every write batch. */
 function projectCodingLane(store: Store, input: StartRun | undefined, thread: Thread | null,
   promptModules: boolean): false | { writePaths: string[] } {
   if (!promptModules || !input || !thread || thread.kind === 'delegate' || thread.kind === 'side' || thread.sideParentId
@@ -480,14 +501,16 @@ function projectCodingLane(store: Store, input: StartRun | undefined, thread: Th
     || !input.runId || thread.runId !== input.runId || thread.epoch !== input.epoch || thread.modelId !== input.modelId
     || (thread.accountId ?? null) !== (input.accountId ?? null) || input.memory
     || input.sourceRefs?.length || !emptyApprovedProjectScan(input.approvedProjectContext)
-    || (input.inputIds ?? [input.inputId]).length !== 1 || input.resources.length !== 1) return false;
+    || input.resources.length !== 1) return false;
+  const inputIds = input.inputIds ?? [input.inputId];
+  if (input.inputId !== inputIds[0] || inputIds.length > 32) return false;
   const [grant] = input.resources;
   if (grant.kind !== 'project' || grant.writable !== true || grant.threadId !== thread.id
     || !isDeepStrictEqual(grant, store.get<ResourceGrant>('resource', grant.id))) return false;
   const priorMessages = priorConversationMessages(store, thread, input);
   const text = plainAnswerText(input.prompt);
   if (!priorMessages.length) {
-    if (!(input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && projectCodingText(text))) return false;
+    if (!(inputIds.length === 1 && input.sessionPath === null && !input.completedWrites?.length && !hasActiveArtifact(store, thread) && projectCodingText(text))) return false;
     const writePaths = authorizedWritePaths(text);
     return writePaths.length ? { writePaths } : false;
   }
