@@ -340,6 +340,22 @@ class ACPStreamParserFixture(unittest.TestCase):
         failed = [messages[0], messages[1], {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is failed.  Replacement path: "src/changed.mjs".'}]
         self.assertIs(self.worker_module.project_stale_read_elided_messages(failed), failed)
 
+    def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
+        user = {'role': 'user', 'content': 'repair the project'}
+        prepared_write = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        prepared_test = {'role': 'tool', 'tool_name': 'repository_test_prepare', 'content': json.dumps({'id': 'operation-test', 'kind': 'repository.test', 'status': 'prepared'})}
+        false_write = {'messages': [user], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(false_write), self.worker_module.FALSE_PREPARED_WRITE_CORRECTION)
+        actual_write = {'messages': [user, prepared_write], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction(actual_write))
+        stale_write = {'messages': [prepared_write, user], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(stale_write), self.worker_module.FALSE_PREPARED_WRITE_CORRECTION)
+        false_test = {'messages': [user], 'final_response': self.worker_module.PROJECT_TEST_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(false_test), self.worker_module.FALSE_PREPARED_TEST_CORRECTION)
+        actual_test = {'messages': [user, prepared_test], 'final_response': self.worker_module.PROJECT_TEST_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction(actual_test))
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction({'messages': [user], 'final_response': 'ordinary final', 'failed': False}))
+
     def test_host_tools_create_a_resolvable_harness_toolset(self):
         from tools.registry import registry
         from toolsets import resolve_toolset
