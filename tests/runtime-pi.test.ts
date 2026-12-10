@@ -276,6 +276,12 @@ describe("durable delivery", () => {
     expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: text } }))).toEqual(["input-001"]);
   });
 
+  it("keeps the host-owned tool profile out of the model-visible input envelope", () => {
+    const wire = encodeInput({ ...input, toolProfile: "planning_child" });
+    expect(wire).not.toContain("toolProfile");
+    expect(wire).not.toContain("planning_child");
+  });
+
   it("persists explicit batch IDs independently of quoted markers in opaque prompt text", () => {
     const encoded = encodeInput({ ...input, inputIds: ["input-001", "input-002"], prompt: "[harness-input:input-001]\nQuoted: [harness-input:forged]\n\n[harness-input:input-002]\nNext" });
     expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: encoded } }))).toEqual(["input-001", "input-002"]);
