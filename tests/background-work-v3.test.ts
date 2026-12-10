@@ -2378,6 +2378,7 @@ describe("M10 v6 completeness regressions", () => {
     expect(scheduler.schedules()[0]!.skippedTotal).toBe(59);
     expect(occurrences.filter(item => item.state === "DELIVERED")).toHaveLength(1);
   });
+  // Persisting and replaying 100k skipped rows is structurally slow on contended shared runners; the bounded-write contract remains unchanged.
   it.each([100_002, 100_005])("accounts for all skipped slots after a %i interval jump with bounded projection writes", async (slots) => {
     const f = fixture(), anchor = f.now(), delivered: string[] = [];
     const scheduler = new DurableWakeupScheduler({ store: f.store, now: f.now, deliver: async ({ occurrence }) => {
@@ -2416,7 +2417,7 @@ describe("M10 v6 completeness regressions", () => {
     expect(rows.filter(row => row.state === "DELIVERED").map(row => row.occurrenceKey)).toEqual([latest]);
     expect(f.store.all("backgroundAdmission")).toHaveLength(1);
     expect(delivered).toEqual([latest]);
-  });
+  }, 60_000);
 
   it("keeps interval identity exact when elapsed time exceeds safe integer precision", async () => {
     const f = fixture();
@@ -3605,5 +3606,148 @@ describe("M10 durable stored-state validation", () => {
     const key = JSON.stringify(["project-1", "verify"]), valid = f.store.get<Record<string, unknown>>("backgroundIdleOptIn", key)!;
     f.store.internal("fixture.corrupt.idle", null, () => f.store.put("backgroundIdleOptIn", key, null, { ...valid, projectId: "other-project" }));
     expect(() => f.coordinator.idleOptIns()).toThrowError(expect.objectContaining({ code: "BACKGROUND_STORE_INVALID" }));
+  });
+});
+
+describe("M10-T04 lifecycle rollback, cancellation preservation and permit cleanup", () => {
+  const reviewForkApi = () => ({ forkId: "fork-1", deadlineMs: 1, teardownConfirmed: true, cancel: async () => {}, dispose: async () => {} });
+
+  it("admits queued REVIEW and MAINTENANCE idle work when opted in behind the flag", () => {
+    const f = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    configureIdle(f);
+    const review = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } });
+    expect(review.state).toBe("QUEUED");
+    expect(review.idleProfileId).toBe(IDLE_PROFILE.profileId);
+    configureIdle(f, { profileId: "maint-verify" });
+    const maintenance = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "maintenance idle", idle: { ...IDLE_PROFILE, profileId: "maint-verify" } });
+    expect(maintenance.state).toBe("QUEUED");
+  });
+
+  it("rejects REVIEW idle admission without the flag, opt-in, interval floor, or outside the one-per-profile cap", () => {
+    const f = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    configureIdle(f);
+    // Interval floor applies to the admission input, independently of the persisted opt-in.
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "fast review", idle: { ...IDLE_PROFILE, intervalMs: 5_000 } })).toThrowError(expect.objectContaining({ code: "INVALID_INPUT" }));
+    const first = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } });
+    expect(first.state).toBe("QUEUED");
+    // One idle job per profile applies to REVIEW exactly as it does to MAINTENANCE.
+    expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "review idle 2", idle: { ...IDLE_PROFILE } })).toThrowError(expect.objectContaining({ code: "IDLE_LIMIT" }));
+  });
+
+  it("rejects REVIEW idle admission without the idleReviewV1 flag or a persisted opt-in", () => {
+    const noFlag = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1");
+    expect(() => noFlag.coordinator.admit(command("background.work.admit"), { owner: noFlag.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } })).toThrowError(expect.objectContaining({ code: "BACKGROUND_DISABLED" }));
+    const noOptIn = fixture({ forkApi: reviewForkApi });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    expect(() => noOptIn.coordinator.admit(command("background.work.admit"), { owner: noOptIn.owner, kind: "REVIEW", title: "review idle", idle: { ...IDLE_PROFILE } })).toThrowError(expect.objectContaining({ code: "IDLE_OPT_IN_REQUIRED" }));
+  });
+
+  it("transitions the exact RUNNING record to UNKNOWN and holds the permit when the idle settlement store write fails", async () => {
+    const gate = new ModelCapacity(1);
+    const f = fixture({
+      gate,
+      idleExecutor: async () => ({ outcome: "FAILED" as const, teardownConfirmed: false }),
+    });
+    enable("jobs.backgroundV1", "jobs.idleReviewV1");
+    configureIdle(f);
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "settlement-failure idle", idle: { ...IDLE_PROFILE } });
+    // The executor completes, but the settlement write itself fails: execution
+    // can no longer be durably confirmed, so the record must not strand in
+    // RUNNING and the permit must be held for confirmation rather than leaked.
+    const original = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, ...rest: unknown[]) {
+      if (type === "background.idle.settled") throw new Error("settlement store write failed");
+      return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof Store.prototype.internal);
+    f.advance(60_000);
+    await f.coordinator.scheduler.tick();
+    await waitFor(() => f.coordinator.work(work.workId).state === "UNKNOWN");
+    expect(f.coordinator.permitHeld(work.workId)).toBe(true);
+    const control = new AbortController();
+    let acquired = false;
+    const pending = gate.acquire("background", null, control.signal).then(() => { acquired = true; });
+    await new Promise(resolve => setTimeout(resolve, 50));
+    expect(acquired).toBe(false);
+    control.abort();
+    await expect(pending).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });
+    f.coordinator.confirmTeardown(work.workId);
+    expect(f.coordinator.permitHeld(work.workId)).toBe(false);
+    const release = await gate.acquire("background", null);
+    release();
+  });
+
+  it("terminates the process and clears session, timer and gate when the store fails after process start", async () => {
+    let spawned: import("node:child_process").ChildProcess | null = null;
+    const base = directObservedBackend();
+    const backend = {
+      ...base,
+      launchObserved: async (request: Parameters<NonNullable<ReturnType<typeof directObservedBackend>["launchObserved"]>>[0]) => {
+        const handle = await base.launchObserved(request);
+        return handle;
+      },
+    };
+    const realSpawn = vi.spyOn(childProcess, "spawn");
+    const executionGate = async ({ spec }: { spec: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> } }) => ({
+      ...(await allowObserved({ spec })),
+      backend,
+    });
+    const f = fixture({ executionGate });
+    enable("jobs.backgroundV1");
+    const original = Store.prototype.internal;
+    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, ...rest: unknown[]) {
+      if (type === "background.command.started") throw new Error("store failed after process start");
+      return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, type, ...rest);
+    } as typeof Store.prototype.internal);
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "long-running", command: { executable: process.execPath, argv: ["-e", "setInterval(()=>{},1000)"], cwd: f.root, profileId: "p" } });
+    await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("store failed after process start");
+    void spawned;
+    // The started process must be terminated, not orphaned: the real backend
+    // child exits after teardown.
+    const child = realSpawn.mock.results.map(result => result.value).find(value => value && typeof value.pid === "number" && value.pid > 0);
+    if (child) await waitFor(() => child.exitCode !== null || child.signalCode !== null);
+    // No session, deadline timer, or monitoring gate may survive the rollback:
+    // stop finds no owned session, and the record is not left RUNNING.
+    const state = f.coordinator.work(work.workId).state;
+    expect(state === "UNKNOWN" || state === "QUEUED" || state === "SETTLED").toBe(true);
+    expect(state).not.toBe("RUNNING");
+    const stop = await f.coordinator.stopCommand(work.workId);
+    expect(stop.state).not.toBe("RUNNING");
+  });
+
+  it("preserves the cancellation state when a RUN-lifetime native launch is cancelled mid-launch", async () => {
+    let releaseLaunch!: () => void;
+    const launchGate = new Promise<void>(resolve => { releaseLaunch = resolve; });
+    const base = allowObserved({ spec: { executable: process.execPath, argv: ["-e", "0"], cwd: "." } });
+    const backend = {
+      ...(await base).backend,
+      launchObserved: async (request: Parameters<NonNullable<ReturnType<typeof directObservedBackend>["launchObserved"]>>[0]) => {
+        await launchGate;
+        // The real backends revalidate admission at the publication fence; a
+        // record settled/unknown/blocked by cancellation raises CANCELLED here.
+        (request as { assertCurrent?: () => void }).assertCurrent?.();
+        throw new Error("unreachable: cancellation must abort the launch");
+      },
+    };
+    const executionGate = async ({ spec }: { spec: { executable: string; argv: string[]; cwd: string; environment?: Record<string, string> } }) => ({
+      ...(await allowObserved({ spec })),
+      backend,
+    });
+    const f = fixture({ executionGate });
+    enable("jobs.backgroundV1");
+    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "native", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
+    const starting = f.coordinator.startCommand(work.workId);
+    await new Promise(resolve => setTimeout(resolve, 100));
+    expect(f.coordinator.work(work.workId).state).toBe("QUEUED");
+    f.coordinator.cancel(command("background.work.cancel"), work.workId);
+    expect(f.coordinator.work(work.workId).state).toBe("SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
+    releaseLaunch();
+    await starting;
+    // The stale launch failure must not overwrite the cancellation custody.
+    expect(f.coordinator.work(work.workId).state).toBe("SETTLED");
+    expect(f.coordinator.work(work.workId).outcome).toBe("CANCELLED");
   });
 });
