@@ -1,4 +1,4 @@
-import type { Message, RuntimeUsage, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
+import type { CompactionOutcomeV1, Message, RuntimeUsage, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1 } from '../../../packages/contracts/model-request';
 
 const usageActivities = new Set<RuntimeUsage['activity']>(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']);
@@ -26,6 +26,50 @@ function validUsage(value: unknown): value is RuntimeUsage {
   for (const key of ['cacheReadTokens', 'cacheWriteTokens'] as const)
     if (key in usage && !finiteOrNull(usage[key])) return false;
   return typeof usage.activity === 'string' && usageActivities.has(usage.activity as RuntimeUsage['activity']);
+}
+
+const compactionOutcomeStatuses = new Set<CompactionOutcomeV1['status']>(['completed', 'cancelled', 'failed']);
+const tokenOrNull = (value: unknown): value is number | null => value === null || typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+
+/** Extract the typed ephemeral compaction outcome without changing snapshot patching. */
+export function compactionOutcomeFromRuntimeEvent(event: WorkspaceEvent): CompactionOutcomeV1 | undefined {
+  if (event.type !== 'runtime.compaction.end' || !event.threadId) return;
+  const compaction = (event.payload as { result?: { compaction?: unknown } } | null)?.result?.compaction;
+  if (!compaction || typeof compaction !== 'object') return;
+  const value = compaction as Record<keyof CompactionOutcomeV1, unknown>;
+  if (value.version !== 1 || !compactionOutcomeStatuses.has(value.status as CompactionOutcomeV1['status']) || typeof value.reason !== 'string' || !value.reason ||
+    typeof value.runId !== 'string' || !value.runId || value.threadId !== event.threadId || typeof value.completedAt !== 'string' || !value.completedAt ||
+    !tokenOrNull(value.beforeContextTokens) || !tokenOrNull(value.afterContextTokens)) return;
+  return compaction as CompactionOutcomeV1;
+}
+
+/** Return the owning compaction run id projected with a start/end event. */
+export function compactionRunIdFromRuntimeEvent(event: WorkspaceEvent): string | undefined {
+  const runId = (event.payload as { result?: { runId?: unknown } } | null)?.result?.runId;
+  return typeof runId === 'string' && runId ? runId : undefined;
+}
+
+export interface CompactionFeed { activeRunId?: string; sessionPath?: string | null; outcome?: CompactionOutcomeV1 }
+export interface CompactionFeedReduction { feeds: Record<string, CompactionFeed>; outcome?: CompactionOutcomeV1 }
+
+/** Reduce compaction lifecycle events into exact per-thread ephemeral outcome state. */
+export function reduceCompactionFeeds(current: Record<string, CompactionFeed>, event: WorkspaceEvent, thread?: { sessionPath?: string | null; runId?: string | null }): CompactionFeedReduction {
+  if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return { feeds: current };
+  const threadId = event.threadId;
+  if (event.type === 'runtime.compaction.start') {
+    const activeRunId = compactionRunIdFromRuntimeEvent(event), sessionPath = thread?.sessionPath;
+    const existing = current[threadId];
+    if (existing && existing.activeRunId === activeRunId && existing.sessionPath === sessionPath && !existing.outcome) return { feeds: current };
+    return { feeds: { ...current, [threadId]: { activeRunId, sessionPath } } };
+  }
+  const outcome = compactionOutcomeFromRuntimeEvent(event);
+  if (!outcome) return { feeds: current };
+  const active = current[threadId];
+  const activeRunId = active ? active.activeRunId : thread?.runId;
+  const sessionPath = active ? active.sessionPath : thread?.sessionPath;
+  if (!activeRunId || activeRunId !== outcome.runId) return { feeds: current };
+  if (sessionPath !== thread?.sessionPath) return { feeds: current };
+  return { feeds: { ...current, [threadId]: { sessionPath: thread?.sessionPath, outcome } }, outcome };
 }
 
 // Patch the cached snapshot for the streaming-runtime event kinds whose

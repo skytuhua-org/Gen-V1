@@ -313,7 +313,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     store.put('outbox', 'operation-result:operation', input.threadId, { id: 'operation-result:operation', threadId: input.threadId });
     store.put('operation', 'operation', input.threadId, {
       id: 'operation', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
-      args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
+      args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before', changeSummary: 'Return the corrected capacity result.' },
       resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
     });
   });
@@ -322,16 +322,55 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     inputId: 'operation-result:operation', inputIds: ['operation-result:operation'], sessionPath: 'settled-session',
     prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
   };
+  store.internal('fixture.receiptActiveSkill', null, () => store.put('skill', 'active-skill', null, { name: 'active-skill', enabled: true, state: 'active', protected: false, migrationError: null }));
   const receiptLane = await hermesSettings(store, receiptInput, optedIn);
+  store.internal('fixture.removeReceiptActiveSkill', null, () => store.remove('skill', 'active-skill'));
   expect(receiptLane.plainAnswerLane).toBe(true);
+  expect(receiptLane.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect(receiptLane.answerLane).toBe('scoped-coding');
   expect(receiptLane.plainAnswerFreshSession).toBe(true);
   expect(receiptLane.hostTools).toEqual([]);
-  expect(receiptLane.systemPrompt).toContain('report the outcome directly in user terms');
+  expect(receiptLane.systemPrompt).toContain('The host receipt is authoritative');
+  expect(receiptLane.systemPrompt).toContain('Report the scoped file-replacement outcome directly in user terms');
+  expect(receiptLane.systemPrompt).not.toContain('Emit tool calls without narration');
   expect(receiptLane.systemPrompt).not.toContain('include a concise changeSummary with file_replace_prepare');
   expect(receiptLane.systemPrompt).not.toContain('repository_read and file_replace_prepare');
+  expect(receiptLane.systemPrompt).toContain('otherwise state the host-attested status without claiming a write');
   expect(receiptLane.systemPrompt).toContain('Never claim independent inspection or tests');
-  expect(receiptLane.systemPrompt).toContain('Do not request unavailable evidence');
+  expect(receiptLane.systemPrompt).toContain('unavailable evidence');
+  expect(receiptLane.plainAnswerPrompt).toBe('Host receipt: approved file replacement finished with status "succeeded". Path: "src/solve.mjs". Model-authored change summary: "Return the corrected capacity result.".');
+  expect(receiptLane.plainAnswerPrompt).not.toContain('resourceId');
+  expect(receiptLane.plainAnswerPrompt).not.toContain('Inspect evidence data');
+  expect(receiptLane.plainAnswerPrompt).not.toContain('operation ledger');
+  expect(receiptLane.plainAnswerPrompt).not.toContain('Original scoped task');
+
+  store.internal('fixture.failedOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'failed', error: 'Write conflict.',
+  }));
+  const failedLane = await hermesSettings(store, receiptInput, optedIn);
+  expect(failedLane.plainAnswerLane).toBe(true);
+  expect(failedLane.plainAnswerPrompt).toBe('Host receipt: approved file replacement finished with status "failed". Path: "src/solve.mjs". Model-authored change summary: "Return the corrected capacity result.". Host error: "Write conflict.".');
+  store.internal('fixture.restoreSucceededOperation', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'succeeded', error: undefined,
+  }));
+
+  store.internal('fixture.missingChangeSummary', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
+    args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
+  }));
+  const missingSummaryLane = await hermesSettings(store, receiptInput, optedIn);
+  expect(missingSummaryLane.plainAnswerLane).toBe(true);
+  expect(missingSummaryLane.hostTools).toEqual([]);
+  expect(missingSummaryLane.plainAnswerPrompt).toBe('Host receipt: approved file replacement finished with status "succeeded". Path: "src/solve.mjs". Original scoped task: ' + JSON.stringify(task) + '.');
+  store.internal('fixture.malformedChangeSummary', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
+    args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before', changeSummary: 42 },
+  }));
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreChangeSummary', input.threadId, () => store.put('operation', 'operation', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
+    args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before', changeSummary: 'Return the corrected capacity result.' },
+  }));
 
   store.internal('fixture.fullToolReceipt', input.threadId, () => store.put('message', 'scoped-preparation-handoff', input.threadId, {
     ...store.get<NonNullable<unknown>>('message', 'scoped-preparation-handoff') as object, content: 'The file was replaced.',
