@@ -601,12 +601,17 @@ class ACPStreamParserFixture(unittest.TestCase):
         malformed = '{"id":"x","type":"function" , }'
         orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
         good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
-        value = '{"x": http://example.com/a} visible answer '
-        out = self.parse([malformed + orphan + ', "Result": ' + value + good])
-        self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value)
-        calls = [item for kind, item in out if kind == 'tool_call']
-        self.assertEqual(len(calls), 1)
-        self.assertEqual(calls[0].id, 'good')
+        for value in (
+            '{"x": http://example.com/a} visible answer ',
+            '{"x":// { comment\n} visible answer ',
+            '{"x":// { comment\n "y":1 } visible answer ',
+        ):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value)
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
 
     def test_inner_interrupted_array_close_does_not_expose_outer_entries(self):
         malformed = '{"id":"x","type":"function" , }'
@@ -717,6 +722,7 @@ class ACPStreamParserFixture(unittest.TestCase):
             unresolved_malformed + ' /*x*/"function"/*x*/:/*x*/[' + unresolved_nested + '] answer',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {/usr/bin visible answer ' + good_call,
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"x": http://example.com/a} visible answer ' + good_call,
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"x":// { comment\n} visible answer ' + good_call,
             malformed + ' "function" means ordinary prose',
             malformed + ' "function": ordinary prose',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',

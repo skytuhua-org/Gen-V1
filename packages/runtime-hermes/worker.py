@@ -727,9 +727,19 @@ class ACPStreamParser:
                                 state["tail_public_block_star"] = False
                                 process_structure = False
                         elif char == "/":
-                            previous = state["tail_public_parts"][-2] if len(state["tail_public_parts"]) >= 2 else ""
+                            parts = state["tail_public_parts"]
+                            previous = parts[-2] if len(parts) >= 2 else ""
+                            commentable = previous in " \t\r\n{[,"
+                            if previous == ":":
+                                cursor = len(parts) - 3
+                                while cursor >= 0 and parts[cursor] in " \t\r\n":
+                                    cursor -= 1
+                                # A colon can belong to a quoted object key or to an
+                                # unquoted URL scheme. Only the key colon may introduce
+                                # a comment; `http://` must remain ordinary text.
+                                commentable = cursor >= 0 and parts[cursor] == '"'
                             state["tail_public_slash"] = True
-                            state["tail_public_slash_commentable"] = previous in " \t\r\n{[,"
+                            state["tail_public_slash_commentable"] = commentable
                             process_structure = False
                         if process_structure:
                             if char == '"':
