@@ -543,6 +543,19 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
     expect(inflectedLane.systemPrompt).toContain('Admission decisions are not invocations');
   }
 
+
+  for (const cachedAccessTask of [
+    'Report whether the cached token is still accessible from current evidence.',
+    'Using read-only source evidence, report cache accessibility in the evidence by exact key.',
+    'Account for previously accessed records in the source evidence.',
+    'Using read-only source evidence, report whether the cached value is still accessible.',
+  ]) {
+    const cachedAccessLane = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + cachedAccessTask }, optedIn);
+    expect(cachedAccessLane.answerLane).toBe('readonly-repository');
+    expect(cachedAccessLane.systemPrompt).toContain('Admission decisions are not invocations');
+    expect(cachedAccessLane.systemPrompt).toContain('Cached former-scope values are historical');
+  }
+
   const guidedLane = await hermesSettings(store, { ...synthesisInput, prompt: 'Host guidance mentioning approval, permission, scope and granted authority.\n' + inputMarker + task }, optedIn);
   expect(guidedLane.answerLane).toBe('readonly-repository');
   expect(Buffer.byteLength(guidedLane.systemPrompt ?? '')).toBe(1829);
