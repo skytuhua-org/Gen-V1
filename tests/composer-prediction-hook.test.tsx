@@ -131,8 +131,8 @@ it.each([
  ['empty','   '],
  ['too long','x'.repeat(281)],
  ['control text','first\nsecond'],
- ['wrong reply',null,'reply-2'],
- ['wrong model',null,'reply-1','model-b'],
+ ['wrong reply','next useful prompt','reply-2'],
+ ['wrong model','next useful prompt','reply-1','model-b'],
 ])('suppresses invalid or stale provider output: %s',async(_name,suggestion,replyId='reply-1',modelId='model-a')=>{
  vi.useFakeTimers();
  const {input}=browserControl();
