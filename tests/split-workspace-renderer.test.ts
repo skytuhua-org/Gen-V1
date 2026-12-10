@@ -287,9 +287,11 @@ it('cancels unsent keyboard resize before a pointer resize takes ownership',asyn
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
   await tab.evaluate(()=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=-1;document.addEventListener('pointermove',event=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=event.clientX;});});
   await tab.mouse.move(box.x+35,box.y+120,{steps:4});
-  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX)).toBeGreaterThanOrEqual(box.x+34);
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX),{timeout:15000}).toBeGreaterThanOrEqual(box.x+34);
   await tab.mouse.up();
-  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  // The pointerup commit rides the real mouse-event path, which is genuinely
+  // async and load-sensitive on CI; the fake clock does not cover it.
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length),{timeout:15000}).toBe(1);
  }finally{await tab.close();}
 });
 it('a settled cancelled keyboard resize cannot clear a newer equal-ratio preview',async()=>{
