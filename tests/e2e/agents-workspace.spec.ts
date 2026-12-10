@@ -65,7 +65,7 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
   return route.fulfill({status: 500, json: {error: {code: 'UNEXPECTED', message: url.pathname}}});
  });
  await page.route('**/agents-workspace-check*', route => route.fulfill({contentType: 'text/html', body: `<html data-theme="${theme}"${motion ? ` data-motion="${motion}"` : ''}><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`}));
- await page.goto('/agents-workspace-check?' + [['candidate', candidate ? '1' : ''], ['motion', motion], ['theme', theme !== 'dark' ? theme : '']].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&'));
+ await page.goto('/agents-workspace-check?' + [['candidate', candidate ? '1' : ''], ['motion', motion], ['theme', theme !== 'dark' ? theme : '']].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&'), {waitUntil: 'domcontentloaded'});
  // The App candidate is intentionally imported only by its integration case.
  // Start its API assertions after that cold module graph mounts the fixture;
  // requests made during startup remain in the same history for the assertions.

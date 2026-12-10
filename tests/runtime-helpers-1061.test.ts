@@ -1,6 +1,6 @@
 import {describe,expect,it,vi} from 'vitest';
 import {finite,bounded,asyncQueue} from '../packages/runtime-official/internal.ts';
-import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,SIDE_SYSTEM_PROMPT,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
+import {createHostResourceLoader,createHostTools,hostSystemPrompt,loadDomainTools,PLANNING_CHILD_SYSTEM_PROMPT,PLANNING_CHILD_TOOL_NAMES,SIDE_SYSTEM_PROMPT,UI_TOOLS,TASK_FINISH,OPERATION_EXECUTE,TASK_MEMORY,SKILL_TOOLS,VERIFICATION_DECLARE,SECURITY_FINDING_RECORD} from '../packages/runtime-pi/tool-definitions.ts';
 import {REPOSITORY_MAP} from '../packages/core/repository-map-tool.ts';
 import {PROGRAM_TOOLS} from '../packages/core/tool-program-tools.ts';
 
@@ -96,18 +96,18 @@ describe('createHostTools',()=>{
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(bytes(legacy)).toBe(29280);
+  expect(bytes(legacy)).toBe(28729);
   expect(bytes(legacy)-bytes(full)).toBe(625);
-  expect(bytes(full)).toBe(28655);
+  expect(bytes(full)).toBe(28104);
   expect(bytes(child)).toBe(5063);
-  expect(bytes(full)-bytes(child)).toBe(23592);
+  expect(bytes(full)-bytes(child)).toBe(23041);
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
   const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
   expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
   expect(bytes(side)).toBe(368);
-  expect(bytes(full)-bytes(side)).toBe(28287);
+  expect(bytes(full)-bytes(side)).toBe(27736);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
@@ -115,6 +115,29 @@ describe('createHostTools',()=>{
   ['duplicate name',[{name:'demo_tool',description:'d',parameters:{type:'object'}},{name:'demo_tool',description:'dup',parameters:{type:'object'}}]],
   ['non-object schema',[{name:'demo_tool',description:'d',parameters:{type:'string'}}]],
  ] as const) it(`rejects ${label} tool metadata`,()=>expect(()=>createHostTools(bad as never,async()=>null)).toThrowError(/PI_TOOL_POLICY|Invalid|Zod|object JSON/i));
+});
+
+describe('UI tool descriptions',()=>{
+ it('keeps invocation semantics while deduplicating always-on presentation policy',()=>{
+  const descriptions=Object.fromEntries(UI_TOOLS.map(tool=>[tool.name,tool.description]));
+  const total=UI_TOOLS.reduce((sum,tool)=>sum+Buffer.byteLength(tool.description),0);
+  expect(total).toBe(2356);
+  expect(descriptions.ui_present).toContain('full flat {root,elements} spec');
+  expect(descriptions.ui_present).toContain('/elements/... or /root');
+  expect(descriptions.ui_present).toContain('artifactId/current baseRevision');
+  expect(descriptions.ui_present).toContain('DataRecord.value');
+  expect(descriptions.ui_present).toContain('payloadFromState');
+  expect(descriptions.ui_present).toContain('not implementation commentary or a generic report card');
+  expect(descriptions.ui_present).toContain('/value selects only the nested payload');
+  expect(descriptions.ui_present).toContain('/title and /sources for metadata');
+  expect(descriptions.ui_request_input).toContain('unchanged responseSchema and existing option IDs');
+  expect(descriptions.ui_request_input).toContain('never authorizes an operation');
+  expect(descriptions.ui_create_widget).toContain('window.harness');
+  expect(descriptions.ui_create_widget).toContain('never inject a second bridge');
+  expect(descriptions.ui_create_widget).toContain('beyond trusted-catalog compositions');
+  expect(descriptions.ui_create_widget).toContain('trusted catalog for PDF/signature');
+  expect(descriptions.ui_inspect).toContain('Do not reread unrelated data/logs');
+ });
 });
 
 describe('non-UI host tool descriptions',()=>{
@@ -182,7 +205,7 @@ describe('hostSystemPrompt',()=>{
   expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'planning_child').getSystemPrompt()).toBe(PLANNING_CHILD_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk,undefined,false,undefined,undefined,undefined,'side').getSystemPrompt()).toBe(SIDE_SYSTEM_PROMPT);
   expect(createHostResourceLoader(sdk).getSystemPrompt()).toBe(hostSystemPrompt());
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(11834);
-  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(11917);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(PLANNING_CHILD_SYSTEM_PROMPT)).toBe(10397);
+  expect(Buffer.byteLength(hostSystemPrompt())-Buffer.byteLength(SIDE_SYSTEM_PROMPT)).toBe(10480);
  });
 });

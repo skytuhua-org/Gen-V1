@@ -32,7 +32,7 @@ test('failed Actions row toggles the log region; external check links out; loads
  const lintToggle=region.getByRole('button',{name:/log for lint/});
  await expect(lintToggle).toBeVisible();
  await expect(lintToggle).toHaveAttribute('aria-expanded','false');
- await expect(region.getByRole('link',{name:'Open on GitHub',exact:true})).toHaveAttribute('href','https://codecov.io/fixture/project/commit/abc');
+ await expect(region.getByRole('link',{name:'Open external details',exact:true})).toHaveAttribute('href','https://codecov.io/fixture/project/commit/abc');
  await lintToggle.click();
  await expect(lintToggle).toHaveAttribute('aria-expanded','true');
  const log=region.locator('.pr-check-log');

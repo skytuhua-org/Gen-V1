@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import { DockedSummary, SummaryDock, SummaryLayout } from '../../packages/ui-shell/SummaryDock';
 import { UsageFooter } from '../../apps/web/src/UsageFooter';
 import { EMPTY_USAGE } from '../../packages/contracts';
@@ -43,4 +43,4 @@ function Fixture() {
     </section>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

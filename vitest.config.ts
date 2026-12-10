@@ -29,7 +29,7 @@ export default defineConfig({
       provider: "v8",
       include: ["apps/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}", "packages/**/*.{ts,tsx,mts,cts,js,jsx,mjs,cjs}"],
       exclude: ["third-party/**", "tests/**", "**/dist/**", "**/*.d.ts", "**/generated/**"],
-      reporter: ["text-summary", "html", "json-summary"],
+      reporter: ["text-summary", "html", "json-summary", "json"],
     },
   },
 });

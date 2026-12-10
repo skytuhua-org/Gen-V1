@@ -6,7 +6,8 @@ import type {Snapshot} from '../../../packages/contracts';
 import {getPreferences} from '../../../packages/contracts/preferences';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
-import {App,OperationDecision} from './App';
+import {App} from './App';
+import {OperationDecision} from './ConversationPanels';
 import {Artifact} from './Artifact';
 import {bootstrap,getSnapshot,subscribe} from './api';
 import {DelegatedAgentTranscript} from './DelegatedAgentTranscript';

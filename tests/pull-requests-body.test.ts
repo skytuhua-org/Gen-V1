@@ -253,10 +253,32 @@ it('returns focus to New draft PR when preparation fails', async () => {
   const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
   await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
   await page.unroute('**/api/git**');
-  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
+  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'boom' } }) }));
   await trigger.focus();
   await page.keyboard.press('Enter');
   await browserExpect(trigger).toBeFocused({ timeout: 8000 });
+  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
+  await page.close();
+});
+it('does not steal focus back when the user moves during failed preparation', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await page.unroute('**/api/git**');
+  let releaseGit!: () => void;
+  const gate = new Promise<void>(resolve => { releaseGit = resolve; });
+  await page.route('**/api/git**', async route => {
+    await gate;
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'boom' } }) });
+  });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const linkInput = page.locator('.pr-link-form input');
+  await linkInput.focus();
+  releaseGit();
+  await browserExpect(page.locator('.error-text').filter({ hasText: 'boom' })).toBeVisible({ timeout: 8000 });
+  await browserExpect(linkInput).toBeFocused({ timeout: 8000 });
+  await browserExpect(trigger).not.toBeFocused();
   await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
   await page.close();
 });

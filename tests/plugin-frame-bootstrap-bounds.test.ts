@@ -16,7 +16,7 @@ const registry={
 
 async function host(){
  const app=Fastify();
- registerPluginRoutes(app,registry,'http://localhost');
+ registerPluginRoutes(app,registry,'http://localhost',undefined,undefined,undefined,undefined,()=>true);
  await app.ready();
  return app;
 }

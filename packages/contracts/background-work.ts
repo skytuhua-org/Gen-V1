@@ -277,7 +277,7 @@ export const backgroundHumanStepResponseSchema = z.strictObject({
   deliveryState: humanStepDeliverySchema,
   resumeBinding: z.strictObject({workId: responseId, threadId: responseId}),
 });
-export const backgroundIntakeRecordResponseSchema = z.strictObject({
+const backgroundIntakeRecordResponseSchema = z.strictObject({
   intakeId: responseId,
   sourceInstallation: z.string().min(1).max(200),
   repositoryId: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
