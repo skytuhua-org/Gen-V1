@@ -18,7 +18,7 @@ import {terminalDirectoryProofs} from './terminal-directory.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {secretPathName} from './checkpoints.ts';
 import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
-import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
+import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,readLegacyGitConfig,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
 import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
@@ -28,6 +28,8 @@ import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
 import {detectRunner,suggestScripts} from './script-suggestions.ts';
 import {type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
+import {fetchHeadProvesUpstream,gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from './github-file-link.ts';
+import type {GitHubFileLink} from '../contracts/github-file-link.ts';
 import { scanWorkspaceBindings, storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceGitFamily, storedWorkspaceProject, storedWorkspaceProjectRoot, scanWorkspaceCustodyThreads, scanWorkspaceProjectScripts, invalidWorkspaceCustody } from './workspace-custody-state.ts';
 import {fileReview as extractedFileReview,hash,lsEntries,reviewSnapshotDrift,trackedStatusPorcelain,untrackedDigests,unmerged,worktreeDigests,type FileReviewIdentity,type GitFile,type WorktreeDigestOutcome} from './review-evidence.ts';
 import {validateGitRepositoryMetadata} from './git-repository-validation.ts';
@@ -385,12 +387,26 @@ export class ProjectTools{
  async gitReviewOrigin(projectId:string,threadId?:string){return this.exclusive(projectId,async()=>{
   const binding=await this.binding(projectId,threadId),signal=new AbortController().signal;
   if(binding.workspace&&privateFamilyForBinding(this.store,binding.workspace))return this.git(binding.path,['remote','get-url','origin'],signal);
-  // Once enrolled, the Store-attested origin needs no source checkout or tracked-file projection.
+  // The guarded source config is authoritative while source metadata exists:
+  // a user may repoint origin or change branch upstreams after enrollment.
+  // Once the source checkout itself is gone, remote review reads may still use
+  // the Store-attested enrollment without reopening that missing checkout.
   const family=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
-  return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
-   if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
-   if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');return family.origin;
-  });
+  if(!binding.workspace){
+   let missing=false;
+   try{const dot=await lstat(join(binding.path,'.git'));missing=!dot.isDirectory()||dot.isSymbolicLink();}
+   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')missing=true;else throw error;}
+   if(missing)return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
+    if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
+    if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');
+    return family.origin;
+   });
+  }
+  const root=storedWorkspaceProjectRoot(this.store,projectId),expected=binding.workspace?.identity??root?.identity;
+  if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
+  const config=await readLegacyGitConfig(binding.path,binding.workspace,signal,expected),origin=config.get('remote.origin.url');
+  if(!origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');
+  return origin;
  });}
  async gitComparison(projectId:string,threadId:string|undefined,input:unknown):Promise<ComparisonRead>{
   const{scope}=ComparisonScopeSchema.parse(input),binding=await this.binding(projectId,threadId);
@@ -609,6 +625,79 @@ export class ProjectTools{
   return withPathGuard([{path:target,leaf:true,readOnly:true}],new AbortController().signal,async()=>{
    const info=await stat(resolved);
    return{path:resolved,kind:info.isDirectory()?'directory':'file',openable:info.isDirectory()||!desktopOpenBlocked(basename(resolved))};
+  });
+ }
+ async githubFileLink(projectId:string,threadId:string|undefined,relativePath:string,sha256:string):Promise<GitHubFileLink>{
+  const bound=await this.binding(projectId,threadId),root=resolve(bound.path),unvalidated=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,unvalidated);
+  if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  // targetOffset is validated above as a non-escaping root-relative path; re-derive the
+  // operative path from it so every filesystem sink below uses only validated components.
+  const target=join(root,targetOffset);
+  let resolved:string|null=null;
+  try{resolved=await realpath(target);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
+  if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  let enrolledOrigin:string|undefined;
+  if(!bound.workspace){
+   try{const dot=await lstat(join(bound.path,'.git'));if(!dot.isDirectory()||dot.isSymbolicLink())return{state:'unavailable',reason:'no-origin'};}
+   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')return{state:'unavailable',reason:'no-origin'};throw error;}
+  }
+  return this.exclusive(projectId,async()=>{
+   if(!bound.workspace)enrolledOrigin=(await importGitFamily(this.store,projectId,bound.path,bound.workspace,this.gitExecutable(),new AbortController().signal)).origin;
+   return this.withGitOperation(projectId,threadId,false,async(metadata,worktree,signal)=>{
+   const git=(args:string[])=>nativeGit(this.gitExecutable(),metadata,worktree,args,signal);
+   try{
+    let origin:string;try{origin=(await git(['config','--get','remote.origin.url'])).trim();}catch{return{state:'unavailable',reason:'no-origin'};}
+    const parsed=parseGitHubOrigin(origin);
+    if(!parsed)return{state:'unavailable',reason:'origin-not-github'};
+    let head:string;try{head=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
+    let symbolic:string;try{symbolic=(await git(['rev-parse','--symbolic-full-name','HEAD'])).trim();}catch{return{state:'unavailable',reason:'unborn-head'};}
+    if(symbolic==='HEAD')return{state:'unavailable',reason:'detached-head'} as GitHubFileLink;
+    const branch=symbolic.startsWith('refs/heads/')?symbolic.slice('refs/heads/'.length):symbolic;
+    const listing=await git(['config','--list','--null']),config:{remote?:string;merge?:string}={};
+    for(const entry of listing.split('\0')){const line=entry.split('\n'),name=line[0]??'',value=line.slice(1).join('\n');
+     if(name==='branch.'+branch+'.remote')config.remote=value;else if(name==='branch.'+branch+'.merge')config.merge=value;}
+    const resolution=upstreamRef(branch,config);
+    if('reason' in resolution)return{state:'unavailable',reason:resolution.reason,detail:{branch}};
+    const upstreamBranch=resolution.ref.slice('refs/remotes/origin/'.length);
+    let upstreamOid:string|undefined;
+    for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
+     const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamOid=oid;}
+    if(!upstreamOid)return{state:'unavailable',reason:'no-upstream',detail:{branch}};
+    if(!bound.workspace){
+     const enrolled=enrolledOrigin?parseGitHubOrigin(enrolledOrigin):null;
+     let provenance=!!enrolled&&enrolled.owner.toLowerCase()===parsed.owner.toLowerCase()&&enrolled.repo.toLowerCase()===parsed.repo.toLowerCase();
+     if(!provenance)try{
+      const times=JSON.parse((await readBoundFile(join(metadata,'harness-metadata-times.json'),4096)).toString('utf8')) as {config?:number;fetch_head?:number};
+      if(typeof times.config==='number'&&typeof times.fetch_head==='number'&&times.fetch_head>=times.config){
+       const fetchHead=(await readBoundFile(join(metadata,'FETCH_HEAD'),64*1024)).toString('utf8');
+       provenance=fetchHeadProvesUpstream(fetchHead,upstreamOid,upstreamBranch,origin);
+      }
+     }catch{provenance=false;}
+     if(!provenance)return{state:'unavailable',reason:'no-upstream',detail:{branch,upstream:resolution.refname}};
+    }
+    const ahead=(await git(['rev-list','--max-count=1',upstreamOid+'..'+head])).trim();
+    if(ahead)return{state:'unavailable',reason:'not-on-upstream',detail:{branch,commit:head.slice(0,7),upstream:resolution.refname}};
+    const tree=await git(['--literal-pathspecs','ls-tree','-z','--full-tree',head,'--',relativePath]);
+    let entryOid:string|undefined,entryMode:string|undefined;
+    for(const row of tree.split('\0')){const meta=row.split('\t');if(meta.length===2&&meta[1]===relativePath){const parts=meta[0]!.split(' ');entryMode=parts[0];entryOid=parts[2];}}
+    if(!entryOid||resolved===null)return{state:'unavailable',reason:'untracked'};
+    if(entryMode==='120000'||entryMode==='160000')return{state:'unavailable',reason:'not-regular-file'};
+    const bytes=await withPathGuard([{path:target,leaf:true,readOnly:true}],signal,()=>readBoundFile(target,1024*1024));
+    if(hash(bytes)!==sha256.toLowerCase())return{state:'unavailable',reason:'preview-stale'};
+    if(bytes.includes(0))return{state:'unavailable',reason:'binary'};
+    if(!Buffer.from(bytes.toString('utf8'),'utf8').equals(bytes))return{state:'unavailable',reason:'not-utf8'};
+    if(gitBlobId(bytes)!==entryOid)return{state:'unavailable',reason:'changed'};
+    const headNow=(await git(['rev-parse','--verify','--quiet','HEAD^{commit}'])).trim(),originNow=(await git(['config','--get','remote.origin.url'])).trim();
+    let upstreamNow:string|undefined;
+    for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
+     const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamNow=oid;}
+    if(headNow!==head||upstreamNow!==upstreamOid||originNow!==origin)return{state:'unavailable',reason:'changed-during-check'};
+    return{state:'ready',url:githubBlobUrl(parsed.owner,parsed.repo,head,relativePath),commit:head,repository:parsed.owner+'/'+parsed.repo,upstream:resolution.refname,path:relativePath};
+   }catch(error){
+    if(error instanceof HarnessError&&['CAPABILITY_DENIED','NOT_FOUND','PROJECT_NOT_CONNECTED','CANCELLED','UNSUPPORTED_PATH','RESOURCE_LIMIT'].includes(error.code))throw error;
+    return{state:'unavailable',reason:'check-failed'};
+   }
+   });
   });
  }
  async dispose(){await Promise.allSettled([...this.queues.values()]);}
