@@ -141,6 +141,25 @@ def project_stale_read_elided_messages(messages):
         rendered.append(message)
     return rendered if changed else messages
 
+FALSE_PREPARED_WRITE_CORRECTION = 'Host correction: the previous response claimed a replacement was prepared, but no file_replace_prepare or file_patch_prepare call returned a prepared operation after the latest user input. Continue the bounded repair with the required preparation tool, or report honestly what is blocking preparation. Never claim a prepared operation without that tool result.'
+FALSE_PREPARED_TEST_CORRECTION = 'Host correction: the previous response claimed a repository test was prepared, but no repository_test_prepare call returned a prepared operation after the latest user input. Continue with the required preparation tool, or report honestly what is blocking preparation. Never claim a prepared operation without that tool result.'
+
+def false_prepared_handoff_correction(result):
+    if not isinstance(result, dict) or result.get("interrupted") or result.get("partial") or result.get("failed"):
+        return None
+    final = str(result.get("final_response") or "")
+    if final not in {SCOPED_WRITE_HANDOFF, PROJECT_TEST_HANDOFF}:
+        return None
+    messages = result.get("messages") or []
+    last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
+    if final == SCOPED_WRITE_HANDOFF:
+        if not any(index > last_user for index, message in enumerate(messages) if scoped_prepared_replacement(message)):
+            return FALSE_PREPARED_WRITE_CORRECTION
+        return None
+    if not any(index > last_user for index, message in enumerate(messages) if project_prepared_test(message)):
+        return FALSE_PREPARED_TEST_CORRECTION
+    return None
+
 def scoped_prepare_handoff_terminal(result):
     if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
         return False
@@ -1291,6 +1310,11 @@ class Worker:
                 with self.automatic_compaction(params), self.native_checkpoint(params):
                     result = self.agent.run_conversation(params.get("prompt", ""), conversation_history=turn_history,
                         task_id=str((self.ctx or {}).get("runId") or "harness"))
+                    correction = false_prepared_handoff_correction(result) if params.get("answerLane") in ("scoped-coding", "project-coding") else None
+                    if correction:
+                        correction_history = copy.deepcopy(result.get("messages") or getattr(self.agent, "_last_messages", None) or turn_history)
+                        result = self.agent.run_conversation(correction, conversation_history=correction_history,
+                            task_id=str((self.ctx or {}).get("runId") or "harness"))
             finally:
                 finish_writes()
                 self.foreground_active = False
