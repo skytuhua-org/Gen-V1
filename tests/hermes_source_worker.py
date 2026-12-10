@@ -101,6 +101,8 @@ def scripted_acp() -> None:
                     "compactToolSchema": "host_gate(path:string; edits:{find:string len1..100000; replace:string len<=100000}[] items1..100): A fixture gate" in prompt,
                     "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
                     "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
+                    "stableContinuationHeader": "Conversation transcript (continue from the latest user request):" in prompt,
+                    "trailingContinuationInstruction": prompt.rstrip().endswith("Continue the conversation from the latest user request."),
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -851,11 +853,11 @@ class WorkerFixture(unittest.TestCase):
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": False, "user": True})
         tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
             {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "additionalProperties": False, "required": ["edits", "path"], "properties": {"path": {"type": "string"}, "edits": {"minItems": 1, "maxItems": 100, "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["find", "replace"], "properties": {"find": {"type": "string", "minLength": 1, "maxLength": 100000}, "replace": {"type": "string", "maxLength": 100000}}}}}}},
             {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},

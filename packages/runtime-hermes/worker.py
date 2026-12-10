@@ -836,7 +836,20 @@ class Worker:
 
             def compressed_format_messages_as_prompt(messages, *args, **kwargs):
                 projected = project_state_tool_call_rendered_messages(project_stale_read_elided_messages(messages))
-                return verbose_format_messages_as_prompt(projected, *args, **kwargs)
+                text = verbose_format_messages_as_prompt(projected, *args, **kwargs)
+                transcript_marker = "Conversation transcript:\n\n"
+                continuation_suffix = "\n\nContinue the conversation from the latest user request."
+                if transcript_marker in text and text.endswith(continuation_suffix):
+                    # A trailing continuation line is a mutable barrier in the
+                    # middle of the next serialized turn. Keep the instruction
+                    # in the stable transcript header so ordinary appended
+                    # turns preserve the provider prompt's exact prefix.
+                    return text[:-len(continuation_suffix)].replace(
+                        transcript_marker,
+                        "Conversation transcript (continue from the latest user request):\n\n",
+                        1,
+                    )
+                return text
 
             acp_client._format_messages_as_prompt = compressed_format_messages_as_prompt
             import agent.system_prompt as system_prompt
