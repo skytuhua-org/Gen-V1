@@ -396,6 +396,52 @@ class ACPStreamParserFixture(unittest.TestCase):
                 self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
                 self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_valid_bare_call_after_malformed_object_still_dispatches(self):
+        malformed = '{"id":"x","type":"function" , }'
+        valid = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for pieces in ([malformed + ' ' + valid], [malformed, ' ' + valid], [malformed + ' ', valid]):
+            with self.subTest(pieces=pieces):
+                out = self.parse(pieces)
+                self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+                self.assertNotIn(valid, ''.join(value for kind, value in out if kind == 'text'))
+
+    def test_prose_beginning_with_function_word_after_malformed_object_remains_public(self):
+        malformed = '{"id":"x","type":"function" , }'
+        for prose in (
+            '"function" means ordinary prose',
+            '"function": ordinary prose',
+        ):
+            with self.subTest(prose=prose):
+                out = self.parse([malformed + ' ' + prose])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' ' + prose)
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_orphan_function_tail_is_withheld_when_initial_close_ends_a_chunk(self):
+        initial = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":"{}"}'
+        out = self.parse([initial, tail + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_tail_probe_output_is_chunk_boundary_invariant(self):
+        malformed = '{"id":"x","type":"function" , }'
+        samples = [
+            malformed + ' "function" means ordinary prose',
+            malformed + ' "function": ordinary prose',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',
+            malformed + ' {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+        ]
+        def shape(out):
+            return (
+                ''.join(value for kind, value in out if kind == 'text'),
+                len([value for kind, value in out if kind == 'tool_call']),
+            )
+        for sample in samples:
+            expected = shape(self.parse([sample]))
+            for cut in range(1, len(sample)):
+                with self.subTest(sample=sample, cut=cut):
+                    self.assertEqual(shape(self.parse([sample[:cut], sample[cut:]])), expected)
+
     def test_malformed_bare_protocol_bare_function_keyword_value_is_withheld(self):
         for malformed in (
             '{"id":"x","type":"function","function": function}',

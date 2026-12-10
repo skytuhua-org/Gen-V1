@@ -505,26 +505,59 @@ class ACPStreamParser:
         if state.get("closed"):
             # A malformed canonical object can be truncated by an early brace and
             # continue with its orphaned function key in the next bytes. Suppress
-            # that exact continuation too; unrelated following prose is released
-            # as soon as the first bytes disprove the continuation prefix.
+            # only the exact `"function":{` continuation shape. In particular,
+            # a following valid bare call starts with `{` and must be handed back
+            # to the normal JSON scanner, while prose that merely quotes the word
+            # function must remain public.
+            def tail_probe_status(piece):
+                index = 0
+
+                def skip_tail_space():
+                    nonlocal index
+                    while index < len(piece) and piece[index] in " \t\r\n":
+                        index += 1
+
+                skip_tail_space()
+                if index < len(piece) and piece[index] == ",":
+                    index += 1
+                    skip_tail_space()
+                for expected in '"function"':
+                    if index >= len(piece):
+                        return "incomplete"
+                    if piece[index] != expected:
+                        return "mismatch"
+                    index += 1
+                skip_tail_space()
+                if index >= len(piece):
+                    return "incomplete"
+                if piece[index] != ":":
+                    return "mismatch"
+                index += 1
+                skip_tail_space()
+                if index >= len(piece):
+                    return "incomplete"
+                if piece[index] != "{":
+                    return "mismatch"
+                index += 1
+                return "complete"
+
             cursor = 0
-            while cursor < len(text) and text[cursor] in " \t\r\n":
-                state["tail_ws"] += text[cursor]
-                cursor += 1
             while cursor < len(text):
-                state["tail_probe"] += text[cursor]
-                cursor += 1
-                compact = "".join(state["tail_probe"].split())
-                if compact.startswith(","):
-                    compact = compact[1:]
-                if compact and not '"function"'.startswith(compact):
-                    release = state["tail_ws"] + state["tail_probe"]
+                trial = state["tail_probe"] + text[cursor]
+                status = tail_probe_status(trial)
+                if status == "mismatch":
+                    # Keep the disproving byte unconsumed. This preserves the
+                    # opening brace of a valid following bare call for the normal
+                    # parser while releasing only bytes already proven to be prose.
+                    release = state["tail_probe"]
                     self.invalid_object = None
-                    return cursor, release
-                if compact == '"function"':
+                    return cursor, release or None
+                state["tail_probe"] = trial
+                cursor += 1
+                if status == "complete":
                     state["closed"] = False
                     state["tail_active"] = True
-                    state["tail_ws"] = ""
+                    state["depth"] = 1
                     state["tail_probe"] = ""
                     end, release = self._scan_invalid_object(text[cursor:])
                     return cursor + end, release
@@ -628,7 +661,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_ws": "", "tail_probe": ""}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe": ""}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
