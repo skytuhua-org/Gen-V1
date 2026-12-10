@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import hashlib
 import importlib.util
 import os
@@ -16,6 +17,10 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 WORKER = ROOT / "packages/runtime-hermes/worker.py"
 sys.dont_write_bytecode = True
+
+
+def json_member(text: str, key: str, value: object) -> bool:
+    return re.search(r'"' + re.escape(key) + r'"\s*:\s*' + re.escape(json.dumps(value)), text) is not None
 
 
 def scripted_acp() -> None:
@@ -33,7 +38,7 @@ def scripted_acp() -> None:
             if "You are running as Hermes' background skill CURATOR." in prompt and "curator-source" in prompt:
                 if "Patched SKILL.md in skill 'curator-source'" in prompt:
                     content = "Curator source review completed."
-                elif '"success": false' in prompt:
+                elif json_member(prompt, "success", False):
                     content = "Curator fixture failed."
                 elif "CURATOR_ORIGINAL_PROCEDURE" in prompt:
                     content = '<tool_call>' + json.dumps({"id": "curator-patch", "type": "function", "function": {"name": "skill_manage", "arguments": json.dumps({"action": "patch", "name": "curator-source", "old_string": "CURATOR_ORIGINAL_PROCEDURE", "new_string": "Read the original skill before applying a verified patch."})}}) + '</tool_call>'
@@ -45,11 +50,11 @@ def scripted_acp() -> None:
                 else:
                     content = '<tool_call>' + json.dumps({"id": "alias-patch", "type": "function", "function": {"name": "skill_manage", "arguments": json.dumps({"operations": [{"action": "patch", "name": "folder-name", "old_string": "Original.", "new_string": "Changed."}]})}}) + '</tool_call>'
             elif "HOST_GATE_FIXTURE" in prompt:
-                if '"gate": "released"' in prompt:
+                if json_member(prompt, "gate", "released"):
                     content = "Steer reached original source." if "steer-original" in prompt else "Host gate released."
                 else:
                     content = '<tool_call>' + json.dumps({"id": "host-gate", "type": "function", "function": {"name": "tool_call", "arguments": json.dumps({"calls": [{"name": "host_gate", "arguments": {}}]})}}) + '</tool_call>'
-            elif "AUTO_SKILL_FIXTURE" in prompt and "Review the conversation above and update the skill library." in prompt and '"success": true' not in prompt:
+            elif "AUTO_SKILL_FIXTURE" in prompt and "Review the conversation above and update the skill library." in prompt and not json_member(prompt, "success", True):
                 skill = "---\nname: auto-source\ndescription: Reuse verified source-backed workflows.\n---\n\n# Source-backed workflows\n\nRun the original source and retain its behavior.\n"
                 content = '<tool_call>' + json.dumps({"id": "auto-create", "type": "function", "function": {"name": "skill_manage", "arguments": json.dumps({"operations": [{"action": "create", "name": "auto-source", "content": skill}]})}}) + '</tool_call>'
             elif "M04_EXPOSURE_FIXTURE" in prompt:
@@ -88,7 +93,7 @@ def scripted_acp() -> None:
                 })
             elif "PLAIN_REPLY_ONLY" in prompt:
                 content = "A plain source reply."
-            elif '"success": true' in prompt or '"success":true' in prompt:
+            elif json_member(prompt, "success", True):
                 content = "Original Hermes executed the skill tool."
             else:
                 skill = "---\nname: verified-source\ndescription: A source execution fixture.\nmetadata:\n  retained: true\n---\n\n# Verified\n\nUse the verified process.\n"
@@ -143,6 +148,47 @@ class ACPStreamParserFixture(unittest.TestCase):
         malformed = self.parse(['{"id":"x","type":"function","function":{"name":7,"arguments":"{}"}}'])
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
+    def test_terminal_complete_tool_json_recovers_missing_close_delimiter(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"path": "scenario.json"})}})
+        out = self.parse(['safe <tool_call>' + body])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.name, 'repository_read')
+        self.assertEqual(calls[0].function.arguments, '{"path": "scenario.json"}')
+
+    def test_missing_close_delimiter_does_not_recover_malformed_or_nonterminal_json(self):
+        valid = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}})
+        nonterminal = self.parse(['safe <tool_call>' + valid + ' trailing'])
+        self.assertEqual(''.join(value for kind, value in nonterminal if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in nonterminal if kind == 'tool_call'])
+        incomplete = self.parse(['safe <tool_call>' + valid[:-1]])
+        self.assertEqual(''.join(value for kind, value in incomplete if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in incomplete if kind == 'tool_call'])
+        invalid_call = valid.replace('"repository_read"', '7')
+        malformed = self.parse(['safe <tool_call>' + invalid_call])
+        self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
+    def test_missing_close_delimiter_rejects_wrapped_tool_call_envelopes(self):
+        call = {"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}}
+        for body in (json.dumps([call]), json.dumps({"tool_calls": [call]})):
+            out = self.parse(['safe <tool_call>' + body])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_tool_example_inside_quoted_replacement_does_not_break_xml_call(self):
+        example = '<tool_call>{"id":"demo","type":"function","function":{"name":"example","arguments":"{}"}}</tool_call>'
+        arguments = json.dumps({"path": "src/solve.mjs", "content": "replace with " + example})
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": arguments}})
+        for close in ('', '</tool_call>'):
+            out = self.parse(['safe <tool_call>' + body + close])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            calls = [value for kind, value in out if kind == 'tool_call']
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0].function.name, 'file_replace_prepare')
+            self.assertEqual(calls[0].function.arguments, arguments)
 
     def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
         out = self.parse(['ordinary {"a":"<', '", "b":1} after'])

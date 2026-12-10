@@ -19,6 +19,19 @@ async function setup() {
  return {service,store,base,send,threadId,events:()=>callbacks!,run:()=>run!,ctx:()=>({threadId,runId:run.runId,epoch:run.epoch}) as RunContext};
 }
 const spec={root:"main",elements:{main:{type:"Text",props:{text:"Evidence"}}}};
+const compactable=async()=>{
+ const x=await setup();
+ await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
+ const initial=x.run();
+ x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
+ x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
+ const inputIds=initial.inputIds??[initial.inputId];
+ x.events().onEvent({...initial,type:'input.processing',inputIds});
+ x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
+ x.events().onEvent({...initial,type:'settled',aborted:false});
+ const receipt=await x.send('run.compact',{},x.threadId);
+ return {x,ctx:receipt.result as RunContext};
+};
 describe("thread and UI integrity",()=>{
  it('stores one-line thread titles without changing the first message',async()=>{
   const x=await setup();
@@ -120,6 +133,35 @@ describe("thread and UI integrity",()=>{
   expect(typeof result.compaction?.completedAt).toBe('string');
   expect(result.usage.contextTokens).toBe(76700);
   expect(result.usage.compaction).toBeUndefined();
+ });
+ it('projects a cancelled outcome when Stop preempts the runtime compaction end',async()=>{
+  const {x,ctx}=await compactable();
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  await x.send('run.stop',{},x.threadId);
+  const ends=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end');
+  expect(ends).toHaveLength(1);
+  const result=(ends[0].payload as {result:{compaction?:Record<string,unknown>;usage:{contextTokens?:number}}}).result;
+  expect(result.compaction).toMatchObject({version:1,status:'cancelled',reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:null});
+  expect(result.usage.contextTokens).toBe(604100);
+ });
+ it('projects a failed outcome when compaction fails before the runtime end event',async()=>{
+  const {x,ctx}=await compactable();
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'error',message:'compaction exploded'});
+  const ends=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end');
+  expect(ends).toHaveLength(1);
+  const result=(ends[0].payload as {result:{compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status:'failed',reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:null});
+ });
+ it('does not duplicate a runtime-reported compaction failure when the error follows',async()=>{
+  const {x,ctx}=await compactable();
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'compaction.end',aborted:false,errorMessage:'compaction failed',usage:{contextTokens:76700}});
+  x.events().onEvent({...ctx,type:'error',message:'compaction failed'});
+  const ends=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end');
+  expect(ends).toHaveLength(1);
+  const result=(ends[0].payload as {result:{compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status:'failed',runId:ctx.runId,beforeContextTokens:604100,afterContextTokens:76700});
  });
  it("rejects late presentation after Stop while leaving committed UI intact",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);

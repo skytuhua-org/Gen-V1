@@ -153,6 +153,10 @@ jobs:
         with:
           python: 'true'
 
+      - name: Audit production dependencies
+        if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
+        run: pnpm audit:supply-chain
+
       - name: Build and verify the public plug-in API package
         if: ${{ !cancelled() && steps.setup.outcome == 'success' }}
         run: |
@@ -415,6 +419,40 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
           path: coverage/
+
+  coverage-aggregate:
+    name: Coverage aggregate
+    needs: [proof, test-1, test-2, test-3, test-4]
+    runs-on: ubuntu-latest
+    if: ${{ !cancelled() && needs.proof.outputs.verified != 'true' && github.event_name != 'pull_request' }}
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain
+        uses: ./.github/actions/setup
+
+      - name: Download shard coverage reports
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-shard-*-${{ github.run_id }}-${{ github.run_attempt }}
+          path: coverage-shards
+
+      # Missing shards or divergent maps fail this job loudly rather than
+      # publishing a partial aggregate as complete (#3731).
+      - name: Merge shard coverage maps
+        run: corepack pnpm exec tsx scripts/merge-coverage.ts coverage-shards 4 coverage-merged/coverage-final.json
+
+      - name: Upload merged coverage report
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-merged-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 7
+          if-no-files-found: warn
+          path: coverage-merged/
 
   browser-paths:
     name: Detect Browser test paths
