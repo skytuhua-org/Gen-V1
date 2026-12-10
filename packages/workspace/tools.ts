@@ -986,8 +986,11 @@ export class ProjectTools{
   });
  }
  async githubFileLink(projectId:string,threadId:string|undefined,relativePath:string,sha256:string):Promise<GitHubFileLink>{
-  const bound=await this.binding(projectId,threadId),root=resolve(bound.path),target=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,target);
+  const bound=await this.binding(projectId,threadId),root=resolve(bound.path),unvalidated=resolve(root,pathName.parse(relativePath)),targetOffset=relative(root,unvalidated);
   if(targetOffset==='..'||targetOffset.startsWith('..'+sep)||isAbsolute(targetOffset))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
+  // targetOffset is validated above as a non-escaping root-relative path; re-derive the
+  // operative path from it so every filesystem sink below uses only validated components.
+  const target=join(root,targetOffset);
   let resolved:string|null=null;
   try{resolved=await realpath(target);}catch(error){if((error as NodeJS.ErrnoException).code!=='ENOENT')throw error;}
   if(resolved!==null&&(!inside(bound.path,resolved)||gitSegment(relative(bound.path,resolved))||gitSegment(relativePath)))throw new HarnessError('CAPABILITY_DENIED','Choose a source file inside this worktree.');
