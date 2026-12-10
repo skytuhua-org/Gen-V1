@@ -1581,7 +1581,7 @@ export class Service {
         if (operationId) throw new HarnessError("CAPABILITY_DENIED", "An executor cannot create another operation");
         this.assertMutation(threadId);
         for (const id of resourceIds) { const grant = this.store.get<ResourceGrant>("resource", id); if (!grant || grant.threadId !== threadId) throw new HarnessError("CAPABILITY_DENIED", "Operation resource is not granted"); }
-        const op: Operation = { id: randomUUID(), threadId, revision: 1, kind, args, resourceIds, preconditions, description, status: "prepared", approved: false, createdAt: now() };
+        const op: Operation = { id: randomUUID(), threadId, revision: 1, kind, args, resourceIds, preconditions, description, status: "prepared", approved: false, createdAt: now(), preparedRunId: authority?.runId };
         const thread=this.thread(threadId),capture=this.options.approvedWriteHooks&&kind==='file.replace'?{revision:op.revision,origin:this.writeOrigin(thread,authority),unavailable:thread.projectId&&thread.workspaceId?'scope_unavailable' as const:'no_project' as const}:undefined;
         this.store.internal("operation.prepared", threadId, () => { this.store.put("operation", op.id, threadId, op); this.projectTrust.markPrepared(op); this.executionAdvice.recordPrepared(op,thread); if(capture)this.store.put('operationWriteOrigin',op.id,threadId,capture);this.operationData(op); return op; }); this.publishPreparedOperation(op); return op;
       },
@@ -2294,9 +2294,22 @@ export class Service {
     const current = this.store.get<Outbox>('outbox', input.id);
     if (!current || current.status !== 'persisted' || digest(current) !== digest(input)) throw new HarnessError('INPUT_CHANGED', 'The accepted input changed during preparation.');
   }
+  private fileReplacementReceiptWaiting(input: Outbox): boolean {
+    if (!input.id.startsWith('operation-result:')) return false;
+    const operation = this.store.get<Operation>('operation', input.id.slice('operation-result:'.length));
+    if (operation?.kind !== 'file.replace' || !operation.preparedRunId) return false;
+    return this.store.all<Operation>('operation', input.threadId).some(other => other.id !== operation.id
+      && other.kind === 'file.replace' && other.preparedRunId === operation.preparedRunId
+      && other.approved === true && (other.status === 'prepared' || other.status === 'running'));
+  }
   private outboxInputEligible(input: Outbox, activeRun: boolean): boolean {
     if (input.status !== 'persisted' || input.sourceFailure || input.sourceRecovery?.resumeRequired) return false;
-    if (!activeRun) return true;
+    // Terminal file-write receipts are low-latency host evidence, but delivering
+    // a partial concurrent batch forces the model through expensive repeated
+    // handoff turns. Hold them only while another approved replacement prepared
+    // by the same model run is already queued or running; unapproved user
+    // decisions, unrelated operations and legacy records never create this wait.
+    if (!activeRun) return !this.fileReplacementReceiptWaiting(input);
     return !input.id.startsWith('operation-result:') && !input.completedWrite && !input.hookDiagnostic && input.sendMode !== 'AFTER_CURRENT';
   }
   /** A failed preparation is recoverable only with local proof that the
