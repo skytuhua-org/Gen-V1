@@ -396,6 +396,37 @@ export function buildReport(balances, closing, events) {
           audit: { eventsApplied: 2, openingLots: 2, closingLots: 2 },
         },
       ],
+      [
+        'fractional-quantities-and-zero-balance',
+        {
+          opening: [
+            { lot: 'F1', sku: 'alpha', onHand: 1.5, expires: '2027-01-05' },
+            { lot: 'F2', sku: 'beta', onHand: 0.25 },
+          ],
+          events: [
+            { type: 'receive', lot: 'F1', sku: 'alpha', quantity: 0.75, expires: '2027-01-03' },
+            { type: 'ship', lot: 'F1', sku: 'alpha', quantity: 0.5 },
+            { type: 'adjust', lot: 'F2', sku: 'beta', quantity: -0.25 },
+            { type: 'expire', lot: 'F1', sku: 'alpha', quantity: 0.25 },
+            { type: 'receive', lot: 'F3', sku: 'gamma', quantity: 2.5 },
+          ],
+          closing: [
+            { lot: 'F1', sku: 'alpha', onHand: 1.5 },
+            { lot: 'F2', sku: 'beta', onHand: 0 },
+            { lot: 'F3', sku: 'gamma', onHand: 2.5 },
+          ],
+        },
+        {
+          balances: [
+            { lot: 'F1', sku: 'alpha', onHand: 1.5, firstExpiry: '2027-01-03' },
+            { lot: 'F2', sku: 'beta', onHand: 0, firstExpiry: null },
+            { lot: 'F3', sku: 'gamma', onHand: 2.5, firstExpiry: null },
+          ],
+          discrepancies: [],
+          totals: { received: 3.25, shipped: 0.5, adjusted: -0.25, expired: 0.25 },
+          audit: { eventsApplied: 5, openingLots: 2, closingLots: 3 },
+        },
+      ],
     ],
   ],
   [
