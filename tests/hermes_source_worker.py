@@ -357,6 +357,45 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_javascript_generator_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function* handler(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_unicode_named_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function gérer(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_function_expression_streamed_comment_example_remains_public(self):
+        example = '{"type":"function","function": function /* leading note */ handler(value) { return value; }}'
+        cut = example.index('/*') + 5
+        out = self.parse([example[:cut], example[cut:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_function_key_is_withheld(self):
+        for malformed in (
+            '{"type":"function" , }',
+            '{"id":"x","type":"function" , }',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_orphan_function_tail_is_withheld_across_chunks(self):
+        malformed = '{"id":"x","type":"function" , } "function":{"name":"skill_view","arguments":"{}"}'
+        piece_sets = [[malformed + ' answer']]
+        piece_sets.append([malformed[index:index + 5] for index in range(0, len(malformed), 5)] + [' answer'])
+        for pieces in piece_sets:
+            with self.subTest(piece_count=len(pieces)):
+                out = self.parse(pieces)
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_malformed_bare_protocol_bare_function_keyword_value_is_withheld(self):
         for malformed in (
             '{"id":"x","type":"function","function": function}',

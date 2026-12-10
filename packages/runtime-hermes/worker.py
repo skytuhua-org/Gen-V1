@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 from types import SimpleNamespace
 import uuid
 from datetime import datetime, timezone
@@ -359,22 +360,39 @@ class ACPStreamParser:
                     continue
                 return index, True
 
+        def js_identifier_start(char):
+            if char in "$_":
+                return True
+            return unicodedata.category(char) in {"Lu", "Ll", "Lt", "Lm", "Lo", "Nl"}
+
+        def js_identifier_part(char):
+            if js_identifier_start(char) or char in "‌‍":
+                return True
+            return unicodedata.category(char) in {"Mn", "Mc", "Nd", "Pc"}
+
         def scan_function_expression(index):
             cursor, comments_complete = skip_space_and_comments(index)
-            if not comments_complete and cursor >= len(text):
+            if not comments_complete:
                 return None
             if cursor >= len(text):
                 return None
+            if text[cursor] == "*":
+                cursor, comments_complete = skip_space_and_comments(cursor + 1)
+                if not comments_complete:
+                    return None
+                if cursor >= len(text):
+                    return None
             if text[cursor] == "(":
                 return False
-            match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[cursor:])
-            if not match:
+            if not js_identifier_start(text[cursor]):
                 return True
-            name_end = cursor + len(match.group(0))
+            name_end = cursor + 1
+            while name_end < len(text) and js_identifier_part(text[name_end]):
+                name_end += 1
             if name_end == len(text):
                 return None
             cursor, comments_complete = skip_space_and_comments(name_end)
-            if not comments_complete and cursor >= len(text):
+            if not comments_complete:
                 return None
             if cursor >= len(text):
                 return None
@@ -389,14 +407,14 @@ class ACPStreamParser:
                     return None
             key, end, complete = quoted(index)
             if key is None or not key_matches(key, complete, "function"):
-                return False
+                return True
             if not complete:
                 return None
             index = skip_space(end)
             if index >= len(text):
                 return None
             marker, comments_complete = skip_space_and_comments(end)
-            if not comments_complete and marker >= len(text):
+            if not comments_complete:
                 return None
             # TypeScript optional keys and quoted JavaScript methods are ordinary
             # examples, not malformed protocol. Comments may appear before the
@@ -405,7 +423,7 @@ class ACPStreamParser:
                 return False
             if marker < len(text) and text[marker] == ":":
                 value, value_comments_complete = skip_space_and_comments(marker + 1)
-                if not value_comments_complete and value >= len(text):
+                if not value_comments_complete:
                     return None
                 if value >= len(text):
                     return None
@@ -484,6 +502,34 @@ class ACPStreamParser:
                 raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
             state["parts"].append(piece)
 
+        if state.get("closed"):
+            # A malformed canonical object can be truncated by an early brace and
+            # continue with its orphaned function key in the next bytes. Suppress
+            # that exact continuation too; unrelated following prose is released
+            # as soon as the first bytes disprove the continuation prefix.
+            cursor = 0
+            while cursor < len(text) and text[cursor] in " \t\r\n":
+                state["tail_ws"] += text[cursor]
+                cursor += 1
+            while cursor < len(text):
+                state["tail_probe"] += text[cursor]
+                cursor += 1
+                compact = "".join(state["tail_probe"].split())
+                if compact.startswith(","):
+                    compact = compact[1:]
+                if compact and not '"function"'.startswith(compact):
+                    release = state["tail_ws"] + state["tail_probe"]
+                    self.invalid_object = None
+                    return cursor, release
+                if compact == '"function"':
+                    state["closed"] = False
+                    state["tail_active"] = True
+                    state["tail_ws"] = ""
+                    state["tail_probe"] = ""
+                    end, release = self._scan_invalid_object(text[cursor:])
+                    return cursor + end, release
+            return cursor, None
+
         for index, char in enumerate(text):
             if state["in_string"]:
                 if state["escape"]:
@@ -501,6 +547,9 @@ class ACPStreamParser:
                 state["depth"] -= 1
                 if state["depth"] == 0:
                     piece = text[:index + 1]
+                    if state.get("tail_active"):
+                        self.invalid_object = None
+                        return index + 1, None
                     release = None
                     if state["suppress"] is None:
                         retain(piece)
@@ -512,6 +561,9 @@ class ACPStreamParser:
                             release = raw
                     elif state["suppress"] is False:
                         release = piece
+                    if state["suppress"] is True:
+                        state["closed"] = True
+                        return index + 1, None
                     self.invalid_object = None
                     return index + 1, release
         if state["suppress"] is None:
@@ -542,7 +594,7 @@ class ACPStreamParser:
                 if release is not None:
                     out.append(("text", release))
                 text = text[end:]
-                if self.invalid_object is not None:
+                if self.invalid_object is not None and not self.invalid_object.get("closed"):
                     return ""
                 continue
             brace = text.find("{")
@@ -576,7 +628,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_ws": "", "tail_probe": ""}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
