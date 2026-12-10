@@ -17,6 +17,7 @@ import {assertModelOnlyInput,type ModelPurpose} from '../runtime/model-only.ts';
 import {MEMORY_CHECKPOINT_TIMEOUT_MS,requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
 import { TRUSTED_MODULE_PRELOAD_ARGUMENTS } from "../core/trusted-module-resolution.ts";
 import { hostFlagEnabled } from '../core/host-flags.ts';
+import { capabilityEnabled } from "../core/capability-flags.ts";
 
 interface Worker {
   process: ChildProcess; ctx?: RunContext; allowed: Set<string>; active: boolean; stopping: boolean; transportFailed?: boolean;
@@ -32,7 +33,7 @@ const piAttemptUsageSchema = attemptUsageInputV1Schema.pick({
   attemptId: true, phase: true, attemptScope: true, dispatch: true, outcome: true, source: true, format: true, raw: true, pricing: true, measurementRef: true, measurementCoverage: true,
 }).extend({ providerId: z.string().min(1).max(200), modelId: z.string().min(1).max(300) });
 
-export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean }): RuntimeAdapter {
+export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,projectSemanticInput,retryDisabled,progressiveSchemaCandidate }: { dataDir: string;modelOnly?:boolean;purpose?:ModelPurpose;projectSemanticInput?:boolean;retryDisabled?:boolean;progressiveSchemaCandidate?:boolean }): RuntimeAdapter {
   const modelOnly=requestedModelOnly||purpose==='prediction'||purpose==='memory-extraction'||purpose==='context-auxiliary'||purpose==='composer-enhance';
   const storage = resolve(dataDir);
   let callbacks: RuntimeCallbacks | undefined;
@@ -197,7 +198,8 @@ export function createPiRuntime({ dataDir,modelOnly:requestedModelOnly,purpose,p
       };
       try {
         const measureAttemptUsage = (command === 'start' || command === 'compact') && callbacks?.onNativeAttemptUsage;
-        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...((command === 'start' || command === 'compact') && hostFlagEnabled('verification.workflowV1') ? { verificationWorkflow: true } : {}), ...args }, error => {
+        const deferredTools = capabilityEnabled('context.compilerV1') && capabilityEnabled('tools.deferredV1');
+        worker.process.send({ type: "command", requestId, command, dataDir: storage, ...(modelOnly?{modelOnly:true}:{}), ...(purpose?{purpose}:{}), ...(measureAttemptUsage ? { measureAttemptUsage: true } : {}), ...(retryDisabled===true?{retryDisabled:true}:{}), ...((command === 'start' || command === 'compact') && hostFlagEnabled('verification.workflowV1') ? { verificationWorkflow: true } : {}), ...(deferredTools?{deferredTools:true}:{}), ...(progressiveSchemaCandidate===true?{progressiveSchemaCandidate:true}:{}), ...args }, error => {
           if (error) fail(error);
         });
       } catch (error) { fail(error); }
