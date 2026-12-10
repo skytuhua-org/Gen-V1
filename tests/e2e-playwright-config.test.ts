@@ -41,7 +41,7 @@ it('keeps legacy default-output lanes at the repository-root test-results direct
 it('materializes the reviewed output, timeout, and Corepack invocation parity', async () => {
   const composer = (await import('./e2e/composer-commands.playwright.config.ts')).default;
   expect(composer.outputDir).toBe(resolve(import.meta.dirname, '..', 'test-results'));
-  const compact = (await import('./e2e/compact-settings.playwright.config.ts')).default;
+  const compact = (await import('./e2e/settings-chrome.playwright.config.ts')).default;
   expect(compact.expect).toEqual({ timeout: 15000 });
   const visual = (await import('./e2e/visual-matrix.playwright.config.ts')).default;
   expect(visual.expect).toBeUndefined();
