@@ -25,7 +25,7 @@ import {
 const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
 const now = () => new Date().toISOString();
 
-export interface CheckpointRestoreBackupInput {
+interface CheckpointRestoreBackupInput {
   owner: CheckpointScope;
   root: string;
   paths: string[];
