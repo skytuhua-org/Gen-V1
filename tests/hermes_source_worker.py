@@ -531,6 +531,25 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].id, 'good')
 
+    def test_interrupted_array_close_retires_continuation_and_preserves_reply(self):
+        malformed = '{"id":"x","type":"function" , }'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' "function":[{}}, ] , visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' , visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_non_json_labeled_brace_prose_does_not_hide_later_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + ', "Result": {not json visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "Result": {not json visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
     def test_labeled_json_examples_after_orphan_are_public_but_inert(self):
         malformed = '{"id":"x","type":"function" , }'
         orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
@@ -628,6 +647,8 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' "function":[{}}, {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": [{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}} visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":[{}}, ] , visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {not json visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ', "fun',
         ]
         def shape(out):
