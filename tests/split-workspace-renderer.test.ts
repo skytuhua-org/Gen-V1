@@ -18,17 +18,21 @@ initial=applySplitWorkspaceCommand(initial,'pane.split',{paneId:'pane-main',newP
 window.mounts={};window.commands=[];window.editorChoices=[];window.dockCalls=[];window.flushRejected=false;window.deferEditorChoice=false;window.failDock=false;
 function Editor({id,active}){const[value,setValue]=useState('');useEffect(()=>{window.mounts[id]=(window.mounts[id]||0)+1;},[]);const body=<div><label>{id}<input aria-label={'Draft '+id} value={value} onChange={e=>setValue(e.target.value)}/></label><iframe title={'Frame '+id} srcDoc='<input value="same renderer"/>'/><span>{active?'visible':'hidden'}</span></div>;return window.useChatHeader?<ChatView enabled={false} header={<strong>Thread {id}</strong>} actions={<button aria-label={'Find '+id}>Find</button>}>{body}</ChatView>:body;}
 function Fixture({onDrop=true}){const[layout,setLayout]=useState(initial),authoritative=useRef(initial);authoritative.current=layout;window.currentLayout=layout;window.issue=(type,payload)=>setLayout(current=>{const next=applySplitWorkspaceCommand(current,type,payload);authoritative.current=next;return next;});window.replaceLayout=()=>{const next=createSplitWorkspaceLayout('replacement-layout');authoritative.current=next;setLayout(next);};const detach=async(view)=>{window.issue('view.park',{viewId:view.id});};const restore=async(view)=>{window.issue('view.move',{viewId:view.id,paneId:'pane-main'});};return <WorkspaceSplitLayout layout={layout} showHistory={false} floating={window.floatRects??(window.enableFloat?Object.fromEntries(layout.parkedViewIds.map(id=>[id,{x:80,y:80,width:480,height:680}])):undefined)} onDetachView={window.enableFloat?detach:undefined} onReturnFloat={window.enableFloat?restore:undefined} onDockFloat={window.enableFloat?async(view,paneId,edge,outer)=>{window.dockCalls.push({viewId:view.id,paneId,edge,outer});if(window.failDock)throw Error('Dock failed');window.issue('view.move',{viewId:view.id,paneId});}:undefined} onRaiseFloat={viewId=>{window.raiseCalls=(window.raiseCalls||[]).concat(viewId);}} emptyMainPaneId={window.emptyMain?'pane-main':undefined} editorOptions={[{id:'thread',title:'Conversation'},{id:'diff',title:'Diff'}]} onSelectEditor={async(kind,paneId)=>{window.editorChoices.push({kind,paneId});if(window.deferEditorChoice)await new Promise(resolve=>{window.finishEditorChoice=resolve;});if(window.openEditorViews)window.issue('view.open',{paneId,view:{id:'editor:'+kind,kind,binding:{authority:{kind:'local'}}}});}} onDropThread={onDrop?async()=>{window.threadDrops=(window.threadDrops||0)+1;}:undefined} title={view=>view.id} prepare={async()=>{if(window.flushRejected)throw Error('Draft flush failed. Keep this view open.');}} onCommand={async(type,payload)=>{window.commands.push({type,payload});if(window.holdFirstLayoutCommand&&window.commands.length===1)await new Promise(resolve=>{window.finishFirstLayoutCommand=resolve;});if(window.commandFault)throw Error(window.commandFault);const next=applySplitWorkspaceCommand(authoritative.current,type,payload);authoritative.current=next;setLayout(next);return next;}} renderView={(view,active)=><Editor id={view.id} active={active}/>}/>}
-const host=createRoot(document.getElementById('root'));window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
+const host=createRoot(document.getElementById('root'));window.unmountSplit=()=>host.unmount();window.setDropEnabled=(enabled)=>host.render(<Fixture onDrop={enabled}/>);host.render(<Fixture/>);
 `;
 beforeAll(async()=>{
  const root=fileURLToPath(new URL('../',import.meta.url));
  const bundled=await build({stdin:{contents:fixture,resolveDir:root,sourcefile:'split-renderer-fixture.tsx',loader:'tsx'},bundle:true,write:false,format:'iife',platform:'browser',jsx:'automatic',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'},logLevel:'silent'});
- script=bundled.outputFiles[0]!.text;css=(await Promise.all(['packages/ui-shell/tokens.css','packages/ui-shell/controls.css','apps/web/src/workspace-split.css','packages/ui-shell/chat-view.css'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n').replace("@import './tokens.css';",'');
+ script=bundled.outputFiles[0]!.text;css=(await Promise.all(['packages/ui-shell/tokens.css','packages/ui-shell/controls.css','packages/ui-shell/popover-motion.css','apps/web/src/workspace-split.css','packages/ui-shell/chat-view.css'].map(path=>readFile(new URL('../'+path,import.meta.url),'utf8')))).join('\n').replace("@import './tokens.css';",'');
  browser=await chromium.launch({headless:true,...(process.env.GEN_TEST_BROWSER_CHANNEL?{channel:process.env.GEN_TEST_BROWSER_CHANNEL}:{})});
 });
 afterAll(async()=>{await browser?.close();});
 async function page(headers=false){const page=await browser.newPage({viewport:{width:1440,height:900}});await page.setContent('<html><head></head><body style="margin:0"><div id="root" style="display:flex;height:100vh"></div></body></html>');await page.addStyleTag({content:'*{box-sizing:border-box}'+css});await page.evaluate(headers=>{(window as unknown as {useChatHeader:boolean}).useChatHeader=headers;},headers);await page.addScriptTag({content:'if(typeof crypto!=="undefined"&&!crypto.randomUUID)crypto.randomUUID=()=>"xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx".replace(/[xy]/g,ch=>{const r=Math.random()*16|0;return(ch==="x"?r:(r&0x3|0x8)).toString(16);})'});await page.addScriptTag({content:script});await page.getByRole('textbox',{name:'Draft one'}).waitFor({state:'visible'});return page;}
 async function issue(page:Page,type:string,payload:Record<string,unknown>){await page.evaluate(({type,payload})=>(window as unknown as {issue:(type:string,payload:Record<string,unknown>)=>void}).issue(type,payload),{type,payload});}
+async function pauseResizeClock(page:Page){
+ const time=new Date('2026-01-01T00:00:00Z');
+ await page.clock.install({time});await page.clock.pauseAt(new Date(time.getTime()+1000));
+}
 
 it('uses the shared area menu for keyboard editor selection, Escape and outside dismissal',async()=>{
  const tab=await page();try{
@@ -184,11 +188,13 @@ it('supports keyboard divider movement and cancels pointer previews without a co
 it('accumulates rapid keyboard divider presses into one debounced commit',async()=>{
  const tab=await page();try{
   const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  await pauseResizeClock(tab);
   for(let i=0;i<10;i++)await divider.press('ArrowRight');
   // Optimistic: aria-valuenow and the % tooltip already reflect the preview.
   expect(await divider.getAttribute('aria-valuenow')).toBe('60');
-  await tab.locator('.split-divider span').waitFor({state:'visible'});expect(await tab.locator('.split-divider span').innerText()).toMatch(/60% width/);
-  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-.6)<.001);
+  expect(await tab.locator('.split-divider span').innerText()).toMatch(/60% width/);
+  await tab.clock.runFor(150);
+  await tab.waitForFunction(()=>Math.abs((window as unknown as {currentLayout:{root:{ratio:number}}}).currentLayout.root.ratio-.6)<.001,undefined,{polling:20});
   const resizes=await tab.evaluate(()=>(window as unknown as {commands:{type:string;payload:{ratio:number}}[]}).commands.filter(command=>command.type==='pane.resize'));
   expect(resizes).toHaveLength(1);expect(resizes[0]!.payload.ratio).toBeCloseTo(.6,3);
   expect(await divider.getAttribute('aria-valuenow')).toBe('60');
@@ -235,12 +241,76 @@ it('announces measured divider bounds and keeps the current value inside them',a
 it('cancels a pending keyboard resize preview on Escape without a command',async()=>{
  const tab=await page();try{
   const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  await pauseResizeClock(tab);
   const before=await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length);
   await divider.press('ArrowRight');await divider.press('ArrowRight');
   await tab.keyboard.press('Escape');
   expect(await divider.getAttribute('aria-valuenow')).toBe('50');
-  await tab.waitForTimeout(400);
+  await tab.clock.runFor(400);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(before);
+ }finally{await tab.close();}
+});
+it('cancels unsent keyboard resize when focus leaves the divider',async()=>{
+ const tab=await page();try{
+  await tab.clock.install();await tab.clock.pauseAt(new Date());
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  await tab.getByRole('textbox',{name:'Draft one'}).focus();await tab.clock.runFor(300);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:{type:string}[]}).commands.filter(command=>command.type==='pane.resize'))).toEqual([]);
+  expect(await divider.getAttribute('aria-valuenow')).toBe('50');
+  expect(await divider.getAttribute('class')).not.toContain('is-dragging');
+ }finally{await tab.close();}
+});
+it('cancels unsent keyboard resize when the component unmounts',async()=>{
+ const tab=await page();try{
+  await tab.clock.install();await tab.clock.pauseAt(new Date());
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  await tab.evaluate(()=>(window as unknown as {unmountSplit:()=>void}).unmountSplit());await tab.clock.runFor(300);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
+ }finally{await tab.close();}
+});
+it('cancels unsent keyboard resize when its split is removed from the layout',async()=>{
+ const tab=await page();try{
+  await tab.clock.install();await tab.clock.pauseAt(new Date());
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  await issue(tab,'pane.join',{paneId:'right'});
+  await expect.poll(()=>divider.count()).toBe(0);await tab.clock.runFor(300);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
+ }finally{await tab.close();}
+});
+it('cancels unsent keyboard resize before a pointer resize takes ownership',async()=>{
+ const tab=await page();try{
+  await tab.clock.install();await tab.clock.pauseAt(new Date());
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  const beforeBox=(await divider.boundingBox())!;await divider.press('ArrowRight');
+  await browserExpect(divider).toHaveClass(/is-dragging/);
+  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuenow'))).toBe(51);
+  await expect.poll(async()=>(await divider.boundingBox())!.x).toBeGreaterThan(beforeBox.x+1);
+  const box=(await divider.boundingBox())!,point={x:box.x+box.width/2,y:box.y+120};
+  await expect.poll(async()=>divider.evaluate((node,position)=>document.elementFromPoint(position.x,position.y)?.closest('.split-divider')===node,point)).toBe(true);
+  await tab.mouse.move(point.x,point.y);await tab.mouse.down();
+  await tab.clock.runFor(300);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
+  await tab.evaluate(()=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=-1;document.addEventListener('pointermove',event=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=event.clientX;});});
+  await tab.mouse.move(box.x+35,box.y+120,{steps:4});
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX),{timeout:15000}).toBeGreaterThanOrEqual(box.x+34);
+  await tab.mouse.up();
+  // The pointerup commit rides the real mouse-event path, which is genuinely
+  // async and load-sensitive on CI; the fake clock does not cover it.
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length),{timeout:15000}).toBe(1);
+ }finally{await tab.close();}
+});
+it('a settled cancelled keyboard resize cannot clear a newer equal-ratio preview',async()=>{
+ const tab=await page();try{
+  await tab.clock.install();await tab.clock.pauseAt(new Date());
+  await tab.evaluate(()=>(window as unknown as {holdFirstLayoutCommand:boolean}).holdFirstLayoutCommand=true);
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');await tab.clock.runFor(150);
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await divider.press('Escape');await divider.press('ArrowRight');
+  await tab.evaluate(()=>(window as unknown as {finishFirstLayoutCommand:()=>void}).finishFirstLayoutCommand());
+  await expect.poll(()=>tab.evaluate(()=>document.querySelector('.split-workspace')?.getAttribute('aria-busy'))).toBe('false');
+  expect(await divider.getAttribute('class')).toContain('is-dragging');
+  await divider.press('Escape');await tab.clock.runFor(300);
+  expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
  }finally{await tab.close();}
 });
 it('opens the area menu from the corner button and marks the focused pane',async()=>{

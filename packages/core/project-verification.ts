@@ -1,10 +1,8 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from 'node:fs';
 import { lstat, open, stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
-import type { ProjectSummary } from '../contracts/workspace.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   checkObservationV1Schema, verificationRecipeV1Schema, type CheckObservationV1, type RecipePhase,
@@ -17,7 +15,7 @@ import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
 import {storedExecutionArchiveMarker} from './execution-context-state.ts';
-import {checkedVerificationState, invalidVerificationState, storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, verificationStateRow, verificationStateRows} from './verification-state.ts';
+import {storedCheckObservations, storedVerificationApproval, storedVerificationProject, storedVerificationRecipe, storedVerificationRecipes, storedVerificationRoot, storedVerificationThread, storedVerificationWorkspace} from './verification-state.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
  * against an explicit, previously approved workspace identity. Every check
@@ -28,43 +26,6 @@ import {checkedVerificationState, invalidVerificationState, storedVerificationAp
 
 const now = () => new Date().toISOString();
 
-/* Durable verification rows decide source authority, recipe custody, approval
- * consumption and observation evidence. Validate interpreted fields plus exact
- * storage key/custody before those decisions. */
-const verificationProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
-const verificationIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
-const verificationRootSchema = z.looseObject({path: z.string().min(1), identity: verificationIdentitySchema});
-const verificationWorkspaceSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string().min(1), identity: verificationIdentitySchema,
-});
-function storedVerificationProject(store: Store, projectId: string): ProjectSummary | null {
-  const row = verificationStateRow(store, 'workspaceProject', projectId);
-  if (!row) return null;
-  const project = checkedVerificationState(verificationProjectSchema, row.value) as unknown as ProjectSummary;
-  if (project.id !== projectId || row.threadId !== null) invalidVerificationState();
-  return project;
-}
-function storedVerificationRoot(store: Store, projectId: string): {path: string; identity: {dev: string; ino: string}} | null {
-  const row = verificationStateRow(store, 'workspaceProjectRoot', projectId);
-  if (!row) return null;
-  const root = checkedVerificationState(verificationRootSchema, row.value) as {path: string; identity: {dev: string; ino: string}};
-  if (row.threadId !== null) invalidVerificationState();
-  return root;
-}
-function storedVerificationWorkspace(store: Store, workspaceId: string): {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}} | null {
-  const row = verificationStateRow(store, 'workspaceBinding', workspaceId);
-  if (!row) return null;
-  const workspace = checkedVerificationState(verificationWorkspaceSchema, row.value) as {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}};
-  if (workspace.id !== workspaceId || row.threadId !== workspace.threadId) invalidVerificationState();
-  return workspace;
-}
-function storedCheckObservations(store: Store, threadId?: string): CheckObservationV1[] {
-  return verificationStateRows(store, 'checkObservation', threadId).map(row => {
-    const observation = checkedVerificationState(checkObservationV1Schema, row.value);
-    if (observation.checkId !== row.id || row.threadId !== observation.owner.threadId) invalidVerificationState();
-    return observation;
-  });
-}
 const MAX_DIGEST_FILE_BYTES = 64 * 1024 * 1024;
 // Shared host limits, including synchronous completion reads inside Store.
 const MAX_DIGEST_TOTAL_BYTES = 128 * 1024 * 1024;
