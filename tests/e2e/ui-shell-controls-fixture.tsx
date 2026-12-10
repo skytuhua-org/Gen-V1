@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import { WorkspaceControls } from '../../apps/web/src/WorkspaceControls';
 import { GrantedFiles } from '../../apps/web/src/WorkspacePanelBodies';
 import { ActionMenu } from '../../packages/ui-shell/ActionMenu';
@@ -77,4 +77,4 @@ function Fixture() {
   </main>;
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

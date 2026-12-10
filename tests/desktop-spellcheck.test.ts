@@ -1,7 +1,7 @@
 import { expect, it, vi } from 'vitest';
 import { DESKTOP_CHANNELS } from '../packages/desktop-contract/index.ts';
 import { pluginDesktopChannelAllowed } from '../apps/desktop/window-policy.ts';
-import { buildSpellcheckMenuTemplate, parseSpellcheckState, resolveSpellcheckLanguages, spellcheckLanguagesInfo } from '../apps/desktop/spellcheck.ts';
+import { buildSpellcheckMenuTemplate, parseSpellcheckState, resolveAppliedSpellcheckLanguages, resolveSpellcheckLanguages, spellcheckLanguagesInfo } from '../apps/desktop/spellcheck.ts';
 import { readFileSync } from 'node:fs';
 
 const session = (langs: string[]) => ({ availableSpellCheckerLanguages: langs, addWordToSpellCheckerDictionary: vi.fn() });
@@ -21,6 +21,15 @@ it('matches the system spellcheck language list and falls back to en-US', () => 
   expect(resolveSpellcheckLanguages(['de-DE', 'fr'], available, 'linux')).toEqual(['de-DE', 'fr']);
   expect(resolveSpellcheckLanguages(['c', 'xx'], available, 'linux')).toEqual(['en-US']);
   expect(resolveSpellcheckLanguages([], available, 'win32')).toEqual(['en-US']);
+});
+
+it('falls back to system dictionaries when a stored language becomes unavailable', () => {
+  const available = ['en-US', 'de-DE', 'fr'];
+  expect(resolveAppliedSpellcheckLanguages('de-DE', ['en-US'], available, 'win32')).toEqual(['de-DE']);
+  expect(resolveAppliedSpellcheckLanguages('es-MX', ['de-DE', 'fr'], available, 'win32')).toEqual(['de-DE', 'fr']);
+  expect(resolveAppliedSpellcheckLanguages('es-MX', ['c'], available, 'linux')).toEqual(['en-US']);
+  expect(resolveAppliedSpellcheckLanguages(null, ['fr'], available, 'linux')).toEqual(['fr']);
+  expect(resolveAppliedSpellcheckLanguages('de-DE', ['de-DE'], available, 'darwin')).toBeNull();
 });
 
 it('reports platform-managed dictionaries on macOS and sorted lists elsewhere', () => {
@@ -61,5 +70,7 @@ it('keeps the spellcheck channels out of the plug-in allow-list', () => {
 it('keeps the manual browser and notification popup spellcheck disabled', () => {
   const main = readFileSync(new URL('../apps/desktop/main.ts', import.meta.url), 'utf8');
   expect(main).toContain("'persist:harness-browser'");
+  expect(main).toContain('resolveAppliedSpellcheckLanguages(state.language,app.getPreferredSystemLanguages(),spellSession.availableSpellCheckerLanguages,process.platform)');
+  expect(main).not.toContain('setSpellCheckerLanguages(state.language?[state.language]');
   expect(main).toContain("'gen-attention',sandbox:true,contextIsolation:true,nodeIntegration:false,webSecurity:true,allowRunningInsecureContent:false,spellcheck:false");
 });

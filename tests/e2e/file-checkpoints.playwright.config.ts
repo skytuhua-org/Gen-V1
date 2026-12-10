@@ -1,7 +1,7 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-export default defineConfig({expect:{timeout:15000},testDir:'.',testMatch:'file-checkpoints.spec.ts',workers:1,timeout:20000,
-  outputDir:resolve('test-results/file-checkpoints'),
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'file-checkpoints.spec.ts',timeout:20000,expectTimeout:15000,
+  output:{dir:'../../test-results/file-checkpoints'},
   use:{baseURL:'http://127.0.0.1:5525',browserName:'chromium',viewport:{width:1440,height:1000},trace:'retain-on-failure'},
-  webServer:process.env.GEN_WO5_SERVER_EXTERNAL==='1'?undefined:{command:(process.platform==='win32'?'':'exec timeout --kill-after=5s 300s ')+'pnpm exec vite --config tests/e2e/file-checkpoints.vite.config.ts --configLoader runner',cwd:resolve(import.meta.dirname,'../..'),url:'http://127.0.0.1:5525/file-checkpoints',reuseExistingServer:false,timeout:30000},
+  webServer:{includeHost:false,viteConfig:'file-checkpoints',port:5525,urlPath:'/file-checkpoints',configLoader:true,timeoutCommand:true,serverTimeout:30000,externalEnv:'GEN_WO5_SERVER_EXTERNAL'},
 });

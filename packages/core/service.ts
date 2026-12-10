@@ -280,6 +280,7 @@ export class Service {
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
   private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
+  private readonly compactionOutcomeEnds = new Map<string, string>();
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
   private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
@@ -1788,6 +1789,7 @@ export class Service {
         threadId:thread.id,runId:thread.runId??'',epoch:thread.epoch
       });
       let receipt:CommandReceipt,teardown:Promise<void>,childWork:Promise<void>;
+      if(this.store.get<{kind:string}>('runtimeIntent',ctx.runId)?.kind==='compaction')this.synthesizeCompactionEnd(thread,ctx,'cancelled');
       this.publishingStops.add(thread.id);
       try{
         receipt=this.store.command(command,()=>{
@@ -2461,15 +2463,22 @@ export class Service {
     const activeRun = this.thread(threadId).runId;
     if((this.requestContextEnabled()||separatedSourceInputs)&&this.store.all<Outbox>('outbox',threadId).some(input=>input.status==='persisted'&&!input.sourceFailure&&!input.sourceRecovery?.resumeRequired&&(!activeRun||!input.completedWrite&&input.sendMode!=='AFTER_CURRENT')))await this.deliverInputs(threadId);
   }
+  private synthesizeCompactionEnd(thread: Thread, ctx: RunContext, status: 'cancelled' | 'failed'): void {
+    const key = `${ctx.threadId}:${ctx.runId}:${ctx.epoch}`;
+    if (this.compactionOutcomeEnds.get(ctx.threadId) === key) return;
+    this.commitRuntimeProjection(thread, { ...ctx, type: 'compaction.end', reason: 'manual', aborted: status === 'cancelled',
+      ...(status === 'failed' ? { errorMessage: 'Compaction failed.' } : {}) });
+  }
   private runtimeFailure(ctx: RunContext, error: unknown): void {
     if (this.closed) return;
     const thread = this.store.get<Thread>("thread", ctx.threadId);
     if (!thread || thread.epoch !== ctx.epoch || thread.runId !== ctx.runId) return;
+    const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", ctx.runId);
+    if (intent?.kind === 'compaction') this.synthesizeCompactionEnd(thread, ctx, 'failed');
     this.inferenceOwners.delete(thread.id);
     this.flushDeltas(thread.id);
     this.store.internal("run.failed", thread.id, () => {
       this.failUnansweredDetails(ctx,'The explanation could not finish. Resume the task to retry.');
-      const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", ctx.runId);
       const stamp=now();
       if(intent?.kind!=="compaction"){
         this.endRun(ctx,"failed");
@@ -2687,6 +2696,7 @@ export class Service {
         }
         const eventUsage = typeof event.usage === "object" && event.usage !== null ? event.usage as Record<string, unknown> : undefined;
         if (event.type === 'compaction.start') {
+          this.compactionOutcomeEnds.delete(thread.id);
           this.compactionOutcomeStarts.set(thread.id, { runId: event.runId, epoch: event.epoch,
             beforeContextTokens: finiteTokenCount(eventUsage?.contextTokens) ?? finiteTokenCount(old.contextTokens) });
         }
@@ -2696,6 +2706,7 @@ export class Service {
         const start = this.compactionOutcomeStarts.get(thread.id);
         const matchingStart = start?.runId === event.runId && start.epoch === event.epoch ? start : undefined;
         this.compactionOutcomeStarts.delete(thread.id);
+        this.compactionOutcomeEnds.set(thread.id, `${thread.id}:${event.runId}:${event.epoch}`);
         const failed = event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
         const outcome: CompactionOutcomeV1 = { version: 1,
           status: event.aborted === true ? 'cancelled' : failed ? 'failed' : 'completed',

@@ -3,7 +3,7 @@ import type { Operation } from '../../../packages/contracts/index.ts';
 import type { DependencyScanResult } from '../../../packages/contracts/dependency-check.ts';
 
 export interface DependencyCapability { available: boolean; sources?: { osv: boolean; github: boolean } }
-export type { DependencyCoverageItem, DependencyFinding, DependencyOccurrence, DependencyRemoteAlert, DependencyScanResult } from '../../../packages/contracts/dependency-check.ts';
+export type { DependencyFinding, DependencyScanResult } from '../../../packages/contracts/dependency-check.ts';
 
 const api = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/dependency-check`;
 const post = async <T>(url: string, body: unknown): Promise<T> => read<T>(await authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })));

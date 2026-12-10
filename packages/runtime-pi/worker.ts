@@ -77,7 +77,7 @@ async function initialize(command: Command) {
   session = created.session;
   if (command.modelOnly && command.projectSemanticInput === true) {
     const owner = context;
-    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown);
+    projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, command.purpose !== undefined);
   }
   if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
   if (command.measureAttemptUsage === true) {

@@ -20,7 +20,7 @@ const verificationVisualDetailsSchema=z.strictObject({
  screenshotDigest:sha256HexSchema.nullable(),
 });
 
-export const verificationCheckDetailsResponseSchema=z.strictObject({
+const verificationCheckDetailsResponseSchema=z.strictObject({
  argv:z.array(z.string().max(4096)).max(64),
  cwdIdentity:boundedText(4096),
  codeDigest:sha256HexSchema,
@@ -35,7 +35,7 @@ export const verificationCheckDetailsResponseSchema=z.strictObject({
  visual:verificationVisualDetailsSchema.nullable(),
 });
 
-export const verificationPanelRowSchema=z.strictObject({
+const verificationPanelRowSchema=z.strictObject({
  requirement:z.string().min(1).max(200),
  checkId:boundedText(200).nullable(),
  check:z.string().max(200),
@@ -66,7 +66,7 @@ const verificationWorkflowRepairSchema=z.strictObject({
  canStop:z.boolean(),
 });
 
-export const verificationWorkflowViewSchema=z.strictObject({
+const verificationWorkflowViewSchema=z.strictObject({
  ownerKey:boundedText(200),
  executionId:boundedText(200),
  recipeId:boundedText(100),
@@ -78,7 +78,7 @@ export const verificationWorkflowViewSchema=z.strictObject({
  repair:verificationWorkflowRepairSchema.nullable(),
 });
 
-export const verificationFindingRowSchema=z.strictObject({
+const verificationFindingRowSchema=z.strictObject({
  findingId:boundedText(200),
  path:rootRelativePathSchema,
  line:z.number().int().positive().nullable(),
@@ -110,7 +110,7 @@ const securityFindingViewSchema=z.strictObject({
  updatedAt:timestamp,
 });
 
-export const verificationPanelModelResponseSchema=z.strictObject({
+const verificationPanelModelResponseSchema=z.strictObject({
  workflow:verificationWorkflowViewSchema.nullable().optional(),
  label:z.enum(['VERIFIED','COMPLETED_UNVERIFIED','FAILED','BLOCKED']).nullable(),
  staleBanner:z.boolean(),

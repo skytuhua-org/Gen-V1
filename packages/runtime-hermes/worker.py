@@ -173,6 +173,23 @@ class ACPStreamParser:
             text = text[end:]
         return ""
 
+    def _direct_xml_call(self, obj):
+        """Build the single call represented by one already decoded XML JSON value."""
+        if not isinstance(obj, dict):
+            return None
+        function = obj.get("function")
+        name = function.get("name") if isinstance(function, dict) else None
+        if not isinstance(name, str) or not name.strip():
+            return None
+        arguments = function.get("arguments", "{}")
+        if not isinstance(arguments, str):
+            arguments = json.dumps(arguments, ensure_ascii=False)
+        call_id = obj.get("id")
+        if not isinstance(call_id, str) or not call_id.strip():
+            call_id = "acp_call_1"
+        from agent.acp_openai_bridge import build_openai_tool_call
+        return build_openai_tool_call(call_id=call_id, name=name.strip(), arguments=arguments)
+
     def _drain(self, final):
         out = []
         while self.buffer:
@@ -181,7 +198,7 @@ class ACPStreamParser:
                 while json_start < len(self.buffer) and self.buffer[json_start].isspace():
                     json_start += 1
                 try:
-                    _obj, json_end = self.decoder.raw_decode(self.buffer, json_start)
+                    obj, json_end = self.decoder.raw_decode(self.buffer, json_start)
                 except json.JSONDecodeError:
                     if final:
                         # An unterminated or malformed protocol block is internal syntax,
@@ -193,14 +210,20 @@ class ACPStreamParser:
                     close_at += 1
                 if not self.buffer.startswith(self.CLOSE, close_at):
                     if final:
-                        # A complete object without its protocol close is still internal syntax.
+                        # A terminal complete object can lose only its protocol close when the
+                        # backend ends generation early. Recover that exact shape; malformed
+                        # JSON and objects followed by any non-whitespace remain internal
+                        # protocol and are never reclassified as calls or public prose.
+                        if close_at == len(self.buffer):
+                            call = self._direct_xml_call(obj)
+                            if call is not None:
+                                out.append(("tool_call", call))
                         self.buffer = ""
                     break
-                raw = self.buffer[:json_end]
-                calls, _cleaned = self.extract_tool_calls(self.OPEN + raw + self.CLOSE)
+                call = self._direct_xml_call(obj)
                 # Valid calls are typed. Malformed closed blocks are consumed as protocol
                 # either way; text after the close delimiter remains public.
-                for call in calls:
+                if call is not None:
                     out.append(("tool_call", call))
                 self.buffer = self.buffer[close_at + len(self.CLOSE):]
                 self.in_tool = False
@@ -931,7 +954,7 @@ class Worker:
             schema.setdefault("parameters", {"type": "object", "properties": {}})
             def handler(args, _name=name, **kw):
                 result = self.host_call(_name, args)
-                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False)
+                return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             self.registry.register(name=name, toolset="harness", schema=schema, handler=handler)
             self.host_names.add(name)
 

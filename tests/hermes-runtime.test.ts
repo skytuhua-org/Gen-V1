@@ -227,6 +227,108 @@ it('passes scoped coding lane controls to the owned source',async()=>{
  }finally{await f.runtime.dispose();}
 });
 
+it('injects the implicit sole project grant and compacts direct read evidence without mutating it',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
+ const f=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ const fullFiles={...full,value:{entries:[{path:'scenario.json',bytes:128}],truncated:false}};
+ const fullSearch={...full,value:{matches:[{path:'capture.log',line:42,text:'FAIL E_CUSTODY exitCode=19'}],matchCount:1,truncated:false,sources:[{path:'capture.log',bytes:1024,sha256:hash}],skippedFiles:1,previews:[{path:'capture.log',text:'prefix'}]}};
+ const calls:{name:string;args:Record<string,unknown>}[]=[];
+ let resultValue:unknown=full;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});return resultValue;},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall;
+  expect(hostCall).toBeDefined();
+  const result=await hostCall!({id:'host',name:'repository_read',args:{path:'scenario.json'},ctx:{threadId:'thread',runId:'run',epoch:1}});
+  expect(calls).toEqual([{name:'repository_read',args:{path:'scenario.json',resourceId:'grant'}}]);
+  expect(result).toEqual({value:{text:'source text',sha256:hash,path:'scenario.json'}});
+  expect(full.value).toMatchObject({resourceId:'grant',sha256:hash});
+  expect(full).toHaveProperty('provenance');
+
+  resultValue=fullFiles;
+  await expect(hostCall!({id:'files',name:'repository_files',args:{},ctx:{threadId:'thread',runId:'run',epoch:1}})).resolves.toEqual({value:fullFiles.value});
+  resultValue=fullSearch;
+  await expect(hostCall!({id:'search',name:'repository_search',args:{query:'exitCode'},ctx:{threadId:'thread',runId:'run',epoch:1}})).resolves.toEqual({value:fullSearch.value});
+  expect(calls.map(call=>[call.name,call.args.resourceId])).toEqual([
+   ['repository_read','grant'],['repository_files','grant'],['repository_search','grant'],
+  ]);
+
+  await hostCall!({id:'explicit',name:'repository_read',args:{path:'scenario.json',resourceId:'other'},ctx:{threadId:'thread',runId:'run',epoch:1}});
+  expect(calls.at(-1)?.args.resourceId).toBe('other');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('suppresses duplicate direct read bytes only while the compact result stays unchanged',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
+ const f=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ let resultValue:unknown=full;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async()=>resultValue,onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
+  await expect(hostCall({id:'first',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'scenario.json'}});
+  const duplicate=await hostCall({id:'second',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(duplicate.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1,path:'scenario.json',sha256:hash});
+  expect(duplicate.value.text).toBeUndefined();
+  expect(duplicate.value.omittedBytes).toBeGreaterThan(0);
+
+  resultValue={...full,revision:2};
+  const republished=await hostCall({id:'revised',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(republished.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
+  resultValue={...full,revision:2,value:{...full.value,text:'changed text'}};
+  await expect(hostCall({id:'changed',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
+  const changedRepeat=await hostCall({id:'changed-repeat',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedRepeat.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1});
+  const changedBlock=await hostCall({id:'changed-block',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedBlock.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
+  await expect(hostCall({id:'other-path',name:'repository_read',args:{path:'other.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('clears direct read duplicate suppression when scoped coding prepares a replacement',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'src/solve.mjs'},provenance:'resource:grant/src/solve.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:{prepared:true},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1},args={path:'src/solve.mjs'};
+  await hostCall({id:'first',name:'repository_read',args,ctx});
+  const duplicate=await hostCall({id:'second',name:'repository_read',args,ctx}) as {value:Record<string,unknown>};
+  expect(duplicate.value.duplicateOfPriorResult).toBe(true);
+  await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx});
+  await expect(hostCall({id:'after-prepare',name:'repository_read',args,ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'src/solve.mjs'}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('fails closed when an implicit direct resource grant is absent and leaves full-lane results canonical',async()=>{
+ const laneTools=[{name:'repository_read',description:'read',parameters:{type:'object'}}];
+ const direct=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ try{
+  await direct.runtime.start(run());
+  await expect(direct.source().options.onHostCall!({id:'missing',name:'repository_read',args:{path:'scenario.json'},ctx:{threadId:'thread',runId:'run',epoch:1}})).rejects.toMatchObject({code:'HERMES_IMPLICIT_RESOURCE_UNAVAILABLE'});
+  await direct.settle();
+ }finally{await direct.runtime.dispose();}
+
+ const fullResult={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:'a'.repeat(64),resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json',createdAt:'2026-01-01T00:00:00Z'};
+ const full=await fixture();
+ full.runtime.configure({onEvent:event=>full.events.push(event),onTool:async()=>fullResult,onBeforeInference:()=>{}});
+ try{
+  await full.runtime.start(run());
+  const result=await full.source().options.onHostCall!({id:'host',name:'host_task',args:{},ctx:{threadId:'thread',runId:'run',epoch:1}});
+  expect(result).toEqual(fullResult);
+  await full.settle();
+ }finally{await full.runtime.dispose();}
+});
+
 it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{
  const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:true,allowWrites:false,backgroundReview:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
  try{
@@ -751,6 +853,26 @@ it('admits three main engines plus independent read-only readers through the can
   await source.options.onHostCall?.({id:'skill',name:'$library.tool',args:{name:'skill_view',args:{name:'source-procedure'},kw:{}},ctx:params.ctx as Record<string,unknown>});
   expect(f.sources[0].calls.find(call=>call.method==='skills.tool')?.params).toMatchObject({name:'skill_view',policy:{allowWrites:false},ctx:{threadId:'reader',runId:'reader-run'}});
  }finally{await reader.dispose();await f.runtime.dispose();}
+});
+
+it('counts review-busy main engines toward the three-engine capacity bound',async()=>{
+ const f=await fixture(),inputs=[0,1,2].map(index=>run({threadId:'main-'+index,runId:'main-run-'+index,inputId:'input-'+index}));
+ try{
+  for(const input of inputs)await f.runtime.start(input);
+  expect(f.sources).toHaveLength(3);
+  for(const source of f.sources){
+   const ctx=source.calls.find(call=>call.method==='agent.start')!.params.ctx as Record<string,unknown>;
+   source.options.onEvent?.({event:'foreground_settled',ctx,data:{text:'done'}});
+  }
+  expect(f.runtime.sourceBusy).toBe(false);expect(f.runtime.reviewBusy).toBe(true);
+  await expect(f.runtime.start(run({threadId:'fourth',runId:'fourth'}))).rejects.toMatchObject({code:'HERMES_SOURCE_BUSY'});
+  expect(f.sources).toHaveLength(3);
+  for(const source of f.sources){
+   const ctx=source.calls.find(call=>call.method==='agent.start')!.params.ctx as Record<string,unknown>;
+   source.options.onEvent?.({event:'settled',ctx,data:{}});
+  }
+  await vi.waitFor(()=>expect(f.runtime.reviewBusy).toBe(false));
+ }finally{await f.runtime.dispose();}
 });
 
 it('serializes original reviews across workers and cancels a queued review admission',async()=>{
