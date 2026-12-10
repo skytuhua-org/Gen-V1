@@ -1,10 +1,7 @@
-import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
-import fastifyRateLimit from '@fastify/rate-limit';
+import { type FastifyInstance, type FastifyRequest } from 'fastify';
 import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 import { HarnessError } from '../../packages/contracts/index.ts';
-import { readBoundFile } from '../../packages/core/file-access.ts';
-import { RequestRateLimit } from './request-rate-limit.ts';
 import {
   DEVICE_GRANT_TTL_MS,
   DEVICE_TOKEN_BYTES,
@@ -20,12 +17,10 @@ import {
   PAIRING_SCOPE_CHANGED,
   PERSONAL_PROJECT_SCOPE,
   REMOTE_INPUT_DISABLED,
-  REMOTE_TRANSPORT_DISABLED,
   deviceGrantV1Schema,
   deviceIdentityV1Schema,
   deviceScopeSchema,
   pairingRequestV1Schema,
-  remoteTransportConfigV1Schema,
   type DeviceGrantV1,
   type DeviceIdentityV1,
   type DeviceScope,
@@ -35,9 +30,18 @@ import { capabilityEnabled } from '../../packages/core/capability-flags.ts';
 import { sha256Hex } from '../../packages/core/hash.ts';
 import { writeStoreEvent, type Store } from '../../packages/storage/store.ts';
 import type { ReadSyncHost } from '../../packages/core/read-sync.ts';
+import {
+  checkedDeviceGrant,
+  checkedPairingRequest,
+  pairingRows,
+  storedDeviceGrant,
+  storedPairingProject,
+  storedPairingRequest,
+} from './device-pairing-state.ts';
+
+export { buildRemoteReadSyncServer, remoteTransportDecision } from './device-pairing-remote.ts';
 
 const PAIRING_PRUNE_BATCH = 16;
-const TLS_IDENTITY_MAX_BYTES = 64 * 1024;
 
 /** M17 device pairing host (S02/D01/D02). The host owns pairing records and
  * grants in the canonical Store; a presented code is never sufficient without
@@ -48,51 +52,6 @@ const TLS_IDENTITY_MAX_BYTES = 64 * 1024;
 
 const iso = (ms: number) => new Date(ms).toISOString();
 const sameSet = (a: readonly string[], b: readonly string[]) => a.length === b.length && [...a].sort().join('') === [...b].sort().join('');
-function invalidPairingState(): never { throw new HarnessError('DEVICE_PAIRING_STORE_INVALID', 'Durable device pairing state is invalid.'); }
-function parsePairingJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidPairingState(); }
-}
-function pairingRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(row => ({ id: row.id, threadId: row.threadId, value: parsePairingJson(row.body) }));
-}
-function pairingRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: parsePairingJson(row.body) };
-}
-function checkedPairingState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidPairingState();
-  return parsed.data as T;
-}
-function checkedPairingRequest(value: unknown, pairingId: string, threadId: string | null): PairingRequestV1 {
-  const parsed = pairingRequestV1Schema.safeParse(value);
-  if (!parsed.success || parsed.data.pairingId !== pairingId || threadId !== null) invalidPairingState();
-  return parsed.data;
-}
-function checkedDeviceGrant(value: unknown, grantId: string, threadId: string | null): DeviceGrantV1 {
-  const parsed = deviceGrantV1Schema.safeParse(value);
-  if (!parsed.success || parsed.data.grantId !== grantId || threadId !== null) invalidPairingState();
-  return parsed.data;
-}
-function storedPairingRequest(store: Store, pairingId: string): PairingRequestV1 | null {
-  const row = pairingRow(store, 'pairingRequest', pairingId);
-  return row === null ? null : checkedPairingRequest(row.value, pairingId, row.threadId);
-}
-function storedDeviceGrant(store: Store, grantId: string): DeviceGrantV1 | null {
-  const row = pairingRow(store, 'deviceGrant', grantId);
-  return row === null ? null : checkedDeviceGrant(row.value, grantId, row.threadId);
-}
-
-const pairingProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
-function storedPairingProject(store: Store, projectId: string): {id: string; authority: {kind?: string}} | null {
-  const row = pairingRow(store, 'workspaceProject', projectId);
-  if (!row) return null;
-  const project = checkedPairingState(pairingProjectSchema, row.value) as {id: string; authority: {kind?: string}};
-  if (project.id !== projectId || row.threadId !== null) invalidPairingState();
-  return project;
-}
 
 interface RateDeps { now?: () => number; submitInputAvailable?: () => boolean }
 
@@ -381,96 +340,4 @@ export function registerDevicePairingRoutes(app: FastifyInstance, pairing: Devic
     throw new HarnessError(REMOTE_INPUT_DISABLED, 'Remote operation approval is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
   });
   void sync;
-}
-
-/** S01/D07: the remote transport exists only when an explicit authenticated
- * TLS configuration is supplied. Missing or malformed configuration is a
- * typed DISABLED decision — never a fallback listener. */
-export function remoteTransportDecision(config: unknown): { state: 'ENABLED' | 'DISABLED'; reason: string | null } {
-  const parsed = remoteTransportConfigV1Schema.safeParse(config);
-  if (!parsed.success) return { state: 'DISABLED', reason: REMOTE_TRANSPORT_DISABLED };
-  return { state: 'ENABLED', reason: null };
-}
-
-/** Builds — but does not listen — the device-facing remote surface. Requires
- * the configured TLS identity and client authentication; the certificate and
- * key are read from the supplied deployment paths and no other origin is
- * trusted. Submission/approval routes fail closed unless the explicitly granted
- * durable-input/M02 authority adapter is present (S08). */
-export async function buildRemoteReadSyncServer(pairing: DevicePairingHost, sync: ReadSyncHost, config: unknown): Promise<FastifyInstance> {
-  const decision = remoteTransportDecision(config);
-  if (decision.state !== 'ENABLED') throw new HarnessError(REMOTE_TRANSPORT_DISABLED, 'A remote listener requires the configured TLS identity and client authentication; it is not available.');
-  const parsed = remoteTransportConfigV1Schema.parse(config);
-  let cert: Buffer, key: Buffer;
-  try {
-    [cert, key] = await Promise.all([readBoundFile(parsed.tls.certPath, TLS_IDENTITY_MAX_BYTES), readBoundFile(parsed.tls.keyPath, TLS_IDENTITY_MAX_BYTES)]);
-  } catch {
-    throw new HarnessError(REMOTE_TRANSPORT_DISABLED, 'The configured TLS certificate or key is unreadable; remote access stays disabled.');
-  }
-  const app = Fastify({ https: { cert, key }, logger: false, bodyLimit: 64 * 1024 });
-  // Typed denials only: a HarnessError surfaces its code without any internal
-  // detail; everything else collapses to a generic failure.
-  app.setErrorHandler((error, _request, reply) => {
-    const known = error instanceof HarnessError, malformed = error instanceof z.ZodError;
-    const rateLimited = (error as { statusCode?: unknown }).statusCode === 429;
-    const code = rateLimited ? 'RATE_LIMITED' : known ? error.code : malformed ? 'INVALID_INPUT' : 'HOST_ERROR';
-    const status = rateLimited ? 429 : code === 'NOT_FOUND' ? 404
-      : code === 'REMOTE_INPUT_DISABLED' || code === 'CAPABILITY_DENIED' || code === 'DEVICE_GRANT_REVOKED' ? 403
-      : known || malformed ? 400 : 500;
-    reply.code(status).send({ error: { code, message: rateLimited ? 'Too many remote requests. Wait before retrying.' : known || malformed ? error.message : 'The remote host could not complete this request' } });
-  });
-  // Precise pairing, credential and grant budgets below remain authoritative; this is a coarse per-socket ceiling.
-  await app.register(fastifyRateLimit, { max: 5000, timeWindow: '1 minute' });
-  const rateWindowMs = 60_000;
-  const pairingRate = new RequestRateLimit(rateWindowMs);
-  const missingCredentialRate = new RequestRateLimit(rateWindowMs);
-  const lookupRate = new RequestRateLimit(rateWindowMs);
-  const grantRate = new RequestRateLimit(rateWindowMs);
-  const limited = (reply: FastifyReply) => reply.header('Retry-After', Math.ceil(rateWindowMs / 1000)).code(429)
-    .send({ error: { code: 'RATE_LIMITED', message: 'Too many remote requests. Wait before retrying.' } });
-  app.addHook('onRequest', async (request, reply) => {
-    reply.header('Cache-Control', 'no-store');
-    if (request.url === '/remote/pair/claim') {
-      if (!pairingRate.consume(request.ip, 30)) return limited(reply);
-      return;
-    }
-    const token = /^Bearer ([a-f0-9]{64})$/.exec(String(request.headers.authorization ?? ''))?.[1];
-    if (!token) {
-      if (!missingCredentialRate.consume(request.ip, 30)) return limited(reply);
-      return reply.code(401).send({ error: { code: 'AUTH_REQUIRED', message: 'A device credential is required.' } });
-    }
-    // Bound credential lookups before reading the Store. The larger socket budget
-    // leaves room for multiple granted devices to share one local or NAT address.
-    if (!lookupRate.consume(request.ip, 300)) return limited(reply);
-    let grant: DeviceGrantV1;
-    try { grant = pairing.authenticateDevice(token); }
-    catch (error) {
-      const code = error instanceof HarnessError ? error.code : 'CAPABILITY_DENIED';
-      return reply.code(code === 'DEVICE_GRANT_REVOKED' ? 403 : 401).send({ error: { code, message: error instanceof Error ? error.message : 'The device credential was rejected.' } });
-    }
-    if (!grantRate.consume(grant.grantId, 120)) return limited(reply);
-    (request as FastifyRequest & { deviceGrant?: DeviceGrantV1 }).deviceGrant = grant;
-  });
-  const grantOf = (request: FastifyRequest) => (request as FastifyRequest & { deviceGrant?: DeviceGrantV1 }).deviceGrant!;
-  const claimSchema = z.strictObject({
-    challenge: z.string().min(1).max(200),
-    deviceIdentity: deviceIdentityV1Schema,
-    scopes: z.array(deviceScopeSchema),
-    projects: z.array(z.string().min(1)),
-  });
-  app.post('/remote/pair/claim', { bodyLimit: 8192 }, async request => {
-    const body = claimSchema.parse(request.body ?? {});
-    return pairing.claimChallenge(body.challenge, body.deviceIdentity, { scopes: body.scopes, projects: body.projects }, `remote:${request.ip}`);
-  });
-  app.get('/remote/sync/snapshot', async request => sync.snapshot(grantOf(request)));
-  app.get<{ Querystring: { cursor?: string; advance?: string } }>('/remote/sync/page', async request => {
-    const cursor = String(request.query.cursor ?? '');
-    const advance = request.query.advance === '1';
-    return advance ? sync.advance(grantOf(request), cursor) : sync.page(grantOf(request), cursor);
-  });
-  app.post('/remote/input/submit', { bodyLimit: 66 * 1024 }, async request =>
-    sync.submitInput(grantOf(request), request.body ?? {}));
-  app.post('/remote/operations/approve', { bodyLimit: 2048 }, async request =>
-    sync.approveOperation(grantOf(request), request.body ?? {}));
-  return app;
 }

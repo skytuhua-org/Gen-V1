@@ -10,20 +10,20 @@ import { canonicalRootIdentity, type RootIdentity } from "./project-trust.ts";
 import { canonical } from "./security.ts";
 import { readLinuxProcTextSync } from "./linux-proc-file.ts";
 import type { ModelRequestGate } from "../runtime/model-capacity.ts";
-import { Store, digest } from "../storage/store.ts";
-import { validateJson } from "./widgets.ts";
+import { Store } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
 import { DurableWakeupScheduler, waitForBackgroundDrain, type DeliveryOutcome, type WakeupDelivery } from "./durable-wakeups.ts";
 import {
-  BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema, humanStepV1Schema,
+  BACKGROUND_HOLD_REASONS, BACKGROUND_SCHEDULER_LIMITS, backgroundWorkV1Schema,
   type BackgroundOutcome, type BackgroundOutputPublisherV1, type BackgroundWorkKind, type HumanStepV1,
   type M10FlagKey, type ProcessIdentityV1, type ReviewForkApi, type ReviewForkHandleV1, type ReviewForkSourceCutV1,
 } from "../contracts/background-work.ts";
 import type { BackgroundWorkRecord, ExitReceipt, ServiceJobMetadataV1 } from "./background-work-state.ts";
 import {
-  storedContinuationOutbox, storedExitReceipt, storedHumanAnswerReceipt, storedHumanStep, storedHumanSteps, storedIdleOptIn,
-  storedIdleOptIns, storedIntake, storedOutput, storedRequest, storedThread, storedWakeup, storedWork, storedWorks,
+  storedContinuationOutbox, storedExitReceipt, storedIdleOptIn, storedIdleOptIns, storedIntake, storedOutput,
+  storedThread, storedWakeup, storedWork, storedWorks,
 } from "./background-work-state.ts";
+import { BackgroundWorkHumanSteps } from "./background-work-human-steps.ts";
 export type { BackgroundWorkRecord, ExitReceipt, ServiceJobMetadataV1 } from "./background-work-state.ts";
 
 const READ_ONLY_REVIEW_TOOL_NAMES = new Set(buildToolRegistry().filter(entry => entry.risk === "READ").map(entry => entry.id));
@@ -172,6 +172,7 @@ interface CommandSession {
 
 export class BackgroundWorkCoordinator {
   readonly scheduler: DurableWakeupScheduler;
+  private readonly humanStepBoundary: BackgroundWorkHumanSteps;
   private readonly store: Store;
   private readonly now: () => number;
   private readonly isEnabled: (key: M10FlagKey) => boolean;
@@ -213,6 +214,17 @@ export class BackgroundWorkCoordinator {
       enabled: () => !this.draining && this.isEnabled("jobs.backgroundV1"),
       deliver: delivery => this.deliverWakeup(delivery),
       revalidate: delivery => this.revalidateDelivery(delivery),
+    });
+    this.humanStepBoundary = new BackgroundWorkHumanSteps({
+      store: this.store,
+      now: this.now,
+      isEnabled: this.isEnabled,
+      currentThread: this.currentThread,
+      enqueueFollowUp: this.enqueueFollowUp,
+      scheduler: this.scheduler,
+      requireWork: workId => this.requireWork(workId),
+      transition: (work, state, patch, note) => this.transition(work, state, patch, note),
+      revalidateOwner: work => this.revalidateOwner(work),
     });
   }
 
@@ -1115,109 +1127,19 @@ export class BackgroundWorkCoordinator {
   // ---- human handoffs (S05, D04, T04) ----
 
   requestHumanStep(command: HostCommand, input: { requestId: string; owner: ToolOwner; questionRevision: number; responseSchema: Record<string, unknown>; requiredAction: "answer" | "approval" | "credential"; workId: string }): HumanStepV1 {
-    if (!this.isEnabled("jobs.backgroundV1")) throw new HarnessError("BACKGROUND_DISABLED", "Background work is not enabled by this host.");
-    return this.store.command(command, () => {
-      const work = this.requireWork(input.workId);
-      if (work.owner.threadId !== input.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "The human step must belong to the work owner.");
-      if (input.requiredAction === "credential" && Object.keys(input.responseSchema).length)
-        throw new HarnessError("CREDENTIAL_SURFACE_REQUIRED", "Credential entry uses the secure host surface, never plaintext message content.");
-      const previous = storedHumanStep(this.store, input.requestId);
-      if (previous && previous.questionRevision >= input.questionRevision && previous.deliveryState === "PENDING")
-        throw new HarnessError("STALE_REQUEST", "A newer or equal request revision is already pending.");
-      if (previous && previous.deliveryState === "PENDING")
-        this.store.put("humanStep", input.requestId, previous.owner.threadId, { ...previous, deliveryState: "SUPERSEDED" });
-      const step = humanStepV1Schema.parse({
-        requestId: input.requestId, owner: input.owner, questionRevision: input.questionRevision,
-        responseSchema: input.responseSchema, requiredAction: input.requiredAction, deliveryState: "PENDING",
-        resumeBinding: { workId: input.workId, threadId: work.owner.threadId },
-      });
-      this.store.put("humanStep", input.requestId, input.owner.threadId, step);
-      if (work.state !== "SETTLED" && work.state !== "UNKNOWN") this.transition(work, "WAITING_HUMAN", {}, "Waiting for a human response.");
-      return step;
-    }).result as HumanStepV1;
+    return this.humanStepBoundary.requestHumanStep(command, input);
   }
 
   respondHumanStep(command: HostCommand, input: { requestId: string; revision: number; response: unknown }): { inputId: string; replayed: boolean; requestRevision: number } {
-    const accepted = this.store.command(command, () => {
-      const step = storedHumanStep(this.store, input.requestId);
-      if (!step) throw new HarnessError("NOT_FOUND", "Human step unavailable.");
-      if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
-      const receiptKey = JSON.stringify([input.requestId, input.revision]);
-      const prior = storedHumanAnswerReceipt(this.store, receiptKey, step.owner.threadId);
-      const responseDigest = digest(input.response);
-      if (prior) {
-        if (prior.responseDigest === responseDigest) return { inputId: prior.inputId, replayed: true, requestRevision: prior.requestRevision };
-        throw new HarnessError("CONFLICT", "A different answer was already accepted for this request revision.");
-      }
-      if (step.deliveryState === "SUPERSEDED" || step.deliveryState === "DECLINED" || input.revision !== step.questionRevision)
-        throw new HarnessError("STALE_REQUEST", "This question revision is no longer pending.");
-      if (step.deliveryState === "ANSWERED") throw new HarnessError("STALE_REQUEST", "This question was already answered.");
-      if (step.requiredAction === "credential") throw new HarnessError("CREDENTIAL_SURFACE_REQUIRED", "Use the secure credential surface; answers are not a secret-entry channel.");
-      validateJson(step.responseSchema, input.response);
-      const work = this.requireWork(step.resumeBinding.workId);
-      if (work.owner.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "The resume binding changed owner.");
-      // A stale answer must not cross a revoked or drifted owner boundary: the
-      // question was issued under the admitted run/epoch, project and account.
-      const owner = this.revalidateOwner(work);
-      if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
-      const inputId = `human:${input.requestId}:${input.revision}`;
-      const ownerThread = this.currentThread(work.owner.threadId);
-      if (!ownerThread) throw new HarnessError("CAPABILITY_DENIED", "The owning task can no longer receive this response (OWNER_REVOKED).");
-      const envelope = { type: "human-step-response", requestId: input.requestId, requestRevision: input.revision, workId: work.workId, response: input.response };
-      if (!this.store.get("outbox", inputId)) {
-        if (!this.enqueueFollowUp) throw new HarnessError("FOLLOW_UP_UNAVAILABLE", "This host cannot enqueue the durable follow-up.");
-        this.enqueueFollowUp({ id: inputId, threadId: step.resumeBinding.threadId, content: `Human response for ${input.requestId}\n${JSON.stringify(envelope)}` });
-      }
-      // Stop/revocation consumes one epoch before any post-stop run, so only
-      // the current or immediately following foreground epoch can be this continuation.
-      const ownerContinuations = [...(work.ownerContinuations ?? []).filter(item => item.inputId !== inputId), { inputId, epoch: null, runId: null, acceptedEpoch: ownerThread.epoch + 1 }].slice(-32);
-      const continuedWork = this.transition(work, work.state, { ownerContinuations }, "Human response admitted as a bounded owner continuation.");
-      this.store.put("humanAnswerReceipt", receiptKey, step.owner.threadId, { responseDigest, inputId, requestRevision: input.revision, acceptedAt: iso(this.now()), commandId: command.id });
-      this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "ANSWERED" });
-      const request = storedRequest(this.store, input.requestId);
-      if (request && request.threadId === step.owner.threadId && request.status === "pending" && request.revision === input.revision)
-        this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "accepted", response: input.response });
-      if (continuedWork.state === "WAITING_HUMAN") this.transition(continuedWork, "QUEUED", {}, "Human response accepted; one durable follow-up enqueued.");
-      return { inputId, replayed: false, requestRevision: input.revision, workId: work.workId };
-    }).result as { inputId: string; replayed: boolean; requestRevision: number; workId?: string };
-    if (!accepted.replayed && accepted.workId) {
-      // Release schedules parked by the human wait, then surface the answer as
-      // an allowlisted host event for host-event wakeups bound to it.
-      this.scheduler.resumeBlockedForWork(accepted.workId, "WAITING_HUMAN");
-      this.scheduler.hostEvent("humanStep.answered", input.requestId, accepted.inputId);
-      this.scheduler.hostEvent("humanStep.answered", accepted.workId, accepted.inputId);
-    }
-    return { inputId: accepted.inputId, replayed: accepted.replayed, requestRevision: accepted.requestRevision };
+    return this.humanStepBoundary.respondHumanStep(command, input);
   }
 
   declineHumanStep(command: HostCommand, input: { requestId: string; revision: number }): { declined: true; workId: string } {
-    return this.store.command(command, () => {
-      const step = storedHumanStep(this.store, input.requestId);
-      if (!step) throw new HarnessError("NOT_FOUND", "Human step unavailable.");
-      if (command.threadId !== step.owner.threadId) throw new HarnessError("CAPABILITY_DENIED", "This response belongs to another task.");
-      if (step.deliveryState !== "PENDING" || input.revision !== step.questionRevision)
-        throw new HarnessError("STALE_REQUEST", "This question revision is no longer pending.");
-      const work = this.requireWork(step.resumeBinding.workId);
-      const owner = this.revalidateOwner(work);
-      if (!owner.ok) throw new HarnessError("CAPABILITY_DENIED", `The owning task can no longer receive this response (${owner.blockedReason}).`);
-      this.store.put("humanStep", input.requestId, step.owner.threadId, { ...step, deliveryState: "DECLINED" });
-      const request = storedRequest(this.store, input.requestId);
-      if (request && request.threadId === step.owner.threadId && request.status === "pending")
-        this.store.put("request", request.id, request.threadId, { ...request, revision: request.revision + 1, status: "withdrawn" });
-      // Decline settles the request as declined, never approved; no approval
-      // grant is created and no follow-up is enqueued.
-      if (work.state !== "SETTLED" && work.state !== "UNKNOWN") this.transition(work, "SETTLED", { outcome: "CANCELLED", settledAtMs: this.now(), error: "The human step was declined." });
-      return { declined: true as const, workId: work.workId };
-    }).result as { declined: true; workId: string };
+    return this.humanStepBoundary.declineHumanStep(command, input);
   }
 
   humanSteps(threadId?: string): HumanStepV1[] {
-    // Bounded like works(), but pending steps rank first: a step the host is
-    // waiting on must never age out of the read surface behind history.
-    return storedHumanSteps(this.store)
-      .filter(step => threadId === undefined || step.owner.threadId === threadId)
-      .sort((a, b) => (a.deliveryState === "PENDING" ? 0 : 1) - (b.deliveryState === "PENDING" ? 0 : 1))
-      .slice(0, 200);
+    return this.humanStepBoundary.humanSteps(threadId);
   }
 
   /** Allowlisted host events reach HOST_EVENT wakeups by exact correlation
@@ -1252,6 +1174,15 @@ export class BackgroundWorkCoordinator {
 
   // ---- recovery, shutdown and rollback ----
 
+  /** Compare service root authority, not its legacy string spelling. New
+   * admissions already store canonical roots; canonicalizing them again is
+   * stable, while unavailable roots fail closed. */
+  private async canonicalServiceRoots(roots: readonly string[] | undefined): Promise<string[] | null> {
+    if (!roots) return null;
+    try { return await Promise.all(roots.map(root => canonical(root))); }
+    catch { return null; }
+  }
+
   private async recoverServiceProcesses(): Promise<void> {
     const available = this.isEnabled("jobs.serviceLifetimeV1") && this.serviceSupervisor?.proven === true;
     if (!available) {
@@ -1275,6 +1206,14 @@ export class BackgroundWorkCoordinator {
         }
         const decision = await this.executionGate({ profileId: work.profileId ?? "trusted-host", spec: work.command });
         const admitted = work.launchAdmission;
+        const [decisionReadRoots, decisionWriteRoots, admittedReadRoots, admittedWriteRoots] = decision.allowed && admitted
+          ? await Promise.all([
+            this.canonicalServiceRoots(decision.launch.readRoots),
+            this.canonicalServiceRoots(decision.launch.writeRoots),
+            this.canonicalServiceRoots(admitted.readRoots),
+            this.canonicalServiceRoots(admitted.writeRoots),
+          ])
+          : [null, null, null, null];
         const sameLaunch = decision.allowed && admitted
           && decision.backend.backendId === admitted.backendId
           && (decision.backend.configurationDigest ?? null) === admitted.backendConfigurationDigest
@@ -1284,8 +1223,8 @@ export class BackgroundWorkCoordinator {
           && decision.launch.executableSha256 === admitted.executableSha256
           && decision.launch.cwd === admitted.cwd
           && JSON.stringify(decision.launch.argv) === JSON.stringify(admitted.argv)
-          && JSON.stringify(decision.launch.readRoots) === JSON.stringify(admitted.readRoots)
-          && JSON.stringify(decision.launch.writeRoots) === JSON.stringify(admitted.writeRoots)
+          && decisionReadRoots !== null && JSON.stringify(decisionReadRoots) === JSON.stringify(admittedReadRoots)
+          && decisionWriteRoots !== null && JSON.stringify(decisionWriteRoots) === JSON.stringify(admittedWriteRoots)
           && JSON.stringify(decision.launch.networkPolicy) === JSON.stringify(admitted.networkPolicy)
           && JSON.stringify(decision.launch.secretRefs) === JSON.stringify(admitted.secretRefs)
           && typeof decision.backend.prepareServiceLaunch === "function";

@@ -290,6 +290,10 @@ export interface IsolatedHostOptions{
   * selected backend — backend metadata alone never promotes the
   * development/test transport. */
  productionLauncher?:(backend:ExecutionBackend)=>WorkerLauncher|undefined;
+ /** Explicit development/test-only opt-in for the unconfined transport seam.
+  * Production wiring never sets this; without it, the absence of a backend-bound
+  * production launcher fails closed instead of promoting the test transport. */
+ allowUnconfinedLauncher?:boolean;
  /** Live approval fence of the composed backend: checked synchronously at
   * admission and before and after every dispatch (APPROVAL_LAPSED). */
  currentness?:{assertCurrent():void};
@@ -353,7 +357,8 @@ export class IsolatedExtensionHost{
    if(!bound)return{ok:false,hold:'HOLD_BACKEND_LAUNCH_BINDING',reason:'No worker launcher is bound to the approved backend\u2019s confined launch; the development/test transport is never a production binding.'};
    return{ok:true,launcher:bound};
   }
-  return{ok:true,launcher:this.options.launcher};
+  if(this.options.allowUnconfinedLauncher===true)return{ok:true,launcher:this.options.launcher};
+  return{ok:false,hold:'HOLD_BACKEND_LAUNCH_BINDING',reason:'No production worker launcher is wired; the development/test transport requires explicit test-only opt-in.'};
  }
 
  /** Register an installed, already-verified package for the isolated lane. No

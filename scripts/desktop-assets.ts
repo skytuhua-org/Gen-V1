@@ -3,6 +3,7 @@ import {assertPackagedElectronPin} from './electron-release-identity.ts';
 import {createHash} from 'node:crypto';
 import {mkdir,mkdtemp,lstat,readFile,writeFile,copyFile,readdir} from 'node:fs/promises';
 import {resolve,dirname} from 'node:path';
+import {hashSupplyChainFile,repositoryRelativePath,validateSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainEvidence,type SupplyChainFileDigest} from './supply-chain-assets.ts';
 
 export function readDesktopOutputRoot(args:string[]):string{
  if(!args.length)return resolve('dist');
@@ -158,8 +159,34 @@ export function runtimeSourceAllowed(path:string){return publicRuntimeSourceAllo
 export const EXPLORER_INTEGRATION_NSH='explorer-integration.nsh';
 
 export function validateNodeArchive(bytes:Uint8Array,expected=NODE_ARCHIVE_SHA256){if(createHash('sha256').update(bytes).digest('hex')!==expected)throw Error('Bundled Node archive checksum mismatch');}
-export function desktopBuildManifest<IntegrationPython,Hermes,FileEntry>(input:{nodeVersion:string;nodeArchiveSha256:string;electronVersion:string;integrationPython:IntegrationPython;hermes:Hermes;files:FileEntry[]}){
- return {createdAt:new Date().toISOString(),nodeVersion:input.nodeVersion,nodeArchiveSha256:input.nodeArchiveSha256,electronVersion:input.electronVersion,integrationPython:input.integrationPython,hermes:input.hermes,files:input.files};
+const DESKTOP_SUPPLY_CHAIN_ARTIFACT_MAX_BYTES=256*1024*1024;
+export const REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS=[
+ 'host/packages/core/windows-credential-lease.node',
+ 'host/packages/core/windows-control-bridge.node',
+ 'host/packages/core/gen-appcontainer-launcher.exe',
+] as const;
+
+/** Hash one staged input while recording the logical packaged resource path in evidence. */
+export async function hashDesktopSupplyChainArtifact(root:string,relativePath:string,logicalPath=relativePath,maxBytes=DESKTOP_SUPPLY_CHAIN_ARTIFACT_MAX_BYTES):Promise<SupplyChainFileDigest>{
+ if(!repositoryRelativePath(logicalPath))throw Error('Supply-chain artifact logical path is invalid: '+logicalPath);
+ const digest=await hashSupplyChainFile(root,relativePath,maxBytes);
+ return {...digest,path:logicalPath};
+}
+
+/** Rehash every required native artifact after electron-builder copying, before a manifest can be completed. */
+export async function assertPackagedNativeArtifacts(resources:string,evidence:SupplyChainEvidence):Promise<void>{
+ const checked=validateSupplyChainEvidence(evidence),native=checked.components.find(component=>component.id==='native');
+ if(!native)throw Error('Supply-chain evidence is missing the native component.');
+ for(const required of REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS)if(!native.artifacts.some(file=>file.path===required))throw Error('Supply-chain evidence is missing native artifact '+required+'.');
+ for(const artifact of native.artifacts){
+  const actual=await hashSupplyChainFile(resources,artifact.path,DESKTOP_SUPPLY_CHAIN_ARTIFACT_MAX_BYTES);
+  if(actual.bytes!==artifact.bytes||actual.sha256!==artifact.sha256)throw Error('Packaged native artifact differs from supply-chain evidence: '+artifact.path);
+ }
+}
+
+export function desktopBuildManifest<IntegrationPython,Hermes,FileEntry>(input:{nodeVersion:string;nodeArchiveSha256:string;electronVersion:string;integrationPython:IntegrationPython;hermes:Hermes;files:FileEntry[];supplyChain?:SupplyChainEvidence}){
+ const supplyChain=input.supplyChain===undefined?undefined:JSON.parse(serializeSupplyChainEvidence(input.supplyChain)) as SupplyChainEvidence;
+ return {createdAt:new Date().toISOString(),nodeVersion:input.nodeVersion,nodeArchiveSha256:input.nodeArchiveSha256,electronVersion:input.electronVersion,integrationPython:input.integrationPython,hermes:input.hermes,files:input.files,...(supplyChain===undefined?{}:{supplyChain})};
 }
 
 export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_RELEASE_CHANNEL,signing=process.env.HARNESS_WINDOWS_SIGNING,prevalidatedElectronVersion=assertPackagedElectronPin().version){

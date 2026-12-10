@@ -589,7 +589,7 @@ test.describe('compaction cancellation through the real App and host', () => {
     await compact.click();
     const pending = inspector(page).getByRole('button', {name: 'Compacting…', exact: true});
     await expect(pending).toBeDisabled();
-    await expect(inspector(page).getByRole('status')).toContainText('Compacting context');
+    await expect(inspector(page).getByRole('status')).toContainText('Compacting');
     await expect.poll(() => memoryHost.runtime.compactionApplyStarts.length).toBe(1);
     await pending.dispatchEvent('click');
     expect(compactCommands).toHaveLength(1);

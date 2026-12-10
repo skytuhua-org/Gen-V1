@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES} from '../scripts/desktop-assets.ts';
+import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES,hashDesktopSupplyChainArtifact,assertPackagedNativeArtifacts,REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS} from '../scripts/desktop-assets.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -8,6 +8,7 @@ import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promi
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
+import {collectSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainComponent,type SupplyChainFileDigest} from '../scripts/supply-chain-assets.ts';
 
 describe('desktop distribution custody',()=>{
  it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
@@ -327,5 +328,44 @@ describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>
    fetchSpy.mockRestore();
    rmSync(dir,{recursive:true,force:true});
   }
+ });
+});
+
+
+describe('desktop supply-chain provenance manifest',()=>{
+ const digest=(letter:string)=>letter.repeat(64);
+ const digestFile=(path:string,letter='a',bytes=1):SupplyChainFileDigest=>({path,bytes,sha256:digest(letter)});
+ const component=(id:string,kind:SupplyChainComponent['kind'],overrides:Partial<SupplyChainComponent>={}):SupplyChainComponent=>({id,kind,version:id+'-1',required:true,lockfiles:[digestFile('locks/'+id+'.json')],artifacts:[],fileCount:1,byteCount:1,...overrides});
+ const fixture=(nativeArtifacts=REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS.map((path,index)=>digestFile(path,String(index+1),index+2)))=>collectSupplyChainEvidence([
+  component('node','runtime'),component('electron','runtime'),component('git','toolchain',{fileCount:11,byteCount:22}),
+  component('hermes','payload'),component('integrations','payload'),component('native','native',{artifacts:nativeArtifacts,fileCount:nativeArtifacts.length,byteCount:nativeArtifacts.reduce((total,file)=>total+file.bytes,0)}),
+ ]);
+ it('embeds schema-valid evidence exactly once with collector counts and hashes',()=>{
+  const evidence=fixture(),manifest=desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:'electron-test',integrationPython:{mode:'test'},hermes:{pythonVersion:'python-test',files:0,bytes:0,sourceCommit:'source-test'},supplyChain:evidence,files:[]});
+  expect(manifest.supplyChain).toEqual(evidence);
+  expect(JSON.stringify(manifest).match(/"supplyChain"/g)).toHaveLength(1);
+  expect(serializeSupplyChainEvidence(manifest.supplyChain!)).toBe(serializeSupplyChainEvidence(evidence));
+  expect(manifest.supplyChain?.components.find(item=>item.id==='git')).toMatchObject({fileCount:11,byteCount:22});
+  expect(manifest.supplyChain?.components.find(item=>item.id==='native')?.artifacts[0]).toEqual(evidence.components.find(item=>item.id==='native')?.artifacts[0]);
+ });
+ it('rejects evidence with a missing required component before manifest completion',()=>{
+  const incomplete=structuredClone(fixture());incomplete.components=incomplete.components.filter(item=>item.id!=='hermes');
+  expect(()=>desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:'electron-test',integrationPython:{mode:'test'},hermes:{},supplyChain:incomplete,files:[]})).toThrow(/component hermes is absent/);
+ });
+ it('validates required native artifact digests against packaged files and rejects drift',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'desktop-native-evidence-'));
+  try{
+   const artifacts:SupplyChainFileDigest[]=[];
+   for(const [index,path] of REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS.entries()){
+    const target=join(root,...path.split('/'));await mkdir(dirname(target),{recursive:true});await writeFile(target,'native-'+index);
+    artifacts.push(await hashDesktopSupplyChainArtifact(root,path,path));
+   }
+   const evidence=fixture(artifacts);
+   await expect(assertPackagedNativeArtifacts(root,evidence)).resolves.toBeUndefined();
+   await writeFile(join(root,...REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS[1].split('/')),'changed');
+   await expect(assertPackagedNativeArtifacts(root,evidence)).rejects.toThrow(/differs from supply-chain evidence/);
+   const missing=fixture(artifacts.slice(0,2));
+   await expect(assertPackagedNativeArtifacts(root,missing)).rejects.toThrow(/missing native artifact/);
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:5});}
  });
 });
