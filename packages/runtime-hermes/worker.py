@@ -80,6 +80,55 @@ def project_prepared_test(message):
         return result.get("status") == "prepared" or "status" not in result
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"repository\.test"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+STALE_PROJECT_READ_MIN_CHARS = 240
+FILE_REPLACE_SUCCESS_RECEIPT_PATH = re.compile(r'\(file\.replace\) is succeeded\.\s+Replacement path:\s*"([^"\r\n]+)"')
+
+def successful_file_replace_receipt_paths(message):
+    if not isinstance(message, dict) or message.get("role") != "user" or not isinstance(message.get("content"), str):
+        return []
+    return FILE_REPLACE_SUCCESS_RECEIPT_PATH.findall(message["content"])
+
+def project_read_path(message):
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "repository_read":
+        return None
+    content = message.get("content")
+    if not isinstance(content, str) or len(content) < STALE_PROJECT_READ_MIN_CHARS:
+        return None
+    try:
+        result = json.loads(content)
+    except Exception:
+        return None
+    if not isinstance(result, dict) or not isinstance(result.get("value"), dict) or not isinstance(result["value"].get("path"), str):
+        return None
+    return result["value"]["path"]
+
+def project_stale_read_elided_messages(messages):
+    if not isinstance(messages, list):
+        return messages
+    receipts = []
+    for index, message in enumerate(messages):
+        for path in successful_file_replace_receipt_paths(message):
+            receipts.append((index, path))
+    if not receipts:
+        return messages
+    rendered = []
+    changed = False
+    for index, message in enumerate(messages):
+        path = project_read_path(message)
+        if path and any(receipt_index > index and receipt_path == path for receipt_index, receipt_path in receipts):
+            try:
+                content = json.loads(message["content"])
+                content["value"]["text"] = "[stale pre-write repository_read elided; a later confirmed host write superseded this file state]"
+                content["value"]["stalePreWriteReadElided"] = True
+                replacement = dict(message)
+                replacement["content"] = json.dumps(content, ensure_ascii=False, separators=(",", ":"))
+                message = replacement
+                changed = True
+            except Exception:
+                pass
+        rendered.append(message)
+    return rendered if changed else messages
+
 def scoped_prepare_handoff_terminal(result):
     if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
         return False
@@ -600,6 +649,12 @@ class Worker:
                 return sections
 
             acp_client._render_tool_bridge_sections = compressed_tool_bridge_sections
+            verbose_format_messages_as_prompt = acp_client._format_messages_as_prompt
+
+            def compressed_format_messages_as_prompt(messages, *args, **kwargs):
+                return verbose_format_messages_as_prompt(project_stale_read_elided_messages(messages), *args, **kwargs)
+
+            acp_client._format_messages_as_prompt = compressed_format_messages_as_prompt
             import agent.system_prompt as system_prompt
             system_prompt.DEFAULT_AGENT_IDENTITY = (
                 "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
