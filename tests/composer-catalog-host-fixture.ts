@@ -9,7 +9,7 @@ import { Service } from '../packages/core/service.ts';
 import type { Store } from '../packages/storage/store.ts';
 
 const CATALOG_LAUNCH_TOKEN = 'b'.repeat(64);
-export const CATALOG_HOST_URL = 'http://127.0.0.1:5561';
+const CATALOG_HOST_URL = 'http://127.0.0.1:5561';
 export const CATALOG_HOST_PAGE_URL = CATALOG_HOST_URL + '/#launch=' + CATALOG_LAUNCH_TOKEN;
 export const CATALOG_FIXTURE_LABEL = 'Catalog host contract fixture (no model inference)';
 

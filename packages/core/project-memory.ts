@@ -1,10 +1,9 @@
-import { constants, closeSync, existsSync, fstatSync, fsyncSync, lstatSync, openSync, readSync, realpathSync, renameSync, writeSync } from 'node:fs';
+import { constants, closeSync, existsSync, fsyncSync, lstatSync, openSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { sha256Hex } from './hash.ts';
-import { dirname, join, resolve } from 'node:path';
-import { z } from 'zod';
+import { join } from 'node:path';
 import { HarnessError, type HostCommand, type Message, type RunContext, type Thread } from '../contracts/index.ts';
-import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memoryRevisionRefSchema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
+import { PROJECT_MEMORY_LIMITS as LIMITS, memoryActionSchema, memoryItemV1Schema, memoryRecallV1Schema, memorySourceRefV1Schema, memoryTombstoneV1Schema, memoryScope, type MemoryAccess, type MemoryAction, type MemoryExport, type MemoryForgetPreview, type MemoryItemV1, type MemoryMutationResult, type MemoryRecallV1, type MemorySourceDetail, type MemorySourceRefV1, type MemorySourceSnapshot, type MemoryTombstoneV1, type ProjectMemoryView, type StoredMemory } from '../contracts/project-memory.ts';
 import { digest, Store } from '../storage/store.ts';
 import { ProjectTools } from '../workspace/tools.ts';
 import { storedAuthorityResource } from './authority-entity-state.ts';
@@ -18,65 +17,43 @@ import { validateMemoryExtraction, type MemoryCheckpointV1, type MemoryConsolida
 import { sourceRefsV1Schema, type LogicalOwnerV1, type SourceRefV1 } from '../contracts/source-selection.ts';
 import type { RetainedFileSource } from './source-workbench.ts';
 
+import {
+  checkedStoredMemory,
+  checkedText,
+  configSchema,
+  deletionSchema,
+  derivedSchema,
+  fail,
+  invalidStoredMemory,
+  memorySourceSnapshotSchema,
+  parseStoredMemoryJson,
+  physicalMatches,
+  stamp,
+  sqlEntityJson,
+  sqlJson,
+  storedMemorySchema,
+  type Config,
+  type Deletion,
+  type Derived,
+  type LedgerIdentity,
+} from './project-memory-state.ts';
+import {
+  assertDeletionFence as assertProjectMemoryDeletionFence,
+  mergeDeletion,
+  ordinaryLedger,
+  ledgerIdentity,
+  quarantineDamagedDeletionMirror,
+  readDeletionLedger,
+  syncLedgerDirectory,
+  writeDeletion,
+} from './project-memory-deletion-ledger.ts';
+
+export { projectMemoryAuxiliaryRecoveryRows } from './project-memory-state.ts';
+
 export interface ProjectMemoryOptions {
   enabled?: () => boolean;
   readFileSource?: (owner: LogicalOwnerV1, ref: SourceRefV1) => RetainedFileSource;
 }
-interface Config { id: string; revision: number; enabled: boolean; sourceThreadIds: string[]; watermark: number }
-interface Deletion { profileId: string; projectId: string; accountId: string | null; tombstone: MemoryTombstoneV1 }
-interface PhysicalRoot { path: string; identity: { dev: string; ino: string } }
-interface Derived { id: string; projectIdentity: string; accountId: string | null; refs: { itemId: string; revision: number }[]; valid: boolean }
-interface LedgerIdentity { path: string; dev: string; ino: string }
-const storedMemorySchema = z.strictObject({ item: memoryItemV1Schema, profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), lastUsedAt: z.string().nullable() });
-const deletionSchema = z.strictObject({ profileId: z.string().min(1), projectId: z.string().min(1), accountId: z.string().nullable(), tombstone: memoryTombstoneV1Schema });
-const DELETION_LEDGER_MAX_BYTES = 64 * 1024 * 1024, DELETION_LEDGER_LINE_MAX_BYTES = 2 * 1024 * 1024;
-const configSchema = z.strictObject({ id: z.string().min(1), revision: z.number().int().nonnegative(), enabled: z.boolean(), sourceThreadIds: z.array(z.string().min(1)).max(200), watermark: z.number().int().nonnegative() });
-const memorySourceSnapshotSchema = z.strictObject({ ref: memorySourceRefV1Schema, projectIdentity: z.string().min(1), accountId: z.string().nullable(), content: z.string(), label: z.string(), fileGrant: z.strictObject({ resourceId: z.string().min(1), grantDigest: z.string().min(1) }).optional() });
-const derivedSchema = z.looseObject({ id: z.string().min(1), projectIdentity: z.string().min(1), accountId: z.string().nullable(), refs: z.array(memoryRevisionRefSchema).max(LIMITS.items), valid: z.boolean() });
-function invalidStoredMemory(): never { fail('Stored project memory is invalid.', 'INVALID_MEMORY'); }
-function parseStoredMemoryJson<T>(schema: z.ZodType<T>, body: string): T {
-  try { return schema.parse(JSON.parse(body)); }
-  catch { invalidStoredMemory(); }
-}
-function checkedStoredMemory<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidStoredMemory();
-  return parsed.data;
-}
-
-const memoryAuxiliaryRecoverySchema = z.looseObject({
-  id: z.string().min(1), status: z.string().min(1), settled: z.boolean(),
-  interrupted: z.boolean().nullable().optional(),
-  usage: z.looseObject({ modelCalls: z.number().int().nonnegative() }),
-});
-type MemoryAuxiliaryRecoveryValue = z.infer<typeof memoryAuxiliaryRecoverySchema>;
-/** Recovery scans every usage row without SQLite JSON extraction so malformed
- * authority reaches the controlled memory boundary instead of raw SQLite. */
-export function projectMemoryAuxiliaryRecoveryRows(store: Store): { id: string; threadId: string | null; value: MemoryAuxiliaryRecoveryValue }[] {
-  const rows = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all('projectMemoryAuxiliaryUsage') as { id: string; threadId: string | null; body: string }[];
-  const selected: { id: string; threadId: string | null; value: MemoryAuxiliaryRecoveryValue }[] = [];
-  for (const row of rows) {
-    const raw = parseStoredMemoryJson(z.unknown(), row.body);
-    if (raw && typeof raw === 'object' && !Array.isArray(raw) && ((raw as {settled?: unknown}).settled === true || (raw as {interrupted?: unknown}).interrupted === true)) continue;
-    const value = checkedStoredMemory(memoryAuxiliaryRecoverySchema, raw);
-    if (value.id !== row.id) invalidStoredMemory();
-    if (value.settled === false && value.interrupted !== true) selected.push({ id: row.id, threadId: row.threadId, value });
-  }
-  return selected;
-}
-const sqlJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
-const sqlEntityJson = (path: string): string => `CASE WHEN json_valid(entity.body)=1 THEN json_extract(entity.body,'${path}') END`;
-const stamp = () => new Date().toISOString();
-function fail(message: string, code = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
-
-function checkedText(text: string): string {
-  if (!text.trim() || Buffer.byteLength(text) > LIMITS.textBytes || memoryContainsSecret(text) || text.includes('\0')) fail('Keep memory under 2 KiB and omit credentials and private keys.');
-  return text.trim();
-}
-function physicalMatches(root: PhysicalRoot, kind: 'directory' | 'file' = 'directory'): boolean {
-  try { const info = lstatSync(root.path, { bigint: true }), normalize = (path: string) => process.platform === 'win32' ? resolve(path).toLowerCase() : resolve(path); return (kind === 'directory' ? info.isDirectory() : info.isFile()) && !info.isSymbolicLink() && normalize(realpathSync(root.path)) === normalize(root.path) && String(info.dev) === root.identity.dev && String(info.ino) === root.identity.ino; } catch { return false; }
-}
-
 /** Host-owned memory admission and storage. Models never receive its mutation API. */
 export class ProjectMemory {
   private readonly tools: ProjectTools;
@@ -141,28 +118,7 @@ export class ProjectMemory {
     `);
     this.loadDeletions();
   }
-  private ledgerIdentity(path: string, fd: number): LedgerIdentity {
-    const file = fstatSync(fd, { bigint: true });
-    if (!file.isFile() || file.nlink !== 1n || file.size > BigInt(DELETION_LEDGER_MAX_BYTES) || (process.platform !== 'win32' && ((file.mode & 0o077n) !== 0n || (process.getuid && file.uid !== BigInt(process.getuid()))))) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
-    return { path, dev: String(file.dev), ino: String(file.ino) };
-  }
-  private ordinaryLedger(path: string): void {
-    const file = lstatSync(path);
-    if (!file.isFile() || file.isSymbolicLink() || file.nlink !== 1) fail('The memory deletion ledger must be an ordinary private file.', 'MEMORY_DELETION_LEDGER');
-  }
-  private assertDeletionFence(): void {
-    if (!this.fenceIdentity) return;
-    let fd: number | undefined;
-    try {
-      this.ordinaryLedger(this.fencePath);
-      fd = openSync(this.fencePath, constants.O_RDONLY | constants.O_NOFOLLOW);
-      if (digest(this.ledgerIdentity(this.fencePath, fd)) !== digest(this.fenceIdentity)) fail('The enrolled deletion ledger changed.', 'MEMORY_DELETION_LEDGER');
-    } catch { fail('The enrolled memory deletion ledger needs recovery.', 'MEMORY_DELETION_LEDGER'); }
-    finally { if (fd !== undefined) closeSync(fd); }
-  }
-  private syncLedgerDirectory(path: string): void {
-    if (process.platform !== 'win32') { const directory = openSync(dirname(path), constants.O_RDONLY); try { fsyncSync(directory); } finally { closeSync(directory); } }
-  }
+  private assertDeletionFence(): void { assertProjectMemoryDeletionFence(this.fencePath, this.fenceIdentity); }
   private ensureDeletionFence(): void {
     if (this.fenceIdentity) {
       this.assertDeletionFence();
@@ -170,77 +126,29 @@ export class ProjectMemory {
     }
     let fd: number;
     try { fd = openSync(this.fencePath, constants.O_WRONLY | constants.O_CREAT | constants.O_EXCL | constants.O_NOFOLLOW, 0o600); }
-    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; this.ordinaryLedger(this.fencePath); fd = openSync(this.fencePath, constants.O_WRONLY | constants.O_NOFOLLOW); }
-    try { this.fenceIdentity = this.ledgerIdentity(this.fencePath, fd); fsyncSync(fd); }
+    catch (error) { if ((error as NodeJS.ErrnoException).code !== 'EEXIST') throw error; ordinaryLedger(this.fencePath); fd = openSync(this.fencePath, constants.O_WRONLY | constants.O_NOFOLLOW); }
+    try { this.fenceIdentity = ledgerIdentity(this.fencePath, fd); fsyncSync(fd); }
     finally { closeSync(fd); }
-    this.syncLedgerDirectory(this.fencePath);
+    syncLedgerDirectory(this.fencePath);
     this.loadDeletions();
     // Carry forward any older local deletion records before enrollment can succeed.
-    for (const entry of this.deletions.values()) this.writeDeletion(this.fencePath, entry, this.fenceIdentity);
+    for (const entry of this.deletions.values()) writeDeletion(this.fencePath, entry, this.fenceIdentity);
     this.store.internal('project.memory.ledger.enrolled', null, () => { this.store.put('projectMemoryLedger', this.profileId, null, this.fenceIdentity); return { enrolled: true }; });
-  }
-  private readDeletionLedger(path: string): { entries: Deletion[]; corrupt: boolean } {
-    this.ordinaryLedger(path);
-    const fd = openSync(path, constants.O_RDONLY | constants.O_NOFOLLOW);
-    const entries: Deletion[] = [];
-    try {
-      this.ledgerIdentity(path, fd);
-      const before = fstatSync(fd);
-      let position = 0, pending = Buffer.alloc(0), corrupt = false;
-      const parseLine = (line: Buffer) => {
-        if (!line.length) return;
-        if (line.length > DELETION_LEDGER_LINE_MAX_BYTES) { corrupt = true; return; }
-        try { entries.push(deletionSchema.parse(JSON.parse(line.toString('utf8')))); }
-        catch { corrupt = true; }
-      };
-      const chunk = Buffer.allocUnsafe(64 * 1024);
-      while (!corrupt && position < before.size) {
-        const count = readSync(fd, chunk, 0, Math.min(chunk.length, before.size - position), position);
-        if (!count) break;
-        position += count;
-        pending = pending.length ? Buffer.concat([pending, chunk.subarray(0, count)]) : Buffer.from(chunk.subarray(0, count));
-        let newline = pending.indexOf(0x0a);
-        while (!corrupt && newline >= 0) {
-          parseLine(pending.subarray(0, newline));
-          pending = pending.subarray(newline + 1);
-          newline = pending.indexOf(0x0a);
-        }
-        if (pending.length > DELETION_LEDGER_LINE_MAX_BYTES) corrupt = true;
-      }
-      if (!corrupt && position === before.size) parseLine(pending);
-      const after = fstatSync(fd);
-      if (corrupt || position !== before.size || after.size !== before.size || !after.isFile() || after.nlink !== 1) return { entries, corrupt: true };
-      return { entries, corrupt: false };
-    } finally { closeSync(fd); }
-  }
-  private mergeDeletion(entry: Deletion): void {
-    const old = this.deletions.get(entry.tombstone.itemId);
-    if (!old || old.tombstone.deletionRevision < entry.tombstone.deletionRevision) this.deletions.set(entry.tombstone.itemId, entry);
-    else if (old.tombstone.deletionRevision === entry.tombstone.deletionRevision) this.deletions.set(entry.tombstone.itemId, { ...old, tombstone: memoryTombstoneV1Schema.parse({ ...old.tombstone,
-      sourceExclusions: [...new Map([...old.tombstone.sourceExclusions, ...entry.tombstone.sourceExclusions].map(ref => [digest(ref), ref])).values()],
-      affectedDerivedArtifacts: [...new Set([...old.tombstone.affectedDerivedArtifacts, ...entry.tombstone.affectedDerivedArtifacts])],
-      purgeStatus: old.tombstone.purgeStatus === 'COMPLETE' || entry.tombstone.purgeStatus === 'COMPLETE' ? 'COMPLETE' : 'PENDING',
-    }) });
-  }
-  private quarantineDamagedDeletionMirror(): void {
-    const suffix = `${stamp().replace(/[:.]/g, '-')}-${randomUUID()}`;
-    renameSync(this.deletionPath, `${this.deletionPath}.damaged-${suffix}`);
-    this.syncLedgerDirectory(this.deletionPath);
   }
   private deletionFenceEnrolled(): boolean {
     return Boolean(this.fenceIdentity && digest(this.store.get('projectMemoryLedger', this.profileId)) === digest(this.fenceIdentity));
   }
   private loadDeletions(): void {
-    const fence = existsSync(this.fencePath) ? this.readDeletionLedger(this.fencePath) : { entries: [], corrupt: false };
+    const fence = existsSync(this.fencePath) ? readDeletionLedger(this.fencePath) : { entries: [], corrupt: false };
     // The sibling fence is authoritative. If it cannot be parsed, the local
     // mirror cannot prove that the externally acknowledged history is complete.
     if (fence.corrupt) fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER');
     let mirrorEntries: Deletion[] = [], recoverMirror = false;
     if (existsSync(this.deletionPath)) {
-      const mirror = this.readDeletionLedger(this.deletionPath);
+      const mirror = readDeletionLedger(this.deletionPath);
       if (mirror.corrupt) {
         if (!this.deletionFenceEnrolled()) fail('The memory deletion ledger needs recovery before memory can be used.', 'MEMORY_DELETION_LEDGER');
-        this.quarantineDamagedDeletionMirror();
+        quarantineDamagedDeletionMirror(this.deletionPath);
         recoverMirror = true;
       } else mirrorEntries = mirror.entries;
     } else if (fence.entries.length && this.deletionFenceEnrolled()) {
@@ -248,8 +156,8 @@ export class ProjectMemory {
       // from the already validated, enrolled fence, without touching the fence.
       recoverMirror = true;
     }
-    for (const entry of [...mirrorEntries, ...fence.entries]) this.mergeDeletion(entry);
-    if (recoverMirror) for (const entry of fence.entries) this.writeDeletion(this.deletionPath, entry);
+    for (const entry of [...mirrorEntries, ...fence.entries]) mergeDeletion(this.deletions, entry);
+    if (recoverMirror) for (const entry of fence.entries) writeDeletion(this.deletionPath, entry);
     // The sibling fence survives SQLite-only and in-place whole-profile restoration.
     const missing = [...this.deletions.values()].filter(entry => entry.profileId === this.profileId).map(entry => this.reconcileArtifacts(entry));
     if (missing.length) this.store.internal('project.memory.deletions.reconciled', null, () => {
@@ -257,25 +165,12 @@ export class ProjectMemory {
       return { count: missing.length };
     });
   }
-  private writeDeletion(path: string, entry: Deletion, expected?: LedgerIdentity): void {
-    const current = existsSync(path) ? lstatSync(path) : null;
-    if (current && (!current.isFile() || current.isSymbolicLink() || current.nlink !== 1 || current.size > DELETION_LEDGER_MAX_BYTES)) fail('The memory deletion ledger is unavailable.', 'MEMORY_DELETION_LEDGER');
-    const fd = openSync(path, constants.O_WRONLY | (expected ? 0 : constants.O_CREAT) | constants.O_APPEND | constants.O_NOFOLLOW, 0o600);
-    try {
-      const identity = this.ledgerIdentity(path, fd);
-      if (expected && digest(identity) !== digest(expected)) fail('The enrolled deletion ledger changed.', 'MEMORY_DELETION_LEDGER');
-      const bytes = Buffer.from(JSON.stringify(entry) + '\n');
-      if (fstatSync(fd).size + bytes.length > DELETION_LEDGER_MAX_BYTES) fail('The deletion ledger needs bounded maintenance before more writes.', 'MEMORY_DELETION_LEDGER');
-      let offset = 0; while (offset < bytes.length) offset += writeSync(fd, bytes, offset); fsyncSync(fd);
-    } finally { closeSync(fd); }
-    if (!current) this.syncLedgerDirectory(path);
-  }
   private appendDeletion(entry: Deletion): void {
     this.assertDeletionFence();
     if (!this.fenceIdentity) fail('A deletion ledger must be enrolled before Forget.', 'MEMORY_DELETION_LEDGER');
-    this.writeDeletion(this.fencePath, entry, this.fenceIdentity);
+    writeDeletion(this.fencePath, entry, this.fenceIdentity);
     this.deletions.set(entry.tombstone.itemId, structuredClone(entry));
-    this.writeDeletion(this.deletionPath, entry);
+    writeDeletion(this.deletionPath, entry);
   }
   /** Synchronous attestation for an already admitted host lifecycle transaction. */
   currentAccess(projectId: string, threadId: string): MemoryAccess {
