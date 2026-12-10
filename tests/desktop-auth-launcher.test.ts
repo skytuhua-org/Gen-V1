@@ -100,7 +100,13 @@ it('matches only the exact orphaned sign-in console command line', async () => {
   const target = { dataDir: 'C:\\Users\\test\\GenerativeHarness', provider: 'openai' as const, accountId: 'aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb' };
   const exact = '"C:\\host\\node.exe" --import "file:///C:/host/node_modules/tsx/dist/loader.mjs" "C:\\host\\packages\\runtime-login\\index.ts" --data-dir "C:\\Users\\test\\GenerativeHarness" --provider "openai" --account-id "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"';
   expect(matchesSignInConsoleCommandLine(exact, target)).toBe(true);
-  expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: null })).toBe(true);
+  // A legacy-target teardown must never match an account-scoped console: the
+  // legacy console launches without --account-id, so the line is evidence of
+  // a different sign-in entirely.
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: null })).toBe(false);
+  const legacyLine = exact.replace(' --account-id "aaaaaaaa-1111-2222-3333-bbbbbbbbbbbb"', '');
+  expect(matchesSignInConsoleCommandLine(legacyLine, { ...target, accountId: null })).toBe(true);
+  expect(matchesSignInConsoleCommandLine(legacyLine, target)).toBe(false);
   // A different account id must not match the account-scoped target.
   expect(matchesSignInConsoleCommandLine(exact, { ...target, accountId: 'cccccccc-1111-2222-3333-bbbbbbbbbbbb' })).toBe(false);
   // Another installation's data directory must never match.

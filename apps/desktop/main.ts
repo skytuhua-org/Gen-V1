@@ -768,9 +768,13 @@ async function closeApplication(){
  const signInBeforeClose=signInFlows.current();
  try{await signInFlows.close();}catch{/* Unconfirmed native teardown must not trap the application in a half-closed state. */}
  const heldSignIn=signInFlows.current();
- if(heldSignIn&&heldSignIn.state==='blocked'){
+ // Any non-terminal sign-in custody — blocked, but also an in-flight cancel
+ // whose teardown never confirmed — must survive shutdown as a blocked hold.
+ // Clearing the hold for a 'cancelling' recovery would delete the guard
+ // exactly while native cleanup is unconfirmed.
+ if(heldSignIn&&['opening','waiting','cancelling','blocked'].includes(heldSignIn.state)){
   activeWorkAtClose=true;
-  try{await writeSignInHold(heldSignIn);}catch{savedStateFlushed=false;}
+  try{await writeSignInHold({...heldSignIn,state:'blocked'});}catch{savedStateFlushed=false;}
  }else if(signInBeforeClose){
   await clearSignInHold();
  }

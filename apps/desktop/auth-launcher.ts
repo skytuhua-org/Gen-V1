@@ -124,6 +124,10 @@ export function matchesSignInConsoleCommandLine(commandLine: string, target: { d
   if (!line.includes('--provider') || !line.includes(target.provider.toLowerCase())) return false;
   if (target.accountId) {
     if (!line.includes('--account-id') || !line.includes(target.accountId.toLowerCase())) return false;
+  } else if (line.includes('--account-id')) {
+    // A legacy-target console is launched without an account id. Matching an
+    // account-scoped line here would kill an unrelated account's sign-in.
+    return false;
   }
   return true;
 }
@@ -131,7 +135,9 @@ export function matchesSignInConsoleCommandLine(commandLine: string, target: { d
 type ProcessEntry = { pid: number; commandLine: string };
 
 async function enumerateNodeProcesses(executable: string): Promise<ProcessEntry[]> {
-  const script = "Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
+  // UTF8 output is required: the legacy console codepage can corrupt Unicode
+  // command lines, which would hide matching consoles and fake proof of absence.
+  const script = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); Get-CimInstance Win32_Process -Filter \"Name='node.exe'\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress";
   const child = spawn(executable, ['-NoLogo', '-NoProfile', '-NonInteractive', '-Command', script], { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] });
   let out = '';
   const done = new Promise<number | null>((accept) => { child.stdout?.on('data', (chunk) => { out += String(chunk); if (out.length > 1024 * 1024) child.kill(); }); child.once('close', accept); child.once('error', () => accept(null)); });

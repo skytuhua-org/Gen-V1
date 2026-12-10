@@ -747,6 +747,30 @@ it('retains the durable hold when recovery teardown cannot be confirmed', async 
   expect(hold).toMatchObject({ flowId: flow.id, state: 'blocked' });
 });
 
+it('preserves the durable hold as blocked when quitting during a pending recovery teardown', async () => {
+  const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-pending-'));
+  await writeFile(join(reused, 'signin-hold.json'), JSON.stringify({
+    version: 1, flowId: 'e'.repeat(32), providerId: 'openai', accountId: null, state: 'blocked', recordedAt: new Date().toISOString(),
+  }), 'utf8');
+  // The recovery teardown never settles within the quit: the durable hold must
+  // survive as blocked rather than being cleared mid-confirmation.
+  desktop.signInTeardown.mockImplementation(() => new Promise(() => {}));
+  desktop.signInLaunch.mockResolvedValue({ completion: new Promise(() => {}), cancel: async () => {} });
+  const fixture = await launch(undefined, reused);
+  const held = await fixture.invoke(channels.activeSignIn) as { id: string; state: string } | null;
+  expect(held?.state).toBe('blocked');
+  const cancelling = fixture.invoke(channels.cancelSignIn, held!.id) as Promise<unknown>;
+  void cancelling.catch(() => {});
+  await pollUntilIdle(async () => {
+    expect(((await fixture.invoke(channels.activeSignIn)) as { state?: string } | null)?.state).toBe('cancelling');
+  });
+  await fixture.beginQuit();
+  fixture.closeRelay();
+  await finishQuit(fixture);
+  const hold = JSON.parse(await readFile(join(reused, 'signin-hold.json'), 'utf8')) as Record<string, unknown>;
+  expect(hold).toMatchObject({ flowId: 'e'.repeat(32), state: 'blocked' });
+});
+
 it('restores an account-scoped hold against the same account target', async () => {
   const accountId = 'a1b2c3d4-e5f6-4a7b-8c9d-e0f1a2b3c4d5';
   const reused = await mkdtemp(join(tmpdir(), 'gen-signin-hold-account-'));
