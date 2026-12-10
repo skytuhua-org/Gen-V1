@@ -3318,6 +3318,7 @@
     "tests/token-efficiency-loop.test.ts",
     "tests/token-efficiency-package-quality-evidence.test.ts",
     "tests/token-efficiency-profile.test.ts",
+    "tests/token-efficiency-progressive-driver.test.ts",
     "tests/token-efficiency-quality-evidence.test.ts",
     "tests/token-efficiency-quality-grader-driver.test.ts",
     "tests/token-efficiency-quality-grader.test.ts",
