@@ -66,6 +66,13 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=publishQuery.parse(request.query);
   return publish.read(projectId,threadId);
  });
+ // Read-only recovery inspection: resolves uncertain publish steps from the
+ // durable action journal only; never writes workspace or remote state.
+ app.post('/api/projects/:projectId/publish/inspect',{bodyLimit:16*1024},async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId}=publishQuery.parse(request.body);
+  return publish.inspectOperation(projectId,threadId);
+ });
  // Dependency vulnerability check (workspace.dependencyCheckV1): sealed local
  // inventory, approved egress, scoped evidence. Everything gates on the flag.
  const depScan=host.dependencyScan;

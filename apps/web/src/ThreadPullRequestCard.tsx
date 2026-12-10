@@ -6,7 +6,7 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {ExternalLink,GitPullRequest,RefreshCw} from 'lucide-react';
 import {openWebLink} from './open-web-link.ts';
-import {readPublishOperation} from './publish-api.ts';
+import {executePublish,inspectPublishOperation,readPublishOperation} from './publish-api.ts';
 import {authenticated,read} from './api.ts';
 import {checkRows,checkSummary,type CheckRow} from './WorkspaceSurfaceBody.tsx';
 import type {PublishOperationV1} from '../../../packages/contracts/workspace-publish.ts';
@@ -20,7 +20,7 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
  const[operation,setOperation]=useState<PublishOperationV1|null>(null);
  const[checks,setChecks]=useState<CheckRow[]|null>(null);
  const[title,setTitle]=useState(''),[draft,setDraft]=useState(false);
- const[error,setError]=useState(''),[refreshing,setRefreshing]=useState(false);
+ const[error,setError]=useState(''),[refreshing,setRefreshing]=useState(false),[recovering,setRecovering]=useState(false);
  const mounted=useRef(true);
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
 
@@ -37,8 +37,9 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
   const controller=new AbortController();
   setOperation(null);setChecks(null);setError('');
   void readPublishOperation(projectId,threadId,controller.signal).then(async record=>{
-   if(!record?.result||controller.signal.aborted)return;
+   if(!record||controller.signal.aborted)return;
    if(mounted.current)setOperation(record);
+   if(!record.result)return;
    try{
     const details=await loadChecks(record.result.number,controller.signal);
     if(controller.signal.aborted||!mounted.current)return;
@@ -78,6 +79,52 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
   return()=>clearInterval(timer);
  },[active,operation,refresh]);
 
+ // T08 recovery: an unfinished operation renders the recovery shell. Inspection
+ // is the only path out of uncertain; continue re-approves the stored request
+ // and is never available while any step is uncertain (R9).
+ const stepOrder:readonly (keyof PublishOperationV1['steps'])[]=['commit','push','pr','link'];
+ const stepNames:Record<keyof PublishOperationV1['steps'],string>={commit:'commit',push:'push',pr:'draft pull request',link:'link'};
+ const steps=operation?.steps;
+ const uncertainStep=steps?stepOrder.find(name=>steps[name].state==='uncertain'):undefined;
+ const stoppedAt=steps?uncertainStep??stepOrder.find(name=>steps[name].state==='not-started'||steps[name].state==='not-applied'):undefined;
+ // Recovery is keyed on unfinished step state, not on result absence: the
+ // result is written before the final link write, so a crash in between still
+ // owes inspection and continuation for the link step. Completion is exactly
+ // the confirmed link — a not-applied commit is terminal-fine for clean-tree
+ // publishes and must not read as incomplete.
+ const unfinished=steps!==undefined&&steps.link.state!=='confirmed';
+ const canContinue=operation&&steps!==undefined&&unfinished&&!stepOrder.some(name=>steps[name].state==='uncertain')&&!recovering;
+ const checkWhatHappened=async()=>{
+  setRecovering(true);
+  try{
+   const resolved=await inspectPublishOperation(projectId,threadId);
+   if(mounted.current&&resolved)setOperation(resolved);
+   if(mounted.current)setError('');
+  }catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:String(cause));}
+  finally{if(mounted.current)setRecovering(false);}
+ };
+ const continuePublish=async()=>{
+  if(!operation)return;
+  setRecovering(true);
+  try{
+   const updated=await executePublish(projectId,operation.request);
+   if(mounted.current){setOperation(updated);setError('');}
+  }catch(cause){if(mounted.current)setError(cause instanceof Error?cause.message:String(cause));}
+  finally{if(mounted.current)setRecovering(false);}
+ };
+ if(operation&&unfinished)return <section className="thread-pr-card" aria-label="Interrupted publish">
+  <div className="thread-pr-card-heading">
+   <GitPullRequest size={15} aria-hidden="true"/>
+   <strong>Publish did not finish</strong>
+  </div>
+  <p className="thread-pr-card-recovery" role="status">Publishing stopped at {stoppedAt?stepNames[stoppedAt]:'an unknown step'}.</p>
+  {operation.result&&<p className="thread-pr-card-checks"><a className="quiet" href={operation.result.url} onClick={event=>{event.preventDefault();void openWebLink(operation.result!.url).catch(()=>{});}}>View pull request #{operation.result.number} on GitHub<ExternalLink size={12} aria-hidden="true"/></a></p>}
+  {error&&<p className="thread-pr-card-error" role="status">{error}</p>}
+  <div className="thread-pr-card-actions">
+   {uncertainStep&&<button type="button" className="quiet" disabled={recovering} onClick={()=>void checkWhatHappened()} aria-busy={recovering||undefined}>Check what happened</button>}
+   {canContinue&&stoppedAt?<button type="button" className="quiet" disabled={recovering} onClick={()=>void continuePublish()} aria-busy={recovering||undefined}>Continue from {stepNames[stoppedAt]}</button>:null}
+  </div>
+ </section>;
  if(!operation?.result)return null;
  const result=operation.result;
  return <section className="thread-pr-card" aria-label="Published pull request">
