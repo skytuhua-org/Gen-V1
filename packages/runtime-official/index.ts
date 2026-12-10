@@ -70,6 +70,16 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       // clean close releases it.
       if (failed) throw new HarnessError('RUNTIME_TEARDOWN_FAILED', 'The official runtime did not close completely. Account sign-in remains blocked.');
       authorities.delete(authority);
+      // #3741 — a settled authority must not accumulate in the runs registry for
+      // the process lifetime: once teardown completes, the object and its driver,
+      // mcp and manifest references are obsolete. The conditional delete is the
+      // follow-up safeguard — a late-finishing close can never evict a newer
+      // authority that has since taken ownership of the same thread.
+      // Only a genuinely settled terminal authority releases the registry: a
+      // cancellation, disposal or startup/submission failure leaves the input
+      // outcome uncertain, so the equal/lower-epoch ownership fence must survive
+      // to keep a retried same-epoch start from duplicating the input.
+      if (authority.settled && runs.get(authority.ctx.threadId) === authority) runs.delete(authority.ctx.threadId);
     })().catch(()=>{throw new HarnessError('RUNTIME_TEARDOWN_FAILED','The official runtime did not close completely. Account sign-in remains blocked.');});
     return authority.closing;
   }
@@ -104,15 +114,15 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     const home = await secureDirectory(storage, officialRuntimeHome(storage, provider));
     await Promise.all(['tmp', '.config', '.cache', join('.local', 'share'), join('.local', 'state'), join('AppData', 'Roaming'), join('AppData', 'Local')].map(part => secureDirectory(storage, join(home, part))));
   }
-  async function context(authority: Authority, sessionPath: string | null, memory?: string,thinkingLevel?:string|null, programTools?:StartRun['programTools'], personalInstructions?:{text:string;digest:string}): Promise<DriverContext> {
+  async function context(authority: Authority, sessionPath: string | null, memory?: string,thinkingLevel?:string|null, programTools?:StartRun['programTools'], personalInstructions?:{text:string;digest:string}, toolProfile?:StartRun['toolProfile']): Promise<DriverContext> {
     assert(authority);
     await prepareHome(authority.provider); assert(authority);
     const manifest = authority.manifest = await openManifest(storage, authority.provider, authority.ctx.threadId, sessionPath,purpose==='prediction'); assert(authority);
-    const tools = modelOnly?[]:createHostTools(await loadDomainTools(), async () => { throw new Error('Official tools execute through the host MCP bridge.'); }, programTools); assert(authority);
+    const tools = modelOnly?[]:createHostTools(await loadDomainTools(), async () => { throw new Error('Official tools execute through the host MCP bridge.'); }, programTools, { profile: toolProfile }); assert(authority);
     const mcp = authority.mcp = await createHostMcp({ ctx: authority.ctx, current: () => current(authority), onTool: (call, ctx) => {if(modelOnly)throw new HarnessError('MODEL_ONLY_TOOL_DENIED','Native tools are unavailable to the Hermes model transport.');return callbacks!.onTool(call, ctx);}, tools: tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters as Record<string, unknown> })) });
     if (!current(authority)) { await mcp.close(); assert(authority); }
     return {
-      dataDir: storage, taskDir: dirname(manifest.path), manifest, mcp, memory,personalInstructions,thinkingLevel,...(modelOnly?{modelOnly:true}:{}),...(purpose?{purpose}:{}),
+      dataDir: storage, taskDir: dirname(manifest.path), manifest, mcp, memory,personalInstructions,thinkingLevel,...(modelOnly?{modelOnly:true}:{}),...(purpose?{purpose}:{}),...(toolProfile?{toolProfile}:{}),
       current: () => current(authority),
       event(type, value = {}) {
         if (!current(authority)) return;
@@ -208,7 +218,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     return serial(input.threadId, async () => {
       try {
         if (existing) await stop(existing); assert(authority);
-        const ctx = await context(authority, snapshot.sessionPath, snapshot.memory,snapshot.thinkingLevel,snapshot.programTools,snapshot.personalInstructions); assert(authority);
+        const ctx = await context(authority, snapshot.sessionPath, snapshot.memory,snapshot.thinkingLevel,snapshot.programTools,snapshot.personalInstructions,snapshot.toolProfile); assert(authority);
         await open(authority, ctx, model.modelId,compact); assert(authority);
         callbacks?.onEvent({ ...authority.ctx, type: 'session', sessionPath: ctx.manifest.path });
         if (compact) {
