@@ -512,6 +512,64 @@ class ACPStreamParserFixture(unittest.TestCase):
                 self.assertEqual(len(calls), 1)
                 self.assertEqual(calls[0].id, 'good')
 
+    def test_damaged_object_root_comma_still_allows_following_bare_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + '} , ' + valid])
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_unconfirmed_comma_quoted_reply_is_released_at_stream_end(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        out = self.parse([malformed + orphan + ', "quoted reply"'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "quoted reply"')
+
+    def test_ordinary_quoted_label_after_orphan_comma_remains_public(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        out = self.parse([malformed + orphan + ', "Result": visible answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "Result": visible answer')
+
+    def test_exact_orphan_envelope_keys_after_comma_remain_suppressed(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for key in ('id', 'type', 'function', 'name', 'arguments'):
+            with self.subTest(key=key):
+                out = self.parse([malformed + orphan + ',"' + key + '":"x" visible answer ' + valid])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                calls = [value for kind, value in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_direct_orphan_envelope_key_without_comma_remains_suppressed(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + ' "id":"x" visible answer ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_scalar_orphan_envelope_value_does_not_drop_following_protocol_key(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + ',"id":123,"type":"function" visible answer ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_incomplete_orphan_tail_probe_is_released_at_stream_end(self):
+        malformed = '{"id":"x","type":"function" , }'
+        out = self.parse([malformed + ', "fun'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "fun')
+
     def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
         malformed = '{"id":"x","type":"function" , }'
         pieces = [' ' * 50 for _ in range(1000)]
@@ -538,6 +596,12 @@ class ACPStreamParserFixture(unittest.TestCase):
             malformed + ' "function":{"name":"skill_view",] "arguments":"{}"} visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"}} "id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"},"id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}} , {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "quoted reply"',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": visible answer',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"} "id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"},"id":123,"type":"function" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ', "fun',
         ]
         def shape(out):
             return (

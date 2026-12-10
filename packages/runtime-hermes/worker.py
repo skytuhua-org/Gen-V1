@@ -486,7 +486,7 @@ class ACPStreamParser:
             return scan_type_key(index)
         return False
 
-    def _scan_invalid_object(self, text):
+    def _scan_invalid_object(self, text, final=False):
         """Consume the balanced shape of an already invalid object candidate.
 
         This is deliberately structural rather than a JSON parse: nested braces
@@ -564,8 +564,12 @@ class ACPStreamParser:
                     state["tail_probe_bytes"] = 0
                     state["tail_stage"] = "start"
                     state["tail_key_index"] = 0
-                    end, release = self._scan_invalid_object(text[cursor:])
+                    end, release = self._scan_invalid_object(text[cursor:], final)
                     return cursor + end, release
+            if final and state["tail_probe_parts"]:
+                release = "".join(state["tail_probe_parts"])
+                self.invalid_object = None
+                return cursor, release or None
             return cursor, None
 
         for index, char in enumerate(text):
@@ -592,8 +596,18 @@ class ACPStreamParser:
                             state["tail_key_parts"].append(char)
                             state["tail_key_bytes"] += len(char.encode("utf-8", errors="ignore"))
                         elif char == ":":
-                            # A quoted token followed by a colon is another
-                            # malformed envelope field, not ordinary quoted prose.
+                            # Only exact tool-envelope keys are protocol evidence.
+                            # Other quoted labels remain ordinary prose even when
+                            # followed by a colon.
+                            probe_token = "".join(state["tail_key_parts"]).lstrip()
+                            try:
+                                probe_key, _probe_end = self.decoder.raw_decode(probe_token)
+                            except json.JSONDecodeError:
+                                probe_key = None
+                            if probe_key not in {"id", "type", "function", "name", "arguments"}:
+                                release = "".join(state["tail_comma_parts"] + state["tail_key_parts"])
+                                self.invalid_object = None
+                                return index, release or None
                             # Suppress the probe evidence and parse its value with
                             # the normal continuation-value states below.
                             state["tail_key_probe"] = False
@@ -647,7 +661,7 @@ class ACPStreamParser:
                         if state["tail_after_bytes"] > self.MAX_BUFFER:
                             raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
                     elif char == ",":
-                        if state.get("tail_damaged"):
+                        if state.get("tail_damaged") and state.get("tail_array_continuation"):
                             state["tail_after_parts"] = []
                             state["tail_after_bytes"] = 0
                             state["tail_after_root"] = False
@@ -664,7 +678,7 @@ class ACPStreamParser:
                         state["tail_damaged"] = True
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
-                    elif char == '"' and state.get("tail_damaged"):
+                    elif char == '"':
                         state["tail_key_probe"] = True
                         state["tail_key_parts"] = state["tail_after_parts"] + [char]
                         state["tail_key_bytes"] = sum(len(piece.encode("utf-8", errors="ignore")) for piece in state["tail_key_parts"])
@@ -696,7 +710,18 @@ class ACPStreamParser:
                         state["tail_expect_value"] = False
                         state["tail_scalar"] = True
                 elif state.get("tail_scalar"):
-                    if char in ",]}":
+                    if char == ",":
+                        state["tail_scalar"] = False
+                        if state.get("tail_array_continuation"):
+                            state["tail_expect_value"] = True
+                        else:
+                            state["tail_comma_probe"] = True
+                            state["tail_comma_parts"] = [char]
+                            state["tail_comma_bytes"] = 1
+                            state["tail_after_root"] = False
+                            state["tail_after_parts"] = []
+                            state["tail_after_bytes"] = 0
+                    elif char in "]}":
                         state["tail_scalar"] = False
                         state["tail_after_root"] = True
                         state["tail_after_parts"] = []
@@ -728,6 +753,8 @@ class ACPStreamParser:
                     if match is not None:
                         if match != len(state["tail_stack"]) - 1:
                             state["tail_damaged"] = True
+                            if "[" in state["tail_stack"][match + 1:]:
+                                state["tail_array_continuation"] = True
                         del state["tail_stack"][match:]
                     else:
                         # A closer with no matching opener cannot be part of a
@@ -736,6 +763,8 @@ class ACPStreamParser:
                         # forever; the after-root probe still suppresses a
                         # comma-separated malformed continuation.
                         state["tail_damaged"] = True
+                        if char == "]":
+                            state["tail_array_continuation"] = True
                         state["tail_stack"] = []
                     if not state["tail_stack"]:
                         state["tail_after_root"] = True
@@ -763,6 +792,22 @@ class ACPStreamParser:
                         return index + 1, None
                     self.invalid_object = None
                     return index + 1, release
+        if final and state.get("tail_active"):
+            release_parts = []
+            if state.get("tail_key_probe"):
+                release_parts = state["tail_comma_parts"] + state["tail_key_parts"]
+            elif state.get("tail_comma_probe"):
+                release_parts = state["tail_comma_parts"]
+            elif state.get("tail_after_root"):
+                release_parts = state["tail_after_parts"]
+            if release_parts:
+                # Recovery probes are only ambiguity evidence. At final flush an
+                # unconfirmed quoted key/comma sequence can never become a valid
+                # envelope field, so preserve it as ordinary public text.
+                release = "".join(release_parts)
+                self.invalid_object = None
+                return len(text), release or None
+
         if state["suppress"] is None:
             retain(text)
             raw = "".join(state["parts"])
@@ -787,7 +832,7 @@ class ACPStreamParser:
         """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
         while text:
             if self.invalid_object is not None:
-                end, release = self._scan_invalid_object(text)
+                end, release = self._scan_invalid_object(text, final)
                 if release is not None:
                     out.append(("text", release))
                 text = text[end:]
@@ -825,7 +870,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
@@ -918,6 +963,10 @@ class ACPStreamParser:
             else:
                 self.buffer = self.OPEN[:hold] if hold else ""
             break
+        if final and self.invalid_object is not None:
+            _end, release = self._scan_invalid_object("", True)
+            if release:
+                out.append(("text", release))
         return out
 
 
