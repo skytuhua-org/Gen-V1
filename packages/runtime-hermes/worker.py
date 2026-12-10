@@ -358,9 +358,9 @@ class ACPStreamParser:
             if index >= len(text):
                 return None
             # Once the canonical type/function key sequence is present, a missing
-            # colon before its object body is still malformed protocol syntax. A
-            # TypeScript optional-key marker or any other successor is prose.
-            return text[index] in ":{"
+            # colon or missing value is still malformed protocol syntax. Only the
+            # visible TypeScript optional-key marker positively disproves protocol.
+            return text[index] != "?"
 
         def scan_type_key(index):
             key, end, complete = quoted(index)

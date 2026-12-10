@@ -346,6 +346,16 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
 
+    def test_malformed_bare_protocol_missing_function_value_is_withheld(self):
+        for malformed in (
+            '{"id":"x","type":"function","function"}',
+            '{"id":"x","type":"function","function":}',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_malformed_bare_protocol_split_before_function_key_never_leaks(self):
         malformed = '{"id" "x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
         parser = self.worker_module.ACPStreamParser(self.extract)
