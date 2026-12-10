@@ -1,6 +1,6 @@
 import { createHash, randomUUID } from "node:crypto";
-import { createReadStream } from "node:fs";
-import { link, lstat, readdir, rename, rm } from "node:fs/promises";
+import { constants, createReadStream } from "node:fs";
+import { copyFile, lstat, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
@@ -95,8 +95,9 @@ function invalidStorageGcState(): never {
 }
 
 /** Union of blob digests every durable record still depends on. Checkpoint
- *  blobs count only through AVAILABLE records: EXPIRED/MISSING checkpoints
- *  no longer retain their blobs by contract. Journal blobs count through
+ *  blobs count through AVAILABLE records and through MISSING records whose
+ *  intact sibling blobs remain review-visible recovery data; EXPIRED
+ *  checkpoints no longer retain their blobs by contract. Journal blobs count through
  *  every receipt's bounded refs and bare pre/post digests, because receipt
  *  image resolution falls back to the bare digest ref. Durable rows are
  *  schema-checked before either inference: malformed or unknown retention /
@@ -107,7 +108,7 @@ export function liveBlobRefs(store: Store): { checkpointRefs: Set<string>; journ
   for (const row of store.all<unknown>("workspaceCheckpoint")) {
     const parsed = storedCheckpointEvidenceSchema.safeParse(row);
     if (!parsed.success) invalidStorageGcState();
-    if (parsed.data.retention !== "AVAILABLE") continue;
+    if (parsed.data.retention !== "AVAILABLE" && parsed.data.retention !== "MISSING") continue;
     for (const file of parsed.data.files) checkpointRefs.add(file.blobRef);
   }
   const journalRefs = new Set<string>();
@@ -129,7 +130,7 @@ interface Candidate {
   ino: number;
 }
 
-async function scanRoot(root: string, live: ReadonlySet<string>, now: number, maturityMs: number): Promise<{ candidates: Candidate[]; staging: Candidate[]; liveCount: number; scanned: number }> {
+async function scanRoot(root: string, live: ReadonlySet<string>, now: number, maturityMs: number, recoverTrash: boolean): Promise<{ candidates: Candidate[]; staging: Candidate[]; liveCount: number; scanned: number }> {
   let names: string[] = [];
   try {
     names = await readdir(root);
@@ -141,10 +142,12 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
   // random `.trash.<uuid>` name, so the digest cannot be recovered from the
   // filename; hash the bounded object instead. When those bytes are the only
   // copy of a digest a durable record still references, restore them before
-  // any staging deletion decision. A hard link is atomic and non-overwriting:
-  // a concurrently republished digest path is never replaced. If restoration
-  // cannot prove the digest path is valid, the trash object is protected from
-  // deletion as uncertain ownership rather than treated as disposable debris.
+  // any staging deletion decision. COPYFILE_EXCL is non-overwriting, and the
+  // restored copy is hash-verified before the trash name is removed, so a
+  // concurrent publication is never replaced and an interrupted recovery never
+  // leaves a multi-linked blob that the production bounded reader rejects. A
+  // dry run performs no recovery writes; it conservatively leaves live trash
+  // outside the disposable-staging lane.
   const protectedTrash = new Set<string>();
   const restoredDigests: string[] = [];
   for (const name of names) {
@@ -152,26 +155,54 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
     const trashPath = join(root, name);
     const trashDigest = await hashFileBounded(trashPath, EDIT_JOURNAL_BLOB_MAX_BYTES);
     if (!trashDigest || !live.has(trashDigest)) continue;
-    const target = join(root, trashDigest);
-    if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) === trashDigest) continue;
-    try {
-      await link(trashPath, target);
-    } catch (error) {
-      const replacementDigest = (error as NodeJS.ErrnoException).code === "EEXIST" ? await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES) : null;
-      if (replacementDigest !== trashDigest) {
-        protectedTrash.add(name);
-        continue;
-      }
+    if (!recoverTrash) {
+      protectedTrash.add(name);
+      continue;
     }
-    if (!protectedTrash.has(name)) {
+    const target = join(root, trashDigest);
+    if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) === trashDigest) {
+      // The digest path is already valid, so this trash object is redundant
+      // even when young. Removing only the duplicate name cannot destroy the
+      // recovery bytes and cleans up an interrupted copy/remove pair promptly.
       try {
         await rm(trashPath, { force: true });
       } catch {
-        // The digest path is already restored; leftover duplicate trash is
-        // redundant and may be collected by the ordinary mature-debris lane.
+        // A later mature-debris pass can retry; the live digest remains intact.
       }
-      restoredDigests.push(trashDigest);
+      continue;
     }
+    try {
+      await copyFile(trashPath, target, constants.COPYFILE_EXCL);
+    } catch (error) {
+      const replacementDigest = (error as NodeJS.ErrnoException).code === "EEXIST" ? await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES) : null;
+      if (replacementDigest === trashDigest) {
+        try {
+          await rm(trashPath, { force: true });
+        } catch {
+          // The valid digest path is authoritative; duplicate debris can retry later.
+        }
+      } else protectedTrash.add(name);
+      continue;
+    }
+    if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) !== trashDigest) {
+      // The source changed mid-copy or the copy is incomplete. The collector
+      // created this destination in the exclusive lane, so remove that copy and
+      // preserve the still-uncertain trash object for the next recovery pass.
+      try {
+        await rm(target, { force: true });
+      } catch {
+        // Both copies are retained whenever removal is denied.
+      }
+      protectedTrash.add(name);
+      continue;
+    }
+    try {
+      await rm(trashPath, { force: true });
+    } catch {
+      // The digest path is already restored; leftover duplicate trash is
+      // redundant and is removed promptly on a later scan.
+    }
+    restoredDigests.push(trashDigest);
   }
   for (const digest of restoredDigests) if (!names.includes(digest)) names.push(digest);
 
@@ -317,7 +348,7 @@ export async function collectStorageGarbage(store: Store, options: StorageGcOpti
   const firstRefs = liveBlobRefs(store);
   const scans = [];
   for (const entry of roots) {
-    const scan = await scanRoot(entry.root, firstRefs[entry.refs], now, maturityMs);
+    const scan = await scanRoot(entry.root, firstRefs[entry.refs], now, maturityMs, !dryRun);
     scans.push({ ...entry, scan });
     report[entry.key].scanned = scan.scanned;
     report[entry.key].live = scan.liveCount;

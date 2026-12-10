@@ -436,6 +436,57 @@ it("restores crash-stranded trash when it is the only copy of a live digest", as
   await expect(lstat(trashPath)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it("dry-run does not restore or remove live trash custody", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("dry-run-live-trash-bytes");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  const trashPath = join(blobRoot(store), ".trash.0123456789abcdef");
+  await rename(blobPath, trashPath);
+  const report = await collectStorageGarbage(store, { settleMs: 0, dryRun: true });
+  expect(report.checkpointBlobs.stagingCollected).toBe(0);
+  const { lstat } = await import("node:fs/promises");
+  expect((await lstat(trashPath)).isFile()).toBe(true);
+  await expect(lstat(blobPath)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("removes redundant young trash once the live digest path is already valid", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("recovered-live-digest-bytes");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  const trashPath = join(blobRoot(store), ".trash.0123456789abcdef");
+  await writeFile(trashPath, bytes);
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.stagingCollected).toBe(0);
+  const { lstat, readFile } = await import("node:fs/promises");
+  expect((await readFile(blobPath)).equals(bytes)).toBe(true);
+  await expect(lstat(trashPath)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("preserves intact review-visible blobs after one sibling demotes a checkpoint missing", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const missingBytes = Buffer.from("missing-sibling");
+  const intactBytes = Buffer.from("intact-review-visible-sibling");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "missing.txt", data: missingBytes }, { path: "intact.txt", data: intactBytes }] });
+  const missingRef = created.files.find((file) => file.path === "missing.txt")!.blobRef;
+  const intactRef = created.files.find((file) => file.path === "intact.txt")!.blobRef;
+  const intactPath = join(blobRoot(store), intactRef);
+  await rm(join(blobRoot(store), missingRef), { force: true });
+  await age(intactPath);
+  await checkpoints.detail(owner, created.id);
+  expect(store.get<{ retention: string }>("workspaceCheckpoint", created.id)!.retention).toBe("MISSING");
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.collected).toBe(0);
+  const { readFile } = await import("node:fs/promises");
+  expect((await readFile(intactPath)).equals(intactBytes)).toBe(true);
+});
+
 it("collects aged trash debris left by a crashed collector", async () => {
   const { store } = await fixture();
   const root = blobRoot(store);
