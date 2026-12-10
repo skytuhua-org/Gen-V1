@@ -43,6 +43,7 @@ MAX_FRAME_BYTES = 32 * 1024 * 1024
 CONTROL_METHODS = {"agent.cancel", "agent.dispose"}
 HOST_CALL_TIMEOUT_SECONDS = 120
 SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
+PROJECT_TEST_HANDOFF = "The repository test is prepared for approval. I will confirm the test receipt before calling it complete."
 def scoped_prepared_replacement(message):
     if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "file_replace_prepare":
         return False
@@ -63,6 +64,22 @@ def scoped_prepared_replacement(message):
     # envelopes instead, so the operation identity and kind are affirmative.
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"file\.replace"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+def project_prepared_test(message):
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "repository_test_prepare":
+        return False
+    content = message.get("content")
+    if not isinstance(content, str):
+        return False
+    try:
+        result = json.loads(content)
+    except Exception:
+        result = None
+    if isinstance(result, dict):
+        if result.get("kind") != "repository.test" or not isinstance(result.get("id"), str):
+            return False
+        return result.get("status") == "prepared" or "status" not in result
+    prefix = content[:4096]
+    return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"repository\.test"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
 def scoped_prepare_handoff_terminal(result):
     if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
         return False
@@ -79,13 +96,16 @@ def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=F
     if incremental_persistence_failed or not scoped_prepare_handoff_terminal(result):
         return False
     messages = result.get("messages") or []
-    if not any(scoped_prepared_replacement(message) for message in messages):
+    write_prepared = any(scoped_prepared_replacement(message) for message in messages)
+    test_prepared = any(project_prepared_test(message) for message in messages)
+    if write_prepared == test_prepared:
         return False
+    handoff = SCOPED_WRITE_HANDOFF if write_prepared else PROJECT_TEST_HANDOFF
     for message in reversed(messages):
         if isinstance(message, dict) and message.get("role") == "assistant":
-            message["content"] = SCOPED_WRITE_HANDOFF
+            message["content"] = handoff
             break
-    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+    result.update(final_response=handoff, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
     return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
@@ -1066,6 +1086,8 @@ class Worker:
                 return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             self.registry.register(name=name, toolset="harness", schema=schema, handler=handler)
             self.host_names.add(name)
+        from toolsets import create_custom_toolset
+        create_custom_toolset("harness", "Host-granted tools", tools=sorted(self.host_names))
 
     def start(self, params):
         with self.state_lock:
@@ -1160,6 +1182,8 @@ class Worker:
                     last = messages[-1] if messages else None
                     if scoped_prepared_replacement(last):
                         return SCOPED_WRITE_HANDOFF
+                    if project_prepared_test(last):
+                        return PROJECT_TEST_HANDOFF
                     return _original(messages, api_call_count)
                 self.agent._handle_max_iterations = scoped_budget_fallback
                 self.agent._scoped_coding_budget_wrapped = True
