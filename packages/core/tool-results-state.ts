@@ -35,11 +35,11 @@ const resourceGrantSchema = z.strictObject({
 export const denied = () => new HarnessError('RESULT_ACCESS_DENIED', 'This private result is unavailable to the current owner.');
 export const integrity = () => new HarnessError('RESULT_INTEGRITY', 'The retained private result failed its integrity check.');
 
-export function parseStoredToolResultJson(body: string, failure: () => HarnessError = integrity): unknown {
+function parseStoredToolResultJson(body: string, failure: () => HarnessError = integrity): unknown {
   try { return JSON.parse(body); }
   catch { throw failure(); }
 }
-export function storedToolResultValue(store: Store, kind: string, key: string, failure: () => HarnessError): { threadId: string | null; value: unknown } | null {
+function storedToolResultValue(store: Store, kind: string, key: string, failure: () => HarnessError): { threadId: string | null; value: unknown } | null {
   const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, key) as { threadId: string | null; body: string } | undefined;
   return row === undefined ? null : { threadId: row.threadId, value: parseStoredToolResultJson(row.body, failure) };
 }

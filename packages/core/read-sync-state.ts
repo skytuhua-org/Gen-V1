@@ -21,7 +21,7 @@ const syncArtifactProjectionSchema = z.object({
 });
 const syncOperationProjectionSchema = z.object({ id: z.string().min(1), threadId: z.string().min(1) });
 
-export function invalidReadSyncState(): never { throw new HarnessError('READ_SYNC_STORE_INVALID', 'Durable read synchronization state is invalid.'); }
+function invalidReadSyncState(): never { throw new HarnessError('READ_SYNC_STORE_INVALID', 'Durable read synchronization state is invalid.'); }
 const checkedReadSyncState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidReadSyncState);
 
 export function cursorKeyRecordState(store: Store): { state: 'missing' | 'invalid' | 'valid'; record?: CursorKeyRecord } {
