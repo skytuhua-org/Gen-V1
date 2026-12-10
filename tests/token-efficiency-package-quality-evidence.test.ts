@@ -80,7 +80,9 @@ function fixtureRoot(reverseHarnesses = false) {
 }
 
 describe('offline blind quality evidence packaging', () => {
-  it('collects frozen fixtures and final changed files into sealed blind packages', () => {
+  // Frozen-package assembly measured up to 27s on the Windows shard; 45s keeps margin without the inherited minute wait.
+
+  it('collects frozen fixtures and final changed files into sealed blind packages', { timeout: 45_000 }, () => {
     const { root } = fixtureRoot();
     const outDir = join(root, 'out');
     const result = packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
@@ -110,14 +112,14 @@ describe('offline blind quality evidence packaging', () => {
     }
   });
 
-  it('refuses to overwrite an existing output directory', () => {
+  it('refuses to overwrite an existing output directory', { timeout: 45_000 }, () => {
     const { root } = fixtureRoot();
     const outDir = join(root, 'out');
     packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });
     expect(() => packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('already exists');
   });
 
-  it('preserves a UTF-8 BOM so packaged digests describe the complete file', () => {
+  it('preserves a UTF-8 BOM so packaged digests describe the complete file', { timeout: 45_000 }, () => {
     const { root, slots } = fixtureRoot();
     const candidate = slots.find(slot => slot.arm === 'candidate')!;
     const finalText = String.fromCharCode(0xfeff) + 'export const solve = () => true;' + String.fromCharCode(10);
@@ -146,7 +148,7 @@ describe('offline blind quality evidence packaging', () => {
     expect(() => packageOfflineQualityEvidence({ root, outDir: join(root, 'out'), largerTaskCategories: ['coding'], blindingKey: 'test-key' })).toThrow('Incomplete archived artifact evidence');
   });
 
-  it('uses manifest harness assignment rather than arm names for reversed workspaces', () => {
+  it('uses manifest harness assignment rather than arm names for reversed workspaces', { timeout: 45_000 }, () => {
     const { root } = fixtureRoot(true);
     const outDir = join(root, 'out');
     const result = packageOfflineQualityEvidence({ root, outDir, largerTaskCategories: ['coding'], blindingKey: 'test-key' });

@@ -20,6 +20,7 @@ import sys
 import threading
 import time
 import traceback
+import unicodedata
 from types import SimpleNamespace
 import uuid
 from datetime import datetime, timezone
@@ -124,6 +125,7 @@ class ACPStreamParser:
         self.decoder = json.JSONDecoder()
         self.buffer = ""
         self.in_tool = False
+        self.invalid_object = None
 
     def feed(self, text):
         if not isinstance(text, str) or not text:
@@ -136,9 +138,990 @@ class ACPStreamParser:
     def flush(self):
         return self._drain(final=True)
 
+    def _json_object_status(self, text):
+        """Classify text starting at `{` as a complete, incomplete, or invalid JSON object prefix."""
+        class NeedMore(Exception):
+            pass
+        class Invalid(Exception):
+            pass
+
+        def need(index):
+            if index >= len(text):
+                raise NeedMore()
+
+        def skip(index):
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
+
+        def string(index):
+            index += 1
+            while True:
+                need(index)
+                char = text[index]
+                if char == '"':
+                    return index + 1
+                if char == "\\":
+                    index += 1
+                    need(index)
+                    escape = text[index]
+                    if escape in '"\\/bfnrt':
+                        index += 1
+                        continue
+                    if escape == "u":
+                        for digit in range(index + 1, index + 5):
+                            need(digit)
+                            if text[digit] not in "0123456789abcdefABCDEF":
+                                raise Invalid()
+                        index += 5
+                        continue
+                    raise Invalid()
+                if ord(char) < 32:
+                    raise Invalid()
+                index += 1
+
+        def number(index):
+            if text[index] == "-":
+                index += 1
+                need(index)
+            if text[index] == "0":
+                index += 1
+            elif text[index] in "0123456789":
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            else:
+                raise Invalid()
+            if index < len(text) and text[index] == ".":
+                index += 1
+                need(index)
+                if text[index] not in "0123456789":
+                    raise Invalid()
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            if index < len(text) and text[index] in "eE":
+                index += 1
+                if index < len(text) and text[index] in "+-":
+                    index += 1
+                need(index)
+                if text[index] not in "0123456789":
+                    raise Invalid()
+                while index < len(text) and text[index] in "0123456789":
+                    index += 1
+            return index
+
+        def literal(index, word):
+            for offset, char in enumerate(word):
+                need(index + offset)
+                if text[index + offset] != char:
+                    raise Invalid()
+            return index + len(word)
+
+        def value(index, depth):
+            if depth > 100:
+                raise NeedMore()
+            index = skip(index)
+            need(index)
+            char = text[index]
+            if char == '"':
+                return string(index)
+            if char == "{":
+                return obj(index, depth + 1)
+            if char == "[":
+                return array(index, depth + 1)
+            if char == "t":
+                return literal(index, "true")
+            if char == "f":
+                return literal(index, "false")
+            if char == "n":
+                return literal(index, "null")
+            if char == "-" or char in "0123456789":
+                return number(index)
+            raise Invalid()
+
+        def obj(index, depth):
+            index = skip(index + 1)
+            need(index)
+            if text[index] == "}":
+                return index + 1
+            while True:
+                index = skip(index)
+                need(index)
+                if text[index] != '"':
+                    raise Invalid()
+                index = string(index)
+                index = skip(index)
+                need(index)
+                if text[index] != ":":
+                    raise Invalid()
+                index = value(index + 1, depth)
+                index = skip(index)
+                need(index)
+                if text[index] == "}":
+                    return index + 1
+                if text[index] != ",":
+                    raise Invalid()
+                index += 1
+
+        def array(index, depth):
+            index = skip(index + 1)
+            need(index)
+            if text[index] == "]":
+                return index + 1
+            while True:
+                index = value(index, depth)
+                index = skip(index)
+                need(index)
+                if text[index] == "]":
+                    return index + 1
+                if text[index] != ",":
+                    raise Invalid()
+                index += 1
+
+        try:
+            return "complete", obj(0, 0)
+        except NeedMore:
+            return "incomplete", None
+        except Invalid:
+            return "invalid", None
+
+    def _invalid_protocol_shape(self, text):
+        """Recognize malformed bare-call envelopes without mistaking set/prose examples for protocol."""
+        # The bare upstream call envelope has one canonical top-level order:
+        # id?, type=function, then function. This small scanner is deliberately
+        # tolerant of missing colons/commas and chunk-truncated prefixes: once a
+        # canonical malformed prefix is visible, later bytes cannot be proven to
+        # be prose. Complete nested/later markers and ordinary JavaScript values
+        # such as functionName still fail this scan and remain public.
+        def skip_space(index):
+            while index < len(text) and text[index] in " \t\r\n":
+                index += 1
+            return index
+
+        def quoted(index):
+            if index >= len(text) or text[index] != '"':
+                return None, index, False
+            value = []
+            index += 1
+            escape = False
+            while index < len(text):
+                char = text[index]
+                if escape:
+                    value.append(char)
+                    escape = False
+                elif char == "\\":
+                    escape = True
+                elif char == '"':
+                    return "".join(value), index + 1, True
+                else:
+                    value.append(char)
+                index += 1
+            return "".join(value), index, False
+
+        def key_matches(value, complete, expected):
+            return value == expected if complete else expected.startswith(value)
+
+        def scan_type_value(index):
+            if index >= len(text):
+                return None, index
+            if text[index] == '"':
+                value, end, complete = quoted(index)
+                if not key_matches(value, complete, "function"):
+                    return False, end
+                if not complete:
+                    return None, end
+                return True, skip_space(end)
+            match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[index:])
+            if not match:
+                return False, index
+            token = match.group(0)
+            end = index + len(token)
+            if token != "function":
+                # A chunk boundary can hide the rest of the exact literal, but a
+                # complete longer identifier such as functionName is ordinary prose.
+                if len(token) < len("function") and "function".startswith(token) and end == len(text):
+                    return None, end
+                return False, end
+            return True, skip_space(end)
+
+        def skip_space_and_comments(index):
+            while True:
+                index = skip_space(index)
+                if text.startswith("//", index):
+                    newline = text.find(chr(10), index + 2)
+                    if newline < 0:
+                        return index, False
+                    index = newline + 1
+                    continue
+                if text.startswith("/*", index):
+                    close = text.find("*/", index + 2)
+                    if close < 0:
+                        return index, False
+                    index = close + 2
+                    continue
+                return index, True
+
+        def js_identifier_start(char):
+            if char in "$_":
+                return True
+            return unicodedata.category(char) in {"Lu", "Ll", "Lt", "Lm", "Lo", "Nl"}
+
+        def js_identifier_part(char):
+            if js_identifier_start(char) or char in "‌‍":
+                return True
+            return unicodedata.category(char) in {"Mn", "Mc", "Nd", "Pc"}
+
+        def scan_function_expression(index):
+            cursor, comments_complete = skip_space_and_comments(index)
+            if not comments_complete:
+                return None
+            if cursor >= len(text):
+                return None
+            if text[cursor] == "*":
+                cursor, comments_complete = skip_space_and_comments(cursor + 1)
+                if not comments_complete:
+                    return None
+                if cursor >= len(text):
+                    return None
+            if text[cursor] == "(":
+                return False
+            if not js_identifier_start(text[cursor]):
+                return True
+            name_end = cursor + 1
+            while name_end < len(text) and js_identifier_part(text[name_end]):
+                name_end += 1
+            if name_end == len(text):
+                return None
+            cursor, comments_complete = skip_space_and_comments(name_end)
+            if not comments_complete:
+                return None
+            if cursor >= len(text):
+                return None
+            return False if text[cursor] == "(" else True
+
+        def scan_function_key(index):
+            if index >= len(text):
+                return None
+            if text[index] == ",":
+                index = skip_space(index + 1)
+                if index >= len(text):
+                    return None
+            key, end, complete = quoted(index)
+            if key is None or not key_matches(key, complete, "function"):
+                return True
+            if not complete:
+                return None
+            index = skip_space(end)
+            if index >= len(text):
+                return None
+            marker, comments_complete = skip_space_and_comments(end)
+            if not comments_complete:
+                return None
+            # TypeScript optional keys and quoted JavaScript methods are ordinary
+            # examples, not malformed protocol. Comments may appear before the
+            # optional marker without changing that disproof.
+            if marker < len(text) and text[marker] in "?(":
+                return False
+            if marker < len(text) and text[marker] == ":":
+                value, value_comments_complete = skip_space_and_comments(marker + 1)
+                if not value_comments_complete:
+                    return None
+                if value >= len(text):
+                    return None
+                if text[value] == "{":
+                    return True
+                match = re.match(r'[A-Za-z_$][A-Za-z0-9_$]*', text[value:])
+                if match:
+                    token = match.group(0)
+                    token_end = value + len(token)
+                    if token == "function":
+                        return scan_function_expression(token_end)
+                    if len(token) < len("function") and "function".startswith(token) and token_end == len(text):
+                        return None
+            # Once the canonical type/function key sequence is present, a missing
+            # colon, missing value, or non-expression malformed value is still fail-closed
+            # protocol syntax rather than public chat text.
+            return True
+
+        def scan_type_key(index):
+            key, end, complete = quoted(index)
+            if key is None or not key_matches(key, complete, "type"):
+                return False
+            index = skip_space(end)
+            if index < len(text) and text[index] == ":":
+                index = skip_space(index + 1)
+            if index >= len(text):
+                return None
+            matched, index = scan_type_value(index)
+            if matched is False:
+                return False
+            if matched is None:
+                return None
+            return scan_function_key(index)
+
+        def scan_id_first(index):
+            index = skip_space(index)
+            if index < len(text) and text[index] == ":":
+                index = skip_space(index + 1)
+            if index >= len(text):
+                return None
+            value, end, complete = quoted(index)
+            if value is None:
+                return False
+            index = skip_space(end)
+            if index >= len(text):
+                return None
+            if text[index] == ",":
+                index = skip_space(index + 1)
+                if index >= len(text):
+                    return None
+            return scan_type_key(index)
+
+        index = skip_space(1)
+        key, end, complete = quoted(index)
+        if key is None:
+            return False
+        if key_matches(key, complete, "id"):
+            return scan_id_first(end)
+        if key_matches(key, complete, "type"):
+            return scan_type_key(index)
+        return False
+
+    def _scan_invalid_object(self, text, final=False):
+        """Consume the balanced shape of an already invalid object candidate.
+
+        This is deliberately structural rather than a JSON parse: nested braces
+        remain example content even when a trailing comma or other syntax error
+        made the outer object invalid. Strings still hide braces, because a
+        brace inside a quoted example never starts a top-level call.
+        """
+        state = self.invalid_object
+
+        def retain(piece):
+            state["bytes"] += len(piece.encode("utf-8", errors="ignore"))
+            if state["bytes"] > self.MAX_BUFFER:
+                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+            state["parts"].append(piece)
+
+        if state.get("closed"):
+            # A malformed canonical object can be truncated by an early brace and
+            # continue with its orphaned function key in the next bytes. Suppress
+            # only the exact `"function":` object/array continuation shape. In
+            # particular, a following valid bare call starts with `{` and must be
+            # handed back to the normal JSON scanner, while prose that merely
+            # quotes the word function must remain public. This probe is a small
+            # persistent state machine: whitespace/prose evidence is retained for
+            # exact release, but never rescanned for every incoming byte.
+            def tail_probe_step(char):
+                stage = state.setdefault("tail_stage", "start")
+                if state.get("tail_probe_comment") == "line":
+                    if char == "\n":
+                        state["tail_probe_comment"] = None
+                    return "incomplete", None
+                if state.get("tail_probe_comment") == "block":
+                    if state.get("tail_probe_block_star"):
+                        if char == "/":
+                            state["tail_probe_comment"] = None
+                        state["tail_probe_block_star"] = char == "*"
+                    else:
+                        state["tail_probe_block_star"] = char == "*"
+                    return "incomplete", None
+                if state.get("tail_probe_slash"):
+                    state["tail_probe_slash"] = False
+                    if char == "/":
+                        state["tail_probe_comment"] = "line"
+                        return "incomplete", None
+                    if char == "*":
+                        state["tail_probe_comment"] = "block"
+                        state["tail_probe_block_star"] = False
+                        return "incomplete", None
+                    return "mismatch", None
+                if stage in ("start", "after_comma", "pre_colon", "pre_value") and char == "/":
+                    state["tail_probe_slash"] = True
+                    return "incomplete", None
+                if stage in ("start", "after_comma"):
+                    if char in " \t\r\n":
+                        return "incomplete", None
+                    if stage == "start" and char == ",":
+                        state["tail_stage"] = "after_comma"
+                        return "incomplete", None
+                    expected = '"function"'
+                    key_index = state.setdefault("tail_key_index", 0)
+                    escape = state.setdefault("tail_key_escape", None)
+                    if escape == "start":
+                        if char != "u":
+                            return "mismatch", None
+                        state["tail_key_escape"] = "unicode"
+                        state["tail_key_unicode_index"] = 0
+                        return "incomplete", None
+                    if escape == "unicode":
+                        if key_index >= len(expected) - 1:
+                            return "mismatch", None
+                        digit = state.setdefault("tail_key_unicode_index", 0)
+                        wanted = format(ord(expected[key_index]), "04x")[digit]
+                        if char.lower() != wanted:
+                            return "mismatch", None
+                        digit += 1
+                        if digit == 4:
+                            key_index += 1
+                            state["tail_key_index"] = key_index
+                            state["tail_key_escape"] = None
+                            state["tail_key_unicode_index"] = 0
+                        else:
+                            state["tail_key_unicode_index"] = digit
+                        return "incomplete", None
+                    if char == "\\" and 0 < key_index < len(expected) - 1:
+                        state["tail_key_escape"] = "start"
+                        return "incomplete", None
+                    if char != expected[key_index]:
+                        return "mismatch", None
+                    key_index += 1
+                    state["tail_key_index"] = key_index
+                    if key_index == len(expected):
+                        state["tail_stage"] = "pre_colon"
+                    return "incomplete", None
+                if stage == "pre_colon":
+                    if char in " \t\r\n":
+                        return "incomplete", None
+                    if char != ":":
+                        return "mismatch", None
+                    state["tail_stage"] = "pre_value"
+                    return "incomplete", None
+                if char in " \t\r\n":
+                    return "incomplete", None
+                if char in "{[":
+                    return "complete", char
+                return "mismatch", None
+
+            cursor = 0
+            while cursor < len(text):
+                status, opener = tail_probe_step(text[cursor])
+                if status == "mismatch":
+                    # Keep the disproving byte unconsumed. This preserves the
+                    # opening brace of a valid following bare call for the normal
+                    # parser while releasing only bytes already proven to be prose.
+                    release = "".join(state["tail_probe_parts"])
+                    self.invalid_object = None
+                    return cursor, release or None
+                state["tail_probe_parts"].append(text[cursor])
+                state["tail_probe_bytes"] += len(text[cursor].encode("utf-8", errors="ignore"))
+                if state["tail_probe_bytes"] > self.MAX_BUFFER:
+                    raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                cursor += 1
+                if status == "complete":
+                    state["closed"] = False
+                    state["tail_active"] = True
+                    state["tail_stack"] = [opener]
+                    state["tail_probe_parts"] = []
+                    state["tail_probe_bytes"] = 0
+                    state["tail_stage"] = "start"
+                    state["tail_key_index"] = 0
+                    state["tail_key_escape"] = None
+                    state["tail_key_unicode_index"] = 0
+                    state["tail_probe_comment"] = None
+                    state["tail_probe_slash"] = False
+                    state["tail_probe_block_star"] = False
+                    end, release = self._scan_invalid_object(text[cursor:], final)
+                    return cursor + end, release
+            if final and state["tail_probe_parts"]:
+                release = "".join(state["tail_probe_parts"])
+                self.invalid_object = None
+                return cursor, release or None
+            return cursor, None
+
+        for index, char in enumerate(text):
+            if state["in_string"]:
+                closing_quote = False
+                if state["escape"]:
+                    state["escape"] = False
+                elif char == "\\":
+                    state["escape"] = True
+                elif char == '"':
+                    state["in_string"] = False
+                    closing_quote = True
+                    if state.get("tail_string_value"):
+                        state["tail_string_value"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                if state.get("tail_public_value"):
+                    state["tail_public_parts"].append(char)
+                    state["tail_public_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                    if state["tail_public_bytes"] > self.MAX_BUFFER:
+                        raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    if closing_quote and not state["tail_public_stack"]:
+                        state["tail_public_expect"] = False
+                        state["tail_public_scalar"] = False
+                continue
+            tail_owns_quote = state.get("tail_active") and (state.get("tail_after_root") or state.get("tail_comma_probe") or state.get("tail_key_probe") or state.get("tail_expect_value") or state.get("tail_public_value"))
+            if char == '"' and not tail_owns_quote:
+                state["in_string"] = True
+            elif state.get("tail_active"):
+                if state.get("tail_public_value"):
+                    def capture_public(piece):
+                        state["tail_public_parts"].append(piece)
+                        state["tail_public_bytes"] += len(piece.encode("utf-8", errors="ignore"))
+                        if state["tail_public_bytes"] > self.MAX_BUFFER:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+
+                    if state.get("tail_public_expect"):
+                        capture_public(char)
+                        if char in " \t\r\n":
+                            pass
+                        elif char in "{[":
+                            state["tail_public_stack"].append(char)
+                            if len(state["tail_public_stack"]) > 1024:
+                                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                            state["tail_public_probe"] = char
+                            state["tail_public_expect"] = False
+                        elif char == '"':
+                            state["in_string"] = True
+                            state["tail_public_expect"] = False
+                        else:
+                            state["tail_public_scalar"] = True
+                            state["tail_public_expect"] = False
+                    elif state.get("tail_public_probe"):
+                        capture_public(char)
+                        if char in " \t\r\n":
+                            pass
+                        else:
+                            probe = state["tail_public_probe"]
+                            valid = char in '"}/' if probe == "{" else char in '"]{[tfn-0123456789/'
+                            state["tail_public_probe"] = None
+                            if valid:
+                                if char == '"':
+                                    state["in_string"] = True
+                                    state["escape"] = False
+                                elif char == "/":
+                                    state["tail_public_probe_slash"] = True
+                                elif char in "{[":
+                                    state["tail_public_stack"].append(char)
+                                    if len(state["tail_public_stack"]) > 1024:
+                                        raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                                elif char in "}]":
+                                    opener = "{" if char == "}" else "["
+                                    if state["tail_public_stack"] and state["tail_public_stack"][-1] == opener:
+                                        state["tail_public_stack"].pop()
+                            else:
+                                # An object/array opener followed by a token that cannot
+                                # start JSON is ordinary prose, not a structural example.
+                                # End it at the first whitespace boundary instead of
+                                # keeping the rest of the reply inside the opener.
+                                state["tail_public_stack"] = []
+                                state["tail_public_scalar"] = True
+                    elif state.get("tail_public_scalar"):
+                        if char in " \t\r\n":
+                            release = "".join(state["tail_public_parts"])
+                            self.invalid_object = None
+                            return index, release or None
+                        capture_public(char)
+                    elif state["tail_public_stack"]:
+                        capture_public(char)
+                        process_structure = True
+                        if state.get("tail_public_probe_slash"):
+                            state["tail_public_probe_slash"] = False
+                            process_structure = False
+                            if char == "/":
+                                state["tail_public_comment"] = "line"
+                            elif char == "*":
+                                state["tail_public_comment"] = "block"
+                                state["tail_public_block_star"] = False
+                            else:
+                                # A slash-led token that is not a comment cannot be
+                                # valid JSON structure. Treat the opener as bounded
+                                # prose instead of letting it hold later reply bytes.
+                                state["tail_public_stack"] = []
+                                state["tail_public_scalar"] = True
+                        elif state.get("tail_public_comment") == "line":
+                            if char == "\n":
+                                state["tail_public_comment"] = None
+                            process_structure = False
+                        elif state.get("tail_public_comment") == "block":
+                            if state.get("tail_public_block_star"):
+                                if char == "/":
+                                    state["tail_public_comment"] = None
+                                state["tail_public_block_star"] = char == "*"
+                            else:
+                                state["tail_public_block_star"] = char == "*"
+                            process_structure = False
+                        elif state.get("tail_public_slash"):
+                            commentable = state.get("tail_public_slash_commentable")
+                            state["tail_public_slash"] = False
+                            state["tail_public_slash_commentable"] = False
+                            if commentable and char == "/":
+                                state["tail_public_comment"] = "line"
+                                process_structure = False
+                            elif commentable and char == "*":
+                                state["tail_public_comment"] = "block"
+                                state["tail_public_block_star"] = False
+                                process_structure = False
+                        elif char == "/":
+                            parts = state["tail_public_parts"]
+                            previous = parts[-2] if len(parts) >= 2 else ""
+                            commentable = previous in " \t\r\n{[,"
+                            if previous == ":":
+                                cursor = len(parts) - 3
+                                while cursor >= 0 and parts[cursor] in " \t\r\n":
+                                    cursor -= 1
+                                # A colon can belong to a quoted object key or to an
+                                # unquoted URL scheme. Only the key colon may introduce
+                                # a comment; `http://` must remain ordinary text.
+                                commentable = cursor >= 0 and parts[cursor] == '"'
+                            state["tail_public_slash"] = True
+                            state["tail_public_slash_commentable"] = commentable
+                            process_structure = False
+                        if process_structure:
+                            if char == '"':
+                                state["in_string"] = True
+                                state["escape"] = False
+                            elif char in "{[":
+                                state["tail_public_stack"].append(char)
+                                if len(state["tail_public_stack"]) > 1024:
+                                    raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                            elif char in "}]":
+                                opener = "{" if char == "}" else "["
+                                match = None
+                                for position in range(len(state["tail_public_stack"]) - 1, -1, -1):
+                                    if state["tail_public_stack"][position] == opener:
+                                        match = position
+                                        break
+                                if match is not None:
+                                    del state["tail_public_stack"][match:]
+                    else:
+                        # A structured or quoted public example is complete once
+                        # ordinary whitespace follows it. Keep malformed commas and
+                        # immediate suffix bytes inert until that boundary; they may
+                        # still be part of the damaged envelope fragment.
+                        if char in " \t\r\n":
+                            release = "".join(state["tail_public_parts"])
+                            self.invalid_object = None
+                            return index, release or None
+                        capture_public(char)
+                elif state.get("tail_key_probe"):
+                    if state.get("tail_key_stage") == "post_string":
+                        if char in " \t\r\n":
+                            state["tail_key_parts"].append(char)
+                            state["tail_key_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                        elif char == ":":
+                            # Only exact tool-envelope keys are protocol evidence.
+                            # Other quoted labels remain ordinary prose even when
+                            # followed by a colon.
+                            probe_token = "".join(state["tail_key_parts"]).lstrip()
+                            try:
+                                probe_key, _probe_end = self.decoder.raw_decode(probe_token)
+                            except json.JSONDecodeError:
+                                probe_key = None
+                            if probe_key not in {"id", "type", "function", "name", "arguments"}:
+                                release = "".join(state["tail_comma_parts"] + state["tail_key_parts"]) + ":"
+                                state["tail_key_probe"] = False
+                                state["tail_key_parts"] = []
+                                state["tail_key_bytes"] = 0
+                                state["tail_key_stage"] = "string"
+                                state["tail_key_escape"] = False
+                                state["tail_comma_probe"] = False
+                                state["tail_comma_parts"] = []
+                                state["tail_comma_bytes"] = 0
+                                state["tail_after_root"] = False
+                                state["tail_public_value"] = True
+                                state["tail_public_parts"] = []
+                                state["tail_public_bytes"] = 0
+                                state["tail_public_expect"] = True
+                                state["tail_public_scalar"] = False
+                                state["tail_public_stack"] = []
+                                state["tail_public_probe"] = None
+                                state["tail_public_probe_slash"] = False
+                                state["tail_public_comment"] = None
+                                state["tail_public_slash"] = False
+                                state["tail_public_slash_commentable"] = False
+                                state["tail_public_block_star"] = False
+                                end, tail_release = self._scan_invalid_object(text[index + 1:], final)
+                                if tail_release:
+                                    release += tail_release
+                                return index + 1 + end, release or None
+                            # Suppress the probe evidence and parse its value with
+                            # the normal continuation-value states below.
+                            state["tail_key_probe"] = False
+                            state["tail_key_parts"] = []
+                            state["tail_key_bytes"] = 0
+                            state["tail_key_stage"] = "string"
+                            state["tail_key_escape"] = False
+                            state["tail_comma_probe"] = False
+                            state["tail_comma_parts"] = []
+                            state["tail_comma_bytes"] = 0
+                            state["tail_after_root"] = False
+                            state["tail_expect_value"] = True
+                        else:
+                            release = "".join(state["tail_comma_parts"] + state["tail_key_parts"])
+                            self.invalid_object = None
+                            return index, release or None
+                    else:
+                        state["tail_key_parts"].append(char)
+                        state["tail_key_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                        if state.get("tail_key_escape"):
+                            state["tail_key_escape"] = False
+                        elif char == "\\":
+                            state["tail_key_escape"] = True
+                        elif char == '"':
+                            state["tail_key_stage"] = "post_string"
+                    if state["tail_key_bytes"] > self.MAX_BUFFER:
+                        raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                elif state.get("tail_comma_probe"):
+                    if char in " \t\r\n":
+                        state["tail_comma_parts"].append(char)
+                        state["tail_comma_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                        if state["tail_comma_bytes"] > self.MAX_BUFFER:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    elif char == '"':
+                        state["tail_comma_probe"] = False
+                        state["tail_key_probe"] = True
+                        state["tail_key_parts"] = [char]
+                        state["tail_key_bytes"] = 1
+                        state["tail_key_stage"] = "string"
+                        state["tail_key_escape"] = False
+                    else:
+                        # After a cleanly balanced value a comma is ordinary prose
+                        # unless it is followed by another quoted envelope key.
+                        release = "".join(state["tail_comma_parts"])
+                        self.invalid_object = None
+                        return index, release or None
+                elif state.get("tail_after_root"):
+                    if char in " \t\r\n":
+                        state["tail_after_parts"].append(char)
+                        state["tail_after_bytes"] += len(char.encode("utf-8", errors="ignore"))
+                        if state["tail_after_bytes"] > self.MAX_BUFFER:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    elif char == ",":
+                        if state.get("tail_damaged") and state.get("tail_array_continuation"):
+                            state["tail_after_parts"] = []
+                            state["tail_after_bytes"] = 0
+                            state["tail_after_root"] = False
+                            state["tail_expect_value"] = True
+                        else:
+                            state["tail_comma_probe"] = True
+                            state["tail_comma_parts"] = state["tail_after_parts"] + [char]
+                            state["tail_comma_bytes"] = sum(len(piece.encode("utf-8", errors="ignore")) for piece in state["tail_comma_parts"])
+                            state["tail_after_parts"] = []
+                            state["tail_after_bytes"] = 0
+                    elif char in "}]":
+                        # Extra structural closers are still malformed protocol
+                        # evidence, not public reply text. Once the interrupted
+                        # array's closer arrives, however, comma recovery is no
+                        # longer inside that array.
+                        state["tail_damaged"] = True
+                        if char == "]":
+                            if state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            else:
+                                state["tail_array_continuation"] = False
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                    elif char == '"':
+                        state["tail_key_probe"] = True
+                        state["tail_key_parts"] = state["tail_after_parts"] + [char]
+                        state["tail_key_bytes"] = sum(len(piece.encode("utf-8", errors="ignore")) for piece in state["tail_key_parts"])
+                        state["tail_key_stage"] = "string"
+                        state["tail_key_escape"] = False
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                    else:
+                        # A non-structural byte proves the damaged continuation is
+                        # over. Preserve that byte for the ordinary scanner, but
+                        # release any whitespace probed while determining whether
+                        # the malformed value continued after a comma.
+                        release = "".join(state["tail_after_parts"])
+                        self.invalid_object = None
+                        return index, release or None
+                elif state.get("tail_expect_value"):
+                    if char in " \t\r\n":
+                        pass
+                    elif char in "{[":
+                        state["tail_expect_value"] = False
+                        if char == "[" and state.get("tail_array_continuation"):
+                            state["tail_array_depth"] += 1
+                        state["tail_stack"].append(char)
+                        if len(state["tail_stack"]) > 1024:
+                            raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                    elif char in "]}":
+                        # In an interrupted array a closer where the next value
+                        # should start is evidence that the array ended, not a
+                        # scalar entry. Retire array continuation at that point.
+                        state["tail_expect_value"] = False
+                        state["tail_damaged"] = True
+                        if char == "]":
+                            if state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            else:
+                                state["tail_array_continuation"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                    elif char == '"':
+                        state["tail_expect_value"] = False
+                        state["in_string"] = True
+                        state["tail_string_value"] = True
+                    else:
+                        state["tail_expect_value"] = False
+                        state["tail_scalar"] = True
+                elif state.get("tail_scalar"):
+                    if char == ",":
+                        state["tail_scalar"] = False
+                        if state.get("tail_array_continuation"):
+                            state["tail_expect_value"] = True
+                        else:
+                            state["tail_comma_probe"] = True
+                            state["tail_comma_parts"] = [char]
+                            state["tail_comma_bytes"] = 1
+                            state["tail_after_root"] = False
+                            state["tail_after_parts"] = []
+                            state["tail_after_bytes"] = 0
+                    elif char in "]}":
+                        state["tail_scalar"] = False
+                        if char == "]":
+                            if state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            else:
+                                state["tail_array_continuation"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+                    elif char in " \t\r\n":
+                        state["tail_scalar"] = False
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = [char]
+                        state["tail_after_bytes"] = len(char.encode("utf-8", errors="ignore"))
+                elif char in "{[":
+                    if char == "[" and state.get("tail_array_continuation"):
+                        state["tail_array_depth"] += 1
+                    state["tail_stack"].append(char)
+                    if len(state["tail_stack"]) > 1024:
+                        raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                elif char in "}]" and state["tail_stack"]:
+                    # A mismatched closer still names the container it was trying
+                    # to close. Treat it as closing the nearest matching opener
+                    # and discard any unclosed inner containers as malformed
+                    # interior. Ending suppression at the mismatch itself would
+                    # let comma-separated array entries execute as bare calls,
+                    # while only popping the innermost container can leave the
+                    # root object open forever and swallow the public reply. The
+                    # after-root probe above distinguishes those two cases.
+                    opener = "{" if char == "}" else "["
+                    match = None
+                    for position in range(len(state["tail_stack"]) - 1, -1, -1):
+                        if state["tail_stack"][position] == opener:
+                            match = position
+                            break
+                    if match is not None:
+                        discarded = state["tail_stack"][match + 1:]
+                        if match != len(state["tail_stack"]) - 1:
+                            state["tail_damaged"] = True
+                            discarded_arrays = discarded.count("[")
+                            if discarded_arrays:
+                                if not state.get("tail_array_continuation"):
+                                    # The outermost damaged array is the continuation
+                                    # itself; additional arrays are nested closers that
+                                    # must not retire that continuation early.
+                                    state["tail_array_depth"] = max(0, discarded_arrays - 1)
+                                state["tail_array_continuation"] = True
+                        if char == "]" and state.get("tail_array_depth", 0) > 0:
+                            state["tail_array_depth"] -= 1
+                        del state["tail_stack"][match:]
+                    else:
+                        # A closer with no matching opener cannot be part of a
+                        # balanced value. Treat it as the end of the damaged
+                        # fragment instead of leaving the root container open
+                        # forever; the after-root probe still suppresses a
+                        # comma-separated malformed continuation.
+                        array_count = state["tail_stack"].count("[")
+                        had_array = array_count > 0
+                        state["tail_damaged"] = True
+                        if char == "]" or had_array:
+                            if not state.get("tail_array_continuation"):
+                                state["tail_array_depth"] = max(0, array_count - 1)
+                            elif char == "]" and state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            state["tail_array_continuation"] = True
+                        state["tail_stack"] = []
+                    if not state["tail_stack"]:
+                        state["tail_after_root"] = True
+                        state["tail_after_parts"] = []
+                        state["tail_after_bytes"] = 0
+            elif char == "{":
+                state["depth"] += 1
+            elif char == "}":
+                state["depth"] -= 1
+                if state["depth"] == 0:
+                    piece = text[:index + 1]
+                    release = None
+                    if state["suppress"] is None:
+                        retain(piece)
+                        raw = "".join(state["parts"])
+                        # At a complete object boundary the evidence is final:
+                        # a disproven canonical prefix is prose, while a still
+                        # ambiguous canonical malformed prefix stays fail-closed.
+                        shape = self._invalid_protocol_shape(raw)
+                        if shape is False:
+                            release = raw
+                    elif state["suppress"] is False:
+                        release = piece
+                    if state["suppress"] is True or (state["suppress"] is None and shape is not False):
+                        # Structural close is final evidence for this object.
+                        # An unresolved canonical prefix cannot become prose now,
+                        # so retain fail-closed custody for its orphaned tail.
+                        state["closed"] = True
+                        return index + 1, None
+                    self.invalid_object = None
+                    return index + 1, release
+        if final and state.get("tail_active") and state.get("tail_public_value"):
+            release = "".join(state["tail_public_parts"])
+            self.invalid_object = None
+            return len(text), release or None
+
+        if final and state.get("tail_active"):
+            release_parts = []
+            if state.get("tail_key_probe"):
+                release_parts = state["tail_comma_parts"] + state["tail_key_parts"]
+            elif state.get("tail_comma_probe"):
+                release_parts = state["tail_comma_parts"]
+            elif state.get("tail_after_root"):
+                release_parts = state["tail_after_parts"]
+            if release_parts:
+                # Recovery probes are only ambiguity evidence. At final flush an
+                # unconfirmed quoted key/comma sequence can never become a valid
+                # envelope field, so preserve it as ordinary public text.
+                release = "".join(release_parts)
+                self.invalid_object = None
+                return len(text), release or None
+
+        if state["suppress"] is None:
+            retain(text)
+            raw = "".join(state["parts"])
+            shape = self._invalid_protocol_shape(raw)
+            if shape is False:
+                # More input can disprove an initially ambiguous canonical prefix
+                # before the object closes. Release the example at that point rather
+                # than letting an open brace erase the rest of the reply.
+                state["suppress"] = False
+                state["parts"] = []
+                state["bytes"] = 0
+                return len(text), raw
+            if shape is True:
+                state["suppress"] = True
+                state["parts"] = []
+                state["bytes"] = 0
+        elif state["suppress"] is False:
+            return len(text), text
+        return len(text), None
+
     def _emit_text_or_json(self, text, out, final):
-        """Emit ordinary text immediately, but hold a possible bare-JSON call until complete."""
+        """Emit ordinary text immediately, but hold JSON objects and possible bare calls until complete."""
         while text:
+            if self.invalid_object is not None:
+                end, release = self._scan_invalid_object(text, final)
+                if release is not None:
+                    out.append(("text", release))
+                text = text[end:]
+                if self.invalid_object is not None and not self.invalid_object.get("closed"):
+                    return ""
+                continue
             brace = text.find("{")
             if brace < 0:
                 if text:
@@ -157,7 +1140,21 @@ class ACPStreamParser:
                     if not compact.startswith('{"id":') and not compact.startswith('{"type":"function"'):
                         out.append(("text", text))
                     return ""
-                return text
+                status, _end = self._json_object_status(text)
+                if status == "incomplete":
+                    return text
+                first = 1
+                while first < len(text) and text[first] in " \t\r\n":
+                    first += 1
+                if first < len(text) and text[first] != '"':
+                    # Brace prose is not an object candidate at all. Re-scanning after
+                    # the brace preserves a later top-level call in the same chunk.
+                    out.append(("text", "{"))
+                    text = text[1:]
+                    continue
+                suppress = self._invalid_protocol_shape(text)
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_probe_comment": None, "tail_probe_slash": False, "tail_probe_block_star": False, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_array_depth": 0, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False, "tail_public_value": False, "tail_public_parts": [], "tail_public_bytes": 0, "tail_public_expect": False, "tail_public_scalar": False, "tail_public_stack": [], "tail_public_probe": None, "tail_public_probe_slash": False, "tail_public_comment": None, "tail_public_slash": False, "tail_public_slash_commentable": False, "tail_public_block_star": False}
+                continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
             if calls and not cleaned:
@@ -249,6 +1246,10 @@ class ACPStreamParser:
             else:
                 self.buffer = self.OPEN[:hold] if hold else ""
             break
+        if final and self.invalid_object is not None:
+            _end, release = self._scan_invalid_object("", True)
+            if release:
+                out.append(("text", release))
         return out
 
 

@@ -1,5 +1,5 @@
 import {describe,expect,it} from 'vitest';
-import {normalizeDotNetImage} from '../scripts/build-windows-appcontainer-launcher.ts';
+import {normalizeDotNetImage} from '../packages/core/dotnet-normalize.ts';
 
 function peFixture(){
  const image=Buffer.alloc(0x400);
@@ -58,6 +58,12 @@ describe('bounded .NET PE normalization',()=>{
   const {image,streamName}=peFixture();
   image.fill(1,streamName);
   expect(()=>normalizeDotNetImage(image,Buffer.alloc(16))).toThrow(/unterminated/);
+ });
+
+ it('rejects a stream name that escapes the metadata root before finding a later zero',()=>{
+  const {image,streamName}=peFixture();
+  image.fill(1,streamName,0x310);
+  expect(()=>normalizeDotNetImage(image,Buffer.alloc(16))).toThrow(/unterminated|outside/);
  });
 
  it('rejects metadata outside raw section bytes',()=>{

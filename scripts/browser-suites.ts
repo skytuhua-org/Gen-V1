@@ -45,6 +45,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('browser-action', ['browser-action.spec.ts', 'browser-bookmarks.spec.ts']),
   suite('background-work'),
   suite('compact-model-picker', ['compact-model-picker.spec.ts', 'model-composer-refinement.spec.ts', 'subscription-accounts.spec.ts', 'project-model-defaults.spec.ts']),
+  suite('prompt-snippets', ['prompt-snippets.spec.ts']),
   suite('ui-shell-overlays'),
   suite('dependency-check'),
   suite('file-checkpoints'),
