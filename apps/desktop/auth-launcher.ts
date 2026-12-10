@@ -117,14 +117,35 @@ export async function launchDesktopSignIn(options:DesktopSignInOptions):Promise<
 /** Exact command-line match for a sign-in console owned by this installation:
  * the fixed runtime entry, the resolved data directory, the provider, and —
  * for account-scoped sign-in — the account id. Exported for focused tests. */
+function signInArgumentValue(line: string, flag: string): string | null {
+  // The helper joins quote-wrapped arguments, so each flag value is a single
+  // whitespace/quote-delimited token. Extract the exact token rather than a
+  // substring: substring matching conflates provider ids that share a prefix
+  // ('openai' inside 'openai-codex') and paths/accounts that share prefixes.
+  // Quote-aware capture: data directories can contain spaces, so a quoted
+  // value runs to its closing quote rather than the next whitespace.
+  const match = line.match(new RegExp(`${flag}["']?\\s+(?:"([^"]*)"|'([^']*)'|([^\\s"']+))`, 'i'));
+  if (!match) return null;
+  return match[1] ?? match[2] ?? match[3];
+}
+
+function normalizeConsolePath(value: string): string {
+  return value.toLowerCase().replace(/[\\/]+$/, '');
+}
+
 export function matchesSignInConsoleCommandLine(commandLine: string, target: { dataDir: string; provider: ConnectionProviderId; accountId?: string | null }): boolean {
   const line = commandLine.toLowerCase();
   if (!line.includes('runtime-login')) return false;
-  if (!line.includes(target.dataDir.toLowerCase())) return false;
-  if (!line.includes('--provider') || !line.includes(target.provider.toLowerCase())) return false;
+  const dataDir = signInArgumentValue(line, '--data-dir');
+  // Fail closed when the targeting flags cannot be read exactly: a line that
+  // cannot be parsed is not evidence of the target console.
+  if (dataDir === null || normalizeConsolePath(dataDir) !== normalizeConsolePath(target.dataDir.toLowerCase())) return false;
+  const provider = signInArgumentValue(line, '--provider');
+  if (provider === null || provider !== target.provider.toLowerCase()) return false;
+  const accountId = signInArgumentValue(line, '--account-id');
   if (target.accountId) {
-    if (!line.includes('--account-id') || !line.includes(target.accountId.toLowerCase())) return false;
-  } else if (line.includes('--account-id')) {
+    if (accountId === null || accountId !== target.accountId.toLowerCase()) return false;
+  } else if (accountId !== null) {
     // A legacy-target console is launched without an account id. Matching an
     // account-scoped line here would kill an unrelated account's sign-in.
     return false;

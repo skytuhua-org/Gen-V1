@@ -115,4 +115,17 @@ it('matches only the exact orphaned sign-in console command line', async () => {
   expect(matchesSignInConsoleCommandLine(exact.replace('runtime-login', 'server'), target)).toBe(false);
   // A different provider must not match.
   expect(matchesSignInConsoleCommandLine(exact.replace('"openai"', '"claude-code"'), target)).toBe(false);
+  // Provider ids share prefixes ('openai' inside 'openai-codex'); token-exact
+  // matching must never let one provider's teardown target the other.
+  const codexLine = exact.replace('"openai"', '"openai-codex"');
+  expect(matchesSignInConsoleCommandLine(codexLine, target)).toBe(false);
+  expect(matchesSignInConsoleCommandLine(codexLine, { ...target, provider: 'openai-codex' })).toBe(true);
+  expect(matchesSignInConsoleCommandLine(exact, { ...target, provider: 'openai-codex' })).toBe(false);
+  // Data directories that share a string prefix belong to different installations.
+  expect(matchesSignInConsoleCommandLine(exact.replace('GenerativeHarness', 'GenerativeHarnessBackup'), target)).toBe(false);
+  // Quoted data directories containing spaces must still match exactly.
+  const spacedTarget = { ...target, dataDir: 'C:\\Users\\test user\\Generative Harness' };
+  const spacedLine = exact.replace('C:\\Users\\test\\GenerativeHarness', 'C:\\Users\\test user\\Generative Harness');
+  expect(matchesSignInConsoleCommandLine(spacedLine, spacedTarget)).toBe(true);
+  expect(matchesSignInConsoleCommandLine(spacedLine, { ...spacedTarget, dataDir: 'C:\\Users\\test user\\Generative' })).toBe(false);
 });
