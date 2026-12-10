@@ -507,8 +507,39 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/normalize.mjs', 'src/reconcile.mjs', 'src/report.mjs', 'docs/implementation-notes.md']);
   expect(projectReceiptLane.plainAnswerFreshSession).toBeUndefined();
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
-  expect(projectReceiptLane.systemPrompt).toContain('Continue the remaining bounded repair');
-  expect(projectReceiptLane.systemPrompt).toContain('Prepare at most one further replacement');
+  expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
+  expect(projectReceiptLane.systemPrompt).toContain('Batch any further independent replacements');
+  expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
+
+  store.internal('fixture.projectBatchReceipt', input.threadId, () => {
+    store.put('outbox', 'operation-result:operation-two', input.threadId, { id: 'operation-result:operation-two', threadId: input.threadId });
+    store.put('operation', 'operation-two', input.threadId, {
+      id: 'operation-two', threadId: input.threadId, revision: 1, kind: 'file.replace', description: 'fixture replacement',
+      args: { resourceId: project.id, path: 'src/normalize.mjs', content: 'fixed', expectedSha256: 'before' },
+      resourceIds: [project.id], preconditions: { sha256: 'before' }, status: 'succeeded', approved: true, createdAt: '2026-01-01T00:00:01Z',
+    });
+  });
+  const batchReceiptInput: StartRun = {
+    ...receiptInput,
+    inputIds: ['operation-result:operation', 'operation-result:operation-two'],
+    completedWrites: [succeededWrite('operation'), succeededWrite('operation-two')],
+    prompt: 'For multi-step work, maintain plan_update at real transitions.\nCurrent plan revision: 0\n\nInput operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded. Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.\n\nInput operation-result:operation-two:\nExecutor receipt: operation operation-two (file.replace) is succeeded. Inspect evidence data data-two@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+  };
+  const batchReceiptLane = await hermesSettings(store, batchReceiptInput, optedIn);
+  expect(batchReceiptLane.plainAnswerLane).toBe(true);
+  expect(batchReceiptLane.answerLane).toBe('project-coding');
+  expect(batchReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect((await hermesSettings(store, { ...batchReceiptInput, completedWrites: [succeededWrite('operation')] }, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.duplicateProjectBatchPath', input.threadId, () => store.put('operation', 'operation-two', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation-two') as object,
+    args: { resourceId: project.id, path: 'src/index.mjs', content: 'fixed', expectedSha256: 'before' },
+  }));
+  expect((await hermesSettings(store, batchReceiptInput, optedIn)).plainAnswerLane).toBeUndefined();
+  store.internal('fixture.restoreProjectBatchPath', input.threadId, () => store.put('operation', 'operation-two', input.threadId, {
+    ...store.get<NonNullable<unknown>>('operation', 'operation-two') as object,
+    args: { resourceId: project.id, path: 'src/normalize.mjs', content: 'fixed', expectedSha256: 'before' },
+  }));
+
   store.internal('fixture.unauthorizedProjectOperationPath', input.threadId, () => store.put('operation', 'operation', input.threadId, {
     ...store.get<NonNullable<unknown>>('operation', 'operation') as object,
     args: { resourceId: project.id, path: 'src/solve.mjs', content: 'fixed', expectedSha256: 'before' },
