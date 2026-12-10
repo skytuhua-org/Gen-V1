@@ -696,6 +696,38 @@ class ACPStreamParserFixture(unittest.TestCase):
         out = self.parse([malformed + ', "fun'])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "fun')
 
+    def test_unicode_escaped_orphan_function_key_stays_closed_and_chunk_invariant(self):
+        malformed = '{"id":"x","type":"function" , }'
+        slash = chr(92)
+        spellings = [
+            slash + 'u0066unction',
+            'f' + slash + 'u0075nction',
+            'functio' + slash + 'u006E',
+            slash + 'u0066' + slash + 'u0075' + slash + 'u006e' + slash + 'u0063' + slash + 'u0074' + slash + 'u0069' + slash + 'u006f' + slash + 'u006e',
+        ]
+        nested = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+
+        def shape(out):
+            return (
+                ''.join(value for kind, value in out if kind == 'text'),
+                [value.id for kind, value in out if kind == 'tool_call'],
+            )
+
+        expected = (' visible answer ', ['good'])
+        samples = [malformed + ' "' + escaped + '":[' + nested + '] visible answer ' + good for escaped in spellings]
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertEqual(shape(self.parse([sample])), expected)
+            for width in (1, 2, 3, 5, 7, 11, 64):
+                pieces = [sample[index:index + width] for index in range(0, len(sample), width)]
+                with self.subTest(sample=sample, width=width):
+                    self.assertEqual(shape(self.parse(pieces)), expected)
+        for sample in (samples[0], samples[-1]):
+            for cut in range(1, len(sample)):
+                with self.subTest(sample=sample, cut=cut):
+                    self.assertEqual(shape(self.parse([sample[:cut], sample[cut:]])), expected)
+
     def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
         malformed = '{"id":"x","type":"function" , }'
         pieces = [' ' * 50 for _ in range(1000)]
