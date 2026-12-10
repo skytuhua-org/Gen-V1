@@ -174,6 +174,10 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
         await rm(trashPath, { force: true });
       } catch {
         // A later scan can retry; retaining duplicate recovery bytes is safe.
+        // Protect the name for the rest of this scan: when the flush failed,
+        // the replacement directory entry is not yet durably ordered, so the
+        // staging sweep must not destroy this recovery copy in the same run.
+        protectedTrash.add(name);
       }
     };
     if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) === trashDigest) {

@@ -35,6 +35,24 @@ vi.mock("../packages/core/file-access.ts", async (importActual) => {
   };
 });
 
+// Controllable flush-failure injection for the durability-ordering
+// regression tests: only the collector's imported binding is affected;
+// CheckpointService internals keep calling their own module-local function.
+const syncControl = vi.hoisted(() => ({ failNext: 0 }));
+vi.mock("../packages/workspace/checkpoint-blobs.ts", async (importActual) => {
+  const actual = await importActual<typeof import("../packages/workspace/checkpoint-blobs.ts")>();
+  return {
+    ...actual,
+    syncDirectoryAndAncestors: async (directory: string, boundary: string) => {
+      if (syncControl.failNext > 0) {
+        syncControl.failNext -= 1;
+        throw new Error("forced directory flush failure");
+      }
+      return actual.syncDirectoryAndAncestors(directory, boundary);
+    },
+  };
+});
+
 // #3700 (audit H14a,L-WS1): production collection of expired/orphaned blob
 // data on disposable storage. Every fixture uses real CheckpointService /
 // EditJournal writes against a real Store so liveness is exercised through
@@ -515,4 +533,41 @@ it("collects aged trash debris left by a crashed collector", async () => {
   expect(report.checkpointBlobs.stagingCollected).toBe(1);
   const { lstat } = await import("node:fs/promises");
   await expect(lstat(debris)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
+it("keeps redundant recovery trash in the same scan when the directory flush fails", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("live-bytes-with-redundant-trash-copy");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  const trashPath = join(blobRoot(store), ".trash.aaaabbbbccccdddd");
+  const { copyFile, lstat } = await import("node:fs/promises");
+  await copyFile(blobPath, trashPath);
+  await age(trashPath);
+  syncControl.failNext = 1;
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.stagingCollected).toBe(0);
+  // The flush failure means the replacement directory entry is not durably
+  // ordered; the recovery copy must survive this scan untouched.
+  expect((await lstat(trashPath)).isFile()).toBe(true);
+  expect((await lstat(blobPath)).isFile()).toBe(true);
+});
+
+it("removes redundant recovery trash promptly when the directory flush succeeds", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("live-bytes-with-flushable-trash-copy");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  const trashPath = join(blobRoot(store), ".trash.eeeeffff00001111");
+  const { copyFile, lstat } = await import("node:fs/promises");
+  await copyFile(blobPath, trashPath);
+  await age(trashPath);
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.stagingCollected).toBe(0);
+  await expect(lstat(trashPath)).rejects.toMatchObject({ code: "ENOENT" });
+  expect((await lstat(blobPath)).isFile()).toBe(true);
 });
