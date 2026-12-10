@@ -352,6 +352,8 @@ test('trace selection hidden by non-empty filter results keeps footer precedence
 test('workflow cards expose exact speech-compatible accessible names (issue #4145 R1-R4)',async({page})=>{
  await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  for(const name of ['Runtime Keep retries ordered Mira','Security Bound document grants Jules','Docs Prepare migration notes Sam'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+ const initialAxe=await new AxeBuilder({page}).include('.workflow-board').analyze();
+ expect(initialAxe.violations.filter(violation=>violation.id==='label-content-name-mismatch')).toEqual([]);
  // Move without sending: exact moved name with visible punctuation form.
  const card=page.getByRole('button',{name:'Runtime Keep retries ordered Mira',exact:true});await card.click();await card.press('Alt+ArrowRight');
  await expect(page.getByRole('button',{name:'Runtime Keep retries ordered Mira Moved (not sent)',exact:true})).toBeFocused();
@@ -380,7 +382,7 @@ test('architecture nodes expose exact kind-label speech-compatible names (issue 
 });
 
 test('two identical trace artifacts produce zero duplicate ids and resolvable references (issue #4145 R8)',async({page})=>{
- const snapshot=taskFixture({root:'view',elements:{view:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
+ const snapshot=taskFixture({root:'view',elements:{view:{type:'Stack',props:{gap:'md'},children:['first','second']},first:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
  await serveTaskFixture(page,snapshot);await page.goto('/');
  const result=await page.evaluate(()=>{
   const ids=[...document.querySelectorAll('[id]')].map(node=>node.id);

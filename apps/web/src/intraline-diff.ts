@@ -3,7 +3,7 @@
 // ranges are half-open UTF-16 offsets, aligned to grapheme boundaries.
 
 export type IntralineRange={start:number;end:number};
-export interface IntralineLine{index:number;ranges:IntralineRange[]}
+interface IntralineLine{index:number;ranges:IntralineRange[]}
 export interface SnapshotAnnotation{before:IntralineLine[];after:IntralineLine[];beforeKeep:number[]|undefined;afterKeep:number[]|undefined}
 // Unified output: row index in patch.split('\n') -> ranges inside the row text
 // after its single leading marker character.

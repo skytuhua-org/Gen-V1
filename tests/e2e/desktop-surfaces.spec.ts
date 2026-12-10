@@ -31,10 +31,11 @@ test('desktop context and usage minimize in the workspace while thread detachmen
  await page.getByRole('button',{name:'Collapse Project overview',exact:true}).click();
  const collapsed=page.getByRole('button',{name:'Expand Project overview',exact:true});await expect(collapsed).toHaveAttribute('aria-expanded','false');await collapsed.click();await expect(overview.getByRole('region',{name:'Plan summary',exact:true})).toContainText('Repair checkout failures');
  await page.getByRole('button',{name:'Show live usage',exact:true}).click();
- await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();
- await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeVisible();
- await page.getByRole('button',{name:'Minimize live usage',exact:true}).click();
- await expect(page.getByRole('region',{name:'Runtime usage details',exact:true})).toBeHidden();
+ const usage=page.getByRole('region',{name:'Live usage',exact:true});
+ await expect(usage.getByRole('button',{name:'Open Usage details',exact:true})).toBeVisible();
+ await expect(usage.locator('.floating-usage-details')).toHaveCount(0);
+ await page.getByRole('button',{name:'Hide live usage',exact:true}).click();
+ await expect(usage).toBeHidden();
  await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled();
  await expect(page.getByRole('button',{name:/^Detach (thread|artifact|workspace|plan|navigation|browser)|^Minimize chat window$/})).toHaveCount(0);
  await page.locator('.sidebar-thread-row',{has:page.getByRole('button',{name:'Options for Source-bound task fixture',exact:true})}).hover();

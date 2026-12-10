@@ -36,13 +36,32 @@ test('enabling Check spelling in Settings flips the textarea attribute and persi
   const languageRow = dialog.locator('.settings-row-reveal');
   const toggle = dialog.getByRole('switch', { name: 'Check spelling', exact: true });
   await expect(languageRow).toHaveAttribute('data-open', 'false');
+  await expect(languageRow).toHaveAttribute('inert', '');
   await toggle.click();
   await expect(languageRow).toHaveAttribute('data-open', 'true');
+  await expect(languageRow).not.toHaveAttribute('inert', '');
   await expect.poll(() => host.commands.some(c => c.type === 'settings.update' && (c.payload.preferences as Record<string, unknown> | undefined)?.composerSpellcheck === true)).toBe(true);
   await dialog.getByRole('button', { name: 'Close dialog', exact: true }).click();
   await expect(host.draft).toHaveAttribute('spellcheck', 'true');
   await page.reload();
   await expect(host.draft).toHaveAttribute('spellcheck', 'true');
+});
+
+test('spellcheck language search never targets the collapsed row', async ({ page }) => {
+  await setup(page);
+  const dialog = await openChatSettings(page);
+  const search = dialog.getByRole('searchbox', { name: 'Search all settings', exact: true });
+  await search.fill('spelling language');
+  await expect(dialog.locator('.settings-result', { hasText: 'Spelling language' })).toHaveCount(0);
+  await dialog.locator('.settings-result', { hasText: 'Check spelling' }).click();
+  const toggle = dialog.getByRole('switch', { name: 'Check spelling', exact: true });
+  await expect(toggle).toBeFocused();
+  await toggle.click();
+  await expect(dialog.locator('.settings-row-reveal')).toHaveAttribute('data-open', 'true');
+  await search.fill('spelling language');
+  await expect(dialog.locator('.settings-result', { hasText: 'Spelling language' })).toHaveCount(1);
+  await dialog.locator('.settings-result', { hasText: 'Spelling language' }).click();
+  await expect(dialog.locator('[data-setting-id="spellcheck-language"]')).toBeFocused();
 });
 
 test('Chat & Composer spellcheck rows render in light and dark, switch off and on', async ({ page }) => {
