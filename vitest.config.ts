@@ -18,13 +18,17 @@ const forceRerunTriggers = [
   // Spawned entries are not necessarily imported by the test module graph. Keep
   // this list synchronized with scripts/spawned-entry-points.json; .py and .ps1
   // entries are already covered by the extension triggers above.
+  "**/apps/server/main.ts",
   "**/apps/web/src/pdf-draft.worker.ts",
   "**/packages/capabilities/pdf-worker.ts",
   "**/packages/capabilities/sqlite-worker.mjs",
   "**/packages/core/trusted-module-resolution-preload.ts",
+  "**/packages/core/windows-appcontainer-launcher.cs",
   "**/packages/core/windows-path-guard.cs",
   "**/packages/core/windows-service-worker.mjs",
+  "**/packages/integrations/promptfoo-provider.mjs",
   "**/packages/runtime-hermes/acp-server.ts",
+  "**/packages/runtime-login/index.ts",
   "**/packages/runtime-official/cursor-worker.ts",
   "**/packages/runtime-official/history-command.ts",
   "**/packages/runtime-pi/worker.ts",

@@ -2,6 +2,16 @@
   "version": 1,
   "entries": [
     {
+      "path": "apps/server/main.ts",
+      "kind": "node-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/desktop-host.test.ts",
+        "tests/desktop-native.test.ts"
+      ],
+      "notes": "Desktop backend sidecar entry is constructed indirectly by nodeSidecarArguments and spawned by the desktop supervisor."
+    },
+    {
       "path": "apps/web/src/pdf-draft.worker.ts",
       "kind": "web-worker",
       "coverage": "launcher",
@@ -39,6 +49,16 @@
       "notes": "Trusted module-resolution preload is loaded through --import before spawned TypeScript entries."
     },
     {
+      "path": "packages/core/windows-appcontainer-launcher.cs",
+      "kind": "compiled-child-source",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/windows-appcontainer-host-wiring.test.ts",
+        "tests/windows-appcontainer-packaged-runtime.test.ts"
+      ],
+      "notes": "AppContainer launcher source is digest-bound into the approved launcher custody chain before the compiled launcher is spawned."
+    },
+    {
       "path": "packages/core/windows-path-guard.cs",
       "kind": "compiled-child-source",
       "coverage": "launcher",
@@ -67,6 +87,25 @@
       "notes": "Windows task-scheduler service worker script is copied into job directories and executed by the scheduled task."
     },
     {
+      "path": "packages/integrations/promptfoo-provider.mjs",
+      "kind": "integration-child-module",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/integration-mcp.test.ts"
+      ],
+      "notes": "Promptfoo native evaluation loads this provider module inside the integration child rather than through the test module graph."
+    },
+    {
+      "path": "packages/integrations/python-entry.py",
+      "kind": "python-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/integrations.test.ts",
+        "tests/integration-host.test.ts"
+      ],
+      "notes": "Python MCP integrations are launched through this fixed Python entry by the integration manager."
+    },
+    {
       "path": "packages/runtime-hermes/acp-server.ts",
       "kind": "node-child-process",
       "coverage": "launcher",
@@ -84,6 +123,16 @@
         "tests/hermes-runtime.test.ts"
       ],
       "notes": "Hermes Python worker is spawned by packages/runtime-hermes/client.ts."
+    },
+    {
+      "path": "packages/runtime-login/index.ts",
+      "kind": "node-child-process",
+      "coverage": "direct",
+      "evidence": [
+        "tests/connection-login.test.ts",
+        "tests/desktop-auth-launcher.test.ts"
+      ],
+      "notes": "Desktop subscription sign-in constructs this runtime entry indirectly through desktopSignInArguments; its argument parsing is directly tested."
     },
     {
       "path": "packages/runtime-official/cursor-worker.ts",

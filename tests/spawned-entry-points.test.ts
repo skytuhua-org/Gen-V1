@@ -1,6 +1,7 @@
 import {existsSync,readdirSync,readFileSync} from 'node:fs';
 import {dirname,relative,resolve,sep} from 'node:path';
 import {expect,it} from 'vitest';
+import ts from 'typescript';
 import inventory from '../scripts/spawned-entry-points.json';
 
 type InventoryEntry={
@@ -41,24 +42,94 @@ function scanSpawnedEntries():string[]{
  const found=new Map<string,string>();
  const relativeUrl=/new\s+URL\s*\(\s*['"](\.{1,2}\/[^'"]+)['"]\s*,\s*import\.meta\.url\s*\)/g;
  const spawnedPythonPath=/['"]((?:packages|apps)\/[^'"]*worker\.py)['"]/g;
+ const repoEntryPath=/['"]((?:apps|packages)\/[^'"]+\.(?:ts|tsx|js|mjs|py|cs|ps1))['"]/g;
+ const files:{file:string;text:string}[]=[];
  for(const base of ['apps','packages']){
   for(const file of walk(resolve(root,base))){
-   if(!sourceExtensions.has(file.slice(file.lastIndexOf('.'))))continue;
-   const text=readFileSync(file,'utf8');
-   const specs=[...text.matchAll(relativeUrl)].map(match=>match[1]);
-   const launchesProcess=/\b(?:spawn|spawnSync|fork|execFile)\s*\(/.test(text);
-   const launchesWorker=/new\s+Worker\s*\(/.test(text);
-   const installsPreload=text.includes('TRUSTED_MODULE_PRELOAD_ARGUMENTS');
-   const add=(spec:string)=>{
-    const path=resolveInsideRepository(spec,file);
-    if(path)found.set(path,posix(relative(root,file)));
+   if(sourceExtensions.has(file.slice(file.lastIndexOf('.'))))files.push({file,text:readFileSync(file,'utf8')});
+  }
+ }
+ const add=(spec:string,owner:string)=>{
+  const path=resolveInsideRepository(spec,owner);
+  if(path)found.set(path,posix(relative(root,owner)));
+ };
+ const addRepoPath=(path:string,owner:string)=>{
+  if(existsSync(resolve(root,path)))found.set(path,posix(relative(root,owner)));
+ };
+ // Sidecar argument helpers are often defined in a small policy module and then
+ // passed to spawn/fork in another file. Parse function and arrow-function
+ // bodies so a multiline helper cannot hide a child entry from this scan.
+ const helperPaths=new Map<string,string[]>();
+ const syntaxKind=(file:string)=>file.endsWith('.tsx')?ts.ScriptKind.TSX:file.endsWith('.js')||file.endsWith('.mjs')?ts.ScriptKind.JS:ts.ScriptKind.TS;
+ const asts=new Map<string,ts.SourceFile>();
+ for(const {file,text} of files){
+  const ast=ts.createSourceFile(file,text,ts.ScriptTarget.Latest,true,syntaxKind(file));
+  asts.set(file,ast);
+  const visit=(node:ts.Node)=>{
+   const addHelper=(name:ts.Identifier|undefined,body:ts.Node|undefined)=>{
+    if(!name||!body)return;
+    const paths=[...body.getText(ast).matchAll(repoEntryPath)].map(match=>match[1]);
+    if(paths.length)helperPaths.set(name.text,[...new Set([...helperPaths.get(name.text)??[],...paths])]);
    };
-   if(launchesProcess||launchesWorker||installsPreload)for(const spec of specs)add(spec);
-   for(const spec of specs)if(/(?:worker|supervisor)\.py$/.test(spec))add(spec);
-   if(launchesProcess){
-    for(const match of text.matchAll(spawnedPythonPath)){
-     if(existsSync(resolve(root,match[1])))found.set(match[1],posix(relative(root,file)));
-    }
+   if(ts.isFunctionDeclaration(node))addHelper(node.name,node.body);
+   if(ts.isVariableDeclaration(node)&&ts.isIdentifier(node.name)&&node.initializer&&(ts.isArrowFunction(node.initializer)||ts.isFunctionExpression(node.initializer)))addHelper(node.name,node.initializer.body);
+   ts.forEachChild(node,visit);
+  };
+  visit(ast);
+ }
+ const joinedEntries=(ast:ts.SourceFile):string[]=>{
+  const entries:string[]=[];
+  const visit=(node:ts.Node)=>{
+   if(ts.isCallExpression(node)&&ts.isIdentifier(node.expression)&&node.expression.text==='join'){
+    for(const arg of node.arguments)if(ts.isStringLiteralLike(arg)&&/^(?:apps|packages)\//.test(arg.text)&&/\.(?:ts|tsx|js|mjs|py|cs|ps1)$/.test(arg.text))entries.push(arg.text);
+   }
+   ts.forEachChild(node,visit);
+  };
+  visit(ast);
+  return entries;
+ };
+ const referencedHelpers=(ast:ts.SourceFile):Set<string>=>{
+  const helpers=new Set<string>(),namedImports=new Map<string,string>(),namespaceImports=new Set<string>();
+  for(const statement of ast.statements){
+   if(!ts.isImportDeclaration(statement)||!statement.importClause)continue;
+   if(statement.importClause.namedBindings){
+    if(ts.isNamespaceImport(statement.importClause.namedBindings))namespaceImports.add(statement.importClause.namedBindings.name.text);
+    if(ts.isNamedImports(statement.importClause.namedBindings))for(const item of statement.importClause.namedBindings.elements)namedImports.set(item.name.text,(item.propertyName??item.name).text);
+   }
+  }
+  const record=(local:string)=>{
+   const imported=namedImports.get(local)??local;
+   if(helperPaths.has(imported))helpers.add(imported);
+  };
+  const visit=(node:ts.Node)=>{
+   if(ts.isIdentifier(node))record(node.text);
+   if(ts.isPropertyAccessExpression(node)&&ts.isIdentifier(node.expression)&&namespaceImports.has(node.expression.text)&&helperPaths.has(node.name.text))helpers.add(node.name.text);
+   ts.forEachChild(node,visit);
+  };
+  visit(ast);
+  return helpers;
+ };
+ for(const {file,text} of files){
+  const specs=[...text.matchAll(relativeUrl)].map(match=>match[1]);
+  const launchesProcess=/\b(?:spawn|spawnSync|fork|execFile)\s*\(/.test(text);
+  const launchesWorker=/new\s+Worker\s*\(/.test(text);
+  const installsPreload=text.includes('TRUSTED_MODULE_PRELOAD_ARGUMENTS');
+  if(launchesProcess||launchesWorker||installsPreload)for(const spec of specs)add(spec,file);
+  // Compiled C# child sources are launcher inputs even when compilation or the
+  // approved executable path is indirect. Treat each source reference as an
+  // entry because omitting it would let child behavior evade test selection.
+  for(const spec of specs)if(spec.endsWith('.cs')||/(?:worker|supervisor)\.py$/.test(spec))add(spec,file);
+  if(launchesProcess){
+   for(const match of text.matchAll(spawnedPythonPath))addRepoPath(match[1],file);
+   // Repo-rooted join(...) literals in a launching file are child executable
+   // arguments or executable payloads (for example the desktop sidecar and
+   // integration provider), not import-graph edges.
+   for(const path of joinedEntries(asts.get(file)!))addRepoPath(path,file);
+   // Follow sidecar-argument helpers referenced by this launching
+   // file. This catches nodeSidecarArguments/desktopSignInArguments without
+   // requiring the policy helper itself to contain the spawn call.
+   for(const helper of referencedHelpers(asts.get(file)!)){
+    for(const path of helperPaths.get(helper)!)addRepoPath(path,file);
    }
   }
  }
@@ -105,16 +176,37 @@ it('registers exactly the spawned entry points detectable in source',()=>{
  expect(typedInventory.entries.map(entry=>entry.path).sort()).toEqual(detected);
 });
 
-it('accepts the two audit-named entries explicitly',()=>{
+it('accepts the audit-named and indirectly constructed entries explicitly',()=>{
  const paths=new Set(typedInventory.entries.map(entry=>entry.path));
- expect(paths.has('packages/runtime-official/history-command.ts')).toBe(true);
- expect(paths.has('packages/runtime/tool-program-worker-child.mjs')).toBe(true);
+ for(const path of [
+  'apps/server/main.ts',
+  'packages/core/windows-appcontainer-launcher.cs',
+  'packages/integrations/promptfoo-provider.mjs',
+  'packages/integrations/python-entry.py',
+  'packages/runtime-login/index.ts',
+  'packages/runtime-official/history-command.ts',
+  'packages/runtime/tool-program-worker-child.mjs',
+ ])expect(paths.has(path),path).toBe(true);
 });
 
 it('fails closed for an unregistered spawned entry',()=>{
  const copy=structuredClone(inventory) as InventoryDocument;
  copy.entries=copy.entries.filter(entry=>entry.path!=='packages/runtime-official/history-command.ts');
  expect(inventoryErrors(copy,detected)).toContain('packages/runtime-official/history-command.ts is spawned but unregistered');
+});
+
+it('fails closed when an indirectly constructed entry is omitted',()=>{
+ for(const path of [
+  'apps/server/main.ts',
+  'packages/core/windows-appcontainer-launcher.cs',
+  'packages/integrations/promptfoo-provider.mjs',
+  'packages/integrations/python-entry.py',
+  'packages/runtime-login/index.ts',
+ ]){
+  const copy=structuredClone(inventory) as InventoryDocument;
+  copy.entries=copy.entries.filter(entry=>entry.path!==path);
+  expect(inventoryErrors(copy,detected),path).toContain(`${path} is spawned but unregistered`);
+ }
 });
 
 it('fails closed for an expired waiver',()=>{
