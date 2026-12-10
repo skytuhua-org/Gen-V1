@@ -7,6 +7,7 @@ import { createHash } from 'node:crypto';
 import type { ApprovedWriteOrigin, Operation, StartRun, Thread } from '../packages/contracts/index.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
+import * as domain from '../packages/capabilities/index.ts';
 
 // Issue #1956 T01 baseline: freeze a temporary store between the prepared,
 // dispatch, recorded-result and publication phases, reopen it through host
@@ -77,6 +78,30 @@ it('restarts an approved-but-undispatched operation through resume', async () =>
   // The recorded receipt is delivered once through the normal outbox path after the active resume turn settles.
   x.finish(x.adapter.runs.at(-1)!);
   await vi.waitFor(() => expect(x.adapter.runs.some(run => run.inputIds?.includes('operation-result:' + op.id))).toBe(true));
+});
+
+it('holds partial file replacement receipts until the approved batch is terminal', async () => {
+  const x = await setup();
+  x.finish(x.adapter.runs.at(-1)!);
+  const preparedRunId = 'write-batch-run';
+  const first = x.seedOp({ kind: 'file.replace', approved: true, preparedRunId }), second = x.seedOp({ kind: 'file.replace', approved: true, preparedRunId });
+  let releaseSecond!: () => void;
+  const secondGate = new Promise<void>(resolve => { releaseSecond = resolve; });
+  vi.spyOn(domain, 'executeDomainOperation').mockImplementation(async op => {
+    x.calls.push(op.id);
+    if (op.id === second.id) await secondGate;
+    return { ok: true };
+  });
+  const firstDispatch = x.service.dispatchOperation(first.id), secondDispatch = x.service.dispatchOperation(second.id);
+  await vi.waitFor(() => expect(x.store.get<Operation>('operation', first.id)?.status).toBe('succeeded'));
+  expect(x.store.get<Record<string, unknown>>('outbox', 'operation-result:' + first.id)).toMatchObject({ status: 'persisted' });
+  await x.service.deliverOutbox(x.threadId);
+  const firstReceiptRun = x.adapter.runs.some(run => run.inputIds?.includes('operation-result:' + first.id));
+  expect(firstReceiptRun).toBe(false);
+  releaseSecond();
+  await Promise.allSettled([firstDispatch, secondDispatch]);
+  await vi.waitFor(() => expect(x.store.get<Operation>('operation', second.id)?.status).toBe('succeeded'));
+  await vi.waitFor(() => expect(x.adapter.runs.some(run => run.inputIds?.includes('operation-result:' + first.id) && run.inputIds?.includes('operation-result:' + second.id))).toBe(true));
 });
 
 it('keeps a recovered in-flight operation under the run controller so Stop still cancels it', async () => {
