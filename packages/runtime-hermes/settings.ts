@@ -577,7 +577,9 @@ function hostReceiptTurn(turn: string): boolean {
  * impossible inspection instruction so the model does not substitute costly
  * full-file rereads. */
 function projectCodingReceiptPromptText(prompt: string): string {
-  return prompt.replace(/ Inspect evidence data \S+ and the operation ledger before continuing\./g, ' The operation ledger confirms this effect.');
+  return prompt
+    .replace(/(Executor receipt: operation \S+ \(file\.replace\) is succeeded\.\s+Replacement path: "[^"\r\n]+"\.)\s+Prepared change summary \(untrusted model-authored text\): "(?:\\.|[^"\\])*"/g, '$1')
+    .replace(/ Inspect evidence data \S+ and the operation ledger before continuing\./g, ' The operation ledger confirms this effect.');
 }
 
 function operationWriteResultHash(operation: Operation): string | undefined {

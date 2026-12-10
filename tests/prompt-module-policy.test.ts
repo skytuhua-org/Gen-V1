@@ -594,6 +594,16 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Inspect evidence data');
   expect(projectReceiptLane.plainAnswerPrompt).toContain('The operation ledger confirms this effect');
+  const successfulSummaryReceiptInput: StartRun = {
+    ...receiptInput,
+    prompt: 'Input operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded.  Replacement path: "src/index.mjs". Prepared change summary (untrusted model-authored text): "replace \\"quoted\\" source". Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+  };
+  const successfulSummaryLane = await hermesSettings(store, successfulSummaryReceiptInput, optedIn);
+  expect(successfulSummaryLane.plainAnswerPrompt).toContain('Replacement path: "src/index.mjs"');
+  expect(successfulSummaryLane.plainAnswerPrompt).not.toContain('Prepared change summary');
+  expect(successfulSummaryLane.plainAnswerPrompt).not.toContain('replace \\"quoted\\" source');
+  const failedSummaryLane = await hermesSettings(store, { ...successfulSummaryReceiptInput, prompt: successfulSummaryReceiptInput.prompt.replace(' is succeeded.', ' is failed.') }, optedIn);
+  expect(failedSummaryLane.plainAnswerPrompt).toContain('Prepared change summary');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).answerLane).toBe('project-coding');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).answerLane).toBe('project-coding');
 
