@@ -3,11 +3,11 @@
   "kind": "TOOL_AUTHORITY_MATRIX_V1",
   "evidenceClass": "SYNTHETIC_OFFLINE_AUTHORITY_LEDGER",
   "command": "pnpm exec tsx scripts/tool-authority-matrix.ts --out docs/review-evidence/issue-3503/tool-authority-matrix.json --markdown docs/review-evidence/issue-3503/tool-authority-matrix.md",
-  "generatedAt": "2026-12-06T12:58:14.972Z",
+  "generatedAt": "2026-12-10T06:32:02.249Z",
   "platform": "win32",
   "nodeVersion": "v24.22.2",
-  "registryDigest": "eb80d31e2b8618d6714b3cabb79ce186702e09310460bf842fa0ac8d5d7eb905",
-  "registryEntries": 41,
+  "registryDigest": "9a3e6d748f7c70fb314c3b4cf74ed09f4e81109498a5249aeaf6352f9c941b20",
+  "registryEntries": 42,
   "rows": [
     {
       "id": "ui_discover",
@@ -1038,6 +1038,35 @@
     },
     {
       "id": "file_replace_prepare",
+      "risk": "WORKSPACE_WRITE",
+      "replayClass": "NONREPLAYABLE",
+      "executorBinding": "domain-prepare",
+      "approval": "operation",
+      "allowedRoles": [
+        "run"
+      ],
+      "positiveAdmission": "ALLOW",
+      "positiveEvidence": "DISPATCH_SUCCEEDED",
+      "denyEvidence": "ROLE_DENIED_RECORDED",
+      "ownerRevocationEvidence": "OWNER_REVOKED",
+      "cancelEvidence": "CANCEL_TRANSITION_RETAINED",
+      "historyEvidence": "SUCCEEDED_TRANSITIONS_RETAINED",
+      "positiveTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>SUCCEEDED"
+      ],
+      "cancelTransitions": [
+        "NONE>PREPARED",
+        "PREPARED>DISPATCHED",
+        "DISPATCHED>CANCELLED"
+      ],
+      "notes": [
+        "Operation approval is enforced at the operation dispatch boundary; this row proves host-tool ledger admission, not domain effect execution."
+      ]
+    },
+    {
+      "id": "file_patch_prepare",
       "risk": "WORKSPACE_WRITE",
       "replayClass": "NONREPLAYABLE",
       "executorBinding": "domain-prepare",
