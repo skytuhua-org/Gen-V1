@@ -346,8 +346,8 @@ it('enforces the bounded project coding write-path allowlist, host hash custody,
  const laneTools=['repository_read','file_replace_prepare','file_patch_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/allowed.mjs']})});
  const hash='a'.repeat(64),readResult={id:'data',threadId:'thread',revision:1,value:{text:'source',sha256:hash,resourceId:'grant',path:'src/allowed.mjs'},provenance:'resource:grant/src/allowed.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
- const calls:{name:string;args:Record<string,unknown>}[]=[];
- f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});return call.name==='repository_read'?readResult:{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:hash,content:'large content'}};},onBeforeInference:()=>{}});
+ const calls:{name:string;args:Record<string,unknown>}[]=[];let failNextWrite=true;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name!=='repository_read'&&failNextWrite){failNextWrite=false;throw new Error('synthetic preparation failure');}return call.name==='repository_read'?readResult:{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:hash,content:'large content'}};},onBeforeInference:()=>{}});
  try{
   await f.runtime.start(run({resources:[grant]}));
   expect(f.start()).toMatchObject({answerLane:'project-coding',maxIterations:8});
@@ -358,16 +358,42 @@ it('enforces the bounded project coding write-path allowlist, host hash custody,
   await expect(hostCall({id:'copied-hash',name:'file_replace_prepare',args:{path:'src/allowed.mjs',expectedSha256:hash},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
   const read=await hostCall({id:'read',name:'repository_read',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
   expect(read).toEqual({value:{text:'source',path:'src/allowed.mjs'}});
+  await expect(hostCall({id:'allowed-failed-preparation',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx})).rejects.toThrow('synthetic preparation failure');
   const prepared=await hostCall({id:'allowed',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
   await hostCall({id:'reread',name:'repository_read',args:{path:'src/allowed.mjs'},ctx});
   const patch=await hostCall({id:'allowed-patch',name:'file_patch_prepare',args:{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}]},ctx}) as Record<string,unknown>;
-  expect(calls.filter(call=>call.name!=='repository_read').map(call=>call.args)).toEqual([{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}],expectedSha256:hash,resourceId:'grant'}]);
+  expect(calls.filter(call=>call.name!=='repository_read').map(call=>call.args)).toEqual([{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}],expectedSha256:hash,resourceId:'grant'}]);
   expect(prepared).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
   expect(patch).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
   expect(prepared.expectedSha256).toBeUndefined();
   expect(patch.expectedSha256).toBeUndefined();
   expect(JSON.stringify(prepared)).not.toContain('large content');
   expect(JSON.stringify(patch)).not.toContain('large content');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('carries host hash custody across an approved write receipt continuation only',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({approvedWriteHooks:true,projectRoot:'C:/repo',settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/one.mjs','docs/notes.md']})});
+ const hashes:Record<string,string>={'src/one.mjs':'a'.repeat(64),'docs/notes.md':'b'.repeat(64)},calls:{name:string;args:Record<string,unknown>}[]=[];
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name==='repository_read'){const path=String(call.args.path),sha256=hashes[path];return{id:'data',threadId:'thread',revision:1,value:{text:'source',sha256,resourceId:'grant',path},provenance:'resource:grant/'+path+'; sha256:'+sha256,createdAt:'2026-01-01T00:00:00Z'};}return{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:String(call.args.path),expectedSha256:String(call.args.expectedSha256),content:'large content'}};},onBeforeInference:()=>{}});
+ try{
+  const first=run({resources:[grant]});await f.runtime.start(first);
+  let ctx={threadId:'thread',runId:'run',epoch:1};
+  await f.source().options.onHostCall!({id:'read-notes',name:'repository_read',args:{path:'docs/notes.md'},ctx});
+  const session=f.start().sessionPath as string;await f.settle();
+  const second=run({runId:'after',epoch:2,inputId:'operation-result:op',sessionPath:session,resources:[grant]}),receipt={operationId:'op',revision:1,inputId:second.inputId,origin:{threadId:'thread',runId:'run',epoch:1,modelId:second.modelId,accountId:null,sessionPath:session,projectId:'project',workspaceId:'workspace',projectRoot:'C:/repo'},delivery:{threadId:'thread',runId:'after',epoch:2},path:'C:/repo/src/one.mjs',sha256:hashes['src/one.mjs'],bytes:1};
+  await f.runtime.start({...second,completedWrites:[receipt]});
+  ctx={threadId:'thread',runId:'after',epoch:2};
+  const prepared=await f.source().options.onHostCall!({id:'write-notes',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx}) as Record<string,unknown>;
+  expect(prepared).toMatchObject({path:'docs/notes.md'});
+  expect(calls.at(-1)?.args).toMatchObject({path:'docs/notes.md',expectedSha256:hashes['docs/notes.md'],resourceId:'grant'});
+  await f.settle();
+  await f.runtime.start({...second,runId:'unrelated',epoch:3,inputId:'new-user-input',completedWrites:undefined});
+  ctx={threadId:'thread',runId:'unrelated',epoch:3};
+  await expect(f.source().options.onHostCall!({id:'write-notes-unrelated',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx})).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
   await f.settle();
  }finally{await f.runtime.dispose();}
 });
