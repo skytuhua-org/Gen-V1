@@ -280,16 +280,23 @@ it('cancels unsent keyboard resize when its split is removed from the layout',as
 it('cancels unsent keyboard resize before a pointer resize takes ownership',async()=>{
  const tab=await page();try{
   await tab.clock.install();await tab.clock.pauseAt(new Date());
-  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  const beforeBox=(await divider.boundingBox())!;await divider.press('ArrowRight');
   await browserExpect(divider).toHaveClass(/is-dragging/);
-  const box=(await divider.boundingBox())!;await tab.mouse.move(box.x+box.width/2,box.y+120);await tab.mouse.down();
+  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuenow'))).toBe(51);
+  await expect.poll(async()=>(await divider.boundingBox())!.x).toBeGreaterThan(beforeBox.x+1);
+  const box=(await divider.boundingBox())!,point={x:box.x+box.width/2,y:box.y+120};
+  await expect.poll(async()=>divider.evaluate((node,position)=>document.elementFromPoint(position.x,position.y)?.closest('.split-divider')===node,point)).toBe(true);
+  await tab.mouse.move(point.x,point.y);await tab.mouse.down();
   await tab.clock.runFor(300);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
   await tab.evaluate(()=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=-1;document.addEventListener('pointermove',event=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=event.clientX;});});
   await tab.mouse.move(box.x+35,box.y+120,{steps:4});
-  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX)).toBeGreaterThanOrEqual(box.x+34);
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX),{timeout:15000}).toBeGreaterThanOrEqual(box.x+34);
   await tab.mouse.up();
-  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  // The pointerup commit rides the real mouse-event path, which is genuinely
+  // async and load-sensitive on CI; the fake clock does not cover it.
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length),{timeout:15000}).toBe(1);
  }finally{await tab.close();}
 });
 it('a settled cancelled keyboard resize cannot clear a newer equal-ratio preview',async()=>{
