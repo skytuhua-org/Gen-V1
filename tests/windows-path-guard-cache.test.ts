@@ -12,6 +12,16 @@ const ownedPaths: string[] = [];
 function temporaryLocalAppData(): string {
   const parent = originalLocalAppData && existsSync(originalLocalAppData) ? originalLocalAppData : 'C:/Users/Administrator/AppData/Local';
   const directory = mkdtempSync(join(parent, 'path-guard-cache-test-'));
+  if (windows) {
+    // Runner/profile ACLs are environment-dependent. Make the owned cache root
+    // deterministic so positive cache probes exercise compilation rather than
+    // accidentally testing the host's inherited broad-write policy.
+    const identity = spawnSync('whoami', [], {encoding: 'utf8', windowsHide: true});
+    const user = identity.status === 0 ? identity.stdout.trim().split(/\r?\n/).pop() : undefined;
+    if (!user) throw new Error('current Windows identity unavailable for cache ACL setup');
+    const hardened = spawnSync('icacls', [directory, '/inheritance:r', '/grant:r', `${user}:F`], {encoding: 'utf8', windowsHide: true});
+    if (hardened.status !== 0) throw new Error(`cache ACL setup failed: ${hardened.stderr || hardened.stdout}`);
+  }
   ownedPaths.push(directory);
   return directory;
 }
@@ -20,6 +30,26 @@ async function selectCommand() {
   vi.resetModules();
   const module = await import('../packages/core/file-access.ts');
   return module.windowsPathGuardCommand();
+}
+
+let compilerProbe: boolean | undefined;
+function guardCompilerAvailable(): boolean {
+  if (compilerProbe !== undefined) return compilerProbe;
+  const root = process.env.SystemRoot ?? 'C:\\Windows';
+  const compiler = join(root, 'Microsoft.NET', 'Framework64', 'v4.0.30319', 'csc.exe');
+  const source = join(import.meta.dirname, '..', 'packages', 'core', 'windows-path-guard.cs');
+  if (!existsSync(compiler) || !existsSync(source)) return compilerProbe = false;
+  const directory = temporaryLocalAppData();
+  const draft = join(directory, 'windows-path-guard.exe');
+  const manifest = join(directory, 'windows-path-guard.exe.manifest');
+  writeFileSync(manifest, '<?xml version="1.0" encoding="utf-8"?><assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0"><application xmlns="urn:schemas-microsoft-com:asm.v3"><windowsSettings><longPathAware xmlns="http://schemas.microsoft.com/SMI/2016/WindowsSettings">true</longPathAware></windowsSettings></application></assembly>');
+  const result = spawnSync(compiler, ['/nologo', '/target:exe', '/platform:x64', '/reference:System.Web.Extensions.dll', `/win32manifest:${manifest}`, `/out:${draft}`, source], {stdio: 'pipe', windowsHide: true, timeout: 15_000});
+  return compilerProbe = !result.error && result.status === 0 && existsSync(draft);
+}
+
+function expectPowerShellFallback(command: {executable: string; args: string[]}) {
+  expect(command.executable.toLowerCase()).toContain('powershell.exe');
+  expect(command.args.join(' ')).toContain('windows-path-guard.ps1');
 }
 
 function sha256(path: string): string {
@@ -56,6 +86,10 @@ describe('Windows path-guard executable cache', () => {
   test('compiles deterministic verified bytes and reselects the valid cache without rewriting it', async () => {
     process.env.LOCALAPPDATA = temporaryLocalAppData();
     const first = await selectCommand();
+    if (!guardCompilerAvailable()) {
+      expectPowerShellFallback(first);
+      return;
+    }
     expect(first.executable).toMatch(/windows-path-guard-[a-f0-9]{64}-[a-f0-9]{64}\.exe$/i);
     expect(existsSync(first.executable)).toBe(true);
     const firstDigest = sha256(first.executable);
@@ -75,6 +109,10 @@ describe('Windows path-guard executable cache', () => {
   test('same-length wrong pre-existing cache bytes are never selected', async () => {
     process.env.LOCALAPPDATA = temporaryLocalAppData();
     const first = await selectCommand();
+    if (!guardCompilerAvailable()) {
+      expectPowerShellFallback(first);
+      return;
+    }
     expect(first.args).toEqual([]);
     const correct = sha256(first.executable);
     writeFileSync(first.executable, Buffer.alloc(lstatSync(first.executable).size, 1));
