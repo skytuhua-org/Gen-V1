@@ -23,6 +23,20 @@ export function githubBlobUrl(owner:string,repo:string,commit:string,path:string
  return 'https://github.com/'+owner+'/'+repo+'/blob/'+commit+'/'+path.split('/').map(encodeURIComponent).join('/');
 }
 
+
+/** Evidence that the last fetch of the current origin produced this exact upstream tip. */
+export function fetchHeadProvesUpstream(fetchHead:string,upstreamOid:string,remoteBranch:string,origin:string):boolean{
+ const wanted=parseGitHubOrigin(origin);if(!wanted)return false;
+ const marker="branch '"+remoteBranch+"' of ";
+ for(const line of fetchHead.split(/\r?\n/)){
+  const parts=line.split('\t'),description=parts.length===2?parts[1]:parts.length===3&&parts[1]==='not-for-merge'?parts[2]:undefined;
+  if(parts[0]!==upstreamOid||!description?.startsWith(marker))continue;
+  const fetched=parseGitHubOrigin(description.slice(marker.length).trim());
+  if(fetched&&fetched.owner.toLowerCase()===wanted.owner.toLowerCase()&&fetched.repo.toLowerCase()===wanted.repo.toLowerCase())return true;
+ }
+ return false;
+}
+
 export type UpstreamResolution={ref:string;refname:string}|{reason:'upstream-not-origin'};
 
 /** R4: configured upstream maps to refs/remotes/origin/<x>; absent config falls

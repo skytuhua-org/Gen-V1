@@ -1,5 +1,5 @@
 import {expect,it} from 'vitest';
-import {gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from '../packages/workspace/github-file-link.ts';
+import {fetchHeadProvesUpstream,gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from '../packages/workspace/github-file-link.ts';
 import {GitHubFileLinkSchema} from '../packages/contracts/github-file-link.ts';
 
 it('parses admitted github.com origins',()=>{
@@ -30,6 +30,14 @@ it('resolves upstream per R4',()=>{
  expect(upstreamRef('main',{remote:'origin',merge:'refs/heads/release'})).toEqual({ref:'refs/remotes/origin/release',refname:'origin/release'});
  expect(upstreamRef('main',{remote:'upstream',merge:'refs/heads/main'})).toEqual({reason:'upstream-not-origin'});
  expect(upstreamRef('main',{remote:'origin'})).toEqual({reason:'upstream-not-origin'});
+});
+it('accepts only fetch-head lines proving the exact current origin upstream tip',()=>{
+ const oid='a'.repeat(40),origin='https://github.com/other/repo.git';
+ expect(fetchHeadProvesUpstream(oid+'\tnot-for-merge\tbranch \'release\' of https://github.com/other/repo.git\n',oid,'release',origin)).toBe(true);
+ expect(fetchHeadProvesUpstream(oid+'\tbranch \'release\' of https://github.com/other/repo.git\n',oid,'release',origin)).toBe(true);
+ expect(fetchHeadProvesUpstream(oid+'\tbranch \'release\' of https://github.com/acme/widgets.git\n',oid,'release',origin)).toBe(false);
+ expect(fetchHeadProvesUpstream(oid+'\tbranch \'other\' of https://github.com/other/repo.git\n',oid,'release',origin)).toBe(false);
+ expect(fetchHeadProvesUpstream('b'.repeat(40)+'\tbranch \'release\' of https://github.com/other/repo.git\n',oid,'release',origin)).toBe(false);
 });
 it('validates the response contract',()=>{
  const ready={state:'ready',url:'https://github.com/acme/widgets/blob/'+'a'.repeat(40)+'/src/x.ts',commit:'a'.repeat(40),repository:'acme/widgets',upstream:'origin/main',path:'src/x.ts'};

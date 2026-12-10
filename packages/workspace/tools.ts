@@ -28,7 +28,7 @@ import {ComparisonSnapshots,comparisonError,comparisonResult,readLocalComparison
 import {GitHistorySnapshots,readHistoryCommit,readHistoryFile,readHistoryPage} from './git-history.ts';
 import {detectRunner,suggestScripts} from './script-suggestions.ts';
 import {type ManagedChildAllocationInput,type ManagedChildWorkspaceBindingV1} from '../contracts/managed-child-workspace.ts';
-import {gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from './github-file-link.ts';
+import {fetchHeadProvesUpstream,gitBlobId,githubBlobUrl,parseGitHubOrigin,upstreamRef} from './github-file-link.ts';
 import type {GitHubFileLink} from '../contracts/github-file-link.ts';
 import { scanWorkspaceBindings, storedWorkspaceBinding, storedWorkspaceCustodyThread, storedWorkspaceGitFamily, storedWorkspaceProject, storedWorkspaceProjectRoot, scanWorkspaceCustodyThreads, scanWorkspaceProjectScripts, invalidWorkspaceCustody } from './workspace-custody-state.ts';
 import {fileReview as extractedFileReview,hash,lsEntries,reviewSnapshotDrift,trackedStatusPorcelain,untrackedDigests,unmerged,worktreeDigests,type FileReviewIdentity,type GitFile,type WorktreeDigestOutcome} from './review-evidence.ts';
@@ -646,14 +646,23 @@ export class ProjectTools{
      if(name==='branch.'+branch+'.remote')config.remote=value;else if(name==='branch.'+branch+'.merge')config.merge=value;}
     const resolution=upstreamRef(branch,config);
     if('reason' in resolution)return{state:'unavailable',reason:resolution.reason,detail:{branch}};
-    if(!bound.workspace){
-     const enrolled=enrolledOrigin?parseGitHubOrigin(enrolledOrigin):null;
-     if(!enrolled||enrolled.owner.toLowerCase()!==parsed.owner.toLowerCase()||enrolled.repo.toLowerCase()!==parsed.repo.toLowerCase())return{state:'unavailable',reason:'no-upstream',detail:{branch,upstream:resolution.refname}};
-    }
+    const upstreamBranch=resolution.ref.slice('refs/remotes/origin/'.length);
     let upstreamOid:string|undefined;
     for(const row of (await git(['for-each-ref','--format=%(refname)%00%(objectname)','refs/remotes/origin/'])).split('\n')){
      const[refname,oid]=row.split('\0');if(refname===resolution.ref&&oid)upstreamOid=oid;}
     if(!upstreamOid)return{state:'unavailable',reason:'no-upstream',detail:{branch}};
+    if(!bound.workspace){
+     const enrolled=enrolledOrigin?parseGitHubOrigin(enrolledOrigin):null;
+     let provenance=!!enrolled&&enrolled.owner.toLowerCase()===parsed.owner.toLowerCase()&&enrolled.repo.toLowerCase()===parsed.repo.toLowerCase();
+     if(!provenance)try{
+      const times=JSON.parse((await readBoundFile(join(metadata,'harness-metadata-times.json'),4096)).toString('utf8')) as {config?:number;fetch_head?:number};
+      if(typeof times.config==='number'&&typeof times.fetch_head==='number'&&times.fetch_head>=times.config){
+       const fetchHead=(await readBoundFile(join(metadata,'FETCH_HEAD'),64*1024)).toString('utf8');
+       provenance=fetchHeadProvesUpstream(fetchHead,upstreamOid,upstreamBranch,origin);
+      }
+     }catch{provenance=false;}
+     if(!provenance)return{state:'unavailable',reason:'no-upstream',detail:{branch,upstream:resolution.refname}};
+    }
     const ahead=(await git(['rev-list','--max-count=1',upstreamOid+'..'+head])).trim();
     if(ahead)return{state:'unavailable',reason:'not-on-upstream',detail:{branch,commit:head.slice(0,7),upstream:resolution.refname}};
     const tree=await git(['--literal-pathspecs','ls-tree','-z','--full-tree',head,'--',relativePath]);

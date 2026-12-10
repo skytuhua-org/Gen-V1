@@ -169,9 +169,9 @@ async function cleanupOwned(root:string,owned:Owned[]){
 async function makeDirectory(path:string,owned?:Owned[]){try{await mkdir(path);if(owned)await remember(path,true,owned);}catch(e){if((e as NodeJS.ErrnoException).code!=='EEXIST')throw e;const s=await lstat(path);if(!s.isDirectory()||s.isSymbolicLink())throw denied();}}
 async function parents(root:string,destination:string,owned?:Owned[]){let current=root;const rel=relative(root,dirname(destination));for(const part of rel?rel.split(sep):[]){current=join(current,part);await makeDirectory(current,owned);}}
 async function writeOwned(path:string,bytes:string,owned:Owned[]){const file=await open(path,'wx',0o600);try{const s=await file.stat({bigint:true});owned.push({path,dev:s.dev,ino:s.ino,directory:false});await file.writeFile(bytes);}finally{await file.close();}}
-async function copyEntries(entries:Map<string,GuardEntry>,destination:string,objects:boolean,signal:AbortSignal,owned?:Owned[],existingObjects?:string){
+async function copyEntries(entries:Map<string,GuardEntry>,destination:string,objects:boolean,signal:AbortSignal,owned?:Owned[],existingObjects?:string,includeFetchHead=false){
  for(const[name,entry]of entries){
-  const allowed=objects?/^objects\/(?:[0-9a-f]{2}\/[0-9a-f]{38}|pack\/pack-[0-9a-f]{40}\.(?:pack|idx|rev))$/.test(name):name==='head'||name==='index'||name==='packed-refs'||/^refs\/(?:heads|tags|remotes)\//.test(name);
+  const allowed=objects?/^objects\/(?:[0-9a-f]{2}\/[0-9a-f]{38}|pack\/pack-[0-9a-f]{40}\.(?:pack|idx|rev))$/.test(name):name==='head'||name==='index'||name==='packed-refs'||(includeFetchHead&&name==='fetch_head'&&entry.size<=64*1024)||/^refs\/(?:heads|tags|remotes)\//.test(name);
   if(!allowed||entry.directory)continue;
   // Existing private object bytes are authoritative. Source filenames are never
   // accepted as evidence of unchanged source bytes and never overwrite them.
@@ -263,10 +263,12 @@ export async function withLegacyGitView<T>(family:PrivateGitFamily,root:string,w
   return await withPathGuard([{path:family.commonDirectory,leaf:false,allowChildWrites:true},{path:join(family.commonDirectory,'objects'),leaf:false,allowChildWrites:true}],active,async()=>{
   if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw denied();
   return capture(root,workspace,active,async({entries,config})=>{
-  const metadata=join(snapshot,'.git');await makeDirectory(metadata,owned);await copyEntries(entries,metadata,false,active,owned);
+  const metadataTimes:Record<string,number>={};
+  for(const name of ['config','fetch_head']){const entry=entries.get(name);if(entry&&!entry.directory)metadataTimes[name]=(await lstat(entry.path)).mtimeMs;}
+  const metadata=join(snapshot,'.git');await makeDirectory(metadata,owned);await copyEntries(entries,metadata,false,active,owned,undefined,true);
   // Incremental source objects stay in this read-only view and never enter the managed family.
   await copyEntries(entries,metadata,true,active,owned,family.commonDirectory);
-  await writeOwned(join(metadata,'config'),legacyViewConfig(config),owned);await makeDirectory(join(metadata,'refs'),owned);await makeDirectory(join(metadata,'objects'),owned);await makeDirectory(join(metadata,'objects','info'),owned);
+  await writeOwned(join(metadata,'config'),legacyViewConfig(config),owned);await writeOwned(join(metadata,'harness-metadata-times.json'),JSON.stringify(metadataTimes),owned);await makeDirectory(join(metadata,'refs'),owned);await makeDirectory(join(metadata,'objects'),owned);await makeDirectory(join(metadata,'objects','info'),owned);
   await writeOwned(join(metadata,'objects','info','alternates'),family.commonDirectory.replaceAll('\\','/')+'/objects\n',owned);
   const rows=(await nativeGit(executable,metadata,snapshot,['ls-files','-z','--stage'],active)).split('\0').filter(Boolean),tracked:GuardEntry[]=[],names=new Set<string>();
   if(rows.length>10000)throw new HarnessError('RESOURCE_LIMIT','Tracked source projection exceeds 10000 entries.');let bytes=0;

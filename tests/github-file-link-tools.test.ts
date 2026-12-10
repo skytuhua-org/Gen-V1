@@ -2,7 +2,7 @@ import Fastify from 'fastify';
 import{mkdirSync}from'node:fs';
 import {afterEach,expect,it,vi} from 'vitest';
 import {execFileSync} from 'node:child_process';
-import {mkdtemp,mkdir,readFile,rm,writeFile,symlink} from 'node:fs/promises';
+import {mkdtemp,mkdir,readFile,rm,utimes,writeFile,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {createHash} from 'node:crypto';
@@ -40,13 +40,18 @@ it('returns a ready permalink for a legacy view whose HEAD sits on the admitted 
  const link=await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'));
  expect(link).toEqual({state:'ready',url:'https://github.com/acme/widgets/blob/'+head+'/one.txt',commit:head,repository:'acme/widgets',upstream:'origin/'+branch,path:'one.txt'});
 },60000);
-it('uses configured upstreams but rejects tracking refs left by a changed origin',async()=>{
+it('uses configured upstreams after a changed origin only with fresh fetch provenance',async()=>{
  const f=await fixture(),head=f.git('rev-parse','HEAD'),branch=f.git('rev-parse','--abbrev-ref','HEAD');
  f.git('config','branch.'+branch+'.remote','origin');f.git('config','branch.'+branch+'.merge','refs/heads/release');
  f.git('update-ref','refs/remotes/origin/release',head);
  expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'acme/widgets',upstream:'origin/release',commit:head});
  f.git('remote','set-url','origin','https://github.com/other/repo.git');
  expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'no-upstream',detail:{branch,upstream:'origin/release'}});
+ await writeFile(join(f.path,'.git','FETCH_HEAD'),head+'\tnot-for-merge\tbranch \'release\' of https://github.com/other/repo.git\n');
+ await utimes(join(f.path,'.git','FETCH_HEAD'),new Date(0),new Date(0));
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toEqual({state:'unavailable',reason:'no-upstream',detail:{branch,upstream:'origin/release'}});
+ await utimes(join(f.path,'.git','FETCH_HEAD'),new Date(),new Date());
+ expect(await f.tools.githubFileLink(f.projectId,undefined,'one.txt',sha256('base\n'))).toMatchObject({state:'ready',repository:'other/repo',upstream:'origin/release',commit:head});
 },60000);
 it('ignores initialized submodule gitlinks while linking unrelated regular files',async()=>{
  const f=await fixture();mkdirSync(join(f.path,'vendor','nested'),{recursive:true});
