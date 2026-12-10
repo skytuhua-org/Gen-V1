@@ -387,9 +387,21 @@ export class ProjectTools{
  async gitReviewOrigin(projectId:string,threadId?:string){return this.exclusive(projectId,async()=>{
   const binding=await this.binding(projectId,threadId),signal=new AbortController().signal;
   if(binding.workspace&&privateFamilyForBinding(this.store,binding.workspace))return this.git(binding.path,['remote','get-url','origin'],signal);
-  // The guarded source config is authoritative on every read: a user may
-  // repoint origin or change branch upstreams after the initial enrollment.
-  await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
+  // The guarded source config is authoritative while source metadata exists:
+  // a user may repoint origin or change branch upstreams after enrollment.
+  // Once the source checkout itself is gone, remote review reads may still use
+  // the Store-attested enrollment without reopening that missing checkout.
+  const family=await importGitFamily(this.store,projectId,binding.path,binding.workspace,this.gitExecutable(),signal);
+  if(!binding.workspace){
+   let missing=false;
+   try{const dot=await lstat(join(binding.path,'.git'));missing=!dot.isDirectory()||dot.isSymbolicLink();}
+   catch(error){if((error as NodeJS.ErrnoException).code==='ENOENT')missing=true;else throw error;}
+   if(missing)return withPathGuard([{path:family.commonDirectory,leaf:false}],signal,async()=>{
+    if(!sameIdentity(await directoryIdentity(family.commonDirectory),family.commonDirectoryIdentity))throw new HarnessError('CAPABILITY_DENIED','Private Git family changed.');
+    if(!family.origin)throw new HarnessError('GITHUB_REMOTE_REQUIRED','Use an enrolled origin hosted on github.com.');
+    return family.origin;
+   });
+  }
   const root=storedWorkspaceProjectRoot(this.store,projectId),expected=binding.workspace?.identity??root?.identity;
   if(!expected)throw new HarnessError('CAPABILITY_DENIED','Project identity is unavailable.');
   const config=await readLegacyGitConfig(binding.path,binding.workspace,signal,expected),origin=config.get('remote.origin.url');
