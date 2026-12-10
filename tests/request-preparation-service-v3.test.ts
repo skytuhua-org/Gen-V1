@@ -264,6 +264,29 @@ it.each(['stop', 'note', 'grant', 'hook assertion'] as const)('revalidates after
   } finally { release(); }
 });
 
+it('batches persisted operation receipts under one exact request-context preparation', async () => {
+  const f = await fixture();
+  await f.message('Bind the model'); await vi.waitFor(() => expect(f.starts).toHaveLength(1));
+  const initial = f.starts[0];
+  f.callbacks().onEvent({ ...initial, type: 'input.processing', inputIds: initial.inputIds });
+  f.callbacks().onEvent({ ...initial, type: 'assistant.message', content: 'initial complete', inputIds: initial.inputIds });
+  f.callbacks().onEvent({ ...initial, type: 'settled' });
+  const first = 'operation-result:one', second = 'operation-result:two';
+  f.store.internal('fixture.operationReceipts', f.thread.id, () => {
+    f.store.put('outbox', first, f.thread.id, { id: first, threadId: f.thread.id, content: 'Executor receipt one', status: 'persisted', runId: null });
+    f.store.put('outbox', second, f.thread.id, { id: second, threadId: f.thread.id, content: 'Executor receipt two', status: 'persisted', runId: null });
+  });
+  await f.service.deliverOutbox(f.thread.id);
+  await vi.waitFor(() => expect(f.starts).toHaveLength(2));
+  const batch = f.starts[1];
+  expect(batch.inputId).toBe(first);
+  expect(batch.inputIds).toEqual([first, second]);
+  expect(batch.requestContext?.requestId).toBeTruthy();
+  const block = 'Input ' + first + ':\nExecutor receipt one\n\nInput ' + second + ':\nExecutor receipt two';
+  expect(batch.prompt).toContain(block);
+  expect(batch.prompt.match(/Input operation-result:/g)).toHaveLength(2);
+});
+
 it('dispatches queued token-bound follow-ups separately without losing later outbox inputs', async () => {
   const f = await fixture(); let release!: () => void;
   const gate = new Promise<void>(done => { release = done; });

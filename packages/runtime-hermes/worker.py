@@ -43,6 +43,7 @@ MAX_FRAME_BYTES = 32 * 1024 * 1024
 CONTROL_METHODS = {"agent.cancel", "agent.dispose"}
 HOST_CALL_TIMEOUT_SECONDS = 120
 SCOPED_WRITE_HANDOFF = "The replacement is prepared for approval. I will confirm the write receipt before calling it complete."
+PROJECT_TEST_HANDOFF = "The repository test is prepared for approval. I will confirm the test receipt before calling it complete."
 def scoped_prepared_replacement(message):
     if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "file_replace_prepare":
         return False
@@ -63,6 +64,62 @@ def scoped_prepared_replacement(message):
     # envelopes instead, so the operation identity and kind are affirmative.
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"file\.replace"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+def project_prepared_test(message):
+    if not isinstance(message, dict) or message.get("role") != "tool" or (message.get("tool_name") or message.get("name")) != "repository_test_prepare":
+        return False
+    content = message.get("content")
+    if not isinstance(content, str):
+        return False
+    try:
+        result = json.loads(content)
+    except Exception:
+        result = None
+    if isinstance(result, dict):
+        if result.get("kind") != "repository.test" or not isinstance(result.get("id"), str):
+            return False
+        return result.get("status") == "prepared" or "status" not in result
+    prefix = content[:4096]
+    return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"repository\.test"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+def scoped_prepare_handoff_terminal(result):
+    if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
+        return False
+    reason = str(result.get("turn_exit_reason") or "")
+    if reason == "pending_tool_result":
+        return True
+    if result.get("failed"):
+        return False
+    return reason.startswith("max_iterations_reached(") or reason.startswith("text_response(")
+def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=False):
+    # The upstream finalizer can overwrite session_persistence_failed to
+    # pending_tool_result after a trailing tool row; the live per-turn flag
+    # preserves that lossy failure custody.
+    if incremental_persistence_failed or not scoped_prepare_handoff_terminal(result):
+        return False
+    messages = result.get("messages") or []
+    # Prepared operations remain in the resumed session history after their
+    # executor receipts arrive. Only a preparation after the latest user input
+    # belongs to this turn; otherwise every receipt continuation would be
+    # overwritten with the original preparation handoff.
+    last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
+    write_indexes = [index for index, message in enumerate(messages) if scoped_prepared_replacement(message)]
+    test_indexes = [index for index, message in enumerate(messages) if project_prepared_test(message)]
+    write_prepared = bool(write_indexes) and max(write_indexes) > last_user
+    test_prepared = bool(test_indexes) and max(test_indexes) > last_user
+    if write_prepared == test_prepared:
+        return False
+    handoff = SCOPED_WRITE_HANDOFF if write_prepared else PROJECT_TEST_HANDOFF
+    for message in reversed(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            message["content"] = handoff
+            break
+    # Upstream stamps the pending-tool recovery as a loop_error before this host
+    # boundary can recognize the prepared operation. A positive handoff is a
+    # coherent non-failure terminal envelope, so those verdict fields must not
+    # survive merely because `failed` was reset.
+    for key in ("error", "failure_reason", "failure_retryable"):
+        result.pop(key, None)
+    result.update(final_response=handoff, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+    return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
     code = "STALE_SKILL"
@@ -191,12 +248,19 @@ class ACPStreamParser:
                 close_at = json_end
                 while close_at < len(self.buffer) and self.buffer[close_at].isspace():
                     close_at += 1
+                raw = self.buffer[:json_end]
                 if not self.buffer.startswith(self.CLOSE, close_at):
                     if final:
-                        # A complete object without its protocol close is still internal syntax.
+                        # A terminal complete object can lose only its protocol close when the
+                        # backend ends generation early. Recover that exact shape; malformed
+                        # JSON and objects followed by any non-whitespace remain internal
+                        # protocol and are never reclassified as calls or public prose.
+                        if close_at == len(self.buffer):
+                            calls, _cleaned = self.extract_tool_calls(self.OPEN + raw + self.CLOSE)
+                            for call in calls:
+                                out.append(("tool_call", call))
                         self.buffer = ""
                     break
-                raw = self.buffer[:json_end]
                 calls, _cleaned = self.extract_tool_calls(self.OPEN + raw + self.CLOSE)
                 # Valid calls are typed. Malformed closed blocks are consumed as protocol
                 # either way; text after the close delimiter remains public.
@@ -435,6 +499,107 @@ class Worker:
             import agent.prompt_builder as prompt_builder
             prompt_builder.build_environment_hints = lambda: ""
         if agent_config.get("prompt_compression") is True:
+            import agent.acp_client as acp_client
+            # The internal harness transport supplies the task and tool contract;
+            # the generic backend preamble is redundant wrapper input.
+            acp_client._PROMPT_PREAMBLE = ()
+            import agent.acp_openai_bridge as acp_openai_bridge
+            verbose_tool_bridge_sections = acp_openai_bridge.render_tool_bridge_sections
+
+            def compressed_scalar_schema(schema):
+                if not isinstance(schema, dict):
+                    return None
+                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                if any(key not in allowed for key in schema):
+                    return None
+                types = schema.get("type")
+                if isinstance(types, str):
+                    types = [types]
+                names = {"integer": "int", "boolean": "bool", "number": "number", "string": "string", "null": "null"}
+                if not isinstance(types, list) or not types or any(value not in names for value in types):
+                    return None
+                rendered = "|".join(names[value] for value in types)
+                if "const" in schema:
+                    const = json.dumps(schema["const"], ensure_ascii=False, separators=(",", ":"))
+                    if len(const) > 48:
+                        return None
+                    rendered += "=" + const
+                if "enum" in schema:
+                    values = schema["enum"]
+                    if not isinstance(values, list) or not values or len(values) > 6:
+                        return None
+                    enum = "|".join(json.dumps(value, ensure_ascii=False, separators=(",", ":")) for value in values)
+                    if len(enum) > 64:
+                        return None
+                    rendered += "=" + enum
+                minimum, maximum = schema.get("minimum"), schema.get("maximum")
+                if minimum is not None or maximum is not None:
+                    if minimum is not None and maximum is not None:
+                        rendered += f" {minimum}..{maximum}"
+                    elif minimum is not None:
+                        rendered += f" >={minimum}"
+                    else:
+                        rendered += f" <={maximum}"
+                min_length, max_length = schema.get("minLength"), schema.get("maxLength")
+                if min_length is not None or max_length is not None:
+                    if min_length is not None and max_length is not None:
+                        rendered += f" len{min_length}..{max_length}"
+                    elif min_length is not None:
+                        rendered += f" len>={min_length}"
+                    else:
+                        rendered += f" len<={max_length}"
+                if pattern := schema.get("pattern"):
+                    if not isinstance(pattern, str) or len(pattern) > 48 or "\n" in pattern:
+                        return None
+                    rendered += " pattern:" + json.dumps(pattern, ensure_ascii=False, separators=(",", ":"))
+                if fmt := schema.get("format"):
+                    if not isinstance(fmt, str) or len(fmt) > 32:
+                        return None
+                    rendered += " format:" + fmt
+                return rendered
+
+            def compressed_tool_spec(spec):
+                parameters = spec.get("parameters")
+                if not isinstance(parameters, dict) or parameters.get("type") != "object" or parameters.get("additionalProperties") not in (None, True, False):
+                    return None
+                if any(key not in {"type", "properties", "required", "additionalProperties"} for key in parameters):
+                    return None
+                properties = parameters.get("properties", {})
+                raw_required = parameters.get("required", [])
+                if not isinstance(properties, dict) or len(properties) > 8 or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in properties):
+                    return None
+                if not isinstance(raw_required, list) or any(not isinstance(name, str) or name not in properties for name in raw_required):
+                    return None
+                required = set(raw_required)
+                parts = []
+                property_order = list(properties)
+                for name in sorted(properties, key=lambda value: (value not in required, property_order.index(value))):
+                    schema = properties[name]
+                    rendered = compressed_scalar_schema(schema)
+                    if rendered is None:
+                        return None
+                    parts.append(name + ("" if name in required else "?") + ":" + rendered)
+                if parameters.get("additionalProperties") is not False:
+                    parts.append("...")
+                description = re.sub(r"\s+", " ", str(spec.get("description") or "")).strip()
+                return str(spec.get("name") or "") + "(" + "; ".join(parts) + ")" + (": " + description if description else "")
+
+            def compressed_tool_bridge_sections(tools, tool_choice=None, *, allowlist=None):
+                specs = acp_openai_bridge.tool_specs_from_openai_tools(tools, allowlist=allowlist)
+                lines = []
+                for spec in specs:
+                    line = compressed_tool_spec(spec)
+                    if line is None or not spec.get("name"):
+                        return verbose_tool_bridge_sections(tools, tool_choice, allowlist=allowlist)
+                    lines.append(line)
+                sections = []
+                if lines:
+                    sections.append('Tools; emit only <tool_call>{"id":"1","type":"function","function":{"name":"NAME","arguments":"JSON"}}</tool_call>; arguments is a JSON string. Argument lists are closed unless ... is shown.\n' + "\n".join(lines))
+                if tool_choice is not None:
+                    sections.append(f"Tool choice hint: {json.dumps(tool_choice, ensure_ascii=False)}")
+                return sections
+
+            acp_client._render_tool_bridge_sections = compressed_tool_bridge_sections
             import agent.system_prompt as system_prompt
             system_prompt.DEFAULT_AGENT_IDENTITY = (
                 "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
@@ -934,6 +1099,8 @@ class Worker:
                 return result if isinstance(result, str) else json.dumps(result, ensure_ascii=False, separators=(",", ":"))
             self.registry.register(name=name, toolset="harness", schema=schema, handler=handler)
             self.host_names.add(name)
+        from toolsets import create_custom_toolset
+        create_custom_toolset("harness", "Host-granted tools", tools=sorted(self.host_names))
 
     def start(self, params):
         with self.state_lock:
@@ -1022,12 +1189,14 @@ class Worker:
             if self.cancelled.is_set():
                 data["cancelled"] = True
                 return
-            if params.get("answerLane") == "scoped-coding" and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
+            if params.get("answerLane") in ("scoped-coding", "project-coding") and getattr(self.agent, "_scoped_coding_budget_wrapped", False) is not True:
                 original_budget_fallback = self.agent._handle_max_iterations
                 def scoped_budget_fallback(messages, api_call_count, _original=original_budget_fallback):
                     last = messages[-1] if messages else None
                     if scoped_prepared_replacement(last):
                         return SCOPED_WRITE_HANDOFF
+                    if project_prepared_test(last):
+                        return PROJECT_TEST_HANDOFF
                     return _original(messages, api_call_count)
                 self.agent._handle_max_iterations = scoped_budget_fallback
                 self.agent._scoped_coding_budget_wrapped = True
@@ -1047,16 +1216,8 @@ class Worker:
             finally:
                 finish_writes()
                 self.foreground_active = False
-            exit_reason = str(result.get("turn_exit_reason") or "")
-            if params.get("answerLane") == "scoped-coding" and (exit_reason == "pending_tool_result" or exit_reason.startswith("max_iterations_reached(")):
-                messages = result.get("messages") or []
-                prepared = any(scoped_prepared_replacement(message) for message in messages)
-                if prepared:
-                    for message in reversed(messages):
-                        if isinstance(message, dict) and message.get("role") == "assistant":
-                            message["content"] = SCOPED_WRITE_HANDOFF
-                            break
-                    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+            if params.get("answerLane") in ("scoped-coding", "project-coding"):
+                canonicalize_scoped_prepared_result(result, bool(getattr(self.agent, "_incremental_persistence_failed", False)))
             result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
             self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages
             data["result"] = result

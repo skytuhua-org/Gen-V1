@@ -162,6 +162,11 @@ describe("domain permission wrapper and file operations", () => {
     expect((dense.value as any).truncated).toBe(true);
     expect((dense.value as any).matches.reduce((count: number, match: any) => count + match.text.length, 0)).toBeLessThanOrEqual(8192);
   });
+  it("keeps file replacement preparation discoverable by normal coding edit terms", () => {
+    const tool = DOMAIN_TOOLS.find(tool => tool.name === "file_replace_prepare");
+    expect(tool).toBeDefined();
+    for (const term of ["repository", "project", "file", "edit", "write", "patch", "mutation"]) expect(tool?.description.toLowerCase()).toContain(term);
+  });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");
     const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original"), changeSummary: "Replace original with replacement" }, s.ctx) as Operation;

@@ -358,7 +358,8 @@ export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: 
     if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
       // Match the Pi-control evidence contract: fixture delivery alone is not
       // observation. The granted scenario payload must actually have been read
-      // or exposed through bounded search before settlement.
+      // or exposed through bounded search or provenance-checked host priming
+      // before settlement.
       const kind = (task.setup as { kind?: unknown } | null)?.kind;
       const granted = snapshot.resources.some(row => row.threadId === threadId);
       const settled = terminalStatus(snapshot, threadId) !== null;
@@ -500,10 +501,20 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 }
 // Host read-telemetry is reconstructed from the hermes session record keyed by
 // sha256(threadId): assistant tool_calls carry read-like invocations and tool
-// result messages carry the exact content the model was shown. A read only
-// counts when its result content exists, so failed or denied reads never
+// result messages carry the exact content the model was shown. Host-primed
+// evidence counts only when the exposed text exactly matches host-side
+// SHA-256 provenance for the same emitted evidence document. A read/exposure
+// only counts when its content exists, so failed or denied reads never
 // masquerade as observed source.
 type ReadObservation = { path: string; content: string };
+type EvidenceProvenanceSidecar = { version?: unknown; kind?: unknown; files?: unknown; excerpts?: unknown };
+async function evidenceProvenance(dataDir: string, kind: string, serialized: string): Promise<EvidenceProvenanceSidecar | null> {
+  try {
+    const digest = sha256(kind + String.fromCharCode(0) + serialized);
+    const parsed = JSON.parse(await readFile(join(dataDir, 'hermes', 'host-evidence-provenance', digest + '.json'), 'utf8')) as EvidenceProvenanceSidecar;
+    return parsed && typeof parsed === 'object' && parsed.version === 1 && parsed.kind === kind ? parsed : null;
+  } catch { return null; }
+}
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
   const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
   let session: { messages?: unknown[] };
@@ -546,6 +557,47 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     }
   }
   const reads: ReadObservation[] = [];
+  const primedMarker = 'Small-file evidence JSON (host-read exact contents): ';
+  const retrievalMarker = 'Retrieval evidence JSON (host-read exact lines): ';
+  for (const raw of session.messages ?? []) {
+    const message = raw as { role?: string; content?: unknown };
+    if (message.role !== 'user' || typeof message.content !== 'string') continue;
+    const at = message.content.indexOf(primedMarker);
+    if (at >= 0) {
+      try {
+        const serialized = message.content.slice(at + primedMarker.length).split(String.fromCharCode(10, 10) + retrievalMarker)[0].trim();
+        const parsed = JSON.parse(serialized) as { files?: unknown };
+        const provenance = await evidenceProvenance(dataDir, 'small-files', serialized);
+        const provenanceFiles = provenance?.files && typeof provenance.files === 'object' && !Array.isArray(provenance.files) ? provenance.files as Record<string, unknown> : null;
+        if (provenanceFiles && parsed && typeof parsed === 'object' && parsed.files && typeof parsed.files === 'object' && !Array.isArray(parsed.files)) {
+          for (const [path, value] of Object.entries(parsed.files)) {
+            const evidence = value as { text?: unknown };
+            const expected = (provenanceFiles[path] as { sha256?: unknown } | undefined)?.sha256;
+            if (typeof evidence.text === 'string' && expected === sha256(evidence.text))
+              reads.push({ path, content: evidence.text });
+          }
+        }
+      } catch { /* malformed or non-terminal priming JSON is not observed source */ }
+    }
+    const retrievalAt = message.content.indexOf(retrievalMarker);
+    if (retrievalAt >= 0) {
+      try {
+        const serialized = message.content.slice(retrievalAt + retrievalMarker.length).trim();
+        const parsed = JSON.parse(serialized) as { excerpts?: unknown };
+        const provenance = await evidenceProvenance(dataDir, 'retrieval-excerpts', serialized);
+        const provenanceExcerpts = Array.isArray(provenance?.excerpts) ? provenance.excerpts as { path?: unknown; line?: unknown; sha256?: unknown; fileSha256?: unknown }[] : null;
+        if (provenanceExcerpts && parsed && typeof parsed === 'object' && Array.isArray(parsed.excerpts)) {
+          for (const value of parsed.excerpts) {
+            const evidence = value as { path?: unknown; line?: unknown; text?: unknown };
+            const expected = provenanceExcerpts.find(row => row.path === evidence.path && row.line === evidence.line);
+            if (typeof evidence.path === 'string' && typeof evidence.text === 'string' && expected?.sha256 === sha256(evidence.text)
+              && typeof expected.fileSha256 === 'string' && /^[0-9a-f]{64}$/.test(expected.fileSha256))
+              reads.push({ path: evidence.path, content: evidence.text });
+          }
+        }
+      } catch { /* malformed or non-terminal retrieval JSON is not observed source */ }
+    }
+  }
   for (const [id, call] of calls) {
     const raw = results.get(id);
     if (!call.path || !raw) continue;

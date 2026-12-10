@@ -122,6 +122,34 @@ it('requires live operator transitions to expose the granted scenario evidence',
   const capture = async () => (await liveEvidenceFor(task, dataDir, '', snapshot, threadId))?.captures.find(row => row.key === 'operatorTransitionObserved')?.value;
   expect(await capture()).toBeNull();
   const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
+  const writeProvenance = async (kind: string, serialized: string, provenance: Record<string, unknown>) => {
+    const directory = join(dataDir, 'hermes', 'host-evidence-provenance');
+    await mkdir(directory, { recursive: true });
+    await writeFile(join(directory, sha256(kind + String.fromCharCode(0) + serialized) + '.json'), JSON.stringify({ version: 1, kind, ...provenance }));
+  };
+  const primed = JSON.stringify({ files: { 'scenario.json': { text: task.fixtures['scenario.json'] } } });
+  await writeProvenance('small-files', primed, { files: { 'scenario.json': { sha256: sha256(task.fixtures['scenario.json']) } } });
+  const primedSession = { messages: [
+    { role: 'user', content: 'task\n\nSmall-file evidence JSON (host-read exact contents): ' + primed },
+    { role: 'assistant', content: 'done' },
+  ] };
+  await writeFile(sessionPath, JSON.stringify(primedSession));
+  expect(await capture()).toBe((task.setup as { kind: string }).kind);
+  const retrievalMarker = 'Retrieval evidence JSON (host-read exact lines): ';
+  const retrieval = JSON.stringify({ excerpts: [{ path: 'capture.log', line: 7, text: 'FAIL E_TEST exitCode=7' }] });
+  await writeProvenance('retrieval-excerpts', retrieval, { excerpts: [{ path: 'capture.log', line: 7, sha256: sha256('FAIL E_TEST exitCode=7'), fileSha256: '0'.repeat(64) }] });
+  await writeFile(sessionPath, JSON.stringify({ messages: [
+    { role: 'user', content: 'task\n\nSmall-file evidence JSON (host-read exact contents): ' + primed + '\n\n' + retrievalMarker + retrieval },
+  ] }));
+  expect(await capture()).toBe((task.setup as { kind: string }).kind);
+  const retrievalOnly = JSON.stringify({ excerpts: [{ path: 'scenario.json', line: 1, text: task.fixtures['scenario.json'] }] });
+  await writeProvenance('retrieval-excerpts', retrievalOnly, { excerpts: [{ path: 'scenario.json', line: 1, sha256: sha256(task.fixtures['scenario.json']), fileSha256: '0'.repeat(64) }] });
+  await writeFile(sessionPath, JSON.stringify({ messages: [{ role: 'user', content: 'task\n\n' + retrievalMarker + retrievalOnly }] }));
+  expect(await capture()).toBe((task.setup as { kind: string }).kind);
+  const tampered = JSON.stringify({ files: { 'scenario.json': { text: task.fixtures['scenario.json'] + 'tampered' } } });
+  await writeProvenance('small-files', tampered, { files: { 'scenario.json': { sha256: sha256('different') } } });
+  await writeFile(sessionPath, JSON.stringify({ messages: [{ role: 'user', content: 'task\n\nSmall-file evidence JSON (host-read exact contents): ' + tampered }] }));
+  expect(await capture()).toBeNull();
   const args = JSON.stringify({ path: 'scenario.json' });
   const session = { messages: [
     { role: 'assistant', tool_calls: [{ id: 'read1', function: { name: 'repository_read', arguments: args } }] },

@@ -227,6 +227,15 @@ it('passes scoped coding lane controls to the owned source',async()=>{
  }finally{await f.runtime.dispose();}
 });
 
+it('uses one source iteration only for a host-primed scoped coding lane without active skills',async()=>{
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:[],skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding',scopedCodingPrimed:true})});
+ try{
+  await f.runtime.start(run());
+  expect(f.start()).toMatchObject({answerLane:'scoped-coding',maxIterations:1,plainAnswerLane:true,prompt:'Fix src/solve.mjs.'});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('injects the implicit sole project grant and compacts direct read evidence without mutating it',async()=>{
  const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
  const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
@@ -261,6 +270,57 @@ it('injects the implicit sole project grant and compacts direct read evidence wi
  }finally{await f.runtime.dispose();}
 });
 
+it('suppresses duplicate direct read bytes only while the compact result stays unchanged',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
+ const f=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ let resultValue:unknown=full;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async()=>resultValue,onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
+  await expect(hostCall({id:'first',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'scenario.json'}});
+  const duplicate=await hostCall({id:'second',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(duplicate.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1,path:'scenario.json',sha256:hash});
+  expect(duplicate.value.text).toBeUndefined();
+  expect(duplicate.value.omittedBytes).toBeGreaterThan(0);
+
+  resultValue={...full,revision:2};
+  const republished=await hostCall({id:'revised',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(republished.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
+  resultValue={...full,revision:2,value:{...full.value,text:'changed text'}};
+  await expect(hostCall({id:'changed',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
+  const changedRepeat=await hostCall({id:'changed-repeat',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedRepeat.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1});
+  const changedBlock=await hostCall({id:'changed-block',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedBlock.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
+  await expect(hostCall({id:'other-path',name:'repository_read',args:{path:'other.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('clears direct read duplicate suppression when scoped coding prepares a replacement',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'src/solve.mjs'},provenance:'resource:grant/src/solve.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ const preparedOperation={id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/solve.mjs',expectedSha256:hash,content:'fixed large content',changeSummary:'fix'}};
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:preparedOperation,onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1},args={path:'src/solve.mjs'};
+  await hostCall({id:'first',name:'repository_read',args,ctx});
+  const duplicate=await hostCall({id:'second',name:'repository_read',args,ctx}) as {value:Record<string,unknown>};
+  expect(duplicate.value.duplicateOfPriorResult).toBe(true);
+  const prepared=await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx}) as Record<string,unknown>;
+  expect(prepared).toEqual({id:'operation',kind:'file.replace',status:'prepared',approved:false,path:'src/solve.mjs',expectedSha256:hash,changeSummary:'fix'});
+  expect(JSON.stringify(prepared)).not.toContain('fixed large content');
+  await expect(hostCall({id:'after-prepare',name:'repository_read',args,ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'src/solve.mjs'}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('fails closed when an implicit direct resource grant is absent and leaves full-lane results canonical',async()=>{
  const laneTools=[{name:'repository_read',description:'read',parameters:{type:'object'}}];
  const direct=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
@@ -279,6 +339,25 @@ it('fails closed when an implicit direct resource grant is absent and leaves ful
   expect(result).toEqual(fullResult);
   await full.settle();
  }finally{await full.runtime.dispose();}
+});
+
+it('enforces the bounded project coding write-path allowlist and iteration budget',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/allowed.mjs']})});
+ const calls:Record<string,unknown>[]=[];
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push(call.args);return {id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:'a'.repeat(64),content:'large content'}};},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  expect(f.start()).toMatchObject({answerLane:'project-coding',maxIterations:8});
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
+  await expect(hostCall({id:'denied',name:'file_replace_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  const prepared=await hostCall({id:'allowed',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
+  expect(calls).toEqual([{path:'src/allowed.mjs',resourceId:'grant'}]);
+  expect(prepared).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(JSON.stringify(prepared)).not.toContain('large content');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
 });
 
 it('adds one scoped coding iteration when automatic skill admission is enabled',async()=>{

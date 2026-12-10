@@ -88,6 +88,12 @@ def scripted_acp() -> None:
                     "help": "Hermes configuration or troubleshooting" in prompt,
                     "profile": "Active isolated Hermes profile" in prompt,
                     "timestamp": "Conversation started:" in prompt,
+                    "acpPreamble": "active ACP agent backend" in prompt,
+                    "toolContract": "Available tools (OpenAI function schema)." in prompt or "Tools; emit only <tool_call>" in prompt,
+                    "compactToolContract": "Tools; emit only <tool_call>" in prompt,
+                    "compactToolSchema": "host_gate(...): A fixture gate" in prompt,
+                    "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
+                    "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -149,6 +155,28 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
 
+    def test_terminal_complete_tool_json_recovers_missing_close_delimiter(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"path": "scenario.json"})}})
+        out = self.parse(['safe <tool_call>' + body])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].function.name, 'repository_read')
+        self.assertEqual(calls[0].function.arguments, '{"path": "scenario.json"}')
+
+    def test_missing_close_delimiter_does_not_recover_malformed_or_nonterminal_json(self):
+        valid = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}})
+        nonterminal = self.parse(['safe <tool_call>' + valid + ' trailing'])
+        self.assertEqual(''.join(value for kind, value in nonterminal if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in nonterminal if kind == 'tool_call'])
+        incomplete = self.parse(['safe <tool_call>' + valid[:-1]])
+        self.assertEqual(''.join(value for kind, value in incomplete if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in incomplete if kind == 'tool_call'])
+        invalid_call = valid.replace('"repository_read"', '7')
+        malformed = self.parse(['safe <tool_call>' + invalid_call])
+        self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
     def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
         out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {"a":"<", "b":1} after')
@@ -196,6 +224,99 @@ class ACPStreamParserFixture(unittest.TestCase):
         visible = self.worker_module.scrub_stream_text(scrubber, '<think>İ private</think>İstanbul answer')
         visible += self.worker_module.scrub_stream_text(scrubber, '', flush=True)
         self.assertEqual(visible, 'İstanbul answer')
+
+    def test_scoped_prepare_handoff_terminal_gate_preserves_failure_custody(self):
+        allowed = self.worker_module.scoped_prepare_handoff_terminal
+        for reason in ('text_response(finish_reason=stop)', 'max_iterations_reached(2/2)'):
+            self.assertTrue(allowed({'turn_exit_reason': reason, 'failed': False, 'interrupted': False, 'partial': False}), reason)
+        self.assertTrue(allowed({'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': False, 'partial': False}))
+        self.assertFalse(allowed({'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'pending_tool_result', 'failed': True, 'partial': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'max_iterations_reached(2/2)', 'partial': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'local_processing_error(disk)', 'failed': True}))
+        self.assertFalse(allowed({'turn_exit_reason': 'interrupted_by_user', 'interrupted': True}))
+
+    def test_pending_tool_result_production_shape_canonicalizes_prepared_replacement(self):
+        handoff = self.worker_module.SCOPED_WRITE_HANDOFF
+        prepared = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-one', 'kind': 'file.replace', 'status': 'prepared'})}
+        assistant = {'role': 'assistant', 'content': 'unexpected scoped final'}
+        result = {'messages': [assistant, prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': '',
+                  'error': 'No reply: the turn stopped while a tool result was still pending. Send `continue` to let the model summarize.',
+                  'failure_reason': 'loop_error', 'failure_retryable': True}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(result))
+        self.assertEqual(result['final_response'], handoff)
+        self.assertEqual(assistant['content'], handoff)
+        self.assertEqual(result['turn_exit_reason'], 'prepared_operation_handoff')
+        self.assertTrue(result['completed'])
+        self.assertFalse(result['failed'])
+        self.assertNotIn('error', result)
+        self.assertNotIn('failure_reason', result)
+        self.assertNotIn('failure_retryable', result)
+        upstream_silent_stop = 'No reply: the turn stopped while a tool result was still pending. Send `continue` to let the model summarize.'
+        persistence_failure = {'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                               'interrupted': False, 'partial': False, 'completed': False, 'final_response': upstream_silent_stop,
+                               'error': upstream_silent_stop, 'failure_reason': 'loop_error', 'failure_retryable': True}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(persistence_failure, incremental_persistence_failed=True))
+        self.assertEqual(persistence_failure['final_response'], upstream_silent_stop)
+        self.assertTrue(persistence_failure['failed'])
+        self.assertEqual(persistence_failure['error'], upstream_silent_stop)
+        self.assertEqual(persistence_failure['failure_reason'], 'loop_error')
+        self.assertTrue(persistence_failure['failure_retryable'])
+        self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
+
+        completion = 'The approved replacement is written.'
+        receipt_continuation = {'messages': [
+            {'role': 'user', 'content': 'repair the file'}, dict(assistant), dict(prepared),
+            {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is succeeded.'},
+            {'role': 'assistant', 'content': completion},
+        ], 'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': False,
+            'interrupted': False, 'partial': False, 'completed': True, 'final_response': completion}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(receipt_continuation))
+        self.assertEqual(receipt_continuation['final_response'], completion)
+
+
+    def test_pending_tool_result_canonicalizes_prepared_repository_test(self):
+        handoff = self.worker_module.PROJECT_TEST_HANDOFF
+        prepared = {'role': 'tool', 'tool_name': 'repository_test_prepare', 'content': json.dumps({'id': 'operation-test', 'kind': 'repository.test', 'status': 'prepared'})}
+        assistant = {'role': 'assistant', 'content': 'test is ready'}
+        result = {'messages': [assistant, prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                  'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(result))
+        self.assertEqual(result['final_response'], handoff)
+        self.assertEqual(assistant['content'], handoff)
+        mixed = {'messages': [dict(assistant), dict(prepared), {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}],
+                 'turn_exit_reason': 'pending_tool_result', 'failed': True, 'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(mixed))
+
+        completion = 'The repository test passed; the repair is complete.'
+        receipt_continuation = {'messages': [
+            {'role': 'user', 'content': 'repair the project'}, dict(assistant), dict(prepared),
+            {'role': 'user', 'content': 'Executor receipt: operation operation-test (repository.test) is succeeded.'},
+            {'role': 'assistant', 'content': completion},
+        ], 'turn_exit_reason': 'text_response(finish_reason=stop)', 'failed': False,
+            'interrupted': False, 'partial': False, 'completed': True, 'final_response': completion}
+        self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(receipt_continuation))
+        self.assertEqual(receipt_continuation['final_response'], completion)
+
+
+    def test_host_tools_create_a_resolvable_harness_toolset(self):
+        from tools.registry import registry
+        from toolsets import resolve_toolset
+        worker = self.worker_module.Worker()
+        worker.registry = registry
+        try:
+            worker.register_host_tools([{'name': 'repository_read', 'description': 'fixture read', 'parameters': {'type': 'object', 'properties': {}}}])
+            self.assertIn('repository_read', resolve_toolset('harness'))
+            worker.register_host_tools([])
+            self.assertNotIn('repository_read', resolve_toolset('harness'))
+        finally:
+            for name in list(worker.host_names):
+                registry.deregister(name)
+            worker.host_names.clear()
 
 
 class ContextCaptureFixture(unittest.TestCase):
@@ -625,15 +746,35 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(report["usage"]["verified-source"]["created_by"], "learn")
 
     def test_plain_answer_lane_removes_irrelevant_upstream_prompt_sections(self):
-        self.hello(config={"agent": {"prompt_compression": True}, "auxiliary": {"background_review": {"enabled": False}}})
+        self.hello(config={"agent": {"prompt_compression": True}, "tools": {"tool_search": {"enabled": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
+        tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
+            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}},
+            {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},
+        ], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
+        self.request("agent.start", tool_params)
+        tool_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
+        self.assertFalse(tool_shape["acpPreamble"])
+        self.assertTrue(tool_shape["toolContract"])
+        self.assertTrue(tool_shape["compactToolContract"])
+        self.assertTrue(tool_shape["compactToolSchema"])
+        self.assertTrue(tool_shape["compactConstraintSchema"])
+        self.assertFalse(tool_shape["verboseToolSchema"])
+        fallback_params = dict(tool_params)
+        fallback_params["ctx"] = {"threadId": "fallback-tool-shape", "runId": "four"}
+        fallback_params["sessionPath"] = self.session_path("fallback-tool-shape")
+        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "properties": {"value": {"type": "string"}}}}}}]
+        self.request("agent.start", fallback_params)
+        fallback_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
+        self.assertFalse(fallback_shape["compactToolContract"])
+        self.assertTrue(fallback_shape["verboseToolSchema"])
 
     def test_scoped_coding_lane_caps_preparation_and_uses_fresh_receipt_inference(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
@@ -650,6 +791,8 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(first["result"]["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.", json.dumps({"calls": self.host_calls, "messages": first["result"].get("messages"), "result": {key: first["result"].get(key) for key in ("turn_exit_reason", "failed", "completed")}}, default=str)[:4000])
         self.assertTrue(first["result"]["completed"])
         self.assertEqual(first["result"]["turn_exit_reason"], "prepared_operation_handoff")
+        for key in ("error", "failure_reason", "failure_retryable"):
+            self.assertNotIn(key, first["result"])
         self.assertLess(self.host_calls.index("repository_read"), self.host_calls.index("file_replace_prepare"))
         saved = json.loads(Path(params["sessionPath"]).read_text(encoding="utf8"))
         initial_count = len(saved["messages"])
@@ -666,6 +809,23 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(len(saved["messages"]), initial_count + 2)
         self.assertEqual(saved["messages"][0]["content"], "SCOPED_WRITE_FIXTURE")
         self.assertEqual(saved["messages"][-2]["content"], "SCOPED_RECEIPT_FIXTURE")
+
+    def test_scoped_coding_lane_canonicalizes_prepared_normal_completion(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "scoped-write-normal-completion"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_FIXTURE", "hostTools": tools,
+                  "maxIterations": 3, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "scoped-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertTrue(result["completed"])
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        for key in ("error", "failure_reason", "failure_retryable"):
+            self.assertNotIn(key, result)
 
     def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
