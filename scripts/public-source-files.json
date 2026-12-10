@@ -2517,6 +2517,7 @@
     "plugins/personal-visuals/src/jsx-runtime.ts",
     "plugins/personal-visuals/src/react.ts",
     "plugins/personal-visuals/src/runtime.ts",
+    "plugins/personal-visuals/src/visual-canvas.tsx",
     "plugins/personal-visuals/src/visuals.css",
     "plugins/personal-visuals/tsconfig.json",
     "plugins/personal-visuals/vendor/gen-v1-plugin-api-1.1.0.tgz",
