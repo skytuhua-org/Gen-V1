@@ -60,10 +60,10 @@ const STAGING_NAME = /^\.[0-9a-f]{64}\.[0-9a-f-]+\.tmp$/;
 const TRASH_NAME = /^\.trash\.[0-9a-f-]+$/;
 
 export const STORAGE_GC_MATURITY_MS = 24 * 60 * 60 * 1000;
-export const STORAGE_GC_SETTLE_MS = 5_000;
-export const STORAGE_GC_BATCH_LIMIT = 512;
+const STORAGE_GC_SETTLE_MS = 5_000;
+const STORAGE_GC_BATCH_LIMIT = 512;
 
-export interface StorageGcRootReport {
+interface StorageGcRootReport {
   scanned: number;
   live: number;
   candidates: number;
