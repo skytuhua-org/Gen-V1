@@ -199,7 +199,15 @@ it('rejects pathspec-magic and colon paths before any git call',async()=>{
 });
 it('checks eligibility in under 150ms median on a 10k-commit repository',async()=>{
  const f=await fixture();
- for(let i=0;i<10000;i++)execFileSync('git',['-C',f.path,'commit','-q','--allow-empty','-m','c'+i],{windowsHide:true});
+ // Build the 10k-commit history with a single fast-import stream instead of one
+ // commit subprocess per commit: the spawn-per-commit version cannot finish its
+ // own fixture setup inside any viable test timeout on Windows runners.
+ const branch0=f.git('rev-parse','--abbrev-ref','HEAD'),marks:string[]=[];
+ for(let i=0;i<10000;i++){
+  const msg='c'+i;
+  marks.push('commit refs/heads/'+branch0+'\nmark :'+(i+1)+'\ncommitter T <t@t> '+(1700000000+i)+' +0000\ndata '+msg.length+'\n'+msg+(i===0?'\nfrom '+branch0:''));
+ }
+ execFileSync('git',['-C',f.path,'fast-import','--quiet','--date-format=raw'],{input:marks.join('\n')+'\n',windowsHide:true,maxBuffer:16*1024*1024});
  const head=f.git('rev-parse','HEAD'),branch=f.git('rev-parse','--abbrev-ref','HEAD');
  f.git('update-ref','refs/remotes/origin/'+branch,head);
  const times:number[]=[];
@@ -214,4 +222,4 @@ it('checks eligibility in under 150ms median on a 10k-commit repository',async()
  baselineTimes.sort((a,b)=>a-b);const baseline=baselineTimes[3]!;
  console.log('githubFileLink median on 10k commits:',median.toFixed(1),'ms baseline',baseline.toFixed(1),'ms',times.map(t=>t.toFixed(0)).join(','));
  expect(median).toBeLessThan(Math.max(150,baseline*10));
-},300000);
+},120000);
