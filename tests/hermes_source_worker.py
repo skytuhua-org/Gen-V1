@@ -531,11 +531,48 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].id, 'good')
 
+    def test_unresolved_malformed_object_keeps_orphan_object_and_array_tails_closed(self):
+        malformed = '{"type":"function","function": function /* unterminated }'
+        nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for tail in (' "function":[' + nested + '] answer', ' "function":' + nested + ' answer'):
+            for parts in ((malformed + tail,), (malformed, tail)):
+                with self.subTest(tail=tail, parts=len(parts)):
+                    out = self.parse(parts)
+                    self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                    self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
     def test_interrupted_array_close_retires_continuation_and_preserves_reply(self):
         malformed = '{"id":"x","type":"function" , }'
         good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
         out = self.parse([malformed + ' "function":[{}}, ] , visible answer ' + good])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' , visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_labeled_commented_code_example_keeps_nested_tool_shape_inert(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for value in (
+            '{ /* comment */ "x": ' + bad + ' }',
+            '{ // comment\n "x": ' + bad + ' }',
+            '{ /* } */ "x": ' + bad + ' }',
+        ):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + ' visible answer ' + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value + ' visible answer ')
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_inner_interrupted_array_close_does_not_expose_outer_entries(self):
+        malformed = '{"id":"x","type":"function" , }'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' "function":[{}}, [{}}, ] , ' + bad + '] visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
         calls = [value for kind, value in out if kind == 'tool_call']
         self.assertEqual(len(calls), 1)
         self.assertEqual(calls[0].id, 'good')
@@ -625,7 +662,15 @@ class ACPStreamParserFixture(unittest.TestCase):
 
     def test_tail_probe_output_is_chunk_boundary_invariant(self):
         malformed = '{"id":"x","type":"function" , }'
+        unresolved_malformed = '{"type":"function","function": function /* unterminated }'
+        unresolved_nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        bad_call = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good_call = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
         samples = [
+            malformed + ' "function":[{}}, [{}}, ] , ' + bad_call + '] visible answer ' + good_call,
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": { /* } */ "x": ' + bad_call + ' } visible answer ' + good_call,
+            unresolved_malformed + ' "function":[' + unresolved_nested + '] answer',
+            unresolved_malformed + ' "function":' + unresolved_nested + ' answer',
             malformed + ' "function" means ordinary prose',
             malformed + ' "function": ordinary prose',
             malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',

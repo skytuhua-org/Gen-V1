@@ -629,12 +629,14 @@ class ACPStreamParser:
                             pass
                         else:
                             probe = state["tail_public_probe"]
-                            valid = char in '"}' if probe == "{" else char in '"]{[tfn-0123456789'
+                            valid = char in '"}/' if probe == "{" else char in '"]{[tfn-0123456789/'
                             state["tail_public_probe"] = None
                             if valid:
                                 if char == '"':
                                     state["in_string"] = True
                                     state["escape"] = False
+                                elif char == "/":
+                                    state["tail_public_slash"] = True
                                 elif char in "{[":
                                     state["tail_public_stack"].append(char)
                                     if len(state["tail_public_stack"]) > 1024:
@@ -658,22 +660,48 @@ class ACPStreamParser:
                         capture_public(char)
                     elif state["tail_public_stack"]:
                         capture_public(char)
-                        if char == '"':
-                            state["in_string"] = True
-                            state["escape"] = False
-                        elif char in "{[":
-                            state["tail_public_stack"].append(char)
-                            if len(state["tail_public_stack"]) > 1024:
-                                raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
-                        elif char in "}]":
-                            opener = "{" if char == "}" else "["
-                            match = None
-                            for position in range(len(state["tail_public_stack"]) - 1, -1, -1):
-                                if state["tail_public_stack"][position] == opener:
-                                    match = position
-                                    break
-                            if match is not None:
-                                del state["tail_public_stack"][match:]
+                        process_structure = True
+                        if state.get("tail_public_comment") == "line":
+                            if char == "\n":
+                                state["tail_public_comment"] = None
+                            process_structure = False
+                        elif state.get("tail_public_comment") == "block":
+                            if state.get("tail_public_block_star"):
+                                if char == "/":
+                                    state["tail_public_comment"] = None
+                                state["tail_public_block_star"] = char == "*"
+                            else:
+                                state["tail_public_block_star"] = char == "*"
+                            process_structure = False
+                        elif state.get("tail_public_slash"):
+                            state["tail_public_slash"] = False
+                            if char == "/":
+                                state["tail_public_comment"] = "line"
+                                process_structure = False
+                            elif char == "*":
+                                state["tail_public_comment"] = "block"
+                                state["tail_public_block_star"] = False
+                                process_structure = False
+                        elif char == "/":
+                            state["tail_public_slash"] = True
+                            process_structure = False
+                        if process_structure:
+                            if char == '"':
+                                state["in_string"] = True
+                                state["escape"] = False
+                            elif char in "{[":
+                                state["tail_public_stack"].append(char)
+                                if len(state["tail_public_stack"]) > 1024:
+                                    raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
+                            elif char in "}]":
+                                opener = "{" if char == "}" else "["
+                                match = None
+                                for position in range(len(state["tail_public_stack"]) - 1, -1, -1):
+                                    if state["tail_public_stack"][position] == opener:
+                                        match = position
+                                        break
+                                if match is not None:
+                                    del state["tail_public_stack"][match:]
                     else:
                         # A structured or quoted public example is complete once
                         # ordinary whitespace follows it. Keep malformed commas and
@@ -716,6 +744,9 @@ class ACPStreamParser:
                                 state["tail_public_scalar"] = False
                                 state["tail_public_stack"] = []
                                 state["tail_public_probe"] = None
+                                state["tail_public_comment"] = None
+                                state["tail_public_slash"] = False
+                                state["tail_public_block_star"] = False
                                 end, tail_release = self._scan_invalid_object(text[index + 1:], final)
                                 if tail_release:
                                     release += tail_release
@@ -791,7 +822,10 @@ class ACPStreamParser:
                         # longer inside that array.
                         state["tail_damaged"] = True
                         if char == "]":
-                            state["tail_array_continuation"] = False
+                            if state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            else:
+                                state["tail_array_continuation"] = False
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
                     elif char == '"':
@@ -815,6 +849,8 @@ class ACPStreamParser:
                         pass
                     elif char in "{[":
                         state["tail_expect_value"] = False
+                        if char == "[" and state.get("tail_array_continuation"):
+                            state["tail_array_depth"] += 1
                         state["tail_stack"].append(char)
                         if len(state["tail_stack"]) > 1024:
                             raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
@@ -825,7 +861,10 @@ class ACPStreamParser:
                         state["tail_expect_value"] = False
                         state["tail_damaged"] = True
                         if char == "]":
-                            state["tail_array_continuation"] = False
+                            if state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            else:
+                                state["tail_array_continuation"] = False
                         state["tail_after_root"] = True
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
@@ -851,7 +890,10 @@ class ACPStreamParser:
                     elif char in "]}":
                         state["tail_scalar"] = False
                         if char == "]":
-                            state["tail_array_continuation"] = False
+                            if state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
+                            else:
+                                state["tail_array_continuation"] = False
                         state["tail_after_root"] = True
                         state["tail_after_parts"] = []
                         state["tail_after_bytes"] = 0
@@ -861,6 +903,8 @@ class ACPStreamParser:
                         state["tail_after_parts"] = [char]
                         state["tail_after_bytes"] = len(char.encode("utf-8", errors="ignore"))
                 elif char in "{[":
+                    if char == "[" and state.get("tail_array_continuation"):
+                        state["tail_array_depth"] += 1
                     state["tail_stack"].append(char)
                     if len(state["tail_stack"]) > 1024:
                         raise ValueError("ACP stream protocol buffer exceeded its bounded limit")
@@ -880,10 +924,19 @@ class ACPStreamParser:
                             match = position
                             break
                     if match is not None:
+                        discarded = state["tail_stack"][match + 1:]
                         if match != len(state["tail_stack"]) - 1:
                             state["tail_damaged"] = True
-                            if "[" in state["tail_stack"][match + 1:]:
+                            discarded_arrays = discarded.count("[")
+                            if discarded_arrays:
+                                if not state.get("tail_array_continuation"):
+                                    # The outermost damaged array is the continuation
+                                    # itself; additional arrays are nested closers that
+                                    # must not retire that continuation early.
+                                    state["tail_array_depth"] = max(0, discarded_arrays - 1)
                                 state["tail_array_continuation"] = True
+                        if char == "]" and state.get("tail_array_depth", 0) > 0:
+                            state["tail_array_depth"] -= 1
                         del state["tail_stack"][match:]
                     else:
                         # A closer with no matching opener cannot be part of a
@@ -891,9 +944,14 @@ class ACPStreamParser:
                         # fragment instead of leaving the root container open
                         # forever; the after-root probe still suppresses a
                         # comma-separated malformed continuation.
-                        had_array = "[" in state["tail_stack"]
+                        array_count = state["tail_stack"].count("[")
+                        had_array = array_count > 0
                         state["tail_damaged"] = True
                         if char == "]" or had_array:
+                            if not state.get("tail_array_continuation"):
+                                state["tail_array_depth"] = max(0, array_count - 1)
+                            elif char == "]" and state.get("tail_array_depth", 0) > 0:
+                                state["tail_array_depth"] -= 1
                             state["tail_array_continuation"] = True
                         state["tail_stack"] = []
                     if not state["tail_stack"]:
@@ -913,11 +971,15 @@ class ACPStreamParser:
                         # At a complete object boundary the evidence is final:
                         # a disproven canonical prefix is prose, while a still
                         # ambiguous canonical malformed prefix stays fail-closed.
-                        if self._invalid_protocol_shape(raw) is False:
+                        shape = self._invalid_protocol_shape(raw)
+                        if shape is False:
                             release = raw
                     elif state["suppress"] is False:
                         release = piece
-                    if state["suppress"] is True:
+                    if state["suppress"] is True or (state["suppress"] is None and shape is not False):
+                        # Structural close is final evidence for this object.
+                        # An unresolved canonical prefix cannot become prose now,
+                        # so retain fail-closed custody for its orphaned tail.
                         state["closed"] = True
                         return index + 1, None
                     self.invalid_object = None
@@ -1005,7 +1067,7 @@ class ACPStreamParser:
                     text = text[1:]
                     continue
                 suppress = self._invalid_protocol_shape(text)
-                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False, "tail_public_value": False, "tail_public_parts": [], "tail_public_bytes": 0, "tail_public_expect": False, "tail_public_scalar": False, "tail_public_stack": [], "tail_public_probe": None}
+                self.invalid_object = {"depth": 0, "in_string": False, "escape": False, "suppress": suppress, "parts": [], "bytes": 0, "closed": False, "tail_active": False, "tail_probe_parts": [], "tail_probe_bytes": 0, "tail_stage": "start", "tail_key_index": 0, "tail_stack": [], "tail_after_root": False, "tail_after_parts": [], "tail_after_bytes": 0, "tail_expect_value": False, "tail_scalar": False, "tail_string_value": False, "tail_damaged": False, "tail_array_continuation": False, "tail_array_depth": 0, "tail_comma_probe": False, "tail_comma_parts": [], "tail_comma_bytes": 0, "tail_key_probe": False, "tail_key_parts": [], "tail_key_bytes": 0, "tail_key_stage": "string", "tail_key_escape": False, "tail_public_value": False, "tail_public_parts": [], "tail_public_bytes": 0, "tail_public_expect": False, "tail_public_scalar": False, "tail_public_stack": [], "tail_public_probe": None, "tail_public_comment": None, "tail_public_slash": False, "tail_public_block_star": False}
                 continue
             raw = text[:end]
             calls, cleaned = self.extract_tool_calls(raw)
