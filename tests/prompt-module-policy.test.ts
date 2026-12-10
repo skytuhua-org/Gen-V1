@@ -536,6 +536,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.systemPrompt).toContain('still lack receipts');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Repository inventory JSON');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Small-file evidence JSON');
+  expect(projectReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).answerLane).toBe('project-coding');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).answerLane).toBe('project-coding');
 
@@ -557,6 +558,8 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(batchReceiptLane.plainAnswerLane).toBe(true);
   expect(batchReceiptLane.answerLane).toBe('project-coding');
   expect(batchReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
+  expect(batchReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
+  expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerPrompt).toContain('other approved replacements still lack confirmed success receipts');
   expect((await hermesSettings(store, { ...batchReceiptInput, completedWrites: [succeededWrite('operation')] }, optedIn)).plainAnswerLane).toBeUndefined();
   store.internal('fixture.duplicateProjectBatchPath', input.threadId, () => store.put('operation', 'operation-two', input.threadId, {
     ...store.get<NonNullable<unknown>>('operation', 'operation-two') as object,

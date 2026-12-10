@@ -497,7 +497,7 @@ function scopedCodingLane(store: Store, input: StartRun | undefined, thread: Thr
 /** A bounded multi-file coding lane may continue across exact approved file
  * replacement receipts. Later user turns must be host executor receipts only;
  * any real user steering returns to the full surface. */
-type ProjectCodingLaneMatch = { writePaths: string[]; receipt: 'write' | 'test' | null; testEvidence?: string };
+type ProjectCodingLaneMatch = { writePaths: string[]; receipt: 'write' | 'test' | null; testEvidence?: string; writeReceiptsComplete?: boolean };
 
 function boundedTestOutput(text: string): string {
   const compact = text.trim();
@@ -538,8 +538,15 @@ function projectCodingReceiptContinuation(store: Store, input: StartRun, thread:
       const receiptBlock = 'Input ' + batch.inputIds[index] + ':\nExecutor receipt: operation ' + operationId;
       if (!input.prompt.includes(receiptBlock)) return false;
     }
-    return userTurns.slice(1).every(turn => /^Executor receipt: operation /.test(turn.trim()))
-      && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + batch.operationIds[0]) ? { writePaths, receipt: 'write' } : false;
+    if (!(userTurns.slice(1).every(turn => /^Executor receipt: operation /.test(turn.trim()))
+      && plainAnswerText(input.prompt).startsWith('Executor receipt: operation ' + batch.operationIds[0]))) return false;
+    const confirmed = new Set(batch.operationIds);
+    const writeReceiptsComplete = store.all<Operation>('operation', thread.id)
+      .filter(candidate => candidate.kind === 'file.replace' && candidate.approved === true
+        && candidate.resourceIds.length === 1 && candidate.resourceIds[0] === grant.id
+        && typeof candidate.args.path === 'string' && writePaths.includes(candidate.args.path))
+      .every(candidate => confirmed.has(candidate.id) || store.get<{ status?: string }>('outbox', 'operation-result:' + candidate.id)?.status === 'handled');
+    return { writePaths, receipt: 'write', writeReceiptsComplete };
   }
   const inputIds = input.inputIds ?? [input.inputId];
   if (inputIds.length !== 1 || input.inputId !== inputIds[0] || !input.inputId.startsWith('operation-result:') || input.completedWrites?.length) return false;
@@ -732,7 +739,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
  if(directLane)toolSearch.enabled='off';
  const compression=options?.promptModules===true?{agent:{tool_use_enforcement:false,execution_guidance:false,task_completion_guidance:false,parallel_tool_call_guidance:false,environment_probe:false,bot_mode_protocol:false,runtime_environment:false,prompt_compression:true},tools:{tool_search:toolSearch}}:{};
  const PROJECT_TEST_EVIDENCE_PREFIX = '\n\nRepository test receipt evidence (host-authenticated, bounded):\n';
- const laneResourceSuffix=repositoryLane?(completeSnapshot?'\n\nComplete repository snapshot evidence is host-supplied.':'\n\nRepository tools use the sole granted read-only project implicitly.'+(repositoryInventory?.inventory??''))+(repositoryInventory?.evidence??''):codingLane?(codingPrimed?'\n\nThe sole writable project grant is implicit.':'\n\nRepository tools use the sole granted writable project implicitly.')+(codingTargetEvidence?.evidence??''):projectLane?'\n\nRepository tools use the sole granted writable project implicitly.'+(projectLane.receipt?'':(projectInventory?.inventory??'')+(projectInventory?.evidence??''))+(projectLane.testEvidence?PROJECT_TEST_EVIDENCE_PREFIX+projectLane.testEvidence:''):'';
+ const laneResourceSuffix=repositoryLane?(completeSnapshot?'\n\nComplete repository snapshot evidence is host-supplied.':'\n\nRepository tools use the sole granted read-only project implicitly.'+(repositoryInventory?.inventory??''))+(repositoryInventory?.evidence??''):codingLane?(codingPrimed?'\n\nThe sole writable project grant is implicit.':'\n\nRepository tools use the sole granted writable project implicitly.')+(codingTargetEvidence?.evidence??''):projectLane?'\n\nRepository tools use the sole granted writable project implicitly.'+(projectLane.receipt?'':(projectInventory?.inventory??'')+(projectInventory?.evidence??''))+(projectLane.receipt==='write'?(projectLane.writeReceiptsComplete?'\n\nHost write receipt status: every approved replacement in this repair has a confirmed success receipt. Continue verification or report completion; do not repeat the preparation handoff.':'\n\nHost write receipt status: other approved replacements still lack confirmed success receipts.'):'')+(projectLane.testEvidence?PROJECT_TEST_EVIDENCE_PREFIX+projectLane.testEvidence:''):'';
  const repositorySystemPrompt=repositoryLane?(completeSnapshot?completeSnapshotRepositorySystemPrompt(hasActiveSkills,plainAnswerText(input?.prompt ?? '')):readOnlyRepositorySystemPrompt(hasActiveSkills,plainAnswerText(input?.prompt ?? ''),primedEvidence,inventoryComplete,{hasUnprimedCompact:repositoryInventory?.hasUnprimedCompact??true,hasRetrieval:retrievalEvidence,hasLargeFiles:repositoryInventory?.hasLargeFiles??true}))+directMemorySuffix(repositoryLane.memory):undefined;
  return {
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
