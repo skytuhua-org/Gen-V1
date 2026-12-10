@@ -1,10 +1,12 @@
 import { createHash, randomUUID } from "node:crypto";
-import { constants, createReadStream } from "node:fs";
-import { copyFile, lstat, readdir, rename, rm } from "node:fs/promises";
+import { createReadStream } from "node:fs";
+import { lstat, open, readdir, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
 import { checkpointV1Schema, editReceiptV1Schema } from "../contracts/workspace-checkpoints.ts";
+import { readBoundFile, replaceOwnedFile } from "../core/file-access.ts";
+import { syncDirectoryAndAncestors } from "./checkpoint-blobs.ts";
 import type { Store } from "../storage/store.ts";
 import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal-blobs.ts";
 
@@ -13,8 +15,9 @@ import { EDIT_JOURNAL_BLOB_MAX_BYTES } from "./edit-journal-blobs.ts";
 // object is live exactly while at least one durable record references it.
 // Nothing collected here is reachable user data: AVAILABLE checkpoints and
 // every journal receipt keep their blobs forever; only blobs referenced
-// solely by EXPIRED/MISSING checkpoints, true orphans left by crashed
-// writers, and abandoned staging files are candidates.
+// solely by EXPIRED checkpoints, true orphans left by crashed writers, and
+// abandoned staging files are candidates. MISSING rows still pin their refs
+// because intact siblings remain review-visible recovery evidence.
 //
 // Writer-race safety uses maturity plus mark/recheck rather than deletion of
 // young objects: create() publishes blobs inside its guarded scan loop and
@@ -141,11 +144,11 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
   // Crash recovery for collector custody transfers. Older collectors used a
   // random `.trash.<uuid>` name, so the digest cannot be recovered from the
   // filename; hash the bounded object instead. When those bytes are the only
-  // copy of a digest a durable record still references, restore them before
-  // any staging deletion decision. COPYFILE_EXCL is non-overwriting, and the
-  // restored copy is hash-verified before the trash name is removed, so a
-  // concurrent publication is never replaced and an interrupted recovery never
-  // leaves a multi-linked blob that the production bounded reader rejects. A
+  // copy of a digest a durable record still references, restore it before
+  // any staging deletion decision. Restoration is staged, flushed,
+  // hash-verified, atomically owned, and directory-synced before the trash name
+  // is removed, so an interrupted recovery cannot leave a partial digest path
+  // or destroy the only durable copy of the bytes. A
   // dry run performs no recovery writes; it conservatively leaves live trash
   // outside the disposable-staging lane.
   const protectedTrash = new Set<string>();
@@ -160,39 +163,90 @@ async function scanRoot(root: string, live: ReadonlySet<string>, now: number, ma
       continue;
     }
     const target = join(root, trashDigest);
+    const removeRedundantTrash = async () => {
+      try {
+        // Even when a concurrent writer produced the valid digest object, make
+        // its directory entry durable in this scan before destroying the trash
+        // recovery copy. If the platform cannot flush directories, this keeps
+        // the best portable ordering without weakening the valid object's own
+        // publication protocol.
+        await syncDirectoryAndAncestors(root, root);
+        await rm(trashPath, { force: true });
+      } catch {
+        // A later scan can retry; retaining duplicate recovery bytes is safe.
+      }
+    };
     if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) === trashDigest) {
       // The digest path is already valid, so this trash object is redundant
       // even when young. Removing only the duplicate name cannot destroy the
       // recovery bytes and cleans up an interrupted copy/remove pair promptly.
+      await removeRedundantTrash();
+      continue;
+    }
+    let bytes: Buffer | null = null;
+    try {
+      bytes = await readBoundFile(trashPath, EDIT_JOURNAL_BLOB_MAX_BYTES);
+    } catch {
+      bytes = null;
+    }
+    if (!bytes || createHash("sha256").update(bytes).digest("hex") !== trashDigest) {
+      protectedTrash.add(name);
+      continue;
+    }
+    // Restore through the same verified-staging/atomic-replacement shape as a
+    // writer. A crash can strand only a `.tmp` object, never a partial digest
+    // path; when an older interrupted copy already left invalid bytes at the
+    // digest path, their exact current hash becomes the replacement
+    // precondition so a concurrent publisher cannot be overwritten silently.
+    const staging = join(root, `.${trashDigest}.${randomUUID()}.tmp`);
+    let published = false;
+    try {
+      const file = await open(staging, "wx", 0o600);
+      let identity: { dev: bigint; ino: bigint };
       try {
-        await rm(trashPath, { force: true });
-      } catch {
-        // A later mature-debris pass can retry; the live digest remains intact.
+        await file.writeFile(bytes);
+        await file.sync();
+        const info = await file.stat({ bigint: true });
+        identity = { dev: info.dev, ino: info.ino };
+      } finally {
+        await file.close();
       }
+      if (createHash("sha256").update(await readBoundFile(staging, EDIT_JOURNAL_BLOB_MAX_BYTES)).digest("hex") !== trashDigest) {
+        throw new HarnessError("CAPABILITY_DENIED", "Recovered checkpoint blob verification failed.");
+      }
+      let targetExists = true;
+      try {
+        await lstat(target);
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+        targetExists = false;
+      }
+      const replacementDigest = targetExists ? await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES) : null;
+      if (targetExists && !replacementDigest) {
+        protectedTrash.add(name);
+        continue;
+      }
+      await replaceOwnedFile(staging, target, identity, trashDigest, new AbortController().signal, replacementDigest ?? undefined);
+      published = true;
+    } catch {
+      // A concurrent publisher may have won the digest name. That is fine only
+      // when the visible object is the same immutable content; otherwise the
+      // trash copy remains authoritative recovery evidence for a later pass.
+    } finally {
+      if (!published) await rm(staging, { force: true }).catch(() => {});
+    }
+    if (!published || (await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) !== trashDigest) {
+      if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) !== trashDigest) protectedTrash.add(name);
+      else await removeRedundantTrash();
       continue;
     }
     try {
-      await copyFile(trashPath, target, constants.COPYFILE_EXCL);
-    } catch (error) {
-      const replacementDigest = (error as NodeJS.ErrnoException).code === "EEXIST" ? await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES) : null;
-      if (replacementDigest === trashDigest) {
-        try {
-          await rm(trashPath, { force: true });
-        } catch {
-          // The valid digest path is authoritative; duplicate debris can retry later.
-        }
-      } else protectedTrash.add(name);
-      continue;
-    }
-    if ((await hashFileBounded(target, EDIT_JOURNAL_BLOB_MAX_BYTES)) !== trashDigest) {
-      // The source changed mid-copy or the copy is incomplete. The collector
-      // created this destination in the exclusive lane, so remove that copy and
-      // preserve the still-uncertain trash object for the next recovery pass.
-      try {
-        await rm(target, { force: true });
-      } catch {
-        // Both copies are retained whenever removal is denied.
-      }
+      // The copied file itself was flushed before publication. Flush the blob
+      // directory entry before destroying the recovery copy; on platforms with
+      // no portable directory flush this helper deliberately degenerates to the
+      // best available file flush rather than claiming stronger durability.
+      await syncDirectoryAndAncestors(root, root);
+    } catch {
       protectedTrash.add(name);
       continue;
     }

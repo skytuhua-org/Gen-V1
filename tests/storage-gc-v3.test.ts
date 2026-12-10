@@ -436,6 +436,23 @@ it("restores crash-stranded trash when it is the only copy of a live digest", as
   await expect(lstat(trashPath)).rejects.toMatchObject({ code: "ENOENT" });
 });
 
+it("replaces an interrupted partial digest copy while preserving the trash source", async () => {
+  const { store, owner } = await fixture();
+  const checkpoints = new CheckpointService(store);
+  const bytes = Buffer.from("live-bytes-after-interrupted-digest-copy");
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "a.txt", data: bytes }] });
+  const ref = created.files[0]!.blobRef;
+  const blobPath = join(blobRoot(store), ref);
+  const trashPath = join(blobRoot(store), ".trash.feedfacefeedface");
+  await rename(blobPath, trashPath);
+  await writeFile(blobPath, bytes.subarray(0, 5));
+  const report = await collectStorageGarbage(store, { settleMs: 0 });
+  expect(report.checkpointBlobs.stagingCollected).toBe(0);
+  const { lstat, readFile } = await import("node:fs/promises");
+  expect((await readFile(blobPath)).equals(bytes)).toBe(true);
+  await expect(lstat(trashPath)).rejects.toMatchObject({ code: "ENOENT" });
+});
+
 it("dry-run does not restore or remove live trash custody", async () => {
   const { store, owner } = await fixture();
   const checkpoints = new CheckpointService(store);
