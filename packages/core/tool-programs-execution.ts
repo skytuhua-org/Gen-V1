@@ -21,7 +21,7 @@ import type { ToolProgramOptions } from './tool-programs.ts';
 export interface PythonRetainedState { retainedGrants: ToolResultGrantV1[] }
 
 export const activeStates = new Set(['PREPARED', 'RUNNING', 'WAITING_TOOL']);
-export const forbiddenArguments = new Set(['accountId', 'accountBinding', 'workspaceId', 'projectId', 'threadId', 'runId', 'epoch', 'commandId', 'invocationId']);
+const forbiddenArguments = new Set(['accountId', 'accountBinding', 'workspaceId', 'projectId', 'threadId', 'runId', 'epoch', 'commandId', 'invocationId']);
 export const cancelled = () => new HarnessError('PROGRAM_CANCELLED', 'Program cancelled; dispatched reads retain their receipts');
 export const now = () => Date.now();
 
@@ -37,7 +37,7 @@ export function assertProgramBackend(executor: ProgramExecutor, language: ToolPr
 }
 export function programCapabilityFlag(language: ToolProgramV1['language']): M12FlagKey { return language === 'JAVASCRIPT' ? 'tools.jsReadProgramV1' : 'tools.pythonKernelV1'; }
 
-export function ownerThread(owner: ToolOwner): Thread {
+function ownerThread(owner: ToolOwner): Thread {
   return { id: owner.threadId, runId: owner.runId, epoch: owner.epoch, projectId: owner.projectId ?? undefined,
     workspaceId: owner.workspaceId ?? undefined, accountId: owner.accountBinding, status: 'working', title: '',
     projectName: null, modelId: null, sessionPath: null, createdAt: '', updatedAt: '' };
@@ -72,7 +72,7 @@ export function nestedToolProgramCalls(store: Store, programId: string, owner: T
   return storedNestedCalls(store, owner.threadId).filter(call => call.parentProgramId === programId);
 }
 export function toolProgramSourceRefs(store: Store, programId: string, owner: ToolOwner): string[] { return nestedToolProgramCalls(store, programId, owner).flatMap(call => call.resultRef ? [call.resultRef] : []); }
-export function toolProgramResultEnvelope(program: ToolProgramV1, sourceRefs: string[], aggregate?: unknown): ToolProgramResult {
+function toolProgramResultEnvelope(program: ToolProgramV1, sourceRefs: string[], aggregate?: unknown): ToolProgramResult {
     const result: ToolProgramResult = { programId: program.programId, state: program.state, resultRef: program.resultRef, sourceRefs: [...sourceRefs],
       ...(aggregate === undefined ? {} : { aggregate }), error: program.error,
       usage: { nestedCalls: program.nestedCallCount, elapsedMs: program.elapsedMs, visibleBytes: 0 } };
