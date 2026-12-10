@@ -1,6 +1,7 @@
 import { createServer } from 'node:net';
 import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { DatabaseSync } from 'node:sqlite';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
@@ -315,15 +316,12 @@ function preparedReceiptHandoff(snapshot: Snapshot, threadId: string): boolean {
   if (typeof lastAssistant !== 'string' || !PREPARED_RECEIPT_HANDOFF.test(lastAssistant)) return false;
   return snapshot.operations.some(row => row.threadId === threadId && (row.kind === 'file.replace' || row.kind === 'repository.test'));
 }
-function approvedOperationReceiptsDelivered(snapshot: Snapshot, threadId: string): boolean {
-  const receiptsNeeded = snapshot.operations.filter(row => row.threadId === threadId
+export function approvedOperationReceiptsOutstanding(snapshot: Snapshot, threadId: string, receiptHandled: (operationId: string) => boolean): boolean {
+  return snapshot.operations.some(row => row.threadId === threadId
     && row.approved === true
     && (row.kind === 'file.replace' || row.kind === 'repository.test')
-    && (row.status === 'succeeded' || row.status === 'failed'));
-  if (!receiptsNeeded.length) return true;
-  const userText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'user')
-    .map(message => message.content).filter((content): content is string => typeof content === 'string');
-  return receiptsNeeded.every(operation => userText.some(content => content.includes('operation ' + operation.id)));
+    && (row.status === 'succeeded' || row.status === 'failed')
+    && !receiptHandled(row.id));
 }
 
 export function terminalStatus(snapshot: Snapshot, threadId: string): string | null {
@@ -333,7 +331,7 @@ export function terminalStatus(snapshot: Snapshot, threadId: string): string | n
   // A bounded write/test handoff is not task completion: operation receipts are
   // intentionally delivered as a follow-up turn. Treating that first public
   // response as settlement can archive the thread before the true final answer.
-  if (thread.status === 'ready' && !thread.runId && !preparedReceiptHandoff(snapshot, threadId) && approvedOperationReceiptsDelivered(snapshot, threadId) && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
+  if (thread.status === 'ready' && !thread.runId && !preparedReceiptHandoff(snapshot, threadId) && snapshot.messages.some(message => message.threadId === threadId && message.role === 'assistant')) return 'completed';
   return null;
 }
 
@@ -343,31 +341,49 @@ function firstAssistantAt(snapshot: Snapshot, threadId: string): string | null {
 
 async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: number, signal: AbortSignal, onSnapshot?: (snapshot: Snapshot) => Promise<void>) {
   const deadline = Date.now() + timeoutMs;
-  let snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
-  let settledAt = terminalStatus(snapshot, threadId) ? new Date().toISOString() : null;
-  while (!settledAt && Date.now() < deadline && !signal.aborted) {
-    await new Promise(done => setTimeout(done, 500));
-    snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
-    if (onSnapshot) await onSnapshot(snapshot).catch(() => undefined);
-    if (terminalStatus(snapshot, threadId)) settledAt = new Date().toISOString();
-  }
-  const firstPublicResponseAt = firstAssistantAt(snapshot, threadId);
-  const status = terminalStatus(snapshot, threadId);
-  if (!status) {
-    const requestedAt = new Date().toISOString();
-    const stopStart = Date.now();
-    const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
-    const cleanupDeadline = Date.now() + 10_000;
-    while (!terminalStatus(snapshot, threadId) && Date.now() < cleanupDeadline) {
-      await new Promise(done => setTimeout(done, 250));
-      snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`).catch(() => snapshot);
+  const receiptDb = new DatabaseSync(join(side.dataDir, 'harness.sqlite'), { readOnly: true });
+  const receiptQuery = receiptDb.prepare("SELECT json_extract(body, '$.status') AS status FROM entities WHERE kind = 'outbox' AND id = ?");
+  const receiptHandled = (operationId: string): boolean => {
+    try { return (receiptQuery.get('operation-result:' + operationId) as { status?: unknown } | undefined)?.status === 'handled'; }
+    catch { return false; }
+  };
+  const statusFor = (snapshot: Snapshot): string | null => {
+    const status = terminalStatus(snapshot, threadId);
+    // Host input receipts are not user-visible messages in the snapshot. A
+    // final assistant answer before a queued same-batch receipt continuation is
+    // therefore only an intermediate answer, never task settlement.
+    if (status === 'completed' && approvedOperationReceiptsOutstanding(snapshot, threadId, receiptHandled)) return null;
+    return status;
+  };
+  try {
+    let snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+    let settledAt = statusFor(snapshot) ? new Date().toISOString() : null;
+    while (!settledAt && Date.now() < deadline && !signal.aborted) {
+      await new Promise(done => setTimeout(done, 500));
+      snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`);
+      if (onSnapshot) await onSnapshot(snapshot).catch(() => undefined);
+      if (statusFor(snapshot)) settledAt = new Date().toISOString();
     }
-    return {
-      snapshot, status: null, firstPublicResponseAt, settledAt: null,
-      stopAction: { requestedAt, accepted, settledWithinMs: terminalStatus(snapshot, threadId) ? Date.now() - stopStart : null },
-    };
+    const firstPublicResponseAt = firstAssistantAt(snapshot, threadId);
+    const status = statusFor(snapshot);
+    if (!status) {
+      const requestedAt = new Date().toISOString();
+      const stopStart = Date.now();
+      const accepted = await side.client.command('run.stop', {}, threadId).then(() => true, () => false);
+      const cleanupDeadline = Date.now() + 10_000;
+      while (!statusFor(snapshot) && Date.now() < cleanupDeadline) {
+        await new Promise(done => setTimeout(done, 250));
+        snapshot = await side.client.request<Snapshot>(`/api/threads/${threadId}/snapshot`).catch(() => snapshot);
+      }
+      return {
+        snapshot, status: null, firstPublicResponseAt, settledAt: null,
+        stopAction: { requestedAt, accepted, settledWithinMs: statusFor(snapshot) ? Date.now() - stopStart : null },
+      };
+    }
+    return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
+  } finally {
+    receiptDb.close();
   }
-  return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
 }
 
 export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
