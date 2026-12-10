@@ -87,4 +87,3 @@ export function normalizeDotNetImage(image: Buffer, mvid: Buffer): Buffer {
   if (!replaced) throw Error('Launcher image has no #GUID heap.');
   return out;
 }
-
