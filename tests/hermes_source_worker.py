@@ -397,7 +397,11 @@ class ACPStreamParserFixture(unittest.TestCase):
         prepared = {'role': 'tool', 'tool_call_id': 'write', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
         receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-write (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "replace current state".'}
         messages = [{'role': 'user', 'content': 'repair'}, assistant, prepared, receipt]
-        rendered = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        immediate = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIn('x' * 100, immediate[1]['content'])
+        self.assertNotIn('"terminalReceiptContentElided":true', immediate[1]['content'])
+        later_messages = messages + [{'role': 'assistant', 'content': 'continuing'}]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(later_messages)
         self.assertNotIn('x' * 100, rendered[1]['content'])
         self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
         self.assertIn('"terminalReceiptContentElided":true', rendered[1]['content'])
@@ -407,7 +411,7 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertIn('x' * 100, unreceipted[1]['content'])
         for status in ('failed', 'cancelled', 'unknown'):
             unsuccessful_receipt = {'role': 'user', 'content': receipt['content'].replace(' is succeeded.', ' is ' + status + '.')}
-            unsuccessful = self.worker_module.project_state_tool_call_rendered_messages(messages[:3] + [unsuccessful_receipt])
+            unsuccessful = self.worker_module.project_state_tool_call_rendered_messages(messages[:3] + [unsuccessful_receipt, {'role': 'assistant', 'content': 'continuing'}])
             self.assertIn('x' * 100, unsuccessful[1]['content'], status)
             self.assertNotIn('"terminalReceiptContentElided":true', unsuccessful[1]['content'], status)
 

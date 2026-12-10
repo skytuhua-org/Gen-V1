@@ -206,7 +206,7 @@ def project_state_tool_call_rendered_messages(messages):
                 if not parsed or parsed[0] not in WRITE_STATE_TOOL_CALL_NAMES:
                     continue
                 key = state_call_key(call, message_index, call_index)
-                write_calls[key] = {"path": parsed[1].get("path"), "operationId": None, "settled": False, "order": len(write_calls)}
+                write_calls[key] = {"path": parsed[1].get("path"), "operationId": None, "settled": False, "settledIndex": None, "order": len(write_calls)}
         elif isinstance(message, dict) and message.get("role") == "tool":
             identity = message.get("tool_call_id")
             if identity in write_calls:
@@ -224,6 +224,14 @@ def project_state_tool_call_rendered_messages(messages):
                         target = candidates[0]
                 if target is not None and status == "succeeded":
                     write_calls[target]["settled"] = True
+                    write_calls[target]["settledIndex"] = message_index
+    assistant_after = [False] * len(messages)
+    seen_assistant = False
+    for index in range(len(messages) - 1, -1, -1):
+        assistant_after[index] = seen_assistant
+        message = messages[index]
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            seen_assistant = True
     rendered = []
     changed = False
     for message_index, message in enumerate(messages):
@@ -234,10 +242,11 @@ def project_state_tool_call_rendered_messages(messages):
                 if parsed:
                     name, arguments = parsed
                     info = write_calls.get(state_call_key(call, message_index, call_index))
-                    if name in WRITE_STATE_TOOL_CALL_NAMES and info and info["settled"] and write_payload_chars(arguments) >= STATE_TOOL_COMPACT_WRITE_MIN_CHARS:
-                        # Successful terminal receipts make large write payloads
-                        # lazy memory. Failed/cancelled/unknown writes keep exact
-                        # payload memory because re-reading cannot recover them.
+                    compaction_ready = info and info["settled"] and info["settledIndex"] is not None and assistant_after[info["settledIndex"]]
+                    if name in WRITE_STATE_TOOL_CALL_NAMES and compaction_ready and write_payload_chars(arguments) >= STATE_TOOL_COMPACT_WRITE_MIN_CHARS:
+                        # Keep exact successful write memory for the first post-receipt
+                        # turn, then make it lazy memory. Failed/cancelled/unknown
+                        # writes keep exact memory because re-reading cannot recover them.
                         arguments = {key: value for key, value in arguments.items() if key not in {"content", "edits"}}
                         arguments["terminalReceiptContentElided"] = True
                     entries.append(name + ": " + json.dumps(arguments, ensure_ascii=False, separators=(",", ":")))
