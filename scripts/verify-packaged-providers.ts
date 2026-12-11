@@ -1,7 +1,7 @@
 import {spawn} from 'node:child_process';
 import {mkdir,lstat,readdir,realpath,readFile,writeFile} from 'node:fs/promises';
 import {randomUUID} from 'node:crypto';
-import {sha256Hex,sha256File} from './hashing.ts';
+import {sha256File,sha256Json} from './hashing.ts';
 import {createRequire} from 'node:module';
 import {dirname,isAbsolute,join,relative,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -32,7 +32,7 @@ export async function distributionManifest(root:string,options:{excludeNodeModul
   }
  }
  await visit(canonical,0);files.sort((a,b)=>a.path<b.path?-1:a.path>b.path?1:0);
- return {files,bytes,sha256:sha256Hex(JSON.stringify(files))};
+ return {files,bytes,sha256:sha256Json(files)};
 }
 export function assertDistributionMatches(expected:DistributionManifest,actual:DistributionManifest){
  if(expected.sha256!==actual.sha256||expected.bytes!==actual.bytes||expected.files.length!==actual.files.length)throw Error('Packaged and pinned workspace distributions differ.');

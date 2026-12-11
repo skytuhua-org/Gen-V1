@@ -1,7 +1,7 @@
 import {readdir, lstat, open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {parseDocument} from 'yaml';
-import {sha256Hex} from '../core/hash.ts';
+import {sha256Hex, sha256Json } from '../core/hash.ts';
 import {
   dependencyInventorySnapshotSchema,
   type DependencyCoverageItem,
@@ -372,12 +372,12 @@ export async function inventoryDependencies(root: string, options: DependencyInv
   const registryConfig = await readRegistryConfig(root);
   // Registry configuration decides whether pins may leave the machine, so it is
   // part of the approval basis even though it is not a lockfile input.
-  inputParts.push(`.registry-config:${sha256Hex(JSON.stringify({
+  inputParts.push(`.registry-config:${sha256Json({
     npmrc: registryConfig.npmrc ?? null,
     pnpmWorkspace: registryConfig.pnpmWorkspace ?? null,
     npmrcUnknown: registryConfig.npmrcUnknown === true,
     pnpmWorkspaceUnknown: registryConfig.pnpmWorkspaceUnknown === true,
-  }))}`);
+  })}`);
   const isPublicRegistry = publicRegistry(registryConfig);
 
   for (const c of candidates) {

@@ -1,4 +1,4 @@
-import { sha256Hex } from './hash.ts';
+import { sha256Hex, sha256Json } from './hash.ts';
 import { z } from 'zod';
 import { HarnessError, type InputRequest, type Operation, type TaskMemory } from '../contracts/index.ts';
 import { AGENT_WORK_TERMINAL_STATES, type AgentWorkV1 } from '../contracts/agent-work.ts';
@@ -266,7 +266,7 @@ export function nativeCompactionEnvelope(prepared: PreparedNativeCompaction, can
   const plan = {version: 1 as const, candidateId, owner: structuredClone(owner), sourceSha256: prepared.sourceSha256,
     retainedIndices: [...prepared.retainedIndices], projectedToolResultIndices: [...prepared.projectedToolResultIndices],
     references: structuredClone(prepared.references), maxRetainedBytes: MAX_RETAINED_BYTES as 65536};
-  const envelope = {plan, planDigest: sha256Hex(JSON.stringify(plan))};
+  const envelope = {plan, planDigest: sha256Json(plan)};
   nativeCompactionEnvelopeSchema.parse(envelope);
   return envelope;
 }

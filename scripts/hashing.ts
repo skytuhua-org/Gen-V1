@@ -1,6 +1,8 @@
 import {createHash} from 'node:crypto';
 import {createReadStream,readFileSync} from 'node:fs';
 
+export const sha256Json=(value:unknown)=>sha256Hex(JSON.stringify(value));
+
 export function sha256Hex(value:string|Uint8Array){
  return createHash('sha256').update(value).digest('hex');
 }

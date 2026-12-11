@@ -1,6 +1,6 @@
 import {requiresMemoryCheckpoint,routeMemoryCheckpoint,sameMemoryCheckpointRequirement,validateMemoryCheckpointRequest} from '../runtime/memory-checkpoint.ts';
 import {randomUUID} from 'node:crypto';
-import {sha256Hex} from '../core/hash.ts';
+import {sha256Hex, sha256Json } from '../core/hash.ts';
 import {AUTOMATIC_COMPACTION_CAPABILITY,automaticCompactionRequirementSchema,automaticCompactionRefusalSchema,NATIVE_COMPACTION_CAPABILITY,nativeCompactionEnvelopeSchema,nativeCompactionCommitSchema,nativeCompactionAckSchema,nativeCompactionReceiptSchema,type NativeCompactionEnvelopeV1,type NativeCompactionReceiptV1} from '../contracts/native-compaction.ts';
 import {capabilityEnabled} from '../core/capability-flags.ts';
 import {CONTEXT_RESULT_READ} from '../core/context-result-tool.ts';
@@ -164,7 +164,7 @@ function captureCompactionProtection(value:NativeCompactionEnvelopeV1,ctx:RunCon
  const owner=captured.plan.owner;
  if(owner.threadId!==ctx.threadId||owner.runId!==ctx.runId||owner.epoch!==ctx.epoch||owner.modelId!==modelId||owner.accountId!==accountId)
   throw error('HERMES_COMPACTION_OWNER','The protection plan belongs to another maintenance owner.');
- if(sha256Hex(JSON.stringify(captured.plan))!==captured.planDigest)
+ if(sha256Json(captured.plan)!==captured.planDigest)
   throw error('HERMES_COMPACTION_INVALID','The protection plan digest differs.');
  const freeze=(item:unknown)=>{if(item&&typeof item==='object'){for(const child of Object.values(item))freeze(child);Object.freeze(item);}};
  freeze(captured);return captured;
