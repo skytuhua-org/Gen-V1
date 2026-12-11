@@ -1909,7 +1909,7 @@ async function openOkSetup(page: Page) {
 	return go;
 }
 async function openFile(page: Page) {
-	await page.getByRole("button", { name: "ok.txt", exact: true }).click();
+	await page.getByRole("button", { name: "ok.txt 10 B file", exact: true }).click();
 	await expect(
 		page.getByRole("region", { name: "File content" }),
 	).toContainText("Current file");
@@ -2072,7 +2072,7 @@ test.describe("GitHub permalink", () => {
 		await go();
 		await openFile(page);
 		await expect.poll(() => held.length > 0).toBe(true);
-		await page.getByRole("button", { name: "other.txt", exact: true }).click();
+		await page.getByRole("button", { name: "other.txt 10 B file", exact: true }).click();
 		aDone = true;
 		for (const r of held.splice(0)) await r.fulfill({ json: readyLink });
 		const button = permalinkButton(page);
