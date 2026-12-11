@@ -1989,6 +1989,7 @@
     "packages/ui-shell/summary-dock.css",
     "packages/ui-shell/tokens.css",
     "packages/ui-shell/tooltip-transfer.ts",
+    "packages/ui-shell/use-exit-lifecycle.ts",
     "packages/widgets/README.md",
     "packages/widgets/controller.ts",
     "packages/widgets/document.ts",
