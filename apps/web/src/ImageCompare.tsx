@@ -81,7 +81,7 @@ function ImagePair({ props, view, change }: { props: ImageCompareProps; view: Vi
   </>;
 }
 
-export function ImageCompare(props: ImageCompareProps) {
+function ImageCompare(props: ImageCompareProps) {
   const store = useStateStore(), title = useContext(ArtifactTitle), evidence = useDocumentEvidence();
   const parsed = IMAGE_COMPARE_SCHEMAS.ImageCompare.safeParse(props);
   if (!parsed.success) return <p className="error-text" role="status">Choose two granted images to compare.</p>;
@@ -96,5 +96,5 @@ export function ImageCompare(props: ImageCompareProps) {
   </figure>;
 }
 export const IMAGE_COMPARE_REGISTRY = {
-  ImageCompare: ({ element: { props } }: ComponentRenderProps) => <ImageCompare {...IMAGE_COMPARE_SCHEMAS.ImageCompare.parse(props)} />,
+  ImageCompare: ({ element: { props } }: ComponentRenderProps) => <ImageCompare {...(props as ImageCompareProps)} />,
 } satisfies ComponentRegistry;

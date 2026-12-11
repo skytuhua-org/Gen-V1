@@ -1,5 +1,5 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import {mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
+import {link,mkdtemp,readFile,rm,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import {EnvironmentSettings,environmentName} from '../packages/core/environment-settings.ts';
@@ -9,11 +9,34 @@ afterEach(async()=>{await Promise.all(roots.splice(0).map(root=>rm(root,{recursi
 describe('protected environment settings',()=>{
  it('rejects an oversized encrypted document before replacing the last readable revision',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);await mkdir(join(root,'environment'));
-  const entries=Array.from({length:32},(_,i)=>({scope:'device',name:'KEY_'+i,secret:true,stored:'x'.repeat(65000),updatedAt:new Date().toISOString()}));
+  const entries=Array.from({length:32},(_,i)=>({scope:'device',name:'KEY_'+i,secret:true,stored:'protected:v1:'+'x'.repeat(65000),updatedAt:new Date().toISOString()}));
   await writeFile(join(root,'environment','values.json'),JSON.stringify({version:1,revision:32,entries}));
   const settings=new EnvironmentSettings(root,{protect:async()=> 'y'.repeat(65536),unprotect:async()=>''});
   await expect(settings.save({scope:'device',name:'NEXT_KEY',value:'test-value',secret:true,baseRevision:32})).rejects.toThrow('limit');
   expect((await settings.read()).revision).toBe(32);
+ });
+ it('keeps a near-limit legacy profile readable and removable while migration makes room progressively',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);await mkdir(join(root,'environment'));
+  const entries=Array.from({length:200},(_,i)=>({scope:'device',name:'KEY_'+i,secret:true,stored:'x'.repeat(7999)+'*',updatedAt:new Date().toISOString()}));
+  await writeFile(join(root,'environment','values.json'),JSON.stringify({version:1,revision:32,entries}));
+  const settings=new EnvironmentSettings(root,{protect:async()=> 'y'.repeat(12000),unprotect:async()=>{throw Error('legacy plaintext');}});
+  const metadata=await settings.read();
+  expect(metadata.entries).toHaveLength(200);
+  let raw=await readFile(join(root,'environment','values.json'),'utf8');
+  expect(Buffer.byteLength(raw,'utf8')).toBeLessThanOrEqual(2*1024*1024);
+  const migratedCount=(raw.match(/protected:v1:/g)??[]).length;
+  expect(migratedCount).toBeGreaterThan(0);expect(migratedCount).toBeLessThan(200);
+  await settings.remove({scope:'device',name:'KEY_0',baseRevision:metadata.revision});
+  const after=await settings.read();expect(after.entries).toHaveLength(199);
+  raw=await readFile(join(root,'environment','values.json'),'utf8');
+  expect(Buffer.byteLength(raw,'utf8')).toBeLessThanOrEqual(2*1024*1024);
+ });
+ it('rejects a hard-linked settings document through the opened-file boundary',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);const settings=new EnvironmentSettings(root,codec);
+  await settings.save({scope:'device',name:'EXAMPLE_API_KEY',value:'test-key',secret:true,baseRevision:0});
+  const file=join(root,'environment','values.json');
+  await link(file,join(root,'values-alias.json'));
+  await expect(settings.read()).rejects.toMatchObject({code:'ENVIRONMENT_UNAVAILABLE'});
  });
  it('stores only protected values, returns metadata, and applies exact project overrides',async()=>{
   const root=await mkdtemp(join(tmpdir(),'gen-env-test-'));roots.push(root);const settings=new EnvironmentSettings(root,codec);

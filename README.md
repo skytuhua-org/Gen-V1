@@ -1,85 +1,149 @@
 <div align="center">
 
-<p><strong>GEN V1 · WINDOWS PREVIEW</strong></p>
+<br />
 
-# Agent runs you can inspect, review and recover
+<img src="docs/public/brand/gen-v1-logo.svg" width="320" alt="Gen V1" />
 
-Gen V1 is a developer workspace: an agent harness where plans, diffs, logs and pull requests become typed, interactive controls inside the thread — backed by a local host that records every action as a receipt.
+<h3>A local workspace for working with coding agents</h3>
 
-**[Watch the developer demo](docs/public/media/gen-v1-launch.mp4)** · **[Download the Windows preview](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1)** · **[Run from source](#run-from-source)**
+<p>
+  Review diffs, trace failed builds, and work through migration plans directly inside the conversation.<br />
+  Gen V1 runs a local host on Windows and saves threads, interactive views, and action receipts so you can pick up right where you left off.
+</p>
 
-<a href="docs/public/media/gen-v1-launch.mp4"><img src="docs/public/media/launch-workspace.webp" width="100%" alt="Watch the launch video. Shown: Gen V1 with a branch graph and the result of a sample pull request merge."></a>
+<p>
+  <a href="https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.5">
+    <img src="https://img.shields.io/badge/preview-v0.6.5-7C4DFF?style=flat-square" alt="Preview v0.6.5" />
+  </a>
+  <img src="https://img.shields.io/badge/platform-Windows%20x64-18181B?style=flat-square" alt="Platform Windows x64" />
+  <img src="https://img.shields.io/badge/runtime-Hermes%20Agent-18181B?style=flat-square" alt="Runtime Hermes Agent" />
+  <a href="LICENSE">
+    <img src="https://img.shields.io/badge/license-Proprietary-18181B?style=flat-square" alt="License Proprietary" />
+  </a>
+</p>
+
+<p>
+  <strong><a href="https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.5">Download v0.6.5 Preview</a></strong>
+  &nbsp;&middot;&nbsp;
+  <strong><a href="#see-gen-v1-in-action">See It in Action</a></strong>
+  &nbsp;&middot;&nbsp;
+  <strong><a href="#inside-the-workspace">Workspace Tour</a></strong>
+  &nbsp;&middot;&nbsp;
+  <strong><a href="#run-from-source">Run from Source</a></strong>
+  &nbsp;&middot;&nbsp;
+  <strong><a href="#documentation">Docs</a></strong>
+</p>
+
+<br />
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/public/media/workspace-dark.png" />
+  <source media="(prefers-color-scheme: light)" srcset="docs/public/media/workspace-light.png" />
+  <img src="docs/public/media/workspace-dark.png" width="100%" alt="Gen V1 workspace showing an inline trace waterfall and option comparison in dark and light themes" />
+</picture>
+
+<p><sub><em>Gen V1 workspace preview from current source with sample data. The screenshot follows GitHub's light or dark theme.</em></sub></p>
 
 </div>
 
-## See Gen in action
+---
 
-### Review and merge a pull request
+## Why Gen V1
 
-Ask what changed on the branch. Open a commit to inspect conflicting lines, resolve them, follow the checks, and merge when ready.
+<table>
+  <tr>
+    <td width="33%" valign="top">
+      <strong>Interactive thread views</strong><br /><br />
+      Sort comparisons, inspect PR branch graphs, filter CI logs, or check off migration plans in structured views rendered directly inside the conversation from 48 trusted UI components.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Local host &amp; durable state</strong><br /><br />
+      The Windows Electron shell and loopback Fastify host persist conversations, drafts, task state, and SQLite action receipts &mdash; with full-thread Markdown export and interruption recovery.
+    </td>
+    <td width="33%" valign="top">
+      <strong>Account-pinned Hermes runtime</strong><br /><br />
+      The pinned Hermes Agent loop runs locally, keeps each thread bound to its selected provider account, exposes inspectable skills, and checks host permissions before carrying out actions.
+    </td>
+  </tr>
+</table>
 
-![In Gen V1, the user asks for a PR review, opens a conflicting commit, resolves conflicts, and merges](docs/public/media/launch-pr-review-workflow.gif)
+---
 
-[Watch the PR workflow](docs/public/media/launch-pr-review-workflow.mp4)
+## See Gen V1 in action
 
-### Pinpoint a failed CI check
+Every demo below plays directly inline &mdash; no downloads required. Each clip is a silent capture of the real Gen V1 interface driven by scripted sample data.
 
-Ask where CI failed. Filter the build log to the first error and open the compiler diagnostic without leaving the thread.
+### Review a pull request &amp; resolve conflicts
 
-![The user filters a build log to the failed typecheck step and opens the compiler error](docs/public/media/launch-ci-log-workflow.gif)
+Inspect conflicting commits right inside the branch graph, resolve conflicts, watch checks turn green, and follow the merge &mdash; without leaving the thread.
 
-[Watch the CI workflow](docs/public/media/launch-ci-log-workflow.mp4)
+<p align="center">
+  <img src="docs/public/media/readme-pr-review-anim.webp" width="100%" alt="Animated demo of reviewing a pull request, inspecting commit conflicts, resolving them, and merging in Gen V1" />
+</p>
 
-### Turn a migration into a checklist
+### Trace a failed CI build
 
-Ask Gen to break down the session-store migration. The steps land as an interactive checklist you can work through in place.
+Filter a Windows build log down to the failing `typecheck` step and expand the compiler diagnostic inline.
 
-![The user asks for a migration plan, then checks off completed steps in the generated checklist](docs/public/media/launch-migration-checklist.gif)
+<p align="center">
+  <img src="docs/public/media/readme-ci-diagnostic-anim.webp" width="100%" alt="Animated demo of filtering a Windows CI log to typecheck and expanding the compiler error in Gen V1" />
+</p>
 
-[Watch the migration checklist video](docs/public/media/launch-migration-checklist.mp4)
+### Work through a migration checklist
 
-### Compare deploy options
+Turn a multi-step session-store migration into an interactive checklist and check off completed steps directly in the thread.
 
-Ask Gen to put candidate base images side by side. Sort by image size or open CVEs and shortlist the one to deploy.
+<p align="center">
+  <img src="docs/public/media/readme-migration-checklist-anim.webp" width="100%" alt="Animated demo of checking off steps in an interactive migration checklist in Gen V1" />
+</p>
 
-![The user sorts a base image comparison by size and CVEs, then selects a candidate](docs/public/media/launch-runtime-comparison.gif)
+<p><sub><em>All clips use scripted responses and sample data; simulated PR checks and merges do not touch GitHub. See <a href="docs/public/media/launch-demos.md">workflow transcripts and capture notes</a> for details.</em></sub></p>
 
-[Watch the runtime comparison video](docs/public/media/launch-runtime-comparison.mp4)
+---
 
-### Plan a staged rollout — with the rollback
+## Inside the workspace
 
-Ask for a phased rollout of a cache migration. Expand the rollback step to see the escape path, then refine the plan in the same thread.
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/public/media/models.png" width="100%" alt="Searchable model picker with reasoning effort controls" /><br />
+      <strong>Searchable model picker &amp; reasoning controls</strong><br />
+      <sub>Filter across connected providers, adjust per-model reasoning effort, and keep existing threads pinned to their original account.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/public/media/skills.png" width="100%" alt="Skills and Integrations settings showing inspectable instructions, files, and revision history" /><br />
+      <strong>Inspectable skills &amp; Settings</strong><br />
+      <sub>Search all settings, preview appearance changes, and inspect or edit saved Hermes skills with supporting files and revision history.</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <img src="docs/public/media/workspace-light.png" width="100%" alt="Gen V1 workspace in light theme" /><br />
+      <strong>Light &amp; dark themes with split layouts</strong><br />
+      <sub>Switch between neutral dark and light themes, save split workspace layouts, dock Browser or Side chat, and zoom the desktop app from 50% to 200%.</sub>
+    </td>
+    <td width="50%" valign="top">
+      <img src="docs/public/media/readme-pr-review.webp" width="100%" alt="Pull request branch graph with inline commit details" /><br />
+      <strong>Structured artifacts beside the thread</strong><br />
+      <sub>Keep PR graphs, trace waterfalls, log explorers, and checklists interactive inline or open them in split workspace panes.</sub>
+    </td>
+  </tr>
+</table>
 
-![The user expands the rollback phase of a rollout plan and asks a follow-up](docs/public/media/launch-rollout-plan.gif)
-
-[Watch the rollout plan video](docs/public/media/launch-rollout-plan.mp4)
-
-These are recordings of the actual Gen browser interface using scripted responses and sample data. They are not live model runs. The PR workflow simulates check results and merging; nothing is sent to GitHub. [Transcripts, stills, and how to reproduce the recordings](docs/public/media/launch-demos.md).
-
-## What makes Gen different
-
-Gen combines **generative UI in the same thread, a local host that saves your progress, and a runtime that keeps each thread tied to the account you chose.** [See how that compares with other tools](docs/public/media/launch-demos.md#how-this-compares).
-
-- **Useful controls, not just a visual answer.** Gen renders typed tables, timelines, and review tools with the trusted component catalog. A selection or other supported edit belongs to the task, so it isn't lost in a screenshot or pasted transcript.
-- **A record of what actually happened.** The local host records accepted commands and keeps execution separate. Retried commands can return the same receipt, and interrupted work stays visible rather than being automatically repeated.
-- **One agent engine, multiple provider paths.** Gen runs the pinned Hermes engine locally and routes model calls to the thread's selected account. Gen does not silently rotate accounts or fall back to API-key billing. Model requests still go to the connected provider.
-- **The host owns consequential actions.** Model output can propose an action, but does not grant its own access. Resource grants, validation, and required approval remain host-controlled.
-
-[Architecture and recovery](docs/architecture.md) · [Provider support and limits](docs/subscription-connections.md) · [Plug-in API](docs/plugin-api.md)
+---
 
 ## Get started
 
-### Try the Windows preview
+### Try the Windows x64 preview
 
-**[Download v0.6.1 for Windows x64 →](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1)**
+Download the latest **[v0.6.5 unsigned preview installer](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.5)** (or the earlier [v0.6.1 release](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1)). Because the preview installer is unsigned, Windows SmartScreen may show a publisher warning &mdash; verify the installer's SHA-256 against the release notes before running it.
 
-The published download is an **unsigned prerelease**. Read its notes and compare the installer with `SHA256SUMS.txt` before running it. The source tree includes newer workspace and plug-in changes than the installer. The [demo notes](docs/public/media/launch-demos.md) identify which source was recorded.
-
-[Installation and provider sign-in](docs/public/getting-started.md) · [Release status and known limits](docs/public/release-notes.md)
+- [Installation and sign-in guide](docs/public/getting-started.md)
+- [Release status and known limits](docs/public/release-notes.md)
 
 ### Run from source
 
-Use **Windows x64**, **Node.js ≥ 24.10.0**, **pnpm 10.30.3** and **CPython 3.14 with pip**.
+**Prerequisites:** Windows x64 &middot; Node.js 24.10.0+ &middot; pnpm 10.30.3 &middot; CPython 3.14 with `pip` &middot; Visual Studio C++ Build Tools (x64)
 
 ```powershell
 git clone https://github.com/skytuhua-org/Gen-V1.git
@@ -87,74 +151,46 @@ cd Gen-V1
 pnpm install --frozen-lockfile
 pnpm build:credential-lease
 py -3.14 -m pip install --no-cache-dir --no-compile --target .harness-hermes-python-deps -r third-party/hermes-agent/runtime-requirements.txt
+$env:HARNESS_DATA_DIR = Join-Path $env:LOCALAPPDATA 'GenV1-Development'
 pnpm desktop:dev
 ```
 
-Protected credential evidence on Windows also requires Visual Studio C++ Build Tools to build the Node-API helper. Desktop packaging builds it automatically. Credential files must belong to the current user and grant access only to that user, SYSTEM and Administrators; the helper refuses broader access.
-
-For the browser interface, use `pnpm dev` and open `http://127.0.0.1:5173`. Open **Settings → Models & Accounts**, add an account and choose **Connect**, then refresh models and select an available model.
-
-Use the [development setup guide](docs/public/getting-started.md#develop-from-a-fresh-checkout) to create a separate data directory before sign-in and startup. See the [full setup reference](docs/getting-started.md) for runtime and packaging details. Repository access and use remain subject to [LICENSE](LICENSE).
+For the browser interface, run `pnpm dev` instead of `pnpm desktop:dev` and open `http://127.0.0.1:5173`. In **Settings &rarr; Models &amp; Accounts**, add an account, choose **Connect**, complete sign-in, then refresh models and select one. Keep the same `HARNESS_DATA_DIR` for sign-in and startup. See the [full source setup guide](docs/public/getting-started.md#develop-from-a-fresh-checkout).
 
 <details>
-<summary><strong>Current preview boundaries</strong></summary>
+<summary><strong>Preview scope &amp; known limits</strong></summary>
+<br />
 
-- OpenAI has recorded live task verification. Other provider routes need their own entitlement and inference checks.
-- Installed upgrade/update acceptance, the broader generation-quality pilot and physical mixed-DPI/multi-monitor acceptance remain open.
-- On desktop, conversations can detach into pinned windows. Canvas panel detachment is unavailable; context and usage tools minimize within the workspace.
-- The composer can browse installed skills. Binding a selected skill to a new message is unavailable.
-- Gemini/Cursor native compaction, the separate OpenCode agent runtime and Meta/Muse access are unavailable.
-- Generated-code interfaces use opaque workers, validated messages and a termination watchdog. This is not a hard operating-system memory quota. Approved native runtimes and project tests execute with local-user privileges.
-- Existing installations retain the `GenerativeHarness` storage namespace for compatibility.
-
-Read [release status](docs/public/release-notes.md), [security and local data](SECURITY.md), and the [historical acceptance report](docs/2026-11-01-product-completion.md) for the scope behind these statements.
+- The repository records live task verification for OpenAI. Other provider routes require separate sign-in, entitlement, and inference checks.
+- Mixed-DPI multi-monitor setups, physical display hotplug, and plug-in windows remain unverified on physical hardware.
+- Automatic update checks target the stable channel; install prereleases manually.
+- See [Verification records](docs/verification/README.md) and [Security and local data](SECURITY.md) for full details.
 
 </details>
 
-## Find your way
+---
 
-| I want to… | Start here |
-| :--- | :--- |
-| Install Gen and connect an account | [Getting started](docs/public/getting-started.md) |
-| Explore what the workspace can do | [Feature tour](docs/public/features.md) |
-| Understand the current preview | [Release notes and limitations](docs/public/release-notes.md) |
-| Understand the host and recovery model | [Architecture](docs/architecture.md) |
+## Documentation
+
+| I want to&hellip; | Start here |
+| --- | --- |
+| Explore the workspace &amp; features | [Feature tour](docs/public/features.md) |
+| Understand action receipts &amp; recovery | [Architecture](docs/architecture.md) |
+| Check available model connections | [Subscription connections](docs/subscription-connections.md) |
 | Build a workspace extension | [Plug-in API](docs/plugin-api.md) |
-| Report a bug or suggest a feature | [Issue forms](#report-an-issue) |
-| Report a security issue privately | [Security policy](SECURITY.md) |
-| Make a useful contribution | [Contributor guide](CONTRIBUTING.md) |
+| Use the Gen V1 logo &amp; brand marks | [Brand assets](docs/public/brand/README.md) |
+| Contribute a fix or documentation update | [Contributor guide](CONTRIBUTING.md) |
 
-## Contribute to Gen
+---
 
-Good contributions start with a clear problem. A reproducible bug, a better explanation, an accessibility improvement or a focused fix can all make Gen better.
+## Contribute &amp; report issues
 
-**[Read the contributor guide →](CONTRIBUTING.md)** — it covers agreeing scope with the maintainer, the `fix/`/`docs/` branch convention, local checks (`pnpm typecheck`, `pnpm build`, `pnpm test --maxWorkers=1`) and what makes a pull request easy to review. A draft PR is welcome for early feedback.
+Coordinate source changes with the maintainer. For bug reports, include the Gen V1 version, steps to reproduce, and expected behavior. Remove credentials, personal conversations, and private paths from shared logs and screenshots.
 
-Coordinate source changes with the maintainer before starting; the current first-party license does not grant general modification or redistribution rights.
+[Search open issues](https://github.com/skytuhua-org/Gen-V1/issues) &middot; [Report a bug](https://github.com/skytuhua-org/Gen-V1/issues/new?template=bug_report.yml) &middot; [Suggest a feature](https://github.com/skytuhua-org/Gen-V1/issues/new?template=feature_request.yml) &middot; [Improve the docs](https://github.com/skytuhua-org/Gen-V1/issues/new?template=documentation.yml) &middot; [Report a security issue](SECURITY.md)
 
-### Report an issue
+## License &amp; acknowledgments
 
-[Report a bug](https://github.com/skytuhua-org/Gen-V1/issues/new?template=bug_report.yml) · [Suggest a feature](https://github.com/skytuhua-org/Gen-V1/issues/new?template=feature_request.yml) · [Improve the docs](https://github.com/skytuhua-org/Gen-V1/issues/new?template=documentation.yml)
+Gen V1 is created and maintained by [Skytuhua](https://github.com/Skytuhua). Its first-party source is proprietary and currently unlicensed for redistribution. See [LICENSE](LICENSE) for terms.
 
-- Search [open issues](https://github.com/skytuhua-org/Gen-V1/issues) first — confirming a reproduction on an existing report helps more than a duplicate.
-- For a bug, include the app version, Windows/Node/Python versions where relevant, a minimal reproduction and the expected behavior. You do not need to diagnose the cause before reporting.
-- Redact credentials, account identifiers, private paths and personal conversations from logs and screenshots before attaching them.
-- Report security findings privately through [SECURITY.md](SECURITY.md), not a public issue.
-
-### Contributors
-
-<a href="https://github.com/Skytuhua"><img src="https://avatars.githubusercontent.com/u/99881928?v=4&amp;s=64" width="56" height="56" alt="Skytuhua, Gen V1 creator and maintainer"></a>
-
-Created and maintained by [Skytuhua](https://github.com/Skytuhua). [View the contribution history →](https://github.com/skytuhua-org/Gen-V1/graphs/contributors)
-
-## License and acknowledgments
-
-**Gen’s first-party source is proprietary and currently unlicensed for redistribution.** Source availability does not grant an open-source license. Read [LICENSE](LICENSE) before using or redistributing it.
-
-Gen builds on the work of [Nous Research Hermes Agent](third-party/hermes-agent/README.md) and identified [T3 Code](third-party/t3code/README.md) components, with retained source provenance and MIT notices. Other retained integrations and dependencies keep their own terms; see [third-party notices](THIRD_PARTY_NOTICES.md), [package.json](package.json) and [pnpm-lock.yaml](pnpm-lock.yaml).
-
-<div align="center">
-
-<sub>Gen V1 is an independent project. Provider names and marks belong to their respective owners.</sub>
-
-</div>
+Gen V1 uses [Nous Research Hermes Agent](third-party/hermes-agent/README.md) and identified [T3 Code](third-party/t3code/README.md) components with their MIT notices retained. Other dependencies keep their applicable terms; see [third-party notices](THIRD_PARTY_NOTICES.md).

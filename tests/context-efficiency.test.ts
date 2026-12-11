@@ -92,3 +92,103 @@ it('recovers exact source and plan values after compaction with revision-pinned 
     expect(() => read({ dataId: 'comparison', revision: 2 })).toThrow('unavailable');
   } finally { store.close(); rmSync(dir, { recursive: true, force: true }); }
 });
+
+it('only accepts JSON Pointer escapes and actual array indices when inspecting saved data',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-pointer-'));const store=new Store(dir);
+ try {
+  const data={id:'pointer-fixture',threadId:'mine',revision:1,provenance:'fixture',createdAt:'',value:{items:['element'],length:'object field','a~2':'literal tilde','a/b':'literal slash'}};
+  store.internal('fixture','mine',()=>store.put('data',data.id,'mine',data));
+  const read=(pointer:string)=>inspectTask(store,{id:'mine'} as never,undefined,{dataId:data.id,pointer});
+  expect(read('/items/0')).toHaveProperty('value','element');
+  expect(read('/length')).toHaveProperty('value','object field');
+  expect(read('/a~02')).toHaveProperty('value','literal tilde');
+  expect(read('/a~1b')).toHaveProperty('value','literal slash');
+  expect(()=>read('/items/length')).toThrow(expect.objectContaining({code:'INVALID_DATA_REF'}));
+  expect(()=>read('/a~2')).toThrow(expect.objectContaining({code:'INVALID_DATA_REF'}));
+  for(const rejected of ['/items/1','/items/01','/items/-','/a~']) expect(()=>read(rejected)).toThrow(expect.objectContaining({code:'INVALID_DATA_REF'}));
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('accepts legacy data rows without provenance as empty provenance evidence',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-legacy-provenance-'));const store=new Store(dir);
+ try {
+  store.internal('fixture','mine',()=>store.put('data','legacy','mine',{id:'legacy',threadId:'mine',revision:1,createdAt:'',value:{text:'retained'}}));
+  const page=inspectTask(store,{id:'mine'} as never,undefined,{dataId:'legacy',pointer:'/text'});
+  expect(page).toMatchObject({id:'legacy',revision:1,provenance:'',value:'retained'});
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('keeps ordinary exact source ids pageable while oversized metadata fails closed',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-source-metadata-limit-'));const store=new Store(dir);
+ try {
+  const put=(id:string)=>store.internal('fixture','mine',()=>store.put('data',id,'mine',{id,threadId:'mine',revision:1,provenance:'fixture',createdAt:'',value:{text:'abc'}}));
+  const ordinary='d'.repeat(200),oversized='d'.repeat(9000);
+  put(ordinary);put(oversized);
+  const page=inspectTask(store,{id:'mine'} as never,undefined,{dataId:ordinary,pointer:'/text',limit:2});
+  expect(page).toMatchObject({id:ordinary,value:'ab',offset:0,nextOffset:2});
+  expect(Buffer.byteLength(JSON.stringify(page))).toBeLessThanOrEqual(8192);
+  let failure:unknown;
+  try { inspectTask(store,{id:'mine'} as never,undefined,{dataId:oversized,pointer:'/text'}); } catch (error) { failure=error; }
+  expect(failure).toMatchObject({code:'RESOURCE_LIMIT'});
+  expect(String((failure as Error).message)).not.toContain(oversized);
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('pages string evidence without splitting Unicode scalar values',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-unicode-paging-'));const store=new Store(dir);
+ try {
+  const data={id:'unicode',threadId:'mine',revision:1,provenance:'fixture',createdAt:'',value:{text:'a😀b🌈tail'}};
+  store.internal('fixture','mine',()=>store.put('data',data.id,'mine',data));
+  const read=(offset:number,limit:number)=>inspectTask(store,{id:'mine'} as never,undefined,{dataId:data.id,pointer:'/text',offset,limit});
+  expect(read(0,2)).toMatchObject({value:'a',offset:0,nextOffset:1});
+  expect(read(1,2)).toMatchObject({value:'😀',offset:1,nextOffset:3});
+  expect(read(2,2)).toMatchObject({value:'b',offset:3,nextOffset:4});
+  const narrow=read(4,1);
+  expect(narrow).toMatchObject({value:'',offset:4,tooLarge:true});
+  expect(narrow).not.toHaveProperty('nextOffset');
+  expect(read(4,2)).toMatchObject({value:'🌈',offset:4,nextOffset:6});
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('clips oversized object keys without splitting Unicode scalar values',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-unicode-keys-'));const store=new Store(dir);
+ try {
+  const key='k'.repeat(119)+'😀',data={id:'wide',threadId:'mine',revision:1,provenance:'fixture',createdAt:'',value:{[key]:'x'.repeat(9000)}};
+  store.internal('fixture','mine',()=>store.put('data',data.id,'mine',data));
+  const page=inspectTask(store,{id:'mine'} as never,undefined,{dataId:data.id}) as {tooLarge?:boolean;keys?:string[]};
+  expect(page.tooLarge).toBe(true);
+  expect(page.keys?.[0]).toBe('k'.repeat(119));
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('keeps inspection summaries inside their byte cap with oversized thread and plan metadata',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-oversized-inspection-'));const store=new Store(dir);
+ try {
+  const exactRunId='r'.repeat(300),thread={id:'mine',title:'界'.repeat(2000),projectName:'P'.repeat(4000),error:'\n'.repeat(2000),sessionPath:'S'.repeat(4000),runId:exactRunId,unexpected:{blob:'U'.repeat(10000)}};
+  const summary=inspectTask(store,thread as never,{blob:'X'.repeat(20000)},{}) as {truncated:boolean;plan:unknown;thread:{id?:unknown;title:string}&Record<string,unknown>};
+  expect(Buffer.byteLength(JSON.stringify(summary))).toBeLessThanOrEqual(8192);
+  expect(summary.truncated).toBe(true);
+  expect(summary.plan).toBeUndefined();
+  expect(summary.thread).toMatchObject({id:'mine',runId:exactRunId});
+  expect(summary.thread.title.length).toBeLessThan(200);
+  expect(Buffer.byteLength(JSON.stringify(summary.thread.error))).toBeLessThanOrEqual(1026);
+  expect(summary.thread).not.toHaveProperty('unexpected');
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});
+
+it('reduces the largest serialized byte evidence first instead of its UTF-16 length',()=>{
+ const dir=mkdtempSync(join(tmpdir(),'harness-byte-evidence-'));const store=new Store(dir);
+ try {
+  store.internal('fixture','mine',()=>{
+   for(let index=0;index<20;index++){
+    store.put('operation','operation'+index,'mine',{id:'operation'+index,threadId:'mine',status:'succeeded',description:'界'.repeat(150)});
+    store.put('resource','resource'+index,'mine',{id:'resource'+index,threadId:'mine',kind:'file',label:'x'.repeat(200),writable:false});
+   }
+  });
+  const summary=inspectTask(store,{id:'mine'} as never,undefined,{}) as {resources:unknown[];operations:unknown[];truncated:boolean};
+  expect(Buffer.byteLength(JSON.stringify(summary))).toBeLessThanOrEqual(8192);
+  expect(summary.resources.length).toBeGreaterThan(0);
+  expect(summary.operations.length).toBeLessThan(20);
+  expect(summary.truncated).toBe(true);
+ } finally {store.close();rmSync(dir,{recursive:true,force:true});}
+});

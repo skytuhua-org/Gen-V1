@@ -5,7 +5,7 @@ import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import type { RequestContextV1 } from '../packages/contracts/request-context.ts';
-import type { NativeCompactionOwnerV1, NativeCompactionReceiptV1, NativeCompactionReferenceV1 } from '../packages/contracts/native-compaction.ts';
+import { nativeCompactionPlanSchema, type NativeCompactionOwnerV1, type NativeCompactionReceiptV1, type NativeCompactionReferenceV1 } from '../packages/contracts/native-compaction.ts';
 import type { SourceRefV1 } from '../packages/contracts/source-selection.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from '../packages/core/native-compaction-protection.ts';
 
@@ -30,16 +30,27 @@ const owner: NativeCompactionOwnerV1 = {threadId: 'thread', runId: 'maintenance'
 it('protects exact native roles, complete tool groups and the recent tail without fabricating host sequences', () => {
   const source = snapshot(), original = structuredClone(source), refs = structuredClone(references);
   const prepared = prepareNativeCompaction(source, refs), envelope = nativeCompactionEnvelope(prepared, 'candidate', owner);
-  expect(prepared.retainedIndices).toEqual([0, 1, 3, 4, 5, 6]);
+  expect(prepared.retainedIndices).toEqual([0, 1, 3, 5, 6]);
+  expect(prepared.projectedToolResultIndices).toEqual([4]);
+  expect(prepared.projectedToolResults).toEqual([{index: 4, toolCallId: 'read-1', recordRef: 'native-record:' + source.sha256 + ':4',
+    originalBytes: Buffer.byteLength('Evidence at revision 7.'), contentDigest: createHash('sha256').update('Evidence at revision 7.', 'utf8').digest('hex'), contextHandle: null}]);
   expect(prepared.toolPairs).toEqual([{call: 'read-1', result: 'native-record:' + source.sha256 + ':4'}]);
   expect(prepared.references).toEqual(references);
   expect(prepared.sourceInterval).toBeNull();
   expect(prepared.retainedBytes).toBeGreaterThan(Buffer.byteLength('Recent 日本語 request.'));
+  expect(prepared.retainedRefs).toContain('native-record:' + source.sha256 + ':4');
   expect(source).toEqual(original);
   expect(envelope.plan.owner).toEqual(owner);
+  expect(envelope.plan.projectedToolResultIndices).toEqual([4]);
   expect(envelope.planDigest).toBe(createHash('sha256').update(JSON.stringify(envelope.plan)).digest('hex'));
   refs[0].digest = 'f'.repeat(64);
   expect(prepared.references).toEqual(references);
+});
+it('rejects plan evidence that both retains and projects the same tool result', () => {
+  const prepared = prepareNativeCompaction(snapshot(), []), envelope = nativeCompactionEnvelope(prepared, 'candidate', owner);
+  const projected = prepared.projectedToolResultIndices[0], plan = structuredClone(envelope.plan);
+  plan.retainedIndices = [...plan.retainedIndices, projected].sort((a, b) => a - b);
+  expect(() => nativeCompactionPlanSchema.parse(plan)).toThrow('Projected tool results cannot also be retained verbatim.');
 });
 it.each([
   {messages: [{role: 'assistant', tool_calls: [{id: 'pending'}]}, {role: 'user', content: 'Interrupted pair'}]},
@@ -53,6 +64,42 @@ it.each([
 it('refuses a fully protected source before spending on a summary', () => {
   expect(() => prepareNativeCompaction({sha256: 'd'.repeat(64), messages: [{role: 'user', content: 'Required'}, {role: 'assistant', content: 'Recent tail'}]}, []))
     .toThrow(expect.objectContaining({code: 'COMPACTION_NO_REDUCTION'}));
+});
+it('projects completed pre-tail tool output inside the 64 KiB retained budget', () => {
+  const source = snapshot();
+  source.messages[4] = {role: 'tool', tool_call_id: 'read-1', content: 'x'.repeat(70000)};
+  const prepared = prepareNativeCompaction(source, []);
+  expect(prepared.retainedIndices).toEqual([0, 1, 3, 5, 6]);
+  expect(prepared.projectedToolResultIndices).toEqual([4]);
+  expect(prepared.projectedToolResults[0]).toMatchObject({originalBytes: 70000, contextHandle: null});
+  expect(prepared.retainedBytes).toBeLessThan(65536);
+});
+it('retains structured pre-tail tool content verbatim instead of inventing cross-runtime bytes', () => {
+  const base = snapshot(), source = {sha256: base.sha256, messages: [...base.messages] as unknown[]};
+  source.messages[4] = {role: 'tool', tool_call_id: 'read-1', content: {z: 1, a: '界'}};
+  const prepared = prepareNativeCompaction(source, []);
+  expect(prepared.retainedIndices).toEqual([0, 1, 3, 4, 5, 6]);
+  expect(prepared.projectedToolResultIndices).toEqual([]);
+});
+it('keeps active-tail tool results verbatim', () => {
+  const prepared = prepareNativeCompaction({sha256: 'd'.repeat(64), messages: [
+    {role: 'user', content: 'Original request.'},
+    {role: 'assistant', content: 'Completed investigation. '.repeat(600)},
+    {role: 'user', content: 'Recent request.'},
+    {role: 'assistant', content: null, tool_calls: [{id: 'read-tail', type: 'function', function: {name: 'repository_read', arguments: '{}'}}]},
+    {role: 'tool', tool_call_id: 'read-tail', content: 'Active evidence.'},
+  ]}, []);
+  expect(prepared.retainedIndices).toEqual([0, 2, 3, 4]);
+  expect(prepared.projectedToolResultIndices).toEqual([]);
+});
+it('never claims reduction when only a tiny completed result can be projected', () => {
+  expect(() => prepareNativeCompaction({sha256: 'd'.repeat(64), messages: [
+    {role: 'user', content: 'Original request.'},
+    {role: 'assistant', content: null, tool_calls: [{id: 'read-small', type: 'function', function: {name: 'repository_read', arguments: '{}'}}]},
+    {role: 'tool', tool_call_id: 'read-small', content: 'ok'},
+    {role: 'user', content: 'Recent request.'},
+    {role: 'assistant', content: 'Recent response.'},
+  ]}, [])).toThrow(expect.objectContaining({code: 'COMPACTION_NO_REDUCTION'}));
 });
 it('counts multibyte protected content against the 64 KiB bound', () => {
   const source = snapshot(); source.messages[1] = {role: 'user', content: '界'.repeat(22000)};
@@ -135,12 +182,43 @@ it('refuses a missing admission witness or conflicting choices in the same admis
   });
   expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
 });
-it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'prompt'], ['operation', 'operation', 'description'], ['agentWork', 'child-work', 'state']] as const)
+it.each([['taskMemory', 'thread:api', 'content'], ['request', 'approval', 'prompt'], ['operation', 'operation', 'description'], ['agentWork', 'child-work', 'details']] as const)
   ('detects changed %s content even without a numeric revision change', (kind, id, field) => {
     const {store} = hostFixture(), before = readCompactionHostCut(store, 'thread', requestReceipt());
     store.internal('changed', 'thread', () => store.put(kind, id, 'thread', {...store.get<Record<string, unknown>>(kind, id), [field]: 'changed'}));
     expect(readCompactionHostCut(store, 'thread', requestReceipt()).revisionDigest).not.toBe(before.revisionDigest);
   });
+it.each([
+  ['request', 'approval', {revision: '1'}],
+  ['operation', 'operation', {approved: 'true'}],
+  ['agentWork', 'child-work', {revision: '1'}],
+] as const)('rejects malformed retained %s state before compaction protection', (kind, id, patch) => {
+  const {store} = hostFixture();
+  store.internal('corrupt', 'thread', () => store.put(kind, id, 'thread', {...store.get<Record<string, unknown>>(kind, id), ...patch}));
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
+});
+
+it('ignores terminal operations that cannot claim compaction recovery authority', () => {
+  const {store} = hostFixture();
+  store.internal('terminal-corrupt', 'thread', () => store.put('operation', 'terminal-corrupt', 'thread', {id: 'other-operation', threadId: 'other-thread', revision: 'invalid', status: 'succeeded', approved: true}));
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).not.toThrow();
+});
+
+it('rejects malformed delivered source custody and admission evidence', () => {
+  const {store, ref} = hostFixture();
+  store.internal('input.processing', 'thread', () => {
+    store.put('outbox', 'miscustodied-delivery', 'thread', {id: 'other-input', threadId: 'thread', status: 'handled', enteredRuntime: true, sourceRefs: [ref]});
+    return {runId: 'miscustodied', inputIds: ['miscustodied-delivery']};
+  });
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
+});
+
+it('rejects malformed input admission witnesses', () => {
+  const {store} = hostFixture();
+  store.internal('input.processing', 'thread', () => ({runId: 'malformed', inputIds: 'delivered'}));
+  expect(() => readCompactionHostCut(store, 'thread', requestReceipt())).toThrow(expect.objectContaining({code: 'STALE_REQUEST_CONTEXT'}));
+});
+
 it('refuses cross-thread records and a protected reference set beyond its bound', () => {
   const {store} = hostFixture();
   store.internal('wrong-owner', 'thread', () => store.put('request', 'approval', 'thread', {...store.get<Record<string, unknown>>('request', 'approval'), threadId: 'other'}));

@@ -17,13 +17,44 @@ const input=(modelId='openai/model'):StartRun=>({threadId:'thread',runId:'run',e
 function adapter(){
  let callbacks:RuntimeCallbacks;
  const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
- return {runtime,event:(type:string)=>callbacks.onEvent({...input(),type}),tool:()=>callbacks.onTool({name:'ui_inspect',args:{}},input())};
+ return {runtime,event:(type:string,extra:Record<string,unknown>={})=>callbacks.onEvent({...input(),...extra,type}),tool:()=>callbacks.onTool({name:'ui_inspect',args:{}},input())};
 }
 function fixture(accounts?:RuntimeAccountResolver){
  const pi=adapter(),official=adapter(),callbacks:RuntimeCallbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))};
  const runtime=createRuntime({dataDir:root,accounts},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure(callbacks);
  return {runtime,pi,official,callbacks};
 }
+
+it('passes model-only input projection only into the Pi native adapter',()=>{
+ const pi=adapter(),official=adapter(),piFactory=vi.fn(()=>pi.runtime),officialFactory=vi.fn(()=>official.runtime);
+ createRuntime({dataDir:root,modelOnly:true,projectSemanticInput:true},{pi:piFactory,official:officialFactory});
+ expect(piFactory).toHaveBeenCalledWith({dataDir:root,modelOnly:true,projectSemanticInput:true});
+ expect(officialFactory).toHaveBeenCalledExactlyOnceWith({dataDir:root,modelOnly:true});
+});
+
+it('caps context-auxiliary output at the host boundary',async()=>{
+ const pi=adapter(),official=adapter(),callbacks:RuntimeCallbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))};
+ const runtime=createRuntime({dataDir:root,purpose:'context-auxiliary'},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure(callbacks);
+ const run=input('openai/model');await runtime.start(run);
+ pi.event('assistant.delta',{delta:'x'.repeat(16*1024+1)});
+ expect(callbacks.onEvent).toHaveBeenCalledWith({...run,type:'error',code:'CONTEXT_AUXILIARY_OUTPUT_LIMIT',message:'The context auxiliary output exceeded its output limit.'});
+ expect(pi.runtime.cancel).toHaveBeenCalledWith(run);
+ await runtime.dispose();
+});
+
+it('passes eval retry parity only into the Pi native adapter',()=>{
+ const pi=adapter(),official=adapter(),piFactory=vi.fn(()=>pi.runtime),officialFactory=vi.fn(()=>official.runtime);
+ createRuntime({dataDir:root,retryDisabled:true},{pi:piFactory,official:officialFactory});
+ expect(piFactory).toHaveBeenCalledWith({dataDir:root,retryDisabled:true});
+ expect(officialFactory).toHaveBeenCalledExactlyOnceWith({dataDir:root});
+});
+
+it('passes the progressive schema candidate switch only into the Pi native adapter',()=>{
+ const pi=adapter(),official=adapter(),piFactory=vi.fn(()=>pi.runtime),officialFactory=vi.fn(()=>official.runtime);
+ createRuntime({dataDir:root,progressiveSchemaCandidate:true},{pi:piFactory,official:officialFactory});
+ expect(piFactory).toHaveBeenCalledWith({dataDir:root,progressiveSchemaCandidate:true});
+ expect(officialFactory).toHaveBeenCalledExactlyOnceWith({dataDir:root});
+});
 
 it('merges available runtime models without hiding a signed-in provider behind another auth failure',async()=>{
  const f=fixture();vi.mocked(f.pi.runtime.models).mockRejectedValue(Error('No Pi subscription'));vi.mocked(f.official.runtime.models).mockResolvedValue([{id:'gemini-cli/pro',provider:'gemini-cli',name:'Gemini Pro'}]);
@@ -48,6 +79,93 @@ it('keeps an unrelated active legacy run when a targeted signed-out provider has
  vi.mocked(f.pi.runtime.models).mockRejectedValue(Object.assign(Error('No local OpenAI credential'),{code:'PI_AUTH_REQUIRED'}));
  await expect(f.runtime.models({refresh:true,accountId:null,providerId:'openai'})).resolves.toEqual([]);
  expect(f.pi.runtime.dispose).not.toHaveBeenCalled();await f.runtime.followUp(run);expect(f.pi.runtime.followUp).toHaveBeenCalledOnce();await f.runtime.cancel(run);
+});
+
+it('keeps a live foreground run when a scoped history probe fails',async()=>{
+ const f=fixture(),run=input();await f.runtime.start(run);
+ const session=join(root,'sessions','missing.jsonl');
+ vi.mocked(f.pi.runtime.history).mockRejectedValueOnce(Object.assign(Error('Pi session history is missing or moved.'),{code:'PI_SESSION_MISSING'}));
+ await expect(f.runtime.history(session)).rejects.toMatchObject({code:'PI_SESSION_MISSING'});
+ expect(f.pi.runtime.dispose).not.toHaveBeenCalled();
+ f.pi.event('assistant.delta');expect(f.callbacks.onEvent).toHaveBeenCalledWith({...run,type:'assistant.delta'});
+ vi.mocked(f.pi.runtime.history).mockResolvedValueOnce(['input']);
+ expect(await f.runtime.history(session)).toEqual(['input']);
+ await f.runtime.followUp(run);expect(f.pi.runtime.followUp).toHaveBeenCalledOnce();await f.runtime.cancel(run);
+});
+
+it('retires only a confirmed dead probe adapter once and recreates it for recovery',async()=>{
+ const first=adapter(),replacement=adapter(),official=adapter(),created=[first.runtime,replacement.runtime],callbacks:RuntimeCallbacks={onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))};
+ const leased:string[]=[],releaseUse=vi.fn(),accounts={get:()=>null,claimUse:(providerId:string)=>{const lease={id:`probe-lease-${leased.length}`,providerId};leased.push(lease.id);return lease;},releaseUse} as unknown as RuntimeAccountResolver;
+ const runtime=createRuntime({dataDir:root,accounts},{pi:()=>created.shift()!,official:()=>official.runtime});runtime.configure(callbacks);
+ const session=join(root,'sessions','missing.jsonl');
+ vi.mocked(first.runtime.history).mockRejectedValue(Object.assign(Error('Pi runtime is disposed.'),{code:'PI_DISPOSED'}));vi.mocked(replacement.runtime.history).mockResolvedValue(['input']);
+ await expect(runtime.history(session)).rejects.toMatchObject({code:'PI_DISPOSED'});
+ expect(first.runtime.dispose).toHaveBeenCalledOnce();expect(replacement.runtime.history).not.toHaveBeenCalled();
+ expect(await runtime.history(session)).toEqual(['input']);expect(replacement.runtime.history).toHaveBeenCalledOnce();expect(first.runtime.dispose).toHaveBeenCalledOnce();
+ const counts=new Map<string,number>();for(const [lease] of releaseUse.mock.calls)counts.set((lease as {id:string}).id,(counts.get((lease as {id:string}).id)??0)+1);
+ expect(leased.length).toBeGreaterThan(0);expect(releaseUse).toHaveBeenCalledTimes(leased.length);expect([...counts.values()]).toEqual(leased.map(()=>1));
+ await runtime.dispose();
+});
+
+it('finalizes an in-flight probe lease once when runtime disposal wins',async()=>{
+ const pi=adapter(),official=adapter(),leased:string[]=[],releaseUse=vi.fn(),accounts={get:()=>null,claimUse:(providerId:string)=>{const lease={id:`probe-lease-${leased.length}`,nonce:'n',providerId};leased.push(lease.id);return lease;},releaseUse} as unknown as RuntimeAccountResolver;
+ const runtime=createRuntime({dataDir:root,accounts},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure({onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))});
+ let finish!:(value:string[])=>void;vi.mocked(pi.runtime.history).mockImplementation(()=>new Promise(resolve=>{finish=resolve;}));
+ const pending=runtime.history(join(root,'sessions','saved.jsonl'));
+ await vi.waitFor(()=>expect(pi.runtime.history).toHaveBeenCalled());
+ await runtime.dispose();finish(['input']);await expect(pending).resolves.toEqual(['input']);
+ const counts=new Map<string,number>();for(const [lease] of releaseUse.mock.calls)counts.set((lease as {id:string}).id,(counts.get((lease as {id:string}).id)??0)+1);
+ expect(leased.length).toBeGreaterThan(0);expect(releaseUse).toHaveBeenCalledTimes(leased.length);expect([...counts.values()]).toEqual(leased.map(()=>1));
+});
+
+it('serializes concurrent retirement of one confirmed dead probe adapter',async()=>{
+ const pi=adapter(),official=adapter(),leased:string[]=[],releaseUse=vi.fn(),accounts={get:()=>null,claimUse:(providerId:string)=>{const lease={id:`probe-lease-${leased.length}`,providerId};leased.push(lease.id);return lease;},releaseUse} as unknown as RuntimeAccountResolver;
+ const runtime=createRuntime({dataDir:root,accounts},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure({onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))});
+ vi.mocked(pi.runtime.history).mockRejectedValue(Object.assign(Error('Pi runtime is disposed.'),{code:'PI_DISPOSED'}));
+ const session=join(root,'sessions','missing.jsonl');
+ const results=await Promise.allSettled([runtime.history(session),runtime.history(session)]);
+ expect(results.map(result=>result.status)).toEqual(['rejected','rejected']);
+ expect(pi.runtime.dispose).toHaveBeenCalledTimes(1);
+ const counts=new Map<string,number>();for(const [lease] of releaseUse.mock.calls)counts.set((lease as {id:string}).id,(counts.get((lease as {id:string}).id)??0)+1);
+ expect(leased.length).toBeGreaterThan(0);expect(leased.map(id=>counts.get(id))).toEqual(leased.map(()=>1));
+ await runtime.dispose();
+});
+
+it('keeps an active run when whole-adapter discovery fails without proven corruption',async()=>{
+ const f=fixture(),run=input();await f.runtime.start(run);
+ vi.mocked(f.pi.runtime.models).mockRejectedValueOnce(Error('read-only discovery failed'));
+ await expect(f.runtime.models({refresh:true})).rejects.toMatchObject({code:'AI_AUTH_REQUIRED'});
+ expect(f.pi.runtime.dispose).not.toHaveBeenCalled();
+ await f.runtime.followUp(run);expect(f.pi.runtime.followUp).toHaveBeenCalledOnce();
+ await f.runtime.cancel(run);
+});
+
+it('retains probe leases when retirement fails until disposal proves teardown',async()=>{
+ const pi=adapter(),official=adapter(),leased:string[]=[],releaseUse=vi.fn(),accounts={get:()=>null,claimUse:(providerId:string)=>{const lease={id:`probe-lease-${leased.length}`,providerId};leased.push(lease.id);return lease;},releaseUse} as unknown as RuntimeAccountResolver;
+ const runtime=createRuntime({dataDir:root,accounts},{pi:()=>pi.runtime,official:()=>official.runtime});runtime.configure({onEvent:vi.fn(),onTool:vi.fn(async()=>({ok:true}))});
+ vi.mocked(pi.runtime.history).mockRejectedValue(Object.assign(Error('Pi runtime is disposed.'),{code:'PI_DISPOSED'}));
+ vi.mocked(pi.runtime.dispose).mockRejectedValueOnce(Error('retirement cleanup failed'));
+ await expect(runtime.history(join(root,'sessions','missing.jsonl'))).rejects.toThrow('retirement cleanup failed');
+ expect(leased.length).toBeGreaterThan(0);expect(releaseUse).not.toHaveBeenCalled();
+ await runtime.dispose();
+ expect(pi.runtime.dispose).toHaveBeenCalledTimes(2);
+ const counts=new Map<string,number>();for(const [lease] of releaseUse.mock.calls)counts.set((lease as {id:string}).id,(counts.get((lease as {id:string}).id)??0)+1);
+ expect(releaseUse).toHaveBeenCalledTimes(leased.length);expect([...counts.values()]).toEqual(leased.map(()=>1));
+});
+
+it('does not dispose one adapter twice when probe failure races runtime disposal',async()=>{
+ const f=fixture();
+ let rejectHistory!:(error:unknown)=>void,finishDispose!:()=>void;
+ vi.mocked(f.pi.runtime.history).mockImplementation(()=>new Promise((_,reject)=>{rejectHistory=reject;}));
+ vi.mocked(f.pi.runtime.dispose).mockImplementation(()=>new Promise<void>(resolve=>{finishDispose=resolve;}));
+ const pending=f.runtime.history(join(root,'sessions','missing.jsonl'));
+ await vi.waitFor(()=>expect(f.pi.runtime.history).toHaveBeenCalled());
+ const disposal=f.runtime.dispose();
+ await vi.waitFor(()=>expect(f.pi.runtime.dispose).toHaveBeenCalledTimes(1));
+ rejectHistory(Object.assign(Error('Pi runtime is disposed.'),{code:'PI_DISPOSED'}));
+ await expect(pending).rejects.toMatchObject({code:'PI_DISPOSED'});
+ expect(f.pi.runtime.dispose).toHaveBeenCalledTimes(1);
+ finishDispose();await disposal;
 });
 
 it('routes the requested model and rejects a session belonging to a different runtime before startup',async()=>{
@@ -108,13 +226,32 @@ it('keeps concurrent disposal pending and account ownership held until adapter c
  await f.runtime.dispose();expect(f.pi.runtime.dispose).toHaveBeenCalledOnce();expect(f.official.runtime.dispose).toHaveBeenCalledOnce();
 });
 
-it('retains failed disposal and its account ownership for every later caller',async()=>{
+it('retries cancellation after unconfirmed cleanup and releases the lease once',async()=>{
+ const lease={id:'run-lease',nonce:'nonce'},releaseUse=vi.fn(),f=fixture({get:()=>null,claimUse:()=>lease,releaseUse});
+ await f.runtime.start(input());
+ vi.mocked(f.pi.runtime.cancel).mockRejectedValueOnce(Error('Native cleanup is unconfirmed'));
+ try{
+  await expect(f.runtime.cancel(input())).rejects.toThrow('Native cleanup is unconfirmed');
+  expect(releaseUse).not.toHaveBeenCalled();
+  await expect(f.runtime.start({...input(),runId:'other'})).rejects.toMatchObject({code:'RUNTIME_BUSY'});
+  await Promise.all([f.runtime.cancel(input()),f.runtime.cancel(input())]);
+  expect(f.pi.runtime.cancel).toHaveBeenCalledTimes(2);
+  expect(releaseUse).toHaveBeenCalledExactlyOnceWith(lease);
+  await expect(f.runtime.start({...input(),runId:'other'})).resolves.toBeUndefined();
+ }finally{await f.runtime.dispose();}
+});
+
+it('retries failed disposal while retaining account ownership until cleanup is confirmed',async()=>{
  const lease={id:'run-lease',nonce:'nonce'},releaseUse=vi.fn(),f=fixture({get:()=>null,claimUse:()=>lease,releaseUse}),failure=Error('Native cleanup is unconfirmed');
  await f.runtime.start(input());vi.mocked(f.pi.runtime.dispose).mockRejectedValue(failure);
- const result=await f.runtime.dispose().catch(error=>error);
- expect(result).toBeInstanceOf(AggregateError);expect(result.errors).toEqual([failure]);
- await expect(f.runtime.dispose()).rejects.toBe(result);
- expect(releaseUse).not.toHaveBeenCalled();expect(f.pi.runtime.dispose).toHaveBeenCalledOnce();expect(f.official.runtime.dispose).toHaveBeenCalledOnce();
+ const first=await f.runtime.dispose().catch(error=>error);
+ expect(first).toBeInstanceOf(AggregateError);expect(first.errors).toEqual([failure]);
+ const second=await f.runtime.dispose().catch(error=>error);
+ expect(second).toBeInstanceOf(AggregateError);expect(second).not.toBe(first);expect(second.errors).toEqual([failure]);
+ expect(releaseUse).not.toHaveBeenCalled();expect(f.pi.runtime.dispose).toHaveBeenCalledTimes(2);expect(f.official.runtime.dispose).toHaveBeenCalledTimes(2);
+ vi.mocked(f.pi.runtime.dispose).mockResolvedValue(undefined);
+ await expect(f.runtime.dispose()).resolves.toBeUndefined();
+ expect(f.pi.runtime.dispose).toHaveBeenCalledTimes(3);expect(releaseUse).toHaveBeenCalledExactlyOnceWith(lease);
  await expect(f.runtime.start(input())).rejects.toMatchObject({code:'RUNTIME_DISPOSED'});
 });
 
@@ -196,4 +333,32 @@ it('denies a descendant Pi junction before actual session validation can resolve
  // The underlying lexical-root validator alone follows this junction into B.
  expect(await validateSessionPath(aRoot,aSession)).toBe(join(bSessions,'saved.jsonl'));
  await expect(runtime.history(aSession,account.id)).rejects.toMatchObject({code:'CAPABILITY_DENIED'});expect(pi.runtime.history).not.toHaveBeenCalled();await runtime.dispose();
+});
+
+it('keeps healthy provider models while a sibling provider signs in',async()=>{
+ const root=profileFixture();let signingIn:string|null=null;
+ const pi=adapter(),official=adapter(),runtime=createRuntime({dataDir:root,accounts:{get:()=>null,isSigningIn:(id:string)=>id===signingIn}},{pi:()=>pi.runtime,official:()=>official.runtime});
+ vi.mocked(pi.runtime.models).mockResolvedValue([{id:'openai/model',provider:'openai',name:'A'},{id:'github-copilot/model',provider:'github-copilot',name:'B'}]);
+ vi.mocked(official.runtime.models).mockResolvedValue([{id:'gemini-cli/pro',provider:'gemini-cli',name:'C'}]);
+ signingIn='github-copilot';
+ expect(await runtime.models()).toEqual([{id:'openai/model',provider:'openai',name:'A'},{id:'gemini-cli/pro',provider:'gemini-cli',name:'C'}]);
+ // A forced refresh must not reach the signing-in profile: each probeable
+ // provider is refreshed on its own and the signing-in one is skipped.
+ const before=vi.mocked(pi.runtime.models).mock.calls.length;
+ vi.mocked(pi.runtime.models).mockImplementation(async query=>{
+  // One disconnected provider must not discard the others during refresh.
+  if(query?.providerId==='xai')throw Object.assign(new Error('Sign in first.'),{code:'PI_AUTH_REQUIRED'});
+  return [{id:(query?.providerId??'openai')+'/model',provider:query?.providerId??'openai',name:'A'}];
+ });
+ const refreshed=await runtime.models({refresh:true});
+ const refreshQueries=vi.mocked(pi.runtime.models).mock.calls.slice(before).map(args=>args[0]);
+ expect(refreshQueries.length).toBeGreaterThan(0);
+ expect(refreshQueries.every(q=>q?.providerId!=='github-copilot')).toBe(true);
+ expect(refreshQueries.every(q=>q?.refresh===true)).toBe(true);
+ expect(refreshed.some(model=>model.provider==='openai')).toBe(true);
+ // Every provider disconnected: the probe rejects so sign-in guidance wins.
+ vi.mocked(pi.runtime.models).mockRejectedValue(Object.assign(new Error('Sign in first.'),{code:'PI_AUTH_REQUIRED'}));
+ vi.mocked(official.runtime.models).mockRejectedValue(new Error('discovery failed'));
+ await expect(runtime.models({refresh:true})).rejects.toMatchObject({code:'AI_AUTH_REQUIRED'});
+ await runtime.dispose();
 });

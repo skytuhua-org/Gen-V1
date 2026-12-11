@@ -14,7 +14,7 @@ async function fixture() {
   const directory = mkdtempSync(join(tmpdir(), 'compaction-usage-read-'));
   let store = new Store(directory);
   const runtime: RuntimeAdapter = {configure: () => {}, models: async () => [], start: vi.fn(), followUp: vi.fn(), cancel: vi.fn(), compact: vi.fn(), history: async () => [], dispose: async () => {}};
-  let service = new Service(store, runtime), app = await buildServer(service, {port: 4317, dev: false});
+  let service = new Service(store, runtime), app = await buildServer(service, {port: 4317, dev: true});
   const thread: Thread = {id: 'owner', title: 'Owned history', status: 'ready', modelId: 'test/model', thinkingLevel: null, accountId: null,
     projectId: 'project', projectName: 'Project', workspaceId: 'workspace', epoch: 7, runId: null, sessionPath: '/private/owned-session', error: null, createdAt: '2026-11-18T00:00:00Z', updatedAt: '2026-11-18T00:00:00Z'};
   const bind = {generation: 18, modelId: 'test/model', accountId: null, workspaceId: 'workspace', instructionDigest: 'a'.repeat(64), toolRegistryDigest: 'b'.repeat(64), sourceCut: 'c'.repeat(64)};
@@ -44,7 +44,7 @@ async function fixture() {
   return {get store() {return store;}, runtime, thread, ctx, attempt, observation, write, url,
     get: (suffix = '') => app.inject({url: url + suffix, headers}),
     raw: (path: string, requestHeaders = headers) => app.inject({url: path, headers: requestHeaders}),
-    async restart() {await app.close(); await service.dispose(); store.close(); store = new Store(directory); service = new Service(store, runtime); app = await buildServer(service, {port: 4317, dev: false}); headers = await authenticate();},
+    async restart() {await app.close(); await service.dispose(); store.close(); store = new Store(directory); service = new Service(store, runtime); app = await buildServer(service, {port: 4317, dev: true}); headers = await authenticate();},
   };
 }
 
@@ -87,6 +87,24 @@ it('denies archived, missing and cross-thread reads and unauthenticated requests
   expect((await f.get()).statusCode).toBe(404);
 });
 
+
+it('validates archived-owner markers while preserving canonical legacy compatibility', async () => {
+  const f = await fixture(); f.write(f.observation(1));
+  const mark = (custody: string | null, value: unknown) => f.store.internal('fixture.archive-evidence', custody, () => f.store.put('archivedThread', f.thread.id, custody, value));
+  mark(f.thread.id, false);
+  expect((await f.get()).statusCode).toBe(200);
+  mark(null, {id: f.thread.id, status: 'archived'});
+  expect((await f.get()).statusCode).toBe(404);
+  mark(f.thread.id, 1);
+  const malformed = await f.get();
+  expect(malformed.statusCode).toBe(400); expect(malformed.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
+  for (const marker of [false, true]) {
+    mark('foreign', marker);
+    const custody = await f.get();
+    expect(custody.statusCode).toBe(400); expect(custody.json().error.code).toBe('EXECUTION_CONTEXT_STORE_INVALID');
+  }
+});
+
 it.each(['', 'model-unknown', 'model-foreign'])('rejects a missing or foreign cursor %j without restarting pagination', async cursor => {
   const f = await fixture(); f.write(f.observation(1)); f.write({...f.observation(2), requestId: 'model-foreign'}, {candidateId: 'other'});
   expect((await f.get('?beforeRequestId=' + cursor)).statusCode).toBe(400);
@@ -104,6 +122,21 @@ it.each(['missing event', 'missing receipt', 'missing receipt result', 'differen
   else if (change === 'duplicate admission') f.store.command({id: 'second-admission', type: 'run.compact', threadId: f.thread.id, payload: {}}, () => ({...f.ctx, accountId: null}));
   else f.store.db.prepare("UPDATE events SET payload=json_set(payload,?,?) WHERE type='run.compact'").run(change === 'different epoch' ? '$.result.epoch' : '$.result.accountId', change === 'different epoch' ? 5 : 'foreign');
   const response = await f.get(); expect(response.statusCode).toBe(400); expect(response.json().error.code).toBe('COMPACTION_USAGE_UNAVAILABLE');
+});
+
+it.each(['event payload', 'receipt body'])('returns controlled unavailability when admission witness JSON is malformed: %s', async target => {
+  const f = await fixture(); f.write(f.observation(1));
+  if (target === 'event payload') f.store.db.prepare("UPDATE events SET payload='{malformed' WHERE type='run.compact'").run();
+  else f.store.db.prepare("UPDATE receipts SET body='{malformed' WHERE id='admitted-compaction'").run();
+  const response = await f.get();
+  expect(response.statusCode).toBe(400); expect(response.json().error.code).toBe('COMPACTION_USAGE_UNAVAILABLE');
+});
+
+it('returns controlled unavailability when retained usage JSON is malformed', async () => {
+  const f = await fixture(); f.write(f.observation(1));
+  f.store.db.prepare("UPDATE entities SET body='{malformed' WHERE kind='compactionModelRequest' AND thread_id=?").run(f.thread.id);
+  const response = await f.get();
+  expect(response.statusCode).toBe(400); expect(response.json().error.code).toBe('COMPACTION_USAGE_UNAVAILABLE');
 });
 
 it.each(['row identity', 'nested thread', 'nested run', 'nested epoch', 'provider', 'model', 'account', 'invalid cost', 'private ctx'])('refuses malformed or cross-owned stored observations: %s', async change => {

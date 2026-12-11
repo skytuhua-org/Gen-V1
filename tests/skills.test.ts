@@ -3,7 +3,7 @@ import {lstatSync,mkdtempSync,realpathSync} from 'node:fs';
 import {rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join,resolve,sep} from 'node:path';
-import {Store} from '../packages/storage/store.ts';
+import {Store,digest} from '../packages/storage/store.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,listSkillProposals,listSkills,setSkillFlags,skillIndex,viewSkill,viewSkillProposal} from '../packages/core/skills.ts';
 import type {SkillActor,SkillOperation,SkillPolicy} from '../packages/contracts/skills.ts';
 
@@ -13,9 +13,18 @@ const user:SkillActor={kind:'user'},agent:SkillActor={kind:'agent',threadId:'sou
 const timestamp='2026-11-01T12:00:00.000Z';
 it('lets read-only planners load exact source names without mixing underscore history matches',()=>{
  const x=fixture();x.create('legacy-template',user);const template=viewSkill(x.store,'legacy-template').skill;
- x.store.internal('fixture.source',null,()=>{for(const name of ['verify_source.v1','verifyXsource.v1']){const skill={...template,name,protected:true};x.store.put('skill',name,null,skill);x.store.put('hermesSkill',name,null,{name,fingerprint:name});x.store.put('skillVersion',`${name}@1`,null,{revision:1,at:timestamp,actor:user,action:name,skill:{...skill,content:'Read the actual projected source.',files:{}}});}});
+ x.store.internal('fixture.source',null,()=>{for(const name of ['verify_source.v1','verifyXsource.v1']){const skill={...template,name,protected:true};x.store.put('skill',name,null,skill);x.store.put('hermesSkill',name,null,{name,fingerprint:name});x.store.put('skillVersion',`${name}@1`,null,{revision:1,at:timestamp,actor:user,action:name,skill:{...skill,content:'Read the actual projected source.',files:{}}});}
+ const foreign={...template,name:'verify_source.v1@notes',protected:true};x.store.put('skillVersion','verify_source.v1@notes@1',null,{revision:1,at:timestamp,actor:user,action:'foreign-prefix',skill:{...foreign,content:'Foreign history.',files:{}}});});
  const loaded=viewSkill(x.store,'verify_source.v1');expect(loaded.content).toContain('actual projected source');expect(loaded.versions.map(version=>version.action)).toEqual(['verify_source.v1']);
  expect(()=>x.change([{action:'create',name:'legacy_bad.name',description:'A legacy write.',content:'Keep legacy validation.',baseRevision:0}],user)).toThrow(expect.objectContaining({code:'INVALID_SKILL'}));
+});
+it('orders projected emoji skill history by revision using SQLite character length',()=>{
+ const x=fixture();x.create('legacy-template',user);const template=viewSkill(x.store,'legacy-template').skill,name='🙂-projected';
+ x.store.internal('fixture.emoji-source',null,()=>{
+  const skill={...template,name,revision:2,protected:true};x.store.put('skill',name,null,skill);x.store.put('hermesSkill',name,null,{name,fingerprint:name});
+  for(const revision of [1,2])x.store.put('skillVersion',`${name}@${revision}`,null,{revision,at:timestamp,actor:user,action:`revision-${revision}`,skill:{...skill,revision,content:`Projected revision ${revision}.`,files:{}}});
+ });
+ expect(viewSkill(x.store,name).versions.map(version=>version.revision)).toEqual([2,1]);
 });
 it('keeps pending migration records out of planner discovery while preserving explicit inspection',()=>{
  const x=fixture();x.create('legacy-pending',user);x.store.internal('fixture.pending',null,()=>x.store.put('skill','legacy-pending',null,{...viewSkill(x.store,'legacy-pending').skill,migrationError:'Needs an explicit migration.'}));
@@ -152,4 +161,77 @@ it('enforces the total support-package size and retained library/proposal counts
  expect(()=>x.change([{action:'delete',name:'verified-workflow',baseRevision:2}],agent,{requireApproval:true})).toThrow(/pending/i);
  for(let batch=0;batch<4;batch++){const count=batch===3?31:32;x.change(Array.from({length:count},(_,i)=>({action:'create',name:`bounded-${batch}-${i}`,description:'Bounded procedure',content:'Use verified source.',baseRevision:0})));}
  expect(()=>x.create('one-too-many')).toThrow(/128-record/i);expect(x.store.all('skill')).toHaveLength(128);
+});
+
+
+it('keeps source-projected packages readable when they exceed mutation-only package limits',()=>{
+ const x=fixture();x.create();
+ const detail=viewSkill(x.store,'verified-workflow');const version=x.store.get<Record<string,unknown>>('skillVersion','verified-workflow@1')!;
+ const skill={...(version.skill as Record<string,unknown>),category:'Source Category',files:Object.fromEntries(Array.from({length:40},(_,i)=>[`references/file-${i}.md`,'retained source text']))};
+ x.store.internal('fixture.source-shaped-package',null,()=>x.store.put('skillVersion','verified-workflow@1',null,{...version,skill}));
+ expect(viewSkill(x.store,'verified-workflow').files).toHaveLength(40);
+ expect(()=>x.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Mutation remains limited.'}])).toThrowError(expect.objectContaining({code:'INVALID_SKILL'}));
+ expect(detail.files).toEqual([]);
+});
+it('omits retained source documents from version history page budget so paging advances',()=>{
+ const x=fixture();x.create();
+ const version=x.store.get<Record<string,unknown>>('skillVersion','verified-workflow@1')!;
+ x.store.internal('fixture.large-version-document',null,()=>x.store.put('skillVersion','verified-workflow@1',null,{...version,document:'x'.repeat(16000),sourceId:'source-entry'}));
+ const page=viewSkill(x.store,'verified-workflow');
+ expect(page.versions).toHaveLength(1);expect(page.versions[0]).not.toHaveProperty('document');expect(page.versions[0]).not.toHaveProperty('sourceId');expect(page.nextVersionOffset).toBeNull();
+});
+
+it('fails closed on malformed or key-inconsistent durable skill state',()=>{
+ const x=fixture();x.create();
+ const version=x.store.get<Record<string,unknown>>('skillVersion','verified-workflow@1')!;
+ x.store.internal('fixture.bad-version',null,()=>x.store.put('skillVersion','verified-workflow@1',null,{...version,skill:{...(version.skill as Record<string,unknown>),name:'different-skill'}}));
+ expect(()=>viewSkill(x.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});
+it('fails closed on malformed usage and proposal rows',()=>{
+ const x=fixture();x.create();x.store.internal('fixture.use',null,()=>viewSkill(x.store,'verified-workflow',{useId:'task-run'}));
+ x.store.internal('fixture.bad-use',null,()=>x.store.put('skillUsage','verified-workflow',null,{count:'one',lastUsedAt:timestamp}));
+ expect(()=>viewSkill(x.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const y=fixture();y.create();const staged=y.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Proposed.'}],agent,{requireApproval:true});
+ const proposal=y.store.get<Record<string,unknown>>('skillProposal',staged.proposalId!)!;
+ y.store.internal('fixture.bad-proposal',null,()=>y.store.put('skillProposal',staged.proposalId!,null,{...proposal,status:'waiting'}));
+ expect(()=>listSkillProposals(y.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+ expect(()=>viewSkillProposal(y.store,staged.proposalId!)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});
+it('fails closed when global skill rows carry thread SQL custody',()=>{
+ const x=fixture();x.create();
+ x.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skill','verified-workflow');
+ expect(()=>listSkills(x.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const y=fixture();y.create();
+ y.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillVersion','verified-workflow@1');
+ expect(()=>viewSkill(y.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const z=fixture();z.create();z.store.internal('fixture.use',null,()=>viewSkill(z.store,'verified-workflow',{useId:'task-run'}));
+ z.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUsage','verified-workflow');
+ expect(()=>viewSkill(z.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const useFixture=fixture();useFixture.create();useFixture.store.internal('fixture.use',null,()=>viewSkill(useFixture.store,'verified-workflow',{useId:'task-run'}));
+ const useKey=`verified-workflow:${digest('task-run')}`;
+ useFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUse',useKey);
+ expect(()=>viewSkill(useFixture.store,'verified-workflow',{useId:'task-run'})).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const maintenance=fixture();maintenance.create();const otherUseKey=`verified-workflow:${digest('other-use')}`;
+ maintenance.store.internal('fixture.foreign-use',null,()=>maintenance.store.put('skillUse',otherUseKey,null,{name:'verified-workflow',useId:'other-use'}));
+ maintenance.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillUse',otherUseKey);
+ expect(()=>maintenance.store.internal('test.foreign-use-scan',null,()=>viewSkill(maintenance.store,'verified-workflow',{useId:'new-use'}))).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const history=fixture();history.create();history.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Revision two.'}]);
+ history.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillVersion','verified-workflow@1');
+ expect(()=>viewSkill(history.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+
+ const proposalFixture=fixture();proposalFixture.create();const staged=proposalFixture.change([{action:'patch',name:'verified-workflow',baseRevision:1,content:'Proposed.'}],agent,{requireApproval:true});
+ proposalFixture.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','skillProposal',staged.proposalId!);
+ expect(()=>listSkillProposals(proposalFixture.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+});
+it('fails closed when a summary key does not match its durable identity',()=>{
+ const x=fixture();x.create();const summary=x.store.get<Record<string,unknown>>('skill','verified-workflow')!;
+ x.store.internal('fixture.bad-summary',null,()=>x.store.put('skill','verified-workflow',null,{...summary,name:'different-skill'}));
+ expect(()=>listSkills(x.store)).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
+ expect(()=>viewSkill(x.store,'verified-workflow')).toThrowError(expect.objectContaining({code:'SKILL_STORE_INVALID'}));
 });

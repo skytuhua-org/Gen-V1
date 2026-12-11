@@ -1,6 +1,6 @@
 import { z } from 'zod';
 import { rootRelativePathSchema, sha256HexSchema } from './execution-profile.ts';
-import { observationFreshnessSchema, toolOwnerSchema } from './tool-effects.ts';
+import { toolOwnerSchema } from './tool-effects.ts';
 
 /** M06 verification contracts: trustworthy project verification, functional/
  * visual browser QA, bounded repair and evidence-grade completion. Records
@@ -37,7 +37,7 @@ const recipePhaseSchema = z.strictObject({
 });
 export type RecipePhase = z.infer<typeof recipePhaseSchema>;
 
-const workspaceIdentityV1Schema = z.strictObject({
+export const workspaceIdentityV1Schema = z.strictObject({
   canonicalPath: boundedText(4096),
   dev: boundedText(40),
   ino: boundedText(40),
@@ -66,7 +66,7 @@ export const verificationRecipeV1Schema = z.strictObject({
     phases => phases.every((phase, index) => index === 0 || VERIFICATION_PHASE_NAMES.indexOf(phase.name) > VERIFICATION_PHASE_NAMES.indexOf(phases[index - 1].name)),
     'Recipe phases must appear once each, in the canonical verification order'),
   createdAt: isoTimestamp,
-  revision: z.number().int().positive(),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 export type VerificationRecipeV1 = z.infer<typeof verificationRecipeV1Schema>;
 
@@ -100,15 +100,14 @@ export const checkObservationV1Schema = z.strictObject({
   phase: verificationPhaseNameSchema,
   startedAt: isoTimestamp,
   endedAt: isoTimestamp,
-  exitCode: z.number().int().nullable(),
+  exitCode: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).nullable(),
   outcome: checkOutcomeSchema,
   artifactRefs: z.array(boundedText(1000)).max(64),
   observationKind: observationKindSchema,
   detail: boundedText(2000).optional(),
 });
 export type CheckObservationV1 = z.infer<typeof checkObservationV1Schema>;
-export { observationFreshnessSchema };
-export type ObservationFreshness = z.infer<typeof observationFreshnessSchema>;
+export type { ObservationFreshness } from './tool-effects.ts';
 
 /* ------------------------------------------------------------------ */
 /* VisualObservationV1 — additionally binds the checklist item, action  */
@@ -122,7 +121,7 @@ export const visualObservationV1Schema = checkObservationV1Schema.extend({
   actionTraceId: boundedText(200),
   /** Exact top-level origin the assertion ran against. */
   origin: boundedText(2048),
-  viewport: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  viewport: z.strictObject({ width: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), height: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
   assertion: boundedText(2000),
   observed: boundedText(2000),
   screenshotDigest: sha256HexSchema.nullable(),
@@ -141,15 +140,13 @@ const requirementAssessmentSchema = z.enum(['VERIFIED', 'FAILED', 'UNVERIFIED', 
 const completionLabelSchema = z.enum(['VERIFIED', 'COMPLETED_UNVERIFIED', 'FAILED', 'BLOCKED']);
 export type CompletionLabel = z.infer<typeof completionLabelSchema>;
 
-export const sourceCutV1Schema = z.strictObject({
+const sourceCutV1Schema = z.strictObject({
   headSha: sha1.nullable(),
   codeDigest: sha256HexSchema,
   dependencyDigest: sha256HexSchema,
   environmentId: boundedText(200),
   recordedAt: isoTimestamp,
 });
-export type SourceCutV1 = z.infer<typeof sourceCutV1Schema>;
-
 const assessedRequirementSchema = z.strictObject({
   id: boundedText(200),
   checkRefs: z.array(boundedText(200)).max(64),
@@ -210,7 +207,7 @@ export const securityFindingV1Schema = z.strictObject({
   source: z.strictObject({
     path: rootRelativePathSchema,
     blobSha: sha1,
-    line: z.number().int().positive().nullable(),
+    line: z.number().int().positive().max(Number.MAX_SAFE_INTEGER).nullable(),
   }),
   /** The scope this finding was authorized to test; never a third-party
    * target without authorization. */
@@ -219,6 +216,14 @@ export const securityFindingV1Schema = z.strictObject({
   impact: boundedText(1000),
   status: securityFindingStatusSchema,
   reproduction: boundedText(2000).nullable(),
+  /** Legacy records without host-stamped provenance remain unverified. */
+  evidenceQuality: z.enum(['ADVISORY', 'EXECUTED', 'UNVERIFIED']).optional(),
+  provenance: z.strictObject({
+    owner: toolOwnerSchema,
+    executionId: boundedText(200),
+    codeDigest: sha256HexSchema,
+    dependencyDigest: sha256HexSchema,
+  }).optional(),
   createdAt: isoTimestamp,
   updatedAt: isoTimestamp,
 });
@@ -249,7 +254,7 @@ export const browserChecklistSchema = z.strictObject({
   checklistId: boundedText(200),
   /** Approved top-level origins for navigation, popups and traffic. */
   approvedOrigins: z.array(boundedText(2048)).min(1).max(32),
-  viewport: z.strictObject({ width: z.number().int().positive(), height: z.number().int().positive() }),
+  viewport: z.strictObject({ width: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), height: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }),
   steps: z.array(browserStepSchema).min(1).max(BROWSER_STEP_LIMIT),
   items: z.array(boundedText(200).refine(id => !id.startsWith('__'), 'Checklist item IDs must not start with __ — reserved for run-level audit markers')).min(1).max(64).refine(items => new Set(items).size === items.length, 'Checklist item IDs must be unique'),
 });

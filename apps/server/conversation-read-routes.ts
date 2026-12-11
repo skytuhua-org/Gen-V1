@@ -1,5 +1,8 @@
 import type {FastifyInstance} from 'fastify';
 import {z} from 'zod';
+import {conversationContentPageSchema,conversationContextSchema,conversationHistoryPageSchema,conversationUpdatesSchema} from '../../packages/contracts/conversation-read-models.ts';
+import { Sha256Hex } from '../../packages/contracts/hashing.ts';
+import {validatedResponse} from './response-validation.ts';
 
 interface ConversationReadRouteHost {
   readonly authority: 'personal';
@@ -9,7 +12,7 @@ interface ConversationReadRouteHost {
   updates(input: unknown): unknown;
 }
 const cursor = z.string().min(1).max(2048);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const hash = Sha256Hex;
 const target = z.strictObject({authority: z.literal('personal'), includeArchived: z.enum(['true', 'false']).transform(value => value === 'true').optional()});
 const scope = target.extend({scopeKey: hash});
 const history = scope.extend({limit: z.string().regex(/^[1-9][0-9]?$/).transform(Number).pipe(z.number().max(50)).optional(), cursor: cursor.optional()});
@@ -22,11 +25,11 @@ export function registerConversationReadRoutes(app: FastifyInstance, reads: Conv
     if (request.url.startsWith('/api/conversations/')) reply.header('Cache-Control', 'no-store');
   });
   app.get<{Params: {threadId: string}}>('/api/conversations/:threadId', async request =>
-    reads.context({...target.parse(request.query), threadId: request.params.threadId}));
+    validatedResponse(conversationContextSchema, reads.context({...target.parse(request.query), threadId: request.params.threadId})));
   app.get<{Params: {threadId: string}}>('/api/conversations/:threadId/transcript', async request =>
-    reads.history({...history.parse(request.query), threadId: request.params.threadId}));
+    validatedResponse(conversationHistoryPageSchema, reads.history({...history.parse(request.query), threadId: request.params.threadId})));
   app.get<{Params: {threadId: string}}>('/api/conversations/:threadId/content', async request =>
-    reads.content({...scope.extend({cursor}).parse(request.query), threadId: request.params.threadId}));
+    validatedResponse(conversationContentPageSchema, reads.content({...scope.extend({cursor}).parse(request.query), threadId: request.params.threadId})));
   app.get<{Params: {threadId: string}}>('/api/conversations/:threadId/updates', async request =>
-    reads.updates({...scope.extend({checkpoint: cursor}).parse(request.query), threadId: request.params.threadId}));
+    validatedResponse(conversationUpdatesSchema, reads.updates({...scope.extend({checkpoint: cursor}).parse(request.query), threadId: request.params.threadId})));
 }

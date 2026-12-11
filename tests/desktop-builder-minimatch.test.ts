@@ -9,7 +9,7 @@ const appBuilder = createRequire(builder.resolve("app-builder-lib"));
 const universal = createRequire(appBuilder.resolve("@electron/universal"));
 
 it("uses patched minimatch with Electron's expected matchBase behavior", () => {
-  expect(universal("minimatch/package.json").version).toBe("11.0.1");
+  expect(universal("minimatch/package.json").version).toBe("11.0.10");
   const { minimatch } = universal("minimatch");
   expect(minimatch("Contents/Resources/icon.png", "*.{png,ico}", { matchBase: true })).toBe(true);
   expect(minimatch("Contents/Resources/icon.txt", "*.{png,ico}", { matchBase: true })).toBe(false);

@@ -1,4 +1,5 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
+import {readFileSync} from 'node:fs';
 import {mkdtemp,mkdir,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -8,7 +9,6 @@ import {IsolatedExtensionHost,type WorkerExit,type WorkerTransport} from '../pac
 import {admitIsolatedPackage,evaluateMigrationPlan,updatePreview} from '../packages/plugins/lifecycle.ts';
 import type {ExecutionBackend} from '../packages/core/execution-policy.ts';
 
-const hash=(value:string|Uint8Array)=>createHash('sha256').update(value).digest('hex');
 const manifest=(over:Record<string,unknown>={})=>pluginManifestV2Schema.parse({manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',packageDigest:hash('package'),protocolVersion:1,declaredCapabilities:['tools.invoke','data.read','data.write'],toolSchemas:[{name:'echo',parameters:{type:'object'}},{name:'secretProbe',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK',...over});
 const plan=(over:Record<string,unknown>={})=>({planId:'migration-1',inputVersion:'1.0.0',outputVersion:'2.0.0',backupDigest:hash('backup'),executableSha256:hash('migrator'),approvedAt:new Date().toISOString(),validationReceipt:'receipt-1',...over});
 
@@ -30,12 +30,13 @@ class FakeTransport implements WorkerTransport{
 }
 
 const fixture=(over:{enabled?:boolean;backendId?:string|null;backends?:ExecutionBackend[];transport?:FakeTransport}={})=>{
- const transports:FakeTransport[]=[];
+ const transports:FakeTransport[]=[];let injected=over.transport;
  const host=new IsolatedExtensionHost({
   enabled:()=>over.enabled??true,
   approvedBackendId:()=>over.backendId===undefined?'test-backend':over.backendId,
   backends:()=>over.backends??[backend()],
-  launcher:{async launch(){const transport=over.transport??new FakeTransport();transports.push(transport);return transport;}},
+  launcher:{async launch(){const transport=injected??new FakeTransport();injected=undefined;transports.push(transport);return transport;}},
+  allowUnconfinedLauncher:true,
   drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200,
  });
  const manifestV2=manifest();
@@ -95,6 +96,19 @@ describe('M13 activation gate',()=>{
   const foreign=fixture({backends:[backend({proof:{platformProofRef:'p',platform:foreignPlatform,status:'PASS',recordedAt:new Date().toISOString()}})]});
   await expect(foreign.host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'HOLD_PLATFORM_PROOF'}));
  });
+ it('reports HOLD_BACKEND_LAUNCH_BINDING and never reaches the test transport without explicit unconfined opt-in',async()=>{
+  let launches=0;
+  const host=new IsolatedExtensionHost({
+   enabled:()=>true,
+   approvedBackendId:()=>'test-backend',
+   backends:()=>[backend()],
+   launcher:{async launch(){launches++;throw new Error('the development/test transport must never be reached');}},
+   drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200,
+  });
+  host.register(manifest(),{packageDir:'/pkg/sample-ext',dataDir:'/data/sample-ext'},['test-scope']);
+  await expect(host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'HOLD_BACKEND_LAUNCH_BINDING'}));
+  expect(launches).toBe(0);
+ });
  it('reports HOLD_BACKEND_LAUNCH_BINDING and never reaches the test transport when production wiring has no backend-bound launcher',async()=>{
   let launches=0;let boundCalls=0;
   const host=new IsolatedExtensionHost({
@@ -103,12 +117,18 @@ describe('M13 activation gate',()=>{
    backends:()=>[backend()],
    launcher:{async launch(){launches++;throw new Error('the development/test transport must never be reached');}},
    productionLauncher:(selected)=>{boundCalls++;expect(selected.backendId).toBe('test-backend');return undefined;},
+   allowUnconfinedLauncher:true,
    drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200,
   });
   host.register(manifest(),{packageDir:'/pkg/sample-ext',dataDir:'/data/sample-ext'},['test-scope']);
   await expect(host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'HOLD_BACKEND_LAUNCH_BINDING'}));
   expect(boundCalls).toBe(1);
   expect(launches).toBe(0);
+ });
+ it('keeps production host wiring backend-bound without the unconfined test opt-in',()=>{
+  const source=readFileSync(new URL('../apps/server/host.ts',import.meta.url),'utf8');
+  expect(source).toMatch(/productionLauncher\s*:/);
+  expect(source).not.toContain('allowUnconfinedLauncher');
  });
 });
 
@@ -143,6 +163,22 @@ describe('M13 leased lifecycle',()=>{
   await host.activate('sample-ext');
   await expect(host.disable('sample-ext')).resolves.toBe('UNKNOWN');
   await expect(host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'INVALID_STATE'}));
+ });
+ it('waits for failed-worker cleanup confirmation before starting a replacement',async()=>{
+  const transport=new FakeTransport();
+  const {host,transports}=fixture({transport});
+  await host.activate('sample-ext');
+  let confirmCleanup!:(value:boolean)=>void;
+  transport.terminate=async()=>{transport.terminated=true;return await new Promise<boolean>(resolve=>{confirmCleanup=resolve;});};
+  transport.exit({code:1,signal:null});
+  expect(host.record('sample-ext')?.lease?.state).toBe('FAILED');
+  const replacement=host.activate('sample-ext');
+  await new Promise(resolve=>setImmediate(resolve));
+  expect(transports).toHaveLength(1);
+  confirmCleanup(true);
+  await expect(replacement).resolves.toMatchObject({state:'ACTIVE',generation:2});
+  expect(transports).toHaveLength(2);
+  await host.close();
  });
  it('update drains the old generation before publishing the new one',async()=>{
   const {host,transports}=fixture();
@@ -181,7 +217,7 @@ describe('M13 leased lifecycle',()=>{
   await host.activate('sample-ext');
   // Second launch never answers the handshake.
   const failLauncher={count:0};
-  const failing=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],drainSettleMs:20,shutdownGraceMs:20,handshakeDeadlineMs:80,launcher:{async launch(){failLauncher.count++;return failLauncher.count===1?new FakeTransport():Object.assign(new FakeTransport(),{send(){throw new Error('gone')}});}}});
+  const failing=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],drainSettleMs:20,shutdownGraceMs:20,handshakeDeadlineMs:80,allowUnconfinedLauncher:true,launcher:{async launch(){failLauncher.count++;return failLauncher.count===1?new FakeTransport():Object.assign(new FakeTransport(),{send(){throw new Error('gone')}});}}});
   failing.register(manifest(),{packageDir:'/pkg/a',dataDir:'/data/a'});
   await failing.activate('sample-ext');
   const result=await failing.update('sample-ext',{manifest:manifest({version:'2.0.0'}),packageDir:'/pkg/b',dataDir:'/data/b'});
@@ -245,7 +281,7 @@ describe('M13 STARTING generation revocation',()=>{
   releaseHello(){this.release=true;const frame=this.held;this.held=null;if(frame){this.sent.pop();this.send(frame);}}
  }
  const build=(launcher:{launch:()=>Promise<WorkerTransport>},handshakeDeadlineMs=60)=>{
-  const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],launcher,drainSettleMs:20,shutdownGraceMs:20,handshakeDeadlineMs});
+  const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],launcher,allowUnconfinedLauncher:true,drainSettleMs:20,shutdownGraceMs:20,handshakeDeadlineMs});
   host.register(manifest(),{packageDir:'/pkg/sample-ext',dataDir:'/data/sample-ext'},['test-scope']);
   return host;
  };
@@ -359,7 +395,7 @@ describe('M13 STARTING generation revocation',()=>{
 describe('M13 advertised-operation registration',()=>{
  const start=async(operations:string[])=>{
   const transport=new FakeTransport();transport.operations=operations;
-  const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],launcher:{async launch(){return transport;}},drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200});
+  const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],launcher:{async launch(){return transport;}},allowUnconfinedLauncher:true,drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200});
   host.register(manifest(),{packageDir:'/pkg/sample-ext',dataDir:'/data/sample-ext'},['test-scope']);
   const lease=await host.activate('sample-ext');
   return {host,transport,lease};
@@ -387,7 +423,7 @@ describe('M13 advertised-operation registration',()=>{
  });
  it('still rejects an undeclared claim even when declared tools are advertised',async()=>{
   const transport=new FakeTransport();transport.operations=['echo','rmrf'];
-  const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],launcher:{async launch(){return transport;}},drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200});
+  const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend()],launcher:{async launch(){return transport;}},allowUnconfinedLauncher:true,drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:200});
   host.register(manifest(),{packageDir:'/pkg/sample-ext',dataDir:'/data/sample-ext'},['test-scope']);
   await expect(host.activate('sample-ext')).rejects.toThrowError(expect.objectContaining({code:'PROTOCOL_VIOLATION'}));
   expect(host.record('sample-ext')?.lease?.registrations).toEqual([]);

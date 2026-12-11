@@ -9,12 +9,18 @@ import { ProjectTools, type WorkspaceBinding } from '../packages/workspace/tools
 import { GitHubTools } from '../packages/workspace/github.ts';
 import type { TerminalHost } from '../packages/workspace/terminal.ts';
 import { WorkspaceActionOutcomes } from '../packages/workspace/action-outcomes.ts';
+import { SecretScanHost } from '../packages/workspace/secret-scan-host.ts';
+import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   workspaceActionPayloadSchemas,
   createdPullRequestResultSchema,
   type WorkspaceActionEnvelope,
   type WorkspaceActionOperation,
 } from '../packages/contracts/workspace-action-outcomes.ts';
+
+// Windows native-guard custody and real-git fixture setup can exceed one minute under full-suite load; keep other platforms strict.
+const outcomeTestTimeoutMs = process.platform === 'win32' ? 180000 : 60000;
+vi.setConfig({ testTimeout: outcomeTestTimeoutMs });
 
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -118,7 +124,9 @@ async function fixture() {
           ? { number: 12, event: 'COMMENT' as const, body: 'private review text', head: status.head, revision: status.revision }
           : type === 'commit'
             ? { message: 'private commit message', expectedHead: status.head, revision: status.revision }
-            : { paths: ['one.txt'], expectedHead: status.head, revision: status.revision };
+            : type === 'fetch' || type === 'pull'
+              ? { expectedHead: status.head, revision: status.revision }
+              : { paths: ['one.txt'], expectedHead: status.head, revision: status.revision };
       const operation: WorkspaceActionOperation = {
         operationId: randomUUID(),
         operation: type,
@@ -197,7 +205,7 @@ function remote(f: Awaited<ReturnType<typeof fixture>>, post: (body: unknown) =>
     if (args.includes('POST')) return JSON.stringify(await post(JSON.parse(await readFile(args[args.indexOf('--input') + 1]!, 'utf8'))));
     if (args[0] === 'pr' && args[1] === 'view') {
       const status = await f.projects.gitStatus(f.projectId, f.thread.id);
-      return JSON.stringify({ number: 12, headRefOid: status.head, headRefName: status.branch });
+      return JSON.stringify({ number: 12, title: 'Change', url: 'https://github.com/example/fixture/pull/12', state: 'OPEN', headRefOid: status.head, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
     }
     throw Error('Unexpected external CLI call');
   });
@@ -234,7 +242,7 @@ it('commits intent before local write and private result before event, then repl
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'confirmed' });
   expect(await f.outcomes.execute(f.projectId, input)).toEqual(first);
   expect(forbidden).not.toHaveBeenCalled();
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('retains interrupted remote write as uncertain across restart without submitting it again', async () => {
   const f = await fixture(),
@@ -258,7 +266,7 @@ it('retains interrupted remote write as uncertain across restart without submitt
   expect(writes).toBe(1);
   expect(cli).not.toHaveBeenCalled();
   expect(f.store.receipt(transformed(f.projectId, input))).toBeNull();
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('serializes same-ID attempts across separate Store connections without a double write', async () => {
   const f = await fixture(),
@@ -288,7 +296,7 @@ it('serializes same-ID attempts across separate Store connections without a doub
   expect((await pending).state).toBe('confirmed');
   expect(writes).toBe(1);
   expect(await other.execute(f.projectId, input)).toMatchObject({ state: 'confirmed' });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it.each(['payload', 'type', 'threadId', 'projectId'] as const)(
   'denies reuse of an ID with a changed %s',
@@ -314,7 +322,7 @@ it.each(['payload', 'type', 'threadId', 'projectId'] as const)(
     });
     expect(writes).toBe(1);
   },
-  60000,
+  outcomeTestTimeoutMs,
 );
 
 it('inspects original payload/revision without current diff, review reads, or any write', async () => {
@@ -337,7 +345,7 @@ it('inspects original payload/revision without current diff, review reads, or an
   expect(review).not.toHaveBeenCalled();
   expect(details).not.toHaveBeenCalled();
   expect(f.store.sequence).toBe(seq);
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('returns revoked after working copy or account access changes, including confirmed receipts', async () => {
   const f = await fixture(),
@@ -356,7 +364,7 @@ it('returns revoked after working copy or account access changes, including conf
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'revoked' });
   await rm(credential);
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'revoked' });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('keeps private intent, result, credentials and errors out of events, receipts and snapshots', async () => {
   const f = await fixture(),
@@ -375,7 +383,7 @@ it('keeps private intent, result, credentials and errors out of events, receipts
     command: { payload: { body: 'private review text' } },
     result: { body: 'secret remote response' },
   });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('keeps missing and legacy records uncertain without adopting unbound receipts', async () => {
   const f = await fixture(),
@@ -392,7 +400,7 @@ it('keeps missing and legacy records uncertain without adopting unbound receipts
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'uncertain' });
   expect(await f.outcomes.execute(f.projectId, input)).toEqual({ state: 'uncertain' });
   expect(f.store.get('workspaceActionOutcome', input.id)).toBeNull();
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('records not-applied only after host rejection before starting and never restarts that ID', async () => {
   const f = await fixture(),
@@ -411,7 +419,7 @@ it('records not-applied only after host rejection before starting and never rest
   await f.restart();
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'not-applied' });
   expect(await f.outcomes.execute(f.projectId, input)).toEqual({ state: 'not-applied' });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('keeps failures after started uncertain even when there is no receipt', async () => {
   const f = await fixture(),
@@ -420,7 +428,7 @@ it('keeps failures after started uncertain even when there is no receipt', async
   expect(await f.outcomes.execute(f.projectId, input)).toEqual({ state: 'uncertain' });
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'uncertain' });
   expect(f.store.receipt(transformed(f.projectId, input))).toBeNull();
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('keeps completed external write uncertain if durable result commit fails', async () => {
   const f = await fixture(),
@@ -436,7 +444,7 @@ it('keeps completed external write uncertain if durable result commit fails', as
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'uncertain' });
   expect(await f.outcomes.execute(f.projectId, input)).toEqual({ state: 'uncertain' });
   expect(writes).toBe(1);
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('recovers a confirmed review when the remote branch name differs from the managed local branch', async () => {
   const f = await fixture(),
@@ -447,7 +455,7 @@ it('recovers a confirmed review when the remote branch name differs from the man
   expect((await f.outcomes.execute(f.projectId, input)).state).toBe('confirmed');
   await f.restart();
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'confirmed' });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('keeps an active prepared reservation uncertain until its owner durably proves no execution began', async () => {
   const f = await fixture(),
@@ -476,7 +484,7 @@ it('keeps an active prepared reservation uncertain until its owner durably prove
   }
   expect(await pending).toEqual({ state: 'not-applied' });
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'not-applied' });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('pins profile access while GitHubTools is awaiting remote validation', async () => {
   const f = await fixture(),
@@ -492,13 +500,13 @@ it('pins profile access while GitHubTools is awaiting remote validation', async 
       writeFile(credential, JSON.stringify({ version: 1, token: 'synthetic-switched-token', login: 'switched' })),
     ).rejects.toThrow();
     const status = await f.projects.gitStatus(f.projectId, f.thread.id);
-    return JSON.stringify({ number: 12, headRefOid: status.head, headRefName: status.branch });
+    return JSON.stringify({ number: 12, title: 'Change', url: 'https://github.com/example/fixture/pull/12', state: 'OPEN', headRefOid: status.head, headRefName: status.branch, isDraft: false, baseRefOid: '0'.repeat(40), files: [], reviews: [], statusCheckRollup: [] });
   });
   (f.github as unknown as { run: typeof run }).run = run;
   expect((await f.outcomes.execute(f.projectId, input)).state).toBe('confirmed');
   expect(writes).toBe(1);
   expect(JSON.parse(await readFile(credential, 'utf8')).token).toBe('synthetic-profile-token');
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('rejects a profile replaced between inspection identity capture and credential read', async () => {
   const f = await fixture(),
@@ -513,7 +521,7 @@ it('rejects a profile replaced between inspection identity capture and credentia
     return token();
   });
   expect(await f.outcomes.inspect(operation)).toEqual({ state: 'revoked' });
-}, 60000);
+}, outcomeTestTimeoutMs);
 
 it('supports local unstage and commit through the original revision and replays a commit without a second write', async () => {
   const f = await fixture();
@@ -533,4 +541,113 @@ it('supports local unstage and commit through the original revision and replays 
   expect(after.files).toHaveLength(0);
   expect(await f.outcomes.execute(f.projectId, commit.input)).toEqual(result);
   expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).toBe(after.head);
+}, outcomeTestTimeoutMs);
+
+it('fetch skips the head preflight, receipts a bounded summary and replays duplicates',async()=>{
+ const f=await fixture(),{input,operation}=await f.operation('fetch');
+ const sync:Awaited<ReturnType<typeof f.github.fetch>>={branch:'main',head:operation.action.head,revision:operation.action.revision,remote:null,upstream:null,ahead:null,behind:null,state:'no-remote',lastFetchedAt:null,blockers:['NO_REMOTE']};
+ const call=vi.spyOn(f.github,'fetch').mockImplementation(async(_p,_t,beforeWrite)=>{beforeWrite?.();return sync;});
+ const input2={...input,payload:{...input.payload,expectedHead:'0'.repeat(40)}},operation2={...operation,payload:input2.payload};
+ const first=await f.outcomes.execute(f.projectId,input2);
+ expect(call).toHaveBeenCalledTimes(1);
+ expect(first.state).toBe('confirmed');
+ expect((await f.outcomes.execute(f.projectId,input2))).toEqual(first);
+ const replay=await f.outcomes.execute(f.projectId,input2);expect(replay.state).toBe('confirmed');
+ expect(JSON.stringify(await f.outcomes.inspect(operation2))).toContain('confirmed');
+ const confirmed=await f.outcomes.execute(f.projectId,input2);
+ expect(confirmed.state).toBe('confirmed');
+ if('receipt' in confirmed)expect(JSON.stringify(confirmed.receipt)).not.toContain('blockers'); // bounded summary only
+},outcomeTestTimeoutMs);
+it('fetch failure before the write edge is not-applied; pull failure after beginWrite stays uncertain',async()=>{
+ const f=await fixture(),fetchOp=await f.operation('fetch'),pullOp=await f.operation('pull');
+ const {HarnessError}=await import('../packages/contracts/index.ts');
+ vi.spyOn(f.github,'fetch').mockRejectedValue(new HarnessError('FETCH_FAILED','Fetch failed: no route.'));
+ expect((await f.outcomes.execute(f.projectId,fetchOp.input)).state).toBe('not-applied');
+ vi.spyOn(f.github,'pull').mockImplementation(async(_p,_t,_payload,beforeWrite)=>{beforeWrite?.();throw new HarnessError('PULL_BLOCKED','Pull is not available.',{blockers:['DIVERGED']});});
+ expect((await f.outcomes.execute(f.projectId,pullOp.input)).state).toBe('uncertain');
+ expect((await f.outcomes.execute(f.projectId,pullOp.input)).state).toBe('uncertain'); // replayed, not re-pulled
+ await f.restart();
+ expect((await f.outcomes.execute(f.projectId,pullOp.input)).state).toBe('uncertain');
+},outcomeTestTimeoutMs);
+it('surfaces a fetch auth refusal with its real code after rolling the started marker back to not-applied',async()=>{
+ const f=await fixture(),fetchOp=await f.operation('fetch');
+ const {HarnessError}=await import('../packages/contracts/index.ts');
+ vi.spyOn(f.github,'fetch').mockImplementation(async(_p,_t,beforeWrite)=>{beforeWrite?.();throw new HarnessError('GITHUB_AUTH_REQUIRED','Sign in to GitHub to fetch from this repository.');});
+ await expect(f.outcomes.execute(f.projectId,fetchOp.input)).rejects.toMatchObject({code:'GITHUB_AUTH_REQUIRED'});
+ expect(f.store.get<{status:string}>('workspaceActionOutcome',fetchOp.input.id)?.status).toBe('not-applied');
+ // A fresh intent for the same fetch proceeds normally after the refusal.
+ vi.spyOn(f.github,'fetch').mockImplementation(async(_p,_t,beforeWrite)=>{beforeWrite?.();return{branch:'main',head:fetchOp.operation.action.head,revision:fetchOp.operation.action.revision,remote:null,upstream:null,ahead:null,behind:null,state:'no-remote',lastFetchedAt:null,blockers:['NO_REMOTE']};});
+ expect((await f.outcomes.execute(f.projectId,{...fetchOp.input,id:randomUUID()})).state).toBe('confirmed');
+},outcomeTestTimeoutMs);
+
+it('limits a discard payload to exactly one path', () => {
+  const base = { expectedHead: 'a'.repeat(40), revision: 'b'.repeat(64) };
+  expect(workspaceActionPayloadSchemas.discard.safeParse({ ...base, paths: ['one.txt'] }).success).toBe(true);
+  for (const paths of [[], ['one.txt', 'two.txt']]) expect(workspaceActionPayloadSchemas.discard.safeParse({ ...base, paths }).success).toBe(false);
+});
+it('discards a tracked change once and replays the command without a second write', async () => {
+  const f = await fixture(), trashed: string[] = [];
+  f.projects.options.trash = async target => { trashed.push(target); await rm(target, { force: true }); };
+  await writeFile(join(f.binding.path, 'one.txt'), 'private local change\n');
+  const discard = await f.operation('discard');
+  expect((await f.outcomes.execute(f.projectId, discard.input)).state).toBe('confirmed');
+  expect(await readFile(join(f.binding.path, 'one.txt'), 'utf8')).toBe('first\n');
+  expect(trashed).toHaveLength(0);
+  expect((await f.outcomes.execute(f.projectId, discard.input)).state).toBe('confirmed');
+  expect(await readFile(join(f.binding.path, 'one.txt'), 'utf8')).toBe('first\n');
 }, 60000);
+it('sends an untracked file to the configured bin and skips an absent working copy', async () => {
+  const f = await fixture(), trashed: string[] = [];
+  f.projects.options.trash = async target => { trashed.push(target); await rm(target, { force: true }); };
+  await writeFile(join(f.binding.path, 'scratch.txt'), 'scratch\n');
+  const discard = await f.operation('discard');
+  discard.input = { ...discard.input, payload: { paths: ['scratch.txt'], expectedHead: discard.status.head, revision: discard.status.revision } };
+  expect((await f.outcomes.execute(f.projectId, discard.input)).state).toBe('confirmed');
+  expect(trashed.length).toBe(1);
+  expect(trashed[0]).toBe(join(f.binding.path, 'scratch.txt'));
+  // A file deleted between status and discard is a fresh REVISION_CHANGED, not a bin call.
+  await writeFile(join(f.binding.path, 'one.txt'), 'changed\n');
+  const stale = await f.operation('discard');
+  stale.input = { ...stale.input, payload: { paths: ['gone.txt'], expectedHead: stale.status.head, revision: stale.status.revision } };
+  const result = await f.outcomes.execute(f.projectId, stale.input);
+  expect(result.state).toBe('uncertain');
+  expect(trashed.length).toBe(1);
+}, 60000);
+
+it('commit secret-scan refusal is not-applied with masked details, writes nothing, and an approval retry proceeds', async () => {
+  __setCapabilityFlagForTests('workspace.secretScanV1', true);
+  try {
+    const POOL = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789';
+    const token = 'gh' + 'p_' + Array.from({ length: 36 }, (_, i) => POOL[(i * 37) % POOL.length]).join('');
+    const f = await fixture();
+    const headBefore = (await f.projects.gitStatus(f.projectId, f.thread.id)).head;
+    await writeFile(join(f.binding.path, 'one.txt'), `token = "${token}"
+`);
+    const stage = await f.operation();
+    expect((await f.outcomes.execute(f.projectId, stage.input)).state).toBe('confirmed');
+    const commit = await f.operation('commit');
+    const refused = await f.outcomes.execute(f.projectId, commit.input);
+    // The scan provably fires before any git write: not-applied, never uncertain.
+    expect(refused.state).toBe('not-applied');
+    if (refused.state !== 'not-applied') throw Error('unreachable');
+    expect(refused.reason?.code).toBe('SECRET_DETECTED');
+    expect((refused.reason?.details as { scanId?: string })?.scanId).toBeTruthy();
+    // Masked evidence only: the raw token never reaches the outcome or the scan record.
+    expect(JSON.stringify(refused)).not.toContain(token);
+    // No commit was created and the operation can be retried through the intended flow.
+    expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).toBe(headBefore);
+    const scanId = (refused.reason?.details as { scanId: string }).scanId;
+    const scanRecord = f.store.get<{ result: { findings: { fingerprint: string }[] } }>('workspaceSecretScan', scanId);
+    expect(scanRecord).toBeTruthy();
+    expect(JSON.stringify(scanRecord)).not.toContain(token);
+    const host = new SecretScanHost(f.store);
+    const approval = host.approve({ projectId: f.projectId, threadId: f.thread.id, scanId, fingerprints: scanRecord!.result.findings.map((finding) => finding.fingerprint), acknowledgedHigh: true });
+    // The retry is a fresh reviewed intent carrying the approval; reusing the refused command id with different content is correctly refused as a duplicate.
+    const retry = { id: randomUUID(), type: 'commit' as const, payload: { ...commit.input.payload, secretApprovalId: approval.approvalId }, threadId: f.thread.id };
+    const approved = await f.outcomes.execute(f.projectId, retry);
+    expect(approved.state).toBe('confirmed');
+    expect((await f.projects.gitStatus(f.projectId, f.thread.id)).head).not.toBe(headBefore);
+  } finally {
+    __setCapabilityFlagForTests('workspace.secretScanV1', undefined);
+  }
+}, outcomeTestTimeoutMs);

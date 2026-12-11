@@ -1,15 +1,15 @@
 import {test,expect} from '@playwright/test';
-import {expectOpaqueEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
+import {expectGraphTooltipEntry, expectOpaqueEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
 
-for (const width of [1024, 1440]) test(`graph focus and hover details stay opaque throughout entry at ${width}px`, async ({page}) => {
+for (const width of [1024, 1440]) test(`graph focus and hover details enter at approved focus and tooltip timing at ${width}px`, async ({page}) => {
  await page.setViewportSize({width, height: 1000});
  const node = page.getByRole('button', {name: 'Map modules', exact: true}), tooltip = page.getByRole('tooltip');
  await pauseNextEntry(page, '.task-node-popover[data-state="open"]');
- await node.focus(); await expectVisibleKeyboardFocus(node); await expectOpaqueEntry(tooltip);
+ await page.keyboard.press('Tab'); await node.focus(); await expectVisibleKeyboardFocus(node); await expectOpaqueEntry(tooltip);
  await node.press('Escape'); await expect(page.locator('.task-node-popover')).toHaveCount(0);
  await page.getByRole('button', {name: 'Outside graph', exact: true}).focus();
  await pauseNextEntry(page, '.task-node-popover[data-state="open"]'); await node.hover();
- await expect(tooltip).toBeVisible(); await expectOpaqueEntry(tooltip);
+ await expect(tooltip).toBeVisible(); await expectGraphTooltipEntry(tooltip);
 });
 test.beforeEach(async({page})=>{await page.route('**/*',route=>{const url=new URL(route.request().url());return url.origin==='http://127.0.0.1:5806'&&!url.pathname.startsWith('/api/')?route.continue():route.abort();});await page.goto('/tests/e2e/fixtures/graph-popovers.html');await expect(page.getByRole('button',{name:'Map modules',exact:true})).toBeVisible();});
 test('graph details stay owned by their modal and Escape leaves the diagram open',async({page})=>{
@@ -103,7 +103,7 @@ test('pointer transfer stays readable and selection retains the exact source val
 
 for(const theme of ['dark','light'] as const)for(const zoom of [1,1.25,1.5])test(`${theme} graph details stay below title chrome at ${zoom*100}% CSS zoom in a short window`,async({page},testInfo)=>{
  await page.setViewportSize({width:390,height:360});await page.emulateMedia({reducedMotion:'reduce'});await page.evaluate(({theme,zoom})=>{document.documentElement.dataset.theme=theme;document.documentElement.style.zoom=String(zoom);},{theme,zoom});
- await page.getByRole('button',{name:'Map modules',exact:true}).focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();const box=(await tooltip.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(7);expect(box.y).toBeGreaterThanOrEqual(49);expect(box.x+box.width).toBeLessThanOrEqual(383);expect(box.y+box.height).toBeLessThanOrEqual(353);
+ await page.getByRole('button',{name:'Map modules',exact:true}).focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();const rect=()=>tooltip.evaluate(element=>{const rect=element.getBoundingClientRect();return {x:rect.x,y:rect.y,width:rect.width,height:rect.height};});await expect.poll(async()=>{const box=await rect();return box.x+box.width;}).toBeLessThanOrEqual(383);const box=await rect();expect(box.x).toBeGreaterThanOrEqual(7);expect(box.y).toBeGreaterThanOrEqual(49);expect(box.x+box.width).toBeLessThanOrEqual(383);expect(box.y+box.height).toBeLessThanOrEqual(353);
  await expect(tooltip).toContainText('Source modules and imports');await page.screenshot({path:testInfo.outputPath('graph-popup.png')});
 });
 
@@ -113,7 +113,17 @@ test('a hidden or inert graph owner cannot leave its hovered details exposed',as
 });
 
 test('graph tooltip motion uses the approved enter and inert exit states',async({page})=>{
- const node=page.getByRole('button',{name:'Map modules',exact:true});await node.focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();expect(await tooltip.evaluate(element=>getComputedStyle(element).animationDuration)).toBe('0.16s');await node.press('Escape');const leaving=page.locator('.task-node-popover');await expect(leaving).toHaveAttribute('data-state','closed');await expect(leaving).toHaveAttribute('aria-hidden','true');await expect(leaving).toHaveAttribute('inert','');await expect(page.getByRole('tooltip')).toHaveCount(0);await expect(leaving).toHaveCount(0);
+ await page.evaluate(()=>{
+  const target=window as unknown as {closedPopoverStates:{state:string|null;ariaHidden:string|null;inert:boolean}[];closedPopoverObserver?:MutationObserver};target.closedPopoverStates=[];
+  target.closedPopoverObserver=new MutationObserver(records=>{
+   const elements=new Set<HTMLElement>();for(const record of records)if(record.target instanceof HTMLElement&&record.target.classList.contains('task-node-popover'))elements.add(record.target);
+   for(const element of elements)if(element.getAttribute('data-state')==='closed')target.closedPopoverStates.push({state:element.getAttribute('data-state'),ariaHidden:element.getAttribute('aria-hidden'),inert:element.hasAttribute('inert')});
+  });
+  target.closedPopoverObserver.observe(document.body,{subtree:true,childList:true,attributes:true,attributeFilter:['data-state','aria-hidden','inert']});
+ });
+ const node=page.getByRole('button',{name:'Map modules',exact:true});await page.keyboard.press('Tab');await node.focus();const tooltip=page.getByRole('tooltip');await expect(tooltip).toBeVisible();expect(await tooltip.evaluate(element=>{const style=getComputedStyle(element);return {duration:style.animationDuration,name:style.animationName};})).toEqual({duration:'0.08s',name:'ui-popover-fade'});await node.press('Escape');await expect(page.getByRole('tooltip')).toHaveCount(0);await expect(page.locator('.task-node-popover')).toHaveCount(0);
+ const states=await page.evaluate(()=>(window as unknown as {closedPopoverStates:{state:string|null;ariaHidden:string|null;inert:boolean}[]}).closedPopoverStates);expect(states).toContainEqual({state:'closed',ariaHidden:'true',inert:true});
+ await page.evaluate(()=>(window as unknown as {closedPopoverObserver?:MutationObserver}).closedPopoverObserver?.disconnect());
 });
 
 test('a hidden owner cancels a pending graph hover before its dwell can expose details',async({page})=>{

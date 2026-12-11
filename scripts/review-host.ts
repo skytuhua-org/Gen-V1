@@ -44,9 +44,9 @@ export class ReviewRuntime implements RuntimeAdapter {
   async cancel(ctx: RunContext) { this.controllers.get(ctx.runId)?.abort(); }
   async dispose() { this.controllers.forEach(controller => controller.abort()); }
   async compact(ctx: RunContext) {
-    this.callbacks.onEvent({ ...ctx, type: 'usage', usage: { activity: 'compacting' } });
+    this.callbacks.onEvent({ ...ctx, type: 'compaction.start', reason: 'manual', usage: { contextTokens: 604100 } });
     await pause(1800); this.service.assertRun(ctx);
-    this.callbacks.onEvent({ ...ctx, type: 'usage', usage: { contextTokens: 76700, inputTokens: 21000, outputTokens: 14200, contextBreakdown: [{ label: 'System', tokens: 18000 }, { label: 'Tools', tokens: 15500 }, { label: 'Skills', tokens: 12000 }, { label: 'Messages', tokens: 14200 }, { label: 'Reserved', tokens: 17000 }], sessionPercent: 69, activity: 'idle' } });
+    this.callbacks.onEvent({ ...ctx, type: 'compaction.end', reason: 'manual', aborted: false, usage: { contextTokens: 76700, inputTokens: 21000, outputTokens: 14200, contextBreakdown: [{ label: 'System', tokens: 18000 }, { label: 'Tools', tokens: 15500 }, { label: 'Skills', tokens: 12000 }, { label: 'Messages', tokens: 14200 }, { label: 'Reserved', tokens: 17000 }], sessionPercent: 69, activity: 'idle' } });
     this.callbacks.onEvent({ ...ctx, type: 'settled', aborted: false });
   }
   private event(input: StartRun, type: string, extra: Record<string, unknown> = {}) { this.callbacks.onEvent({ threadId: input.threadId, runId: input.runId, epoch: input.epoch, type, ...extra }); }
@@ -72,11 +72,14 @@ export class ReviewRuntime implements RuntimeAdapter {
     const ids = input.inputIds ?? [input.inputId]; await writeFile(sessionPath, JSON.stringify([...new Set([...await this.history(sessionPath), ...ids])]));
     this.event(input, 'session', { sessionPath }); this.event(input, 'input.processing', { inputIds: ids });
     const scenario = this.scenarios.get(input.threadId) ?? 'shell';
+    const seededGrants = this.grants.get(input.threadId);
+    const grants = seededGrants ?? { pdf: '', output: '', image: '', database: '', annotation: '' };
+    if (!seededGrants) this.grants.set(input.threadId, grants);
+    const plainShell = scenario === 'shell' && (!grants.pdf || !grants.image);
     const existing = this.store.all<ArtifactRecord>('artifact', input.threadId)[0];
     const accepted = this.store.all<{ actionId: string; payload: Record<string, unknown>; submittedState: Record<string, unknown>; acceptedAt: string }>('acceptedAction', input.threadId).sort((a, b) => b.acceptedAt.localeCompare(a.acceptedAt))[0];
-    this.event(input, 'assistant.message', { messageId: randomUUID(), content: !existing ? scenario === 'faq' ? 'Explore a question, or ask your own.' : scenario === 'signing' ? 'I found the fields. Let’s fill in the remaining details.' : scenario.startsWith('pr-') ? 'The branches overlap in three places.' : scenario === 'migration' ? 'The local migration is ready for exact review.' : scenario === 'map' ? 'Three places to compare. Choose a marker or use the carousel.' : '' : '', inputIds: ids });
+    this.event(input, 'assistant.message', { messageId: randomUUID(), content: plainShell ? 'I received your message in the local review fixture.' : !existing ? scenario === 'faq' ? 'Explore a question, or ask your own.' : scenario === 'signing' ? 'I found the fields. Let’s fill in the remaining details.' : scenario.startsWith('pr-') ? 'The branches overlap in three places.' : scenario === 'migration' ? 'The local migration is ready for exact review.' : scenario === 'map' ? 'Three places to compare. Choose a marker or use the carousel.' : '' : '', inputIds: ids });
     try {
-      const grants = this.grants.get(input.threadId)!;
       if (scenario === 'signing') {
         const exported = this.store.all<Operation>('operation', input.threadId).find(op => op.kind === 'pdf.export' && op.status === 'succeeded');
         if (exported) {
@@ -181,10 +184,10 @@ export class ReviewRuntime implements RuntimeAdapter {
         }
       } else if (scenario === 'context') {
         this.event(input, 'usage', { usage: { contextTokens: 604100, contextWindow: 1000000, inputTokens: 38000, outputTokens: 14200, cost: null, sessionPercent: 68, weeklyPercent: 24, activity: 'idle', contextBreakdown: [{ label: 'System', tokens: 18000 }, { label: 'Tools', tokens: 15500 }, { label: 'Skills', tokens: 12000 }, { label: 'Messages', tokens: 541600 }, { label: 'Reserved', tokens: 17000 }] } });
-      } else {
+      } else if (!plainShell) {
         this.source(input, 'rows', [{ id: 'a', name: 'Evidence', value: 8 }, { id: 'b', name: 'Review', value: 5 }, { id: 'c', name: 'Outcome', value: 12 }]); this.source(input, 'count', 12); this.source(input, 'progress', 8); this.source(input, 'places', MAP_DATA); this.source(input, 'graph', graphData('ready'));
         this.source(input, 'events', [{ title: 'Source imported', status: 'success' }, { title: 'Review accepted', status: 'success' }, { title: 'Next observation', status: 'running' }]); this.source(input, 'tree', [{ label: 'Project', children: [{ label: 'source.ts' }, { label: 'source.test.ts' }] }]); this.source(input, 'operation', { status: 'success', label: accepted ? 'Choice saved locally' : 'Catalog ready',  }); this.source(input, 'evidence', [{ label: 'Bundled source', source: 'Local review fixture' }]);
-        for(const [alias,name] of [['diagnostics','Diagnostics'],['changeSet','ChangeSet'],['api','ApiExplorer'],['pipeline','Pipeline']] as const)this.source(input,alias,SOFTWARE_FIXTURE_DATA[name]);
+        for(const [alias,name] of [['diagnostics','Diagnostics'],['changeSet','ChangeSet'],['api','ApiExplorer'],['pipeline','Pipeline'],['dependencyCheck','DependencyCheck']] as const)this.source(input,alias,SOFTWARE_FIXTURE_DATA[name]);
         this.source(input,'metrics',EVERYDAY_REVIEW_DATA.Stats);this.source(input,'choices',EVERYDAY_REVIEW_DATA.Comparison);this.source(input,'schedule',EXPLORATION_REVIEW_DATA.schedule);this.source(input,'logs',EXPLORATION_REVIEW_DATA.logs);
         this.source(input,'reviewItems',INTERACTION_REVIEW_DATA.ReviewQueue);this.source(input,'editableRecords',INTERACTION_REVIEW_DATA.EditableTable);this.source(input,'parameters',INTERACTION_REVIEW_DATA.ParameterControls);
         this.source(input, 'workBoard', WORK_OBJECT_REVIEW_DATA.board); this.source(input, 'workArchitecture', WORK_OBJECT_REVIEW_DATA.architecture); this.source(input, 'workTrace', WORK_OBJECT_REVIEW_DATA.trace);
@@ -240,9 +243,10 @@ export async function openReviewHost(folder: string, port = 4347) {
       if(scenario==='catalog'){const annotation=join(folder,'resources','export-panel.svg');await writeFile(annotation,ANNOTATION_REVIEW_IMAGE);grants.annotation=(await grant(annotation,'file')).id;}
       runtime.grants.set(thread.id, grants);
     }
-    app = await buildServer(service, { port, dev: false });
+    const launchToken = randomUUID().replaceAll('-', '');
+    app = await buildServer(service, { port, dev: false, launchToken });
     await app.listen({ port, host: '127.0.0.1' });
-    return { app, service, store, runtime, threads, close };
+    return { app, service, store, runtime, threads, launchToken, close };
   } catch (error) {
     try { await close(); }
     catch (cleanupError) { throw new AggregateError([error, cleanupError], 'Could not start or clean up the review host.'); }

@@ -4,6 +4,8 @@ import { join } from 'node:path';
 import { expect, it } from 'vitest';
 import { Store } from '../packages/storage/store.ts';
 import { HostFixture } from './host-fixture.ts';
+// The stalled-close case intentionally waits about 20s before forcing release; 40s covers fixture startup without the 90s mask.
+
 
 it('shares host fixture cleanup across concurrent and repeated teardown calls', async () => {
   const folder = await mkdtemp(join(tmpdir(), 'gen-host-close-'));
@@ -34,3 +36,23 @@ it('closes the replacement generation after a real fixture restart', async () =>
     try { await fixture.close(); } finally { await rm(folder, { recursive: true, force: true }); }
   }
 });
+
+it('bounds a stalled close stage and force-releases instead of hanging', async () => {
+  const folder = await mkdtemp(join(tmpdir(), 'gen-host-stall-'));
+  const fixture = new HostFixture(folder, join(folder, 'unused.md'));
+  try {
+    await fixture.start();
+    const realClose = fixture.host.close.bind(fixture.host);
+    fixture.host.close = (() => new Promise<never>(() => {})) as unknown as typeof fixture.host.close;
+    const started = performance.now();
+    await fixture.close();
+    const elapsed = performance.now() - started;
+    const stalled = fixture.closeStages.find(stage => stage.phase === 'host.close');
+    expect(stalled?.status).toBe('timed-out');
+    expect(elapsed).toBeLessThan(60_000);
+    expect(fixture.closeStages.every(stage => stage.status !== 'pending')).toBe(true);
+    await realClose();
+  } finally {
+    try { await fixture.close(); } finally { await rm(folder, { recursive: true, force: true }); }
+  }
+}, 40_000);

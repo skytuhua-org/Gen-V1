@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {FloatingWindow} from '../../apps/web/src/FloatingWindow';
 import {WorkspaceCanvas} from '../../apps/web/src/WorkspaceCanvas';
 import type {CanvasLayout,PanelPlacement} from '../../packages/contracts/workspace';
@@ -17,4 +17,4 @@ function Fixture(){
  if(surface==='canvas')return <main style={{width:900,height:'100vh',marginLeft:100,display:'flex'}}><WorkspaceCanvas canvas={initial} panels={[panel]} projects={[]} disabledKinds={[]} title={()=>'Movable panel'} renderBody={()=>body} updateViewport={async()=>{}} setFilter={async()=>{}} updatePanel={async(_panel,patch)=>{events.updates++;setPanel(value=>({...value,...patch}));}} detach={mode==='none'?undefined:detach}/></main>;
  return <FloatingWindow id="drag-detach-floating" title="Movable panel" defaultSize={{width:400,height:320}} onDetach={mode==='none'?undefined:detach}>{body}</FloatingWindow>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

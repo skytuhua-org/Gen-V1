@@ -35,7 +35,7 @@ async function fixture(clock?: { now(): number; monotonic(): number }) {
   const projects = new ProjectTools(store), receipt = await projects.connect({ id: 'connect', type: 'workspace.project.connect', payload: { name: 'Search', path } });
   const projectId = (receipt.result as { projects: { id: string }[] }).projects[0]!.id, search = new ProjectSearch(projects, clock);
   cleanup.push(async () => { search.dispose(); await projects.dispose(); store.close(); await fs.rm(root, { recursive: true, force: true }); });
-  const write = async (relative: string, data: string | Buffer) => { const file = join(path, relative); await fs.mkdir(join(file, '..'), { recursive: true }); await fs.writeFile(file, data); };
+  const write = async (relative: string, data: string | Buffer) => { const file = join(path, relative); if (relative.includes('/')) await fs.mkdir(join(file, '..'), { recursive: true }); await fs.writeFile(file, data); };
   return { root, path, store, projects, projectId, search, write };
 }
 async function allPages(f: Awaited<ReturnType<typeof fixture>>, q: string, first: SearchResponse, limit = 100) {
@@ -186,14 +186,15 @@ it('stops before reading more than 32 MiB of ordinary file bytes', async () => {
   expect(vi.mocked(withPathGuard).mock.calls.filter(([paths]) => paths[0]!.leaf)).toHaveLength(32);
 });
 
+// 10k ordinary file creations plus a full scan are structurally slow on contended shared Windows runners; keep bounded concurrency without dropping the extra boundary file. The scan itself measured 68s on a contended Windows validation host.
 it('stops at 10,000 ordinary files, without visiting the next file', async () => {
   const f = await fixture({ now: () => 0, monotonic: () => 0 });
-  for (let batch = 0; batch < 101; batch++) await Promise.all(Array.from({ length: batch === 100 ? 1 : 100 }, (_, i) => f.write(`file-${batch * 100 + i}.txt`, '')));
+  for (let batch = 0; batch < Math.ceil(10_001 / 128); batch++) await Promise.all(Array.from({ length: Math.min(128, 10_001 - batch * 128) }, (_, i) => f.write(`file-${batch * 128 + i}.txt`, '')));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const result = await f.search.search(f.projectId, { q: 'needle' });
   expect(result.complete).toBe(false); expect(result.issues).toContainEqual({ path: null, reason: 'file_limit' });
   expect(vi.mocked(withPathGuard).mock.calls.filter(([paths]) => paths[0]!.leaf)).toHaveLength(10_000);
-}, 60_000);
+}, 180_000);
 
 it('bounds UTF-8 snapshot and response sizes, reports response_limit, and emits every retained match exactly once', async () => {
   const f = await fixture(); await f.write('hits.txt', ('needle' + '😀'.repeat(512) + '\n').repeat(1000));
@@ -367,4 +368,69 @@ it('sizes multibyte search pages without repeatedly serializing the growing resp
   const rest = await f.search.search(f.projectId, { q: 'needle', limit: 100, cursor: first.nextCursor! });
   expect(rest.matches.map(value => value.line)).toEqual(Array.from({ length: 40 }, (_, i) => i + 101));
   expect(rest.nextCursor).toBeNull();
+});
+
+describe('include/exclude path filters', () => {
+  it('restricts path and text hits to matching files, and exclude wins over include', async () => {
+    const f = await fixture();
+    await f.write('src/needle.ts', 'needle');
+    await f.write('src/lib/needle.ts', 'needle');
+    await f.write('src/lib/needle.test.ts', 'needle');
+    await f.write('needle.md', 'needle');
+    await f.write('docs/needle.md', 'needle');
+    const included = await f.search.search(f.projectId, { q: 'needle', include: 'src/**' });
+    expect([...new Set(included.matches.map(match => match.path))].sort()).toEqual(['src/lib/needle.test.ts', 'src/lib/needle.ts', 'src/needle.ts']);
+    const excluded = await f.search.search(f.projectId, { q: 'needle', include: 'src/**', exclude: '**/*.test.ts' });
+    expect([...new Set(excluded.matches.map(match => match.path))].sort()).toEqual(['src/lib/needle.ts', 'src/needle.ts']);
+    const blank = await f.search.search(f.projectId, { q: 'needle', include: '  ', exclude: '' });
+    expect(blank.matches.length).toBeGreaterThan(included.matches.length);
+  });
+
+  it('never opens or issues leaf checks for rejected files while keeping hard exclusions', async () => {
+    const f = await fixture();
+    await f.write('src/needle.ts', 'needle');
+    await f.write('docs/needle.md', 'needle');
+    const open = vi.mocked(fs.open), guard = vi.mocked(withPathGuard);
+    open.mockClear(); guard.mockClear();
+    await f.search.search(f.projectId, { q: 'needle', include: 'src/**' });
+    const paths = () => guard.mock.calls.flatMap(call => call[0].map(entry => entry.path));
+    expect(paths().some(path => path.endsWith('docs/needle.md'))).toBe(false);
+    expect(open.mock.calls.some(call => String(call[0]).endsWith('docs/needle.md'))).toBe(false);
+  });
+
+  it('pages matching pairs and rejects a changed pair or restored blank against the cursor', async () => {
+    const f = await fixture();
+    for (let index = 0; index < 3; index++) await f.write(`src/n${index}.ts`, 'needle');
+    const first = await f.search.search(f.projectId, { q: 'needle', limit: 2, include: 'src/**' });
+    expect(first.nextCursor).not.toBeNull();
+    const cursor = first.nextCursor!;
+    const rest = await f.search.search(f.projectId, { q: 'needle', limit: 2, include: 'src/**', cursor });
+    expect(rest.matches.length).toBeGreaterThan(0);
+    for (const input of [
+      { q: 'needle', limit: 2, include: 'docs/**', cursor },
+      { q: 'needle', limit: 2, cursor },
+      { q: 'needle', limit: 2, include: 'src/**', exclude: '**/*.ts', cursor },
+    ]) await expect(f.search.search(f.projectId, input)).rejects.toMatchObject({ code: 'INVALID_CURSOR' });
+  });
+
+  it('keeps rejected files inside the ordinary cap while skipping their size and bytes', async () => {
+    const f = await fixture();
+    const big = 'z'.repeat(PROJECT_SEARCH_LIMITS.fileBytes + 1);
+    await f.write('docs/big.md', 'needle ' + big);
+    await f.write('src/needle.ts', 'needle');
+    const result = await f.search.search(f.projectId, { q: 'needle', include: 'src/**' });
+    expect(result.issues).toEqual([]);
+    expect(result.matches.every(match => match.path === 'src/needle.ts')).toBe(true);
+    const unfiltered = await f.search.search(f.projectId, { q: 'needle' });
+    expect(unfiltered.issues.some(issue => issue.path === 'docs/big.md' && issue.reason === 'too_large')).toBe(true);
+  });
+});
+
+describe('project search integer evidence boundaries', () => {
+  it('keeps match lines exact at the safe-integer boundary', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    const match = {path:'src/index.ts',kind:'text' as const,line:safe,column:1,preview:'hit',sha256:'a'.repeat(64)};
+    expect(searchMatchSchema.safeParse(match).success).toBe(true);
+    expect(searchMatchSchema.safeParse({...match,line:unsafe}).success).toBe(false);
+  });
 });

@@ -15,8 +15,8 @@ afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup();});
 async function setup(){
  const dir=mkdtempSync(join(tmpdir(),'hooks-http-')),store=new Store(dir);
  const runtime:RuntimeAdapter={configure:()=>{},models:async()=>[],start:async()=>{},followUp:async()=>{},cancel:async()=>{},compact:async()=>{},history:async()=>[],dispose:async()=>{}};
- const service=new Service(store,runtime),app=await buildServer(service,{port:4317,dev:false});
- const bootstrap=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317'}});
+ const launchToken='a'.repeat(64),service=new Service(store,runtime),app=await buildServer(service,{port:4317,dev:false,launchToken});
+ const bootstrap=await app.inject({url:'/api/bootstrap',headers:{host:'127.0.0.1:4317','x-harness-launch':launchToken}});
  const headers={host:'127.0.0.1:4317',cookie:String(bootstrap.headers['set-cookie']).split(';')[0],'x-harness-csrf':bootstrap.json().csrfToken as string};
  cleanups.push(async()=>{await app.close();await service.dispose();store.close();rmSync(dir,{recursive:true,force:true});});
  return{app,headers};

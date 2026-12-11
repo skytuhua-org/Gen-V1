@@ -1,20 +1,32 @@
-# Gen V1 launch demos
+# Gen V1 workflow demos
 
-[Back to the README](../../../README.md) · [Watch the launch video](gen-v1-launch.mp4) · [Earlier workspace tour and transcripts](README.md)
+[Back to the README](../../../README.md) · [Download the current workspace tour (MP4)](readme-overview.mp4) · [Earlier workspace tour and transcripts](README.md)
+
+The 22-second workspace tour follows three tasks in the Gen V1 0.6.5 source preview. Each is an actual browser interaction with a scripted response and sample data.
+
+| Time | Chapter |
+| --- | --- |
+| 0:00 | [Review a pull request](#pull-request-review) |
+| 0:12 | [Find a failed CI check](#ci-log-review) |
+| 0:17 | [Work through a migration checklist](#migration-checklist) |
 
 ## Pull request review
 
-[Video](launch-pr-review-workflow.mp4) · [GIF](launch-pr-review-workflow.gif) · [Still](launch-workspace.webp)
+[Download the pull request demo (MP4)](readme-pr-review.mp4) · [Earlier GIF](launch-pr-review-workflow.gif)
+
+![Sample pull request review in Gen V1](readme-pr-review.webp)
 
 1. Ask Gen to review the sample PR and show what needs to pass.
-2. Click a commit to inspect both sides of a conflict.
+2. Hover over a commit to inspect both sides of a conflict.
 3. Select **Resolve conflicts**, watch checks progress to **Ready to merge**, then choose **Merge** and verify **Merged**.
 
 The simulated checks and merge do not touch GitHub.
 
 ## CI log review
 
-[Video](launch-ci-log-workflow.mp4) · [GIF](launch-ci-log-workflow.gif)
+[Download the CI diagnostic demo (MP4)](readme-ci-diagnostic.mp4) · [Earlier GIF](launch-ci-log-workflow.gif)
+
+![The failed typecheck and its compiler diagnostic in Gen V1](readme-ci-diagnostic.webp)
 
 1. Ask why a sample Windows CI run failed.
 2. Search the log for `typecheck` and select the failed event.
@@ -22,7 +34,9 @@ The simulated checks and merge do not touch GitHub.
 
 ## Migration checklist
 
-[Video](launch-migration-checklist.mp4) · [GIF](launch-migration-checklist.gif)
+[Download the migration checklist demo (MP4)](readme-migration-checklist.mp4) · [Earlier GIF](launch-migration-checklist.gif)
+
+![A sample migration checklist with completed steps in Gen V1](readme-migration-checklist.webp)
 
 1. Ask Gen to break down the session-store migration.
 2. The steps land as an interactive checklist in the thread.
@@ -77,9 +91,13 @@ This compares documented workflows, not every capability, edition, or integratio
 
 ## Recording notes
 
-These silent recordings show real clicks, sorting, selections, and message composition in the Gen browser renderer, driven by authored fixture responses. No personal account, live inference, purchase, source-system data, or external operation is used. This is not a demonstration of the published installer's behavior. The still is framed from an actual recording. The developer launch cut adds only camera framing and zoom, with no title cards or captions. [Everyday workflow capture](https://github.com/skytuhua-org/Gen-V1/actions/runs/43585601617) · [Developer workflow capture](https://github.com/skytuhua-org/Gen-V1/actions/runs/43586852755).
+The silent recordings show clicks, sorting, selections, and message composition in the Gen browser renderer. The fixture host supplies the replies and sample data, including the PR results. The recordings cover the source browser preview. Live inference, native desktop behavior, and the published installer have separate verification records.
 
-From the repo root, with locked dependencies and FFmpeg/FFprobe installed:
+The workflow demos were captured from [source commit `cae82217`](https://github.com/skytuhua-org/Gen-V1/commit/cae82217e06e746f28ac1e43a5301ced372d98a8) in headless Chromium at 1440 × 900. The workspace screenshots (1440 × 1200 desktop, 390 × 844 narrow) show the trace and comparison refinements from [source commit `b1bd89f21`](https://github.com/skytuhua-org/Gen-V1/commit/b1bd89f21f2d7f6ec9c8d578d444d9108801bee1). The README embeds animated WebP demos (`readme-pr-review-anim.webp`, `readme-ci-diagnostic-anim.webp`, `readme-migration-checklist-anim.webp`) so every featured workflow plays without downloads. Capture assertions confirmed the simulated merge, the selected typecheck failure and its visible diagnostic, and two checked checklist rows.
+
+The [earlier launch cut](gen-v1-launch.mp4) framed and zoomed the PR workflow. Its recordings are documented in the [everyday workflow capture](https://github.com/skytuhua-org/Gen-V1/actions/runs/43585601617) and [developer workflow capture](https://github.com/skytuhua-org/Gen-V1/actions/runs/43586852755).
+
+The repository recorder is the starting point for these fixtures. From the repo root, with locked dependencies and FFmpeg/FFprobe installed:
 
 ```shell
 pnpm exec playwright install chromium

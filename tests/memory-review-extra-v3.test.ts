@@ -1,4 +1,4 @@
-import { afterEach, expect, it } from 'vitest';
+import { expect, it } from 'vitest';
 import { rmSync, statSync, writeFileSync, renameSync } from 'node:fs';
 import { join } from 'node:path';
 import { createHash } from 'node:crypto';
@@ -7,16 +7,8 @@ import type { ResourceGrant } from '../packages/contracts/index.ts';
 import type { MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
 import { digest } from '../packages/storage/store.ts';
 
-const fixtures: Awaited<ReturnType<typeof memoryFixture>>[] = [];
-afterEach(() => {
-  for (const fixture of fixtures.splice(0)) {
-    fixture.store.close();
-    rmSync(fixture.root, { recursive: true, force: true });
-  }
-});
-
 it.each(['removed', 'owner-changed', 'replaced', 'physical-replacement', 'missing-file'] as const)('host source authority excludes a retained FILE snapshot when its grant is %s', async change => {
-  const fixture = await memoryFixture(); fixtures.push(fixture);
+  const fixture = await memoryFixture();
   const path = join(fixture.path, 'constraints.txt');
   const content = 'Use an explicit transaction for every persistence change.';
   writeFileSync(path, content);

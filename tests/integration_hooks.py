@@ -1,4 +1,5 @@
 """Real bundled-source hook verification; no model or network calls."""
+import copy
 import importlib.util
 import json
 import os
@@ -17,6 +18,63 @@ spec = importlib.util.spec_from_file_location("bundled_integration_adapter", ROO
 module = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(module)
 
+
+class InstalledInventoryTests(unittest.TestCase):
+    def test_verification_excludes_only_source_custody_validator(self):
+        manifest = json.loads((ROOT / "third-party/integrations/manifest.json").read_text(encoding="utf-8"))
+        item = next(item for item in manifest["integrations"] if item["id"] == "humanizer")
+        with tempfile.TemporaryDirectory(prefix="harness-installed-inventory-") as temp:
+            installed = Path(temp) / "installed-root"
+            for file in item["files"]:
+                if file.get("use") == "upstream-validator":
+                    continue
+                source = ROOT / file["path"]
+                target = installed / file["path"]
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes(source.read_bytes())
+            verifier = object.__new__(module.BundledIntegrations)
+            verifier.root = installed.resolve()
+            verifier._verify(item)
+            changed = installed / item["skills"][0]["path"]
+            changed.write_bytes(b"changed")
+            with self.assertRaises(PermissionError):
+                verifier._verify(item)
+
+
+    def test_registry_validation_requires_skill_checksum_custody_and_exact_shape(self):
+        manifest = json.loads((ROOT / "third-party/integrations/manifest.json").read_text(encoding="utf-8"))
+        module._validated_manifest(manifest)
+        broken = copy.deepcopy(manifest)
+        item = next(item for item in broken["integrations"] if item["id"] == "humanizer")
+        skill_path = item["skills"][0]["path"]
+        item["files"] = [file for file in item["files"] if file["path"] != skill_path]
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(broken)
+        mismatch = copy.deepcopy(manifest)
+        item = next(item for item in mismatch["integrations"] if item["id"] == "humanizer")
+        item["capabilities"]["skills"][0] = "humanizer:not-the-admitted-skill"
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(mismatch)
+        unexpected = copy.deepcopy(manifest)
+        unexpected["unexpected"] = True
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(unexpected)
+        escaped = copy.deepcopy(manifest)
+        item = next(item for item in escaped["integrations"] if item["id"] == "graphify")
+        item["runtime"]["entry"] = "../graphify-mcp"
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(escaped)
+        for created in ("2026-01-01T00:00:00", "2026-01-01T00:00:00+00:00"):
+            invalid_created = copy.deepcopy(manifest)
+            invalid_created["createdAt"] = created
+            with self.assertRaises(PermissionError):
+                module._validated_manifest(invalid_created)
+        too_many = copy.deepcopy(manifest)
+        item = next(item for item in too_many["integrations"] if item["id"] == "humanizer")
+        source = item.get("additionalSources", [item["upstream"]])[0]
+        item["additionalSources"] = [source] * 9
+        with self.assertRaises(PermissionError):
+            module._validated_manifest(too_many)
 
 class HookTests(unittest.TestCase):
     def setUp(self):
@@ -40,6 +98,20 @@ class HookTests(unittest.TestCase):
         compacted = self.adapter.manager.invoke_hook("pre_llm_call", is_first_turn=False, conversation_history=[{"content": "Summary without bootstrap"}])
         self.assertEqual(compacted, first)
         self.assertIsNotNone(self.adapter.manager.find_plugin_skill("superpowers:brainstorming"))
+
+    def test_prompt_compression_keeps_skill_admission_while_removing_static_examples(self):
+        self.adapter.refresh({"enabled": ["superpowers", "ponytail"], "ponytailMode": "full", "promptCompression": True}, str(ROOT))
+        hooks = self.adapter.manager.invoke_hook("pre_llm_call", is_first_turn=True, conversation_history=[])
+        self.assertEqual(len(hooks), 2)
+        contexts = [hook["context"] for hook in hooks]
+        self.assertTrue(any("superpowers:using-superpowers bootstrap for hermes" in context for context in contexts))
+        self.assertTrue(any("PONYTAIL MODE ACTIVE — level: full" in context for context in contexts))
+        self.assertLess(sum(len(context) for context in contexts), 1200)
+        self.assertIsNotNone(self.adapter.manager.find_plugin_skill("superpowers:brainstorming"))
+        with self.assertRaises(PermissionError):
+            self.adapter.assert_mutable({"name": "superpowers:brainstorming"})
+        with self.assertRaises(ValueError):
+            self.adapter.refresh({"enabled": [], "promptCompression": "yes"}, str(ROOT))
 
     def test_original_ponytail_modes_and_disable_revoke_future_hooks_and_skills(self):
         self.adapter.refresh({"enabled": ["ponytail"], "ponytailMode": "lite"}, str(ROOT))

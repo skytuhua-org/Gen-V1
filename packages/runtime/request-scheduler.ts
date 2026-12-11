@@ -6,8 +6,15 @@ export type RequestClass = 'foreground' | 'background';
 export const requestClassFor = (phase: ModelRequestPhaseV1): RequestClass =>
   phase === 'foreground' ? 'foreground' : 'background';
 
+export interface TeardownHold {
+  /** Clear the hold only after the unconfirmed native teardown is later confirmed. */
+  confirm(): void;
+}
+
 export interface ModelPermit {
   release(): void;
+  /** Release capacity while retaining a same-lane custody hold for a failed teardown. */
+  releaseUnconfirmedTeardown(): TeardownHold;
   /** Milliseconds this request waited for a permit. */
   queuedMs: number;
   requestClass: RequestClass;
@@ -24,7 +31,8 @@ export interface RequestAdmission {
 /**
  * Capacity scheduling with foreground/background class metadata. The
  * per-account concurrency limit is unchanged: a permit owns one actual model
- * request including its confirmed teardown, and a foreground request may pass
+ * request through teardown. Failed teardown can release the concurrency slot
+ * only after recording a same-lane custody hold; a foreground request may pass
  * queued idle work but can never steal an active permit. Bounded aging promotes
  * a background waiter that has waited `agingMs`, so idle work cannot starve.
  * Queue delays are recorded in a bounded ring for request observations.
@@ -43,6 +51,9 @@ export class RequestScheduler {
     const key = JSON.stringify([providerId, accountId]);
     const lane = this.lanes.get(key) ?? { active: 0, queue: [] };
     this.lanes.set(key, lane);
+    if (lane.teardownHolds?.size) {
+      return Promise.reject(new HarnessError('HERMES_CLEANUP_UNCONFIRMED', 'The previous native cleanup could not be confirmed; retry cleanup before starting new work.'));
+    }
     return new Promise((resolve, reject) => {
       const waiter: Waiter = { signal, resolve, reject, requestClass: meta.requestClass ?? 'foreground', enqueuedAt: now(), now, agingMs: meta.agingMs ?? this.agingMs };
       waiter.abort = () => {
@@ -59,7 +70,7 @@ export class RequestScheduler {
   }
 
   private drain(key: string, lane: Lane): void {
-    while (lane.active < this.limit && lane.queue.length) {
+    while (!lane.teardownHolds?.size && lane.active < this.limit && lane.queue.length) {
       // The first foreground or aged waiter wins. Queue position breaks ties
       // without comparing timestamps from unrelated clocks.
       const promoted = lane.queue.findIndex(waiter =>
@@ -81,9 +92,31 @@ export class RequestScheduler {
           lane.active--;
           this.drain(key, lane);
         },
+        releaseUnconfirmedTeardown: () => {
+          if (released) return { confirm: () => {} };
+          released = true;
+          lane.active--;
+          const token = {};
+          const error = () => new HarnessError('HERMES_CLEANUP_UNCONFIRMED', 'The previous native cleanup could not be confirmed; retry cleanup before starting new work.');
+          for (const queued of lane.queue.splice(0)) {
+            queued.signal?.removeEventListener('abort', queued.abort!);
+            queued.reject(error());
+          }
+          const hold = {
+            confirm: () => {
+              const holds = lane.teardownHolds;
+              if (!holds?.delete(token)) return;
+              if (!holds.size) lane.teardownHolds = undefined;
+              this.drain(key, lane);
+            },
+          };
+          (lane.teardownHolds ??= new Map()).set(token, hold);
+          this.drain(key, lane);
+          return hold;
+        },
       });
     }
-    if (!lane.active && !lane.queue.length && this.lanes.get(key) === lane) this.lanes.delete(key);
+    if (!lane.active && !lane.queue.length && !lane.teardownHolds?.size && this.lanes.get(key) === lane) this.lanes.delete(key);
   }
 
   /** Bounded recent queue delays, oldest first. */
@@ -102,7 +135,7 @@ type Waiter = {
   now: () => number;
   agingMs: number;
 };
-type Lane = { active: number; queue: Waiter[] };
+type Lane = { active: number; queue: Waiter[]; teardownHolds?: Map<object, TeardownHold> };
 
 export const hermesRequestScheduler = new RequestScheduler(2);
 
@@ -116,10 +149,13 @@ export class RequestBudget {
   private calls = 0;
   private inputTokens = 0;
   private outputTokens = 0;
+  private unresolvedEvidence = false;
   constructor(private readonly limits: ModelRequestBudgetV1) {}
 
   /** Throws before dispatch when a declared call/token budget is exhausted. */
   admit(): void {
+    if (this.unresolvedEvidence)
+      throw new HarnessError('MODEL_BUDGET_UNVERIFIED', 'The previous model dispatch could not be proven within the optional budget.');
     if (this.limits.maxCalls !== undefined && this.calls >= this.limits.maxCalls)
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model request call budget is exhausted.');
     if (this.limits.maxInputTokens !== undefined && this.inputTokens >= this.limits.maxInputTokens)
@@ -137,6 +173,23 @@ export class RequestBudget {
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model input-token budget is exhausted.');
     if (this.limits.maxOutputTokens !== undefined && this.outputTokens > this.limits.maxOutputTokens)
       throw new HarnessError('MODEL_BUDGET_EXCEEDED', 'The model output-token budget is exhausted.');
+  }
+
+  /** Opt-in accounting carries unknown spend forward instead of assuming
+   * the previous dispatch left the declared optional allowance intact. */
+  reconcileEvidence(usage: {
+    dispatched: number; dispatchUncertain: number; unknownAttemptCoverage: number;
+    logicalInput: { knownSubtotal: number | null; completeTotal: number | null };
+    totalOutput: { knownSubtotal: number | null; completeTotal: number | null };
+  }): void {
+    this.calls += usage.dispatched;
+    this.inputTokens += usage.logicalInput.knownSubtotal ?? 0;
+    this.outputTokens += usage.totalOutput.knownSubtotal ?? 0;
+    this.unresolvedEvidence ||= Boolean(
+      (this.limits.maxCalls !== undefined && (usage.dispatchUncertain || usage.unknownAttemptCoverage)) ||
+      (this.limits.maxInputTokens !== undefined && usage.logicalInput.completeTotal === null) ||
+      (this.limits.maxOutputTokens !== undefined && usage.totalOutput.completeTotal === null)
+    );
   }
 
   get spent(): { calls: number; inputTokens: number; outputTokens: number } {
@@ -166,6 +219,7 @@ export interface StatelessTransport {
 export class StatelessTransportPool {
   private readonly idle = new Map<string, { transport: StatelessTransport; expiresAt: number }>();
   private readonly timers = new Map<string, ReturnType<typeof setTimeout>>();
+  private readonly timedClosures = new Map<string, { transport: StatelessTransport; closing?: Promise<void> }>();
   constructor(private readonly now: () => number = () => Date.now()) {}
 
   /**
@@ -175,12 +229,8 @@ export class StatelessTransportPool {
    */
   async take(key: WarmTransportKey): Promise<StatelessTransport | null> {
     const id = warmTransportKeyId(key);
-    const entry = this.idle.get(id);
+    const entry = this.detachIdle(id);
     if (!entry) return null;
-    this.idle.delete(id);
-    const timer = this.timers.get(id);
-    if (timer !== undefined) clearTimeout(timer);
-    this.timers.delete(id);
     if (this.now() >= entry.expiresAt || entry.transport.outstanding !== 0) {
       await entry.transport.close();
       return null;
@@ -202,21 +252,42 @@ export class StatelessTransportPool {
   offer(key: WarmTransportKey, transport: StatelessTransport): boolean {
     if (transport.outstanding !== 0) return false;
     const id = warmTransportKeyId(key);
-    if (this.idle.has(id)) return false;
+    if (this.idle.has(id) || this.timedClosures.has(id)) return false;
     this.idle.set(id, { transport, expiresAt: this.now() + STATELESS_IDLE_EXPIRY_MS });
-    const timer = setTimeout(() => { void this.expire(id); }, STATELESS_IDLE_EXPIRY_MS);
+    const timer = setTimeout(() => {
+      const entry = this.detachIdle(id);
+      if (!entry) return;
+      this.timedClosures.set(id, { transport: entry.transport });
+      // No timer caller can receive a close error. Retain the detached owner
+      // for explicit retry, rather than leaking an unhandled rejection.
+      void this.expire(id).catch(() => {});
+    }, STATELESS_IDLE_EXPIRY_MS);
     timer.unref?.();
     this.timers.set(id, timer);
     return true;
   }
 
-  private async expire(id: string): Promise<void> {
+  private detachIdle(id: string) {
     const timer = this.timers.get(id);
     if (timer !== undefined) clearTimeout(timer);
     this.timers.delete(id);
     const entry = this.idle.get(id);
     this.idle.delete(id);
-    if (entry) await entry.transport.close();
+    return entry;
+  }
+
+  private async expire(id: string): Promise<void> {
+    const retained = this.timedClosures.get(id);
+    if (retained) {
+      retained.closing ??= Promise.resolve().then(() => retained.transport.close()).then(() => {
+        this.timedClosures.delete(id);
+      }, error => {
+        retained.closing = undefined;
+        throw error;
+      });
+      return retained.closing;
+    }
+    await this.detachIdle(id)?.transport.close();
   }
 
   /** Account or config change: close every transport for the old key. */
@@ -225,7 +296,8 @@ export class StatelessTransportPool {
   }
 
   async close(): Promise<void> {
-    const outcomes = await Promise.allSettled([...this.idle.keys()].map(id => this.expire(id)));
+    const ids = new Set([...this.idle.keys(), ...this.timedClosures.keys()]);
+    const outcomes = await Promise.allSettled([...ids].map(id => this.expire(id)));
     const failures = outcomes.flatMap(result => result.status === 'rejected' ? [result.reason] : []);
     if (failures.length) throw new AggregateError(failures, 'Could not close all idle transports.');
   }

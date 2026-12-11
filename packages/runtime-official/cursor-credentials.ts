@@ -1,5 +1,5 @@
-import { lstat, readFile, realpath, unlink, writeFile } from 'node:fs/promises';
-import { lstatSync, readFileSync, realpathSync, renameSync } from 'node:fs';
+import { lstat, realpath, rename, unlink, writeFile } from 'node:fs/promises';
+import { realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { SdkCredentialStore, StoredSdkCredentials } from '@cursor/sdk';
@@ -7,6 +7,7 @@ import { HarnessError } from '../contracts/index.ts';
 import { windowsSecretCodec, type SecretCodec } from '../storage/secret-codec.ts';
 import { officialRuntimeHome } from './environment.ts';
 import { secureDirectory, within } from './manifest.ts';
+import { readBoundFile } from '../core/file-access.ts';
 
 export const CURSOR_LOGIN_BACKEND = 'https://api2.cursor.sh';
 export const CURSOR_LOGIN_WEBSITE = 'https://cursor.com';
@@ -28,7 +29,8 @@ export function cursorCredentialStore(dataDir: string, browserLogin = false, cod
   const secrets = codec ?? windowsSecretCodec(), secretStorageAvailable = Boolean(codec) || process.platform === 'win32';
   const valid = (value: unknown): value is StoredSdkCredentials => {
     const c = value as StoredSdkCredentials | undefined;
-    return !!c && c.version === 1 && c.backendUrl === CURSOR_LOGIN_BACKEND && typeof c.apiKey === 'string' && c.apiKey.length > 0 && c.apiKey.length < 16_384 && !/[\r\n\u0000]/.test(c.apiKey) && Number.isFinite(c.createdAtMs) && (c.apiKeyExpiresAtMs === undefined || (Number.isFinite(c.apiKeyExpiresAtMs) && c.apiKeyExpiresAtMs > Date.now()));
+    const timestamp = (value: unknown) => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0;
+    return !!c && c.version === 1 && c.backendUrl === CURSOR_LOGIN_BACKEND && typeof c.apiKey === 'string' && c.apiKey.length > 0 && c.apiKey.length < 16_384 && !/[\r\n\u0000]/.test(c.apiKey) && timestamp(c.createdAtMs) && (c.apiKeyExpiresAtMs === undefined || (timestamp(c.apiKeyExpiresAtMs) && c.apiKeyExpiresAtMs! > Date.now()));
   };
   const persist = async (credentials: StoredSdkCredentials, previous?: string) => {
     if (!secretStorageAvailable) throw new HarnessError('SECRET_STORAGE_UNAVAILABLE', 'Protected secret storage is unavailable on this host.');
@@ -38,14 +40,14 @@ export function cursorCredentialStore(dataDir: string, browserLogin = false, cod
     const temporary = join(dirname(path), `.browser-login-${randomUUID()}.tmp`);
     try {
       await writeFile(temporary, serialized, { mode: 0o600, flag: 'wx' });
-      const commit = () => {
+      const commit = async () => {
         if (previous !== undefined) {
-          const info = lstatSync(path);
-          if (!info.isFile() || info.isSymbolicLink() || info.size > 32_768 || !within(realpathSync(resolve(dataDir)), realpathSync(path)) || readFileSync(path, 'utf8') !== previous) return;
+          const info = await lstat(path);
+          if (!info.isFile() || info.isSymbolicLink() || info.size > 32_768 || !within(realpathSync(resolve(dataDir)), realpathSync(path)) || (await readBoundFile(path, 32_768)).toString('utf8') !== previous) return;
         }
-        renameSync(temporary, path);
+        await rename(temporary, path);
       };
-      if (previous === undefined) commit();
+      if (previous === undefined) await commit();
       else await mutateCredential(path, commit);
     } finally { await unlink(temporary).catch(() => {}); }
   };
@@ -54,7 +56,7 @@ export function cursorCredentialStore(dataDir: string, browserLogin = false, cod
       try {
         const info = await lstat(path);
         if (!info.isFile() || info.isSymbolicLink() || info.size > 32_768 || !within(await realpath(resolve(dataDir)), await realpath(path))) return undefined;
-        const raw = await readFile(path, 'utf8'), envelope = JSON.parse(raw), legacy = envelope?.version === 1;
+        const raw = (await readBoundFile(path, 32_768)).toString('utf8'), envelope = JSON.parse(raw), legacy = envelope?.version === 1;
         if (!legacy && (envelope?.version !== 2 || typeof envelope.protected !== 'string' || !envelope.protected.length)) return undefined;
         const stored = legacy ? envelope : JSON.parse(await secrets.unprotect(envelope.protected));
         if (stored?.version !== 1 || stored.provenance !== 'cursor-sdk-official-browser' || !valid(stored.credentials)) return undefined;

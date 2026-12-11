@@ -1,21 +1,16 @@
-import { afterEach, expect, it } from 'vitest';
-import { mkdtemp, mkdir, writeFile, realpath, lstat, rm } from 'node:fs/promises';
-import { tmpdir } from 'node:os';
-import { join, resolve, sep } from 'node:path';
+import { expect, it } from 'vitest';
+import { mkdir, writeFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
+import { serviceTestFixture } from './fixtures/server-test-app.ts';
 import { resolveGrant } from '../packages/core/security.ts';
 import { accountProfileRoot } from '../packages/runtime/account-profile.ts';
 import type { RuntimeAdapter, ResourceGrant, Thread } from '../packages/contracts/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
-const cleanups: (() => Promise<void>)[] = [];
-afterEach(async () => { for (const cleanup of cleanups.splice(0)) await cleanup(); });
 it('denies named account credentials at grant admission and use while retaining ordinary task files', async () => {
-  const root = await mkdtemp(join(tmpdir(), 'harness-private-account-')), store = new Store(root);
-  const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  cleanups.push(async () => { await service.dispose(); store.close(); if (await realpath(root) !== resolve(root) || !resolve(root).startsWith(await realpath(tmpdir()) + sep) || (await lstat(root)).isSymbolicLink()) throw Error('Unsafe account fixture cleanup'); await rm(root, { recursive: true, force: true }); });
+  const runtime: RuntimeAdapter = testRuntimeAdapter();
+  const { root, service } = serviceTestFixture('harness-private-account-', { runtime, removeRoot: true, guardRoot: true });
   const thread = (await service.command({ id: randomUUID(), type: 'thread.create', payload: {} })).result as Thread;
   const profile = accountProfileRoot(root, { id: randomUUID(), providerId: 'openai', label: 'Synthetic', enabled: true, createdAt: '', updatedAt: '' });
   const privatePath = join(profile, 'pi', 'auth.json'), publicPath = join(root, 'resources', 'source.txt');

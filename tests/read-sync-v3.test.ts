@@ -1,49 +1,29 @@
 import { deferred } from './fixtures/deferred.ts';
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { codeOf } from './fixtures/harness-error.ts';
+import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
+import { expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { ReadSyncHost, ReadSyncClient, type ReadSyncTransport } from '../packages/core/read-sync.ts';
-import { DevicePairingHost, remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
+import { remoteTransportDecision, buildRemoteReadSyncServer } from '../apps/server/device-pairing.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
   syncPageV1Schema,
+  SYNC_CURSOR_MAX_CHARS,
   deviceGrantV1Schema,
+  pairingRequestV1Schema,
+  remoteOperationApprovalV1Schema,
   type DeviceGrantV1,
   type SyncCursorV1,
 } from '../packages/contracts/paired-device.ts';
-import { HarnessError } from '../packages/contracts/index.ts';
+import { HarnessError, type HostCommand } from '../packages/contracts/index.ts';
 
 const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
 const ISO = new Date(1_700_000_000_000).toISOString();
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const fn of cleanup.splice(0).reverse()) await fn();
-  __setCapabilityFlagForTests('remote.readSyncV1', undefined);
-  __setCapabilityFlagForTests('remote.submitInputV1', undefined);
-});
+registerM17RemoteCleanup(cleanup);
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm17-sync-'));
-  const dir = join(root, 'data');
-  const store = new Store(dir);
-  const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value });
-  const sync = new ReadSyncHost(store, { now: () => now.value });
-  cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
-  store.internal('fixture.projects', null, () => {
-    store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
-    store.put('workspaceProject', 'p2', null, { id: 'p2', name: 'Project Two', authority: { kind: 'local' } });
-  });
-  __setCapabilityFlagForTests('remote.readSyncV1', true);
-  return { root, dir, store, now, pairing, sync };
-}
+const fixture = () => createM17RemoteFixture({ cleanup, prefix: 'm17-sync-' });
 
 let grantSeq = 0;
 function seedGrant(store: Store, overrides: Partial<DeviceGrantV1> = {}): DeviceGrantV1 {
@@ -137,6 +117,24 @@ it('M17-S06/D03 a stale schema resyncs; a verified retention gap returns RESYNC_
   expect(codeOf(() => sync.page(grant, signAs(sync, { ...decoded, afterSeq: 1 })))).toBe('RESYNC_REQUIRED');
 });
 
+it('continues after retention removes the last scanned event but resyncs after an unseen event is removed', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 'first', 'p1');
+  const snapshot = sync.snapshot(grant);
+  expect(snapshot.complete).toBe(true);
+
+  seedThread(store, 'next', 'p1');
+  store.retentionSweep({ keepEvents: 1 });
+  expect(sync.retentionFloor()).toBe(snapshot.afterSeq + 1);
+  expect(sync.advance(grant, snapshot.nextCursor!).deltas.map(delta => delta.threadId)).toEqual(['next']);
+
+  seedThread(store, 'later', 'p1');
+  store.retentionSweep({ keepEvents: 1 });
+  expect(sync.retentionFloor()).toBeGreaterThan(snapshot.afterSeq + 1);
+  expect(codeOf(() => sync.advance(grant, snapshot.nextCursor!))).toBe('RESYNC_REQUIRED');
+});
+
 it('M17-S05 page bounds: 1,000 authorized deltas per page over a fixed cut; paging resumes exactly at the cut', () => {
   const { store, sync } = fixture();
   const grant = seedGrant(store);
@@ -207,6 +205,55 @@ it('M17-S08/D05 submit-input and operation-approve reject before durable input a
   expect(codeOf(() => sync.approveOperation(grant, { operationId: 'op-1' }))).toBe('REMOTE_INPUT_DISABLED');
   // The flag stays off even when read sync is proven — gates are separate (G01/G02).
   expect(codeOf(() => { __setCapabilityFlagForTests('remote.submitInputV1', true); sync.submitInput(grant, {}); })).toBe('REMOTE_INPUT_DISABLED');
+});
+
+it('M17-S08/T04 admitted remote input forwards exact durable commands only inside grant scope', async () => {
+  const { store, now, pairing } = fixture();
+  const commands: HostCommand[] = [];
+  const executor = {
+    command: vi.fn(async (command: HostCommand) => {
+      commands.push(command);
+      return { commandId: command.id, eventSeq: 100 + commands.length, result: { inputId: command.id } };
+    }),
+    durableInputAvailable: () => true,
+    exactOperationApprovalAvailable: () => true,
+  };
+  const inputSync = new ReadSyncHost(store, { now: () => now.value }, executor);
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'] });
+  seedThread(store, 't1', 'p1');
+  seedThread(store, 'foreign', 'p2');
+  store.internal('fixture.operation', 't1', () => store.put('operation', 'op-1', 't1', {
+    id: 'op-1', threadId: 't1', revision: 3, kind: 'test.noop', description: 'Synthetic operation', args: {}, resourceIds: [], preconditions: {}, status: 'prepared', approved: false, createdAt: ISO,
+  }));
+  __setCapabilityFlagForTests('remote.submitInputV1', true);
+
+  const inputId = '11111111-2222-4333-8444-555555555555';
+  const receipt = await inputSync.submitInput(grant, { inputId, threadId: 't1', content: 'continue the task', modelId: 'test/model', sendMode: 'NOW' });
+  expect(receipt.commandId).toBe(inputId);
+  expect(commands[0]).toEqual({ id: inputId, type: 'message.send', threadId: 't1', payload: { content: 'continue the task', modelId: 'test/model', sendMode: 'NOW' } });
+
+  const approvalId = '11111111-2222-4333-8444-666666666666';
+  await inputSync.approveOperation(grant, { inputId: approvalId, threadId: 't1', operationId: 'op-1', revision: 3 });
+  expect(commands[1]).toEqual({ id: approvalId, type: 'operation.approve', threadId: 't1', payload: { operationId: 'op-1', revision: 3 } });
+
+  const withoutAuthority = new ReadSyncHost(store, { now: () => now.value }, { ...executor, exactOperationApprovalAvailable: () => false });
+  expect(codeOf(() => withoutAuthority.submitInput(grant, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('REMOTE_INPUT_DISABLED');
+  expect(codeOf(() => withoutAuthority.approveOperation(grant, { inputId, threadId: 't1', operationId: 'op-1', revision: 3 }))).toBe('REMOTE_INPUT_DISABLED');
+
+  const readOnly = seedGrant(store, { scopes: ['VIEW_TASKS'] });
+  expect(codeOf(() => inputSync.submitInput(readOnly, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('CAPABILITY_DENIED');
+  expect(codeOf(() => inputSync.submitInput(grant, { inputId, threadId: 'foreign', content: 'x', modelId: 'test/model' }))).toBe('CAPABILITY_DENIED');
+  expect(codeOf(() => inputSync.submitInput(grant, { inputId: 'not-a-uuid', threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('INVALID_INPUT');
+  expect(commands).toHaveLength(2);
+
+  const operation = store.get<Record<string, unknown>>('operation', 'op-1')!;
+  store.internal('fixture.bad-operation', 't1', () => store.put('operation', 'op-1', 't1', { ...operation, threadId: 'different-thread' }));
+  expect(codeOf(() => inputSync.approveOperation(grant, { inputId: '11111111-2222-4333-8444-777777777777', threadId: 't1', operationId: 'op-1', revision: 3 }))).toBe('READ_SYNC_STORE_INVALID');
+  expect(commands).toHaveLength(2);
+
+  pairing.revokeGrant(grant.grantId);
+  expect(codeOf(() => inputSync.submitInput(grant, { inputId, threadId: 't1', content: 'x', modelId: 'test/model' }))).toBe('DEVICE_GRANT_REVOKED');
+  expect(commands).toHaveLength(2);
 });
 
 it('M17-S05/D05 advance is explicit: incomplete cursors reject, completed cuts move to new history', () => {
@@ -317,7 +364,7 @@ it('M17-T03/T04 duplicate and out-of-order pages stay consistent; drafts never e
   expect(client.acceptPage(gen, { deltas: 'nope' })).toBe('invalid');
   // S07/T04: offline drafts stay editable and are never delivered instructions.
   client.saveDraft('t1', 'remember the milk');
-  expect(client.submitDraft('t1')).toEqual({ submitted: false, reason: 'REMOTE_INPUT_DISABLED' });
+  expect(await client.submitDraft('t1', { modelId: 'test/model' })).toEqual({ submitted: false, reason: 'REMOTE_INPUT_DISABLED' });
   await client.sync(transport);
   expect(client.drafts.get('t1')).toBe('remember the milk');
   expect(client.tasks.has('t1')).toBe(true);
@@ -325,6 +372,44 @@ it('M17-T03/T04 duplicate and out-of-order pages stay consistent; drafts never e
   expect(client.tasks.size).toBe(0);
   expect(client.status).toBe('OFFLINE');
   expect(client.drafts.get('t1')).toBe('remember the milk');       // local drafts retained on cache clear
+});
+
+
+it('M17-S08/T04 client draft submission uses one exact immutable input ID across uncertain retries', async () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'] });
+  seedThread(store, 't1', 'p1');
+  const calls: unknown[] = [];
+  const transport: ReadSyncTransport = {
+    snapshot: async () => sync.snapshot(grant),
+    page: async cursor => sync.page(grant, cursor),
+    advance: async cursor => sync.advance(grant, cursor),
+    submitInput: async body => {
+      calls.push(body);
+      if (calls.length === 1) throw new Error('network uncertain');
+      return { commandId: (body as { inputId: string }).inputId, eventSeq: 42, result: { inputId: (body as { inputId: string }).inputId } };
+    },
+    approveOperation: async body => ({ commandId: body.inputId, eventSeq: 43, result: { operationId: body.operationId } }),
+  };
+  const client = new ReadSyncClient();
+  client.saveDraft('t1', 'ship it now');
+  const unavailable = await client.submitDraft('t1', { modelId: 'test/model' });
+  expect(unavailable).toEqual({ submitted: false, reason: 'REMOTE_INPUT_DISABLED' });
+  expect(await client.sync(transport)).toBe('SYNCED');
+
+  const uncertain = await client.submitDraft('t1', { modelId: 'test/model' });
+  expect(uncertain).toEqual({ submitted: false, reason: 'OFFLINE' });
+  expect(client.drafts.get('t1')).toBe('ship it now');
+  const replayed = await client.submitDraft('t1', { modelId: 'test/model' });
+  expect(replayed.submitted).toBe(true);
+  expect(client.drafts.has('t1')).toBe(false);
+  expect(calls).toHaveLength(2);
+  expect(calls[0]).toEqual(calls[1]);
+  expect(calls[0]).toMatchObject({ threadId: 't1', content: 'ship it now', modelId: 'test/model' });
+  expect((calls[0] as { inputId: string }).inputId).toMatch(/^[0-9a-f-]{36}$/);
+
+  const approval = await client.approveOperation({ inputId: '11111111-2222-4333-8444-bbbbbbbbbbbb', threadId: 't1', operationId: 'op-1', revision: 1 });
+  expect(approval).toMatchObject({ submitted: true, receipt: { commandId: '11111111-2222-4333-8444-bbbbbbbbbbbb' } });
 });
 
 it('M17-S06/U03 a verified gap on refresh marks RESYNCING then repairs from a fresh snapshot', async () => {
@@ -399,4 +484,126 @@ it('keeps successful read sync status when an older refresh fails later', async 
   await expect(inFlight).resolves.toBe('SYNCED');
   expect(client.tasks.has('later')).toBe(true);
   expect(client.lastError).toBeNull();
+});
+
+it('ignores malformed foreign task metadata but fails closed inside approved scope', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  seedThread(store, 'foreign', 'p2');
+  const foreign = store.get<Record<string, unknown>>('thread', 'foreign')!;
+  store.internal('fixture.bad-foreign-thread', 'foreign', () => store.put('thread', 'foreign', 'foreign', { ...foreign, epoch: 'bad' }));
+  expect(sync.snapshot(grant).deltas.map(delta => delta.threadId)).toEqual(['t1']);
+
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.bad-approved-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, epoch: 'bad' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('fails closed instead of treating an empty stored project as foreign', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store);
+  seedThread(store, 't1', 'p1');
+  const approved = store.get<Record<string, unknown>>('thread', 't1')!;
+  store.internal('fixture.empty-project-thread', 't1', () => store.put('thread', 't1', 't1', { ...approved, projectId: '' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('fails closed on malformed device grants and evidence projections', () => {
+  const { store, sync } = fixture();
+  const grant = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(store, 't1', 'p1');
+  const stored = store.get<Record<string, unknown>>('deviceGrant', grant.grantId)!;
+  store.internal('fixture.bad-grant', null, () => store.put('deviceGrant', grant.grantId, null, { ...stored, grantId: 'different-grant' }));
+  expect(codeOf(() => sync.snapshot(grant))).toBe('READ_SYNC_STORE_INVALID');
+
+  const second = fixture(), reader = seedGrant(second.store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(second.store, 't1', 'p1');
+  second.store.internal('artifact.published', 't1', () => second.store.put('artifact', 'a1', 't1', { id: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 'bad', lifecycle: 'active', updatedAt: ISO }));
+  expect(codeOf(() => second.sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('fails closed when evidence projection custody diverges from its durable key', () => {
+  const { store, sync } = fixture();
+  const reader = seedGrant(store, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'] });
+  seedThread(store, 't1', 'p1');
+  const artifact = { id: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 1, lifecycle: 'active', updatedAt: ISO };
+  store.internal('artifact.published', 't1', () => store.put('artifact', 'a1', 't1', artifact));
+  store.internal('artifact.published', 't1', () => store.put('artifact', 'a1', 't1', { ...artifact, id: 'different-artifact' }));
+  expect(codeOf(() => sync.snapshot(reader))).toBe('READ_SYNC_STORE_INVALID');
+});
+
+it('validates bounded pairing and synchronization wire evidence exactly', () => {
+  const task = { threadId: 't1', title: 'Task', status: 'open', epoch: 1, projectId: 'p1', projectName: 'Project One', kind: 'main', updatedAt: ISO };
+  const evidence = { artifactId: 'a1', threadId: 't1', title: 'Report', kind: 'file', revision: 1, lifecycle: 'active', updatedAt: ISO };
+  const page = {
+    authority: 'personal',
+    deltas: [
+      { seq: 1, threadId: 't1', kind: 'task', task, evidence: null },
+      { seq: 2, threadId: 't1', kind: 'evidence', task: null, evidence: [evidence] },
+    ],
+    nextCursor: null,
+    complete: true,
+    snapshotUpperSeq: 2,
+    afterSeq: 2,
+    sourceTimestamp: ISO,
+  };
+  expect(syncPageV1Schema.safeParse(page).success).toBe(true);
+
+  const taskDelta = page.deltas[0]!;
+  const evidenceDelta = page.deltas[1]!;
+  for (const value of [
+    { ...page, deltas: Array(1001).fill(taskDelta) },
+    { ...page, nextCursor: 'x'.repeat(SYNC_CURSOR_MAX_CHARS + 1) },
+    { ...page, snapshotUpperSeq: Number.MAX_SAFE_INTEGER + 1 },
+    { ...page, afterSeq: Number.MAX_SAFE_INTEGER + 1 },
+    { ...page, deltas: [{ ...taskDelta, seq: Number.MAX_SAFE_INTEGER + 1 }] },
+    { ...page, deltas: [{ ...taskDelta, threadId: 'x'.repeat(201) }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, epoch: -1 } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, epoch: Number.MAX_SAFE_INTEGER + 1 } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, projectId: '' } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, kind: '' } }] },
+    { ...page, deltas: [{ ...taskDelta, task: { ...task, updatedAt: 'not-a-date' } }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, artifactId: 'x'.repeat(201) }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, revision: 0 }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, revision: Number.MAX_SAFE_INTEGER + 1 }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, lifecycle: '' }] }] },
+    { ...page, deltas: [{ ...evidenceDelta, evidence: [{ ...evidence, updatedAt: 'not-a-date' }] }] },
+  ]) expect(syncPageV1Schema.safeParse(value).success).toBe(false);
+
+  const grant = {
+    grantId: 'devgrant-1', deviceId: 'device-1',
+    deviceIdentity: { deviceId: 'device-1', label: 'Device', fingerprint: 'fp' },
+    userBinding: 'local-host', approverSessionDigest: sha256('session'),
+    scopes: ['VIEW_TASKS'], approvedProjects: ['p1'], issuedAt: ISO, expiresAt: null,
+    revokedAt: null, grantGeneration: 1, deviceTokenDigest: sha256('token'), lastSeenAt: null,
+  };
+  expect(deviceGrantV1Schema.safeParse(grant).success).toBe(true);
+  for (const value of [
+    { ...grant, grantId: 'x'.repeat(201) },
+    { ...grant, deviceId: 'x'.repeat(201) },
+    { ...grant, userBinding: 'x'.repeat(201) },
+    { ...grant, scopes: ['VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS'] },
+    { ...grant, approvedProjects: Array(1001).fill('p') },
+    { ...grant, approvedProjects: ['x'.repeat(201)] },
+    { ...grant, grantGeneration: Number.MAX_SAFE_INTEGER + 1 },
+  ]) expect(deviceGrantV1Schema.safeParse(value).success).toBe(false);
+
+  const request = {
+    pairingId: 'pair-1', verifier: sha256('challenge'), deviceIdentity: null,
+    requestedScopes: [], requestedProjects: [], state: 'ISSUED', createdAt: ISO,
+    expiresAt: ISO, claimedAt: null, consumedAt: null,
+  };
+  expect(pairingRequestV1Schema.safeParse(request).success).toBe(true);
+  for (const value of [
+    { ...request, pairingId: 'x'.repeat(201) },
+    { ...request, requestedScopes: ['VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS', 'VIEW_TASKS'] },
+    { ...request, requestedProjects: Array(1001).fill('p') },
+    { ...request, requestedProjects: ['x'.repeat(201)] },
+  ]) expect(pairingRequestV1Schema.safeParse(value).success).toBe(false);
+
+  const approval = { inputId: '550e8400-e29b-41d4-a716-446655440000', threadId: 't1', operationId: 'op-1', revision: 1 };
+  expect(remoteOperationApprovalV1Schema.safeParse(approval).success).toBe(true);
+  expect(remoteOperationApprovalV1Schema.safeParse({ ...approval, revision: 0 }).success).toBe(false);
+  expect(remoteOperationApprovalV1Schema.safeParse({ ...approval, revision: Number.MAX_SAFE_INTEGER + 1 }).success).toBe(false);
 });

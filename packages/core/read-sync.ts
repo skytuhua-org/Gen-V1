@@ -1,5 +1,5 @@
 import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
-import { HarnessError } from '../contracts/index.ts';
+import { HarnessError, type CommandReceipt, type HostCommand } from '../contracts/index.ts';
 import {
   CURSOR_KEY_UNAVAILABLE,
   DEVICE_GRANT_REVOKED,
@@ -8,9 +8,10 @@ import {
   SYNC_CURSOR_SCHEMA_VERSION,
   SYNC_PAGE_MAX_BYTES,
   SYNC_PAGE_MAX_EVENTS,
-  syncPageV1Schema,
+  remoteInputSubmitV1Schema,
+  remoteOperationApprovalV1Schema,
+  syncCursorV1Schema,
   type DeviceGrantV1,
-  type RemoteViewStatus,
   type SyncCursorV1,
   type SyncDeltaV1,
   type SyncEvidenceDeltaV1,
@@ -18,7 +19,22 @@ import {
   type SyncTaskDeltaV1,
 } from '../contracts/paired-device.ts';
 import { capabilityEnabled } from './capability-flags.ts';
-import { digest, type Store } from '../storage/store.ts';
+import { digest, writeStoreEvent, type Store } from '../storage/store.ts';
+import {
+  CURSOR_KEY_ENTITY,
+  cursorKeyRecordState,
+  storedCursorKeyRecord,
+  storedDeviceGrant,
+  storedSyncArtifacts,
+  storedSyncOperation,
+  storedSyncThread,
+  unapprovedSyncThreadScope,
+  type CursorKey,
+  type CursorKeyRecord,
+} from './read-sync-state.ts';
+
+export { ReadSyncClient } from './read-sync-client.ts';
+export type { ReadSyncTransport } from './read-sync-client.ts';
 
 /** M17 bounded read synchronization (S04/S05/S06/D04/D05/D06). The host is
  * the only Store writer; this module only reads the public task/evidence
@@ -26,21 +42,31 @@ import { digest, type Store } from '../storage/store.ts';
  * No native Hermes/Pi session data, credential stores or raw private logs are
  * ever projected (S04/S09). */
 
-interface CursorKey { keyId: string; material: string }
-interface CursorKeyRecord { version: number; current: CursorKey; previous: CursorKey | null }
-const CURSOR_KEY_ENTITY = 'readSyncCursorKey';
 const EVIDENCE_EVENT = /artifact|verification|checkpoint|evidence/i;
 
 const denied = (code: string, message: string) => new HarnessError(code, message);
 const invalidCursor = () => denied('INVALID_CURSOR', 'The sync cursor is invalid for this device grant.');
 const resync = () => denied('RESYNC_REQUIRED', 'The retained source history or schema changed; fetch a new authorized snapshot.');
 
+/** Host-composed admission seam for remote input. It is not a device-facing
+ * authority object: the remote surface can only ask the host to admit one
+ * exact immutable command, and the host reports whether its durable input and
+ * M02 exact-approval bindings are actually active. */
+export interface RemoteCommandExecutor {
+  command(command: HostCommand): Promise<CommandReceipt>;
+  durableInputAvailable(): boolean;
+  exactOperationApprovalAvailable(): boolean;
+}
+
+const parseWire = <T>(schema: { safeParse(value: unknown): { success: boolean; data?: T } }, value: unknown, message: string): T => {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) throw denied('INVALID_INPUT', message);
+  return parsed.data as T;
+};
+
 export class ReadSyncHost {
-  constructor(private readonly store: Store, private readonly deps: { now?: () => number } = {}) {}
+  constructor(private readonly store: Store, private readonly deps: { now?: () => number } = {}, private readonly remoteCommands: RemoteCommandExecutor | null = null) {}
   private now(): number { return (this.deps.now ?? Date.now)(); }
-  private write<T>(type: string, apply: () => T): T {
-    return this.store.inTransaction ? apply() : this.store.internal(type, null, apply) as T;
-  }
   private enabled() {
     if (!capabilityEnabled('remote.readSyncV1')) throw denied('CAPABILITY_DENIED', 'Remote read synchronization is disabled on this host.');
   }
@@ -51,8 +77,8 @@ export class ReadSyncHost {
    * host secret binding cannot be read or written, cursor issuance is
    * BLOCKED with CURSOR_KEY_UNAVAILABLE (HOLD_CURSOR_KEY_CUSTODY). */
   private keyRecord(): CursorKeyRecord {
-    const record = this.store.get<CursorKeyRecord>('hostSecret', CURSOR_KEY_ENTITY);
-    if (!record || typeof record.current?.material !== 'string' || record.current.material.length !== 64) throw denied(CURSOR_KEY_UNAVAILABLE, 'The host cursor key cannot be bound; remote sync is blocked.');
+    const record = storedCursorKeyRecord(this.store);
+    if (!record) throw denied(CURSOR_KEY_UNAVAILABLE, 'The host cursor key cannot be bound; remote sync is blocked.');
     return record;
   }
   private ensureKey(): CursorKey {
@@ -60,9 +86,10 @@ export class ReadSyncHost {
     // No key yet — mint one inside a host transaction. The event result
     // carries the key id only; material stays inside the entity body.
     const material = randomBytes(32).toString('hex'), keyId = randomBytes(8).toString('hex');
-    this.write('host.cursorKey.issued', () => {
-      const existing = this.store.get<CursorKeyRecord>('hostSecret', CURSOR_KEY_ENTITY);
-      if (existing) return { keyId: existing.current.keyId };
+    writeStoreEvent(this.store,'host.cursorKey.issued', () => {
+      const existing = cursorKeyRecordState(this.store);
+      if (existing.state === 'valid') return { keyId: existing.record!.current.keyId };
+      if (existing.state === 'invalid') throw denied(CURSOR_KEY_UNAVAILABLE, 'The host cursor key cannot be bound; remote sync is blocked.');
       this.store.put('hostSecret', CURSOR_KEY_ENTITY, null, { version: 1, current: { keyId, material }, previous: null });
       return { keyId };
     });
@@ -73,7 +100,7 @@ export class ReadSyncHost {
   rotateCursorKey(): { keyId: string } {
     const record = this.keyRecord();
     const material = randomBytes(32).toString('hex'), keyId = randomBytes(8).toString('hex');
-    return this.write('host.cursorKey.rotated', () => {
+    return writeStoreEvent(this.store,'host.cursorKey.rotated', () => {
       const next: CursorKeyRecord = { version: record.version + 1, current: { keyId, material }, previous: record.current };
       this.store.put('hostSecret', CURSOR_KEY_ENTITY, null, next);
       return { keyId };
@@ -92,8 +119,11 @@ export class ReadSyncHost {
   private verify(token: string): SyncCursorV1 {
     const [payload, signature, extra] = token.split('.');
     if (!payload || extra !== undefined || !/^[\w-]+$/.test(payload) || !/^[\w-]{43}$/.test(signature ?? '')) throw invalidCursor();
-    let cursor: SyncCursorV1;
-    try { cursor = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as SyncCursorV1; } catch { throw invalidCursor(); }
+    let decoded: unknown;
+    try { decoded = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')); } catch { throw invalidCursor(); }
+    const parsedCursor = syncCursorV1Schema.safeParse(decoded);
+    if (!parsedCursor.success) throw invalidCursor();
+    const cursor: SyncCursorV1 = parsedCursor.data;
     const material = this.keyMaterial(cursor.keyId);
     const supplied = Buffer.from(signature, 'base64url'), expected = createHmac('sha256', Buffer.from(material, 'hex')).update(payload).digest();
     if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) throw invalidCursor();
@@ -104,7 +134,7 @@ export class ReadSyncHost {
     return digest({ scopes: [...grant.scopes].sort(), approvedProjects: [...grant.approvedProjects].sort() });
   }
   private liveGrant(grantId: string): DeviceGrantV1 {
-    const grant = this.store.get<DeviceGrantV1>('deviceGrant', grantId);
+    const grant = storedDeviceGrant(this.store, grantId);
     if (!grant) throw denied('CAPABILITY_DENIED', 'The device grant no longer exists.');
     if (grant.revokedAt) throw denied(DEVICE_GRANT_REVOKED, 'This device grant was revoked.');
     if (grant.expiresAt && Date.parse(grant.expiresAt) <= this.now()) throw denied('CAPABILITY_DENIED', 'This device grant expired.');
@@ -116,7 +146,8 @@ export class ReadSyncHost {
     if (cursor.schemaVersion !== SYNC_CURSOR_SCHEMA_VERSION) throw resync();
     if (cursor.owner !== grant.grantId || cursor.deviceGrantGeneration !== grant.grantGeneration || cursor.filterDigest !== this.filterDigest(grant)) throw invalidCursor();
     if (cursor.afterSeq > cursor.snapshotUpperSeq) throw invalidCursor();
-    if (cursor.afterSeq < this.retentionFloor()) throw resync();
+    // Continuations read strictly after the cursor, so its own row may have been pruned.
+    if (cursor.afterSeq < this.retentionFloor() - 1) throw resync();
   }
 
   /** Oldest retained source sequence. Anything below it cannot be verified —
@@ -128,9 +159,7 @@ export class ReadSyncHost {
   }
 
   private threadScope(threadId: string): { scope: string; thread: SyncTaskDeltaV1 } | null {
-    const thread = this.store.get<{
-      id: string; title: string; status: string; epoch: number; projectId?: string | null; projectName: string | null; kind?: string; updatedAt: string;
-    }>('thread', threadId);
+    const thread = storedSyncThread(this.store, threadId);
     if (!thread) return null;
     return {
       scope: thread.projectId ?? PERSONAL_PROJECT_SCOPE,
@@ -138,7 +167,7 @@ export class ReadSyncHost {
     };
   }
   private evidenceFor(threadId: string): SyncEvidenceDeltaV1[] {
-    return this.store.all<{ id: string; threadId: string; title: string; kind: string; revision: number; lifecycle: string; updatedAt: string }>('artifact', threadId)
+    return storedSyncArtifacts(this.store, threadId)
       .map(item => ({ artifactId: item.id, threadId: item.threadId, title: item.title, kind: item.kind, revision: item.revision, lifecycle: item.lifecycle, updatedAt: item.updatedAt }));
   }
 
@@ -148,6 +177,7 @@ export class ReadSyncHost {
    * unattributable events are filtered — a normal gap, never filled. */
   private authorizedDelta(seq: number, eventType: string, threadId: string | null, grant: DeviceGrantV1): SyncDeltaV1 | null {
     if (!threadId) return null;
+    if (unapprovedSyncThreadScope(this.store, threadId, grant.approvedProjects)) return null;
     const target = this.threadScope(threadId);
     if (!target || !grant.approvedProjects.includes(target.scope)) return null;
     if (grant.scopes.includes('VIEW_EVIDENCE') && EVIDENCE_EVENT.test(eventType))
@@ -271,156 +301,73 @@ export class ReadSyncHost {
     } catch (error) { try { this.store.db.exec('ROLLBACK'); } catch { /* closed */ } throw error; }
   }
 
-  /** S08/D05: remote submission is a separately gated phase. Both routes
-   * reject before any durable-input admission; a future admitted submission
-   * uses the same immutable input ID across retries and never grants remote
-   * approval of another action. */
-  submitInput(_grant: DeviceGrantV1, _input: unknown): never {
-    throw denied(REMOTE_INPUT_DISABLED, 'Remote input submission is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
-  }
-  approveOperation(_grant: DeviceGrantV1, _operation: unknown): never {
-    throw denied(REMOTE_INPUT_DISABLED, 'Remote operation approval is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
-  }
-}
-
-/** C4/U02/U03/S07/S10: the bounded remote client. It applies a page only
- * after the whole bounded page validates against the request generation that
- * produced it — older request responses are discarded client-side (S05).
- * Canonical task facts and unsent drafts stay strictly separate: drafts are
- * editable offline, never execute offline, and are never mistaken for
- * delivered instructions. S09: cached artifacts are device-scoped and cleared
- * explicitly; already downloaded bytes cannot be remotely undisclosed. */
-export interface ReadSyncTransport {
-  snapshot(): Promise<SyncPageV1>;
-  page(cursor: string): Promise<SyncPageV1>;
-  advance(cursor: string): Promise<SyncPageV1>;
-}
-
-const REMOTE_STALE_AFTER_MS = 30_000;
-
-export class ReadSyncClient {
-  readonly tasks = new Map<string, SyncTaskDeltaV1>();
-  readonly evidence = new Map<string, SyncEvidenceDeltaV1>();
-  readonly drafts = new Map<string, string>();
-  status: RemoteViewStatus = 'OFFLINE';
-  sourceTimestamp: string | null = null;
-  lastError: string | null = null;
-  private cursor: string | null = null;
-  private appliedSeq = 0;
-  private requestGeneration = 0;
-
-  /** The generation a new page request is issued under; a response carrying
-   * an older generation is stale and ignored by the client (S05). */
-  nextGeneration(): number { return this.requestGeneration; }
-
-  /** Validate then apply a whole bounded page. Returns the disposition —
-   * 'stale' when the response belongs to an older request generation or a
-   * lower source position, 'invalid' when it fails the wire contract. */
-  acceptPage(generation: number, page: unknown): 'applied' | 'stale' | 'invalid' {
-    if (generation < this.requestGeneration) return 'stale';
-    const parsed = syncPageV1Schema.safeParse(page);
-    if (!parsed.success) return 'invalid';
-    const value = parsed.data;
-    if (value.afterSeq < this.appliedSeq) return 'stale';
-    for (const delta of value.deltas) {
-      if (delta.task) this.tasks.set(delta.threadId, delta.task);
-      if (delta.evidence) for (const item of delta.evidence) this.evidence.set(item.artifactId, item);
-    }
-    this.appliedSeq = value.afterSeq;
-    this.cursor = value.nextCursor;
-    this.sourceTimestamp = value.sourceTimestamp;
-    return 'applied';
+  private inputAdmission(kind: 'submit' | 'approve'): RemoteCommandExecutor {
+    if (!capabilityEnabled('remote.submitInputV1') || !this.remoteCommands?.durableInputAvailable())
+      throw denied(REMOTE_INPUT_DISABLED, 'Remote input submission is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
+    if (!this.remoteCommands.exactOperationApprovalAvailable())
+      throw denied(REMOTE_INPUT_DISABLED, kind === 'approve' ? 'Remote operation approval is disabled until its M02 exact-authority contract is active.' : 'Remote input submission is disabled until its M09 durable-input and M02 authority contracts are bound and tested.');
+    return this.remoteCommands;
   }
 
-  private async pump(transport: ReadSyncTransport, first: SyncPageV1, generation: number): Promise<void> {
-    let page: SyncPageV1 | null = first;
-    while (page) {
-      const accepted = this.acceptPage(generation, page);
-      if (accepted === 'invalid') throw denied('INVALID_CURSOR', 'The remote page failed validation.');
-      if (accepted === 'stale') return;
-      if (!page.nextCursor || page.complete) return;
-      page = await transport.page(page.nextCursor);
-    }
+  private inputGrant(grant: DeviceGrantV1): DeviceGrantV1 {
+    const live = this.liveGrant(grant.grantId);
+    if (live.deviceId !== grant.deviceId || live.grantGeneration !== grant.grantGeneration)
+      throw denied(DEVICE_GRANT_REVOKED, 'This device grant was revoked.');
+    if (!live.scopes.includes('SUBMIT_INPUT')) throw denied('CAPABILITY_DENIED', 'This device grant does not include input submission.');
+    return live;
   }
 
-  /** Full authorized snapshot then bounded pages to the cut. A RESYNC during
-   * paging restarts from a fresh snapshot — never a silent gap (S06/U03). */
-  async sync(transport: ReadSyncTransport): Promise<RemoteViewStatus> {
-    const generation = ++this.requestGeneration;
-    this.status = 'RESYNCING';
-    for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        // A fresh snapshot cut supersedes the old source position; cached
-        // task/evidence rows stay until new pages replace them (U02).
-        this.appliedSeq = 0;
-        this.cursor = null;
-        const first = await transport.snapshot();
-        await this.pump(transport, first, generation);
-        if (generation !== this.requestGeneration) return this.status;
-        this.status = 'SYNCED';
-        this.lastError = null;
-        return this.status;
-      } catch (error) {
-        if (generation !== this.requestGeneration) return this.status;
-        if (!(error instanceof HarnessError && error.code === 'RESYNC_REQUIRED')) {
-          this.lastError = error instanceof Error ? error.message : String(error);
-          this.status = 'OFFLINE';
-          return this.status;
-        }
-        this.status = 'RESYNCING';
-      }
-    }
-    this.lastError = 'Repeated resynchronization requests.';
-    return this.status;
+  private inputThread(grant: DeviceGrantV1, threadId: string): void {
+    const target = this.threadScope(threadId);
+    if (!target) throw denied('NOT_FOUND', 'The task is unavailable.');
+    if (target.thread.kind !== 'main') throw denied('CAPABILITY_DENIED', 'Remote input is limited to main tasks.');
+    if (!grant.approvedProjects.includes(target.scope)) throw denied('CAPABILITY_DENIED', 'This device grant does not include the task project.');
   }
 
-  /** Incremental refresh after a completed snapshot. RESYNC_REQUIRED marks
-   * the view RESYNCING and falls back to a fresh authorized snapshot. */
-  async refresh(transport: ReadSyncTransport): Promise<RemoteViewStatus> {
-    if (!this.cursor) return this.sync(transport);
-    const generation = ++this.requestGeneration;
-    try {
-      const first = await transport.advance(this.cursor);
-      await this.pump(transport, first, generation);
-      if (generation !== this.requestGeneration) return this.status;
-      this.status = 'SYNCED';
-      this.lastError = null;
-    } catch (error) {
-      if (generation !== this.requestGeneration) return this.status;
-      const code = error instanceof HarnessError ? error.code : '';
-      if (code === 'RESYNC_REQUIRED') { this.status = 'RESYNCING'; return this.sync(transport); }
-      this.lastError = error instanceof Error ? error.message : String(error);
-      this.status = 'OFFLINE';
-    }
-    return this.status;
+  /** S08/D05/T04: submit one exact immutable durable input. Validation,
+   * grant generation, scope and project binding all complete before host
+   * admission. Retrying with the same inputId replays the host command
+   * receipt; it never creates a second input. */
+  submitInput(grant: DeviceGrantV1, input: unknown): Promise<CommandReceipt> {
+    const executor = this.inputAdmission('submit');
+    const live = this.inputGrant(grant);
+    const body = parseWire(remoteInputSubmitV1Schema, input, 'A remote input requires an exact input ID, task, content and model.');
+    this.inputThread(live, body.threadId);
+    const command: HostCommand = {
+      id: body.inputId,
+      type: 'message.send',
+      threadId: body.threadId,
+      payload: {
+        content: body.content,
+        modelId: body.modelId,
+        ...(body.thinkingLevel !== undefined ? { thinkingLevel: body.thinkingLevel } : {}),
+        ...(body.sendMode !== undefined ? { sendMode: body.sendMode } : {}),
+      },
+    };
+    // Revalidate the generation immediately before admission. Revocation after
+    // this point cannot erase an already accepted durable host command, but it
+    // stops every later remote submission and read.
+    this.inputGrant(live);
+    return executor.command(command);
   }
 
-  /** U02: staleness is a view presentation, not a mutation. The source
-   * timestamp shown is the host's snapshot-cut time. */
-  freshness(nowMs: number): RemoteViewStatus {
-    if (this.status === 'OFFLINE' || this.status === 'RESYNCING') return this.status;
-    if (this.sourceTimestamp === null) return this.status;
-    return nowMs - Date.parse(this.sourceTimestamp) > REMOTE_STALE_AFTER_MS ? 'STALE' : this.status;
-  }
-
-  /** S07/U03: unsent drafts stay editable and separate from canonical facts;
-   * they can never confirm a task action. Remote submission is disabled in
-   * this phase — saving produces no send path at all. */
-  saveDraft(threadId: string, text: string): void { this.drafts.set(threadId, text); }
-  submitDraft(_threadId: string): { submitted: false; reason: string } {
-    return { submitted: false, reason: REMOTE_INPUT_DISABLED };
-  }
-
-  /** S09: explicit device-scoped cache clear. Local drafts are retained —
-   * they are unsent local state, not host data. */
-  clearCache(): void {
-    // A response issued before the explicit clear cannot restore host rows.
-    this.requestGeneration++;
-    this.tasks.clear();
-    this.evidence.clear();
-    this.cursor = null;
-    this.appliedSeq = 0;
-    this.sourceTimestamp = null;
-    this.status = 'OFFLINE';
+  /** S08: approve exactly one prepared operation at exactly one revision.
+   * The wire command carries no broader authority and cannot approve another
+   * operation or action as a side effect. */
+  approveOperation(grant: DeviceGrantV1, operation: unknown): Promise<CommandReceipt> {
+    const executor = this.inputAdmission('approve');
+    const live = this.inputGrant(grant);
+    const body = parseWire(remoteOperationApprovalV1Schema, operation, 'A remote operation approval requires an exact input ID, task, operation ID and revision.');
+    this.inputThread(live, body.threadId);
+    const target = storedSyncOperation(this.store, body.operationId);
+    if (!target || target.threadId !== body.threadId) throw denied('NOT_FOUND', 'The prepared operation is unavailable.');
+    const command: HostCommand = {
+      id: body.inputId,
+      type: 'operation.approve',
+      threadId: body.threadId,
+      payload: { operationId: body.operationId, revision: body.revision },
+    };
+    this.inputGrant(live);
+    return executor.command(command);
   }
 }

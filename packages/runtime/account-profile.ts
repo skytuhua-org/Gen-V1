@@ -1,6 +1,6 @@
 // Adapted from T3 Code ProviderCredentialStore.ts, MIT, Copyright (c) 2026 T3 Tools Inc.
 // Source and full license: third-party/t3code/README.md and LICENSE.
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../core/hash.ts';
 import { join,resolve,sep } from 'node:path';
 import {lstat,mkdir,readdir} from 'node:fs/promises';
 import { HarnessError } from '../contracts/index.ts';
@@ -10,7 +10,7 @@ import {withPathGuard} from '../core/file-access.ts';
 
 export function providerAccountKey(driver: string, bindingId: string): string {
   // Hash the tuple so arbitrary bindings cannot escape or exceed a filename.
-  const bindingHash = createHash('sha256').update(new TextEncoder().encode(`${driver.length}:${driver}${bindingId}`)).digest('hex');
+  const bindingHash = sha256Hex(new TextEncoder().encode(`${driver.length}:${driver}${bindingId}`));
   return `provider-auth-${bindingHash}`;
 }
 export function accountProfileRoot(dataDir: string, account: ConnectionAccount): string {
@@ -24,7 +24,7 @@ async function ordinaryDirectory(path:string,create=false):Promise<void> {
 }
 
 function nativeDirectories(profile:string,account:ConnectionAccount,threadId?:string):string[] {
-  const task=threadId===undefined?undefined:createHash('sha256').update(threadId).digest('hex');
+  const task=threadId===undefined?undefined:sha256Hex(threadId);
   const parts=isOfficialRuntimeProviderId(account.providerId)?[
     `official/${account.providerId}/tasks`,
     ...['tmp','.config','.cache','.local/share','.local/state','AppData/Roaming','AppData/Local',...(account.providerId==='gemini-cli'?['.gemini']:[])].map(part=>`official/${account.providerId}/home/${part}`),
@@ -44,7 +44,9 @@ async function descendantDirectories(root:string):Promise<string[]> {
       if(++count>10000)throw new HarnessError('CAPABILITY_DENIED','The native account profile exceeds the entry limit.');
       const child=join(path,name),info=await lstat(child,{bigint:true});
       if(info.isSymbolicLink()||(!info.isDirectory()&&(!info.isFile()||info.nlink!==1n)))throw new HarnessError('CAPABILITY_DENIED','Redirected or multiply linked native account storage is unsupported.');
-      if(info.isDirectory()){directories.push(child);await inspect(child,depth+1);}
+      // proper-lockfile mutex directories must remain empty and removable.
+      // The host never reads their contents; pinning them would break OAuth renewal.
+      if(info.isDirectory()&&!name.endsWith('.lock')){directories.push(child);await inspect(child,depth+1);}
     }
   }
   await inspect(root,0);return directories;
