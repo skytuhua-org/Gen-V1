@@ -179,10 +179,18 @@ export class PublishService {
   /** Envelope id for a write attempt: a journal record that is not confirmed
    * makes same-id re-execution replay the sticky state or collide with the
    * moved working copy, so the retry advances the generation lazily, after every
-   * journal read for the current generation already happened. */
-  private writeId(operation: PublishOperationV1, action: 'stage' | 'commit' | 'pr'): string {
+   * journal read for the current generation already happened. Advancing the
+   * generation requires the cross-process recovery lease on the closing
+   * generation: without it a concurrent resumer in another process inflates
+   * generations past each other and both attempts execute their writes.
+   * Returns null when another live host owns the close-out — the caller must
+   * refuse with a retry-later outcome rather than duplicating the write. */
+  private writeId(operation: PublishOperationV1, action: 'stage' | 'commit' | 'pr'): string | null {
     const record = this.outcomes.journaled(operation.owner.projectId, operation.owner.threadId, this.envelopeId(operation, action));
     if (record && record.status !== 'confirmed') {
+      // 'terminal' means the generation confirmed concurrently: no retry write
+      // is needed either, and the next pass adopts the journal truth.
+      if (this.outcomes.acquireRecoveryLease(operation.owner.projectId, operation.owner.threadId, this.envelopeId(operation, action)) !== 'acquired') return null;
       const attempts = { ...(operation.attempts ?? {}) } as NonNullable<PublishOperationV1['attempts']>;
       attempts[action] = (attempts[action] ?? 1) + 1;
       operation.attempts = attempts;
@@ -442,8 +450,10 @@ export class PublishService {
       if (operation.steps.commit.state !== 'confirmed' && current.files.length) {
         const stageRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'stage'));
         if (stageRecord?.status !== 'confirmed') {
+          const stageId = this.writeId(operation, 'stage');
+          if (stageId === null) return operation; // Another live host owns recovery; retry later.
           const staged = await this.outcomes.execute(projectId, {
-            id: this.writeId(operation, 'stage'),
+            id: stageId,
             type: 'stage',
             payload: { revision: current.revision, expectedHead: current.head, paths: request.selectedPaths },
             threadId,
@@ -461,8 +471,10 @@ export class PublishService {
           }));
         }
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
+        const commitId = this.writeId(operation, 'commit');
+        if (commitId === null) return operation; // Another live host owns recovery; retry later.
         const committed = await this.outcomes.execute(projectId, {
-          id: this.writeId(operation, 'commit'),
+          id: commitId,
           type: 'commit',
           payload: { revision: current.revision, expectedHead: request.head, message: request.commitMessage },
           threadId,
@@ -476,8 +488,10 @@ export class PublishService {
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
       } else if (operation.steps.commit.state !== 'confirmed') this.setStep(operation, 'commit', step('not-applied'));
       if (operation.steps.push.state !== 'confirmed') {
+      const prId = this.writeId(operation, 'pr');
+      if (prId === null) return operation; // Another live host owns recovery; retry later.
       const created = await this.outcomes.execute(projectId, {
-        id: this.writeId(operation, 'pr'),
+        id: prId,
         type: 'create-pr',
         payload: { title: request.title, body: request.body, base: request.base, push: true, head: current.head, revision: current.revision },
         threadId,

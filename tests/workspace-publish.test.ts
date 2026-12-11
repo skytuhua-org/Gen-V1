@@ -37,7 +37,7 @@ async function serviceFixture(options:{enabled?:boolean;status?:GitStatus[]|GitS
  const gitStatus=vi.fn(async()=>statuses[Math.min(index++,statuses.length-1)]!),projects={store,binding:vi.fn(async()=>({path:root})),gitStatus} as unknown as ProjectTools;
  const details=vi.fn(async()=>({repo:'example/fixture',item:{number:12,title:'Publish reviewed changes',url:createdPull.url,state:'OPEN'},head:next,revision:nextRevision,canReview:true}));
  const github={defaultBranch:vi.fn(async()=>({base:'main',note:undefined})),details} as unknown as GitHubTools;
- const outcomes={execute:vi.fn(async()=>confirmedReceipt('outcome')),journaled:vi.fn(()=>null)} as unknown as WorkspaceActionOutcomes;
+ const outcomes={execute:vi.fn(async()=>confirmedReceipt('outcome')),journaled:vi.fn(()=>null),acquireRecoveryLease:vi.fn(()=>'acquired' as const),releaseRecoveryLease:vi.fn(()=>true)} as unknown as WorkspaceActionOutcomes;
  const enabled=options.enabled??true,publish=new PublishService(projects,github,outcomes,()=>enabled);
  return{store,projects,github,outcomes,publish,gitStatus,details};
 }
@@ -287,6 +287,42 @@ it('resolves a crash-before-write commit step to not-applied and retries under a
  expect(ids).toEqual(['publish-1:commit:r2','publish-1:pr']);
  expect(resumed.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}});
  expect(resumed.result).toMatchObject({number:12});
+});
+it('refuses the generation close-out without a write while another host holds the recovery lease',async()=>{
+ const{publish,outcomes,projects}=await uncertainFixture({status:'prepared',type:'project.commit'});
+ const inspected=await publish.inspectOperation('project','thread');
+ expect(inspected?.steps.commit.state).toBe('not-applied');
+ const staged=status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]});
+ const statuses=[staged,staged,status({files:[],head:next,revision:nextRevision})];
+ let index=0;
+ vi.mocked(projects.gitStatus).mockImplementation(async()=>statuses[Math.min(index++,statuses.length-1)]!);
+ vi.mocked(outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage',result:{revision:stagedRevision}};
+  if(id==='publish-1:commit')return{status:'prepared' as const,type:'project.commit',revision:stagedRevision};
+  return null;
+ });
+ vi.mocked(outcomes.execute).mockClear();
+ // A live lease owned by another process: the close-out is refused, no write
+ // executes, and the operation is unchanged rather than poisoned.
+ vi.mocked(outcomes.acquireRecoveryLease).mockReturnValue('held');
+ const refused=await publish.execute('project',validRequest);
+ expect(refused.steps.commit.state).toBe('not-applied');
+ expect(refused.steps.push.state).toBe('not-started');
+ expect(vi.mocked(outcomes.execute)).not.toHaveBeenCalled();
+ expect(vi.mocked(outcomes.acquireRecoveryLease)).toHaveBeenCalledWith('project','thread','publish-1:commit');
+ // Retry-later, never terminal: once the lease handoff reaches this host the
+ // same recovery proceeds under the next generation exactly once.
+ vi.mocked(outcomes.acquireRecoveryLease).mockReturnValue('acquired');
+ vi.mocked(outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ let index2=0;
+ vi.mocked(projects.gitStatus).mockImplementation(async()=>statuses[Math.min(index2++,statuses.length-1)]!);
+ const resumed=publishOperationV1Schema.parse(await publish.execute('project',validRequest));
+ const ids=vi.mocked(outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id);
+ expect(ids).toEqual(['publish-1:commit:r2','publish-1:pr']);
+ expect(resumed.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'}});
 });
 it('keeps a genuinely started outcome uncertain and never retries it',async()=>{
  const{publish,outcomes}=await uncertainFixture({status:'started',type:'project.commit'});
