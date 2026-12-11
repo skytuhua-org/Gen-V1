@@ -2382,17 +2382,22 @@ export class Service {
     if (["stopped", "interrupted", "failed", "completed"].includes(thread.status) || !thread.modelId) return;
     if (thread.runId && (this.store.get<{kind:string}>("runtimeIntent", thread.runId)?.kind === "compaction" || this.store.get("finish", thread.runId))) return;
     this.assertNoOtherRun(threadId);
-    if(!this.store.all<Outbox>('outbox',threadId).some(i=>this.outboxInputEligible(i,Boolean(thread.runId))))return;
-    if(!thread.runId&&!thread.sideParentId&&thread.sessionPath&&capabilityEnabled('context.autoCompactionV1')&&capabilityEnabled('context.lossAwareCompactionV1')){
-      const measured=this.store.get<{value:RuntimeUsage}>('usage',threadId)?.value?.contextTokens??null;
-      let lineage=this.automaticCompactionLineage.get(threadId)??null;
-      if(lineage&&typeof measured==='number'&&measured<lineage.measuredContextTokens*0.6){this.automaticCompactionLineage.delete(threadId);lineage=null;}
-      if(evaluateAutomaticCompactionTrigger({contextTokens:measured,thresholdTokens:AUTO_COMPACTION_THRESHOLD_TOKENS,lineage}).trigger){
-        this.automaticCompactionLineage.set(threadId,{measuredContextTokens:measured as number});
-        const command:HostCommand={id:'auto-compact:'+randomUUID(),type:'run.compact',threadId,payload:{reason:'cost-driven automatic compaction'}};
-        this.background(this.applyLossAwareCompaction(command,this.thread(threadId)).then(()=>undefined,()=>undefined));
-        return;
+    if(!this.store.all<Outbox>('outbox',threadId).some(i=>this.outboxInputEligible(i,Boolean(thread.runId)))){
+      // Idle outbox: the only safe automatic-compaction window. Compacting here
+      // never preempts input preparation; inputs that arrive during the
+      // maintenance wait behind the compactionInflight fence as untouched
+      // persisted records and deliver normally afterward.
+      if(!thread.runId&&!thread.sideParentId&&thread.sessionPath&&capabilityEnabled('context.autoCompactionV1')&&capabilityEnabled('context.lossAwareCompactionV1')){
+        const measured=this.store.get<{value:RuntimeUsage}>('usage',threadId)?.value?.contextTokens??null;
+        let lineage=this.automaticCompactionLineage.get(threadId)??null;
+        if(lineage&&typeof measured==='number'&&measured<lineage.measuredContextTokens*0.6){this.automaticCompactionLineage.delete(threadId);lineage=null;}
+        if(evaluateAutomaticCompactionTrigger({contextTokens:measured,thresholdTokens:AUTO_COMPACTION_THRESHOLD_TOKENS,lineage}).trigger){
+          this.automaticCompactionLineage.set(threadId,{measuredContextTokens:measured as number});
+          const command:HostCommand={id:'auto-compact:'+randomUUID(),type:'run.compact',threadId,payload:{reason:'cost-driven automatic compaction'}};
+          this.background(this.applyLossAwareCompaction(command,this.thread(threadId)).then(()=>undefined,()=>undefined));
+        }
       }
+      return;
     }
     // Executor completions can enqueue input without a user command. Re-read
     // the thread after teardown; no captured state survives the async boundary.
