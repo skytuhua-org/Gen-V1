@@ -1,5 +1,5 @@
 import {useEffect,useRef,useState,useSyncExternalStore} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {createPortal} from 'react-dom';
 import {App} from '../../apps/web/src/App';
 import {TerminalBody} from '../../apps/web/src/TerminalBody';
@@ -26,4 +26,4 @@ function Fixture(){
  useEffect(()=>{const scan=()=>{const main=document.querySelector<HTMLElement>('main.workspace'),workarea=document.querySelector<HTMLElement>('.shell-workarea'),native=main?.querySelector<HTMLElement>('.composer-dock:not([data-excerpt-composer])');if(!main||!workarea||!native?.querySelector('textarea'))return;native.hidden=true;native.inert=true;if(workarea.querySelector('[data-excerpt-tools]'))return;const composer=document.createElement('div');composer.style.display='contents';main.append(composer);const terminal=document.createElement('aside');terminal.className='workspace-tools';terminal.dataset.excerptTools='true';terminal.setAttribute('aria-label','Terminal tool');workarea.append(terminal);setHosts({composer,terminal});};scan();const observer=new MutationObserver(scan);observer.observe(document.body,{childList:true,subtree:true});return()=>observer.disconnect();},[]);
  return <><App/>{hosts&&createPortal(<OwnerComposer/>,hosts.composer)}{hosts&&createPortal(<TerminalBody projectId="capture-project" threadId={target.threadId} terminalId="capture-terminal" active excerptComposer={query.has('unavailable')?undefined:{projectId:'capture-project',threadId:target.threadId,readOnly:query.has('readonly'),addExcerpt:e=>composers.addExcerpt(target,e)}}/>,hosts.terminal)}</>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

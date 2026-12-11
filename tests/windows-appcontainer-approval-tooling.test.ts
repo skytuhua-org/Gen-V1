@@ -58,6 +58,8 @@ function fixture(over: {artifact?: Record<string, unknown>; tamperEvidence?: boo
 }
 
 describe('role key generation (synthetic keys in a temp dir)', () => {
+  // Native key/CLI cases measured below 19s on the Windows shard; 30s keeps margin without the inherited minute wait.
+
   it('writes an owner-only private key and a public key record whose fingerprint is the raw key digest', () => {
     expect(review.key).toMatchObject({role: 'securityReview', keyId: 'security-review-v1'});
     expect(lock.key).toMatchObject({role: 'operatorSourceLock', keyId: 'operator-source-lock-v1'});
@@ -66,7 +68,7 @@ describe('role key generation (synthetic keys in a temp dir)', () => {
     expect(readFileSync(review.publicKeyPath, 'utf8')).not.toContain('PRIVATE');
     expect(review.key.publicKeyHex).not.toBe(lock.key.publicKeyHex);
   });
-  it('encrypts the PEM when a passphrase is supplied', () => {
+  it('encrypts the PEM when a passphrase is supplied', { timeout: 30_000 }, () => {
     const privateKeyPath = fresh('enc.pem');
     generateRoleKey({role: 'securityReview', privateKeyPath, publicKeyPath: fresh('enc.pub.json'), passphrase: 'synthetic-passphrase'});
     expect(readFileSync(privateKeyPath, 'utf8')).toContain('ENCRYPTED PRIVATE KEY');
@@ -227,7 +229,7 @@ describe('statement, role signatures and offline check (synthetic; not approval)
     expect(Object.keys(record.signatures).sort()).toEqual(['operatorSourceLock', 'securityReview']);
     expect(check(record)).toMatchObject({ok: true, statementId: statement.statementId});
   });
-  it('refuses wrong-role, untrusted, duplicate, mismatched and expired signatures', () => {
+  it('refuses wrong-role, untrusted, duplicate, mismatched and expired signatures', { timeout: 30_000 }, () => {
     const {text} = build();
     const [sec, ops] = signBoth(text) as [ReturnType<typeof signApprovalStatement>, ReturnType<typeof signApprovalStatement>];
     const crossSigned = signApprovalStatement({statementText: text, role: 'operatorSourceLock', keyId: 'operator-source-lock-v1', privateKey: review.privateKey, now: NOW});
@@ -282,7 +284,7 @@ describe('CLI end to end (synthetic temp keys)', () => {
 });
 
 describe('key rotation with custom role key ids (synthetic)', () => {
-  it('provisions, assembles and checks a record signed by a rotated security-review key named in the config', () => {
+  it('provisions, assembles and checks a record signed by a rotated security-review key named in the config', { timeout: 30_000 }, () => {
     const lines: string[] = [];
     const run = (...argv: string[]) => runApprovalToolingCli(argv, {log: line => lines.push(line), env: {}});
     const v2 = {privateKeyPath: fresh('sr-v2.pem'), publicKeyPath: fresh('sr-v2.pub.json')};
@@ -314,7 +316,7 @@ describe('key rotation with custom role key ids (synthetic)', () => {
 });
 
 describe('private key DACL on Windows', () => {
-  it.runIf(process.platform === 'win32')('replaces explicit default-DACL entries such as SYSTEM with a custodian-only DACL', () => {
+  it.runIf(process.platform === 'win32')('replaces explicit default-DACL entries such as SYSTEM with a custodian-only DACL', { timeout: 30_000 }, () => {
     const dir = fresh('no-inherit');
     mkdirSync(dir);
     const whoami = spawnSync(SYSTEM32('whoami.exe'), ['/user', '/fo', 'csv', '/nh'], {encoding: 'utf8'});
