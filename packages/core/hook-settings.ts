@@ -12,6 +12,7 @@ import {readBoundFile} from './file-access.ts';
 // schema, serialized mutations, temp-file rename, optimistic baseRevision.
 const empty=():HooksDocument=>({version:1,revision:0,enabled:true,hooks:[]});
 const hookId=()=>'hook_'+randomUUID().replace(/-/g,'').slice(0,16);
+// codeql[js/regular-expression-injection] The matcher is the operator's own hook configuration from PROTECTED_STORAGE; compiling their regex is the intended feature. It is validated by construction here and only ever evaluated against short internal tool-event keys, bounding backtracking cost.
 const matcherOk=(matcher:string)=>{if(!matcher||matcher==='*')return;try{new RegExp(matcher);}catch{throw new HarnessError('HOOKS_INVALID','The hook matcher must be a valid regular expression.');}};
 const putInput=z.strictObject({hook:hookSchema.omit({id:true}).extend({id:hookSchema.shape.id.optional()}),baseRevision:z.number().int().nonnegative()});
 const idInput=z.strictObject({id:hookSchema.shape.id,baseRevision:z.number().int().nonnegative()});

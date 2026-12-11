@@ -4,6 +4,7 @@ import type {Hook,HooksDocument,HookRunRecord} from '../packages/contracts/hooks
 import type {runProcess} from '../packages/capabilities/process.ts';
 
 // Cross-platform hook commands use `node -e` scripts, per the plan.
+// codeql[js/incomplete-sanitization] Test-only fixture quoting; the fixture inputs contain no backslashes and this helper never handles production data.
 const sh=(code:string)=>process.platform==='win32'?`node -e "${code.replace(/"/g,'\\"')}"`:`node -e '${code.replace(/'/g,"'\\''")}'`;
 const mkhook=(over:Partial<Hook>={}):Hook=>({id:'hook_abcd1234',name:'',event:'PreToolUse',matcher:'*',command:'exit 0',timeoutSeconds:30,onError:'continue',enabled:true,...over});
 const doc=(hooks:Hook[],enabled=true):HooksDocument=>({version:1,revision:1,enabled,hooks});

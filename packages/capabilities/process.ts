@@ -27,6 +27,8 @@ export async function runProcess(command: string, args: string[], cwd: string, s
   if (input!==undefined&&Buffer.byteLength(input)>4*1024*1024) throw new HarnessError("RESOURCE_LIMIT", "Process input exceeds its byte limit");
   if (signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled before process start");
   return new Promise((resolve, reject) => {
+    // codeql[js/command-line-injection] runProcess is the host's intentional general-purpose process launcher: callers pass exact commands by design. For hooks, the command is the operator's own device-level configuration stored in PROTECTED_STORAGE unreachable by agent file tools; executing it is the product feature, not injected input. shell:false, so no shell interpretation occurs.
+    // codeql[js/shell-command-injection-from-environment] Same boundary: the executable path is operator-controlled configuration by design, launched without a shell.
     const child = spawn(command, args, { cwd, env: {...processEnvironment(),...environment}, shell: false, windowsHide: true, windowsVerbatimArguments, detached: process.platform !== "win32", stdio: [input===undefined?"ignore":"pipe", "pipe", "pipe"] });
     const startedAtMs = Date.now();
     let truncated = false, cancelled = false, timedOut = false, explicitTermination = false, settled = false, transferred = false, transferWorkId: string | undefined;
