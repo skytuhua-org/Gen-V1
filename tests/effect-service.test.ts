@@ -56,6 +56,16 @@ function collectDiagnostic(write: { mock: { calls: unknown[][] } }): string {
   return write.mock.calls.map(call => String(call[0])).join('');
 }
 
+
+async function runProtectedService(f: Awaited<ReturnType<typeof fixture>>, keys: { initializeKey?: InitializeKey; openKey?: OpenKey } = {}) {
+  const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
+  const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
+  const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, ...keys });
+  const diagnostic = collectDiagnostic(write);
+  write.mockRestore();
+  return { service, diagnostic, createService };
+}
+
 describe('protected effect service construction', () => {
   it('passes through without key custody when effect authority flags are disabled', async () => {
     const f = await fixture();
@@ -131,12 +141,7 @@ describe('protected effect service construction', () => {
     });
     const initializeKey = vi.fn((async () => { throw new Error('missing ready custody must not initialize'); }) as InitializeKey);
     const openKey = vi.fn((async () => { throw new Error('missing ready custody must not open'); }) as OpenKey);
-    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
-    const diagnostic = collectDiagnostic(write);
-    write.mockRestore();
+    const { service, diagnostic, createService } = await runProtectedService(f, { initializeKey, openKey });
 
     expect(service).toBe(f.service);
     expect(initializeKey).not.toHaveBeenCalled();
@@ -156,12 +161,7 @@ describe('protected effect service construction', () => {
     await placeProbeKey(f.root);
     const close = vi.fn(async () => {});
     const openKey = vi.fn((async () => custody(wrongKeyId, close)) as OpenKey);
-    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
-
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, openKey });
-    const diagnostic = collectDiagnostic(write);
-    write.mockRestore();
+    const { service, diagnostic, createService } = await runProtectedService(f, { openKey });
 
     expect(service).toBe(f.service);
     expect(close).toHaveBeenCalledOnce();
@@ -178,12 +178,7 @@ describe('protected effect service construction', () => {
     });
     const initializeKey = vi.fn((async () => { throw new Error('corrupt marker must not initialize'); }) as InitializeKey);
     const openKey = vi.fn((async () => { throw new Error('corrupt marker must not open'); }) as OpenKey);
-    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
-
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
-    const diagnostic = collectDiagnostic(write);
-    write.mockRestore();
+    const { service, diagnostic, createService } = await runProtectedService(f, { initializeKey, openKey });
 
     expect(service).toBe(f.service);
     expect(initializeKey).not.toHaveBeenCalled();
@@ -257,12 +252,7 @@ describe('protected effect service construction', () => {
     await placeProbeKey(f.root, 'PRIVATE KEY MATERIAL');
     const initializeKey = vi.fn((async () => { throw new Error('existing custody must not be replaced'); }) as InitializeKey);
     const openKey = vi.fn((async () => { throw new Error('PRIVATE KEY MATERIAL opener detail'); }) as OpenKey);
-    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
-    const diagnostic = collectDiagnostic(write);
-    write.mockRestore();
+    const { service, diagnostic, createService } = await runProtectedService(f, { initializeKey, openKey });
 
     expect(service).toBe(f.service);
     expect(openKey).toHaveBeenCalledOnce();
@@ -278,12 +268,7 @@ describe('protected effect service construction', () => {
     await placeProbeKey(f.root, 'PRE-EXISTING CUSTODY');
     const initializeKey = vi.fn((async () => { throw new Error('pre-existing custody must not initialize'); }) as InitializeKey);
     const openKey = vi.fn((async () => { throw new Error('fresh profile must not open foreign custody'); }) as OpenKey);
-    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey, openKey });
-    const diagnostic = collectDiagnostic(write);
-    write.mockRestore();
+    const { service, diagnostic } = await runProtectedService(f, { initializeKey, openKey });
 
     expect(service).toBe(f.service);
     expect(initializeKey).not.toHaveBeenCalled();
@@ -297,12 +282,7 @@ describe('protected effect service construction', () => {
     const f = await fixture();
     vi.spyOn(f.store.db, 'prepare').mockImplementation(() => { throw new Error('PRIVATE STORE DETAIL'); });
     const initializeKey = vi.fn((async () => { throw new Error('store failure must not initialize'); }) as InitializeKey);
-    const createService = vi.fn((..._args: Parameters<CreateService>): ReturnType<CreateService> => f.service);
-    const write = vi.spyOn(process.stderr, 'write').mockReturnValue(true);
-
-    const service = await createProtectedHermesService(f.store, f.runtime, enabled, { createService, initializeKey });
-    const diagnostic = collectDiagnostic(write);
-    write.mockRestore();
+    const { service, diagnostic, createService } = await runProtectedService(f, { initializeKey });
 
     expect(service).toBe(f.service);
     expect(initializeKey).not.toHaveBeenCalled();
