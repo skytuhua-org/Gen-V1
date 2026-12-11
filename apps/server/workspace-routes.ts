@@ -1,8 +1,8 @@
-import {scanDiff,SECRET_SCAN_FINDING_CAP,SECRET_SCAN_RULES_VERSION} from '../../packages/workspace/secret-scan.ts';
+import {scanDiff} from '../../packages/workspace/secret-scan.ts';
+import {scanOutgoingPushCommits,SECRET_SCAN_OUTPUT_LIMIT as SCAN_OUTPUT_LIMIT} from '../../packages/workspace/secret-scan-push.ts';
 // Scan output ceiling: with -U0 the patch is proportional to added bytes,
 // so 20 MiB always covers the scanner's 16 MiB total cap; larger pushes end
 // up scan-incomplete (approvable) instead of hitting the git output limit.
-const SCAN_OUTPUT_LIMIT=20*1024*1024;
 import {secretScanPreflightRequestSchema,secretApprovalRequestSchema} from '../../packages/contracts/workspace-secret-scan.ts';
 import type {FastifyInstance} from 'fastify';
 import {randomUUID} from 'node:crypto';
@@ -15,6 +15,7 @@ import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
 import {workspaceHost,githubFor} from './workspace-host.ts';
 import {registerEnvironmentRoutes} from './environment-routes.ts';
+import {registerHookRoutes} from './hook-routes.ts';
 import {registerNetworkProxyRoutes} from './network-proxy-routes.ts';
 import {registerAgentFilePolicyRoutes} from './agent-file-policy-routes.ts';
 import {registerIntegrationSecretReferenceRoutes} from './integration-secret-reference-routes.ts';
@@ -45,6 +46,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/split-workspace',async request=>{const query=z.strictObject({workspaceId:identifier.optional()}).parse(request.query);return split.read(query.workspaceId??'workspace');});
  app.post('/api/split-workspace/commands',{bodyLimit:128*1024},async request=>split.command(envelope.parse(request.body)));
  registerEnvironmentRoutes(app,service);
+ registerHookRoutes(app,service);
  registerNetworkProxyRoutes(app,service);
  registerAgentFilePolicyRoutes(app,service);
  const host=workspaceHost(service),{projects,terminals}=host,github=githubFor(host);projects.workspace.migrateProjects();
@@ -229,6 +231,11 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   }:undefined);
   return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
  });
+ app.get('/api/projects/:projectId/file/github-link',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path,sha256}=querySchema.extend({sha256:z.string().regex(/^[0-9a-f]{64}$/i)}).parse(request.query);
+  return projects.githubFileLink(projectId,threadId,z.string().min(1).parse(path),sha256);
+ });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);
   const projectItem=(item:{number:number;[key:string]:unknown})=>({number:item.number,title:item.title,url:item.url,state:item.state});
@@ -302,29 +309,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
   if(input.head!==undefined&&input.head!==status.head)throw new HarnessError('REVISION_CHANGED','The worktree changed. Refresh before running the check.');
   const{path}=await projects.binding(projectId,input.threadId);
   try{
-   const outgoingEntries=(await projects.git(path,['rev-list','--parents','-n','201',status.head,'--not','--remotes'])).trim().split('\n').filter(Boolean).slice(0,201);
-   const commitCap=200,capped=outgoingEntries.length>commitCap,scanEntries=(capped?outgoingEntries.slice(0,commitCap):outgoingEntries).reverse().map((line)=>line.split(' '));
-   const merged={findings:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['findings'],skipped:[] as import('../../packages/workspace/secret-scan.ts').SecretScanResultV1['skipped'],incompleteReasons:new Set<string>()};
-   if(capped)merged.incompleteReasons.add('commit-cap');
-   for(const entry of scanEntries){
-    const sha=entry[0],isMerge=entry.length>2,isOctopus=entry.length>3;
-    // See github.ts: --remerge-diff scans exactly what a merge itself introduces.
-    // --remerge-diff silently emits no patch for octopus merges: treat as unchecked.
-    if(isOctopus){merged.incompleteReasons.add('unreadable');continue;}
-    let diff;
-    try{diff=await projects.git(path,['show',...(isMerge?['--remerge-diff']:[]),'--unified=0','--full-index','--no-ext-diff','--no-textconv','--format=','--patch',sha],undefined,undefined,SCAN_OUTPUT_LIMIT);}
-    catch(error){
-     if(error instanceof HarnessError&&error.code==='RESOURCE_LIMIT'){merged.incompleteReasons.add('unreadable');continue;}
-     throw error;
-    }
-    const part=scanDiff(diff,{scope:'push',fingerprintKey:scanHost.key(),commit:{sha}});
-    merged.findings.push(...part.findings);
-    merged.skipped.push(...part.skipped);
-    if(part.incomplete!==false)for(const reason of part.incomplete.reasons)merged.incompleteReasons.add(reason);
-   }
-   merged.findings.sort((a,b)=>a.path.localeCompare(b.path)||a.line-b.line);
-     if(merged.findings.length>SECRET_SCAN_FINDING_CAP){merged.findings.length=SECRET_SCAN_FINDING_CAP;merged.incompleteReasons.add('finding-cap');}
-   const result:import('../../packages/workspace/secret-scan.ts').SecretScanResultV1={version:1,rulesVersion:SECRET_SCAN_RULES_VERSION,scope:'push',findings:merged.findings,skipped:merged.skipped,incomplete:merged.incompleteReasons.size===0?false:{reasons:[...merged.incompleteReasons] as never}};
+   const result=await scanOutgoingPushCommits(args=>projects.git(path,args,undefined,undefined,SCAN_OUTPUT_LIMIT),status.head,scanHost.key());
    const scanId=scanHost.record({projectId,threadId:input.threadId,scope:'push',binding:{head:status.head,branch:status.branch??''},result});
    return{scanId,result};
   }catch(error){

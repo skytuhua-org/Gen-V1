@@ -17,6 +17,7 @@ const apiStub = `
 export function authenticated(fn){return fn();}
 export const csrfToken='synthetic';
 export async function read(response){return response.json();}
+export function postJson(url,body={},signal){return authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body),...(signal?{signal}:{})})).then(read);}
 export class ApiError extends Error{constructor(code,message){super(message);this.code=code;}}
 `;
 

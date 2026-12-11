@@ -6,14 +6,17 @@ import { observePiAttemptUsage } from "./pi-usage-evidence.ts";
 import { encodeInput } from "./input-envelope.ts";
 import { CheckpointBridge, sameContext, ToolBridge, type ToolReply, type CheckpointReply } from "./ipc.ts";
 import {sameMemoryCheckpointRequirement} from '../runtime/memory-checkpoint.ts';
-import { selectSubscriptionModel, subscriptionModels,thinkingForModel } from "./models.ts";
+import { enforceResponsesMaxOutputTokenCap, selectSubscriptionModel, subscriptionModels,thinkingForModel } from "./models.ts";
 import { safeError } from "./sdk.ts";
 import {isSubscriptionProviderId} from '../contracts/connections.ts';
 import { openTaskSession, piTaskPathIdentity, taskPaths } from "./session.ts";
 import { createHostResourceLoader, createHostTools, loadDomainTools } from "./tool-definitions.ts";
-import {assertModelOnlyInput,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
+import { applyPiToolExposure, createProgressiveHostResourceLoader, progressivePiToolOptions } from "./progressive-tools.ts";
+import type { PiCheckpointOptions } from "./memory-checkpoint.ts";
+import { createTaskMemoryProjection, installTaskMemoryCompaction } from "./task-memory-projection.ts";
+import {assertModelOnlyInput,CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES,CONTEXT_AUXILIARY_MAX_TOKENS,ENHANCE_MAX_OUTPUT_BYTES,ENHANCE_MAX_TOKENS,PREDICTION_MAX_OUTPUT_BYTES,PREDICTION_MAX_TOKENS,MEMORY_EXTRACTION_MAX_OUTPUT_BYTES,MEMORY_EXTRACTION_MAX_TOKENS,type ModelPurpose} from '../runtime/model-only.ts';
 
-interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean }
+interface Command { type: "command"; requestId: string; command: "models" | "start" | "followUp" | "compact" | "abort"; dataDir: string; input?: StartRun; ctx?: RunContext;modelOnly?:boolean;purpose?:ModelPurpose;providerId?:unknown;measureAttemptUsage?:boolean;projectSemanticInput?:boolean;retryDisabled?:boolean;verificationWorkflow?:boolean;deferredTools?:boolean;progressiveSchemaCandidate?:boolean }
 let session: AgentSession | undefined;
 let bridge: ToolBridge | undefined;
 let checkpointBridge:CheckpointBridge|undefined;
@@ -38,15 +41,15 @@ function assertInputAuthority() {
 async function initialize(command: Command) {
   const input = command.input!;
   initialInput=structuredClone(input);
-  const prediction=command.purpose==='prediction',extraction=command.purpose==='memory-extraction',enhance=command.purpose==='composer-enhance',bounded=prediction||extraction||enhance,retryDisabled=command.retryDisabled===true;
-  const outputLimit=prediction?PREDICTION_MAX_OUTPUT_BYTES:enhance?ENHANCE_MAX_OUTPUT_BYTES:MEMORY_EXTRACTION_MAX_OUTPUT_BYTES;let outputBytes=0,outputExceeded=false;
+  const prediction=command.purpose==='prediction',extraction=command.purpose==='memory-extraction',enhance=command.purpose==='composer-enhance',contextAuxiliary=command.purpose==='context-auxiliary',bounded=prediction||extraction||enhance||contextAuxiliary,retryDisabled=command.retryDisabled===true;
+  const outputLimit=prediction?PREDICTION_MAX_OUTPUT_BYTES:enhance?ENHANCE_MAX_OUTPUT_BYTES:contextAuxiliary?CONTEXT_AUXILIARY_MAX_OUTPUT_BYTES:MEMORY_EXTRACTION_MAX_OUTPUT_BYTES;let outputBytes=0,outputExceeded=false;
   context = { threadId: input.threadId, runId: input.runId, epoch: input.epoch };
   normalizer = new EventNormalizer(context, event => {
     if(outputExceeded&&event.type!=='settled'&&event.type!=='usage')return;
     if(bounded&&(event.type==='assistant.delta'||event.type==='assistant.message')){
       const bytes=Buffer.byteLength(String(event.type==='assistant.delta'?event.delta??'':event.content??''));
       if(event.type==='assistant.delta')outputBytes+=bytes;
-      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;projection?.clearPending();void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:extraction?'MEMORY_EXTRACTION_OUTPUT_LIMIT':enhance?'ENHANCE_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:extraction?'Memory extraction exceeded its output limit.':enhance?'The enhancement exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
+      if(bytes>outputLimit||outputBytes>outputLimit){outputExceeded=true;shuttingDown=true;projection?.clearPending();void session?.abort().catch(()=>{});send({type:'event',event:{...context,type:'error',code:extraction?'MEMORY_EXTRACTION_OUTPUT_LIMIT':enhance?'ENHANCE_OUTPUT_LIMIT':contextAuxiliary?'CONTEXT_AUXILIARY_OUTPUT_LIMIT':'PREDICTION_OUTPUT_LIMIT',message:extraction?'Memory extraction exceeded its output limit.':enhance?'The enhancement exceeded its output limit.':contextAuxiliary?'The context auxiliary output exceeded its output limit.':'The prediction exceeded its output limit.'},ctx:context});return;}
     }
     // Revoke locally before the host can observe settlement and clear its active run.
     if (event.type === "settled") { settled = true; projection?.clearPending(); session?.clearQueue(); }
@@ -59,26 +62,45 @@ async function initialize(command: Command) {
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   bridge = new ToolBridge(context, send);
   checkpointBridge=new CheckpointBridge(context,send);
-  const customTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), (id, name, args, signal) => bridge!.call(id, name, args, signal), input.programTools);
+  const toolProfile = input.toolProfile === 'planning_child' || input.toolProfile === 'side' ? input.toolProfile : 'full';
+  const progressive = command.deferredTools === true && !command.modelOnly;
+  const taskMemory = createTaskMemoryProjection(input.memory);
+  const executeHostTool = async (id: string, name: string, args: Record<string, unknown>, signal?: AbortSignal) => {
+    const value = await bridge!.call(id, name, args, signal);
+    taskMemory.observeToolResult(name, args, value);
+    return value;
+  };
+  const baseTools = command.modelOnly?[]:createHostTools(await loadDomainTools(), executeHostTool, input.programTools, { verificationWorkflow: command.verificationWorkflow === true, profile: toolProfile });
+  const customTools = progressive?applyPiToolExposure(baseTools,command.progressiveSchemaCandidate===true):baseTools;
   const sessionManager = await openTaskSession(command.dataDir, input,command.purpose);
+  if (shuttingDown) throw new Error("Pi run aborted during initialization.");
+  const settingsManager = sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } });
+  const checkpoint:PiCheckpointOptions = {
+    requirement:input.memoryCheckpoint,binding:()=>({ctx:context!,sessionPath:session?.sessionFile??input.sessionPath??'',modelId:input.modelId,accountId:input.accountId??null}),
+    request:(request,signal)=>checkpointBridge!.call(request,signal),assertCurrent:assertInputAuthority,
+    onFailure:error=>normalizer?.emit('error',{code:error.code,message:error.message}),
+  };
+  const resourceLoader = progressive
+    ? await createProgressiveHostResourceLoader(sdk,paths.taskDir,paths.agentDir,settingsManager,input.memory,command.modelOnly,command.purpose,checkpoint,input.personalInstructions,toolProfile)
+    : createHostResourceLoader(sdk,input.memory,command.modelOnly,command.purpose,checkpoint,input.personalInstructions,toolProfile);
   if (shuttingDown) throw new Error("Pi run aborted during initialization.");
   const created = await sdk.createAgentSession({
     cwd: paths.taskDir, agentDir: paths.agentDir, modelRuntime: runtime, model,
     thinkingLevel:prediction||enhance?'off':thinkingForModel(model,input.thinkingLevel),
-    sessionManager, resourceLoader: createHostResourceLoader(sdk, input.memory,command.modelOnly,command.purpose,{
-      requirement:input.memoryCheckpoint,binding:()=>({ctx:context!,sessionPath:session?.sessionFile??input.sessionPath??'',modelId:input.modelId,accountId:input.accountId??null}),
-      request:(request,signal)=>checkpointBridge!.call(request,signal),assertCurrent:assertInputAuthority,
-      onFailure:error=>normalizer?.emit('error',{code:error.code,message:error.message}),
-    },input.personalInstructions),
-    settingsManager: sdk.SettingsManager.inMemory({ cacheWarming: "off", retry: { enabled: !bounded && !retryDisabled, maxRetries: bounded || retryDisabled?0:2 }, compaction: { enabled: !bounded } }),
-    tools: customTools.map(tool => tool.name), customTools,...(command.modelOnly?{noTools:'all' as const}:{}),
+    sessionManager, resourceLoader, settingsManager,
+    customTools,...(command.modelOnly?{noTools:'all' as const}:progressive?progressivePiToolOptions():{tools:customTools.map(tool=>tool.name)}),
   });
   session = created.session;
+  installTaskMemoryCompaction(session, taskMemory.memory);
   if (command.modelOnly && command.projectSemanticInput === true) {
     const owner = context;
     projection = installInputProjection(session, () => context === owner && !settled && !shuttingDown, true);
   }
-  if(bounded){const stream=session.agent.streamFunction;session.agent.streamFunction=(model,context,options)=>stream(model,context,{...options,maxTokens:prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS});}
+  if(bounded){
+    const maxTokens=prediction?PREDICTION_MAX_TOKENS:enhance?ENHANCE_MAX_TOKENS:contextAuxiliary?CONTEXT_AUXILIARY_MAX_TOKENS:MEMORY_EXTRACTION_MAX_TOKENS;
+    const stream=session.agent.streamFunction;
+    session.agent.streamFunction=contextAuxiliary?enforceResponsesMaxOutputTokenCap(stream,maxTokens):(model,context,options)=>stream(model,context,{...options,maxTokens});
+  }
   if (command.measureAttemptUsage === true) {
     const measuredSession = session;
     const workerOwner = context;
@@ -96,7 +118,7 @@ async function initialize(command: Command) {
   }
   if (shuttingDown) { session.dispose(); throw new Error("Pi run aborted during initialization."); }
   const allowed = new Set(customTools.map(tool => tool.name));
-  if (session.getActiveToolNames().some(name => !allowed.has(name))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
+  if (session.getActiveToolNames().some(name => !allowed.has(name) && !(progressive && name === 'tool_search'))) throw new Error("Pi SDK enabled a tool outside the host allowlist.");
   session.subscribe(event => {
     if (event.type === "message_start") projection?.observe(event.message);
     if (event.type === "agent_settled") { sessionPath(); usage(); }
@@ -120,8 +142,10 @@ async function handle(command: Command) {
   if(command.purpose==='prediction'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions require a fresh conversation.');
   if(command.purpose==='memory-extraction'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction requires a fresh ephemeral conversation.');
   if(command.purpose==='composer-enhance'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('ENHANCE_SESSION_UNSUPPORTED','Composer enhancement requires a fresh ephemeral conversation.');
+  if(command.purpose==='context-auxiliary'&&(command.command==='followUp'||command.command==='compact'))throw new HarnessError('CONTEXT_AUXILIARY_SESSION_UNSUPPORTED','Context auxiliary work requires a fresh ephemeral conversation.');
   if(command.purpose==='memory-extraction'&&!command.modelOnly)throw new HarnessError('MEMORY_EXTRACTION_INPUT_INVALID','Memory extraction requires a tool-free ephemeral transport.');
   if(command.purpose==='composer-enhance'&&!command.modelOnly)throw new HarnessError('ENHANCE_INPUT_INVALID','Composer enhancement requires a tool-free ephemeral transport.');
+  if(command.purpose==='context-auxiliary'&&!command.modelOnly)throw new HarnessError('CONTEXT_AUXILIARY_INPUT_INVALID','Context auxiliary work requires a tool-free ephemeral transport.');
   if(command.modelOnly&&command.input)assertModelOnlyInput(command.input,command.purpose);
   assertInputAuthority();
   if (command.command === "start" || (command.command === "compact" && !session)) await initialize(command);

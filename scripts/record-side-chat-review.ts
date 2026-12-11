@@ -44,13 +44,13 @@ await service.recover();
 const send=(type:string,payload:Record<string,unknown>={},threadId?:string)=>service.command({id:randomUUID(),type,payload,threadId});
 await send('settings.update',{theme:'dark',modelId:'review/side-fixture'});
 const parent=(await send('thread.create',{title:'Investigate checkout retries',projectName:'Side conversation review'})).result as Thread;
-const port=4349,app=await buildServer(service,{port,dev:false}),browser=await openCaptureBrowser();
+const port=4349,launchToken=randomUUID().replaceAll('-',''),app=await buildServer(service,{port,dev:false,launchToken}),browser=await openCaptureBrowser();
 await app.listen({port,host:'127.0.0.1'});
 const page=browser.page;await page.emulateMedia({colorScheme:'dark'});const audit=await installThemeAudit(page,'dark');
 const captures:Record<string,unknown>[]=[],manifest={theme:'dark',genuinePi:false,provenance:'Real isolated local Service and HTTP/SSE, independent scripted read-only adapters. No model, external execution or credentials.',captures};
 let stop:undefined|(()=>Promise<Record<string,unknown>>);
 try{
- await page.goto('http://127.0.0.1:'+port);await page.evaluate(id=>localStorage.setItem('harness:selected-thread',id),parent.id);await page.reload();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();await audit.assert();
+ await page.goto('http://127.0.0.1:'+port+'/#launch='+launchToken);await page.evaluate(id=>localStorage.setItem('harness:selected-thread',id),parent.id);await page.reload();await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeVisible();await audit.assert();
  const file='01-side-chat.mp4';stop=await recordWindow(browser.server,page,join(output,file));const started=performance.now(),chapters:{title:string;startSeconds:number;frame:string}[]=[];
  const chapter=async(title:string)=>{await audit.assert();const frame=`side-chat-chapter-${chapters.length+1}.png`;chapters.push({title,startSeconds:(performance.now()-started)/1000,frame});await page.screenshot({path:join(output,frame)});};
  await pause(1000);const composer=page.getByRole('textbox',{name:'Message',exact:true});await composer.pressSequentially('Investigate the checkout retry failure.',{delay:25});await humanClick(page,page.getByRole('button',{name:'Send message',exact:true}),900);

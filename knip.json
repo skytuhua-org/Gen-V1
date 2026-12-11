@@ -28,7 +28,8 @@
     "tests/host-fixture.ts",
     "tests/workspace-tabstrip-surface-stub.tsx",
     "packages/widgets/receiver.ts",
-    "packages/widgets/worker.ts"
+    "packages/widgets/worker.ts",
+    "tests/e2e/ui-shell-overlays-entry.tsx"
   ],
   "project": [
     "apps/**/*.{ts,tsx}",

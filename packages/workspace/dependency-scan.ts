@@ -16,7 +16,7 @@ import {inventoryDependencies} from './dependency-inventory.ts';
 import {queryOsv, osvTransport, type OsvTransport} from './dependency-osv.ts';
 import {matchRemoteAlerts, normalizeFindings, type RemoteAlertEvidence} from './dependency-normalize.ts';
 
-export const DEPENDENCY_SCAN_KIND = 'integration.dependency.scan';
+const DEPENDENCY_SCAN_KIND = 'integration.dependency.scan';
 export const DEPENDENCY_SCAN_RESULT = 'dependencyScan';
 export const dependencyScopeKey = (owner: unknown) => sha256(JSON.stringify(owner));
 const RESULT_PAGE = 100;
@@ -211,18 +211,31 @@ export class DependencyScanService {
 
  /** Same-scope bounded read for the route and the dependency_check_read tool. */
  async read(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, input: {scanId?: string; cursor?: string} = {}): Promise<DependencyScanResult> {
-  const key = dependencyScopeKey(scope);
-  let result = storedScanResult(this.store, key, scope.threadId);
+  return readFreshScanResult(this.store, dependencyScopeKey(scope), scope.threadId, input, this.deps.inventory);
+ }
+
+ /** Mark the stored result stale (called when a new prepare observes a different basis). */
+ markStale(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, inputDigest: string): void {
+  const key = dependencyScopeKey(scope), result = storedScanResultForReplacement(this.store, key, scope.threadId);
+  if (result && result.inputDigest !== inputDigest && result.fresh)
+   this.store.internal('dependencyScan.stale', scope.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, {...result, fresh: false, status: 'stale'}));
+ }
+}
+
+/** Bounded read with freshness validation, shared by the route, the dependency_check_read tool
+ *  and the legacy capability host. */
+export async function readFreshScanResult(store: Store, key: string, threadId: string | null, input: {scanId?: string; cursor?: string} = {}, inventory?: (root: string, options: {scopeKey: string}) => Promise<{inputDigest: string}>): Promise<DependencyScanResult> {
+  let result = storedScanResult(store, key, threadId);
   if (!result || (input.scanId !== undefined && result.scanId !== input.scanId))
    throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
   if (result.fresh) {
-   const inventory = this.deps.inventory ?? inventoryDependencies;
+   const scan = inventory ?? inventoryDependencies;
    for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
-    const op = storedExecutionOperation(this.store, result.scanId);
+    const op = storedExecutionOperation(store, result.scanId);
     const root = (op?.args as {root?: unknown} | undefined)?.root;
     if (typeof root !== 'string') break;
-    const generation = result, snapshot = await inventory(root, {scopeKey: key});
-    const current = storedScanResult(this.store, key, scope.threadId);
+    const generation = result, snapshot = await scan(root, {scopeKey: key});
+    const current = storedScanResult(store, key, threadId);
     if (!current || (input.scanId !== undefined && current.scanId !== input.scanId))
      throw new HarnessError('STALE_REVISION', 'No current dependency check result for this scope; run a new check');
     result = current;
@@ -233,12 +246,12 @@ export class DependencyScanService {
     }
     if (snapshot.inputDigest !== current.inputDigest) {
      const stale = {...current, fresh: false, status: 'stale' as const};
-     this.store.internal('dependencyScan.stale', scope.threadId, () => {
-      const latest = storedScanResult(this.store, key, scope.threadId);
+     store.internal('dependencyScan.stale', threadId, () => {
+      const latest = storedScanResult(store, key, threadId);
       if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
-       this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, stale);
+       store.put(DEPENDENCY_SCAN_RESULT, key, threadId, stale);
      });
-     result = storedScanResult(this.store, key, scope.threadId) ?? stale;
+     result = storedScanResult(store, key, threadId) ?? stale;
     }
     break;
    }
@@ -247,12 +260,4 @@ export class DependencyScanService {
   if (!Number.isInteger(start) || start < 0) throw new HarnessError('INVALID_INPUT', 'Invalid result cursor');
   const page = result.findings.slice(start, start + RESULT_PAGE);
   return {...result, findings: page, nextCursor: start + RESULT_PAGE < result.findings.length ? String(start + RESULT_PAGE) : undefined};
- }
-
- /** Mark the stored result stale (called when a new prepare observes a different basis). */
- markStale(scope: {projectId: string; threadId: string | null; workingCopyId: string | null; binding: unknown}, inputDigest: string): void {
-  const key = dependencyScopeKey(scope), result = storedScanResultForReplacement(this.store, key, scope.threadId);
-  if (result && result.inputDigest !== inputDigest && result.fresh)
-   this.store.internal('dependencyScan.stale', scope.threadId, () => this.store.put(DEPENDENCY_SCAN_RESULT, key, scope.threadId, {...result, fresh: false, status: 'stale'}));
- }
 }

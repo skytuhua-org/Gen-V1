@@ -533,19 +533,24 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
  }finally{await f.runtime.dispose();}
 },30_000);
 
+async function receiptTailHarness(f:Awaited<ReturnType<typeof fixture>>){
+ await f.runtime.start(run());
+ f.event('model_request',{sequence:1,inputIds:['input']});
+ const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+ const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+ const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+ await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+ const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+ const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+ return {session,receipts,readFileBytes,response,n,valid};
+}
+
 it('repairs a torn receipt tail before the next append under the same ownership',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // Seed a torn garbage tail before the first append; the write chain must
   // truncate it so old bytes never concatenate into a false interior row.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+'{"threadId":"tornfrag');
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -565,14 +570,7 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
  for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']}),JSON.stringify({threadId:'thread',accountId:'someone-else',inputIds:['foreign-account']})]){
   const f=await fixture();
   try{
-   await f.runtime.start(run());
-   f.event('model_request',{sequence:1,inputIds:['input']});
-   const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-   const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-   await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-   const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
-   const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+   const {receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
    await writeFile(receipts,valid+foreign);
    n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
    await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -588,16 +586,9 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
 it('reinstates a complete owner-valid unterminated tail instead of truncating it',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // A fully written row that lost only its terminator is complete content:
   // the repair reinstates the newline rather than discarding the receipt.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -926,6 +917,26 @@ it('admits three main engines plus independent read-only readers through the can
   await source.options.onHostCall?.({id:'skill',name:'$library.tool',args:{name:'skill_view',args:{name:'source-procedure'},kw:{}},ctx:params.ctx as Record<string,unknown>});
   expect(f.sources[0].calls.find(call=>call.method==='skills.tool')?.params).toMatchObject({name:'skill_view',policy:{allowWrites:false},ctx:{threadId:'reader',runId:'reader-run'}});
  }finally{await reader.dispose();await f.runtime.dispose();}
+});
+
+it('counts review-busy main engines toward the three-engine capacity bound',async()=>{
+ const f=await fixture(),inputs=[0,1,2].map(index=>run({threadId:'main-'+index,runId:'main-run-'+index,inputId:'input-'+index}));
+ try{
+  for(const input of inputs)await f.runtime.start(input);
+  expect(f.sources).toHaveLength(3);
+  for(const source of f.sources){
+   const ctx=source.calls.find(call=>call.method==='agent.start')!.params.ctx as Record<string,unknown>;
+   source.options.onEvent?.({event:'foreground_settled',ctx,data:{text:'done'}});
+  }
+  expect(f.runtime.sourceBusy).toBe(false);expect(f.runtime.reviewBusy).toBe(true);
+  await expect(f.runtime.start(run({threadId:'fourth',runId:'fourth'}))).rejects.toMatchObject({code:'HERMES_SOURCE_BUSY'});
+  expect(f.sources).toHaveLength(3);
+  for(const source of f.sources){
+   const ctx=source.calls.find(call=>call.method==='agent.start')!.params.ctx as Record<string,unknown>;
+   source.options.onEvent?.({event:'settled',ctx,data:{}});
+  }
+  await vi.waitFor(()=>expect(f.runtime.reviewBusy).toBe(false));
+ }finally{await f.runtime.dispose();}
 });
 
 it('serializes original reviews across workers and cancels a queued review admission',async()=>{

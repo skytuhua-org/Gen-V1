@@ -36,7 +36,7 @@ packaging fails closed when any of these are absent.
 | GitHub CLI (`gh`) | `2.87.3` | MIT | [pinned archive](https://github.com/cli/cli/releases/download/v2.87.3/gh_2.87.3_windows_amd64.zip) |
 | Node.js runtime | `24.22.2` | MIT | [nodejs.org](https://nodejs.org/) |
 | CPython runtime | `3.14` series | PSF-2.0 | [python.org](https://www.python.org/) |
-| Electron / Chromium shell | `45.5.0` | MIT (Electron); Chromium under BSD-3-Clause and its own third-party notices | [electronjs.org](https://www.electronjs.org/) |
+| Electron / Chromium shell | `45.6.1` | MIT (Electron); Chromium under BSD-3-Clause and its own third-party notices | [electronjs.org](https://www.electronjs.org/) |
 | Vespin adaptation | see inventory | Apache-2.0 | [license](third-party/vespin/LICENSE), [notices](third-party/vespin/NOTICE), [adaptation inventory](third-party/vespin/provenance.json) |
 
 ## Vendored integrations
@@ -178,7 +178,7 @@ owners' products and are identified in [the reference inventory](docs/reference-
 They are reference material, not Gen V1 product screenshots. Current product
 screenshots and captioned demos are documented in [the current media index](docs/public/media/README.md). Earlier screenshots remain in `docs/screenshots/`; both collections describe their authored sample-data scope.
 
-The MIT-licensed `mysql2` 3.24.6 package provides the MySQL wire client for the
+The MIT-licensed `mysql2` 3.26.1 package provides the MySQL wire client for the
 database browser adapter (issue #1348, T03). Its upstream copyright and license
 remain included in the installed package (`mysql2/License`). The adapter uses
 short-lived request-owned connections and explicit read-only transactions;

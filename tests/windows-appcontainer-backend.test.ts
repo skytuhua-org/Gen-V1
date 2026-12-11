@@ -451,6 +451,35 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect(acl()).not.toContain(sid);
     expect(existsSync(join(ledger,profile+'.ledger'))).toBe(false);
   },60_000);
+  it('does not sweep a live profile owned by another staging ledger',async()=>{
+    const f=await nativeFixture('cross-ledger-sweep');
+    const {spawnSync}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    const profile='gen-m03-'+randomBytes(12).toString('hex');
+    const running=await directLauncher(f,profile,'setInterval(()=>{},1000)');
+    try{
+      const started=await directStatus(running.status);
+      expect(started.appContainerSid).toMatch(/^S-1-15-2-/);
+      const present=()=>spawnSync('powershell',['-NoProfile','-NonInteractive','-Command',String.raw`$m=$env:M03_PROFILE;$found=$false;$root='HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings';Get-ChildItem $root -ErrorAction SilentlyContinue|ForEach-Object{if((Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).Moniker -eq $m){$found=$true}};if($found){'true'}else{'false'}`],{encoding:'utf8',windowsHide:true,env:{...process.env,M03_PROFILE:profile}}).stdout.trim();
+      expect(present()).toBe('true');
+      const foreignLedger=join(f.base,'foreign-staging','ledger');
+      await mkdir(foreignLedger,{recursive:true});
+      const sweep=spawnSync(launcher,['sweep','--ledger',foreignLedger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+      expect(sweep.status).toBe(0);
+      expect(sweep.stdout+sweep.stderr).toContain('GEN_APPC_SWEEP_OK');
+      expect(present()).toBe('true');
+      const revoke=spawnSync(launcher,['revoke','--profile',profile,'--ledger',running.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+      expect(revoke.status).toBe(0);
+      expect(revoke.stdout+revoke.stderr).toContain('GEN_APPC_REVOKE_OK');
+    }finally{
+      if(running.child.exitCode===null){
+        spawnSync(launcher,['revoke','--profile',profile,'--ledger',running.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+        await Promise.race([running.exit,new Promise(resolve=>setTimeout(resolve,5_000))]);
+      }
+      if(running.child.exitCode===null)spawnSync('taskkill',['/pid',String(running.child.pid),'/f'],{windowsHide:true});
+      await Promise.race([running.exit,new Promise(resolve=>setTimeout(resolve,5_000))]);
+    }
+  },60_000);
   it('does not wedge on a ledger without a snapshot or a snapshot without a ledger',async()=>{
     const f=await nativeFixture('ledger-only');
     const {randomBytes}=await import('node:crypto');

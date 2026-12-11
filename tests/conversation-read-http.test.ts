@@ -20,7 +20,7 @@ async function fixture() {
     store.put('thread', 'company', 'company', {...thread, id: 'company', projectId: 'company-project'});
     store.put('message', 'message', thread.id, {id: 'message', threadId: thread.id, role: 'assistant', content: 'x'.repeat(5000), createdAt: thread.createdAt, runId: null});
   });
-  const app = await buildServer(service, {port: 4317, dev: false});
+  const app = await buildServer(service, {port: 4317, dev: true});
   cleanup.push(async () => {
     await app.close(); await service.dispose(); store.close();
     if (await realpath(root) !== resolve(root) || !root.startsWith(base + sep) || (await lstat(root)).isSymbolicLink()) throw Error('Unsafe fixture cleanup');
