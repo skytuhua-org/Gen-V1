@@ -343,6 +343,7 @@
     "apps/web/src/files/CodeEditor.tsx",
     "apps/web/src/files/CompareView.tsx",
     "apps/web/src/files/FileContextMenu.tsx",
+    "apps/web/src/files/FilesSkeleton.tsx",
     "apps/web/src/files/FilesView.tsx",
     "apps/web/src/files/GrantedFiles.tsx",
     "apps/web/src/files/ImagePreview.tsx",
