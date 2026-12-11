@@ -9,8 +9,11 @@ export const AgentFollowUpSchema = z.strictObject({
   content: z.string().max(32_768).refine(value => !!value.trim() && new TextEncoder().encode(value).byteLength <= 65_536, 'Enter at most 64 KiB of text'),
 });
 export type AgentFollowUp = z.infer<typeof AgentFollowUpSchema>;
-export interface AgentFollowUpTarget extends Omit<AgentFollowUp, 'content'> {authority: 'personal'; parentThreadId: string}
+export const AgentFollowUpTargetSchema = AgentFollowUpSchema.omit({content:true}).extend({authority:z.literal('personal'),parentThreadId:id}).strict();
+export type AgentFollowUpTarget = z.infer<typeof AgentFollowUpTargetSchema>;
 export type AgentInputStatus = 'queued' | 'processing' | 'handled' | 'rejected' | 'interrupted' | 'delivery_uncertain';
-export interface AgentInputTicket extends Omit<AgentFollowUpTarget, 'authority'> {
-  id: string; messageId: string; status: AgentInputStatus; createdAt: string; updatedAt: string; error?: string;
-}
+export const AgentInputTicketSchema = AgentFollowUpTargetSchema.omit({authority:true}).extend({
+  id, messageId:id, status:z.enum(['queued','processing','handled','rejected','interrupted','delivery_uncertain']),
+  createdAt:z.string().max(64), updatedAt:z.string().max(64), error:z.string().max(4096).optional(),
+}).strict();
+export type AgentInputTicket = z.infer<typeof AgentInputTicketSchema>;

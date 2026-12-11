@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 // ImplementationEvidenceV3 / CommandEvidence / SourceLockV3 — the shared release
 // evidence format used by implementation bundles. A bundle is PASS only when
@@ -8,7 +9,7 @@ import { z } from 'zod';
 const EVIDENCE_SCHEMA_VERSION = 3;
 
 const sha1 = z.string().regex(/^[a-f0-9]{40}$/);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
 const nonEmpty = z.string().min(1);
 
 const phaseStatusSchema = z.enum(['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']);
@@ -35,7 +36,7 @@ export const commandEvidenceSchema = z.strictObject({
   executableIdentity: nonEmpty,
   startedAt: nonEmpty,
   endedAt: nonEmpty,
-  exitCode: z.number().int().nullable(),
+  exitCode: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER).nullable(),
   termination: commandTerminationSchema,
   status: commandStatusSchema,
   boundedLogRef: nonEmpty,
@@ -131,13 +132,13 @@ const benchmarkMeasurementSchema = z.strictObject({
   elapsedMs: z.number().nullable(),
   coldStartMs: z.number().nullable(),
   firstPublicResponseMs: z.number().nullable(),
-  requests: z.number().int().nullable(),
-  inputBytes: z.number().int().nullable(),
-  outputBytes: z.number().int().nullable(),
-  cacheInputBytes: z.number().int().nullable(),
-  cacheOutputBytes: z.number().int().nullable(),
-  totalCostBytes: z.number().int().nullable(),
-  backgroundCostBytes: z.number().int().nullable(),
+  requests: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  inputBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  outputBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  cacheInputBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  cacheOutputBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  totalCostBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
+  backgroundCostBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
   completionQuality: z.number().nullable(),
 });
 export type BenchmarkMeasurement = z.infer<typeof benchmarkMeasurementSchema>;
@@ -155,7 +156,7 @@ export const benchmarkRecordSchema = z.strictObject({
   model: z.string().nullable(),
   account: z.string().nullable(),
   config: nonEmpty,
-  seed: z.number().int(),
+  seed: z.number().int().min(-Number.MAX_SAFE_INTEGER).max(Number.MAX_SAFE_INTEGER),
   baseline: benchmarkRunSchema.nullable(),
   candidate: benchmarkRunSchema.nullable(),
   notes: z.array(z.string()),

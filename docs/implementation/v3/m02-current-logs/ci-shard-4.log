@@ -1,0 +1,137 @@
+GitHub Actions job receipt
+job=Tests (shard 4/4)
+jobId=141763602892
+runId=46394104305
+url=https://github.com/skytuhua-org/Gen-V1/actions/runs/46394104305/job/141763602892
+status=completed
+conclusion=success
+startedAt=2026-11-30T09:49:03Z
+completedAt=2026-11-30T10:01:05Z
+--- bounded redacted log excerpts ---
+﻿2026-11-30T09:49:04.5227872Z Current runner version: '2.338.2'
+2026-11-30T09:49:04.5258087Z ##[group]Runner Image Provisioner
+2026-11-30T09:49:04.5268079Z ##[group]Runner Image
+2026-11-30T09:49:19.1073420Z ##[group]Run pnpm/action-setup@b906affcce14559ad1aafd4ab0e942779e9f58b1
+2026-11-30T09:49:19.7361734Z (node:4116) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:49:55.7250470Z ##[group]Run pnpm install --frozen-lockfile
+2026-11-30T09:50:27.9541411Z (node:3992) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:32.8315500Z (node:2144) [DEP0169] DeprecationWarning: `url.parse()` behavior is not standardized and prone to errors that have security implications. Use the WHATWG URL API instead. CVEs are not issued for `url.parse()` vulnerabilities.
+2026-11-30T09:50:35.9441391Z ##[group]Run pnpm build
+2026-11-30T09:50:52.8470295Z ##[group]Run pnpm test --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
+2026-11-30T09:50:52.8471357Z pnpm test --maxWorkers=1 --shard=4/4 --reporter=default --reporter=json --outputFile=test-results/durations/shard-4.json
+2026-11-30T09:54:02.2167142Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2170492Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2181090Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2198765Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2211776Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2219607Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2226549Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:02.2229634Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2254216Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:02.2270198Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":267,"error":null}
+2026-11-30T09:54:03.0621376Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0630513Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0632393Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0640269Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0642383Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0647986Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0650039Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:03.0653776Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0659020Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0661659Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0847021Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0848207Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0849298Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0858867Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0860918Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0862145Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0865443Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:03.0868415Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0869551Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.0872725Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":17,"error":null}
+2026-11-30T09:54:03.7720005Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7721967Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7723303Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7731309Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7734257Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7735527Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7738933Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:03.7742500Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7743654Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:03.7746618Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":16,"error":null}
+2026-11-30T09:54:04.2606498Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2607574Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2608222Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2615609Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2616817Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2617884Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2621605Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:04.2624540Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2625638Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2638255Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2850209Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2852319Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2853423Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2862043Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2863508Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2864432Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2866812Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:04.2868419Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2870237Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.2871271Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3044844Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3046251Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3048500Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3056805Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3058007Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3059231Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3062596Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:04.3065554Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3066779Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3067897Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3266127Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3342559Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3344228Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3344936Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3346253Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3347070Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3355072Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:04.3356638Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3357310Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3359622Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3527458Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3530915Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3531977Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3539318Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3540817Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3541599Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3544201Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:04.3545811Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3547227Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3550734Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3695780Z HARNESS_STARTUP_V1 {"stage":"app-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3697134Z HARNESS_STARTUP_V1 {"stage":"layout-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3699088Z HARNESS_STARTUP_V1 {"stage":"shell-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3707193Z HARNESS_STARTUP_V1 {"stage":"backend-starting","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3708466Z HARNESS_STARTUP_V1 {"stage":"backend-ready","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3709659Z HARNESS_STARTUP_V1 {"stage":"backend-active","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3713092Z HARNESS_STARTUP_V1 {"stage":"backend-output","elapsedMs":0,"error":null,"output":{"stdout":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false},"stderr":{"bytes":0,"hashedBytes":0,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855","truncated":false}}}
+2026-11-30T09:54:04.3716130Z HARNESS_STARTUP_V1 {"stage":"main-opening","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3717380Z HARNESS_STARTUP_V1 {"stage":"main-document-loaded","elapsedMs":0,"error":null}
+2026-11-30T09:54:04.3718600Z HARNESS_STARTUP_V1 {"stage":"main-ready","elapsedMs":0,"error":null}
+2026-11-30T09:56:23.1762568Z      ✓ returns project context with capability flags and a status error for non-Git folders 839ms
+2026-11-30T09:57:01.8000540Z    ✓ settles the visible save error when an inactive render suspends before commit 325ms
+2026-11-30T09:57:01.8002412Z    ✓ recovers a save error settled while hidden after urgent Suspense hide 317ms
+2026-11-30T09:57:01.8003340Z    ✓ recovers a save error settled while revealed after urgent Suspense hide 307ms
+2026-11-30T09:57:07.0419018Z Gen V1 could not remove the failed terminal registration.
+2026-11-30T09:57:07.0432786Z Gen V1 could not remove the failed terminal registration.
+2026-11-30T09:57:07.1618036Z Gen V1 could not remove the failed terminal registration.
+2026-11-30T09:59:22.0873840Z    ✓ keeps B clean and restores A's failed layout after a late write failure 529ms
+2026-11-30T09:59:30.5599520Z Error: AttachConsole failed
+2026-11-30T09:59:30.6344357Z Error: AttachConsole failed
+2026-11-30T10:00:42.7339240Z    ✓ publishes a failed M15 validation summary when a command log is missing 1322ms
+2026-11-30T10:00:46.4636237Z      ✓ keeps A's error when B renders but never commits 397ms
+2026-11-30T10:00:49.0771343Z Error: AttachConsole failed
+2026-11-30T10:00:52.8351427Z  ✓ tests/workspace-error-padding.test.ts (2 tests) 1638ms
+2026-11-30T10:01:00.5321954Z  Test Files  175 passed | 4 skipped (179)
+2026-11-30T10:01:00.5335934Z       Tests  2220 passed | 78 skipped (2298)

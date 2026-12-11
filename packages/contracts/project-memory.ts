@@ -1,14 +1,15 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 export const PROJECT_MEMORY_LIMITS = Object.freeze({ textBytes: 2048, recallItems: 8, recallBytes: 4096, foregroundMs: 750, items: 500, sources: 64, sourceBytes: 65536, purgeRetentionMs: 7 * 24 * 60 * 60 * 1000 });
 const id = z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/);
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const hash = Sha256Hex;
 const time = z.iso.datetime();
-const revision = z.number().int().positive();
+const revision = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 export const memoryTextSchema = z.string().max(2048).refine(text => new TextEncoder().encode(text).length <= PROJECT_MEMORY_LIMITS.textBytes, 'Memory text exceeds 2 KiB UTF-8.');
 export const memorySourceRefV1Schema = z.strictObject({
   ownerThreadId: id, sourceKind: z.enum(['MESSAGE', 'FILE', 'TASK_NOTE']), sourceId: z.string().min(1).max(1024),
-  sourceRevision: z.string().min(1).max(128), capturedSeq: z.number().int().nonnegative(), digest: hash,
+  sourceRevision: z.string().min(1).max(128), capturedSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), digest: hash,
   observedStatus: z.enum(['OBSERVED', 'PROPOSED', 'REPORTED', 'UNCERTAIN']),
 });
 export type MemorySourceRefV1 = z.infer<typeof memorySourceRefV1Schema>;
@@ -24,9 +25,9 @@ export const memoryItemV1Schema = z.strictObject({
 }).refine(item => item.state === 'DELETED' || item.text.trim().length > 0, 'Active memory must contain text.');
 export type MemoryItemV1 = z.infer<typeof memoryItemV1Schema>;
 export const memoryRecallV1Schema = z.strictObject({
-  requestId: id, projectIdentity: hash, contextGeneration: z.number().int().nonnegative(), queryDigest: hash,
+  requestId: id, projectIdentity: hash, contextGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), queryDigest: hash,
   candidateIds: z.array(id).max(PROJECT_MEMORY_LIMITS.items), selectedRevisions: z.array(memoryRevisionRefSchema).max(8),
-  scores: z.array(z.strictObject({ itemId: id, revision, projectOverlap: z.number().int().nonnegative(), symbolOverlap: z.number().int().nonnegative(), matchedTerms: z.array(z.string().max(200)).max(32) })).max(PROJECT_MEMORY_LIMITS.items),
+  scores: z.array(z.strictObject({ itemId: id, revision, projectOverlap: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), symbolOverlap: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), matchedTerms: z.array(z.string().max(200)).max(32) })).max(PROJECT_MEMORY_LIMITS.items),
   exclusions: z.array(z.strictObject({ itemId: id, reason: z.string().min(1).max(100) })).max(1000),
   budgetBytes: z.number().int().min(0).max(4096), producedAt: time, status: z.enum(['COMPLETE', 'PARTIAL', 'TIMEOUT', 'UNAVAILABLE']),
 });
@@ -45,7 +46,7 @@ export type MemoryScope = z.infer<typeof memoryScopeSchema>;
 const memoryRowSchema = z.strictObject({ item: memoryItemV1Schema, lastUsedAt: time.nullable(), conflictRevisions: z.array(memoryItemV1Schema).max(32) });
 export const projectMemoryViewSchema = z.strictObject({
   scope: memoryScopeSchema, projectName: z.string().max(100), available: z.boolean(), disabledReason: z.string().max(1000).nullable(),
-  enabled: z.boolean(), configRevision: z.number().int().nonnegative(), sourceThreadIds: z.array(id).max(200),
+  enabled: z.boolean(), configRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), sourceThreadIds: z.array(id).max(200),
   eligibleThreads: z.array(z.strictObject({ id, title: z.string().max(1000) })).max(200),
   items: z.array(memoryRowSchema).max(500), tombstones: z.array(memoryTombstoneV1Schema).max(500),
 });
@@ -55,7 +56,7 @@ export type MemorySourceDetail = z.infer<typeof memorySourceDetailSchema>;
 export const memoryForgetPreviewSchema = z.strictObject({ scope: memoryScopeSchema, itemId: id, revision, affectedDerivedArtifacts: z.array(id).max(500), immediateExclusion: z.literal(true), localPurgeAfter: time, externalDeletion: z.literal('NOT_SUPPORTED') });
 export type MemoryForgetPreview = z.infer<typeof memoryForgetPreviewSchema>;
 export const memoryActionSchema = z.discriminatedUnion('action', [
-  z.strictObject({ action: z.literal('configure'), baseRevision: z.number().int().nonnegative(), enabled: z.boolean(), sourceThreadIds: z.array(id).max(200) }),
+  z.strictObject({ action: z.literal('configure'), baseRevision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), enabled: z.boolean(), sourceThreadIds: z.array(id).max(200) }),
   z.strictObject({ action: z.literal('accept'), itemId: id, baseRevision: revision }),
   z.strictObject({ action: z.literal('edit'), itemId: id, baseRevision: revision, text: memoryTextSchema, expiresAt: time.nullable().optional() }),
   z.strictObject({ action: z.literal('confirm-preference'), itemId: id, baseRevision: revision, text: memoryTextSchema, expiresAt: time.nullable().optional(), confirmation: z.literal('PROJECT_ONLY') }),
@@ -66,18 +67,18 @@ export const memoryActionSchema = z.discriminatedUnion('action', [
 ]);
 export type MemoryAction = z.infer<typeof memoryActionSchema>;
 export const memoryActionEnvelopeSchema = z.strictObject({ commandId: id, scope: memoryScopeSchema, operation: memoryActionSchema });
-export const memoryMutationResultSchema = z.strictObject({ commandId: id, eventSeq: z.number().int().nonnegative(), result: z.strictObject({ itemId: id.optional(), revision: z.number().int().nonnegative(), state: z.string().max(50), additionalItemIds: z.array(id).max(2).optional() }) });
+export const memoryMutationResultSchema = z.strictObject({ commandId: id, eventSeq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), result: z.strictObject({ itemId: id.optional(), revision: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), state: z.string().max(50), additionalItemIds: z.array(id).max(2).optional() }) });
 export type MemoryMutationResult = z.infer<typeof memoryMutationResultSchema>;
 export const memoryPreparedRequestSchema = z.strictObject({
-  scope: memoryScopeSchema, requestId: id, contextGeneration: z.number().int().nonnegative(), phase: z.enum(['PREPARING', 'CAPTURED']),
+  scope: memoryScopeSchema, requestId: id, contextGeneration: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), phase: z.enum(['PREPARING', 'CAPTURED']),
   recall: memoryRecallV1Schema, items: z.array(memoryItemV1Schema).max(PROJECT_MEMORY_LIMITS.recallItems),
   injectedBytes: z.number().int().min(0).max(PROJECT_MEMORY_LIMITS.recallBytes), expiresAt: time,
 });
 export type MemoryPreparedRequest = z.infer<typeof memoryPreparedRequestSchema>;
-const memorySpendSchema = z.strictObject({modelCalls: z.number().int().nonnegative(), inputTokens: z.number().nonnegative().nullable(), outputTokens: z.number().nonnegative().nullable(), cost: z.number().nonnegative().nullable(), pending: z.number().int().nonnegative()});
+const memorySpendSchema = z.strictObject({modelCalls: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), inputTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), outputTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), cacheReadTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().default(null), cacheWriteTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().default(null), cost: z.number().nonnegative().nullable(), pending: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)});
 export const memoryUsageReportSchema = z.strictObject({
   scope: memoryScopeSchema, extraction: memorySpendSchema, consolidation: memorySpendSchema,
-  retrieval: z.strictObject({requests: z.number().int().nonnegative(), injectedBytes: z.number().int().nonnegative(), latencyMs: z.number().nonnegative()}),
+  retrieval: z.strictObject({requests: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), injectedBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), latencyMs: z.number().nonnegative()}),
 });
 export type MemoryUsageReport = z.infer<typeof memoryUsageReportSchema>;
 export const memoryExportSchema = z.strictObject({ scope: memoryScopeSchema, redacted: z.literal(true), items: z.array(z.strictObject({ id, revision, kind: memoryItemV1Schema.shape.kind, state: memoryItemV1Schema.shape.state, text: memoryTextSchema, sourceDigests: z.array(hash).max(8) })).max(500), tombstones: z.array(z.strictObject({ itemId: id, deletionRevision: revision, deletedAt: time, purgeStatus: memoryTombstoneV1Schema.shape.purgeStatus })).max(500) });

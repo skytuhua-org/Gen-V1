@@ -16,8 +16,11 @@ export const SOFTWARE_FIXTURE_DATA={
     {id:'types',name:'Typecheck',status:'failed',command:'pnpm typecheck',durationMs:860,dependsOn:['test'],log:'src/orders.ts:42: Type number is not assignable to type string.'},
     {id:'build',name:'Build',status:'blocked',command:'pnpm build',dependsOn:['types']},
     {id:'release',name:'Publish',status:'not-run',dependsOn:['build']}],source:'Supplied CI log. Build and release executors are not connected'},
+  DependencyCheck:{title:'Dependency vulnerabilities',status:'complete',findings:[
+    {id:'lodash-transitive',packageName:'lodash',ecosystem:'npm',installedVersion:'4.17.20',severity:'high',lockPath:'pnpm-lock.yaml',directness:'transitive',advisoryIds:['GHSA-35jh-r3h4-6jhm'],fixedVersions:['4.17.21'],detail:'Prototype pollution evidence supplied with the lockfile inventory.'},
+    {id:'axios-direct',packageName:'axios',ecosystem:'npm',installedVersion:'1.7.2',severity:'medium',lockPath:'pnpm-lock.yaml',directness:'direct',advisoryIds:['GHSA-8hc4-vh64-cxmj'],fixedVersions:['1.7.4'],detail:'SSRF evidence supplied for review; no upgrade has been prepared or applied.'}],source:'Bundled illustrative advisory and lockfile evidence; no dependency is changed'},
 };
 export type SoftwareFixtureName=keyof typeof SOFTWARE_FIXTURE_DATA;
 export function softwareDevelopmentSpec(name:SoftwareFixtureName,actionId?:string):SurfaceSpec{
-  return {root:'work',elements:{work:{type:name,props:{dataBinding:'software',stateKey:'selection',...(actionId?{actionId,actionLabel:name==='Diagnostics'?'Investigate failure':name==='ChangeSet'?'Review selected file':name==='ApiExplorer'?'Review endpoint':'Inspect stage'}:{})}}}};
+  return {root:'work',elements:{work:{type:name,props:{dataBinding:'software',stateKey:'selection',...(actionId?{actionId,actionLabel:name==='Diagnostics'?'Investigate failure':name==='ChangeSet'?'Review selected file':name==='ApiExplorer'?'Review endpoint':name==='DependencyCheck'?'Review finding':'Inspect stage'}:{})}}}};
 }

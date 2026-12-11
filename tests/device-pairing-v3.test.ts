@@ -1,10 +1,8 @@
-import { afterEach, expect, it, vi } from 'vitest';
-import { mkdtempSync, rmSync } from 'node:fs';
-import { join } from 'node:path';
-import { tmpdir } from 'node:os';
+import { expect, it } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
+import { createM17RemoteFixture, registerM17RemoteCleanup } from './fixtures/m17-remote.ts';
 import { Store } from '../packages/storage/store.ts';
-import { Service } from '../packages/core/service.ts';
-import { buildServer } from '../apps/server/server.ts';
+import { serverTestApp } from './fixtures/server-test-app.ts';
 import { DevicePairingHost } from '../apps/server/device-pairing.ts';
 import { __setCapabilityFlagForTests } from '../packages/core/capability-flags.ts';
 import {
@@ -13,36 +11,15 @@ import {
   pairingRequestV1Schema,
   type PairingRequestV1,
 } from '../packages/contracts/paired-device.ts';
-import { HarnessError, type RuntimeAdapter, type WorkspaceEvent } from '../packages/contracts/index.ts';
+import type { WorkspaceEvent } from '../packages/contracts/index.ts';
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const cleanup: (() => Promise<void> | void)[] = [];
-afterEach(async () => {
-  vi.restoreAllMocks();
-  for (const fn of cleanup.splice(0).reverse()) await fn();
-  __setCapabilityFlagForTests('remote.readSyncV1', undefined);
-  __setCapabilityFlagForTests('remote.submitInputV1', undefined);
-});
+registerM17RemoteCleanup(cleanup);
 
 const IDENTITY = { deviceId: 'phone-1', label: 'Pixel 9', fingerprint: 'fp:aa:bb:cc' };
 const OTHER_IDENTITY = { deviceId: 'tablet-2', label: 'iPad', fingerprint: 'fp:dd:ee:ff' };
 
-function fixture() {
-  const root = mkdtempSync(join(tmpdir(), 'm17-pair-'));
-  const dir = join(root, 'data');
-  const store = new Store(dir);
-  const now = { value: 1_700_000_000_000 };
-  const pairing = new DevicePairingHost(store, { now: () => now.value });
-  cleanup.push(() => { try { store.close(); } catch { /* closed */ } rmSync(root, { recursive: true, force: true }); });
-  store.internal('fixture.project', null, () => {
-    store.put('workspaceProject', 'p1', null, { id: 'p1', name: 'Project One', authority: { kind: 'local' } });
-    store.put('workspaceProject', 'p2', null, { id: 'p2', name: 'Project Two', authority: { kind: 'local' } });
-  });
-  __setCapabilityFlagForTests('remote.readSyncV1', true);
-  return { root, dir, store, now, pairing };
-}
+const fixture = () => createM17RemoteFixture({ cleanup, prefix: 'm17-pair-', projectEvent: 'fixture.project', submitInputAvailable: () => true });
 
 function pairDevice(pairing: DevicePairingHost, identity = IDENTITY, scopes: ('VIEW_TASKS' | 'VIEW_EVIDENCE' | 'SUBMIT_INPUT')[] = ['VIEW_TASKS'], projects = ['personal']) {
   const issued = pairing.issueChallenge('session:host');
@@ -105,6 +82,52 @@ it('M17-S02 challenge lifecycle: consume once, rate-limit failed attempts, cap p
   void store;
 });
 
+it('reclaims inactive failure bindings while preserving the sliding cooldown', () => {
+  const { pairing, now } = fixture();
+  const failures = pairing['failures'];
+  for (let i = 0; i < 64; i++) failures.set(`inactive-${i}`, [now.value - 61_000]);
+  failures.set('live', Array(5).fill(now.value - 500));
+  for (let i = 0; i < 8; i++) pairing.issueChallenge(`healthy-${i}`);
+  expect([...failures.keys()]).toEqual(['live']);
+  expect(codeOf(() => pairing.issueChallenge('live'))).toBe('PAIRING_RATE_LIMITED');
+  now.value += 59_500;
+  expect(pairing.issueChallenge('live').challenge).toHaveLength(64);
+  expect(failures.size).toBe(0);
+});
+
+it('bounds collection per issue after restart and preserves live approvals, grants and audit events', () => {
+  const { pairing, store, dir, now } = fixture();
+  const { grant, deviceToken } = pairDevice(pairing);
+  const expired = pairing.issueChallenge('host');
+  const old = pairing.claimChallenge(expired.challenge, IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['personal'] }, 'device');
+  store.internal('fixture.stale', null, () => {
+    for (let i = 0; i < 64; i++) store.put('pairingRequest', `inactive-${i}`, null, { ...old, pairingId: `inactive-${i}` });
+  });
+  now.value += 600_001;
+  expect(pairing.surfaceModel().pending).toEqual([]);
+  expect(codeOf(() => pairing.claimChallenge(expired.challenge, IDENTITY, { scopes: [], projects: [] }, 'device'))).toBe('PAIRING_EXPIRED');
+  now.value += 599_999;
+  const live = pairing.issueChallenge('fresh');
+  pairing.claimChallenge(live.challenge, OTHER_IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['personal'] }, 'other');
+  const seq = store.sequence;
+  store.close();
+  const reopened = new Store(dir);
+  cleanup.push(() => { try { reopened.close(); } catch { /* already closed */ } });
+  const host = new DevicePairingHost(reopened, { now: () => now.value });
+  const oldCount = () => reopened.all<PairingRequestV1>('pairingRequest').filter(row => Date.parse(row.expiresAt) <= now.value - 600_000).length;
+  const before = oldCount();
+  host.issueChallenge('collect');
+  expect(before - oldCount()).toBeGreaterThan(0);
+  expect(before - oldCount()).toBeLessThan(before);
+  for (let i = 0; i < 8; i++) host.issueChallenge('collect');
+  expect(oldCount()).toBe(0);
+  expect(codeOf(() => host.claimChallenge(expired.challenge, IDENTITY, { scopes: [], projects: [] }, 'old-device'))).toBe('PAIRING_DENIED');
+  expect(host.surfaceModel().pending.map(item => item.pairingId)).toEqual([live.pairingId]);
+  expect(host.confirmChallenge(live.pairingId, { scopes: ['VIEW_TASKS'], projects: ['personal'] }, 'host').grant.deviceId).toBe(OTHER_IDENTITY.deviceId);
+  expect(host.authenticateDevice(deviceToken).grantId).toBe(grant.grantId);
+  expect(reopened.eventsAfter(0).filter(event => event.seq <= seq)).toHaveLength(seq);
+});
+
 it('M17-T01 expired/reused challenges, unapproved devices and brute-force denial expose no private data', () => {
   const { store, pairing, now } = fixture();
   const issued = pairing.issueChallenge('session:host');
@@ -142,12 +165,17 @@ it('M17-S03 grant binding: authenticate, revoke kills the credential and bumps t
   expect(codeOf(() => pairing.authenticateDevice(deviceToken))).toBe('DEVICE_GRANT_REVOKED');
 });
 
-it('M17-S08/D05 SUBMIT_INPUT can never be approved, even when the device requests it', () => {
+it('M17-S08/D05 SUBMIT_INPUT is default-off and requires an exact explicit grant when enabled', () => {
   const { pairing } = fixture();
   const issued = pairing.issueChallenge('session:host');
   const claimed = pairing.claimChallenge(issued.challenge, IDENTITY, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], projects: ['personal'] }, 'remote:device');
   expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS', 'SUBMIT_INPUT'], projects: ['personal'] }, 'host-session-1'))).toBe('REMOTE_INPUT_DISABLED');
   expect(pairing.surfaceModel().devices).toEqual([]);
+
+  __setCapabilityFlagForTests('remote.submitInputV1', true);
+  const enabled = pairDevice(pairing, OTHER_IDENTITY, ['VIEW_TASKS', 'SUBMIT_INPUT'], ['personal']);
+  expect(enabled.grant.scopes).toEqual(['VIEW_TASKS', 'SUBMIT_INPUT']);
+  expect(pairing.surfaceModel().submitInputAvailable).toBe(true);
 });
 
 it('M17-D03 VIEW_EVIDENCE requires separate explicit consent', () => {
@@ -157,6 +185,27 @@ it('M17-D03 VIEW_EVIDENCE requires separate explicit consent', () => {
   expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'], projects: ['personal'] }, 'host-session-1'))).toBe('CAPABILITY_DENIED');
   const confirmed = pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS', 'VIEW_EVIDENCE'], projects: ['personal'], evidenceConsent: true }, 'host-session-1');
   expect(confirmed.grant.scopes).toEqual(['VIEW_TASKS', 'VIEW_EVIDENCE']);
+});
+
+
+
+it('accepts canonical local project authority evidence during device approval', () => {
+  const { store, pairing } = fixture();
+  store.internal('fixture.local-project', null, () => {
+    store.put('workspaceProject', 'project-local', null, { id: 'project-local', name: 'Local', authority: { kind: 'local' }, createdAt: new Date().toISOString() });
+  });
+  const { grant } = pairDevice(pairing, IDENTITY, ['VIEW_TASKS'], ['project-local']);
+  expect(grant.approvedProjects).toEqual(['project-local']);
+});
+
+it('rejects malformed durable project authority evidence before device approval', () => {
+  const { store, pairing } = fixture();
+  store.internal('fixture.malformed-project', null, () => {
+    store.put('workspaceProject', 'project-malformed', null, { id: 'project-malformed', authority: { kind: 7 } });
+  });
+  const issued = pairing.issueChallenge('session:host');
+  const claimed = pairing.claimChallenge(issued.challenge, IDENTITY, { scopes: ['VIEW_TASKS'], projects: ['project-malformed'] }, 'remote:device');
+  expect(codeOf(() => pairing.confirmChallenge(claimed.pairingId, { scopes: ['VIEW_TASKS'], projects: ['project-malformed'] }, 'host-session-1'))).toBe('DEVICE_PAIRING_STORE_INVALID');
 });
 
 it('M17-U01 host surface lists devices with fingerprint, scopes and last-seen; approvals name the read/control split', () => {
@@ -211,16 +260,7 @@ it('M17-S10 pairing records and credentials survive a host restart', () => {
 });
 
 it('M17 routes: session/CSRF-protected management surface on the local API only', async () => {
-  const dir = mkdtempSync(join(tmpdir(), 'm17-http-'));
-  const store = new Store(dir);
-  const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
-  const service = new Service(store, runtime);
-  const app = await buildServer(service, { port: 4317, dev: false });
-  cleanup.push(async () => { await app.close(); await service.dispose(); store.close(); rmSync(dir, { recursive: true, force: true }); });
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
-  const cookie = String(bootstrap.headers['set-cookie']).split(';')[0];
-  const csrf = bootstrap.json().csrfToken;
-  const headers = { host: '127.0.0.1:4317', cookie };
+  const { app, headers, csrfToken } = await serverTestApp('m17-http-', { csrf: false, removeRoot: true });
   // Unauthenticated reads fail before any pairing state is touched.
   expect((await app.inject({ url: '/api/devices', headers: { host: '127.0.0.1:4317' } })).statusCode).toBe(401);
   const devices = await app.inject({ url: '/api/devices', headers });
@@ -229,7 +269,7 @@ it('M17 routes: session/CSRF-protected management surface on the local API only'
   expect(devices.json().submitInputAvailable).toBe(false);
   // Writes need CSRF; the pairing capability needs the host flag.
   expect((await app.inject({ method: 'POST', url: '/api/device-pairing/challenges', headers, payload: {} })).statusCode).toBe(403);
-  const withCsrf = { ...headers, 'x-harness-csrf': csrf };
+  const withCsrf = { ...headers, 'x-harness-csrf': csrfToken };
   expect((await app.inject({ method: 'POST', url: '/api/device-pairing/challenges', headers: withCsrf, payload: {} })).statusCode).toBe(403);
   __setCapabilityFlagForTests('remote.readSyncV1', true);
   const issued = await app.inject({ method: 'POST', url: '/api/device-pairing/challenges', headers: withCsrf, payload: {} });
@@ -239,4 +279,18 @@ it('M17 routes: session/CSRF-protected management surface on the local API only'
   const submit = await app.inject({ method: 'POST', url: '/api/devices/devgrant-none/submit-input', headers: withCsrf, payload: { text: 'hi' } });
   expect(submit.statusCode).toBe(400);
   expect(submit.json().error.code).toBe('REMOTE_INPUT_DISABLED');
+});
+
+it('fails closed on malformed durable pairing rows before approval or credential decisions', () => {
+  const { store, pairing } = fixture();
+  const issued = pairing.issueChallenge('session:host');
+  const request = store.get<PairingRequestV1>('pairingRequest', issued.pairingId)!;
+  store.internal('fixture.corrupt-pairing', null, () => store.put('pairingRequest', issued.pairingId, null, { ...request, pairingId: 'different-pairing' }));
+  expect(codeOf(() => pairing.confirmChallenge(issued.pairingId, { scopes: [], projects: [] }, 'host-session-1'))).toBe('DEVICE_PAIRING_STORE_INVALID');
+
+  const other = fixture();
+  const { grant, deviceToken } = pairDevice(other.pairing);
+  const valid = other.store.get<Record<string, unknown>>('deviceGrant', grant.grantId)!;
+  other.store.internal('fixture.corrupt-grant', null, () => other.store.put('deviceGrant', grant.grantId, null, { ...valid, deviceTokenDigest: 42 }));
+  expect(codeOf(() => other.pairing.authenticateDevice(deviceToken))).toBe('DEVICE_PAIRING_STORE_INVALID');
 });

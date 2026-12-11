@@ -1,6 +1,5 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser, type Page} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React, {useRef, useState} from 'react';
@@ -20,19 +19,9 @@ createRoot(document.getElementById('root')).render(<Fixture />);
 `;
 
 describe('useTableOverflow', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, loader: {'.css': 'empty'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
   // Playwright's closeOrKill window is 30 seconds; allow owned cleanup to finish.
-  afterAll(async () => { await browser?.close(); }, 45000);
-  async function open(): Promise<Page> {
-    const page = await browser.newPage();
-    await page.setContent('<div id="root"></div>');
-    await page.addScriptTag({content: script});
-    return page;
-  }
+  const browserFixture = bundledBrowserFixture(fixture, {closeTimeout: 45_000});
+  const open = browserFixture.open;
 
   it('detects overflow when a wide table mounts after the container', async () => {
     const page = await open();
@@ -44,6 +33,5 @@ describe('useTableOverflow', () => {
     await expect.poll(() => container.getAttribute('data-overflowing')).toBe('true');
     await page.evaluate('window.setWide(false)');
     await expect.poll(() => container.getAttribute('data-overflowing')).toBe('false');
-    await page.close();
   });
 });

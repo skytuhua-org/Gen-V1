@@ -1,5 +1,3 @@
-import { useState } from "react";
-import { createRoot } from "react-dom/client";
 import { ProjectFiles } from "../../apps/web/src/files/ProjectFiles";
 import { GrantedFiles } from "../../apps/web/src/files/GrantedFiles";
 import type {
@@ -8,18 +6,16 @@ import type {
 	ProjectSearchRequest,
 } from "../../apps/web/src/files/project-search-api";
 import { taskFixture } from "./task-interface-fixture";
+import { Toaster } from "../../packages/ui-shell/Toast";
 import type { Snapshot } from "../../packages/contracts";
 import "../../apps/web/src/styles.css";
+import {
+	mountProjectFilesFixture,
+	projectSearchPage,
+} from "./project-files-fixture-shell";
 
 const params = new URLSearchParams(location.search);
 const sha = "a".repeat(64);
-const limits = {
-	files: 10000,
-	bytes: 33554432,
-	matches: 1000,
-	timeoutMs: 2000,
-	fileBytes: 1048576,
-};
 const matches: ProjectSearchPage["matches"] = [
 	{
 		path: "src/workspace/workspace-layout.ts",
@@ -65,30 +61,19 @@ declare global {
 }
 function response(request: ProjectSearchRequest): ProjectSearchPage {
 	const mode = window.projectSearchFixture.mode;
-	const page: ProjectSearchPage = {
-		owner: {
-			...request.owner,
-			workingCopyId: `copy-${request.owner.projectId}`,
-			binding: "b".repeat(64),
-		},
-		matches:
-			mode === "empty"
-				? []
-				: mode === "stress"
-					? Array.from({ length: 30 }, (_, index) => ({
-							...matches[0],
-							path: `src/very-long-project-and-folder-name/${"nested-folder/".repeat(5)}${index}-extraordinarily-long-file-name-with-unbroken-content-abcdefghijklmnopqrstuvwxyz0123456789.ts`,
-						}))
-					: request.cursor
-						? [matches[2]]
-						: matches,
-		nextCursor: null,
-		complete: true,
-		exclusions: [],
-		limits,
-		issues: [],
-		issuesTruncated: false,
-	};
+	const page = projectSearchPage(
+		request,
+		mode === "empty"
+			? []
+			: mode === "stress"
+				? Array.from({ length: 30 }, (_, index) => ({
+						...matches[0],
+						path: `src/very-long-project-and-folder-name/${"nested-folder/".repeat(5)}${index}-extraordinarily-long-file-name-with-unbroken-content-abcdefghijklmnopqrstuvwxyz0123456789.ts`,
+					}))
+				: request.cursor
+					? [matches[2]]
+					: matches,
+	);
 	if (["paged", "partial", "expired", "binding"].includes(mode)) {
 		page.matches = request.cursor ? [matches[2]] : matches.slice(0, 2);
 		page.nextCursor = request.cursor ? null : "fixture-page-2";
@@ -153,60 +138,18 @@ const source = taskFixture({
 source.resources = [
 	{ id: "grant-a", threadId: "task-thread", label: "Alpha grant" },
 ] as Snapshot["resources"];
-function Fixture() {
-	const [projectId, setProject] = useState("project-one"),
-		[threadId, setThread] = useState("task-thread"),
-		[active, setActive] = useState(true);
-	return (
-		<>
-			<p>Synthetic production Files renderer · no live resources</p>
-			<div className="fixture-controls">
-				<button
-					onClick={() =>
-						setProject((value) =>
-							value === "project-one" ? "project-two" : "project-one",
-						)
-					}
-				>
-					Switch project
-				</button>
-				<button
-					onClick={() =>
-						setThread((value) =>
-							value === "task-thread" ? "other-thread" : "task-thread",
-						)
-					}
-				>
-					Switch thread
-				</button>
-				<button onClick={() => setActive((value) => !value)}>
-					Toggle active
-				</button>
-			</div>
-			<div
-				data-testid="files-owner"
-				style={{
-					width: Number(params.get("width") ?? 920),
-					height: 540,
-					maxWidth: "100%",
-					border: "1px solid var(--border)",
-				}}
-			>
-				{params.has("granted") ? (
-					<GrantedFiles snapshot={source} threadId={threadId} />
-				) : (
-					<ProjectFiles
-						base={`/api/projects/${projectId}`}
-						query={`threadId=${threadId}`}
-						active={active}
-						fallback={<GrantedFiles snapshot={source} threadId={threadId} />}
-						searchAdapter={params.has("unavailable") ? undefined : adapter}
-					/>
-				)}
-			</div>
-		</>
-	);
-}
-document.documentElement.dataset.theme = params.get("theme") ?? "dark";
-document.documentElement.dataset.motion = params.get("motion") ?? "system";
-createRoot(document.getElementById("root")!).render(<Fixture />);
+mountProjectFilesFixture(
+	({ projectId, threadId, active }) =>
+		params.has("granted") ? (
+			<GrantedFiles snapshot={source} threadId={threadId} />
+		) : (
+			<ProjectFiles
+				base={`/api/projects/${projectId}`}
+				query={`threadId=${threadId}`}
+				active={active}
+				fallback={<GrantedFiles snapshot={source} threadId={threadId} />}
+				searchAdapter={params.has("unavailable") ? undefined : adapter}
+			/>
+		),
+	<Toaster />,
+);

@@ -35,7 +35,7 @@ export function parseCurrentPiArguments(args:string[]){
 }
 export function assertCurrentCatalog(value:Awaited<ReturnType<typeof discoverCapabilities>>){
  const names=new Set(value.components.map(item=>item.name));
- if(value.components.length!==48||names.size!==48||!['TraceWaterfall','WorkflowBoard','ArchitectureCanvas','Comparison','Stats'].every(name=>names.has(name))||typeof value.generatedApps.available!=='boolean')throw Error('Current 48-component catalog preflight failed. No inference was requested.');
+ if(value.components.length!==49||names.size!==49||!['TraceWaterfall','WorkflowBoard','ArchitectureCanvas','Comparison','Stats'].every(name=>names.has(name))||typeof value.generatedApps.available!=='boolean')throw Error('Current 49-component catalog preflight failed. No inference was requested.');
 }
 export function buildCurrentPiPrompt(resourceId:string){
  if(!/^[a-zA-Z0-9:_-]+$/.test(resourceId))throw Error('Invalid source identity.');
@@ -99,9 +99,9 @@ async function verifyCurrentPiUi(options:ReturnType<typeof parseCurrentPiArgumen
  const signal=()=>{stopping=true;};process.on('SIGINT',signal);process.on('SIGTERM',signal);
  try{
   lifecycle.phase='launching-owned-host';
-  const [port,widgetPort]=await verificationPorts();
-  host=await launchHost({dataDir,port,widgetPort,dev:false},{createRuntime:()=>createPiRuntime({dataDir:runtimeProfile}),createService:(store,runtime)=>service=new CurrentPiVerificationService(store,runtime,options.modelId,value=>{if(trace.length>=256)throw new HarnessError('VERIFICATION_LIMIT','Discovery trace limit reached.');trace.push(value);})});
-  const boot=await fetch(host.origin+'/api/bootstrap',{signal:AbortSignal.timeout(10000)});if(!boot.ok)throw Error('Owned host bootstrap failed.');const session=await boot.json() as {csrfToken:string};const cookie=boot.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
+  const [port,widgetPort]=await verificationPorts(),launchToken=randomUUID().replaceAll('-','');
+  host=await launchHost({dataDir,port,widgetPort,dev:false,launchToken},{createRuntime:()=>createPiRuntime({dataDir:runtimeProfile}),createService:(store,runtime)=>service=new CurrentPiVerificationService(store,runtime,options.modelId,value=>{if(trace.length>=256)throw new HarnessError('VERIFICATION_LIMIT','Discovery trace limit reached.');trace.push(value);})});
+  const boot=await fetch(host.origin+'/api/bootstrap',{headers:{'x-harness-launch':launchToken},signal:AbortSignal.timeout(10000)});if(!boot.ok)throw Error('Owned host bootstrap failed.');const session=await boot.json() as {csrfToken:string};const cookie=boot.headers.getSetCookie().map(value=>value.split(';')[0]).join('; ');
   const send=async(type:string,payload:Record<string,unknown>,threadId?:string)=>{
    const response=await fetch(host!.origin+'/api/commands',{method:'POST',headers:{cookie,'content-type':'application/json','x-harness-csrf':session.csrfToken},body:JSON.stringify({id:randomUUID(),type,payload,...(threadId?{threadId}:{})}),signal:AbortSignal.timeout(30000)});
    const result=await response.json() as CommandReceipt&{error?:{code?:string}};if(!response.ok)throw new HarnessError(result.error?.code??'VERIFICATION_HTTP','The owned verification command was rejected.');return result;
@@ -113,7 +113,7 @@ async function verifyCurrentPiUi(options:ReturnType<typeof parseCurrentPiArgumen
   const uploaded=await send('resource.upload',{name:SOURCE_NAME,base64:SYNTHETIC_TRACE_BASE64},threadId),resourceId=(uploaded.result as {id:string}).id,prompt=buildCurrentPiPrompt(resourceId);
   await writeFile(join(directory,'prompt.txt'),prompt);
   await boundedJson(join(directory,'identity.json'),{...lifecycle,directory,pid:process.pid,origin:host.origin,widgetOrigin:host.widgetOrigin,threadId,resourceId,stopPath,catalogComponents:discovery.components.length,selectedModel:{id:model.id,provider:model.provider,name:model.name}});
-  console.log(JSON.stringify({directory,pid:process.pid,origin:host.origin,threadId,stopPath,expiresAt:new Date(expiresAt).toISOString(),sourceAttached:true}));
+  console.log(JSON.stringify({directory,pid:process.pid,origin:host.origin,browserUrl:`${host.origin}/#launch=${launchToken}`,threadId,stopPath,expiresAt:new Date(expiresAt).toISOString(),sourceAttached:true}));
   if(stopping||Date.now()>=expiresAt||await stopRequested(stopPath)){lifecycle.initialOutcome='not-started';lifecycle.closeReason='stopped-before-inference';return {directory};}
   const sent=await send('message.send',{content:prompt,modelId:options.modelId},threadId);initialInputId=sent.commandId;
   lifecycle.phase='observing-own-task';

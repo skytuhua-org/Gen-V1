@@ -1,3 +1,4 @@
+import {createHash} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
@@ -14,7 +15,7 @@ async function roundTrip(usage:Record<string,unknown>|undefined){
   b.expect({sequence:1,inputIds:['i'],phase:'foreground'});
   const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque'});await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
   if(usage)n.event('usage',{usage});n.event('settled');
-  const result=await(await response).json();return{result,stored:b.usage(1),observation:b.observation(1)};
+  const result=await(await response).json();return{result,stored:b.usage(1),observation:b.observation(1),input:n.input};
  }finally{await b.close();}
 }
 
@@ -40,6 +41,26 @@ it('missing usage publishes as unreported, not zero-filled',async()=>{
  expect(result.usage).toMatchObject({inputTokens:null,outputTokens:null,cacheReadTokens:null,cacheWriteTokens:null,cost:null});
  expect(observation!.usageConvention).toBe('unreported');
 });
+it('keeps native cache affinity stable when short-lived ACP session IDs change across sequential requests',async()=>{
+ const first=native(),second=native(),natives=[first,second];
+ let index=0;
+ const b=await createHermesBroker({input,createRuntime:()=>natives[index++]!.runtime});
+ try{
+  for(const [offset,n] of natives.entries()){
+   b.expect({sequence:offset+1,inputIds:['i'],phase:'foreground'});
+   const response=post(b,{sessionId:'acp-'+(offset+1),modelId:input.modelId,prompt:'opaque'});
+   await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+   n.event('settled');
+   await (await response).json();
+  }
+  const digest=createHash('sha256').update(input.threadId,'utf8').digest('hex');
+  expect(first.input.threadId).toBe('hermes-model-'+digest);
+  expect(second.input.threadId).toBe(first.input.threadId);
+  expect(first.input.transportSessionId).toBe('hermes-'+digest.slice(0,56));
+  expect(second.input.transportSessionId).toBe(first.input.transportSessionId);
+  expect(second.input.runId).not.toBe(first.input.runId);
+ }finally{await b.close();}
+});
 it('runtimeUsageReport carries measured cache counts and unknowns stay Not reported',()=>{
  const thread={id:'t1',title:'Task',modelId:'openai/model'};
  const report=runtimeUsageReport(thread,{...EMPTY_USAGE,inputTokens:5,outputTokens:2,cacheReadTokens:0,cacheWriteTokens:7});
@@ -53,6 +74,9 @@ it('runtimeUsageReport carries measured cache counts and unknowns stay Not repor
 it('observation schema rejects fabricated or unbounded records',()=>{
  const base={version:1 as const,requestId:'r',owner:{threadId:'t',runId:'r',epoch:1,sequence:1,inputIds:['i'],phase:'foreground' as const},binding:{providerId:'p',modelId:'m',accountId:null},timings:{queued:1,acquired:2,runtimeReady:3,requestSent:4,firstProviderDelta:5,firstPublicDelta:6,settled:7,teardownConfirmed:8},usage:{inputTokens:null,outputTokens:null,cacheReadTokens:null,cacheWriteTokens:null,cost:null},usageConvention:'unreported' as const,measurementSource:'test',outcome:'completed' as const};
  expect(modelRequestObservationV1Schema.parse(base)).toBeTruthy();
+ const admittedBatch=Array.from({length:4096},(_,index)=>'input-'+index);
+ expect(modelRequestObservationV1Schema.safeParse({...base,owner:{...base.owner,inputIds:admittedBatch}}).success).toBe(true);
+ expect(modelRequestObservationV1Schema.safeParse({...base,owner:{...base.owner,inputIds:[...admittedBatch,'overflow']}}).success).toBe(false);
  // Extra prompt/content fields are rejected: observations carry no payload.
  expect(modelRequestObservationV1Schema.safeParse({...base,prompt:'secret'}).success).toBe(false);
  expect(modelRequestObservationV1Schema.safeParse({...base,usage:{...base.usage,cacheReadTokens:-1}}).success).toBe(false);

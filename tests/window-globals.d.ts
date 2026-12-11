@@ -39,6 +39,8 @@ interface Window {
 	oldReject(): void;
 	selectProject(id: string): void;
 	mount(): void;
+	outerClose(): void;
+	innerClose(): void;
 	dispose(): void;
 	hideDocument(): void;
 	hideWindow(): void;
@@ -47,7 +49,7 @@ interface Window {
 	escaped: number;
 	failures: unknown[];
 	bridge: { payload?: { actionId?: unknown; payload?: unknown }; type?: string }[];
-	posts: { type?: string; inputs?: { value?: unknown } }[];
+	posts: { type: string; inputs?: { value?: unknown }; mountId?: string; state?: Record<string, unknown>; payload?: { stateRevision?: number; requestId?: string } }[];
 	widgetActions: unknown[];
 	widgetDirty: boolean;
 	widgetHandle: { current: { releaseLease(): void } };
@@ -68,6 +70,7 @@ interface Window {
 	__genWidgetLeaseHeartbeatMs: number;
 	productionReady: boolean;
 	deferEditorChoice: boolean;
+	commandFault?: string;
 	delayReads: boolean;
 	emptyMain: boolean;
 	failReads: boolean;
@@ -82,11 +85,25 @@ interface Window {
 	__readyOwners: unknown[];
 	fixtureJournal: { reads: number; rejects: number; resolves: number };
 
+	// Widget checkpoint-revision fixture probes.
+	canonicalRev: number;
+	artifactRevision: number;
+	mountCalls: number;
+	lastTicket: { url: string; token: string; mountId: string; revision: number };
+	acceptedCalls: [Record<string, unknown>, number][];
+	beginResolvers: ((value: unknown) => void)[];
+	checkpointCalls: Record<string, unknown>[];
+	cmdCalls: { type: string; payload: Record<string, unknown> }[];
+	forceReceiptRevision: number | null;
+	sendWidget(type: string, payload?: Record<string, unknown>): void;
+	pushState(values: Record<string, unknown>, revision: number): void;
+	setArtifactRev(revision: number): void;
+
 	// Personal-visuals harness.
 	__PV_READY: unknown;
 	__PV_PRESENTATION: unknown;
 	__PV_REGISTRATION: { manifest: { workspaces: unknown } };
-	__PV_STATE: { attempts: unknown[]; calls: unknown[]; document?: { title?: string }; draft?: unknown };
+	__PV_STATE: { attempts: { requestId?: string }[]; calls: unknown[]; document?: { title?: string }; draft?: unknown; receipts?: Record<string, unknown>; revision?: unknown };
 	__PV_FLUSH(): void;
 
 	// Plugin-frame custody probes.
@@ -104,6 +121,11 @@ interface Window {
 		pluginRequest(method: string, payload?: unknown): Promise<{ private?: unknown }>;
 	};
 	GenPluginUI: { pluginFlush(): Promise<unknown> };
+
+	// Agent-work-panel harness probes.
+	__works: unknown[];
+	__sent: { type?: string; payload?: Record<string, unknown> }[];
+	__failList: boolean;
 
 	// Editor and misc.
 	retainedEditor: Element;

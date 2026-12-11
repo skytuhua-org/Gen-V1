@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex as hash} from '../packages/core/hash.ts';
 import {expect,it} from 'vitest';
 import {
  WORKER_FRAME_MAX_BYTES,WORKER_MAX_INFLIGHT_REQUESTS,WORKER_PROTOCOL_VERSION,
@@ -13,7 +13,6 @@ import type {ExecutionBackend} from '../packages/core/execution-policy.ts';
 // M13 v6 decision cases. Each test maps to exactly one required decision
 // identifier; none is a placeholder pass.
 
-const hash=(value:string)=>(createHash('sha256').update(value).digest('hex'));
 const frame=(over:Partial<WorkerFrameV1>={}):WorkerFrameV1=>({protocolVersion:WORKER_PROTOCOL_VERSION,requestId:1,generation:1,kind:'RESPONSE',payload:{ok:true,value:null},...over});
 const manifest=(over:Record<string,unknown>={})=>pluginManifestV2Schema.parse({manifestVersion:2,pluginId:'sample-ext',version:'1.0.0',packageDigest:hash('package'),protocolVersion:1,declaredCapabilities:['tools.invoke'],toolSchemas:[{name:'echo',parameters:{type:'object'}}],dataNamespace:'sample-ext',executionProfileRef:'WORKSPACE_EXECUTE_NO_NETWORK',...over});
 const backend:ExecutionBackend={backendId:'test-backend',platform:process.platform,installed:true,approved:true,proof:{platformProofRef:'proof-1',platform:process.platform,status:'PASS',recordedAt:new Date().toISOString()},launch:async()=>({id:'x',terminate:async()=>{}})};
@@ -34,7 +33,7 @@ class FakeTransport implements WorkerTransport{
 }
 
 const connect=async(transport:FakeTransport,generation=1)=>IsolatedWorkerSession.connect(transport,{pluginId:'sample-ext',packageDigest:hash('package'),dataNamespace:'sample-ext',generation},300);
-const fixture=(transports:FakeTransport[])=>new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,launcher:{async launch(){const transport=new FakeTransport();transports.push(transport);return transport;}}});
+const fixture=(transports:FakeTransport[])=>new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,allowUnconfinedLauncher:true,launcher:{async launch(){const transport=new FakeTransport();transports.push(transport);return transport;}}});
 
 it('M13-D01 framing bounds: 1 MiB is schema-checked; 1 MiB+1 announced is rejected before allocation',()=>{
  const decoder=new WorkerFrameDecoder();
@@ -96,7 +95,7 @@ it('M13-D03 stale reply: an old-generation response after update causes no host 
 
 it('M13-D04 drain failure: unconfirmed process termination yields UNKNOWN and no new writable worker starts',async()=>{
  const transports:FakeTransport[]=[];
- const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,launcher:{async launch(){const transport=new FakeTransport();transport.autoSettle=false;transports.push(transport);return transport;}}});
+ const host=new IsolatedExtensionHost({enabled:()=>true,approvedBackendId:()=>'test-backend',backends:()=>[backend],drainSettleMs:40,shutdownGraceMs:40,handshakeDeadlineMs:300,allowUnconfinedLauncher:true,launcher:{async launch(){const transport=new FakeTransport();transport.autoSettle=false;transports.push(transport);return transport;}}});
  host.register(manifest(),{packageDir:'/pkg/a',dataDir:'/data/a'});
  await host.activate('sample-ext');
  // Termination of the old process tree can never be confirmed.

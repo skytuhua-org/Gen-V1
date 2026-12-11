@@ -21,6 +21,8 @@ import {hermesModelCapacity,type ModelCapacity} from '../../packages/runtime/mod
 import type {HermesSettings} from '../../packages/runtime-hermes/index.ts';
 import {hermesSettings} from '../../packages/runtime-hermes/settings.ts';
 import {digest,type Store} from '../../packages/storage/store.ts';
+import {storedExecutionOperation,storedExecutionThread,storedExecutionValue} from '../../packages/core/execution-context-state.ts';
+import {storedWorkspaceBinding} from '../../packages/workspace/workspace-custody-state.ts';
 
 type BoundScope=IntegrationScope&{runId?:string|null;epoch?:number};
 type Binding={scope:BoundScope;thread?:Thread;project?:ProjectSummary;root?:string};
@@ -28,11 +30,31 @@ type Retained={runtime:RuntimeAdapter;release:()=>void};
 export interface IntegrationHostOptions {
  store:Store;workspace?:WorkspaceRepository;runtime:{refreshIntegrations(disabledIds:IntegrationId[]):Promise<void>};
  root?:string;nodeExecutable?:string;pythonExecutable?:string;capacity?:ModelCapacity;
- secretRefsEnabled?:boolean;
+ secretRefsEnabled?:boolean;promptModules?:boolean;
  createNativeRuntime?:()=>RuntimeAdapter;
  resolveProjectRoot?:(scope:IntegrationScope,thread:Thread|undefined,project:ProjectSummary)=>Promise<string|undefined>;
 }
 const denied=(message:string)=>new HarnessError('INTEGRATION_SCOPE_DENIED',message);
+const invalidIntegrationEvidence=():never=>{throw new HarnessError('INTEGRATION_HOST_STORE_INVALID','Durable integration host evidence is invalid.');};
+const integrationSettingsSchema=z.looseObject({
+ modelId:z.string().nullable().optional(),
+ selectedAccounts:z.record(z.string(),z.string().nullable()).optional(),
+});
+function storedIntegrationSettings(store:Store):Snapshot['settings']|null{
+ const row=storedExecutionValue(store,'settings','global');
+ if(!row)return null;
+ if(row.threadId!==null)invalidIntegrationEvidence();
+ const parsed=integrationSettingsSchema.safeParse(row.value);
+ if(!parsed.success)invalidIntegrationEvidence();
+ return parsed.data as Snapshot['settings'];
+}
+function archivedIntegrationThread(store:Store,threadId:string):boolean{
+ const row=storedExecutionValue(store,'archivedThread',threadId);
+ if(!row||!row.value)return false;
+ const marker=row.value,legacyThreadMarker=typeof marker==='object'&&!Array.isArray(marker)&&(marker as {id?:unknown}).id===threadId;
+ if((marker!==true&&!legacyThreadMarker)||(row.threadId!==null&&row.threadId!==threadId))invalidIntegrationEvidence();
+ return true;
+}
 const runKey=(thread:Pick<Thread,'id'|'runId'|'epoch'>)=>JSON.stringify([thread.id,thread.runId,thread.epoch]);
 const ownerFor=(thread:Thread):ToolOwner=>({threadId:thread.id,runId:thread.runId,epoch:thread.epoch,accountBinding:thread.accountId??null,projectId:thread.projectId??null,workspaceId:thread.workspaceId??null});
 const prepareTool={name:'integration_prepare',description:'Prepare one Context7 tool discovery or call for explicit user approval. The host binds the configured opaque credential reference and installed process. Approval permits one action with unrestricted local user privileges and network access. No credential is delivered during preparation.',parameters:z.toJSONSchema(integrationPrepareArgsSchema) as Record<string,unknown>};
@@ -44,23 +66,23 @@ const integrationTools=[
 /** Personal-host authority and native completion composition; no global integrations. */
 export function createIntegrationHost(options:IntegrationHostOptions){
  const {store}=options,workspace=options.workspace??new WorkspaceRepository(store),captured=new Map<string,{preferences:IntegrationPreferences;scope:BoundScope;root?:string}>(),retained=new Set<Retained>(),operations=new Set<Promise<NativeCompletion>>(),stops=new Set<()=>void>(),releases=new Set<Promise<void>>();
- let closed=false,closing:Promise<void>|undefined,context7Key:string|undefined;
+ let closed=false,managerClosed=false,closing:Promise<void>|undefined,context7Key:string|undefined;
  const secretReferences=new Context7SecretReferences(options.secretRefsEnabled??hostFlagEnabled('security.secretRefsV1'),options.nodeExecutable??process.execPath,()=>context7Key);
  function binding(input:IntegrationScope,ctx?:RunContext):Binding{
   if(closed)throw denied('The integration host has closed.');
   if(input.authority.kind!=='local')throw denied('Company authority cannot use personal integrations.');
   const supplied=input as BoundScope;let thread:Thread|undefined;
-  if(input.threadId){thread=store.get<Thread>('thread',input.threadId)??undefined;if(!thread||store.get('archivedThread',thread.id))throw denied('The integration task is unavailable.');
+  if(input.threadId){thread=storedExecutionThread(store,input.threadId)??undefined;if(!thread||archivedIntegrationThread(store,thread.id))throw denied('The integration task is unavailable.');
    if(ctx&&(thread.id!==ctx.threadId||thread.runId!==ctx.runId||thread.epoch!==ctx.epoch))throw denied('The integration run owner is stale.');
    if(supplied.epoch!==undefined&&(thread.epoch!==supplied.epoch||thread.runId!==supplied.runId))throw denied('The captured integration run owner changed.');
    if(input.projectId!==undefined&&input.projectId!==thread.projectId)throw denied('The integration project does not belong to this task.');
   }
   const projectId=thread?.projectId??input.projectId,project=projectId?workspace.read().projects.find(project=>project.id===projectId):undefined;
   if(projectId&&(!project||project.authority.kind!=='local'))throw denied('The integration project has no personal local authority.');
-  const settings=store.get<Snapshot['settings']>('settings','global'),modelId=thread?.modelId??settings?.modelId??undefined,providerId=modelId?.split('/')[0],accountId=thread?(thread.accountId??null):isConnectionProviderId(providerId)?(settings?.selectedAccounts?.[providerId]??null):null;
+  const settings=storedIntegrationSettings(store),modelId=thread?.modelId??settings?.modelId??undefined,providerId=modelId?.split('/')[0],accountId=thread?(thread.accountId??null):isConnectionProviderId(providerId)?(settings?.selectedAccounts?.[providerId]??null):null;
   if(input.modelId!==undefined&&input.modelId!==modelId||input.accountId!==undefined&&input.accountId!==accountId)throw denied('The integration account or model differs from the selected task.');
   let root=project?.rootPath;
-  if(thread?.workspaceId){const selected=store.get<{id:string;threadId:string;projectId:string;path:string}>('workspaceBinding',thread.workspaceId);if(!selected||selected.id!==thread.workspaceId||selected.threadId!==thread.id||selected.projectId!==projectId)throw denied('The task workspace binding is unavailable.');root=selected.path;}
+  if(thread?.workspaceId){const selected=storedWorkspaceBinding(store,thread.workspaceId);if(!selected||selected.id!==thread.workspaceId||selected.threadId!==thread.id||selected.projectId!==projectId)throw denied('The task workspace binding is unavailable.');root=selected.path;}
   return {thread,project,root,scope:{authority:{kind:'local'},...(projectId?{projectId}:{}),...(thread?{threadId:thread.id,epoch:thread.epoch,runId:thread.runId}:{}),...(modelId?{modelId}:{}),accountId}};
  }
  async function authorize(scope:IntegrationScope,operation:string):Promise<ResolvedIntegrationScope>{
@@ -114,19 +136,22 @@ export function createIntegrationHost(options:IntegrationHostOptions){
   for(const [key,value] of captured){
    let current=false;try{const owner=binding(value.scope);current=Boolean(owner.thread?.runId&&runKey(owner.thread)===key&&owner.root===value.root);}catch{/* Replaced, archived, or removed owners must drain. */}
    if(current)continue;captured.delete(key);
-   const release=manager.releaseOwner(value.scope);releases.add(release);void release.then(()=>releases.delete(release),()=>{});
+   const release=manager.releaseOwner(value.scope);releases.add(release);
+   // The manager retains any native resource whose release did not confirm.
+   const forget=()=>releases.delete(release);void release.then(forget,forget);
   }
  });
  async function settingsFor(input?:StartRun):Promise<HermesSettings>{
-  const base=await hermesSettings(store,input);let scope:IntegrationScope={authority:{kind:'local'}};
-  const reader=input?store.get<Thread>('thread',input.threadId):undefined;
+  const base=await hermesSettings(store,input,{promptModules:options.promptModules===true});let scope:IntegrationScope={authority:{kind:'local'}};
+  if(base.plainAnswerLane===true)return {...base,integrations:{enabled:[],ponytailMode:'off'},projectRoot:undefined,hostTools:base.answerLane==='readonly-repository'||base.answerLane==='scoped-coding'?(base.hostTools??[]):[]};
+  const reader=input?storedExecutionThread(store,input.threadId):undefined;
   if(reader&&(reader.kind==='delegate'||reader.sideParentId)){
    if(reader.runId!==input!.runId||reader.epoch!==input!.epoch)throw denied('The integration run owner is stale.');
    return {...base,integrations:{enabled:[],ponytailMode:'off'},projectRoot:undefined};
   }
   if(input){const owner=binding({authority:{kind:'local'},threadId:input.threadId,modelId:input.modelId,accountId:input.accountId??null},input);scope=owner.scope;}
   const policy=await manager.workerConfig(scope),{projectRoot,...integrations}=policy;
-  return {...base,integrations,projectRoot,hostTools:[...(base.hostTools??[]),...integrationTools,...(secretReferences.enabled?[prepareTool]:[])]};
+  return {...base,integrations:{...integrations,...(options.promptModules===true?{promptCompression:true}:{})},projectRoot,hostTools:[...(base.hostTools??[]),...integrationTools,...(secretReferences.enabled?[prepareTool]:[])]};
  }
  async function additionalTool(call:ToolCall,ctx:RunContext,host?:HostToolContext){
   const owner=binding({authority:{kind:'local'},threadId:ctx.threadId},ctx),args=call.args;
@@ -158,7 +183,7 @@ export function createIntegrationHost(options:IntegrationHostOptions){
   const scope:BoundScope={authority:{kind:'local'},threadId:args.owner.threadId,runId:args.owner.runId,epoch:args.owner.epoch,
    ...(args.owner.projectId?{projectId:args.owner.projectId}:{}),modelId:args.modelId,accountId:args.owner.accountBinding};
   const assertCurrent=()=>{
-   const current=binding(scope),stored=store.get<import('../../packages/contracts/index.ts').Operation>('operation',operation.id);
+   const current=binding(scope),stored=storedExecutionOperation(store,operation.id);
    if(context.signal.aborted||!current.thread||digest(ownerFor(current.thread))!==digest(args.owner)||digest(context.owner)!==digest(args.owner)
     ||!stored||stored.kind!=='integration.context7'||stored.threadId!==operation.threadId||stored.revision!==operation.revision||stored.status!=='running'||!stored.approved||digest(stored.args)!==digest(args))throw denied('The approved Context7 action or owner changed.');
    secretReferences.assertCurrent(args.reference,args.binding.executable);
@@ -187,9 +212,27 @@ export function createIntegrationHost(options:IntegrationHostOptions){
  return {manager,settingsFor,additionalTool,operationExecutors,complete,secretReferences:()=>secretReferences.status(),
   async configurePrivate(value:{context7ApiKey?:string}){if(closed)throw denied('The integration host has closed.');if(Object.keys(value).some(key=>key!=='context7ApiKey')||value.context7ApiKey!==undefined&&(typeof value.context7ApiKey!=='string'||value.context7ApiKey.length>4096))throw denied('Invalid private integration configuration.');const next=value.context7ApiKey||undefined;if(next!==context7Key||secretReferences.requiresConfiguration()){secretReferences.invalidate();await manager.restart('context7',()=>{context7Key=next;secretReferences.configure(Boolean(next));});}},
   async close(){
-   if(closing)return closing;closed=true;secretReferences.close();
-   // One settlement: concurrent or repeated close calls must not dispose twice.
-   closing=(async()=>{unsubscribeOwners();captured.clear();context7Key=undefined;for(const stop of stops)stop();await manager.dispose();await Promise.allSettled([...operations,...releases]);releases.clear();for(const owner of retained){await owner.runtime.dispose();owner.release();retained.delete(owner);}})();
+   if(closing)return closing;
+   const first=!closed;closed=true;
+   // Wait for completion finalizers to register newly unconfirmed native owners
+   // even when the integration manager itself reports a failed close.
+   closing=Promise.resolve().then(async()=>{
+    if(first){
+     secretReferences.close();unsubscribeOwners();captured.clear();context7Key=undefined;
+     for(const stop of stops)stop();
+    }
+    const errors:unknown[]=[];
+    await Promise.all([
+     ...(managerClosed?[]:[Promise.resolve().then(()=>manager.dispose()).then(()=>{managerClosed=true;},error=>{errors.push(error);})]),
+     Promise.allSettled([...operations,...releases]),
+    ]);
+    const outcomes=await Promise.allSettled([...retained].map(async owner=>{
+     await owner.runtime.dispose();owner.release();retained.delete(owner);
+    }));
+    for(const outcome of outcomes)if(outcome.status==='rejected')errors.push(outcome.reason);
+    if(errors.length===1)throw errors[0];
+    if(errors.length)throw new AggregateError(errors,'Integration shutdown did not confirm all resources.');
+   }).catch(error=>{closing=undefined;throw error;});
    return closing;
   },
  };

@@ -1,8 +1,11 @@
 import { z } from 'zod';
+import { parseSearchPathFilter } from './search-path-filter.ts';
+import { Sha256Hex } from './hashing.ts';
 
 const unicode = z.string().refine(value => new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(new TextEncoder().encode(value)) === value, 'Use valid Unicode.');
 export const projectSearchIdSchema = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const sha256 = z.string().regex(/^[a-f0-9]{64}$/);
+const sha256 = Sha256Hex;
+const safePositiveInteger = z.number().int().positive().max(Number.MAX_SAFE_INTEGER);
 const hostFiles = new Set(['harness.sqlite', 'harness.sqlite-wal', 'harness.sqlite-shm', '.host-lease.sqlite', '.host-lease.sqlite-wal', '.host-lease.sqlite-shm']);
 /** Storage location checks also run against the live host before traversal/read. */
 export const projectSearchPathSchema = unicode.refine(value =>
@@ -15,14 +18,25 @@ export const projectOwnerSchema = z.strictObject({
   projectId: projectSearchIdSchema, threadId: projectSearchIdSchema.nullable(),
   workingCopyId: projectSearchIdSchema.nullable(), binding: sha256,
 });
+// Optional include/exclude path filters (#1635): canonical blank becomes absent,
+// invalid grammar is rejected, and both sides share the same pure validator.
+const pathFilter = unicode.superRefine((value, context) => {
+  const parsed = parseSearchPathFilter(value);
+  if (!parsed.ok) context.addIssue({ code: 'custom', message: 'Use a valid path glob filter.' });
+}).transform(value => {
+  const parsed = parseSearchPathFilter(value);
+  return parsed.ok ? parsed.filter?.canonical : undefined;
+}).optional();
+
 export const searchRequestSchema = z.strictObject({
   threadId: projectSearchIdSchema.optional(),
   q: unicode.transform(value => value.trim()).refine(value => [...value].length >= 1 && [...value].length <= 200, 'Use 1–200 code points.'),
   limit: z.number().int().min(1).max(100).optional(), cursor: unicode.optional(),
+  include: pathFilter, exclude: pathFilter,
 });
 export const searchMatchSchema = z.strictObject({
   path: projectSearchPathSchema, kind: z.enum(['path', 'text']),
-  line: z.number().int().positive().nullable(), column: z.number().int().positive().nullable(),
+  line: safePositiveInteger.nullable(), column: safePositiveInteger.nullable(),
   preview: unicode.refine(value => [...value].length <= 512), sha256,
 }).refine(value => value.kind === 'path' ? value.line === null && value.column === null : value.line !== null && value.column !== null);
 export const searchIssueSchema = z.strictObject({
@@ -32,7 +46,7 @@ export const searchIssueSchema = z.strictObject({
 export const searchResponseSchema = z.strictObject({
   owner: projectOwnerSchema, matches: z.array(searchMatchSchema).max(1000), nextCursor: unicode.nullable(),
   complete: z.boolean(), issues: z.array(searchIssueSchema).max(100), issuesTruncated: z.boolean(), exclusions: z.array(unicode),
-  limits: z.strictObject({ files: z.number().int().positive(), bytes: z.number().int().positive(), matches: z.number().int().positive(), timeoutMs: z.number().int().positive(), fileBytes: z.number().int().positive() }),
+  limits: z.strictObject({ files: safePositiveInteger, bytes: safePositiveInteger, matches: safePositiveInteger, timeoutMs: safePositiveInteger, fileBytes: safePositiveInteger }),
 });
 
 export type ProjectOwner = z.infer<typeof projectOwnerSchema>;

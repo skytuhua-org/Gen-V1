@@ -14,6 +14,7 @@ const thread = host.threads.get('catalog')!;
 const manifest = { provenance: 'Actual local application using explicit synthetic sources and a scripted runtime. No model inference, provider authentication, external service execution or physical monitor test.', catalogAdditions: ['WorkflowBoard', 'ArchitectureCanvas', 'TraceWaterfall'], videos: [] as unknown[] };
 const hold = (ms = 900) => page.waitForTimeout(ms);
 const click = async (name: string) => { const button = page.getByRole('button', { name, exact: true }); await button.scrollIntoViewIfNeeded(); await button.hover(); await hold(250); await button.click(); await hold(); };
+const menuclick = async (name: string) => { const item = page.getByRole('menuitem', { name, exact: true }); await item.hover(); await hold(250); await item.click(); await hold(); };
 const tab = async (name: string) => { const button = page.getByRole('tab', { name, exact: true }); await button.scrollIntoViewIfNeeded(); await button.hover(); await hold(250); await button.click(); await hold(); };
 async function capture(file: string, action: (chapter: (title: string) => Promise<void>) => Promise<void>) {
   const stop = await recordWindow(browser.server, page, join(output, file)), start = performance.now(), chapters: { title: string; startSeconds: number }[] = [];
@@ -26,7 +27,7 @@ try {
   await host.service.command({ id: randomUUID(), type: 'settings.update', payload: { theme: 'dark', modelId: 'review/local-fixture' } });
   await host.service.command({ id: randomUUID(), type: 'message.send', threadId: thread.id, payload: { content: 'Review the supplied release work.', modelId: 'review/local-fixture' } });
   await expect.poll(() => host.store.get<{ runId: string | null }>('thread', thread.id)?.runId).toBeNull();
-  await page.goto(`http://127.0.0.1:${port}`); await page.evaluate(id => { localStorage.setItem('harness:selected-thread', id); localStorage.removeItem('harness:shell-layout:v1'); localStorage.removeItem('harness:plan-floating-open'); }, thread.id); await page.reload();
+  await page.goto(`http://127.0.0.1:${port}/#launch=${host.launchToken}`); await page.evaluate(id => { localStorage.setItem('harness:selected-thread', id); localStorage.removeItem('harness:shell-layout:v1'); localStorage.removeItem('harness:plan-floating-open'); }, thread.id); await page.reload();
   await expect(page.getByRole('tab', { name: 'Work objects', exact: true })).toBeVisible(); await tab('Work objects');
   await capture('working-objects.mp4', async chapter => {
     await chapter('Centered workspace · source-bound workflow board');
@@ -39,6 +40,6 @@ try {
   await capture('shell-connections-memory.mp4', async chapter => {
     await chapter('Full-width T3-style shell · no reserved right rail'); await click('Toggle sidebar'); await hold(900); await click('Toggle sidebar');
     await click('Open workspace panel'); await tab('Usage'); await chapter('Thread memory · visible and editable'); await click('Add memory note'); await page.getByRole('textbox', { name: 'Note key', exact: true }).fill('date-format'); await page.getByRole('textbox', { name: 'New thread note', exact: true }).pressSequentially('Use UTC for exported dates.', { delay: 45 }); await click('Add note'); await hold(800); await click('Close workspace panel');
-    await click('Settings'); await click('Providers'); await chapter('Subscription connections · honest availability'); await page.locator('[data-provider="github-copilot"]').scrollIntoViewIfNeeded(); await hold(1500); await page.locator('[data-provider="anthropic"]').scrollIntoViewIfNeeded(); await hold(1400); await page.locator('[data-provider="opencode-go"]').scrollIntoViewIfNeeded(); await hold(1400); await page.getByRole('searchbox', { name: 'Search all settings', exact: true }).fill('Kimi'); await hold(1000); await chapter('Pending integrations stay visibly unavailable'); await click('Dismiss settings'); await chapter('Centered workspace restored');
+    await click('App controls'); await menuclick('Settings'); await click('Providers'); await chapter('Subscription connections · honest availability'); await page.locator('[data-provider="github-copilot"]').scrollIntoViewIfNeeded(); await hold(1500); await page.locator('[data-provider="anthropic"]').scrollIntoViewIfNeeded(); await hold(1400); await page.locator('[data-provider="opencode-go"]').scrollIntoViewIfNeeded(); await hold(1400); await page.getByRole('searchbox', { name: 'Search all settings', exact: true }).fill('Kimi'); await hold(1000); await chapter('Pending integrations stay visibly unavailable'); await click('Dismiss settings'); await chapter('Centered workspace restored');
   });
 } finally { await closeCapture(browser); await host.close(); }

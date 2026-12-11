@@ -2,7 +2,7 @@ import {build} from 'esbuild';
 import ts from 'typescript';
 import {copyFile, lstat, mkdir, mkdtemp, readFile, rename, rm, writeFile} from 'node:fs/promises';
 import {spawnSync} from 'node:child_process';
-import {basename, dirname, isAbsolute, join, relative, resolve} from 'node:path';
+import {basename, dirname, isAbsolute, join, relative, resolve, sep} from 'node:path';
 import {fileURLToPath, pathToFileURL} from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
@@ -15,7 +15,7 @@ async function validatePackage(stage, metadata) {
     for (const [kind, target] of Object.entries(entry)) {
       const path = resolve(stage, target);
       const within = relative(stage, path);
-      if (isAbsolute(within) || within.startsWith('..') || !(await lstat(path)).isFile()) {
+      if (isAbsolute(within) || within === '..' || within.startsWith('..' + sep) || !(await lstat(path)).isFile()) {
         throw new Error(`Invalid plug-in API export target: ${target}`);
       }
       if (kind === 'types') declarationRoots.push(path);
@@ -40,12 +40,12 @@ async function validatePackage(stage, metadata) {
     // External peer declarations and TypeScript's libraries may live outside the
     // stage. Every relative dependency of our declarations must remain inside it.
     const location = relative(stage, source.fileName);
-    if (!isAbsolute(location) && !location.startsWith('..')) {
+    if (!isAbsolute(location) && location !== '..' && !location.startsWith('..' + sep)) {
       for (const imported of ts.preProcessFile(source.text).importedFiles) {
         if (!imported.fileName.startsWith('.')) continue;
         const resolved = ts.resolveModuleName(imported.fileName, source.fileName, options, ts.sys).resolvedModule;
         const path = resolved && relative(stage, resolved.resolvedFileName);
-        if (!resolved || isAbsolute(path) || path.startsWith('..') || !resolved.resolvedFileName.endsWith('.d.ts')) {
+        if (!resolved || isAbsolute(path) || path === '..' || path.startsWith('..' + sep) || !resolved.resolvedFileName.endsWith('.d.ts')) {
           throw new Error(`Plug-in API declaration dependency is missing or outside the package: ${imported.fileName}`);
         }
       }

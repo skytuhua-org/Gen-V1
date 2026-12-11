@@ -8,8 +8,9 @@ import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {SourceWorkbench} from '../packages/core/source-workbench.ts';
 import {__setCapabilityFlagForTests, registeredCapabilityFlags} from '../packages/core/capability-flags.ts';
 import {SUPPLEMENTAL_EVIDENCE_HEADER} from '../packages/core/request-custody.ts';
-import type {ArtifactRecord, DataRecord, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
-import {memoryFixture} from './project-memory-fixture.ts';
+import type {ArtifactRecord, DataRecord, Thread} from '../packages/contracts/index.ts';
+import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
+import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
 
 // Real Service, Store, source capture and ProjectMemory custody. The recording
 // adapter observes host dispatch only; it is not native Hermes/provider evidence.
@@ -26,21 +27,13 @@ afterEach(async () => {
 });
 
 function recordingService(root: string, store: Store, options: ServiceOptions = {}) {
-  const starts: StartRun[] = [], followUps: StartRun[] = [];
-  let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
-    configure(value) {callbacks = value;},
-    models: async () => [{id: 'test/model', provider: 'test', name: 'Combined custody fixture'}],
-    start: async input => {starts.push(input);},
-    followUp: async input => {followUps.push(input);},
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+  const {runtime, starts, followUps, callbacks} = recordingRuntime({modelName: 'Combined custody fixture'});
   const service = new Service(store, runtime, options);
   cleanups.push(async () => {
     try {await service.dispose();}
     finally {store.close(); rmSync(root, {recursive: true, force: true});}
   });
-  return {store, service, starts, followUps, callbacks: () => callbacks};
+  return {store, service, starts, followUps, callbacks};
 }
 
 function bareFixture(options: ServiceOptions = {}) {
@@ -91,9 +84,7 @@ it('reports effective M04 custody after the same M05 preparation and retained M1
   __setCapabilityFlagForTests('memory.projectV1', true);
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
   __setCapabilityFlagForTests('context.compilerV1', false);
-  const seeded = await memoryFixture(store => store.internal('fixture.combined-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
-  }));
+  const seeded = await memoryFixture(store => store.internal('fixture.combined-owner', null, () => useTestModelThreads(store)));
   // Seed accepted evidence before constructing Service. All preparation, source
   // reads and dispatch below use its actual host-owned instances and one Store.
   const accepted = seeded.accept('SQLite persistence must preserve reviewed source identity.');
@@ -125,7 +116,7 @@ it('reports effective M04 custody after the same M05 preparation and retained M1
   const sourceStart = input.prompt.indexOf('\n\nSelected source evidence'), memoryStart = input.prompt.indexOf(SUPPLEMENTAL_EVIDENCE_HEADER);
   expect(sourceStart).toBeGreaterThan(0); expect(memoryStart).toBeGreaterThan(sourceStart);
   const selectedText = input.prompt.slice(sourceStart, memoryStart), memoryText = input.prompt.slice(memoryStart + SUPPLEMENTAL_EVIDENCE_HEADER.length);
-  expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', projectIdentity: prepared!.scope.projectIdentity, items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs}]});
+  expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs.map(({sourceKind, sourceId, sourceRevision}) => ({kind: sourceKind, id: sourceId, revision: sourceRevision}))}]});
   expect(input.requestContext!.segments.filter(segment => segment.category === 'REFERENCE')).toEqual([expect.objectContaining({sourceId: 'selected-sources:' + command.id, sourceRevision: 1, utf8Bytes: Buffer.byteLength(selectedText), contentRef: 'sha256:' + sha(selectedText)})]);
   expect(input.requestContext!.segments.filter(segment => segment.category === 'MEMORY')).toEqual([expect.objectContaining({sourceId: 'project-memory:' + prepared!.requestId, sourceRevision: prepared!.contextGeneration, utf8Bytes: prepared!.injectedBytes, contentRef: 'sha256:' + sha(memoryText)})]);
   expect(prepared!.injectedBytes).toBe(Buffer.byteLength(SUPPLEMENTAL_EVIDENCE_HEADER + memoryText));
@@ -151,9 +142,7 @@ it('reports effective M04 custody after the same M05 preparation and retained M1
 
 async function memoryReadFixture(records: 'none' | 'accepted' | 'forgotten' = 'none') {
   __setCapabilityFlagForTests('ui.sourceWorkbenchV1', true);
-  const seeded = await memoryFixture(store => store.internal('fixture.memory-read-owner', null, () => {
-    for (const id of ['thread', 'other']) store.put('thread', id, id, {...store.get<Thread>('thread', id)!, accountId: null, modelId: 'test/model'});
-  }));
+  const seeded = await memoryFixture(store => store.internal('fixture.memory-read-owner', null, () => useTestModelThreads(store)));
   const accepted = records === 'none' ? null : seeded.accept('This private SQLite memory body stays behind its owning reader.');
   if (records === 'forgotten') seeded.act({action: 'forget', itemId: accepted!.id, baseRevision: accepted!.revision});
   const f = recordingService(seeded.root, seeded.store), memory = f.service.projectMemory;

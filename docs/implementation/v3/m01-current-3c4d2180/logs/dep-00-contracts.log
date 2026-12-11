@@ -1,0 +1,82 @@
+argv: ["C:/hostedtoolcache/node/24.22.2/x64/node.exe", "--import", "tsx", "scripts/run-dependency-contracts.ts", "--source-lock", "C:/Users/Administrator/repos/m01-current-source-lock-3c4d2180.json", "--out", "C:/Users/Administrator/repos/m01-evidence-run-current/dependency-receipt"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-current
+executable: C:/hostedtoolcache/node/24.22.2/x64/node.exe
+status: FAIL
+termination: NONE
+exitCode: 2
+--- stdout ---
+{
+  "format": "M01.DependencyExecutionReceipt.v1",
+  "status": "BLOCKED",
+  "releaseApproved": false,
+  "startedAt": "2026-11-30T19:14:28.887Z",
+  "endedAt": "2026-11-30T19:14:29.457Z",
+  "platform": "win32-x64",
+  "nodeVersion": "v24.22.2",
+  "packageManagerVersion": null,
+  "vitestVersion": null,
+  "source": null,
+  "commands": [],
+  "tests": [],
+  "contracts": [
+    {
+      "name": "runtime-adapter",
+      "version": "23a8906fa36d8cab6d943bb82db0f175b43a338b",
+      "testIds": [
+        "tests/capabilities.test.ts",
+        "tests/store.test.ts"
+      ],
+      "status": "BLOCKED"
+    },
+    {
+      "name": "store-command",
+      "version": "6fcbeb5dcf1842d05e12e73f642c50e1c69dc502",
+      "testIds": [
+        "tests/store.test.ts"
+      ],
+      "status": "BLOCKED"
+    },
+    {
+      "name": "process-launcher",
+      "version": "488307541c9049a7049dcdbe46fa31536eb5efc6",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ],
+      "status": "BLOCKED"
+    },
+    {
+      "name": "eval-runner",
+      "version": "45cef4cce2712d15d978d2bf333db6d463057d78",
+      "testIds": [
+        "tests/capabilities.test.ts"
+      ],
+      "status": "BLOCKED"
+    },
+    {
+      "name": "browser-suite-registry",
+      "version": "8bbeda3b8832b25db11bca982cf30f00d517c8a9",
+      "testIds": [
+        "tests/browser-runner.test.ts"
+      ],
+      "status": "BLOCKED"
+    },
+    {
+      "name": "preference-schema",
+      "version": "72932c2d8927ed925b4d5862ab4ca9d8ae567532",
+      "testIds": [
+        "tests/store.test.ts",
+        "tests/compact-settings.test.ts"
+      ],
+      "status": "BLOCKED"
+    }
+  ],
+  "report": null,
+  "issues": [
+    {
+      "code": "COMPATIBILITY_SETUP_BLOCKED",
+      "message": "Evidence output setup failed."
+    }
+  ]
+}
+
+--- stderr ---

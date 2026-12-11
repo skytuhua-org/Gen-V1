@@ -1,0 +1,10 @@
+argv: ["git", "rev-parse", "origin/main"]
+cwd: C:/Users/Administrator/repos/Gen-V1-m01-r3
+executable: git
+status: PASS
+termination: NONE
+exitCode: 0
+--- stdout ---
+0a8fa82a5dc0bfc44dcb2ef4d5f0f28ed9ee364b
+
+--- stderr ---

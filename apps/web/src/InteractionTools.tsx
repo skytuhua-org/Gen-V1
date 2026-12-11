@@ -5,13 +5,13 @@ import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,type
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
 import {Select} from '../../../packages/ui-shell/Select';
+import {useSecureArtifact} from './secure-artifact-context';
 import './interaction-tools.css';
+import {object} from './artifact-shared';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
 const own=(value:Record<string,unknown>,key:string,fallback:unknown)=>Object.hasOwn(value,key)?value[key]:fallback;
 const show=(value:unknown)=>value===null||value===undefined||value===''?'Not set':typeof value==='boolean'?value?'Yes':'No':String(value);
 const showField=(field:InteractionField,value:unknown)=>field.type==='choice'?field.options.find(option=>option.value===value)?.label??show(value):show(value);
-function Source({text}:{text?:string}){return text?<details className="interaction-source"><summary>Source</summary><p>{text}</p></details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="interaction-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 type ReviewDecision='approve'|'revise'|'defer'|null;
 type Review={decision:ReviewDecision;comment:string};
@@ -40,7 +40,7 @@ function ReviewMaterial({item,index,count}:{item:ReviewQueueData['items'][number
   {item.evidence&&item.evidence.length>0&&<dl className="review-material-excerpts">{item.evidence.map((excerpt,excerptIndex)=><div key={excerptIndex}><dt>{excerpt.label}</dt><dd>{excerpt.value}</dd></div>)}</dl>}
  </article></div>;
 }
-export function ReviewQueue({element:{props}}:ComponentRenderProps){
+function ReviewQueue({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ReviewQueue.parse(props),store=useStateStore(),action=useTaskAction(),group=useId(),raw=store.get(inputPath(p.dataBinding));
  const parsed=useMemo(()=>boundedInteractionData('ReviewQueue',raw)?INTERACTION_DATA_SCHEMAS.ReviewQueue.safeParse(raw):null,[raw]);
  const [error,setError]=useState('');
@@ -61,7 +61,7 @@ export function ReviewQueue({element:{props}}:ComponentRenderProps){
    <nav aria-label="Review items"><ol>{data.items.map((item,itemIndex)=>{const value=reviewValue(reviews[item.id]);return <li key={item.id}><button type="button" className={`review-item-nav decision-${value.decision??'none'}`} aria-current={item.id===selected.id?'step':undefined} onClick={()=>select(item.id)}><span className="review-item-marker" aria-hidden="true">{value.decision==='approve'?<Check size={14}/>:value.decision==='revise'?<MessageSquare size={13}/>:value.decision==='defer'?<Pause size={13}/>:<Circle size={13}/>}</span><span><strong>{item.label}</strong><small>{decisionName(value.decision)}</small></span><span className="sr-only">Item {itemIndex+1}</span></button></li>;})}</ol></nav>
   </div>
   {p.actionId&&<div className="interaction-footer"><span id={`${group}-requirements`} className="interaction-note review-readiness">{remaining?`Decide on ${remaining} more ${remaining===1?'item':'items'}.`:needsComment?'Explain the requested changes before sending.':`Ready to send ${data.items.length} ${data.items.length===1?'decision':'decisions'}.`}</span><button type="button" className="primary" aria-describedby={`${group}-requirements`} disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Send review'}</button></div>}
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/>
+  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}
  </section>;
 }
 
@@ -81,22 +81,78 @@ function FieldControl({field,value,label,onChange,invalid=false,range=false}:{fi
  if(field.type==='range'&&range)return <div className="parameter-range"><input type="range" aria-label={field.label} min={field.min} max={field.max} step={field.step??'any'} value={typeof value==='number'?value:typeof value==='string'&&value!==''&&Number.isFinite(Number(value))?Number(value):field.min} disabled={field.readOnly||value==null||value===''} aria-valuetext={value==null||value===''?'Not set':String(value)} onChange={event=>onChange(event.target.valueAsNumber)}/>{input}</div>;
  return input;
 }
-export function EditableTable({element:{props}}:ComponentRenderProps){
- const outerTitle=useContext(ArtifactTitle),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),[error,setError]=useState(''),[checked,setChecked]=useState(false);
+type EditableChange={rowId:string;columnId:string;value:InteractionScalar;previous:unknown;error?:string};
+function editableReviewKey(scope:string,changes:readonly EditableChange[]){
+ return JSON.stringify([scope,changes.map(({rowId,columnId,value,previous,error})=>
+  JSON.stringify([rowId,columnId,value,previous,error??null])).sort()]);
+}
+
+function EditableTable({element:{props}}:ComponentRenderProps){
+ const outerTitle=useContext(ArtifactTitle),p=INTERACTION_SCHEMAS.EditableTable.parse(props),store=useStateStore(),action=useTaskAction();
+ const raw=store.get(inputPath(p.dataBinding)),artifact=useSecureArtifact();
+ const [error,setError]=useState(''),[checked,setChecked]=useState(false),[receipt,setReceipt]=useState<string|null>(null);
  const parsed=useMemo(()=>boundedInteractionData('EditableTable',raw)?INTERACTION_DATA_SCHEMAS.EditableTable.safeParse(raw):null,[raw]);
- if(!parsed?.success)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
- const data=parsed.data,edits=object(object(store.get(statePath(p.stateKey))).edits);
+ const data=parsed?.success?parsed.data:undefined,edits=object(object(store.get(statePath(p.stateKey))).edits);
  const value=(rowId:string,column:InteractionField,source:unknown)=>column.readOnly?source:own(object(edits[rowId]),column.id,source);
- const changes=data.rows.flatMap(row=>data.columns.filter(column=>!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)).flatMap(column=>{const typed=typedInteractionValue(column,object(edits[row.id])[column.id]);return typed.error||!Object.is(typed.value,row.values[column.id]??null)?[{rowId:row.id,columnId:column.id,value:typed.value,error:typed.error}]:[];}));
- const update=(rowId:string,columnId:string,next:InteractionScalar)=>{const latest=object(store.get(statePath(p.stateKey))),rows=object(latest.edits);store.set(statePath(p.stateKey),{...latest,edits:{...rows,[rowId]:{...object(rows[rowId]),[columnId]:next}}});setError('');};
- const submit=async()=>{setChecked(true);const latest=object(object(store.get(statePath(p.stateKey))).edits),result:{rowId:string;columnId:string;value:InteractionScalar}[]=[];for(const row of data.rows)for(const column of data.columns){if(column.readOnly)continue;const edited=object(latest[row.id]),current=own(edited,column.id,row.values[column.id]??null),typed=typedInteractionValue(column,current);if(typed.error){setError(`${row.label??row.id} · ${column.label}: ${typed.error}`);return;}if(Object.hasOwn(edited,column.id)&&!Object.is(typed.value,row.values[column.id]??null))result.push({rowId:row.id,columnId:column.id,value:typed.value});}setError('');if(p.actionId)await action.run(p.actionId,{changes:result});};
+ const changes=data?.rows.flatMap(row=>data.columns.filter(column=>!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)).flatMap(column=>{
+  const typed=typedInteractionValue(column,object(edits[row.id])[column.id]),previous=row.values[column.id]??null;
+  return typed.error||!Object.is(typed.value,previous)?[{rowId:row.id,columnId:column.id,value:typed.value,previous,error:typed.error}]:[];
+ }))??[];
+ const scope=JSON.stringify([artifact?.threadId,artifact?.artifactId,artifact?.revision,p.dataBinding,p.stateKey,p.actionId]);
+ const changeKey=editableReviewKey(scope,changes),currentKey=useRef(changeKey),reviewGeneration=useRef(0);
+ useLayoutEffect(()=>{
+  if(currentKey.current===changeKey)return;
+  currentKey.current=changeKey;
+  reviewGeneration.current++;
+  setReceipt(null);
+ },[changeKey]);
+ if(!data)return <p className="interaction-unavailable" role="status">Editable records are unavailable from the connected source.</p>;
+ const acknowledged=receipt===changeKey&&changes.length>0;
+ const unavailable=action.busy||!changes.length||acknowledged;
+ const label=p.actionLabel??'Review changes';
+ const actionLabel=action.busy?'Sending…':acknowledged?'Review sent':label;
+
+ const update=(rowId:string,columnId:string,next:InteractionScalar)=>{
+  reviewGeneration.current++;
+  setReceipt(null);
+  const latest=object(store.get(statePath(p.stateKey))),rows=object(latest.edits);
+  store.set(statePath(p.stateKey),{...latest,edits:{...rows,[rowId]:{...object(rows[rowId]),[columnId]:next}}});
+  setError('');
+ };
+ const submit=async()=>{
+  if(!p.actionId||unavailable)return;
+  setChecked(true);
+  const latest=object(object(store.get(statePath(p.stateKey))).edits),result:EditableChange[]=[];
+  for(const row of data.rows)for(const column of data.columns){
+   if(column.readOnly)continue;
+   const edited=object(latest[row.id]),previous=row.values[column.id]??null;
+   const typed=typedInteractionValue(column,own(edited,column.id,previous));
+   if(typed.error){setError(`${row.label??row.id} · ${column.label}: ${typed.error}`);return;}
+   if(Object.hasOwn(edited,column.id)&&!Object.is(typed.value,previous)){
+    result.push({rowId:row.id,columnId:column.id,value:typed.value,previous});
+   }
+  }
+  setError('');
+  if(!result.length)return;
+  const key=editableReviewKey(scope,result),generation=reviewGeneration.current;
+  const accepted=await action.run(p.actionId,{changes:result.map(({rowId,columnId,value})=>({rowId,columnId,value}))});
+  if(accepted&&reviewGeneration.current===generation&&currentKey.current===key)setReceipt(key);
+ };
  return <section className="interaction-tools interaction-table editable-table" aria-label={data.title??'Editable records'}>{data.title&&data.title!==outerTitle&&<h3 className="editable-table-title">{data.title}</h3>}
   <div className="editable-table-scroll" tabIndex={0} aria-label="Editable records grid"><table><caption className="sr-only">Editable records</caption><thead><tr><th scope="col">Record</th>{data.columns.map(column=><th key={column.id} scope="col" data-field-type={column.type} data-readonly={column.readOnly||undefined}>{column.label}{column.readOnly&&<small>Read only</small>}{column.required&&<span className="sr-only">Required</span>}</th>)}</tr></thead><tbody>{data.rows.map(row=><tr key={row.id}><th scope="row">{row.label??row.id}</th>{data.columns.map(column=>{const source=row.values[column.id]??null,current=value(row.id,column,source),typed=typedInteractionValue(column,current),invalid=checked&&Boolean(typed.error),edited=!column.readOnly&&Object.hasOwn(object(edits[row.id]),column.id)&&(Boolean(typed.error)||!Object.is(typed.value,source));return <td key={column.id} data-label={column.label} data-field-type={column.type} data-readonly={column.readOnly||undefined} className={edited?'is-edited':''}>{column.readOnly?<span className="editable-readonly">{showField(column,current)}</span>:<><FieldControl field={column} label={`${row.label??row.id} · ${column.label}`} value={current} invalid={invalid} onChange={next=>update(row.id,column.id,next)}/>{edited&&<small className="editable-original">Was {showField(column,source)}</small>}</>}</td>;})}</tr>)}</tbody></table></div>
   {!data.rows.length&&<p className="interaction-note">No records supplied.</p>}
-  <div className="interaction-footer"><span className="interaction-note">{`${changes.length} ${changes.length===1?'cell':'cells'} changed`}</span>{p.actionId&&<button type="button" className="primary" disabled={action.busy||!changes.length} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Review changes'}</button>}</div>
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
+  <div className="interaction-footer">
+   <span className="interaction-note" role="status">{acknowledged
+    ?`${changes.length} ${changes.length===1?'change':'changes'} sent for review`
+    :`${changes.length} ${changes.length===1?'cell':'cells'} changed`}</span>
+   {p.actionId&&<button type="button" className="primary editable-review-action" aria-disabled={unavailable||undefined}
+    aria-busy={action.busy||undefined} aria-label={actionLabel} onClick={()=>void submit()}>
+    {[...new Set([label,'Sending…','Review sent'])].map(text=><span key={text} data-active={text===actionLabel||undefined} aria-hidden="true">{text}</span>)}
+   </button>}
+  </div>
+  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}</section>;
 }
-export function ParameterControls({element:{props}}:ComponentRenderProps){
+function ParameterControls({element:{props}}:ComponentRenderProps){
  const p=INTERACTION_SCHEMAS.ParameterControls.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),[error,setError]=useState(''),[checked,setChecked]=useState(false),controls=useRef<HTMLDivElement>(null);
  const parsed=useMemo(()=>boundedInteractionData('ParameterControls',raw)?INTERACTION_DATA_SCHEMAS.ParameterControls.safeParse(raw):null,[raw]);
  if(!parsed?.success)return <p className="interaction-unavailable" role="status">Parameters are unavailable from the connected source.</p>;
@@ -108,7 +164,7 @@ export function ParameterControls({element:{props}}:ComponentRenderProps){
   <div ref={controls} className="parameter-list">{data.controls.map(control=>{const current=control.readOnly?control.value:own(values,control.id,control.value),invalid=checked&&Boolean(typedInteractionValue(control,current).error),changed=changes.some(change=>change.control.id===control.id);return <div className={`parameter-row parameter-type-${control.type}${changed?' parameter-is-changed':''}`} key={control.id} data-parameter-id={control.id}><div className="parameter-label"><strong>{control.label}</strong>{control.description&&<p>{control.description}</p>}{control.readOnly&&<small>Read only</small>}{'min'in control&&(control.min!==undefined||control.max!==undefined)&&<small className="parameter-bounds">{control.min!==undefined&&control.max!==undefined?`${control.min}–${control.max}`:control.min!==undefined?`Minimum ${control.min}`:`Maximum ${control.max}`}{control.step!==undefined&&control.step!==1?` · step ${control.step}`:''}</small>}</div><FieldControl field={control} label={control.type==='range'?`${control.label} value`:control.label} value={current} invalid={invalid} range onChange={next=>update(control.id,next)}/></div>;})}</div>
   <ParameterProposal changes={changes} busy={action.busy} reset={reset}/>
   {p.actionId&&<div className="interaction-footer"><span/>{<button type="button" className="primary" disabled={action.busy} onClick={()=>void submit()}>{action.busy?'Sending…':p.actionLabel??'Apply settings'}</button>}</div>}
-  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}<Source text={data.source}/></section>;
+  {(error||action.error)&&<p className="error-text" role="status">{error||action.error}</p>}</section>;
 }
 type ParameterChange={control:ParameterControlsData['controls'][number];current:unknown;typed:ReturnType<typeof typedInteractionValue>};
 function ParameterProposal({changes,busy,reset}:{changes:ParameterChange[];busy:boolean;reset:(id:string)=>void}){

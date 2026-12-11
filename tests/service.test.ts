@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { mkdtempSync, writeFileSync, readFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -19,7 +19,37 @@ async function setup() {
  return {service,store,base,send,threadId,events:()=>callbacks!,run:()=>run!,ctx:()=>({threadId,runId:run.runId,epoch:run.epoch}) as RunContext};
 }
 const spec={root:"main",elements:{main:{type:"Text",props:{text:"Evidence"}}}};
+const compactable=async()=>{
+ const x=await setup();
+ await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
+ const initial=x.run();
+ x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
+ x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
+ const inputIds=initial.inputIds??[initial.inputId];
+ x.events().onEvent({...initial,type:'input.processing',inputIds});
+ x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
+ x.events().onEvent({...initial,type:'settled',aborted:false});
+ const receipt=await x.send('run.compact',{},x.threadId);
+ return {x,ctx:receipt.result as RunContext};
+};
 describe("thread and UI integrity",()=>{
+ it('stores one-line thread titles without changing the first message',async()=>{
+  const x=await setup();
+  const task=(await x.send('thread.create')).result as Thread;
+  const content='line one of a draft\nline two/zz\tline   three';
+  await x.send('message.send',{content,modelId:'test/model'},task.id);
+  expect(x.store.get<Thread>('thread',task.id)?.title).toBe('line one of a draft line two/zz line three');
+  expect(x.store.all<{role:string;content:string}>('message',task.id).find(message=>message.role==='user')?.content).toBe(content);
+
+  const explicit=(await x.send('thread.create',{title:'  Workspace\r\n  & settings  '})).result as Thread;
+  expect(explicit.title).toBe('Workspace & settings');
+  const renamed=(await x.send('thread.rename',{title:' Review\t  notes '},explicit.id)).result as Thread;
+  await new Promise(resolve=>setTimeout(resolve,5));
+  const beforeRename=explicit.updatedAt;
+  expect(renamed.title).toBe('Review notes');
+  expect(renamed.updatedAt).toBe(beforeRename);
+  expect(x.store.get<Thread>('thread',explicit.id)?.updatedAt).toBe(beforeRename);
+ });
  it('never silently discards selected skill references before send admission is connected',async()=>{
   const x=await setup(),before=x.store.all('message',x.threadId);
   const skill={version:1,scope:{kind:'personal'},sourceId:'personal:test',skillId:'skill',locator:'a'.repeat(64),revision:'b'.repeat(64),digest:'c'.repeat(64),sourceBinding:'d'.repeat(64)};
@@ -47,6 +77,14 @@ describe("thread and UI integrity",()=>{
    expect(snapshot).not.toHaveBeenCalled();
   } finally {snapshot.mockRestore();}
  });
+ it('rejects malformed personal instruction updates without deleting saved text',async()=>{
+  const x=await setup();
+  const saved=(await x.send('instructions.personal.update',{text:'rules',baseDigest:null})).result as {digest:string;text:string};
+  for(const malformed of [{baseDigest:saved.digest},{text:42,baseDigest:saved.digest}])
+   await expect(x.send('instructions.personal.update',malformed)).rejects.toMatchObject({code:'INVALID_INPUT'});
+  const {readPersonalInstructions}=await import('../packages/core/personal-instructions.ts');
+  expect((await readPersonalInstructions(x.store.dataDir)).text).toBe('rules');
+ });
  it("stores retry receipts only for UI tool calls with an explicit reusable command ID",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);
   const count=()=>Number((x.store.db.prepare("SELECT count(*) AS n FROM receipts").get() as {n:number}).n),before=count();
@@ -68,6 +106,62 @@ describe("thread and UI integrity",()=>{
   const x=await setup(),parent=x.store.get<Thread>('thread',x.threadId)!;x.store.internal('fixture.delegate',parent.id,()=>x.store.put('thread','delegate','delegate',{...parent,id:'delegate',kind:'delegate',parentThreadId:parent.id,jobId:'job'}));
   for(const type of ['message.send','run.resume','run.stop','run.compact','resource.grant','thread.mode'])await expect(x.send(type,{content:'forged',modelId:'test/model'},'delegate')).rejects.toMatchObject({code:'DELEGATE_READ_ONLY'});
   expect(x.store.all('outbox','delegate')).toEqual([]);
+ });
+ it.each([
+  [{aborted:false},'completed'],
+  [{aborted:false,willRetry:true},'completed'],
+  [{aborted:true},'cancelled'],
+  [{aborted:false,errorMessage:'compaction failed'},'failed'],
+  [{aborted:false,willRetry:true,errorMessage:'compaction failed'},'failed'],
+ ] as const)('projects a typed %s compaction outcome without persisting it in usage',async(endFields,status)=>{
+  const x=await setup();
+  await x.send('message.send',{content:'Inspect',modelId:'test/model'},x.threadId);
+  const initial=x.run();
+  x.events().onEvent({...initial,type:'session',sessionPath:'/session.json'});
+  x.events().onEvent({...initial,type:'usage',usage:{contextTokens:604100,contextWindow:800000}});
+  const inputIds=initial.inputIds??[initial.inputId];
+  x.events().onEvent({...initial,type:'input.processing',inputIds});
+  x.events().onEvent({...initial,type:'assistant.message',messageId:crypto.randomUUID(),content:'done',inputIds});
+  x.events().onEvent({...initial,type:'settled',aborted:false});
+  expect(x.service.thread(x.threadId)).toMatchObject({status:'ready',runId:null,sessionPath:'/session.json'});
+  const receipt=await x.send('run.compact',{},x.threadId),ctx=receipt.result as RunContext;
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'compaction.end',...endFields,usage:{contextTokens:76700}});
+  const end=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end').at(-1)!;
+  const result=(end.payload as {result:{usage:{contextTokens?:number;compaction?:unknown};compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status,reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:76700});
+  expect(typeof result.compaction?.completedAt).toBe('string');
+  expect(result.usage.contextTokens).toBe(76700);
+  expect(result.usage.compaction).toBeUndefined();
+ });
+ it('projects a cancelled outcome when Stop preempts the runtime compaction end',async()=>{
+  const {x,ctx}=await compactable();
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  await x.send('run.stop',{},x.threadId);
+  const ends=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end');
+  expect(ends).toHaveLength(1);
+  const result=(ends[0].payload as {result:{compaction?:Record<string,unknown>;usage:{contextTokens?:number}}}).result;
+  expect(result.compaction).toMatchObject({version:1,status:'cancelled',reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:null});
+  expect(result.usage.contextTokens).toBe(604100);
+ });
+ it('projects a failed outcome when compaction fails before the runtime end event',async()=>{
+  const {x,ctx}=await compactable();
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'error',message:'compaction exploded'});
+  const ends=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end');
+  expect(ends).toHaveLength(1);
+  const result=(ends[0].payload as {result:{compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status:'failed',reason:'manual',runId:ctx.runId,threadId:x.threadId,beforeContextTokens:604100,afterContextTokens:null});
+ });
+ it('does not duplicate a runtime-reported compaction failure when the error follows',async()=>{
+  const {x,ctx}=await compactable();
+  x.events().onEvent({...ctx,type:'compaction.start'});
+  x.events().onEvent({...ctx,type:'compaction.end',aborted:false,errorMessage:'compaction failed',usage:{contextTokens:76700}});
+  x.events().onEvent({...ctx,type:'error',message:'compaction failed'});
+  const ends=x.store.eventsAfter(0).filter(event=>event.type==='runtime.compaction.end');
+  expect(ends).toHaveLength(1);
+  const result=(ends[0].payload as {result:{compaction?:Record<string,unknown>}}).result;
+  expect(result.compaction).toMatchObject({version:1,status:'failed',runId:ctx.runId,beforeContextTokens:604100,afterContextTokens:76700});
  });
  it("rejects late presentation after Stop while leaving committed UI intact",async()=>{
   const x=await setup();await x.send("message.send",{content:"Inspect",modelId:"test/model"},x.threadId);
@@ -133,7 +227,7 @@ describe("thread and UI integrity",()=>{
   const hash=createHash("sha256").update("before").digest("hex");
   const grant=await x.send("resource.grant",{path:filename,kind:"file",writable:true},x.threadId) as {result:{id:string}};
   await x.send("message.send",{content:"Prepare",modelId:"test/model"},x.threadId);
-  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after"}},x.ctx()) as {id:string;revision:number};
+  const op=await x.service.tool({name:"file_replace_prepare",args:{resourceId:grant.result.id,expectedSha256:hash,content:"after",changeSummary:"Replace before with after in source.txt"}},x.ctx()) as {id:string;revision:number};
   let terminal!:(status:string)=>void;const completed=new Promise<string>(resolve=>{terminal=resolve});
   const unsubscribe=x.store.subscribe(event=>{if(event.type==="data.published"&&x.store.all<{provenance:string}>("data").some(d=>d.provenance.includes("operation:"+op.id)))void x.send("run.stop",{},x.threadId);if(event.type==='operation.succeeded'||event.type==='operation.failed'){const status=x.store.get<{status:string}>('operation',op.id)?.status;if(status&&status!=='running'&&status!=='prepared')terminal(status);}});
   await x.send("operation.approve",{operationId:op.id,revision:op.revision},x.threadId);
@@ -141,6 +235,9 @@ describe("thread and UI integrity",()=>{
   // Windows helper. The test asserts Stop/receipt ordering rather than latency.
   expect(await completed).toBe('succeeded');unsubscribe();
   expect(readFileSync(filename,"utf8")).toBe("after");expect(x.store.get<Thread>("thread",x.threadId)?.status).toBe("stopped");
+  const writeReceipt=x.store.get<{content:string}>("outbox","operation-result:"+op.id);
+  expect(writeReceipt?.content).toContain("Replacement path:");
+  expect(writeReceipt?.content).toContain("Prepared change summary (untrusted model-authored text): \"Replace before with after in source.txt\"");
   expect(await x.service.resolveResource(x.threadId,grant.result.id)).toBe(filename);
  });
  it("a generated operation button leads to native approval and cannot approve by its label",async()=>{
@@ -169,5 +266,47 @@ describe("thread and UI integrity",()=>{
   x.store.internal("data.changed",x.threadId,()=>x.store.put("data",data.id,x.threadId,{...data,revision:2,value:{text:"New"}}));
   expect(x.store.snapshot().data.filter(d=>d.id===data.id).map(d=>d.revision).sort()).toEqual([1,2]);
   expect(x.store.get<ArtifactRecord>("artifact",p.artifactId)?.spec?.elements.main.props.text).toBe("Updated");
+ });
+ it("keeps hostile upload IDs inside attachment storage and bounds duplicate comparison",async()=>{
+  const x=await setup(),bytes=Buffer.from("same upload"),folder=join(x.store.dataDir,"attachments",x.threadId);mkdirSync(folder,{recursive:true});
+  const attempt=async(id:string,existing:Buffer)=>{
+   const path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");writeFileSync(path,existing);
+   return {path,outcome:await x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id as ReturnType<typeof crypto.randomUUID>).then(result=>result.result as {path:string},error=>error as Error)};
+  };
+  const same=await attempt("../hostile-upload",bytes);expect(same.outcome).toMatchObject({path:same.path});expect(same.path).not.toContain("hostile-upload");
+  expect((await attempt("../oversized-upload",Buffer.alloc(20*1024*1024+1,1))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+  expect((await attempt("../different-upload",Buffer.from("different"))).outcome).toMatchObject({code:"DUPLICATE_COMMAND"});
+ });
+ it("reuses exact upload bytes idempotently and rejects same-id byte drift",async()=>{
+  const x=await setup(),bytes=Buffer.from("repeatable upload"),id="22222222-2222-4222-8222-222222222222" as ReturnType<typeof crypto.randomUUID>;
+  const payload={name:"note.txt",base64:bytes.toString("base64")};
+  const first=await x.send("resource.upload",payload,x.threadId,id),second=await x.send("resource.upload",payload,x.threadId,id);
+  expect(second).toEqual(first);
+  const path=(first.result as {path:string}).path;expect(readFileSync(path)).toEqual(bytes);
+  await expect(x.send("resource.upload",{name:"note.txt",base64:Buffer.from("different").toString("base64")},x.threadId,id)).rejects.toMatchObject({code:"DUPLICATE_COMMAND"});
+  expect(readFileSync(path)).toEqual(bytes);
+ });
+ it("removes only newly published uploads when durable command recording fails",async()=>{
+  const x=await setup(),bytes=Buffer.from("atomic upload"),id="11111111-1111-4111-8111-111111111111" as ReturnType<typeof crypto.randomUUID>;
+  const folder=join(x.store.dataDir,"attachments",x.threadId),path=join(folder,createHash("sha256").update(id).digest("hex")+"-note.txt");
+  const original=x.store.command.bind(x.store),spy=vi.spyOn(x.store,"command").mockImplementation((command,apply)=>{
+   if(command.type==="resource.upload")throw new Error("forced store failure");
+   return original(command,apply);
+  });
+  try {
+   await expect(x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id)).rejects.toThrow("forced store failure");
+   expect(existsSync(path)).toBe(false);
+   mkdirSync(folder,{recursive:true});writeFileSync(path,bytes);
+   await expect(x.send("resource.upload",{name:"note.txt",base64:bytes.toString("base64")},x.threadId,id)).rejects.toThrow("forced store failure");
+   expect(readFileSync(path)).toEqual(bytes);
+  } finally {spy.mockRestore();}
+ });
+ it("pins replacement grants only to exact bounded postimage evidence",async()=>{
+  const x=await setup(),file=join(x.base,"replace-target.txt");writeFileSync(file,"after");
+  const grant=(await x.send("resource.grant",{path:file,kind:"file",writable:true},x.threadId)).result as {id:string};
+  const service=x.service as unknown as {replacementGrant(operation:unknown,result:unknown):Promise<{identity?:unknown}|null>},op={kind:"file.replace",threadId:x.threadId,args:{resourceId:grant.id}},result={sha256:createHash("sha256").update("after").digest("hex")};
+  expect(await service.replacementGrant(op,result)).toMatchObject({identity:{dev:expect.any(String),ino:expect.any(String)}});
+  writeFileSync(file,"changed");expect(await service.replacementGrant(op,result)).toBeNull();
+  writeFileSync(file,Buffer.alloc(8*1024*1024+1,1));expect(await service.replacementGrant(op,{sha256:createHash("sha256").update(readFileSync(file)).digest("hex")})).toBeNull();
  });
 });

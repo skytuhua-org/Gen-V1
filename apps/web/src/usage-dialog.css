@@ -1,5 +1,4 @@
-.usage-dialog.ui-modal { display:flex; flex-direction:column; width:min(620px,calc(100vw - 16px)); height:min(560px,calc(100dvh - 16px)); overflow:hidden; padding:24px; gap:16px; top:220px; bottom:auto; margin:0 auto; }
-html[data-native-titlebar="true"] .usage-dialog.ui-modal { height:min(560px,calc(100dvh - 58px)); top:max(50px,calc((100dvh - 460px)/2)); }
+.usage-dialog.ui-modal { display:flex; flex-direction:column; width:min(620px,calc(100vw - 16px)); max-height:min(560px,calc(100dvh - 16px)); overflow:hidden; padding:24px; gap:16px; }
 .usage-dialog .ui-modal-header { flex:none; height:32px; margin:0; }
 .usage-dialog .ui-modal-header h2 { font-size:18px; }
 .usage-dialog .ui-modal-close,.usage-dialog .ui-modal-close>svg.lucide-x { color:var(--muted); }
@@ -27,15 +26,25 @@ html[data-native-titlebar="true"] .usage-dialog.ui-modal { height:min(560px,calc
 .usage-limit+.usage-limit { margin-top:12px; }
 .usage-dialog-error { color:var(--danger); font-size:13px; line-height:1.5; overflow-wrap:anywhere; margin:0; }
 .usage-dialog-status,.usage-dialog-empty { color:var(--muted); font-size:13px; line-height:1.5; margin:0; }
-.usage-dialog-empty-state { display:grid; justify-items:center; gap:8px; padding:32px 16px; text-align:center; color:var(--muted); }
-.usage-dialog-empty-state strong { color:var(--text); font-size:14px; font-weight:600; }
-.usage-dialog-empty-state p { margin:0; max-width:40ch; font-size:13px; line-height:1.5; }
+.usage-dialog .empty-state .usage-dialog-empty-hint { font-size:12px; }
 .usage-dialog-skeleton { display:grid; gap:12px; padding:8px 0; }
 .usage-dialog-skeleton>span { display:block; height:20px; background:var(--hover); border-radius:var(--radius,6px); }
 .summary-usage .usage-open-details { min-height:32px; padding:6px 8px; margin-top:12px; }
+.summary-usage-launcher { min-height:38px; }
+.summary-usage-launcher .summary-usage-open { align-items:center; min-height:36px; padding:8px 12px; border:0; background:none; color:var(--text); transition:background-color var(--ui-motion-hover) var(--ui-ease-move),color var(--ui-motion-hover) var(--ui-ease-move); }
+.summary-usage-launcher .summary-usage-open:hover:not(:disabled) { background:var(--subtle); color:var(--text); }
+.summary-usage-launcher .summary-usage-open:active:not(:disabled) { transform:none; background:var(--hover); }
+.summary-usage-launcher .summary-usage-open:focus-visible { outline:2px solid var(--ui-focus-ring,#808080); outline-offset:-2px; }
+.summary-usage-launcher .summary-usage-open>strong { flex:1 1 72px; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.summary-usage-launcher .summary-usage-open>svg { flex:none; color:var(--muted); }
+.summary-usage-metric { flex:0 100 auto; min-width:0; overflow:hidden; line-height:16px; font-variant-numeric:tabular-nums; white-space:nowrap; }
+.summary-usage-metric>svg { flex:none; }
+.summary-usage-metric>span { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media(max-width:420px) { .usage-refresh>span { display:none; } }
-[data-density="touch"] .usage-dialog :is([role="tab"],.usage-refresh),[data-density="touch"] .summary-usage .usage-open-details { min-height:44px; }
-@media(max-height:800px) { .usage-dialog.ui-modal { top:max(8px,calc((100dvh - 560px)/2)); } }
+@media(prefers-reduced-motion:reduce) { .summary-usage-launcher .summary-usage-open { transition-duration:var(--ui-motion-press); } }
+:root[data-motion="reduced"] .summary-usage-launcher .summary-usage-open { transition-duration:var(--ui-motion-press); }
+:root[data-motion="off"] .summary-usage-launcher .summary-usage-open { transition:none; }
+[data-density="touch"] .usage-dialog :is([role="tab"],.usage-refresh),[data-density="touch"] .summary-usage .usage-open-details,[data-density="touch"] .summary-usage-launcher .summary-usage-open { min-height:44px; }
 @media(max-height:360px) { .usage-dialog.ui-modal { padding:12px 24px; gap:8px; } .usage-dialog-controls { gap:8px; } }
 @media(forced-colors:active) { .usage-dialog [role="tab"][aria-selected="true"] { outline:1px solid Highlight; } }
 

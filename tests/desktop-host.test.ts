@@ -1,10 +1,12 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {fork} from 'node:child_process';
+import {execFileSync,fork} from 'node:child_process';
 import {nextMessage} from './desktop-host-ipc.ts';
 import {mkdtemp,rm} from 'node:fs/promises';
+import {readFileSync,writeFileSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join,resolve,relative,basename} from 'node:path';
 import {createServer,type Server} from 'node:net';
+import {request as httpsRequest} from 'node:https';
 import {randomBytes} from 'node:crypto';
 import {createRequire} from 'node:module';
 import {pathToFileURL} from 'node:url';
@@ -23,6 +25,27 @@ function mocks(){
  return {profile,store,runtime,service,app,widgets,factories};
 }
 
+it('starts the explicit TLS remote listener only from approved host configuration',async()=>{
+ const directory=await mkdtemp(join(tmpdir(),'m17-host-remote-'));
+ cleanup.push(async()=>{await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
+ const openssl=(args:string[])=>execFileSync('openssl',args,{stdio:['ignore','pipe','pipe']});
+ openssl(['req','-x509','-newkey','rsa:2048','-sha256','-nodes','-days','1','-subj','/CN=m17-host-test','-keyout',join(directory,'server.key'),'-out',join(directory,'server.crt')]);
+ writeFileSync(join(directory,'server.ext'),'subjectAltName=IP:127.0.0.1,DNS:localhost\n');
+ openssl(['req','-newkey','rsa:2048','-nodes','-sha256','-subj','/CN=localhost','-keyout',join(directory,'leaf.key'),'-out',join(directory,'leaf.csr')]);
+ openssl(['x509','-req','-in',join(directory,'leaf.csr'),'-CA',join(directory,'server.crt'),'-CAkey',join(directory,'server.key'),'-CAcreateserial','-days','1','-extfile',join(directory,'server.ext'),'-out',join(directory,'leaf.crt')]);
+ const remotePort=await freePort(),m=mocks();
+ Object.assign(m.service,{command:vi.fn(),remoteDurableInputAvailable:vi.fn(()=>true),remoteExactOperationApprovalAvailable:vi.fn(()=>true)});
+ const host=await launchHost({...options,capabilityFlags:{'remote.readSyncV1':true},remoteTransport:{host:'127.0.0.1',port:remotePort,tls:{certPath:join(directory,'leaf.crt'),keyPath:join(directory,'leaf.key')},clientAuth:true}},m.factories);
+ cleanup.push(()=>host.close());
+ const response=await new Promise<{status:number;body:string}>((resolve,reject)=>{
+  const req=httpsRequest({host:'127.0.0.1',port:remotePort,path:'/remote/sync/snapshot',ca:readFileSync(join(directory,'server.crt'))},res=>{
+   const chunks:Buffer[]=[];res.on('data',chunk=>chunks.push(chunk));res.on('end',()=>resolve({status:res.statusCode??0,body:Buffer.concat(chunks).toString('utf8')}));
+  });req.once('error',reject);req.end();
+ });
+ expect(response.status).toBe(401);
+ expect(response.body).toContain('AUTH_REQUIRED');
+});
+
 it('rejects a second host using the same canonical profile and different ports before Store or recovery',async()=>{
  const directory=await mkdtemp(join(tmpdir(),'harness-profile-owner-')),first=mocks(),second=mocks();
  delete (first.factories as Partial<HostFactories>).acquireProfile;delete (second.factories as Partial<HostFactories>).acquireProfile;
@@ -34,10 +57,10 @@ it('rejects a second host using the same canonical profile and different ports b
  }finally{await firstHost.close();await rm(directory,{recursive:true,force:true,maxRetries:5,retryDelay:100});}
 });
 
-it('keeps profile ownership until every shutdown component confirms cleanup',async()=>{
+it('releases profile ownership even when shutdown cleanup fails',async()=>{
  const m=mocks(),host=await launchHost(options,m.factories);m.service.dispose.mockRejectedValueOnce(new Error('Synthetic runtime cleanup failure'));
  expect(m.factories.acquireProfile).toHaveBeenCalledOnce();
- await expect(host.close()).rejects.toThrow('Synthetic runtime cleanup failure');expect(m.profile.close).not.toHaveBeenCalled();
+ await expect(host.close()).rejects.toThrow('Synthetic runtime cleanup failure');expect(m.profile.close).toHaveBeenCalledOnce();
 });
 
 it('constructs one runtime and reports readiness only after both listeners are live',async()=>{
@@ -56,6 +79,7 @@ it('composes skill discovery with the same owner-selected installation registry 
  expect(createSkillCatalog).toHaveBeenCalledWith(m.store,{pluginRoot:selectedRoot});
  expect(m.factories.buildServer).toHaveBeenCalledWith(m.service,expect.objectContaining({skillCatalog:catalog}));
 });
+
 
 it('closes every acquired resource when the widget port cannot bind',async()=>{
  const m=mocks();m.widgets.listen.mockRejectedValueOnce(new Error('EADDRINUSE fixture'));
@@ -93,7 +117,7 @@ it('awaits protected Service construction before opening listeners or recovering
  vi.mocked(m.factories.createService).mockImplementationOnce(async()=>{await new Promise<void>(done=>{release=done;});return m.service as unknown as Awaited<ReturnType<HostFactories['createService']>>;});
  const pending=launchHost({...options,toolEffectFlags:flags},m.factories);
  try{
-  await vi.waitFor(()=>expect(m.factories.createService).toHaveBeenCalledWith(m.store,m.runtime,{toolEffectFlags:flags}));
+  await vi.waitFor(()=>expect(m.factories.createService).toHaveBeenCalledWith(m.store,m.runtime,{toolEffectFlags:flags,approvedBackendId:null,backends:[]}));
   expect(m.factories.acquireProfile).toHaveBeenCalledOnce();expect(m.factories.buildServer).not.toHaveBeenCalled();expect(m.service.recover).not.toHaveBeenCalled();expect(m.profile.close).not.toHaveBeenCalled();
   release();const host=await pending;cleanup.push(()=>host.close());expect(m.service.recover).toHaveBeenCalledOnce();
  }finally{release?.();await pending.then(host=>host.close(),()=>{});}
@@ -114,6 +138,9 @@ it('validates launch options before creating a store or binding any listener',as
  for(const invalid of [{port:0},{port:NaN},{port:65536},{widgetPort:-1},{widgetPort:4317}]){const m=mocks();await expect(launchHost({...options,...invalid},m.factories)).rejects.toThrow();expect(m.factories.createStore).not.toHaveBeenCalled();}
  expect(readHostOptions({HARNESS_DATA_DIR:'./fixture-data',HARNESS_PORT:'4417',HARNESS_WIDGET_PORT:'4418',HARNESS_DEV:'1'})).toEqual({dataDir:resolve('fixture-data'),port:4417,widgetPort:4418,dev:true});
  expect(()=>readHostOptions({HARNESS_PORT:'4317junk'})).toThrow();
+ expect(readHostOptions({HARNESS_REMOTE_HOST:'127.0.0.1',HARNESS_REMOTE_PORT:'9443',HARNESS_REMOTE_TLS_CERT:'./cert.pem',HARNESS_REMOTE_TLS_KEY:'./key.pem'}).remoteTransport).toEqual({host:'127.0.0.1',port:9443,tls:{certPath:resolve('cert.pem'),keyPath:resolve('key.pem')},clientAuth:true});
+ expect(readHostOptions({HARNESS_REMOTE_HOST:'127.0.0.1'}).remoteTransport).toBeNull();
+ expect(readHostOptions({HARNESS_FLAG_SECURITY_AUTHORITY_V1:'1',HARNESS_FLAG_AUDIT_EFFECTS_V1:'true'})).toMatchObject({capabilityFlags:{'security.authorityV1':true,'audit.effectsV1':true},toolEffectFlags:{'security.authorityV1':true,'audit.effectsV1':true}});
 });
 
 async function freePort(){const server=createServer();await new Promise<void>((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',()=>resolve());});const port=(server.address() as {port:number}).port;await new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve()));return port;}
@@ -128,15 +155,45 @@ async function launchReady(prepare?:(directory:string)=>void){
   catch(error){if(attempt>=3||!addressInUse(fixture.output()))throw error;}
  }
 }
-async function launched(env:NodeJS.ProcessEnv,prepare?:(directory:string)=>void){
+async function launched(env:NodeJS.ProcessEnv,prepare?:(directory:string)=>void,desktopToken=true){
  const dir=await mkdtemp(join(tmpdir(),'harness-desktop-host-')),token=randomBytes(32).toString('hex');let output='';
  prepare?.(dir);
- const child=fork(resolve('apps/server/main.ts'),[],{execArgv:['--import',pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],cwd:resolve('.'),env:{...process.env,HARNESS_DATA_DIR:dir,...env,HARNESS_DESKTOP_LAUNCH_TOKEN:token},silent:true});
+ const childEnv:NodeJS.ProcessEnv={...process.env,HARNESS_DATA_DIR:dir,...env,HARNESS_DESKTOP_LAUNCH_TOKEN:token};
+ if(!desktopToken)delete childEnv.HARNESS_DESKTOP_LAUNCH_TOKEN;
+ const child=fork(resolve('apps/server/main.ts'),[],{execArgv:['--import',pathToFileURL(createRequire(import.meta.url).resolve('tsx')).href],cwd:resolve('.'),env:childEnv,silent:true});
  child.stdout?.on('data',part=>output+=part);child.stderr?.on('data',part=>output+=part);
  const exited=new Promise<{code:number|null;signal:NodeJS.Signals|null}>(resolve=>child.once('exit',(code,signal)=>resolve({code,signal})));
  cleanup.push(async()=>{if(child.exitCode===null&&child.signalCode===null){child.kill();await exited;}if(relative(resolve(tmpdir()),resolve(dir))!==basename(dir)||!basename(dir).startsWith('harness-desktop-host-'))throw new Error('Refusing cleanup outside the owned test directory.');await rm(dir,{recursive:true,force:true,maxRetries:5,retryDelay:100});});
  return {child,token,dir,exited,output:()=>output};
 }
+it('warns and permits bootstrap only for a tokenless development host',async()=>{
+ const{port,widgetPort}=await pickPorts();
+ const fixture=await launched({HARNESS_DEV:'1',HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},undefined,false);
+ await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness host: http://127.0.0.1:${port}`),{timeout:25000,interval:50});
+ expect(fixture.output()).toContain('Development harness is running without a desktop launch token');
+ const boot=await fetch(`http://127.0.0.1:${port}/api/bootstrap`);
+ expect(boot.status).toBe(200);
+ expect(fixture.child.exitCode).toBeNull();
+},45000);
+
+it('generates a per-boot browser launch token for a tokenless production host',async()=>{
+ const{port,widgetPort}=await pickPorts();
+ const fixture=await launched({HARNESS_DEV:'0',HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},undefined,false);
+ const ready=await nextMessage(fixture.child,'harness.ready'),token=String(ready.token),origin=String(ready.origin);
+ expect(token).toMatch(/^[a-f0-9]{64}$/);
+ await vi.waitFor(()=>expect(fixture.output()).toContain(`Harness browser URL: ${origin}/#launch=${token}`),{timeout:10000,interval:50});
+ const denied=await fetch(origin+'/api/bootstrap');
+ expect(denied.status).toBe(403);
+ const boot=await fetch(origin+'/api/bootstrap',{headers:{'x-harness-launch':token}});
+ expect(boot.status).toBe(200);
+ const stopped=nextMessage(fixture.child,'harness.stopped');fixture.child.send({type:'harness.shutdown',token});expect(await stopped).toEqual({type:'harness.stopped',token});expect((await fixture.exited).code).toBe(0);
+},35000);
+
+it('captures the desktop launch token before scrubbing it from process environment',()=>{
+ const source=readFileSync(resolve('apps/server/main.ts'),'utf8'),capture=source.indexOf('startupEnv={...process.env}'),scrub=source.indexOf('delete process.env.HARNESS_DESKTOP_LAUNCH_TOKEN'),options=source.indexOf('readHostOptions(startupEnv)');
+ expect(capture).toBeGreaterThanOrEqual(0);expect(scrub).toBeGreaterThan(capture);expect(options).toBeGreaterThan(scrub);
+});
+
 it('launches an actual isolated sidecar, authenticates HTTP and shuts down only for its launch token',async()=>{
  const{fixture,ready,port}=await launchReady();
  expect(ready).toEqual({type:'harness.ready',token:fixture.token,origin:`http://127.0.0.1:${port}`,pid:fixture.child.pid});
@@ -148,7 +205,7 @@ it('launches an actual isolated sidecar, authenticates HTTP and shuts down only 
 
 it('reports a real startup collision without adopting an unrelated HTTP service',async()=>{
  const occupied:Server=createServer();await new Promise<void>(resolve=>occupied.listen(0,'127.0.0.1',resolve));cleanup.push(()=>new Promise<void>((resolve,reject)=>occupied.close(error=>error?reject(error):resolve())));
- const running={id:'existing-task',title:'Existing owner',status:'working',runId:'owned-run',epoch:7};
+ const running={id:'existing-task',title:'Existing owner',projectName:null,createdAt:'2026-01-01T00:00:00Z',updatedAt:'2026-01-01T00:00:00Z',status:'working',runId:'owned-run',epoch:7,modelId:null,sessionPath:null};
  const widgetPort=(occupied.address() as {port:number}).port,port=await freePort();const fixture=await launched({HARNESS_PORT:String(port),HARNESS_WIDGET_PORT:String(widgetPort)},directory=>{const store=new Store(directory);store.internal('fixture.seed',null,()=>store.put('thread',running.id,running.id,running));store.close();}),error=await nextMessage(fixture.child,'harness.error');
  expect(error.token).toBe(fixture.token);expect(error.message).toMatch(/EADDRINUSE|address already in use/i);expect((await fixture.exited).code).toBe(1);expect(occupied.listening).toBe(true);
  await expect(fetch(`http://127.0.0.1:${port}/health`)).rejects.toThrow();

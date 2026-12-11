@@ -1,31 +1,35 @@
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { join } from "node:path";
 import { z } from "zod";
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from "../contracts/index.ts";
+import { sha256Hex } from "../core/hash.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow, durableStateRows } from "../storage/durable-rows.ts";
 import {
   checkpointScopeSchema,
   editReceiptV1Schema,
   type CheckpointScope,
   type EditReceiptV1,
 } from "../contracts/workspace-checkpoints.ts";
+import { readEditJournalBlob, writeEditJournalBlob } from "./edit-journal-blobs.ts";
+import { editJournalHunkAttribution, type EditJournalAttribution, type StoredEditJournalReceipt } from "./edit-journal-attribution.ts";
 
 // M08 provenance journal. Receipts are append-only Store entities written from
 // synchronous Store.internal callbacks — the host stays the sole SQLite writer
 // and no receipt writer ever awaits inside a projection callback. A structured
 // (approved) edit records a prepared marker before the write and the proven
-// receipt only after the write is confirmed; a shell window proves nothing
-// about which agent authored a line, so unattributed writes are recorded as
-// process-window evidence instead of guessing an author. Two agents editing
-// the same path keep independent receipts — the journal never merges them.
+// receipt only after the write is confirmed. Existing process-window and
+// unattributed receipts remain evidence, without proving who authored a line.
+// Two agents editing the same path keep independent receipts.
+
 
 const EDIT_JOURNAL_KIND = "workspaceEditReceipt" as const;
 const EDIT_JOURNAL_PREPARED_KIND = "workspaceEditPrepared" as const;
 
-export const sha256hex = (data: string | Buffer) => createHash("sha256").update(data).digest("hex");
+export const sha256hex = sha256Hex;
 
-interface StoredReceipt extends EditReceiptV1 {
-  journalId: string;
-}
+type StoredReceipt = StoredEditJournalReceipt;
 
 interface PreparedEdit {
   version: 1;
@@ -81,15 +85,74 @@ const preparedSchema = z.strictObject({
   owner: checkpointScopeSchema,
   repositoryId: z.string().min(1).max(200),
   path: z.string().min(1).max(1024),
-  beforeDigest: z.string().regex(/^[a-f0-9]{64}$/).nullable(),
+  beforeDigest: Sha256Hex.nullable(),
   createdAt: z.iso.datetime(),
 });
+const storedPreparedSchema = preparedSchema.extend({ consumed: z.unknown().optional() });
+const storedReceiptSchema = editReceiptV1Schema.extend({ journalId: z.string().min(1).max(200) });
+const ownedStateSchema = z.looseObject({ owner: z.unknown() });
+
+function invalidEditJournalState(): never {
+  throw new HarnessError("EDIT_JOURNAL_STORE_INVALID", "Durable edit journal state is invalid.");
+}
+function checkedEditJournalState<T>(schema: z.ZodType<T>, value: unknown): T {
+  return checkedDurableState(schema, value, invalidEditJournalState);
+}
+function storedPreparedEdit(store: Store, key: string): (PreparedEdit & { consumed?: unknown }) | null {
+  const row = durableStateRow(store, EDIT_JOURNAL_PREPARED_KIND, key, invalidEditJournalState);
+  if (!row) return null;
+  const marker = checkedEditJournalState(storedPreparedSchema, row.value);
+  if (marker.invocationId + "|" + marker.path !== key || row.threadId !== marker.owner.threadId) invalidEditJournalState();
+  return marker;
+}
+function storedReceiptRows(store: Store, scope: CheckpointScope): StoredReceipt[] {
+  return durableStateRows(store, EDIT_JOURNAL_KIND, invalidEditJournalState).flatMap(row => {
+    const parsed = storedReceiptSchema.safeParse(row.value);
+    if (!parsed.success) {
+      const owned = ownedStateSchema.safeParse(row.value);
+      const owner = owned.success ? checkpointScopeSchema.safeParse(owned.data.owner) : null;
+      if (row.threadId === scope.threadId || (owner?.success && sameScope(owner.data, scope))) invalidEditJournalState();
+      return [];
+    }
+    const receipt = parsed.data;
+    if (!sameScope(receipt.owner, scope) && row.threadId !== scope.threadId) return [];
+    if (receipt.journalId !== row.id || row.threadId !== receipt.owner.threadId) invalidEditJournalState();
+    return [receipt];
+  });
+}
+function storedPreparedRows(store: Store, scope: CheckpointScope): (PreparedEdit & { consumed?: unknown })[] {
+  return durableStateRows(store, EDIT_JOURNAL_PREPARED_KIND, invalidEditJournalState).flatMap(row => {
+    const parsed = storedPreparedSchema.safeParse(row.value);
+    if (!parsed.success) {
+      const owned = ownedStateSchema.safeParse(row.value);
+      const owner = owned.success ? checkpointScopeSchema.safeParse(owned.data.owner) : null;
+      if (row.threadId === scope.threadId || (owner?.success && sameScope(owner.data, scope))) invalidEditJournalState();
+      return [];
+    }
+    const marker = parsed.data;
+    if (!sameScope(marker.owner, scope) && row.threadId !== scope.threadId) return [];
+    if (marker.invocationId + "|" + marker.path !== row.id || row.threadId !== marker.owner.threadId) invalidEditJournalState();
+    return [marker];
+  });
+}
 
 const sameScope = (a: CheckpointScope, b: CheckpointScope) =>
   a.projectId === b.projectId && a.threadId === b.threadId && a.workingCopyId === b.workingCopyId && a.binding === b.binding;
 
 export class EditJournal {
   constructor(private readonly store: Store) {}
+
+  private get blobRoot() {
+    return join(this.store.dataDir, "journal-blobs");
+  }
+
+  writeBlob(data: Buffer): string {
+    return writeEditJournalBlob(this.blobRoot, data);
+  }
+
+  readBlob(ref: string): Buffer | null {
+    return readEditJournalBlob(this.blobRoot, ref);
+  }
 
   /** A prepared marker survives a crash between admission and the confirmed write. */
   prepareStructuredEdit(input: {
@@ -141,61 +204,11 @@ export class EditJournal {
       createdAt: new Date().toISOString(),
     });
     this.store.internal("workspace.edit.prepared.consumed", input.owner.threadId, () => {
-      const marker = this.store.get<PreparedEdit>(EDIT_JOURNAL_PREPARED_KIND, input.invocationId + "|" + input.path);
+      const marker = storedPreparedEdit(this.store, input.invocationId + "|" + input.path);
       if (marker && marker.invocationId === input.invocationId && marker.path === input.path)
         this.store.put(EDIT_JOURNAL_PREPARED_KIND, marker.invocationId + "|" + marker.path, marker.owner.threadId, { ...marker, consumed: receipt });
     });
     return receipt;
-  }
-
-  /** A process window observed a change without an attributable structured edit. */
-  recordProcessWindow(input: {
-    invocationId: string;
-    owner: CheckpointScope;
-    workspaceIdentity: string;
-    repositoryId: string;
-    path: string;
-    beforeDigest?: string | null;
-    afterDigest?: string | null;
-  }): EditReceiptV1 {
-    return this.append({
-      version: 1,
-      invocationId: input.invocationId,
-      owner: ownerParse(input.owner),
-      workspaceIdentity: input.workspaceIdentity,
-      repositoryId: input.repositoryId,
-      path: input.path,
-      beforeIdentity: null,
-      beforeDigest: input.beforeDigest ?? null,
-      afterDigest: input.afterDigest ?? null,
-      boundedBlobRefs: [],
-      attribution: "PROCESS_WINDOW_ONLY",
-      createdAt: new Date().toISOString(),
-    });
-  }
-
-  recordUnattributed(input: {
-    owner: CheckpointScope;
-    workspaceIdentity: string;
-    repositoryId: string;
-    path: string;
-    beforeDigest?: string | null;
-    afterDigest?: string | null;
-  }): EditReceiptV1 {
-    return this.append({
-      version: 1,
-      invocationId: "process:" + randomUUID(),
-      owner: ownerParse(input.owner),
-      workspaceIdentity: input.workspaceIdentity,
-      repositoryId: input.repositoryId,
-      path: input.path,
-      beforeIdentity: null,
-      beforeDigest: input.beforeDigest ?? null,
-      afterDigest: input.afterDigest ?? null,
-      boundedBlobRefs: [],
-      attribution: "UNATTRIBUTED",
-      createdAt: new Date().toISOString(),
-    });
   }
 
   private append(receipt: EditReceiptV1): EditReceiptV1 {
@@ -211,8 +224,7 @@ export class EditJournal {
   /** Conflicting receipts from different invocations stay independent and in order. */
   receipts(owner: CheckpointScope, filter?: { path?: string; repositoryId?: string }): StoredReceipt[] {
     const scope = ownerParse(owner);
-    return this.store
-      .all<StoredReceipt>(EDIT_JOURNAL_KIND)
+    return storedReceiptRows(this.store, scope)
       .filter(
         (entry) =>
           sameScope(entry.owner, scope) &&
@@ -224,8 +236,7 @@ export class EditJournal {
   /** Prepared markers never consumed by a confirmed write are recovery evidence. */
   pendingPrepared(owner: CheckpointScope): PreparedEdit[] {
     const scope = ownerParse(owner);
-    return this.store
-      .all<PreparedEdit & { consumed?: unknown }>(EDIT_JOURNAL_PREPARED_KIND)
+    return storedPreparedRows(this.store, scope)
       .filter((entry) => sameScope(entry.owner, scope) && entry.consumed === undefined);
   }
 
@@ -239,15 +250,8 @@ export class EditJournal {
     return "unattributed";
   }
 
-  /** A hunk can auto-enter a selective commit only when every receipt covering it is proven
-   *  and the live bytes still equal the newest proven postimage — a later change made
-   *  outside the journal has no receipt and stays unattributed. */
-  hunkAttribution(owner: CheckpointScope, path: string, currentDigest: string | null): "proven" | "process-window" | "unattributed" {
-    const entries = this.receipts(owner, { path });
-    if (!entries.length) return "unattributed";
-    if (entries.some((entry) => entry.attribution === "UNATTRIBUTED")) return "unattributed";
-    if (entries.some((entry) => entry.attribution === "PROCESS_WINDOW_ONLY")) return "process-window";
-    return entries[entries.length - 1]!.afterDigest === currentDigest ? "proven" : "unattributed";
+  hunkAttribution(owner: CheckpointScope, path: string, liveBytes: Buffer | null, headBytes: Buffer | null, change: { removed: Map<number, string>; added: Set<number> } | null = null, claims: Map<string, Set<number>> = new Map<string, Set<number>>(), reservedRemoved: Set<number> = new Set<number>()): EditJournalAttribution {
+    return editJournalHunkAttribution(this.receipts(owner, { path }), liveBytes, headBytes, (ref) => this.readBlob(ref), change, claims, reservedRemoved);
   }
 
   requireOwned(owner: CheckpointScope, scope: CheckpointScope): void {

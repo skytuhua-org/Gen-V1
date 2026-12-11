@@ -28,6 +28,15 @@ function transport(onInit?: (child: FakeChild, init: unknown) => void) {
   }); return { spawn, calls, children };
 }
 const wire = { uuid: 'wire-uuid', text: '[harness-input:v1] {"inputId":"input-1","inputIds":["input-1"],"threadId":"thread","runId":"run-host","epoch":3}\n{"prompt":"hello","resources":[]}', inputIds: ['input-1'] };
+type OpenCursor = typeof import('../packages/runtime-official/cursor.ts').openCursor;
+async function openNativeCursor(f: Awaited<ReturnType<typeof fixture>>, observe?: Parameters<OpenCursor>[4]) {
+  const { openCursor } = await import('../packages/runtime-official/cursor.ts');
+  const t = transport(child => child.emit('message', { type: 'ready', sessionId: 'native-session', models: [
+    { id: 'cursor-sdk/native-model', provider: 'cursor-sdk', name: 'Native' },
+  ] }));
+  const driver = await openCursor(f.ctx, t.spawn as unknown as typeof spawn, 'native-model', false, observe);
+  return { t, driver };
+}
 
 it('honors cancellation before accepting an already-settled official worker result', async () => {
   const { bounded } = await import('../packages/runtime-official/internal.ts');
@@ -39,6 +48,74 @@ it('honors cancellation before accepting an already-settled official worker resu
   await expect(bounded(Promise.reject(new Error('old failure')), 1000, 'worker timeout', controller.signal)).rejects.toBe(reason);
 });
 describe('Cursor official worker facade', () => {
+  it.each(['sync', 'async'] as const)('reports an owned terminal aggregate once if the private observer fails %s', async failure => {
+    const f = await fixture();
+    const observe = vi.fn(() => {
+      const error = new Error('private observer stopped');
+      if (failure === 'async') return Promise.reject(error);
+      throw error;
+    });
+    const { t, driver } = await openNativeCursor(f, observe);
+    const child = t.children[0];
+    const frame = {
+      type: 'usage-evidence', uuid: wire.uuid, sessionId: 'native-session', outcome: 'completed', source: 'sdk_session_aggregate',
+      raw: { input: 20, output: 7, cacheRead: 9, cacheWrite: 0, reasoning: 3, reportedCost: 900 },
+      model: 'wrong-sdk-model', account: 'wrong-sdk-account', text: 'private SDK text',
+    };
+    try {
+      await driver.submit(wire);
+      child.emit('message', { type: 'receipt', uuid: wire.uuid, sessionId: 'native-session', text: wire.text });
+      child.emit('message', { ...frame, uuid: 'foreign-wire' });
+      child.emit('message', { ...frame, sessionId: 'foreign-session' });
+      child.emit('message', { ...frame, source: 'provider_response' });
+      child.emit('message', frame);
+      child.emit('message', frame);
+      child.emit('message', { type: 'usage', uuid: wire.uuid, inputTokens: 7, outputTokens: 2 });
+      child.emit('message', { type: 'settled' });
+      await vi.waitFor(() => expect(f.events.some(event => event.type === 'settled')).toBe(true));
+      expect(observe).toHaveBeenCalledExactlyOnceWith({
+        wireId: wire.uuid, attemptId: expect.stringMatching(/^[\da-f-]{36}$/), phase: 'foreground', attemptScope: 'unresolved',
+        dispatch: 'dispatch_uncertain', outcome: 'completed', source: 'sdk_session_aggregate', format: 'unknown',
+        raw: { input: 20, output: 7, cacheRead: 9, cacheWrite: 0, reasoning: 3, reportedCost: null },
+        measurementRef: 'cursor-sdk@1.0.38:run.wait.usage',
+      });
+      expect(f.events).toMatchObject([{ type: 'usage', usage: { inputTokens: 7, outputTokens: 2, cost: null } }, { type: 'settled' }]);
+      f.revoke();
+      child.emit('message', frame);
+      await new Promise(done => setImmediate(done));
+      expect(observe).toHaveBeenCalledOnce();
+    } finally { await driver.close(); }
+  });
+
+  it('keeps counters unavailable when a submitted wire lacks a canonical owned receipt', async () => {
+    const f = await fixture();
+    const observe = vi.fn();
+    const { t, driver } = await openNativeCursor(f, observe);
+    try {
+      await driver.submit(wire);
+      t.children[0].emit('message', { type: 'usage-evidence', uuid: wire.uuid, sessionId: 'native-session',
+        outcome: 'completed', source: 'sdk_session_aggregate', raw: { input: 100, output: 5 } });
+      await vi.waitFor(() => expect(observe).toHaveBeenCalledOnce());
+      expect(observe).toHaveBeenCalledWith(expect.objectContaining({ attemptScope: 'unresolved', source: 'unavailable',
+        raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null, reportedCost: null } }));
+    } finally { await driver.close(); }
+  });
+
+  it('ignores a usage frame arriving after the owner was revoked while its wire was active', async () => {
+    const f = await fixture();
+    const observe = vi.fn();
+    const { t, driver } = await openNativeCursor(f, observe);
+    try {
+      await driver.submit(wire);
+      f.revoke();
+      t.children[0].emit('message', { type: 'usage-evidence', uuid: wire.uuid, sessionId: 'native-session',
+        outcome: 'completed', source: 'sdk_session_aggregate', raw: { input: 100, output: 5 } });
+      await new Promise(done => setImmediate(done));
+      expect(observe).not.toHaveBeenCalled();
+      expect(f.events).toEqual([]);
+    } finally { await driver.close(); }
+  });
+
   it.each(['stdout','stderr'] as const)('contains Cursor %s errors and settles even when the error observer throws',async stream=>{
     const {openCursor}=await import('../packages/runtime-official/cursor.ts');
     const f=await fixture(),t=transport(child=>child.emit('message',{type:'ready',sessionId:'native-session',models:[{id:'cursor-sdk/native-model',provider:'cursor-sdk',name:'Native'}]}));
@@ -68,9 +145,8 @@ describe('Cursor official worker facade', () => {
     delete process.env.CURSOR_API_KEY; delete process.env.CURSOR_BACKEND_URL; delete process.env.NODE_OPTIONS;
   });
   it('accepts only current canonical receipts and suppresses all late events after settlement', async () => {
-    const { openCursor } = await import('../packages/runtime-official/cursor.ts');
-    const f = await fixture(); const t = transport(child => child.emit('message', { type: 'ready', sessionId: 'native-session', models: [{ id: 'cursor-sdk/native-model', provider: 'cursor-sdk', name: 'Native' }] }));
-    const driver = await openCursor(f.ctx, t.spawn as unknown as typeof spawn, 'native-model'); await driver.submit(wire);
+    const f = await fixture();
+    const { t, driver } = await openNativeCursor(f); await driver.submit(wire);
     expect(f.ctx.observed).not.toHaveBeenCalled();
     t.children[0].emit('message', { type: 'receipt', sessionId: 'native-session', uuid: wire.uuid, text: wire.text.replace('run-host', 'wrong-run') });
     await new Promise(done => setImmediate(done)); expect(f.ctx.observed).not.toHaveBeenCalled();

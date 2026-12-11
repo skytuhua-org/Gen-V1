@@ -76,3 +76,103 @@ it('leaves fresh overflow pending rather than claiming items not returned to the
   expect(new Set([...first, ...next].map(item => item.id)).size).toBe(31);
   expect(reopened.claimDelivery().items).toEqual([]);
 });
+
+
+it('fails closed instead of trusting a malformed stored attention row', () => {
+  const {store, attention} = setup();
+  attention.read();
+  const request = question('thread-a');
+  store.internal('fixture.request', request.threadId, () => store.put('request', request.id, request.threadId, request));
+  const item = attention.read().items[0]!;
+  const row = store.get<Record<string, unknown>>('attentionItem', item.id)!;
+  store.internal('fixture.corrupt-attention', item.threadId, () => store.put('attentionItem', item.id, item.threadId, {...row, pending: 'yes'}));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+  expect(() => attention.claimDelivery()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a stored attention row key does not match its durable identity', () => {
+  const {store, attention} = setup();
+  attention.read();
+  const request = question('thread-a');
+  store.internal('fixture.request', request.threadId, () => store.put('request', request.id, request.threadId, request));
+  const item = attention.read().items[0]!;
+  const row = store.get<Record<string, unknown>>('attentionItem', item.id)! as {item: Record<string, unknown>};
+  store.internal('fixture.mismatched-attention-key', item.threadId, () => store.put('attentionItem', item.id, item.threadId, {
+    ...row, item: {...row.item, id: 'different-attention-item'},
+  }));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed instead of skipping or trusting a malformed run-failure row', () => {
+  const {store, attention, thread} = setup();
+  store.internal('fixture.corrupt-run-failure', thread.id, () => store.put('runFailure', 'bad-row', thread.id, {
+    threadId: thread.id, runId: 42, epoch: 1, projectId: thread.projectId ?? null, occurredAt: new Date().toISOString(),
+  }));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a run-failure body names a different thread than its SQL custody', () => {
+  const {store, attention, thread} = setup();
+  store.internal('fixture.cross-custody-run-failure', thread.id, () => store.put('runFailure', 'run-cross-custody', thread.id, {
+    threadId: 'other-thread', runId: 'run-cross-custody', epoch: 1, projectId: thread.projectId ?? null, occurredAt: new Date().toISOString(),
+  }));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+it('fails closed when a stored attention row names a different thread than its SQL custody', () => {
+  const {store, attention} = setup();
+  const request = question('thread-a');
+  store.internal('fixture.request', request.threadId, () => store.put('request', request.id, request.threadId, request));
+  const item = attention.read().items[0]!;
+  const row = store.get<Record<string, unknown>>('attentionItem', item.id)! as {item: Record<string, unknown>};
+  store.internal('fixture.cross-custody-attention', 'other-thread', () => store.put('attentionItem', item.id, 'other-thread', row));
+  expect(() => attention.read()).toThrowError(expect.objectContaining({code: 'ATTENTION_STORE_INVALID'}));
+});
+
+
+it('fails closed when the attention initialization marker has contradictory durable custody', () => {
+  const {store, attention} = setup();
+  attention.read();
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','attentionMeta','initialized');
+  expect(() => attention.read()).not.toThrow();
+});
+
+it('refuses malformed or cross-custody runtime-intent evidence as suppression', () => {
+  const malformed = setup();
+  const failure={threadId:malformed.thread.id,runId:'run-bad',epoch:1,projectId:malformed.thread.projectId ?? null,occurredAt:new Date().toISOString()};
+  malformed.store.internal('fixture.failure-and-intent',malformed.thread.id,()=>{
+    malformed.store.put('runFailure',failure.runId,malformed.thread.id,failure);
+    malformed.store.put('runtimeIntent',failure.runId,malformed.thread.id,{kind:42});
+  });
+  expect(malformed.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
+
+  const incomplete = setup();
+  incomplete.store.internal('fixture.incomplete-intent',incomplete.thread.id,()=>{
+    incomplete.store.put('runFailure',failure.runId,incomplete.thread.id,{...failure,threadId:incomplete.thread.id,projectId:incomplete.thread.projectId ?? null});
+    incomplete.store.put('runtimeIntent',failure.runId,incomplete.thread.id,{kind:'compaction'});
+  });
+  expect(incomplete.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
+
+  const suppressed = setup();
+  suppressed.store.internal('fixture.valid-compaction',suppressed.thread.id,()=>{
+    suppressed.store.put('runFailure',failure.runId,suppressed.thread.id,{...failure,threadId:suppressed.thread.id,projectId:suppressed.thread.projectId ?? null});
+    suppressed.store.put('runtimeIntent',failure.runId,suppressed.thread.id,{kind:'compaction',previousStatus:'working'});
+  });
+  expect(suppressed.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(false);
+
+  const foreign = setup();
+  foreign.store.internal('fixture.foreign-compaction',foreign.thread.id,()=>{
+    foreign.store.put('runFailure',failure.runId,foreign.thread.id,{...failure,threadId:foreign.thread.id,projectId:foreign.thread.projectId ?? null});
+    foreign.store.put('runtimeIntent',failure.runId,foreign.thread.id,{kind:'compaction',previousStatus:'working'});
+  });
+  foreign.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread','runtimeIntent',failure.runId);
+  expect(foreign.attention.read().items.some(item=>item.kind==='thread-failed')).toBe(true);
+});
+
+it('does not project notification preferences from foreign-custody settings', () => {
+  const {store, attention} = setup();
+  store.internal('fixture.settings', null, () => store.put('settings', 'global', null, {theme: 'dark', modelId: null, preferences: {notificationVolume: 0.17}}));
+  expect(attention.claimDelivery().preferences.volume).toBe(0.17);
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'settings', 'global');
+  expect(attention.claimDelivery().preferences.volume).not.toBe(0.17);
+});

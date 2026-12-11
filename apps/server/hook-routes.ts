@@ -6,9 +6,9 @@ import {hookSchema,type Hook,type HooksView} from '../../packages/contracts/hook
 import {hookSettingsFor} from '../../packages/core/hook-settings.ts';
 
 /** Dedicated authenticated write path: hook commands never enter Store.command or plug-in RPC. */
-export const HOOK_COVERAGE={covered:['Host tool calls (main and side conversations)','Planning child tool calls','Approved operation dispatch (op:*)'],notCovered:['Tools a model runtime executes natively (Hermes skill_tool/shared_skill_tool)','Trusted plug-in internal sub-effects','Pi built-in tools (bash, read, write, edit)']};
+const HOOK_COVERAGE={covered:['Host tool calls (main and side conversations)','Planning child tool calls','Approved operation dispatch (op:*)'],notCovered:['Tools a model runtime executes natively (Hermes skill_tool/shared_skill_tool)','Trusted plug-in internal sub-effects','Pi built-in tools (bash, read, write, edit)']};
 /** The Service-owned runner, so hook activity and Test results share lastRuns. */
-export function hookRunnerFor(service:Service){return service.hookRunner;}
+function hookRunnerFor(service:Service){return service.hookRunner;}
 const testInput=z.strictObject({id:hookSchema.shape.id.optional(),hook:hookSchema.omit({id:true}).extend({id:hookSchema.shape.id.optional()}).optional()});
 
 export function registerHookRoutes(app:FastifyInstance,service:Service){

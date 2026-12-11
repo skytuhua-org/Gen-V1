@@ -23,9 +23,28 @@ async function fixture(page: Page, differentSizes = false) {
   return { ...host, requests: () => requests, deny() { denied = true; }, allow() { denied = false; }, hold() { delayed = new Promise<void>(resolve => { release = resolve; }); }, release() { release(); } };
 }
 const ready = async (page: Page) => { await bootstraps.get(page); await expect(page.locator('html')).toHaveAttribute('data-motion', /^(system|reduced|off)$/); await expect(page.getByRole('slider', { name: 'Comparison position', exact: true })).toBeEnabled(); };
+
+test('malformed registry props render the existing fallback instead of throwing', async ({ page }) => {
+  const spec = { root: 'compare', elements: { compare: { type: 'ImageCompare', props: { beforeResourceId: null, afterResourceId: 'after', stateKey: 'comparison' } } } } as unknown as Parameters<typeof taskFixture>[0];
+  const snapshot = taskFixture(spec); await serveTaskFixture(page, snapshot); await page.goto('/');
+  await expect(page.getByRole('status').filter({ hasText: 'Choose two granted images to compare.' })).toBeVisible();
+  await expect(page.getByText('Choose two granted images to compare.', { exact: true })).toBeVisible();
+});
+
 test('another pointer losing capture cannot end the active comparison drag', async ({ page }) => {
   await fixture(page); await page.goto('/'); await ready(page);
-  const stage = page.locator('.image-compare-stage'), slider = page.getByRole('slider', { name: 'Comparison position', exact: true }), bounds = (await stage.boundingBox())!;
+  const stage = page.locator('.image-compare-stage'), slider = page.getByRole('slider', { name: 'Comparison position', exact: true });
+  const bounds = await stage.evaluate(async node => {
+    const measure = () => { const rect = node.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height }; };
+    let previous = '', stable = 0;
+    for (let frame = 0; frame < 180; frame++) {
+      const current = measure(), key = JSON.stringify(current);
+      stable = key === previous ? stable + 1 : 0;
+      if (stable >= 2) return current;
+      previous = key; await new Promise(requestAnimationFrame);
+    }
+    return measure();
+  });
   await page.mouse.move(bounds.x + bounds.width * .3, bounds.y + bounds.height * .5); await page.mouse.down();
   await stage.dispatchEvent('pointerdown', { pointerId: 77, pointerType: 'touch', isPrimary: true, button: 0, bubbles: true });
   await stage.dispatchEvent('lostpointercapture', { pointerId: 77, pointerType: 'touch', bubbles: true });

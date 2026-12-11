@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { codeOf } from './fixtures/harness-error.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -16,7 +17,6 @@ import {
   type ControlTargetIdentityV1,
   type InteractiveGrantV1,
 } from '../packages/contracts/interactive-control.ts';
-import { HarnessError } from '../packages/contracts/index.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
 
 const cleanup: (() => void)[] = [];
@@ -27,9 +27,6 @@ afterEach(() => {
   __setCapabilityFlagForTests('control.selectedDesktopV1', undefined);
 });
 
-const codeOf = (fn: () => unknown): string | null => {
-  try { fn(); return null; } catch (error) { return error instanceof HarnessError ? error.code : 'UNEXPECTED'; }
-};
 const owner: ToolOwner = { threadId: 'thread-1', runId: null, epoch: 0, projectId: 'p1', workspaceId: 'w1', accountBinding: 'acct-1' };
 const tab: ControlTargetIdentityV1 = { kind: 'BROWSER_TAB', creationIdentity: 'browser-target-7a9c', sessionIdentity: 'browser-session-01', origin: 'https://app.example' };
 const app: ControlTargetIdentityV1 = { kind: 'APPLICATION', creationIdentity: 'process-created-1699', sessionIdentity: 'desktop-session-02', origin: null };
@@ -169,6 +166,27 @@ describe('M16-S03 target revalidation at each action', () => {
     expect(codeOf(() => host.authorizeAction(revoked, 'CLICK', 0))).toBe('CAPABILITY_DENIED');
   });
 
+  it('a missing durable grant row revokes caller-held authority', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    expect(host.validateTarget(grant, tab, 'https://app.example')).toBe('ACTIVE');
+    expect(codeOf(() => host.authorizeAction(grant, 'CLICK'))).toBeNull();
+    store.internal('fixture.remove-grant', owner.threadId, () => store.remove('interactiveGrant', grant.grantId));
+    expect(host.validateTarget(grant, tab, 'https://app.example')).toBe('REVOKED');
+    expect(codeOf(() => host.authorizeAction(grant, 'CLICK'))).toBe('CAPABILITY_DENIED');
+    expect(codeOf(() => host.authorizeAction(grant, 'CAPTURE'))).toBe('CAPABILITY_DENIED');
+  });
+
+  it('a nonzero stored revocation generation is revoked even when the caller passes it', () => {
+    const { host, registry, now } = fixture();
+    const grant = granted(host, registry);
+    const revoked = host.revoke(grant.grantId);
+    expect(revoked.revocationGeneration).toBe(1);
+    expect(grantState(revoked, now.value, 1)).toBe('REVOKED');
+    expect(host.validateTarget(grant, tab, 'https://app.example')).toBe('REVOKED');
+    expect(codeOf(() => host.authorizeAction(grant, 'CLICK', 1))).toBe('CAPABILITY_DENIED');
+  });
+
   it('never accepts an unreported origin for a grant that declares allowed origins', () => {
     const { host, registry } = fixture();
     const grant = granted(host, registry);
@@ -246,5 +264,37 @@ describe('M16 blocked-state mapping', () => {
     const calls: string[] = [];
     expect(codeOf(() => host.listTargets('CONSENTED_EXISTING_TAB', reg => { calls.push(reg.driverId); return []; }))).toBe('DRIVER_UNAVAILABLE');
     expect(calls).toEqual([]);
+  });
+});
+
+
+describe('durable interactive control state validation', () => {
+  it('fails closed on malformed grant and consent rows', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    const stored = store.get<Record<string, unknown>>('interactiveGrant', grant.grantId)!;
+    store.internal('fixture.corrupt-grant', owner.threadId, () => store.put('interactiveGrant', grant.grantId, owner.threadId, { ...stored, revocationGeneration: 'zero' }));
+    expect(codeOf(() => host.activeGrant(owner.threadId))).toBe('CONTROL_STORE_INVALID');
+  });
+
+  it('fails closed when a consent key does not match its durable identity', () => {
+    const { store, host } = fixture();
+    const consent = host.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: ['CLICK'] });
+    const stored = store.get<Record<string, unknown>>('controlConsent', consent.consentId)!;
+    store.internal('fixture.corrupt-consent', owner.threadId, () => store.put('controlConsent', consent.consentId, owner.threadId, { ...stored, consentId: 'different-consent' }));
+    expect(codeOf(() => host.pendingConsent(owner.threadId))).toBe('CONTROL_STORE_INVALID');
+  });
+
+  it('fails closed when grant or consent SQL custody contradicts its owner', () => {
+    const { store, host, registry } = fixture();
+    const grant = granted(host, registry);
+    store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'interactiveGrant', grant.grantId);
+    expect(codeOf(() => host.revoke(grant.grantId))).toBe('CONTROL_STORE_INVALID');
+
+    const clean = fixture();
+    clean.registry.register(registration());
+    const consent = clean.host.requestConsent(owner, { mode: 'CONSENTED_EXISTING_TAB', observe: true, operations: ['CLICK'] });
+    clean.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'controlConsent', consent.consentId);
+    expect(codeOf(() => clean.host.grant(consent.consentId, owner, tab, device))).toBe('CONTROL_STORE_INVALID');
   });
 });

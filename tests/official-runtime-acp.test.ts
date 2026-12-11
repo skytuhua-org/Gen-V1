@@ -8,6 +8,7 @@ import type { RuntimeEvent, StartRun } from '../packages/contracts/index.ts';
 import { createOfficialRuntime, officialRuntimeHome } from '../packages/runtime-official/index.ts';
 import { encodeInput } from '../packages/runtime-pi/input-envelope.ts';
 import { openManifest, saveManifest } from '../packages/runtime-official/manifest.ts';
+import { PLANNING_CHILD_SYSTEM_PROMPT, SIDE_SYSTEM_PROMPT } from '../packages/runtime-pi/tool-definitions.ts';
 
 const run = (extra: Partial<StartRun> = {}): StartRun => ({ threadId: 'thread', runId: 'run-1', epoch: 1, modelId: 'gemini-cli/official-model', inputId: 'input-1', prompt: 'hello', resources: [], sessionPath: null, ...extra });
 async function data(auth = 'oauth-personal') {
@@ -64,6 +65,15 @@ describe('official Gemini CLI ACP runtime', () => {
       expect(settings.mcp.allowed).toEqual([]);expect(settings.mcpServers).toEqual({});expect(settings.tools.core).toEqual(['mcp_host_no_tools']);expect(system).toContain('text-model transport for Hermes');expect(system).not.toContain('ui_present');
       const content='<tool_call>{"name":"skill_manage"}</tool_call>\n日本語';fake.children[0].update({sessionUpdate:'agent_message_chunk',content:{type:'text',text:content}});fake.children[0].reply(fake.messages.find(message=>message.method==='session/prompt')!, {stopReason:'end_turn'});
       await vi.waitFor(()=>expect(events.some(event=>event.type==='assistant.message'&&event.content===content)).toBe(true));expect(onTool).not.toHaveBeenCalled();
+    }finally{await runtime.dispose();}
+  });
+  it.each([['planning_child',PLANNING_CHILD_SYSTEM_PROMPT],['side',SIDE_SYSTEM_PROMPT]] as const)('writes the %s profile prompt for Gemini',async(toolProfile,systemPrompt)=>{
+    const fake=acp({holdPrompt:true}),runtime=createOfficialRuntime({dataDir:await data()},{spawn:fake.spawn});
+    runtime.configure({onEvent:()=>{},onTool:async()=>null});
+    try{
+      await runtime.start(run({toolProfile}));
+      await vi.waitFor(()=>expect(fake.calls).toHaveLength(1));
+      await expect(readFile(fake.calls[0].settings.env!.GEMINI_SYSTEM_MD,'utf8')).resolves.toBe(systemPrompt);
     }finally{await runtime.dispose();}
   });
   it.each(['stdout','stderr'] as const)('settles an active Gemini %s failure even when the error observer throws',async stream=>{

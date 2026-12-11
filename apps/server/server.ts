@@ -1,12 +1,15 @@
 import Fastify from "fastify";
-import { randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
-import { readFile, stat, readdir, lstat } from "node:fs/promises";
+import fastifyRateLimit from "@fastify/rate-limit";
+import type { Socket } from "node:net";
+import { randomBytes, randomUUID } from "node:crypto";
+import { stat, readdir, lstat } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { readBoundFile, withResourceGrant } from "../../packages/core/file-access.ts";
+import { readPackageVersion } from "./package-metadata.ts";
 import { resolve, extname, basename, join } from "node:path";
 import { z } from "zod";
 import { Service } from "../../packages/core/service.ts";
-import { HarnessError, type ArtifactRecord, type ResourceGrant, type Snapshot } from "../../packages/contracts/index.ts";
+import { HarnessError, type Snapshot } from "../../packages/contracts/index.ts";
 import {getPreferences,preferencesSchema,type UiPreferences} from '../../packages/contracts/preferences.ts';
 import { inside } from "../../packages/core/security.ts";
 import { GENERATED_APPS_ENABLED } from "../../packages/core/widgets.ts";
@@ -33,6 +36,7 @@ import {registerAgentWorkRoutes} from './agent-work-routes.ts';
 import {registerShellReadRoutes} from './shell-read-routes.ts';
 import {registerConversationReadRoutes} from './conversation-read-routes.ts';
 import {registerToolEffectReadRoutes} from './tool-effect-read-routes.ts';
+import {registerToolProgramRoutes} from './tool-program-routes.ts';
 import {DevicePairingHost, registerDevicePairingRoutes} from './device-pairing.ts';
 import {ReadSyncHost} from '../../packages/core/read-sync.ts';
 import {registerProjectMemoryRoutes} from './project-memory-routes.ts';
@@ -43,10 +47,15 @@ import {SessionBranchReadModels} from '../../packages/core/session-branches.ts';
 import {registerSessionBranchReadRoutes} from './session-branch-routes.ts';
 import {ToolEffectReadModels} from '../../packages/core/tool-effect-read-models.ts';
 import {readCompactionModelRequests} from '../../packages/core/compaction-model-requests.ts';
-import {verificationPanelModel} from '../../packages/core/verification-read-models.ts';
+import {archivedThreadPresent,readArtifactAuthority,readArtifactVersionAuthority,messageContentIncludes,readResourceGrantAuthority,readThreadAuthority} from './server-durable-state.ts';
+import {registeredCapabilityFlags} from '../../packages/core/capability-flags.ts';
 import {VerificationArtifactStore} from '../../packages/core/verification-artifacts.ts';
+import {buildThreadExport} from '../../packages/core/thread-export.ts';
+import {renderThreadMarkdown, slugFilename, THREAD_EXPORT_MAX_BYTES} from '../../packages/core/thread-markdown.ts';
+import {homedir} from 'node:os';
 import {AgentProjection} from '../../packages/agent-projection/index.ts';
 import type {PersonalAgentInventory} from '../../packages/contracts/agent-inventory.ts';
+import {registerDesktopSessionSecurity} from './session-security.ts';
 
 type Mount = { artifactId: string; revision: number; expiresAt: number };
 const shellPreferencesSchema=z.object({...preferencesSchema.shape,keybindings:z.object(preferencesSchema.shape.keybindings.shape)});
@@ -56,67 +65,54 @@ const commandSchema = z.object({ id: z.string().min(1).max(200).regex(/^[a-zA-Z0
 const mime = (path: string) => ({ ".html": "text/html", ".js": "text/javascript", ".mjs": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".woff2": "font/woff2", ".woff": "font/woff", ".pdf": "application/pdf", ".json": "application/json", ".txt": "text/plain", ".md": "text/plain", ".csv": "text/csv" })[extname(path).toLowerCase()] ?? "application/octet-stream";
 // Build output resolves beside this module; the launch directory is not trusted input.
 const assets = fileURLToPath(new URL("../..", import.meta.url));
+const TRUSTED_RUNTIME_ASSET_MAX_BYTES = 8 * 1024 * 1024;
+const STATIC_WEB_ASSET_MAX_BYTES = 32 * 1024 * 1024;
 
 export async function buildServer(service: Service, options: ServerOptions) {
   const app = Fastify({ logger: false, bodyLimit: 29 * 1024 * 1024 });
-  const sessions = new Map<string, { csrf: string; expiresAt: number }>();
+  // Node's server.close() ends only sockets idle after a completed request. A
+  // browser's preconnected socket, or one whose response ends during shutdown,
+  // would otherwise hold close() open until the client drops it.
+  const openRequests = new Map<Socket, number>();
+  let closing = false;
+  app.server.on("connection", (socket: Socket) => {
+    openRequests.set(socket, 0);
+    socket.once("close", () => openRequests.delete(socket));
+  });
+  app.server.on("request", (request, response) => {
+    const socket = request.socket;
+    openRequests.set(socket, (openRequests.get(socket) ?? 0) + 1);
+    response.once("close", () => {
+      const remaining = (openRequests.get(socket) ?? 1) - 1;
+      openRequests.set(socket, remaining);
+      if (closing && remaining === 0) socket.end();
+    });
+  });
   let snapshotCache: { seq: number; json: string } | undefined;
   const credentials=new SessionCredentials(service.store);
   app.addHook('onClose',async()=>{snapshotCache=undefined;return credentials.dispose();});
   const mounts = options.mounts ?? new Map<string, Mount>();
   const widgetPort = options.widgetPort ?? 4318;
-  const origins = new Set(["http://127.0.0.1:" + options.port, "http://localhost:" + options.port, ...(options.dev ? ["http://127.0.0.1:5173", "http://localhost:5173"] : [])]);
-  const hosts = new Set(["127.0.0.1:" + options.port, "localhost:" + options.port]);
   const streams = new Map<import("node:http").ServerResponse, () => void>();
   app.setErrorHandler((error, _request, reply) => {
     const known = error instanceof HarnessError, malformed = error instanceof z.ZodError || error instanceof URIError;
     const native = typeof (error as { statusCode?: unknown }).statusCode === "number" ? (error as { statusCode: number }).statusCode : undefined;
-    const code = known ? error.code : malformed ? "INVALID_INPUT" : native === 413 ? "RESOURCE_LIMIT" : "HOST_ERROR";
-    const status = code === "NOT_FOUND" ? 404 : ["CAPABILITY_DENIED", "AUTH_REQUIRED"].includes(code) ? 403 : known || malformed ? 400 : native !== undefined && native >= 400 && native < 500 ? native : 500;
-    const message = known ? error.message : error instanceof z.ZodError ? "Command envelope is invalid" : error instanceof URIError ? "The request path is invalid" : code === "RESOURCE_LIMIT" ? "The request exceeds its byte limit" : "The host could not complete this request";
+    const code = native === 429 ? "RATE_LIMITED" : known ? error.code : malformed ? "INVALID_INPUT" : native === 413 ? "RESOURCE_LIMIT" : "HOST_ERROR";
+    const status = code === "NOT_FOUND" ? 404 : code === "EXPORT_TOO_LARGE" ? 413 : ["CAPABILITY_DENIED", "AUTH_REQUIRED"].includes(code) ? 403 : known || malformed ? 400 : native !== undefined && native >= 400 && native < 500 ? native : 500;
+    const message = native === 429 ? "Too many requests. Wait before retrying." : known ? error.message : error instanceof z.ZodError ? "Command envelope is invalid" : error instanceof URIError ? "The request path is invalid" : code === "RESOURCE_LIMIT" ? "The request exceeds its byte limit" : "The host could not complete this request";
     reply.code(status).send({ error: { code, message, ...(known && error.details ? { details: error.details } : {}) } });
   });
-  app.addHook("onRequest", async (request, reply) => {
-    reply.header("X-Content-Type-Options", "nosniff").header("Referrer-Policy", "no-referrer");
-    if(/^\/api\/artifacts\/[^/?]+\/credentials\//.test(request.url))reply.header('Cache-Control','no-store');
-    if (!hosts.has(String(request.headers.host))) return reply.code(403).send({ error: { code: "INVALID_HOST", message: "Host is not allowed" } });
-    const origin = request.headers.origin;
-    if (origin && !origins.has(String(origin))) return reply.code(403).send({ error: { code: "INVALID_ORIGIN", message: "Origin is not allowed" } });
-    if (!request.url.startsWith("/api/") || request.url.split("?")[0] === "/api/bootstrap") return;
-    const cookie = /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(request.headers.cookie ?? "")?.[1];
-    const session = cookie ? sessions.get(cookie) : undefined;
-    if (!session || session.expiresAt < Date.now()) return reply.code(401).send({ error: { code: "AUTH_REQUIRED", message: "Reconnect to the local host" } });
-    if (request.method !== "GET" && request.method !== "HEAD") {
-      const csrf = Buffer.from(String(request.headers["x-harness-csrf"] ?? "")), expected = Buffer.from(session.csrf);
-      if (csrf.length !== expected.length || !timingSafeEqual(csrf, expected)) return reply.code(403).send({ error: { code: "CSRF_REQUIRED", message: "Refresh the local session before sending commands" } });
-    }
-  });
-  app.get("/api/bootstrap", async (request, reply) => {
-    // Desktop launches share a per-boot secret; without it any local process
-    // could mint a session and drive commands and terminals.
-    if (options.launchToken) {
-      const presented = request.headers["x-harness-launch"];
-      const expected = Buffer.from(options.launchToken);
-      const supplied = typeof presented === "string" ? Buffer.from(presented) : Buffer.alloc(0);
-      if (supplied.length !== expected.length || !timingSafeEqual(supplied, expected)) return reply.code(403).send({ error: { code: "LAUNCH_TOKEN_REQUIRED", message: "Open Gen V1 from its desktop app to connect to this host." } });
-    }
-    const existing = /(?:^|;\s*)harness_session=([a-f0-9]+)/.exec(request.headers.cookie ?? "")?.[1];
-    let token = existing, session = token ? sessions.get(token) : undefined;
-    if (!session || session.expiresAt < Date.now()) { token = randomBytes(32).toString("hex"); session = { csrf: randomBytes(32).toString("hex"), expiresAt: Date.now() + 24 * 60 * 60 * 1000 }; sessions.set(token, session); }
-    if (sessions.size > 1000) {
-      for (const [key, entry] of sessions) if (entry.expiresAt < Date.now()) sessions.delete(key);
-      while (sessions.size > 1000) sessions.delete(sessions.keys().next().value!);
-    }
-    reply.header("Set-Cookie", "harness_session=" + token + "; Path=/; HttpOnly; SameSite=Strict; Max-Age=86400").header("Cache-Control", "no-store");
-    return { csrfToken: session.csrf, widgetOrigin: "http://localhost:" + widgetPort };
-  });
-  registerPluginRoutes(app,options.plugins,'http://127.0.0.1:'+options.port,()=>service.store.snapshot().settings.theme,options.pluginError,options.admitPluginRequest,options.isolatedExtensions);
+  // Precise workload budgets below remain authoritative; this is a coarse per-socket ceiling.
+  await app.register(fastifyRateLimit, { max: 5000, timeWindow: "1 minute" });
+  const liveSession = registerDesktopSessionSecurity(app, { port: options.port, dev: options.dev, launchToken: options.launchToken, widgetPort });
+  registerPluginRoutes(app,options.plugins,'http://127.0.0.1:'+options.port,()=>service.store.snapshot().settings.theme,options.pluginError,options.admitPluginRequest,options.isolatedExtensions,request=>liveSession(request)!==undefined);
   app.get('/api/shell-settings',async(_request,reply)=>{
     reply.header('Cache-Control','no-store');
     const settings=service.store.get<Snapshot['settings']>('settings','global')??{theme:'dark',modelId:null};
     let preferences:UiPreferences;try{preferences=shellPreferencesSchema.parse(getPreferences(settings));}catch{preferences=shellPreferencesSchema.parse(getPreferences({}));}
-    return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences};
+    return{theme:settings.theme==='light'||settings.theme==='system'?settings.theme:'dark',preferences,flags:registeredCapabilityFlags()};
   });
+  registerToolProgramRoutes(app, service);
   app.get("/api/snapshot", async (_request, reply) => {
     const seq = service.store.sequence;
     let json = snapshotCache?.seq === seq ? snapshotCache.json : undefined;
@@ -132,7 +128,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params, { beforeId, limit } = request.query;
     if ((beforeId !== undefined && typeof beforeId !== 'string') || (limit !== undefined && typeof limit !== 'string')) throw new HarnessError('INVALID_INPUT', 'Message paging parameters must be single values');
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     if (limit !== undefined && (!limit || /\D/.test(limit.replace(/^[+-]/, '')))) throw new HarnessError('INVALID_INPUT', 'Choose a valid message page size');
     const parsed = limit === undefined ? 200 : Number(limit);
     if (!Number.isSafeInteger(parsed)) throw new HarnessError('INVALID_INPUT', 'Choose a valid message page size');
@@ -143,7 +139,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/snapshot', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params, thread = service.store.get<Snapshot['threads'][number]>('thread', id);
-    if (!thread || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!thread || !readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     const usage = service.store.get<{ value: unknown }>('usage', id)?.value;
     return {
       seq: service.store.sequence,
@@ -156,11 +152,26 @@ export async function buildServer(service: Service, options: ServerOptions) {
       operations: service.store.all('operation', id),
       resources: service.store.all('resource', id),
       memory: service.store.all('taskMemory', id),
+      turnTimings: service.store.all('turnTiming', id),
       usage: usage === undefined ? {} : { [id]: usage },
       modelRequests: { [id]: service.store.all<{ value: unknown }>('modelRequest', id).map(item => item.value) },
       settings: { theme: 'dark', modelId: null },
       activeThreadId: null,
     };
+  });
+  // onSend also covers gate and validation failures sent by earlier hooks.
+  app.addHook('onSend', async (request, reply) => { if (/^\/api\/threads\/[^/?]+\/export\.md(?:[/?]|$)/.test(request.url)) reply.header('Cache-Control', 'no-store'); });
+  // Whole-thread Markdown export: host-side read because the renderer only
+  // ever holds the windowed snapshot. Read-only; safe while a run is active.
+  app.get<{ Params: { id: string } }>('/api/threads/:id/export.md', async (request, reply) => {
+    const { id } = request.params;
+    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    const version = await readPackageVersion();
+    const model = buildThreadExport(service.store, id, { version, now: new Date().toISOString() });
+    const document = renderThreadMarkdown(model, { home: homedir() });
+    if (new TextEncoder().encode(document).length > THREAD_EXPORT_MAX_BYTES) throw new HarnessError('EXPORT_TOO_LARGE', 'The thread export exceeds its byte limit.');
+    reply.header('X-Gen-Export-Filename', slugFilename(model.thread.title, model.exportedAt.slice(0, 10), homedir()));
+    return reply.type('text/markdown; charset=utf-8').send(document);
   });
   app.get<{Params: {id: string; candidateId: string}; Querystring: {beforeRequestId?: string}}>('/api/threads/:id/compaction/:candidateId/model-requests', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -171,8 +182,29 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/verification', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
-    return { seq: service.store.sequence, verification: verificationPanelModel(service.store, id) };
+    const assertThreadAvailable = () => {
+      if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id))
+        throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    };
+    assertThreadAvailable();
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+    const close = () => { if (!reply.raw.writableEnded) abort(); };
+    request.raw.once('aborted', abort);
+    reply.raw.once('close', close);
+    try {
+      if (request.raw.aborted || reply.raw.destroyed) abort();
+      const verification = await service.verificationPanel(id, controller.signal);
+      controller.signal.throwIfAborted();
+      assertThreadAvailable();
+      return { seq: service.store.sequence, verification };
+    } catch (error) {
+      if (!controller.signal.aborted) throw error;
+      reply.hijack();
+    } finally {
+      request.raw.removeListener('aborted', abort);
+      reply.raw.removeListener('close', close);
+    }
   });
   app.get<{ Params: { id: string; artifactId: string } }>('/api/threads/:id/verification/artifacts/:artifactId', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
@@ -198,19 +230,56 @@ export async function buildServer(service: Service, options: ServerOptions) {
   app.get<{ Params: { id: string } }>('/api/threads/:id/control', async (request, reply) => {
     reply.header('Cache-Control', 'no-store');
     const { id } = request.params;
-    if (!service.store.get('thread', id) || service.store.get('archivedThread', id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
     return { seq: service.store.sequence, control: service.controlConsent.surfaceModel(id) };
+  });
+  // M16 C3/C4: driver candidate targets for a pending consent. The desktop
+  // window mode runs the driver's approved OS picker inside this call.
+  app.get<{ Params: { id: string }; Querystring: { mode?: string } }>('/api/threads/:id/control-targets', async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const { id } = request.params;
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    return { seq: service.store.sequence, ...(await service.controlTargets(id, request.query.mode)) };
+  });
+  // M16: consented capture — private task data written under the host
+  // artifact root only; the response carries the record and digest (S05/S08).
+  app.post<{ Params: { id: string } }>('/api/threads/:id/control-capture', { bodyLimit: 1024 }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const { id } = request.params;
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    return { seq: service.store.sequence, ...(await service.controlCapture(id)) };
+  });
+  // M16: fresh observation for pre-dispatch binding (S06).
+  app.post<{ Params: { id: string } }>('/api/threads/:id/control-observe', { bodyLimit: 1024 }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const { id } = request.params;
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    return { seq: service.store.sequence, ...(await service.controlObserve(id)) };
+  });
+  // M16: one consent-admitted input action through the serialized queue.
+  app.post<{ Params: { id: string } }>('/api/threads/:id/control-action', { bodyLimit: 16384 }, async (request, reply) => {
+    reply.header('Cache-Control', 'no-store');
+    const { id } = request.params;
+    if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) throw new HarnessError('NOT_FOUND', 'Thread unavailable');
+    return { seq: service.store.sequence, ...(await service.controlAction(id, (request.body ?? {}) as Record<string, unknown>)) };
   });
   app.get<{ Querystring: { q?: string; threads?: string } }>('/api/threads/search', async (request) => {
     if ((request.query.q !== undefined && typeof request.query.q !== 'string') || (request.query.threads !== undefined && typeof request.query.threads !== 'string')) throw new HarnessError('INVALID_INPUT', 'Search parameters must be single values');
+    if (request.query.threads === undefined) throw new HarnessError('INVALID_INPUT', 'Deep thread search requires an explicit threads scope');
     const query = (request.query.q ?? '').slice(0, 500).toLocaleLowerCase();
     if (!query) return { threadIds: [] };
-    const ids = (request.query.threads ?? '').slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)).slice(0, 200);
-    const threadIds = ids.filter(id => service.store.get('thread', id) && !service.store.get('archivedThread', id)
-      && service.store.all<{ content: string }>('message', id).some(message => message.content.toLocaleLowerCase().includes(query)));
+    const ids = [...new Set(request.query.threads.slice(0, 4000).split(',').filter(id => /^[\w:.-]{1,200}$/.test(id)))].slice(0, 200);
+    // Sequential per-thread scan: the same rows in the same input order as the
+    // synchronous filter, but each large history now yields inside
+    // messageContentIncludes so concurrent routes stay responsive.
+    const threadIds: string[] = [];
+    for (const id of ids) {
+      if (!readThreadAuthority(service.store, id) || archivedThreadPresent(service.store, id)) continue;
+      if (await messageContentIncludes(service.store, id, query)) threadIds.push(id);
+    }
     return { threadIds };
   });
-  app.get("/api/models", async (request, reply) => {
+  app.get("/api/models", { config: { desktopRequestBudget: "models" } }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const { refresh,threadId,providerId,accountId } = request.query as { refresh?: unknown;threadId?:unknown;providerId?:unknown;accountId?:unknown };
     const target=providerId!==undefined||accountId!==undefined?parseAccountAuthTarget({providerId,accountId:accountId===''?null:accountId}):undefined;
@@ -230,6 +299,15 @@ export async function buildServer(service: Service, options: ServerOptions) {
   });
   app.post('/api/composer-prediction/cancel',{bodyLimit:1024},async(request,reply)=>{
     z.strictObject({}).optional().parse(request.body);reply.header('Cache-Control','no-store');await service.cancelComposerPredictions();return{cancelled:true};
+  });
+  const enhanceInput=z.strictObject({draft:z.string().min(1).max(8192).refine(value=>value.trim().length>0&&Buffer.byteLength(value)<=8192),target:z.discriminatedUnion('kind',[z.strictObject({kind:z.literal('thread'),threadId:z.string().min(1).max(200),modelId:z.string().min(1).max(300).optional()}),z.strictObject({kind:z.literal('new'),modelId:z.string().min(1).max(300)})])});
+  const enhanceStatus=(error:unknown):number=>{const code=error instanceof HarnessError?error.code:'';return code==='ENHANCE_NOT_FOUND'?404:['ENHANCE_BUSY','ENHANCE_STALE','ENHANCE_CANCELLED','ACCOUNT_SELECTION_CHANGED','STALE_REQUEST_CONTEXT','CANCELLED_RUN'].includes(code)?409:['ENHANCE_TIMEOUT'].includes(code)?504:['ENHANCE_PROVIDER','ENHANCE_INVALID_OUTPUT','ENHANCE_OUTPUT_LIMIT','ENHANCE_TOOL_DENIED'].includes(code)?502:['ENHANCE_UNAVAILABLE','ENHANCE_UNSUPPORTED','ENHANCE_CLEANUP_FAILED'].includes(code)||code.startsWith('ACCOUNT_')||code.startsWith('AI_AUTH')||code.startsWith('PI_AUTH')?503:400;};
+  app.post('/api/composer-enhance',{bodyLimit:64*1024},async(request,reply)=>{
+    reply.header('Cache-Control','no-store');const input=enhanceInput.parse(request.body),controller=new AbortController();
+    const close=()=>{if(!reply.raw.writableEnded)controller.abort();};reply.raw.once('close',close);
+    try{return await service.composerEnhance(input,controller.signal);}
+    catch(error){if(error instanceof HarnessError)return reply.code(enhanceStatus(error)).send({error:{code:error.code,message:error.message}});throw error;}
+    finally{reply.raw.removeListener('close',close);}
   });
   registerAccountAuthRoutes(app,service);
   registerWorkspaceRoutes(app,service);
@@ -254,7 +332,9 @@ export async function buildServer(service: Service, options: ServerOptions) {
   // M17: host-side pairing management on the session/CSRF API. The
   // device-facing remote surface is never mounted here — it exists only under
   // an explicit configured authenticated TLS transport (S01/D07).
-  registerDevicePairingRoutes(app,new DevicePairingHost(service.store),new ReadSyncHost(service.store));
+  const remoteCommands={command:(command:import('../../packages/contracts/index.ts').HostCommand)=>service.command(command),durableInputAvailable:()=>service.remoteDurableInputAvailable(),exactOperationApprovalAvailable:()=>service.remoteExactOperationApprovalAvailable()};
+  const pairingHost=new DevicePairingHost(service.store,{submitInputAvailable:()=>service.remoteDurableInputAvailable()&&service.remoteExactOperationApprovalAvailable()});
+  registerDevicePairingRoutes(app,pairingHost,new ReadSyncHost(service.store,{},remoteCommands));
   app.addHook('onClose',async()=>{conversationReads.dispose();toolEffectReads.dispose();});
   if(!options.agentInventory)app.addHook('onClose',async()=>{agentInventory.dispose();});
   registerSkillCatalogRoutes(app,options.skillCatalog??createPersonalSkillCatalog(service.store));
@@ -287,13 +367,13 @@ export async function buildServer(service: Service, options: ServerOptions) {
     registerEventStream(streams, reply.raw, service.store, after);
   });
   app.get<{ Params: { id: string } }>("/api/artifacts/:id/source", async (request, reply) => {
-    const artifact = service.store.get<ArtifactRecord>("artifact", request.params.id);
+    const artifact = readArtifactAuthority(service.store, request.params.id);
     if (!artifact) throw new HarnessError("NOT_FOUND", "Artifact not found");
     return reply.type("text/plain; charset=utf-8").send(artifact.widget?.html ?? JSON.stringify(artifact.spec, null, 2));
   });
   app.get<{ Params: { id: string } }>("/api/artifacts/:id/mount", async (request, reply) => {
     if (!GENERATED_APPS_ENABLED) throw new HarnessError("CAPABILITY_UNAVAILABLE", "Generated apps are disabled until execution isolation passes its integrity gates");
-    const artifact = service.store.get<ArtifactRecord>("artifact", request.params.id);
+    const artifact = readArtifactAuthority(service.store, request.params.id);
     if (!artifact?.widget || artifact.lifecycle !== "active") throw new HarnessError("NOT_FOUND", "Widget not available");
     const ticket = randomBytes(32).toString("hex"), token = randomBytes(32).toString("hex"), mountId = randomUUID();
     mounts.set(ticket, { artifactId: artifact.id, revision: artifact.revision, expiresAt: Date.now() + 30000 });
@@ -302,7 +382,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     return { url: "http://localhost:" + widgetPort + "/widget/" + artifact.id + "/" + artifact.revision + "?ticket=" + ticket + "#token=" + token + "&mountId=" + mountId, token, mountId, revision: artifact.revision };
   });
   app.get<{ Params: { id: string }; Querystring: {path?: string} }>("/api/resources/:id/content", async (request, reply) => {
-    const resource = service.store.get<ResourceGrant>("resource", request.params.id);
+    const resource = readResourceGrantAuthority(service.store, request.params.id);
     if (!resource) throw new HarnessError("NOT_FOUND", "Resource not found");
     const relativePath=request.query.path;
     if (relativePath!==undefined && (typeof relativePath!=="string" || relativePath.length>4096 || !relativePath.length)) throw new HarnessError("INVALID_INPUT", "Use a nonempty relative resource path");
@@ -314,7 +394,7 @@ export async function buildServer(service: Service, options: ServerOptions) {
     return reply.type(type === "text/html" ? "text/plain" : type).send(bytes);
   });
   app.get<{ Params: { id: string }; Querystring: { path?: string } }>('/api/resources/:id/tree', async (request, reply) => {
-    const resource = service.store.get<ResourceGrant>('resource', request.params.id);
+    const resource = readResourceGrantAuthority(service.store, request.params.id);
     if (!resource) throw new HarnessError('NOT_FOUND', 'Resource not found');
     const relative = request.query.path;
     if (relative !== undefined && (typeof relative !== 'string' || relative.length > 4096)) throw new HarnessError('INVALID_INPUT', 'Invalid resource path');
@@ -340,12 +420,12 @@ export async function buildServer(service: Service, options: ServerOptions) {
     });
   });
   app.get("/health", async () => ({ ok: true }));
-  app.get(WIDGET_WORKER_PATH, async (_request, reply) => {
+  app.get(WIDGET_WORKER_PATH, { config: { desktopRequestBudget: "widget-worker" } }, async (_request, reply) => {
     reply.header("Content-Security-Policy", WIDGET_WORKER_CSP).header("Cache-Control", "no-cache");
-    try { return reply.type("text/javascript; charset=utf-8").send(await readFile(resolve(assets, "dist/widget-runtime/worker.js"))); }
+    try { return reply.type("text/javascript; charset=utf-8").send(await readBoundFile(resolve(assets, "dist/widget-runtime/worker.js"), TRUSTED_RUNTIME_ASSET_MAX_BYTES)); }
     catch { return reply.code(503).type("text/plain").send("Build the trusted widget runtime with pnpm build:widgets."); }
   });
-  if (!options.dev) app.get("/*", async (request, reply) => {
+  if (!options.dev) app.get("/*", { config: { desktopRequestBudget: "static" } }, async (request, reply) => {
     if (request.url.startsWith("/api/")) throw new HarnessError("NOT_FOUND", "Route not found");
     const root = resolve(assets, "dist/web"); let path = resolve(root, "." + decodeURIComponent(request.url.split("?")[0]));
     if (!inside(root, path)) throw new HarnessError("CAPABILITY_DENIED", "Path is unavailable");
@@ -358,13 +438,15 @@ export async function buildServer(service: Service, options: ServerOptions) {
         const origin='http://'+String(request.headers.host),frames=(options.plugins?.list()??[]).map(plugin=>`${origin}/plugins/${plugin.id}/frame`);
         reply.header('Content-Security-Policy',`frame-src ${[...frames,`http://localhost:${widgetPort}/widget/`].join(' ')}; object-src 'none'; base-uri 'self'`);
       }
-      return reply.type(type).send(await readFile(path));
+      return reply.type(type).send(await readBoundFile(path, STATIC_WEB_ASSET_MAX_BYTES));
     } catch { return reply.code(503).type("text/plain").send("Build the application with pnpm build, or use pnpm dev."); }
   });
   app.addHook("preClose", async () => {
     // SSE responses are hijacked from Fastify's normal lifecycle. Destroy
     // them without waiting for a second close event after a disconnect.
     destroyEventStreams(streams);
+    closing = true;
+    for (const [socket, count] of openRequests) if (count === 0) socket.destroy();
   });
   return app;
 }
@@ -374,7 +456,7 @@ export async function buildWidgetServer(service: Service, mounts: MountRegistry,
     if (!["localhost:" + port, "127.0.0.1:" + port].includes(String(request.headers.host))) return reply.code(403).send("Invalid host");
     const ticket = request.query.ticket ?? "", mount = mounts.get(ticket); mounts.delete(ticket);
     if (!mount || mount.expiresAt < Date.now() || mount.artifactId !== request.params.id || mount.revision !== Number(request.params.revision)) return reply.code(403).send("Mount ticket expired. Reopen the interface.");
-    const artifact = service.store.get<ArtifactRecord>("artifactVersion", mount.artifactId + "@" + mount.revision);
+    const artifact = readArtifactVersionAuthority(service.store, mount.artifactId, mount.revision);
     if (!artifact?.widget) return reply.code(404).send("Widget unavailable");
     return reply.header("Content-Security-Policy", WIDGET_SHELL_CSP).header("Referrer-Policy", "no-referrer").header("X-Content-Type-Options", "nosniff").header("Cache-Control", "no-store").type("text/html; charset=utf-8").send(widgetShellDocument(artifact.id));
   });

@@ -1,14 +1,17 @@
 import {expect,it,vi} from 'vitest';
+import {createHash} from 'node:crypto';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
 import {RequestMetrics,RequestMetricsLog} from '../packages/runtime/request-metrics.ts';
 import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import {assertCapabilities,hermesModelTransportCapabilities} from '../packages/runtime/request-capabilities.ts';
 import {modelRequestObservationV1Schema,requestCapabilitiesV1Schema} from '../packages/contracts/model-request.ts';
+import {MODEL_ONLY_MAX_WIRE_BYTES} from '../packages/runtime/model-only.ts';
 
 const input:StartRun={threadId:'outer',runId:'run',epoch:3,inputId:'input',inputIds:['input'],modelId:'openai/model',accountId:'selected-account',prompt:'user',sessionPath:null,resources:[]};
 function native(){let callbacks!:RuntimeCallbacks;let started!:StartRun;const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[],start:vi.fn(async value=>{started=value;}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};return{runtime,get input(){return started;},event(type:string,data:Record<string,unknown>={}){callbacks.onEvent({...started,type,...data});}};}
 const post=(broker:{url:string;key:string},body:unknown,signal?:AbortSignal)=>fetch(broker.url,{method:'POST',headers:{Authorization:'Bearer '+broker.key,'content-type':'application/json'},body:JSON.stringify(body),signal});
+const sha256=(text:string)=>createHash('sha256').update(text,'utf8').digest('hex');
 
 it('records a stable request id and monotonic stage timings with owned binding',async()=>{
  const n=native(),observations:unknown[]=[],b=await createHermesBroker({input,createRuntime:()=>n.runtime,onObservation:value=>observations.push(value)});try{
@@ -56,6 +59,62 @@ it('records dispatch before output emitted while the native start promise is pen
   expect(stages.indexOf('requestSent')).toBeLessThan(stages.indexOf('firstProviderDelta'));
  }finally{acknowledge();await b.close();}
 });
+it('streams exact provider deltas as ordered bounded frames without treating broker transport as public output',async()=>{
+ const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque',stream:true});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+  n.event('assistant.delta',{delta:'hel'});n.event('assistant.delta',{delta:'lo'});
+  n.event('assistant.message',{content:'hello'});n.event('usage',{usage:{inputTokens:2,outputTokens:1,cacheReadTokens:0}});n.event('settled');
+  const wire=await response;expect(wire.status).toBe(200);expect(wire.headers.get('content-type')).toContain('application/x-ndjson');
+  const frames=(await wire.text()).trim().split('\n').map(line=>JSON.parse(line));
+  expect(frames).toEqual([
+   {type:'delta',sequence:1,text:'hel'},
+   {type:'delta',sequence:2,text:'lo'},
+   {type:'final',contentBytes:5,contentSha256:sha256('hello'),usage:expect.objectContaining({inputTokens:2,outputTokens:1,cacheReadTokens:0})},
+  ]);
+  const observation=b.observation(1)!;
+  expect(observation.timings.firstProviderDelta).not.toBeNull();
+  // The broker carries raw source deltas. firstPublicDelta remains unknown here:
+  // only the downstream Hermes parser can approve public assistant text.
+  expect(observation.timings.firstPublicDelta).toBeNull();
+ }finally{await b.close();}
+});
+it('treats final assistant messages as replacement evidence and transports their content once',async()=>{
+ const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque',stream:true});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+  n.event('assistant.message',{content:'draft'});n.event('assistant.message',{content:'final'});n.event('settled');
+  const frames=(await(await response).text()).trim().split('\n').map(line=>JSON.parse(line));
+  expect(frames).toEqual([
+   {type:'delta',sequence:1,text:'final'},
+   {type:'final',contentBytes:5,contentSha256:sha256('final'),usage:expect.objectContaining({inputTokens:null,outputTokens:null})},
+  ]);
+ }finally{await b.close();}
+});
+it('reconciles a missing final delta suffix without repeating streamed bytes',async()=>{
+ const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque',stream:true});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+  n.event('assistant.delta',{delta:'hel'});n.event('assistant.message',{content:'hello'});n.event('settled');
+  const frames=(await(await response).text()).trim().split('\n').map(line=>JSON.parse(line));
+  expect(frames.map(frame=>frame.type==='delta'?frame.text:frame.type)).toEqual(['hel','lo','final']);
+  expect(frames.at(-1)).toMatchObject({contentBytes:5,contentSha256:sha256('hello')});
+ }finally{await b.close();}
+});
+it('emits a bounded terminal error frame when streamed output exceeds the wire limit',async()=>{
+ const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'opaque',stream:true});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());
+  n.event('assistant.delta',{delta:'x'.repeat(MODEL_ONLY_MAX_WIRE_BYTES)});
+  const wire=await response,text=await wire.text(),frames=text.trim().split('\n').map(line=>JSON.parse(line));
+  expect(wire.status).toBe(200);expect(frames).toEqual([{type:'error',code:'HERMES_WIRE_BYTE_LIMIT',error:'The owned model request could not finish.'}]);
+  expect(Buffer.byteLength(text)).toBeLessThan(256);expect(n.runtime.dispose).toHaveBeenCalledOnce();
+ }finally{await b.close();}
+});
 it('marks no firstPublicDelta when buffered output never publishes, and keeps absent usage unknown',async()=>{
  const n=native(),b=await createHermesBroker({input,createRuntime:()=>n.runtime});try{
   b.expect({sequence:1,inputIds:[],phase:'background_review'});
@@ -95,7 +154,7 @@ it('thrown failures record a failed outcome and failed disposal never confirms t
   expect(observation.timings.teardownConfirmed).not.toBeNull();
  }finally{await b.close();}
  const n2=native();n2.runtime.dispose=vi.fn(async()=>{throw new Error('leak');});
- const b2=await createHermesBroker({input,createRuntime:()=>n2.runtime});try{
+ const b2=await createHermesBroker({input:{...input,accountId:'failed-dispose-account'},createRuntime:()=>n2.runtime});try{
   b2.expect({sequence:1,inputIds:[],phase:'foreground'});
   const response=post(b2,{sessionId:'acp',modelId:input.modelId,prompt:'x'});await vi.waitFor(()=>expect(n2.runtime.start).toHaveBeenCalled());
   n2.event('assistant.message',{content:'hi'});n2.event('settled');
@@ -135,8 +194,8 @@ it.each(['start','dispose'] as const)('%s failure never copies source prose or c
   }else{
    expect(stored.timings.requestSent).toBeGreaterThanOrEqual(stored.timings.runtimeReady!);expect(stored.timings.firstProviderDelta).toBeGreaterThanOrEqual(stored.timings.requestSent!);expect(stored.timings.settled).toBeGreaterThanOrEqual(stored.timings.firstProviderDelta!);
    expect(stored.timings.teardownConfirmed).toBeNull();expect(stored.usageConvention).toBe('provider-reported');expect(stored.usage).toMatchObject({inputTokens:7,outputTokens:3});
-   // Failed native disposal still owns its permit; telemetry redaction must not release it.
-   const abort=new AbortController(),queued=scheduler.acquire('openai','selected-account',abort.signal);abort.abort();await expect(queued).rejects.toMatchObject({code:'MODEL_REQUEST_CANCELLED'});
+   // Failed native disposal releases capacity only behind a same-account custody hold.
+   const abort=new AbortController(),queued=scheduler.acquire('openai','selected-account',abort.signal);abort.abort();await expect(queued).rejects.toMatchObject({code:'HERMES_CLEANUP_UNCONFIRMED'});
   }
  }finally{if(phase==='dispose')await expect(b.close()).rejects.toBe(failure);else await b.close();}
 });
@@ -157,7 +216,7 @@ it('RequestMetrics finishes exactly once and first mark wins',()=>{
 it('adapter capabilities are asserted with reasons and proof, never inferred from a model name',()=>{
  const capabilities=hermesModelTransportCapabilities();
  expect(requestCapabilitiesV1Schema.parse(capabilities)).toBeTruthy();
- expect(capabilities.supportsPublicStreaming).toBe(false);expect(capabilities.reasons.supportsPublicStreaming).toBeTruthy();
+ expect(capabilities.supportsPublicStreaming).toBe(true);expect(capabilities.reasons.supportsPublicStreaming).toBeUndefined();
  expect(capabilities.supportsStatelessReuse).toBe(false);expect(capabilities.reasons.supportsStatelessReuse).toBeTruthy();
  expect(capabilities.supportsUsageCacheBreakdown).toBe(true);expect(capabilities.supportsNativeCompaction).toBe(true);expect(capabilities.supportsSteering).toBe(true);
  expect(capabilities.proofRef).toContain('tests/');

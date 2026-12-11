@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createServer } from 'node:http';
 import { describe, expect, it, vi } from 'vitest';
-import { runCursorWorker } from '../packages/runtime-official/cursor-worker.ts';
+import { cursorUsageCounters, runCursorWorker } from '../packages/runtime-official/cursor-worker.ts';
 import { assertCursorLoginUrl, cursorCredentialStore } from '../packages/runtime-official/cursor-credentials.ts';
 import { fakeSecretCodec } from './fixtures/secret-codec.ts';
 
@@ -40,7 +40,96 @@ function nativeSdk(modelOnly=false) {
 }
 const wire = { uuid: 'wire-uuid', text: '[harness-input:v1] {"inputId":"input-1","inputIds":["input-1"],"threadId":"thread","runId":"run-host","epoch":3}\n{"prompt":"hello","resources":[]}', inputIds: ['input-1'] };
 
+const hostMcp = (names: string[] = []) => ({ url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names });
+function expectUnavailableUsage(events: { type: string }[], outcome: string) {
+  expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+    type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome, source: 'unavailable',
+    raw: { input: null, output: null, cacheRead: null, cacheWrite: null, reasoning: null },
+  }]);
+}
+
 describe('Cursor private SDK worker', () => {
+  it('keeps terminal usage at the opaque SDK-run scope and leaves legacy turn usage unchanged', async () => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    const turnUsage = { inputTokens: 12, outputTokens: 4, cacheReadTokens: 2, cacheWriteTokens: 0, reasoningTokens: 1, totalTokens: 16 };
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native',
+      async *stream() {
+        yield { type: 'usage', agent_id: 'agent-native', run_id: 'run-native', request_id: 'vendor-request', usage: turnUsage };
+        yield { type: 'usage', agent_id: 'agent-native', run_id: 'run-native', request_id: 'vendor-request', usage: turnUsage };
+      },
+      wait: async () => ({ id: 'run-native', status: 'finished', usage: {
+        inputTokens: 21, outputTokens: 6, cacheReadTokens: 5, cacheWriteTokens: 0, totalTokens: 27,
+      } }),
+      cancel: vi.fn(),
+    })) as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.filter(event => event.type === 'usage')).toEqual([
+        { type: 'usage', uuid: wire.uuid, inputTokens: 12, outputTokens: 4 },
+      ]);
+      expect(events.filter(event => event.type === 'usage-evidence')).toEqual([{
+        type: 'usage-evidence', uuid: wire.uuid, sessionId: 'agent-native', outcome: 'completed', source: 'sdk_session_aggregate',
+        raw: { input: 21, output: 6, cacheRead: 5, cacheWrite: 0, reasoning: null },
+      }]);
+    } finally { await controller!.close(); }
+  });
+
+  it.each([['error', 'failed'], ['cancelled', 'cancelled']] as const)('retains the owned %s terminal result without inventing counters', async (status, outcome) => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', async *stream() {}, cancel: vi.fn(),
+      wait: async () => ({ id: 'run-native', status, error: { message: 'private-native-diagnostic' } }),
+    })) as unknown as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await expect(controller!.submit(wire)).rejects.toMatchObject({ code: 'OFFICIAL_CURSOR_FAILED' });
+      expectUnavailableUsage(events, outcome);
+      expect(JSON.stringify(events)).not.toContain('private-native-diagnostic');
+    } finally { await controller!.close(); }
+  });
+
+  it('leaves usage unknown when the terminal run reports a different model', async () => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', async *stream() {}, cancel: vi.fn(),
+      wait: async () => ({ id: 'run-native', status: 'finished', model: { id: 'foreign-model' }, usage: {
+        inputTokens: 400, outputTokens: 50, cacheReadTokens: 20, cacheWriteTokens: 2, totalTokens: 452,
+      } }),
+    })) as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.find(event => event.type === 'usage')).toMatchObject({ inputTokens: 400, outputTokens: 50 });
+      expectUnavailableUsage(events, 'completed');
+    } finally { await controller!.close(); }
+  });
+
+  it.each(['stream', 'wait', 'history'] as const)('captures unavailable usage once when an owned run fails during %s', async stage => {
+    const f = await fixture(), native = nativeSdk();
+    const events: { type: string }[] = [];
+    const error = new Error('private-sdk-error');
+    if (stage === 'history') native.sdk.Agent.messages.list.mockRejectedValue(error);
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() { if (stage === 'stream') throw error; },
+      async wait() {
+        if (stage === 'wait') throw error;
+        return { id: 'run-native', status: 'finished', usage: { inputTokens: 9, outputTokens: 2, cacheReadTokens: 0, cacheWriteTokens: 0, totalTokens: 11 } };
+      },
+    })) as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', observeUsage: true, mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await expect(controller!.submit(wire)).rejects.toBe(error);
+      expectUnavailableUsage(events, 'failed');
+      expect(JSON.stringify(events)).not.toContain('private-sdk-error');
+    } finally { await controller!.close(); }
+  });
+
   it('cancels oversized prediction output during streaming before waiting for completion',async()=>{
     const f=await fixture(),native=nativeSdk(true),cancel=vi.fn(async()=>{}),wait=vi.fn(async()=>({id:'run-native',status:'finished'}));
     native.agent.send=vi.fn(async()=>({id:'run-native',agentId:'agent-native',async *stream(){yield{type:'assistant',agent_id:'agent-native',run_id:'run-native',message:{role:'assistant',content:[{type:'text',text:'x'.repeat(4097)}]}};},wait,cancel})) as any;
@@ -121,7 +210,7 @@ describe('Cursor private SDK worker', () => {
   });
   it('reports a redacted protocol error before terminal settlement when native tools escape', async () => {
     const f = await fixture(); const native = nativeSdk(); const events: any[] = [];
-    native.agent.send = vi.fn(async () => ({ id: 'run-native', agentId: 'agent-native', async *stream() { yield { type: 'tool_call', agent_id: 'agent-native', run_id: 'run-native', name: 'shell', args: { command: 'private-browser-user-key Bearer token' } }; }, wait: async () => ({ id: 'run-native', status: 'finished' }), cancel: vi.fn() })) as any;
+    native.agent.send = vi.fn(async () => ({ id: 'run-native', agentId: 'agent-native', async *stream() { yield { type: 'tool_call', call_id: 'shell-call', status: 'running', agent_id: 'agent-native', run_id: 'run-native', name: 'shell', args: { command: 'private-browser-user-key Bearer token' } }; }, wait: async () => ({ id: 'run-native', status: 'finished' }), cancel: vi.fn() })) as any;
     const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', mcp: { url: 'http://127.0.0.1:3031/mcp', headers: { Authorization: 'Bearer token' }, names: ['resource_read'] } }, event => events.push(event), async () => native.sdk);
     await expect(controller!.submit(wire)).rejects.toMatchObject({ code: 'OFFICIAL_TOOL_POLICY' });
     expect(events.map(event => event.type)).toContain('error'); expect(events.findIndex(event => event.type === 'error')).toBeLessThan(events.findIndex(event => event.type === 'settled'));
@@ -251,5 +340,79 @@ describe('Cursor private SDK worker', () => {
     expect(events).toEqual([{ type: 'models', models: [{ id: 'cursor-sdk/native-model', provider: 'cursor-sdk', name: 'Simple model' }] }]);
     await expect(runCursorWorker({ mode: 'run', ...f, modelId: 'parameterized' }, () => {}, async () => native.sdk)).rejects.toMatchObject({ code: 'OFFICIAL_MODEL_UNAVAILABLE' });
     expect(native.sdk.Agent.create).not.toHaveBeenCalled();
+  });
+
+  it('bounds native catalog rows and filters control-character catalog text', async () => {
+    const f = await fixture(); const native = nativeSdk(); const events: any[] = [];
+    native.sdk.Cursor.models.list = async () => [
+      { id: 'native-model', displayName: 'Simple model' },
+      { id: 'control-name', displayName: 'Invalid\u0007name' },
+      { id: 'control\u0001id', displayName: 'Invalid id' },
+      { id: 'malformed-variant', displayName: 'Malformed variant', variants: [{ isDefault: true, params: null }] },
+      null,
+    ] as any;
+    await runCursorWorker({ mode: 'discover', ...f }, event => events.push(event), async () => native.sdk);
+    expect(events).toEqual([{ type: 'models', models: [{ id: 'cursor-sdk/native-model', provider: 'cursor-sdk', name: 'Simple model' }] }]);
+    native.sdk.Cursor.models.list = async () => Array.from({ length: 1001 }, (_value, index) => ({ id: `model-${index}`, displayName: `Model ${index}` }));
+    await expect(runCursorWorker({ mode: 'discover', ...f }, () => {}, async () => native.sdk)).rejects.toMatchObject({ code: 'OFFICIAL_PROTOCOL_INVALID' });
+  });
+
+  it('keeps non-exact native usage counters unknown', async () => {
+    expect(cursorUsageCounters({ input: -1, output: 1.5, cacheRead: Number.MAX_SAFE_INTEGER + 1, cacheWrite: 0, reasoning: Number.MAX_SAFE_INTEGER })).toEqual({ input: null, output: null, cacheRead: null, cacheWrite: 0, reasoning: Number.MAX_SAFE_INTEGER });
+    const f = await fixture(); const native = nativeSdk(); const events: any[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() { yield { type: 'usage', agent_id: 'agent-native', run_id: 'run-native', usage: { inputTokens: 1.5, outputTokens: -2 } }; },
+      wait: async () => ({ id: 'run-native', status: 'finished' }),
+    })) as unknown as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.filter(event => event.type === 'usage')).toEqual([{ type: 'usage', uuid: wire.uuid, inputTokens: null, outputTokens: null }]);
+    } finally { await controller!.close(); }
+  });
+
+  it.each([
+    [{ inputTokens: 1.5, outputTokens: 0 }, { inputTokens: null, outputTokens: 0 }],
+    [{ inputTokens: -2, outputTokens: 3.5 }, { inputTokens: null, outputTokens: null }],
+  ] as const)('keeps non-exact final fallback usage counters unknown while preserving zero', async (finalUsage, expected) => {
+    const f = await fixture(); const native = nativeSdk(); const events: any[] = [];
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() {},
+      wait: async () => ({ id: 'run-native', status: 'finished', usage: finalUsage }),
+    })) as unknown as typeof native.agent.send;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', mcp: hostMcp() }, event => events.push(event), async () => native.sdk);
+    try {
+      await controller!.submit(wire);
+      expect(events.filter(event => event.type === 'usage')).toEqual([{ type: 'usage', uuid: wire.uuid, ...expected }]);
+    } finally { await controller!.close(); }
+  });
+
+  it('bounds pending MCP call identity and releases completed call custody', async () => {
+    const f = await fixture(); const native = nativeSdk();
+    native.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() {
+        for (let index = 0; index < 130; index++) {
+          yield { type: 'tool_call', call_id: `mcp-call-${index}`, status: 'running', agent_id: 'agent-native', run_id: 'run-native', name: 'mcp', args: { providerIdentifier: 'host' } };
+          yield { type: 'tool_call', call_id: `mcp-call-${index}`, status: 'completed', agent_id: 'agent-native', run_id: 'run-native', name: 'mcp', args: { toolName: 'resource_read' } };
+        }
+      },
+      wait: async () => ({ id: 'run-native', status: 'finished' }),
+    })) as any;
+    const controller = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', mcp: hostMcp(['resource_read']) }, () => {}, async () => native.sdk);
+    await expect(controller!.submit(wire)).resolves.toBeUndefined(); await controller!.close();
+
+    const overflowing = nativeSdk();
+    overflowing.agent.send = vi.fn(async () => ({
+      id: 'run-native', agentId: 'agent-native', cancel: vi.fn(),
+      async *stream() {
+        for (let index = 0; index < 129; index++) yield { type: 'tool_call', call_id: `pending-${index}`, status: 'running', agent_id: 'agent-native', run_id: 'run-native', name: 'mcp', args: { providerIdentifier: 'host' } };
+      },
+      wait: async () => ({ id: 'run-native', status: 'finished' }),
+    })) as any;
+    const rejected = await runCursorWorker({ mode: 'run', ...f, modelId: 'native-model', systemPrompt: 'Host', mcp: hostMcp(['resource_read']) }, () => {}, async () => overflowing.sdk);
+    await expect(rejected!.submit(wire)).rejects.toMatchObject({ code: 'OFFICIAL_PROTOCOL_INVALID' }); await rejected!.close();
   });
 });

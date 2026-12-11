@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Json } from './hash.ts';
 import { types } from 'node:util';
 import type { ContextRelevanceObservationV1 } from '../contracts/request-context.ts';
 import { createRelevanceObserver } from './context-relevance.ts';
@@ -9,6 +9,7 @@ type Result = { id: string; inputSequence: number; bytes: number; kind: 'tool-re
 type State = {
   owner: Owner; sequence: number; next: number; omitted: number; results: Result[];
   observer: ReturnType<typeof createRelevanceObserver>; report?: ContextRelevanceObservationV1;
+  lastCut?: { cutId: string; retainedTailStart: number; inspectionBudgetBytes: number; segments: readonly Result[] };
 };
 type Ticket = { state: State };
 
@@ -82,14 +83,19 @@ export function createHostRelevanceObserver() {
       const retainedTailStart = sequence - LIMITS.recentRequests;
       const segments = state.results.filter(result => result.inputSequence < retainedTailStart).map(result => ({ ...result, protected: protect }));
       if (!segments.length) return undefined;
-      const cutId = createHash('sha256').update(JSON.stringify([owner.binding, segments, state.omitted])).digest('hex');
+      const cutId = sha256Json([owner.binding, segments, state.omitted]);
       if (cutId === state.report?.cutId) return state.report;
       const observation = state.observer.observe({ cutId, retainedTailStart, inspectionBudgetBytes: LIMITS.inspectionBytes, segments });
       if (!observation) return undefined;
+      state.lastCut = Object.freeze({ cutId, retainedTailStart, inspectionBudgetBytes: LIMITS.inspectionBytes, segments: Object.freeze(segments.map(segment => Object.freeze({ ...segment }))) });
       state.report = Object.freeze({ ...observation, cutId, observedAtSequence: sequence, inspectedResults: segments.length,
         protectedResults: protect ? segments.length : 0, omittedResults: state.omitted,
         inspectionBudgetBytes: LIMITS.inspectionBytes, source: 'HOST_READ_RESULTS', measurement: 'BYTE_ONLY' });
       return state.report;
+    },
+    shadowCut(cutId: string) {
+      for (const state of states.values()) if (state.lastCut?.cutId === cutId) return state.lastCut;
+      return undefined;
     },
     forget(threadId: string) { states.delete(threadId); },
     clear() { states.clear(); },

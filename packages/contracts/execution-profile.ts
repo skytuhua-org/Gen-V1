@@ -1,10 +1,11 @@
 import { z } from 'zod';
+import { Sha256Hex } from './hashing.ts';
 
 /** M03 trust, secret-reference, execution-profile and package-screening contracts.
  * These records carry identities, digests, scopes and decisions only. They never
  * carry secret values, raw environment dumps or low-entropy secret hashes. */
 
-export const sha256HexSchema = z.string().regex(/^[a-f0-9]{64}$/);
+export const sha256HexSchema = Sha256Hex;
 const isoTimestamp = z.string().datetime();
 const boundedText = (max: number) => z.string().min(1).max(max);
 
@@ -80,7 +81,7 @@ export const projectTrustV1Schema = z.strictObject({
   scope: projectTrustScopeV1Schema,
   decision: z.enum(['trusted', 'declined']),
   decidedAt: isoTimestamp,
-  revision: z.number().int().positive(),
+  revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
 });
 export type ProjectTrustV1 = z.infer<typeof projectTrustV1Schema>;
 
@@ -109,7 +110,7 @@ const executableAllowlistEntryV1Schema = z.strictObject({
 
 export const executionProfileV1Schema = z.strictObject({
   profileId: boundedText(100),
-  version: z.number().int().positive(),
+  version: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   /** Declared backend for untrusted profiles; TRUSTED_HOST carries ''. */
   backendId: z.string().max(100),
   capabilities: z.array(z.enum(EXECUTION_CAPABILITIES)).max(8),
@@ -155,68 +156,6 @@ export const packageScreeningV1Schema = z.strictObject({
   decision: z.enum(['ALLOW', 'DENY', 'OPERATOR_EXCEPTION']),
   reason: boundedText(500),
   checkedAt: isoTimestamp,
-  cacheAgeMs: z.number().int().nonnegative().nullable(),
+  cacheAgeMs: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(),
 });
 export type PackageScreeningV1 = z.infer<typeof packageScreeningV1Schema>;
-
-/* ------------------------------------------------------------------ */
-/* ImplementationEvidenceV3 — machine-readable bundle evidence written */
-/* to docs/implementation/v3/<bundle>-verification.json.                */
-/* ------------------------------------------------------------------ */
-
-const evidenceCommandV3Schema = z.strictObject({
-  command: boundedText(500),
-  cwd: boundedText(1000),
-  exitCode: z.number().int().nullable(),
-  result: z.enum(['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']),
-  logArtifact: boundedText(500).nullable(),
-});
-const evidenceStageResultV3Schema = z.strictObject({
-  stage: boundedText(200),
-  result: z.enum(['PASS', 'FAIL', 'BLOCKED', 'PARTIAL', 'NOT_RUN']),
-  detail: boundedText(2000).optional(),
-});
-export const implementationEvidenceV3Schema = z.strictObject({
-  version: z.literal(3),
-  bundle: boundedText(40),
-  generatedAt: isoTimestamp,
-  base: z.strictObject({
-    repository: boundedText(300),
-    approvedBase: boundedText(100),
-    baseSha: z.string().regex(/^[a-f0-9]{40}$/),
-    auditAncestor: z.string().regex(/^[a-f0-9]{40}$/),
-    branch: boundedText(200),
-    worktree: boundedText(1000),
-  }),
-  dependencies: z.array(z.strictObject({
-    contract: boundedText(40),
-    status: z.enum(['VERIFIED', 'MISSING', 'DRIFTED', 'NOT_APPLICABLE']),
-    evidence: boundedText(1000),
-  })).max(20),
-  results: z.strictObject({
-    core: z.array(evidenceStageResultV3Schema).max(50),
-    integration: z.array(evidenceStageResultV3Schema).max(50),
-    platform: z.array(evidenceStageResultV3Schema).max(50),
-  }),
-  commands: z.array(evidenceCommandV3Schema).max(100),
-  intendedNegatives: z.array(z.strictObject({
-    case: boundedText(300),
-    expected: boundedText(300),
-    observed: boundedText(300),
-    result: z.enum(['PASS', 'FAIL', 'BLOCKED', 'NOT_RUN']),
-  })).max(100),
-  changedFiles: z.array(boundedText(500)).max(500),
-  artifacts: z.array(boundedText(500)).max(200),
-  migration: z.strictObject({
-    status: z.enum(['NONE', 'APPLIED', 'PENDING']),
-    detail: boundedText(1000),
-  }),
-  rollback: boundedText(2000),
-  gates: z.array(z.strictObject({
-    gate: boundedText(200),
-    status: z.enum(['OPEN', 'SATISFIED', 'WAIVED', 'BLOCKED']),
-    detail: boundedText(1000).optional(),
-  })).max(50),
-  outcome: z.enum(['IMPLEMENTED', 'PARTIAL', 'BLOCKED', 'FAIL']),
-});
-export type ImplementationEvidenceV3 = z.infer<typeof implementationEvidenceV3Schema>;
