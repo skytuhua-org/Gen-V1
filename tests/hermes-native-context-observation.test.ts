@@ -8,6 +8,8 @@ import type {Thread} from '../packages/contracts/index.ts';
 import type {ContextRequestObservationV1} from '../packages/contracts/request-context.ts';
 
 const servers:Server[]=[];
+// The real native-transport case measured 17s on the Windows shard; 30s keeps margin without the four-minute mask.
+
 afterEach(async()=>{await Promise.all(servers.splice(0).map(server=>new Promise<void>(resolve=>server.close(()=>resolve()))));});
 
 async function localOpenAiEndpoint(requests:Record<string,unknown>[]){
@@ -63,4 +65,4 @@ it.skipIf(process.platform!=='win32')('projects opaque native context through th
   await close();
   if(previous===undefined)delete process.env.GEN_LOCAL_OPENAI_BASE_URL;else process.env.GEN_LOCAL_OPENAI_BASE_URL=previous;
  }
-},240000);
+},30000);

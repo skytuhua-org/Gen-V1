@@ -6,9 +6,8 @@
 import { execFile as nodeExecFile } from 'node:child_process';
 import { windowsSystemTool } from '../../packages/capabilities/windows-system-tools.ts';
 import { promisify } from 'node:util';
-import type { ExplorerIntegrationState, ExplorerIntegrationStatus } from '../../packages/desktop-contract/index.ts';
+import type { ExplorerIntegrationStatus } from '../../packages/desktop-contract/index.ts';
 
-export type { ExplorerIntegrationState, ExplorerIntegrationStatus };
 
 /** The fixed registration schema — T05's NSIS include must reproduce this byte-for-byte (drift is guarded by tests). */
 export const EXPLORER_HIVE = 'HKCU';

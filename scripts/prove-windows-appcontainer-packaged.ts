@@ -690,11 +690,28 @@ async function custodyRows(layout: PackagedLayout, perUserResources: string | un
 async function provisionTrustedLayout(resources: string, suffix: string) {
   const dir = join(process.env.ProgramFiles ?? 'C:' + BS + 'Program Files', 'GenV1M03Proof-' + suffix), target = join(dir, 'resources');
   const long = (file: string, list: string[]) => spawnSync(file, list, {encoding: 'utf8', windowsHide: true, timeout: 3_600_000, maxBuffer: 16 * 1024 * 1024});
-  const copy = long('robocopy', [resources, target, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:0', '/W:0']);
+  const copyArgs = [resources, target, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP', '/R:0', '/W:0'];
+  const copyAttempts: {attempt: number; exitCode: number | null; error: string | null; outputTail: string}[] = [];
+  const copyOnce = () => {
+    const result = long('robocopy', copyArgs);
+    const output = [result.stdout, result.stderr].filter(Boolean).join(String.fromCharCode(10)).replace(/\s+$/u, '');
+    copyAttempts.push({attempt: copyAttempts.length + 1, exitCode: result.status, error: result.error ? String(result.error.message ?? result.error) : null, outputTail: output.slice(-1600)});
+    return result;
+  };
+  let copy = copyOnce();
+  while ((copy.status === null || copy.status >= 8) && copyAttempts.length < 3) {
+    // Transient file locking or disk pressure can leave a partial tree. Never
+    // validate or continue from that tree: remove it, retry from empty, and
+    // require the exact packaged-input verification below after every path.
+    await rm(target, {recursive: true, force: true}).catch(() => {});
+    if (existsSync(target)) break;
+    await new Promise(resolveDelay => setTimeout(resolveDelay, 2_000));
+    copy = copyOnce();
+  }
   const owner = long('icacls', [dir, '/setowner', '*S-1-5-32-544', '/T', '/C', '/Q']), reset = long('icacls', [dir, '/reset', '/T', '/C', '/Q']);
   const check = existsSync(packagedLayout(target).manifestPath) ? await checkPackagedInputs(packagedLayout(target)).catch(error => ({error: String(error)})) : {error: 'copied manifest missing'};
   const inputsOk = 'ok' in check && check.ok === true;
-  const evidence = {path: '<ProgramFiles>/GenV1M03Proof-<id>/resources', robocopyExitCode: copy.status, setOwnerExitCode: owner.status, resetAclExitCode: reset.status, inputsOk, launcherSha256: 'ok' in check ? check.launcherSha256 : null};
+  const evidence = {path: '<ProgramFiles>/GenV1M03Proof-<id>/resources', robocopyExitCode: copy.status, robocopyAttempts: copyAttempts, setOwnerExitCode: owner.status, resetAclExitCode: reset.status, inputsOk, launcherSha256: 'ok' in check ? check.launcherSha256 : null};
   return {ok: copy.status !== null && copy.status < 8 && owner.status === 0 && reset.status === 0 && inputsOk, dir, resources: target, evidence};
 }
 
@@ -1048,7 +1065,25 @@ async function driveMode(args: Record<string, string>) {
   } catch (error) {
     log.driverError = String((error as Error)?.message ?? error).slice(0, 400);
   } finally {
-    const removed = powershell("foreach($n in $env:M03_UA,$env:M03_UB){$u=Get-LocalUser -Name $n -ErrorAction SilentlyContinue;if($u){$sid=$u.SID.Value;Remove-LocalUser -Name $n;Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid|Remove-CimInstance}};$left=@(Get-LocalUser|Where-Object{$_.Name -in @($env:M03_UA,$env:M03_UB)}).Count;$prof=@(Get-ChildItem C:/Users -Directory|Where-Object{$_.Name -like ($env:M03_UA+'*') -or $_.Name -like ($env:M03_UB+'*')}).Count;\"$left,$prof\"", {M03_UA: users.A, M03_UB: users.B});
+    const removed = powershell(`$deadline=(Get-Date).AddSeconds(45)
+do {
+  foreach($n in $env:M03_UA,$env:M03_UB){
+    $u=Get-LocalUser -Name $n -ErrorAction SilentlyContinue
+    if($u){
+      $sid=$u.SID.Value
+      Remove-LocalUser -Name $n -ErrorAction SilentlyContinue
+      Get-CimInstance Win32_UserProfile|Where-Object SID -eq $sid|Remove-CimInstance -ErrorAction SilentlyContinue
+    }
+  }
+  foreach($n in $env:M03_UA,$env:M03_UB){
+    Get-ChildItem C:/Users -Directory -Force -ErrorAction SilentlyContinue|Where-Object{$_.Name -like ($n+'*')}|Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+  }
+  $left=@(Get-LocalUser -ErrorAction SilentlyContinue|Where-Object{$_.Name -in @($env:M03_UA,$env:M03_UB)}).Count
+  $prof=@(Get-ChildItem C:/Users -Directory -Force -ErrorAction SilentlyContinue|Where-Object{$_.Name -like ($env:M03_UA+'*') -or $_.Name -like ($env:M03_UB+'*')}).Count
+  if($left -eq 0 -and $prof -eq 0){break}
+  Start-Sleep -Milliseconds 1500
+} while((Get-Date) -lt $deadline)
+"$left,$prof"`, {M03_UA: users.A, M03_UB: users.B});
     const [accountsLeft, profilesLeft] = (removed.stdout ?? '').trim().split(',').map(Number);
     if (trustedDir) { spawnSync('cmd', ['/c', 'rd', '/s', '/q', BS + BS + '?' + BS + trustedDir], {windowsHide: true, timeout: 600_000}); log.trustedLayoutRemoval = {dirLeft: existsSync(trustedDir)}; }
     if (seclogonBefore !== 'RUNNING') tool('sc', ['stop', 'seclogon']);
