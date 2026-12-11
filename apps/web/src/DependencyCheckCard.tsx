@@ -6,7 +6,7 @@ import type { Operation } from '../../../packages/contracts/index.ts';
 import type { DependencyCapability, DependencyFinding, DependencyScanResult } from './dependency-check-api';
 import { dependencyApprove, dependencyCapability, dependencyDecline, dependencyResult, dependencyScanCancel, dependencyScanPrepare, dependencyScanRun, dependencyScanStatus } from './dependency-check-api';
 import { journalCompareAndSwap, journalReadRecord } from './journal';
-const messageOf = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';
+import { messageOf } from './app-panels';
 
 type Phase = 'loading' | 'idle' | 'prepared' | 'running' | 'done';
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'unknown'];

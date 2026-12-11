@@ -94,6 +94,7 @@ import { ToolProgramHost, type ToolProgramHostOptions } from './tool-program-hos
 import { PROGRAM_TOOL_NAMES } from './tool-program-tools.ts';
 import { capabilityEnabled } from "./capability-flags.ts";
 import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
+import { dependencyScopeKey, readFreshScanResult } from "../workspace/dependency-scan.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { ServiceRequestContext } from './service-request-context.ts';
 import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
@@ -1250,40 +1251,8 @@ export class Service {
         if (!thread.projectId || thread.kind === 'delegate' || thread.sideParentId) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check requires a project thread');
         const binding = thread.workspaceId ? storedWorkspaceBinding(this.store, thread.workspaceId) ?? undefined : undefined;
         const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
-        const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
-        let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
-        if (!result || (scanId !== undefined && result.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
-        if (result.fresh) {
-          const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
-          for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
-            const operation = this.store.get<Operation>('operation', result.scanId);
-            const root = (operation?.args as {root?: unknown} | undefined)?.root;
-            if (typeof root !== 'string') break;
-            const generation = result, snapshot = await inventoryDependencies(root, {scopeKey: key});
-            const current = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
-            if (!current || (scanId !== undefined && current.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
-            result = current;
-            if (!current.fresh) break;
-            if (current.scanId !== generation.scanId || current.checkedAt !== generation.checkedAt || current.inputDigest !== generation.inputDigest) {
-              if (attempt === 0) continue;
-              throw new HarnessError('STALE_REVISION', 'Dependency check result changed during freshness validation; read it again');
-            }
-            if (snapshot.inputDigest !== current.inputDigest) {
-              const stale = {...current, fresh: false, status: 'stale' as const};
-              this.store.internal('dependencyScan.stale', thread.id, () => {
-                const latest = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
-                if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
-                  this.store.put('dependencyScan', key, thread.id, stale);
-              });
-              result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key) ?? stale;
-            }
-            break;
-          }
-        }
-        const start = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
-        if (!Number.isInteger(start) || start < 0) throw new HarnessError('INVALID_INPUT', 'Invalid result cursor');
-        const findings = result.findings.slice(start, start + 100);
-        return {...result, findings, nextCursor: start + 100 < result.findings.length ? String(start + 100) : undefined};
+        const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
+        return readFreshScanResult(this.store, dependencyScopeKey(owner), thread.id, {scanId, cursor}, (root, options) => inventoryDependencies(root, options));
       },
       prepareOperation: (kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string) => {
         assertAuthority();

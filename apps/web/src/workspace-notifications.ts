@@ -1,3 +1,5 @@
+import { messageOf } from './app-panels';
+
 export interface WorkspaceNotification {
  id:number;
  key:string;
@@ -9,7 +11,6 @@ export interface WorkspaceNotification {
  revision:number;
 }
 interface NotificationOptions {key?:string;title?:string;retry?:()=>Promise<unknown>}
-const messageOf=(error:unknown)=>error instanceof Error?error.message:'The request could not be completed.';
 export const visibleNotifications=(entries:readonly WorkspaceNotification[],expanded:boolean)=>expanded?entries:entries.slice(0,3);
 
 export function createWorkspaceNotifications(){
