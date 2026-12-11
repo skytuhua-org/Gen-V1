@@ -176,6 +176,6 @@ export async function openExpandedReviewHost(folder:string,options:{port?:number
     const grant=async(path:string,kind:ResourceGrant['kind'],writable=false)=>(await service.command({id:randomUUID(),type:'resource.grant',threadId:thread.id,payload:{path,kind,writable}})).result as ResourceGrant;
     runtime.resources.set(thread.id,scenario==='debugging'?{project:(await grant(project,'project',true)).id}:scenario==='images'?{before:(await grant(before,'file')).id,after:(await grant(after,'file')).id}:{});
   }
-  const app=await buildServer(service,{port,dev:false});await app.listen({port,host:'127.0.0.1'});
-  return {app,store,service,runtime,planning,threads,async close(){await app.close();await planning.dispose();await service.dispose();store.close();}};
+  const launchToken=randomUUID().replaceAll('-',''),app=await buildServer(service,{port,dev:false,launchToken});await app.listen({port,host:'127.0.0.1'});
+  return {app,store,service,runtime,planning,threads,launchToken,async close(){await app.close();await planning.dispose();await service.dispose();store.close();}};
 }

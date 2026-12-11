@@ -402,13 +402,13 @@ test('M15 memory review keeps pinned source reads available and all mutations di
  await expect(panel).toContainText(h.accepted.text);
  await panel.getByText('Source conversations (1)',{exact:true}).click();
  await expect(panel.getByRole('checkbox',{name:'Owning source conversation',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Save source scope',exact:true})).toBeDisabled();await expect(panel.getByRole('button',{name:'Disable for this project',exact:true})).toBeDisabled();
- for(const name of ['Edit accepted','Expire accepted','Forget accepted'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
+ for(const name of ['Edit memory revision 1','Expire accepted','Forget accepted'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
  await panel.getByRole('button',{name:'View source accepted 1',exact:true}).click();
  await expect(panel.getByRole('region',{name:'Supporting source',exact:true})).toContainText(h.sourceText('accepted',1));
  expect(h.memory.sources[0]).toEqual({threadId:'task-thread',itemId:'accepted',revision:1,sourceDigest:h.accepted.sourceRefs[0].digest,sourceRef:h.accepted.sourceRefs[0]});
  expect(await page.evaluate(()=>(window as unknown as {m15MemoryExecuted?:boolean}).m15MemoryExecuted)).toBeUndefined();
  await panel.getByRole('tab',{name:'Proposals',exact:true}).click();await expect(panel).toContainText(h.proposal.text);
- for(const name of ['Accept proposal','Edit proposal','Reject proposal','Forget proposal'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
+ for(const name of ['Accept proposal','Edit and accept memory revision 1','Reject proposal','Forget proposal'])await expect(panel.getByRole('button',{name,exact:true})).toBeDisabled();
  await expect(panel.getByRole('button',{name:'View source proposal 1',exact:true})).toBeEnabled();
  await panel.getByRole('tab',{name:'Conflicts',exact:true}).click();await expect(panel).toContainText(h.conflict.text);await expect(panel).toContainText(h.olderConflict.text);
  for(const revision of [2,3])await expect(panel.getByRole('checkbox',{name:`Keep revision ${revision}`,exact:true})).toBeDisabled();

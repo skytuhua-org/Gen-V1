@@ -1,6 +1,6 @@
 import {cleanTempDirs,tempDir} from './fixtures/temp-dir.ts';
 import {it,expect,afterEach,vi} from 'vitest';
-import {mkdirSync,writeFileSync,renameSync} from 'node:fs';
+import {mkdirSync,writeFileSync,renameSync,realpathSync,symlinkSync} from 'node:fs';
 
 import {join} from 'node:path';
 import {
@@ -83,7 +83,60 @@ it('exact approved executable argv inside a current trust allows with declared c
  expect(decision.policy.networkPolicy).toEqual({mode:'none'});
  expect(decision.policy.writeRoots).toEqual([]);
  expect(decision.policy.executableSha256).toBe(decision.launch.executableSha256);
+ const canonicalRoot=realpathSync(root);
+ expect(decision.launch.executable).toBe(join(canonicalRoot,'tool.exe'));
+ expect(decision.launch.readRoots).toEqual([canonicalRoot]);
+ expect(decision.launch.executableIdentity).toEqual({dev:expect.any(String),ino:expect.any(String)});
+ expect(decision.launch.rootIdentities).toEqual([expect.objectContaining({canonicalPath:canonicalRoot,dev:expect.any(String),ino:expect.any(String)})]);
+ expect(decision.policy.executable).toBe(decision.launch.executable);
+ expect(decision.policy.executableIdentity).toEqual(decision.launch.executableIdentity);
+ expect(decision.policy.rootIdentities).toEqual(decision.launch.rootIdentities);
  expect(b.launch).not.toHaveBeenCalled(); // evaluation decides; the consumer launches
+});
+
+it('symlinked in-root executable and profile roots resolve to canonical launch custody',async()=>{
+ const root=fixture();mkdirSync(join(root,'real-bin'));writeFileSync(join(root,'real-bin','tool.exe'),'approved-tool-bytes-v1');
+ symlinkSync(join(root,'real-bin'),join(root,'bin-link'),process.platform==='win32'?'junction':'dir');
+ symlinkSync(join(root,'real-bin','tool.exe'),join(root,'real-bin','tool-link.exe'),'file');
+ const trust=await trusted(root);const p=await profile(root,{readRoots:[join(root,'bin-link')]});const b=backend();
+ const linkedExecutable=join(root,'bin-link','tool-link.exe');
+ const decision=await evaluateExecution(input({profile:p,request:execRequest(root,{executable:linkedExecutable,cwd:join(root,'bin-link')}),trust,trustRootPath:root,approvedBackendId:'backend-a',backends:[b]}));
+ expect(decision.status).toBe('ALLOW');
+ if(decision.status!=='ALLOW')return;
+ const canonicalBin=realpathSync(join(root,'real-bin'));
+ expect(decision.launch.executable).toBe(join(canonicalBin,'tool.exe'));
+ expect(decision.launch.cwd).toBe(canonicalBin);
+ expect(decision.launch.readRoots).toEqual([canonicalBin]);
+ expect(decision.launch.rootIdentities).toEqual([expect.objectContaining({canonicalPath:canonicalBin,dev:expect.any(String),ino:expect.any(String)})]);
+ expect(JSON.stringify({launch:decision.launch,policy:decision.policy})).not.toContain('bin-link');
+ expect(JSON.stringify({launch:decision.launch,policy:decision.policy})).not.toContain('tool-link.exe');
+});
+
+it('declared read and write roots must exist and canonicalize inside the trusted root',async()=>{
+ const root=fixture();const trust=await trusted(root);const b=backend();const outside=tempDir('exec-root-outside-');mkdirSync(join(root,'sub'));
+ symlinkSync(outside,join(root,'escape'),process.platform==='win32'?'junction':'dir');
+ for(const [name,over] of [
+  ['outside read root',{readRoots:[outside]}],
+  ['dot-segment escape',{readRoots:[join(root,'sub','..','..')]}],
+  ['symlink escape',{readRoots:[join(root,'escape')]}],
+  ['nonexistent root',{readRoots:[join(root,'missing')]}],
+ ] as const){
+  const p=await profile(root,over);
+  const decision=await evaluateExecution(input({profile:p,request:execRequest(root),trust,trustRootPath:root,approvedBackendId:'backend-a',backends:[b]}));
+  expect(decision.status,name).toBe('DENY');
+ }
+ const writeTrust=await createProjectTrust({trustId:'exec-trust-write',rootPath:root,approvedFiles:approved,scope:{read:true,write:true,network:'none'},decision:'trusted'});
+ const writeProfile=await profile(root,{capabilities:['process.execute','fs.read','fs.write'],writeRoots:[outside]});
+ const writeDecision=await evaluateExecution(input({profile:writeProfile,request:execRequest(root),trust:writeTrust,trustRootPath:root,approvedBackendId:'backend-a',backends:[b]}));
+ expect(writeDecision.status).toBe('DENY');
+});
+
+it('an unmatched executable outside the trusted root still requires approval rather than silent allow',async()=>{
+ const root=fixture();const trust=await trusted(root);const p=await profile(root);const b=backend();const outside=tempDir('exec-outside-unmatched-');
+ writeFileSync(join(outside,'tool.exe'),'different-unapproved-bytes');
+ const decision=await evaluateExecution(input({profile:p,request:execRequest(root,{executable:join(outside,'tool.exe')}),trust,trustRootPath:root,approvedBackendId:'backend-a',backends:[b]}));
+ expect(decision.status).toBe('REQUIRE_APPROVAL');
+ expect(b.launch).not.toHaveBeenCalled();
 });
 
 it('executable byte changes after approval deny before spawn',async()=>{

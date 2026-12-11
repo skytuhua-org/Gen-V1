@@ -37,6 +37,7 @@ export interface EditorUiState {
 	conflict: boolean;
 	unavailable: boolean;
 	saved: boolean;
+	sha256: string;
 }
 
 /** Imperative surface the parent uses for the unsaved-changes dialog and Done. */
@@ -66,6 +67,47 @@ interface Draft {
 	sha256: string;
 }
 
+export type ProjectFileSaveOutcome =
+	| { kind: "saved"; sha256: string }
+	| { kind: "conflict"; sha256?: string }
+	| { kind: "failed"; copy: { text: string; retry: boolean } };
+
+/** Network/error classification for one manual-edit save; React custody stays in the component. */
+export async function saveProjectFileEdit(
+	base: string,
+	input: {
+		threadId: string | null;
+		path: string;
+		text: string;
+		expectedSha256: string;
+		signal?: AbortSignal;
+	},
+	save: typeof saveFile = saveFile,
+): Promise<ProjectFileSaveOutcome> {
+	try {
+		const result = await save(
+			base,
+			{
+				...(input.threadId ? { threadId: input.threadId } : {}),
+				path: input.path,
+				text: input.text,
+				expectedSha256: input.expectedSha256,
+			},
+			input.signal,
+		);
+		return { kind: "saved", sha256: result.sha256 };
+	} catch (cause) {
+		if (cause instanceof ApiError && cause.code === "PRECONDITION_FAILED") {
+			const details = cause.details as { sha256?: string } | undefined;
+			return { kind: "conflict", sha256: details?.sha256 };
+		}
+		return {
+			kind: "failed",
+			copy: editErrorCopy(cause instanceof ApiError ? cause.code : ""),
+		};
+	}
+}
+
 const POLL_MS = 5000;
 const JOURNAL_DEBOUNCE_MS = 500;
 /** Normalize every separator to LF for the in-editor document model. */
@@ -91,6 +133,7 @@ export function ProjectFileEditor({
 		null,
 	);
 	const [savedFlash, setSavedFlash] = useState(false);
+	const [digestVersion, setDigestVersion] = useState(0);
 	const [notice, setNotice] = useState("");
 	const [errorBar, setErrorBar] = useState<{
 		text: string;
@@ -193,31 +236,39 @@ export function ProjectFileEditor({
 			setErrorBar(null);
 			try {
 				const text = editSaveText(bomRef.current, handle.document());
-				const result = await saveFile(base, {
-					...(threadId ? { threadId } : {}),
+				const outcome = await saveProjectFileEdit(base, {
+					threadId,
 					path,
 					text,
 					expectedSha256: expected ?? shaRef.current,
 				});
-				shaRef.current = result.sha256;
-				handle.rebase();
-				loadedText.current = handle.document();
-				writeDraft(handle.document(), result.sha256);
-				setPhaseBoth("clean");
-				setSavedFlash(true);
-				setTimeout(() => setSavedFlash(false), 1200);
-				announce(`Saved ${name}`);
-				return true;
+				if (outcome.kind === "saved") {
+					shaRef.current = outcome.sha256;
+					setDigestVersion((version) => version + 1);
+					handle.rebase();
+					loadedText.current = handle.document();
+					writeDraft(handle.document(), outcome.sha256);
+					setPhaseBoth("clean");
+					setSavedFlash(true);
+					setTimeout(() => setSavedFlash(false), 1200);
+					announce(`Saved ${name}`);
+					return true;
+				}
+				if (outcome.kind === "conflict") {
+					diskConflictSha.current = outcome.sha256;
+					setPhaseBoth("conflict");
+				} else {
+					setErrorBar(outcome.copy);
+					setPhaseBoth("dirty");
+				}
+				return false;
 			} catch (cause) {
 				if (cause instanceof ApiError && cause.code === "PRECONDITION_FAILED") {
 					const details = cause.details as { sha256?: string } | undefined;
 					diskConflictSha.current = details?.sha256;
 					setPhaseBoth("conflict");
 				} else {
-					const copy = editErrorCopy(
-						cause instanceof ApiError ? cause.code : "",
-					);
-					setErrorBar(copy);
+					setErrorBar(editErrorCopy(cause instanceof ApiError ? cause.code : ""));
 					setPhaseBoth("dirty");
 				}
 				return false;
@@ -232,6 +283,7 @@ export function ProjectFileEditor({
 			const display = displayText(text);
 			bomRef.current = nextBom;
 			shaRef.current = disk.sha256;
+			setDigestVersion((version) => version + 1);
 			loadedText.current = display;
 			handleRef.current?.replaceAll(display);
 			writeDraft(display, disk.sha256);
@@ -321,8 +373,9 @@ export function ProjectFileEditor({
 			conflict: phase === "conflict" || phase === "comparing",
 			unavailable: phase === "unavailable",
 			saved: savedFlash,
+			sha256: shaRef.current,
 		});
-	}, [phase, dirtyNow, savedFlash, onState]);
+	}, [phase, dirtyNow, savedFlash, digestVersion, onState]);
 
 	const reloadFromDisk = useCallback(async () => {
 		try {

@@ -584,6 +584,56 @@ describe('escalation, budget and authority', () => {
     await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt', write: true}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
     expect(resolver).toHaveBeenCalledTimes(1);
   });
+  it('permits valid worktree read and write calls through the handler with live authority', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'worktree.read', args: {grantId: f.grants[0].id, path: 'a.txt'}})).resolves.toEqual({ok: true});
+    await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'worktree_write', args: {resourceId: f.grants[0].id, path: 'a.txt', text: 'next'}})).resolves.toEqual({ok: true});
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenNthCalledWith(1, {name: 'worktree.read', args: {grantId: f.grants[0].id, path: 'a.txt'}}, expect.objectContaining({workId: work.workId}));
+    expect(handler).toHaveBeenNthCalledWith(2, {name: 'worktree_write', args: {resourceId: f.grants[0].id, path: 'a.txt', text: 'next'}}, expect.objectContaining({workId: work.workId}));
+  });
+  it('denies worktree read and Git calls without an admission grant before any effect', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    for (const call of [
+      {name: 'worktree.read', args: {grantId: 'missing', path: 'a.txt'}},
+      {name: 'worktree.git', args: {grantId: 'missing', operation: 'status'}},
+      {name: 'worktree.read', args: {path: 'a.txt'}},
+    ]) await expect(f.coordinator.invokeTool(work.workId, childRun, call)).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('denies write and Git with read-only admission or revoked live parent authority', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere'}], roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    expect(f.coordinator.dispatchedGrants(work.workId)!.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    for (const name of ['worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[1].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
+    }
+    const current = f.store.get<ResourceGrant>('resource', f.grants[0].id)!;
+    f.store.internal('fixture.readonly-live', f.parentThread.id, () => f.store.put('resource', current.id, f.parentThread.id, {...current, writable: false}));
+    for (const name of ['worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[0].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('denies every worktree call when the parent resource is missing or revoked', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    f.store.internal('fixture.remove-grant', f.parentThread.id, () => f.store.remove('resource', f.grants[0].id));
+    for (const name of ['worktree.read', 'worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[0].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
   it('rejects admission beyond the global reserved budget and counts failed and cancelled work', async () => {
     const {f, work, childRun} = await admittedFixture({globalBudget: {tokens: 150, ms: null}}, {budget: {tokens: 100, ms: null}});
     await expect(f.coordinator.admit(f.ctx, f.admission({budget: {tokens: 100, ms: null}}, 2), new AbortController().signal)).rejects.toMatchObject({code: 'AGENT_BUDGET_EXHAUSTED'});

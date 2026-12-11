@@ -195,11 +195,16 @@ async function validate() {
       process.once('exit', () => rmSync(corepackHome, { recursive: true, force: true }));
     }
   }
+  // The isolated corepack cache must not move Playwright's browser cache. The
+  // setup step installs browsers before validation under the outer cache, so
+  // carry that exact cache location across the intentionally narrow environment.
+  const playwrightBrowsersPath = process.env.PLAYWRIGHT_BROWSERS_PATH
+    ?? (process.env.LOCALAPPDATA ? join(process.env.LOCALAPPDATA, 'ms-playwright') : null);
   const run = async (name, args, timeoutMs = 15 * 60_000, extraEnvironment = {}) => {
     console.log('M01_M03_COMMAND_START=' + JSON.stringify({ name }));
     const observation = await runRecordedCommand(pm.file, [...pm.prefix, ...args],
       { cwd: root, timeoutMs, outputLimit: 4 * 1024 * 1024, environment: {
-        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), ...(corepackHome ? { LOCALAPPDATA: localAppData } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
+        COREPACK_ENABLE_NETWORK: '0', CI: 'true', ...(process.env.PNPM_HOME ? { PNPM_HOME: process.env.PNPM_HOME } : {}), ...(corepackHome ? { LOCALAPPDATA: localAppData } : {}), ...(playwrightBrowsersPath ? { PLAYWRIGHT_BROWSERS_PATH: playwrightBrowsersPath } : {}), [pathKey]: commandPath, HARNESS_HERMES_PYTHON: process.env.HARNESS_HERMES_PYTHON,
         GIT_CONFIG_COUNT: '1', GIT_CONFIG_KEY_0: 'core.longpaths', GIT_CONFIG_VALUE_0: 'true', ...extraEnvironment,
       } });
     const command = await writeCommandEvidence(observation, evidence, name, statusFromObservation(observation));

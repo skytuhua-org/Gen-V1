@@ -1,5 +1,5 @@
 import {describe,it,expect,vi} from 'vitest';
-import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES} from '../scripts/desktop-assets.ts';
+import {NODE_ARCHIVE_EXTRACT_COMMAND,reserveDesktopStage,runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,REQUIRED_RUNTIME_FILES,hashDesktopSupplyChainArtifact,assertPackagedNativeArtifacts,REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS} from '../scripts/desktop-assets.ts';
 import {spawnSync} from 'node:child_process';
 import {createHash} from 'node:crypto';
 import {execFileSync} from 'node:child_process';
@@ -8,6 +8,7 @@ import {mkdtemp,mkdir,readFile,writeFile,readdir,rm,symlink} from 'node:fs/promi
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
 import {dirname,join} from 'node:path';
+import {collectSupplyChainEvidence,serializeSupplyChainEvidence,type SupplyChainComponent,type SupplyChainFileDigest} from '../scripts/supply-chain-assets.ts';
 
 describe('desktop distribution custody',()=>{
  it.each([false,true])('preflights invalid wheel input without changing the output root (occupied=%s)',async occupied=>{
@@ -301,22 +302,70 @@ describe('packaged legal files and electron identity (issue #3787 T04/T06)',()=>
    'host/.harness-tool-bundles/git/LICENSE.txt','host/.harness-tool-bundles/gh/LICENSE','node/LICENSE'
   ]));
  });
- it('keeps builder, manifest constant and package pin in agreement',async()=>{
+ it('keeps the builder, factored manifest, and package resolver pin in agreement',async()=>{
   const {PACKAGED_ELECTRON_VERSION,assertPackagedElectronPin,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT}=await import('../scripts/electron-release-identity.ts');
-  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(PACKAGED_ELECTRON_VERSION);
-  expect(()=>assertPackagedElectronPin(fileURLToPath(new URL('../package.json',import.meta.url)))).not.toThrow();
-  expect(PACKAGED_ELECTRON_VERSION).toBe('45.5.0');
-  expect(ELECTRON_HEADERS_INPUT.name).toBe('node-v45.5.0-headers.tar.gz');
-  expect(ELECTRON_NODE_LIB_INPUT.sha256).toBe('c4ba898a42b8e5e37eeecae6e89c9831d59e0e2d9a279b4189fc2b349ac63156');
+  const packageJsonPath=fileURLToPath(new URL('../package.json',import.meta.url));
+  const pkg=JSON.parse(readFileSync(packageJsonPath,'utf8')) as {devDependencies:{electron:string}};
+  const input=assertPackagedElectronPin(packageJsonPath);
+  expect(input.version).toBe(pkg.devDependencies.electron);
+  expect(PACKAGED_ELECTRON_VERSION).toBe(pkg.devDependencies.electron);
+  expect(desktopBuilderConfig('C:/build').electronVersion).toBe(pkg.devDependencies.electron);
+  const manifest=desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:input.version,integrationPython:{mode:'test'},hermes:{pythonVersion:'python-test',files:0,bytes:0,sourceCommit:'source-test'},files:[]});
+  expect(manifest.electronVersion).toBe(pkg.devDependencies.electron);
+  expect(ELECTRON_HEADERS_INPUT).toMatchObject({name:`node-v${pkg.devDependencies.electron}-headers.tar.gz`,sha256:input.headers.sha256,url:input.headers.url});
+  expect(ELECTRON_NODE_LIB_INPUT).toMatchObject({name:'win-x64/node.lib',sha256:input.nodeLib.sha256,url:input.nodeLib.url});
  });
- it('fails closed when the package pin disagrees',async()=>{
+ it('rejects a changed Electron version without a keyed pin before network access',async()=>{
   const {assertPackagedElectronPin}=await import('../scripts/electron-release-identity.ts');
-  const {writeFileSync,mkdtempSync}=await import('node:fs');
-  const {join}=await import('node:path');
-  const {tmpdir}=await import('node:os');
   const dir=mkdtempSync(join(tmpdir(),'electron-pin-'));
   const target=join(dir,'package.json');
   writeFileSync(target,JSON.stringify({devDependencies:{electron:'45.2.0'}}));
-  expect(()=>assertPackagedElectronPin(target)).toThrow(/must equal 45\.5\.0/);
+  const fetchSpy=vi.spyOn(globalThis,'fetch').mockImplementation(()=>{throw new Error('unexpected network access');});
+  try{
+   expect(()=>assertPackagedElectronPin(target)).toThrow('No reviewed Electron build-input pin exists for 45.2.0.');
+   expect(fetchSpy).not.toHaveBeenCalled();
+  }finally{
+   fetchSpy.mockRestore();
+   rmSync(dir,{recursive:true,force:true});
+  }
+ });
+});
+
+
+describe('desktop supply-chain provenance manifest',()=>{
+ const digest=(letter:string)=>letter.repeat(64);
+ const digestFile=(path:string,letter='a',bytes=1):SupplyChainFileDigest=>({path,bytes,sha256:digest(letter)});
+ const component=(id:string,kind:SupplyChainComponent['kind'],overrides:Partial<SupplyChainComponent>={}):SupplyChainComponent=>({id,kind,version:id+'-1',required:true,lockfiles:[digestFile('locks/'+id+'.json')],artifacts:[],fileCount:1,byteCount:1,...overrides});
+ const fixture=(nativeArtifacts=REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS.map((path,index)=>digestFile(path,String(index+1),index+2)))=>collectSupplyChainEvidence([
+  component('node','runtime'),component('electron','runtime'),component('git','toolchain',{fileCount:11,byteCount:22}),
+  component('hermes','payload'),component('integrations','payload'),component('native','native',{artifacts:nativeArtifacts,fileCount:nativeArtifacts.length,byteCount:nativeArtifacts.reduce((total,file)=>total+file.bytes,0)}),
+ ]);
+ it('embeds schema-valid evidence exactly once with collector counts and hashes',()=>{
+  const evidence=fixture(),manifest=desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:'electron-test',integrationPython:{mode:'test'},hermes:{pythonVersion:'python-test',files:0,bytes:0,sourceCommit:'source-test'},supplyChain:evidence,files:[]});
+  expect(manifest.supplyChain).toEqual(evidence);
+  expect(JSON.stringify(manifest).match(/"supplyChain"/g)).toHaveLength(1);
+  expect(serializeSupplyChainEvidence(manifest.supplyChain!)).toBe(serializeSupplyChainEvidence(evidence));
+  expect(manifest.supplyChain?.components.find(item=>item.id==='git')).toMatchObject({fileCount:11,byteCount:22});
+  expect(manifest.supplyChain?.components.find(item=>item.id==='native')?.artifacts[0]).toEqual(evidence.components.find(item=>item.id==='native')?.artifacts[0]);
+ });
+ it('rejects evidence with a missing required component before manifest completion',()=>{
+  const incomplete=structuredClone(fixture());incomplete.components=incomplete.components.filter(item=>item.id!=='hermes');
+  expect(()=>desktopBuildManifest({nodeVersion:'node-test',nodeArchiveSha256:'node-sha',electronVersion:'electron-test',integrationPython:{mode:'test'},hermes:{},supplyChain:incomplete,files:[]})).toThrow(/component hermes is absent/);
+ });
+ it('validates required native artifact digests against packaged files and rejects drift',async()=>{
+  const root=await mkdtemp(join(tmpdir(),'desktop-native-evidence-'));
+  try{
+   const artifacts:SupplyChainFileDigest[]=[];
+   for(const [index,path] of REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS.entries()){
+    const target=join(root,...path.split('/'));await mkdir(dirname(target),{recursive:true});await writeFile(target,'native-'+index);
+    artifacts.push(await hashDesktopSupplyChainArtifact(root,path,path));
+   }
+   const evidence=fixture(artifacts);
+   await expect(assertPackagedNativeArtifacts(root,evidence)).resolves.toBeUndefined();
+   await writeFile(join(root,...REQUIRED_NATIVE_SUPPLY_CHAIN_ARTIFACTS[1].split('/')),'changed');
+   await expect(assertPackagedNativeArtifacts(root,evidence)).rejects.toThrow(/differs from supply-chain evidence/);
+   const missing=fixture(artifacts.slice(0,2));
+   await expect(assertPackagedNativeArtifacts(root,missing)).rejects.toThrow(/missing native artifact/);
+  }finally{await rm(root,{recursive:true,force:true,maxRetries:5});}
  });
 });
