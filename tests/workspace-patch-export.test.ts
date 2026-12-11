@@ -408,4 +408,33 @@ describe("synthesized untracked headers", () => {
     expect(canonical).toContain(empty.trimEnd());
     expect(canonical).toContain(exec.trimEnd());
   });
+  it("does not split file blocks at diff --git text inside file content", async () => {
+    // Negative fixture for the Devin Review hypothesis: unified-output content lines
+    // always carry their ' ', '+' or '-' prefix, so embedded marker text can never
+    // reach column 0 and splitBlocks must yield exactly one block.
+    const { tools, projectId, wt } = await fixture();
+    await writeFile(join(wt, "one.txt"), "base\ndiff --git a/fake b/fake\nmore\n");
+    const status = await tools.gitStatus(projectId, "main");
+    const patch = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" });
+    const text = decode(patch).toString("utf8");
+    expect(text.match(/^diff --git /gm)?.length).toBe(1);
+    expect(text).toContain("+diff --git a/fake b/fake\n");
+    expect(patch.paths).toEqual(["one.txt"]);
+    expect(splitBlocks(decode(patch)).length).toBe(1);
+  });
+
+  it("quotes non-ASCII untracked paths so git apply accepts them", async () => {
+    const { source, tools, projectId, wt } = await fixture();
+    await writeFile(join(wt, "café.txt"), "café content\n");
+    const status = await tools.gitStatus(projectId, "main");
+    const patch = await tools.gitPatch(projectId, { scope: "worktree", purpose: "save", revision: status.revision, threadId: "main" });
+    const bytes = decode(patch);
+    expect(patch.paths).toEqual(["café.txt"]);
+    const clean = join(await mkdtemp(join(tmpdir(), "gen-patch-clone-")), "c");
+    execFileSync("git", ["clone", "-q", "-c", "core.autocrlf=false", source, clean]);
+    applies(clean, patch.head, bytes);
+    const { readFileSync } = await import("node:fs");
+    expect(readFileSync(join(clean, "café.txt"), "utf8")).toBe("café content\n");
+  });
 });
+

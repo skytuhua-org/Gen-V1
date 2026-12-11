@@ -10,7 +10,6 @@ import {z} from 'zod';
 import { Sha256Hex } from '../../packages/contracts/hashing.ts';
 import type {Service} from '../../packages/core/service.ts';
 import {HarnessError} from '../../packages/contracts/index.ts';
-import type {Operation,Thread} from '../../packages/contracts/index.ts';
 import {MANUAL_EDIT_LIMITS,manualEditCapabilityV1,manualEditSaveRequestV1,manualEditSaveResponseV1} from '../../packages/contracts/manual-edit.ts';
 import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';

@@ -83,8 +83,8 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       }
       if (evicted) stripOrphanedUtf8Continuations();
     };
-    const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1, raw = false) => {
-      let text = '', bytes = 0, full = false; const chunks: Buffer[] = [];
+    const capture = (stream: NodeJS.ReadableStream, streamIndex: 0 | 1) => {
+      let text = '', bytes = 0, full = false;
       const decoder = new StringDecoder('utf8');
       stream.on('data', (data: Buffer) => {
         pushOutputEvent(streamIndex, data);
@@ -93,9 +93,9 @@ export async function runProcess(command: string, args: string[], cwd: string, s
         if (data.length > remaining) { truncated = true; full = true; data = data.subarray(0, remaining); }
         if (!data.length) return;
         bytes += data.length;
-        if (raw) chunks.push(data); else text += decoder.write(data);
+        text += decoder.write(data);
       });
-      return { current: () => text, final: () => text + (full ? "" : decoder.end()), bytes: () => Buffer.concat(chunks) };
+      return { current: () => text, final: () => text + (full ? "" : decoder.end()) };
     };
     const captureRaw = (stream: NodeJS.ReadableStream) => {
       const chunks: Buffer[] = [];
