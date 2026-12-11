@@ -2879,6 +2879,7 @@
     "tests/fixtures/python-qualification-profile.ts",
     "tests/fixtures/secret-codec.ts",
     "tests/fixtures/server-test-app.ts",
+    "tests/fixtures/sidebar-fixture-source.ts",
     "tests/fixtures/store-cleanup.ts",
     "tests/fixtures/store-fixture-cleanup.ts",
     "tests/fixtures/synthetic-runtime.ts",

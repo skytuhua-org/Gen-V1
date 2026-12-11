@@ -14,7 +14,7 @@ const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>con
  * the per-test declarations (threads, spies), extra Fixture state, and the
  * ShellSidebar prop wiring supplied by each test.
  */
-export const sidebarFixtureSource=(declarations:string,fixtureState:string,sidebarProps:string,shellAttrs:string='',shellPrefix:string='')=>`${preamble}
+export const sidebarFixtureSource=(declarations:string,fixtureState:string,sidebarProps:string,shellAttrs='',shellPrefix='')=>`${preamble}
 ${declarations}
 function Fixture(){
  const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
