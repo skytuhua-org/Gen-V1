@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
-import {authenticated,csrfToken,read,getJson} from './api.ts';
+import {read,getJson,postJson} from './api.ts';
 import {RESTORE_STATES} from '../../../packages/contracts/workspace-checkpoints.ts';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{ignoreBOM:true});
@@ -112,10 +112,7 @@ export function readRestoreResult(value:unknown):{planId:string;state:string;con
  *  stays inert — instead of failing on click — when restore is off. */
 export function createHttpCheckpointAdapter(base:string,threadId:string|undefined,restoreEnabled:boolean):FileCheckpointAdapter{
   const query=threadId?'?threadId='+encodeURIComponent(threadId):'';
-  const post=async(path:string,body:Record<string,unknown>,signal?:AbortSignal)=>{
-    const response=await authenticated(()=>fetch(`${base}/checkpoints${path}${query}`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body),signal}));
-    return read<unknown>(response);
-  };
+  const post=(path:string,body:Record<string,unknown>,signal?:AbortSignal)=>postJson<unknown>(`${base}/checkpoints${path}${query}`,body,signal);
   return{
     available:true,
     save:(owner,options)=>post('/save',{owner,label:options.label,threadId},options.signal),
