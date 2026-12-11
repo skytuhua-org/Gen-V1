@@ -1,10 +1,10 @@
-{"argv":["pnpm","lint"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-05T23:06:50.675Z","endedAt":"2026-12-05T23:07:21.721Z","gitHead":"548f7bf1a36458edc5103af0aa12f00ffe5ccb76","worktreeClean":true}
+{"argv":["pnpm","lint"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-11T20:26:01.298Z","endedAt":"2026-12-11T20:26:32.110Z","gitHead":"a2e9c9c689f96359680b99bb63ca0af379667b2d","worktreeClean":true}
 
 --- stdout ---
 
 > gen-v1@0.6.5 lint C:\m03-proof-run
 > tsx scripts/lint-ui.ts --check && bun lint --no-script
 
-UI guard: 830 sources; 0 violations; 42 inventoried legacy/geometry occurrences (not primitive approvals); 1 retired entries.
+UI guard: 1022 sources; 0 violations; 42 inventoried legacy/geometry occurrences (not primitive approvals); 1 retired entries.
 
 --- stderr ---
