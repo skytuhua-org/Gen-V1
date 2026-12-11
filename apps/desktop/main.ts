@@ -35,6 +35,7 @@ import {createPersistenceQueue,reconcileSavedWindows} from './persistence.ts';
 import {createTerminalOutputSaver} from './terminal-output-save.ts';
 import {createMemoryExportDownloads} from './memory-export.ts';
 import {createSettingsExportDownloads} from './settings-export.ts';
+import {createPatchSaveDownloads} from './patch-save.ts';
 import {createThreadExportDownloads} from './thread-export.ts';
 import {parseOpenProjectArgs} from './open-project-args.ts';
 import {createOpenProjectDelivery} from './open-project-delivery.ts';
@@ -205,7 +206,8 @@ const memoryExports=createMemoryExportDownloads();
 const terminalOutputSave=createTerminalOutputSaver();
 const settingsExports=createSettingsExportDownloads(memoryExports);
 const threadExports=createThreadExportDownloads();
-function secureSessionDownloads(value:Session){memoryExports.guard(value);threadExports.guard(value);}
+const patchSaves=createPatchSaveDownloads();
+function secureSessionDownloads(value:Session){memoryExports.guard(value);threadExports.guard(value);patchSaves.guard(value);}
 function browserRecord(id:string):BrowserRecord {
  const existing=browsers.get(id);if(existing)return existing;
  if(browsers.size>=12)throw Error('Close a browser before opening another');
@@ -448,6 +450,7 @@ function registerIpc(){
  handle(channels.memoryExport,(record,value)=>memoryExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.terminalOutputSave,(record,value)=>terminalOutputSave({window:record.window,kind:record.surface.kind,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.threadExport,(record,value)=>threadExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
+ handle(channels.patchSave,(record,value)=>patchSaves.save({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value as import('../../packages/desktop-contract/index.ts').DesktopPatchSaveRequest));
  handle(channels.theme,(record,value)=>{const theme=nativeTitlebarTheme(value);if(process.platform==='win32')record.window.setTitleBarOverlay(theme);});
  handle(channels.spellcheck,(record,value)=>{if(record.surface.kind==='plugin')throw Error('This action is unavailable in a plug-in window.');const state=parseSpellcheckState(value),spellSession=record.window.webContents.session;spellSession.setSpellCheckerEnabled(state.enabled);const languages=resolveAppliedSpellcheckLanguages(state.language,app.getPreferredSystemLanguages(),spellSession.availableSpellCheckerLanguages,process.platform);if(state.enabled&&languages)spellSession.setSpellCheckerLanguages(languages);appliedSpellcheck=state;});
  handle(channels.spellcheckLanguages,record=>spellcheckLanguagesInfo(process.platform,record.window.webContents.session));
