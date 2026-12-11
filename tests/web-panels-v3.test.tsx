@@ -171,6 +171,7 @@ if(window.panel==='policy')root.render(<AgentFileProtection projects={[{id:'proj
 const apiStub = `
 export function authenticated(fn){return fn();}
 export const csrfToken='synthetic';
+export function postJson(url,body={},signal){return authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body),...(signal?{signal}:{})})).then(read);}
 export async function read(response){return response.json();}
 export async function command(type,payload,threadId,commandId,isCurrent,signal){const record={type,payload,threadId,signal};window.commands.push(record);if(window.holdCommands)return new Promise(resolve=>window.commandRequests.push({...record,resolve}));if(window.failControlStop&&type==='control.stop')throw new Error('stop failed');return {result:{control:window.commandControlModel??window.controlModel}};}
 export class ApiError extends Error{constructor(code,message){super(message);this.code=code;}}

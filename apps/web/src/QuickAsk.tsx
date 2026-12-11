@@ -8,7 +8,7 @@ import {ComposerView} from './ComposerView';
 import {useAppearance} from './useAppearance';
 import {ArrowUp,LoaderCircle,TriangleAlert} from 'lucide-react';
 import './quick-ask.css';
-import { messageOf } from './app-panels';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 const emptySnapshot: Snapshot = { seq: 0, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: { theme: 'dark', modelId: null }, activeThreadId: null };
 

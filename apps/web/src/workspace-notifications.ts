@@ -1,4 +1,4 @@
-import { messageOf } from './app-panels';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 export interface WorkspaceNotification {
  id:number;

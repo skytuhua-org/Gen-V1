@@ -6,7 +6,7 @@ import type { Operation } from '../../../packages/contracts/index.ts';
 import type { DependencyCapability, DependencyFinding, DependencyScanResult } from './dependency-check-api';
 import { dependencyApprove, dependencyCapability, dependencyDecline, dependencyResult, dependencyScanCancel, dependencyScanPrepare, dependencyScanRun, dependencyScanStatus } from './dependency-check-api';
 import { journalCompareAndSwap, journalReadRecord } from './journal';
-import { messageOf } from './app-panels';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 type Phase = 'loading' | 'idle' | 'prepared' | 'running' | 'done';
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'unknown'];

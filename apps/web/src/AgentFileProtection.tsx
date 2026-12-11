@@ -8,7 +8,7 @@ import {settingsOperation} from './settings-operations';
 import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS,agentFilePolicyResponseSchema,agentFilePolicySaveResponseSchema,type AgentFilePolicyResponse} from '../../../packages/contracts/agent-file-policy.ts';
 import './agent-file-protection.css';
 import { nextRequest } from './request-sequence';
-import { messageOf } from './app-panels';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 type PolicyState = AgentFilePolicyResponse;
 interface ScopeOption {id:string;label:string}
