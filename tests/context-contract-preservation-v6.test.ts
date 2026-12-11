@@ -37,7 +37,7 @@ it('preserves the exact RequestContextV1, ToolResultHandleV1 and candidate contr
   const candidate = previewCompaction({ binding, unresolvedRefs: ['constraint'], toolPairs: [{ call: 'call-1', result: 'result-1' }] });
   expect(Object.keys(candidate).sort()).toEqual(['binding', 'retained', 'status', 'toolPairs']);
   expect(['PREPARING', 'READY', 'DISCARDED', 'APPLIED', 'FAILED']).toContain(candidate.status);
-  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false, false]);
+  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false, false, false]);
   expect(() => __setCapabilityFlagForTests('context.notARealFlag' as never, true)).toThrow(/Unknown capability flag/);
 });
 

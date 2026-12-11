@@ -98,6 +98,7 @@ import { dependencyScopeKey, readFreshScanResult } from "../workspace/dependency
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { ServiceRequestContext } from './service-request-context.ts';
 import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
+import { evaluateAutomaticCompactionTrigger, type AutomaticCompactionLineageV1 } from './context-compaction.ts';
 import { ServiceCompactionCustody } from './service-compaction.ts';
 import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
@@ -281,6 +282,7 @@ export class Service {
   private learningSupported:boolean;
   private lastActivity=Date.now();
   private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
+  private readonly automaticCompactionLineage = new Map<string, AutomaticCompactionLineageV1>();
   private readonly compactionOutcomeEnds = new Map<string, string>();
   private readonly compactionCustody: ServiceCompactionCustody;
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
@@ -525,6 +527,8 @@ export class Service {
       memoryRequirement:async threadId=>this.memoryHost().requirement(threadId),
       retainController:control=>this.retainController(control),releaseController:(threadId,control)=>this.releaseController(threadId,control),
       runtimeFailure:(ctx,error)=>this.runtimeFailure(ctx,error),background:promise=>this.background(promise),deliverOutbox:threadId=>this.deliverOutbox(threadId),
+      releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
+      afterMaintenance:(threadId,previous)=>this.afterMaintenance(threadId,previous),
     });
     runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.compactionCustody.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.compactionCustody.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
@@ -2050,7 +2054,7 @@ export class Service {
         if(evaluateAutomaticCompactionTrigger({contextTokens:measured,thresholdTokens:AUTO_COMPACTION_THRESHOLD_TOKENS,lineage}).trigger){
           this.automaticCompactionLineage.set(threadId,{measuredContextTokens:measured as number});
           const command:HostCommand={id:'auto-compact:'+randomUUID(),type:'run.compact',threadId,payload:{reason:'cost-driven automatic compaction'}};
-          this.background(this.applyLossAwareCompaction(command,this.thread(threadId)).then(()=>undefined,()=>undefined));
+          this.background(this.compactionCustody.applyLossAwareCompaction(command,this.thread(threadId)).then(()=>undefined,()=>undefined));
         }
       }
       return;
