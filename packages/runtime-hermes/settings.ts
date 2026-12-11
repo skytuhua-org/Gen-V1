@@ -426,7 +426,7 @@ function hasActiveArtifact(store: Store, thread: Thread): boolean {
 }
 
 function plainTextSafe(text: string): boolean {
-  return Boolean(text) && text.length <= 1000 && !EXTERNAL_CONTEXT.test(text);
+  return Boolean(text) && text.length <= 2500 && !EXTERNAL_CONTEXT.test(text);
 }
 
 function initialPlainIntent(text: string): boolean {
