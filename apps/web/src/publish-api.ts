@@ -24,6 +24,14 @@ export async function readPublishOperation(projectId:string,threadId:string,sign
  return parsed.data;
 }
 
+export async function inspectPublishOperation(projectId:string,threadId:string):Promise<PublishOperationV1|null>{
+ const body=await postJson<unknown>(operationUrl(projectId)+'/inspect',{threadId});
+ if(body===null)return null;
+ const parsed=publishOperationV1Schema.safeParse(body);
+ if(!parsed.success)throw malformed('publish inspection');
+ return parsed.data;
+}
+
 type PublishRequest=z.infer<typeof publishRequestV1Schema>;
 
 export async function executePublish(projectId:string,request:PublishRequest):Promise<PublishOperationV1>{

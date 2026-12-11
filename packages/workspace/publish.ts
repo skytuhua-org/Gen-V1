@@ -51,6 +51,12 @@ function storedPublishOperation(store: Store, id: string): PublishOperationV1 | 
 function storedPublishOperations(store: Store, threadId: string): PublishOperationV1[] {
   return publishRows(store, kind, threadId).map(row => checkedPublishOperation(row.value, row.id, row.threadId));
 }
+// A confirmed stage outcome result is the post-stage git status; its revision
+// is the exact index state the stage write left behind.
+function postStageEvidenceRevision(result: unknown): string | undefined {
+  const revision = (result as { revision?: unknown } | null | undefined)?.revision;
+  return typeof revision === 'string' ? revision : undefined;
+}
 
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
 const duplicate = () => new HarnessError('DUPLICATE_COMMAND', 'Command ID reused with different content');
@@ -179,6 +185,105 @@ export class PublishService {
     return step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
   }
 
+  /** Envelope id for a write attempt: a journal record that is not confirmed
+   * makes same-id re-execution replay the sticky state or collide with the
+   * moved working copy, so the retry advances the generation lazily, after every
+   * journal read for the current generation already happened. */
+  private writeId(operation: PublishOperationV1, action: 'stage' | 'commit' | 'pr'): string {
+    const record = this.outcomes.journaled(operation.owner.projectId, operation.owner.threadId, this.envelopeId(operation, action));
+    if (record && record.status !== 'confirmed') {
+      const attempts = { ...(operation.attempts ?? {}) } as NonNullable<PublishOperationV1['attempts']>;
+      attempts[action] = (attempts[action] ?? 1) + 1;
+      operation.attempts = attempts;
+      this.saved(operation);
+    }
+    return this.envelopeId(operation, action);
+  }
+
+  /** Deterministic outcome envelope id for the operation's current retry generation. */
+  private envelopeId(operation: PublishOperationV1, action: 'stage' | 'commit' | 'pr'): string {
+    const attempt = operation.attempts?.[action] ?? 1;
+    return operation.request.id + ':' + action + (attempt > 1 ? ':r' + attempt : '');
+  }
+
+  /** Journal-derived resolution of one envelope: absent/prepared prove the write
+   * never began (writes only start after the started marker), started stays
+   * genuinely uncertain, and terminal journal states echo through. */
+  private resolveEnvelope(projectId: string, threadId: string, id: string): 'confirmed' | 'not-applied' | 'uncertain' {
+    const record = this.outcomes.journaled(projectId, threadId, id);
+    if (!record) return 'not-applied';
+    if (record.status === 'confirmed') return 'confirmed';
+    if (record.status === 'not-applied' || record.status === 'prepared') return 'not-applied';
+    return 'uncertain';
+  }
+
+  /** The confirmed commit outcome result is the post-commit git status; its
+   * head is the produced-publish fence. Missing or malformed evidence must
+   * never adopt a headless confirmation, or later unreviewed commits would
+   * pass the resume validation unfenced. */
+  private recoveredCommitHead(record: { result?: unknown } | null): string | undefined {
+    const head = (record?.result as { head?: unknown } | undefined)?.head;
+    return typeof head === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) ? head : undefined;
+  }
+
+  /** Read-only recovery inspection: transitions uncertain steps out of uncertain
+   * only where the durable journal proves the outcome. Never writes workspace or
+   * remote state; persists resolved step transitions and a recovered result. */
+  async inspectOperation(projectId: string, threadId: string): Promise<PublishOperationV1 | null> {
+    this.requireEnabled();
+    identifier.parse(projectId); identifier.parse(threadId);
+    const operation = await this.read(projectId, threadId);
+    if (!operation) return null;
+    const resolve = (action: 'stage' | 'commit' | 'pr') => this.resolveEnvelope(projectId, threadId, this.envelopeId(operation, action));
+    let changed = false;
+    if (operation.steps.commit.state === 'uncertain') {
+      // Stage precedes commit inside the step; a non-confirmed stage means the
+      // commit write never began, so the stage resolution is the step resolution.
+      const staged = resolve('stage');
+      const resolved = staged === 'confirmed' ? resolve('commit') : staged;
+      if (resolved !== 'uncertain') {
+        if (resolved === 'confirmed') {
+          // Adopt only with the produced-head evidence; a headless confirmation
+          // would leave later unreviewed commits unfenced on resume.
+          const head = this.recoveredCommitHead(this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'commit')));
+          if (head) {
+            operation.steps.commit = step('confirmed', { receiptId: this.envelopeId(operation, 'commit'), head });
+            changed = true;
+          }
+        } else {
+          operation.steps.commit = step(resolved);
+          changed = true;
+        }
+      }
+    }
+    if ((operation.steps.push.state === 'uncertain' || operation.steps.pr.state === 'uncertain')) {
+      const resolved = resolve('pr');
+      if (resolved !== 'uncertain') {
+        operation.steps.push = step(resolved);
+        operation.steps.pr = step(resolved);
+        changed = true;
+        if (resolved === 'confirmed') {
+          // Recover the result the interrupted operation never recorded.
+          const record = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'pr'));
+          const created = createdPullRequestResultSchema.safeParse(record?.result);
+          if (created.success) {
+            const number = Number(/\/pull\/([1-9]\d*)$/.exec(created.data.url)?.[1]);
+            operation.result = { url: created.data.url, number, head: created.data.head, repo: created.data.repo };
+          }
+        }
+      }
+    }
+    if (operation.steps.link.state === 'uncertain' && operation.result) {
+      // The link is one atomic host record write: presence is exact evidence.
+      const key = JSON.stringify([projectId, threadId, operation.result.repo, operation.result.number]);
+      const linked = publishRow(this.store, 'linkedPullRequest', key);
+      operation.steps.link = step(linked ? 'confirmed' : 'not-applied');
+      changed = true;
+    }
+    if (changed) this.saved(operation);
+    return operation;
+  }
+
   async execute(projectId: string, raw: unknown): Promise<PublishOperationV1> {
     this.requireEnabled();
     identifier.parse(projectId);
@@ -188,7 +293,87 @@ export class PublishService {
     const existing = storedPublishOperation(this.store, request.id);
     if (existing) {
       if (existing.owner.projectId !== projectId || existing.owner.threadId !== request.threadId || digest(existing.request) !== digest(request)) throw duplicate();
-      return existing;
+      // Completed operations and operations with unresolved uncertain steps replay
+      // verbatim: recovery never retries an uncertain step blindly (R9).
+      if (Object.values(existing.steps).some(item => item.state === 'uncertain')) return existing;
+      // The link write is the final step; anything short of it is resumable.
+      if (existing.steps.link.state === 'confirmed') return existing;
+      // A crash mid-write leaves the journal started while the steps still read
+      // not-started; resuming in that state would blindly retry a write that may
+      // already have reached GitHub. Adopt the uncertainty so recovery inspection
+      // gates the retry instead (R9). Reads predate any generation bump.
+      let adopted = false;
+      if (existing.steps.commit.state !== 'confirmed') {
+        const commitJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'commit'));
+        const stageJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'));
+        if (commitJournal?.status === 'confirmed') {
+          // Crash between the commit confirmation and the step write: adopt the
+          // journal truth before validating, or the moved head reads as drift.
+          // The produced head is the resume fence; without it the outcome stays
+          // uncertain rather than confirming headless.
+          const recoveredHead = this.recoveredCommitHead(commitJournal);
+          if (recoveredHead) {
+            existing.steps.commit = step('confirmed', { receiptId: this.envelopeId(existing, 'commit'), head: recoveredHead });
+            this.saved(existing);
+          } else {
+            existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The commit outcome evidence is incomplete. Inspect before retrying.' } });
+            adopted = true;
+          }
+        } else if (commitJournal?.status === 'started' || stageJournal?.status === 'started') {
+          existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          adopted = true;
+        }
+      }
+      if (existing.steps.push.state !== 'confirmed') {
+        const prJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'pr'));
+        if (prJournal?.status === 'started') {
+          existing.steps.push = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          existing.steps.pr = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          adopted = true;
+        }
+      }
+      if (adopted) return this.saved(existing);
+      const resumedStatus = await this.projects.gitStatus(projectId, request.threadId);
+      if (resumedStatus.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'Publishing requires a writable managed working copy.');
+      if (existing.steps.commit.state !== 'confirmed') {
+        // The commit step never completed: the working copy must still be the
+        // reviewed one, or continue would publish changes the user never saw.
+        // Once our own staging is journaled, the index revision legitimately
+        // differs from the review; the head and file-selection invariants still
+        // bind every byte the retry can commit.
+        const stageJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'stage'));
+        const stagedAlready = stageJournal?.status === 'confirmed';
+        if (resumedStatus.head !== request.head || (!stagedAlready && resumedStatus.revision !== request.revision))
+          throw new HarnessError('REVISION_CHANGED', 'The reviewed working copy changed. Refresh before publishing.');
+        if (stagedAlready) {
+          // Staging explains revision drift, but the commit envelope payload
+          // pinned the exact post-staging index state when the original run
+          // reached it: any later edit or restage moves the revision, and the
+          // retry must never commit content the review never covered. In the
+          // crash-before-commit window no commit envelope exists yet, so the
+          // confirmed stage outcome's own post-stage status result is the only
+          // exact evidence; without it the resume must refuse rather than
+          // commit whatever the mutable worktree currently holds.
+          const commitJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'commit'));
+          const postStageRevision = postStageEvidenceRevision(stageJournal?.result);
+          const pinnedRevision = commitJournal?.revision ?? postStageRevision;
+          if (pinnedRevision === undefined)
+            throw new HarnessError('REVISION_CHANGED', 'The staged content outcome evidence is incomplete. Refresh before publishing.');
+          if (resumedStatus.revision !== pinnedRevision)
+            throw new HarnessError('REVISION_CHANGED', 'The staged content changed after the review. Refresh before publishing.');
+        }
+        const paths = resumedStatus.files.map((file) => file.path);
+        if (paths.length && (request.selectedPaths.length !== paths.length || !paths.every((path) => request.selectedPaths.includes(path))))
+          throw new HarnessError('REVISION_CHANGED', 'The reviewed file selection does not match the working copy.');
+      } else if (existing.steps.commit.head !== undefined && resumedStatus.head !== existing.steps.commit.head
+        && (existing.steps.push.state !== 'confirmed' || existing.steps.pr.state !== 'confirmed')) {
+        // The publish commit landed, but later commits entered the branch; a
+        // push would carry content the approval never covered. Once push and
+        // PR are both confirmed no content write remains — only the metadata
+        // link record — so legitimate later branch movement must not fence it.
+        throw new HarnessError('REVISION_CHANGED', 'The branch advanced beyond the reviewed publish commit. Refresh before publishing.');
+      }
+      return this.serialized(request.id, () => this.run(existing, resumedStatus));
     }
     this.thread(projectId, request.threadId);
     const status = await this.projects.gitStatus(projectId, request.threadId);
@@ -217,23 +402,65 @@ export class PublishService {
     });
     const operation = (admitted ?? storedPublishOperation(this.store, request.id)) as PublishOperationV1;
     if (!admitted) return operation;
-    return this.run(operation, status);
+    return this.serialized(request.id, () => this.run(operation, status));
+  }
+
+  /** In-process serialization per operation: concurrent recovery executions
+   * must not interleave journal reads, or both sides can issue GitHub writes.
+   * Cross-process separation comes from the durable journal itself. */
+  private readonly lanes = new Map<string, Promise<unknown>>();
+  private async serialized<T>(id: string, write: () => Promise<T>): Promise<T> {
+    const prior = this.lanes.get(id) ?? Promise.resolve();
+    const lane = prior.then(write, write);
+    this.lanes.set(id, lane);
+    try { return await lane; } finally { if (this.lanes.get(id) === lane) this.lanes.delete(id); }
   }
 
   private async run(operation: PublishOperationV1, status: Awaited<ReturnType<ProjectTools['gitStatus']>>): Promise<PublishOperationV1> {
     const { projectId, threadId } = operation.owner, request = operation.request;
     try {
+      // Adopt journal-confirmed outcomes the operation never recorded (crash in
+      // the step-write window); re-executing those envelopes would collide with
+      // the moved working copy by design.
+      if (operation.steps.commit.state !== 'confirmed') {
+        const commitRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'commit'));
+        if (commitRecord?.status === 'confirmed') {
+          const recoveredHead = this.recoveredCommitHead(commitRecord);
+          if (recoveredHead) this.setStep(operation, 'commit', step('confirmed', { receiptId: this.envelopeId(operation, 'commit'), head: recoveredHead }));
+          else {
+            this.setStep(operation, 'commit', step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The commit outcome evidence is incomplete. Inspect before retrying.' } }));
+            return operation;
+          }
+        }
+      }
+      const prJournal = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'pr'));
+      if (!operation.result && prJournal?.status === 'confirmed') {
+        // Result recovery is unconditional: a crash between the push
+        // confirmation and the result write leaves confirmed steps without the
+        // PR facts, and the link step can never complete without them.
+        const created = createdPullRequestResultSchema.safeParse(prJournal.result);
+        if (created.success) {
+          operation.steps.push = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+          operation.steps.pr = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+          const number = Number(/\/pull\/([1-9]\d*)$/.exec(created.data.url)?.[1]);
+          operation.result = { url: created.data.url, number, head: created.data.head, repo: created.data.repo };
+          this.saved(operation);
+        }
+      }
       let current = status;
-      if (current.files.length) {
-        const staged = await this.outcomes.execute(projectId, {
-          id: request.id + ':stage',
-          type: 'stage',
-          payload: { revision: current.revision, expectedHead: current.head, paths: request.selectedPaths },
-          threadId,
-        });
-        if (staged.state !== 'confirmed') {
-          this.setStep(operation, 'commit', this.stepFrom(staged));
-          return operation;
+      if (operation.steps.commit.state !== 'confirmed' && current.files.length) {
+        const stageRecord = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'stage'));
+        if (stageRecord?.status !== 'confirmed') {
+          const staged = await this.outcomes.execute(projectId, {
+            id: this.writeId(operation, 'stage'),
+            type: 'stage',
+            payload: { revision: current.revision, expectedHead: current.head, paths: request.selectedPaths },
+            threadId,
+          });
+          if (staged.state !== 'confirmed') {
+            this.setStep(operation, 'commit', this.stepFrom(staged));
+            return operation;
+          }
         }
         current = await this.projects.gitStatus(projectId, threadId);
         // Staging may change the index revision, but cannot advance the reviewed HEAD.
@@ -244,7 +471,7 @@ export class PublishService {
         }
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
         const committed = await this.outcomes.execute(projectId, {
-          id: request.id + ':commit',
+          id: this.writeId(operation, 'commit'),
           type: 'commit',
           payload: { revision: current.revision, expectedHead: request.head, message: request.commitMessage },
           threadId,
@@ -253,12 +480,13 @@ export class PublishService {
           this.setStep(operation, 'commit', this.stepFrom(committed));
           return operation;
         }
-        this.setStep(operation, 'commit', step('confirmed', { receiptId: committed.receipt.commandId }));
         current = await this.projects.gitStatus(projectId, threadId);
+        this.setStep(operation, 'commit', step('confirmed', { receiptId: committed.receipt.commandId, head: current.head }));
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
-      } else this.setStep(operation, 'commit', step('not-applied'));
+      } else if (operation.steps.commit.state !== 'confirmed') this.setStep(operation, 'commit', step('not-applied'));
+      if (operation.steps.push.state !== 'confirmed') {
       const created = await this.outcomes.execute(projectId, {
-        id: request.id + ':pr',
+        id: this.writeId(operation, 'pr'),
         type: 'create-pr',
         payload: { title: request.title, body: request.body, base: request.base, push: true, head: current.head, revision: current.revision },
         threadId,
@@ -277,9 +505,13 @@ export class PublishService {
       const number = Number(/\/pull\/([1-9]\d*)$/.exec(receipt.url)?.[1]);
       operation.result = { url: receipt.url, number, head: receipt.head, repo: receipt.repo };
       this.saved(operation);
-      const details = await this.github.details(projectId, threadId, number);
-      if (details.repo !== receipt.repo) throw new HarnessError('COMPARISON_IDENTITY_CHANGED', 'The pull request repository did not match.');
-      const key = JSON.stringify([projectId, threadId, details.repo, number]);
+      }
+      if (!operation.result) return this.saved(operation);
+      if (operation.steps.link.state === 'confirmed') return operation;
+      const number2 = operation.result.number;
+      const details = await this.github.details(projectId, threadId, number2);
+      if (details.repo !== operation.result.repo) throw new HarnessError('COMPARISON_IDENTITY_CHANGED', 'The pull request repository did not match.');
+      const key = JSON.stringify([projectId, threadId, details.repo, number2]);
       this.store.internal('project.publish.link', threadId, () => {
         this.store.put('linkedPullRequest', key, threadId, { projectId, threadId, ...details, linkedAt: new Date().toISOString() });
         return details;
