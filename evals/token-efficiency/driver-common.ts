@@ -1,6 +1,6 @@
-import { scryptSync } from 'node:crypto';
+import { randomUUID, scryptSync } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { chmod, rename, writeFile } from 'node:fs/promises';
+import { chmod, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { cpus, totalmem } from 'node:os';
 import { dirname } from 'node:path';
 import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
@@ -56,4 +56,25 @@ export function hardwareDigest(): string {
 export function terraPricingVersion(): string {
   const inputRate = 1, outputRate = 5, cacheReadRate = 0.05, cacheWriteRate = 1.25;
   return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
+}
+
+/** Persists a rotated OAuth credential atomically when the harness-side copy has
+ *  diverged from the source, validating the rotated text before it is trusted. */
+export async function persistRotatedOAuthCredential(authPath: string, sourcePath: string, validate: (text: string) => string): Promise<void> {
+  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+    throw error;
+  });
+  if (updated === undefined) return;
+  const original = await readFile(sourcePath, 'utf8');
+  if (updated === original) return;
+  validate(updated);
+  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
+  await writeFile(temporary, updated, { mode: 0o600 });
+  try {
+    await rename(temporary, sourcePath);
+  } catch (error) {
+    await rm(temporary, { force: true }).catch(() => undefined);
+    throw error;
+  }
 }

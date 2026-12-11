@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { authenticated, csrfToken, read } from './api';
+import { getJson, postJson } from './api';
 import { checkedResponse } from './response-validation';
 import { devicePairingChallengeResponseSchema, deviceSurfaceSchema, type DeviceSurface, type DeviceSurfacePending, type DeviceSurfaceRow } from '../../../packages/contracts/paired-device.ts';
 import { settingsOperation } from './settings-operations';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
+import { nextRequest } from './request-sequence';
 
 /** M17 paired devices management surface (U01/G). The approval screen names
  * the claimed device fingerprint, the exact requested project scopes and the
@@ -17,18 +18,6 @@ import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
 type DeviceRow = DeviceSurfaceRow;
 type PendingRow = DeviceSurfacePending;
 
-const post = (url: string, body: unknown = {}, signal?: AbortSignal) =>
-  authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<unknown>);
-
-type RequestSequence = { current: number };
-type RequestAbort = { current: AbortController | null };
-const nextRequest = (sequence: RequestSequence, abort: RequestAbort) => {
-  sequence.current += 1;
-  abort.current?.abort();
-  const controller = new AbortController();
-  abort.current = controller;
-  return { request: sequence.current, signal: controller.signal };
-};
 const SCOPE_LABEL: Record<string, string> = {
   VIEW_TASKS: 'Read tasks',
   VIEW_EVIDENCE: 'Read evidence (separate consent)',
@@ -54,8 +43,7 @@ export function PairedDevicesPanel() {
   }, []);
   const load = useCallback((polling: PollingTaskState) => {
     const { request, signal } = nextRequest(surfaceSeq, surfaceAbort);
-    return authenticated(() => fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store', signal }))
-      .then(read<unknown>).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.'))
+    return getJson<unknown>('/api/devices', signal).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.'))
       .then(value => { if (!polling.disposed && !lifecycle.disposed && request === surfaceSeq.current) { setSurface(value); setError(''); } })
       .catch(cause => { if (!lifecycle.disposed && request === surfaceSeq.current) throw cause; });
   }, [lifecycle]);
@@ -71,19 +59,19 @@ export function PairedDevicesPanel() {
   };
 
   const issue = () => run(async (signal, active) => {
-    const next = await settingsOperation(() => post('/api/device-pairing/challenges', {}, signal).then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')));
+    const next = await settingsOperation(() => postJson('/api/device-pairing/challenges', {}, signal).then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')));
     if (active()) setChallenge(next);
   });
   const confirm = (pending: PendingRow) => run(async (signal, active) => {
-    await settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/confirm`, {
+    await settingsOperation(() => postJson(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/confirm`, {
       scopes: pending.requestedScopes, projects: pending.requestedProjects,
       ...(pending.requestedScopes.includes('VIEW_EVIDENCE') ? { evidenceConsent: evidenceConsents[pending.pairingId] === true } : {}),
     }, signal));
     if (!active()) return;
     setChallenge(null); setEvidenceConsents(current => { const next = { ...current }; delete next[pending.pairingId]; return next; });
   });
-  const deny = (pending: PendingRow) => run(signal => settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`, {}, signal)));
-  const revoke = (device: DeviceRow) => run(signal => settingsOperation(() => post(`/api/devices/${encodeURIComponent(device.grantId)}/revoke`, {}, signal)));
+  const deny = (pending: PendingRow) => run(signal => settingsOperation(() => postJson(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`, {}, signal)));
+  const revoke = (device: DeviceRow) => run(signal => settingsOperation(() => postJson(`/api/devices/${encodeURIComponent(device.grantId)}/revoke`, {}, signal)));
 
   return (
     <section className="settings-card paired-devices" data-setting-id="paired-devices-panel">

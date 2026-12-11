@@ -8,9 +8,9 @@ import {ComposerView} from './ComposerView';
 import {useAppearance} from './useAppearance';
 import {ArrowUp,LoaderCircle,TriangleAlert} from 'lucide-react';
 import './quick-ask.css';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 const emptySnapshot: Snapshot = { seq: 0, threads: [], messages: [], artifacts: [], userStates: [], data: [], requests: [], operations: [], resources: [], usage: {}, settings: { theme: 'dark', modelId: null }, activeThreadId: null };
-const messageOf = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';
 
 export type QuickAskTarget = 'new' | 'current';
 export interface QuickAskPending { commandId: string; content: string; target: QuickAskTarget; threadId?: string }

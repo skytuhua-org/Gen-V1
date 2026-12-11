@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type 
 import { createPortal } from 'react-dom';
 import { placePopover, type OverlayAnchor, type OverlaySide, type PopoverPlacement } from './overlay-position';
 import { retainFocus } from './focus-retention';
+import { useExitLifecycle } from './use-exit-lifecycle';
 import './tokens.css';
 import './popover-motion.css';
 
@@ -128,19 +129,7 @@ export function Popover({ anchor, getAnchorRect, getBoundary, contentRef, initia
   }
   previousOpen.current = open;
   // Without an owner-managed `present`, stay mounted until the CSS exit finishes.
-  const [exit, setExit] = useState({ open, leaving: false });
-  if (exit.open !== open) setExit({ open, leaving: !open && present === undefined });
-  const leaving = exit.leaving && !open;
-  useLayoutEffect(() => {
-    if (!leaving) return;
-    const running = content.current?.getAnimations?.() ?? [];
-    const done = () => setExit(current => current.leaving ? { ...current, leaving: false } : current);
-    if (!running.length) { done(); return; }
-    let cancelled = false;
-    void Promise.allSettled(running.map(animation => animation.finished)).then(() => { if (!cancelled) done(); });
-    return () => { cancelled = true; };
-  }, [leaving, content]);
-
+  const leaving = useExitLifecycle(open, content, present !== undefined);
   useLayoutEffect(() => {
     if (!open || !anchor.current) return;
     const element = anchor.current, document = element.ownerDocument, window = document.defaultView!;

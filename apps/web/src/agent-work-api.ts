@@ -1,5 +1,5 @@
 import {z} from 'zod';
-import {authenticated, command, read} from './api.ts';
+import {command, getJson} from './api.ts';
 import {agentResultJsonSchemaFor} from '../../../packages/contracts/agent-work.ts';
 
 type WorkState = 'QUEUED' | 'RUNNING' | 'WAITING_HUMAN' | 'COMPLETED_REPORTED' | 'VERIFIED' | 'FAILED' | 'CANCELLED' | 'INTERRUPTED';
@@ -107,7 +107,7 @@ const planProgressSchema=z.strictObject({
  reportedStatuses:z.record(z.string(),z.string().max(160)).refine(nodeIdMap).optional(),progress:progressSchema.optional(),
 });
 const checked=<T,>(schema:z.ZodType<T>,value:unknown):T=>{const parsed=schema.safeParse(value);if(!parsed.success)throw new Error('The agent work response is invalid.');return parsed.data;};
-const get = <T>(schema:z.ZodType<T>,path: string) => authenticated(() => fetch(path, {credentials: 'same-origin', cache: 'no-store'})).then(read<unknown>).then(value=>checked(schema,value));
+const get = <T>(schema:z.ZodType<T>,path: string) => getJson<unknown>(path).then(value=>checked(schema,value));
 export const getAgentWork = (taskId: string) => get(agentWorkListSchema,`/api/agent-work?taskId=${encodeURIComponent(taskId)}`);
 export const getAgentWorkInputs = (taskId: string, targetThreadId: string) => get(z.strictObject({inputs:z.array(inputRowSchema).max(24)}),`/api/agent-work/inputs?taskId=${encodeURIComponent(taskId)}&targetThreadId=${encodeURIComponent(targetThreadId)}`);
 export const getAgentWorkMessages = (taskId: string) => get(z.strictObject({messages:z.array(messageRowSchema).max(100)}),`/api/agent-work/messages?taskId=${encodeURIComponent(taskId)}`);

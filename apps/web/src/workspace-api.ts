@@ -1,11 +1,11 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {workspaceCommandResultSchema,workspaceEnvelopeSchema,type WorkspaceCommandResult,type WorkspaceEnvelope} from '../../../packages/contracts/workspace.ts';
-import {ApiError,authenticated,csrfToken,read} from './api';
+import {ApiError,authenticated,csrfToken,getJson} from './api';
 import {readCommandReceipt} from './command-receipt.ts';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const parseEnvelope=(value:unknown):WorkspaceEnvelope=>{const parsed=workspaceEnvelopeSchema.safeParse(value);if(!parsed.success)throw Error('The host did not return a workspace layout. Refresh and retry.');return parsed.data;};
-export const getWorkspace=()=>authenticated(()=>fetch('/api/workspace',{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(parseEnvelope);
+export const getWorkspace=()=>getJson<unknown>('/api/workspace').then(parseEnvelope);
 const layoutContent=(value:WorkspaceEnvelope)=>JSON.stringify([value.projects,{...value.state,revision:0,nativeLayout:undefined}]);
 export function useWorkspaceState(enabled=true,{listenNative=true}:{listenNative?:boolean}={}){
  const [envelope,setEnvelope]=useState<WorkspaceEnvelope|null>(null),[error,setError]=useState('');const current=useRef(envelope),queue=useRef<Promise<unknown>>(Promise.resolve()),alive=useRef(true);current.current=envelope;
