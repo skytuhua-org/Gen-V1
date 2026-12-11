@@ -727,7 +727,12 @@ describe("M10-S06/T03 idle opt-in, preemption and permit custody", () => {
     const control = new AbortController();
     let resolved = false;
     const pending = gate.acquire("background", null, control.signal).then(() => { resolved = true; });
-    await new Promise(resolve => setTimeout(resolve, 50));
+    // Negative causal settlement: the gate is in-process microtask work and the
+    // only releasing event (confirmTeardown) is test-controlled and has not run,
+    // so draining past a macrotask boundary is the exact settle point — a wrong
+    // resolution would already be causally visible.
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
     expect(resolved).toBe(false);
     control.abort();
     await expect(pending).rejects.toMatchObject({ code: "MODEL_REQUEST_CANCELLED" });

@@ -460,6 +460,9 @@ describe('output schema, repair and verification', () => {
     const dispose = vi.spyOn(rejecting, 'dispose').mockRejectedValueOnce(new Error('unconfirmed broker close'));
     const {f, work} = await admittedFixture({runtimeFactory: () => rejecting});
     f.coordinator.onChildEvent(work.workId, {type: 'error', threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch, message: 'upstream failed'});
+    // One macrotask drain is the exact causal settle for the failure-transition
+    // chain; waiting on the FAILED observation alone would race the still-running
+    // teardown half of the chain (verified: doing so breaks the cleanup counts).
     await new Promise(resolve => setTimeout(resolve, 0));
     expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'RUNTIME_FAILURE'});
     await f.coordinator.dispose();
@@ -806,16 +809,24 @@ describe('live-steer semantics, revocation revalidation and dispatch race', () =
     const {f, work} = await admittedFixture({steer: false});
     const record = await f.coordinator.sendInput(f.ctx, {inputId: 'in-steer', workId: work.workId, kind: 'STEER', text: 'go left', dedupeKey: 'k-steer'});
     expect(record.delivery).toBe('ACCEPTED');
-    await new Promise(resolve => setTimeout(resolve, 25));
+    // Negative assertions need causal settlement, not a fixed delay: the
+    // serialized delivery chain is microtask-only in-process work with no
+    // external input before the skip decision, so draining past macrotask
+    // boundaries is the exact settle point — any delivery that could ever
+    // happen would already be causally visible (teeth probe verified:
+    // in-chain deliveries are observable after the double flush).
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
     expect(f.children[0].sent.filter(input => input.kind === 'STEER')).toHaveLength(0);
     expect(f.coordinator.inbox.inspect('in-steer')).toMatchObject({delivery: 'ACCEPTED'});
   });
   it('live-steer adapter delivers steering into the active run and marks it ENTERED_RUNTIME', async () => {
     const {f, work} = await admittedFixture({steer: true});
     await f.coordinator.sendInput(f.ctx, {inputId: 'in-steer2', workId: work.workId, kind: 'STEER', text: 'go left', dedupeKey: 'k-steer2'});
-    await new Promise(resolve => setTimeout(resolve, 25));
+    // The terminal causal signal is the inbox transition: send() resolving is
+    // strictly ordered before receipt validation and markEntered.
+    await vi.waitFor(() => expect(f.coordinator.inbox.inspect('in-steer2')).toMatchObject({delivery: 'ENTERED_RUNTIME'}));
     expect(f.children[0].sent.filter(input => input.kind === 'STEER')).toHaveLength(1);
-    expect(f.coordinator.inbox.inspect('in-steer2')).toMatchObject({delivery: 'ENTERED_RUNTIME'});
   });
   it('rejects a follow-up whose work is already terminal instead of returning a stale ACCEPTED snapshot', async () => {
     const {f, work} = await admittedFixture();

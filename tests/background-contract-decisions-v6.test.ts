@@ -45,7 +45,15 @@ describe("M10-D01 two claimers", () => {
     cleanups.push(() => { a.stop(); b.stop(); });
     const wakeup = a.register(command("background.wakeup.register"), { taskId: "task-d01", trigger: { kind: "AT_UTC", dueAtMs: f.now() } });
     await Promise.all([a.tick(), b.tick(), a.tick(), b.tick()]);
-    await new Promise(resolve => setTimeout(resolve, 40));
+    // The terminal causal signal is the receipt-confirmed DELIVERED transition:
+    // the submission push is strictly ordered before the deliver latency and the
+    // receipt confirmation that flips the occurrence state.
+    await vi.waitFor(() => expect(f.store.all<{ state: string }>("backgroundOccurrence").filter(item => item.state === "DELIVERED")).toHaveLength(1));
+    // Exactly-once negative settles at a macrotask boundary after the positive
+    // observation: further submissions would be in-process microtask work
+    // ordered behind it.
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
     expect(submissions).toHaveLength(1);
     const admissions = f.store.all<{ occurrenceKey: string }>("backgroundAdmission");
     expect(admissions).toHaveLength(1);
@@ -205,7 +213,11 @@ describe("M10-D03 clock movement", () => {
     const wakeup = scheduler.register(command("background.wakeup.register"), { taskId: "task-d03", trigger: { kind: "INTERVAL_UTC", anchorMs: anchor, intervalMs: interval }, scheduleTimezone: "Europe/Berlin" });
     f.advance(5 * interval);
     await scheduler.tick();
-    await new Promise(resolve => setTimeout(resolve, 20));
+    // Positive half causally awaited; exactly-once settles at a macrotask
+    // boundary after the positive observation (in-process microtask ordering).
+    await vi.waitFor(() => expect(admitted.length).toBeGreaterThanOrEqual(1));
+    await new Promise(resolve => setImmediate(resolve));
+    await new Promise(resolve => setImmediate(resolve));
     expect(admitted).toEqual([anchor + 5 * interval]);
     const occurrences = f.store.all<BackgroundOccurrenceV1>("backgroundOccurrence");
     const skipped = occurrences.filter(item => item.state === "SKIPPED").map(item => item.scheduledDueAtMs).sort((a, b) => a! - b!);
