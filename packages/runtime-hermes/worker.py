@@ -1459,6 +1459,10 @@ class Worker:
             import agent.prompt_builder as prompt_builder
             prompt_builder.build_environment_hints = lambda: ""
         if agent_config.get("prompt_compression") is True:
+            import agent.acp_client as acp_client
+            # The internal harness transport supplies the task and tool contract;
+            # the generic backend preamble is redundant wrapper input.
+            acp_client._PROMPT_PREAMBLE = ()
             import agent.system_prompt as system_prompt
             system_prompt.DEFAULT_AGENT_IDENTITY = (
                 "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
