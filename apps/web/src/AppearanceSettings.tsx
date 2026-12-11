@@ -5,6 +5,7 @@ import { DEFAULT_PREFERENCES, PROJECT_PALETTE, projectColorSchema, type ProjectA
 import { Select } from '../../../packages/ui-shell/Select';
 import type { Thread } from '../../../packages/contracts';
 import { usagePercent } from './usage-presentation';
+import { APPEARANCE_FIELDS } from './settings-inventory';
 import { applyAppearance } from './useAppearance';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { projectColor, projectColorKey } from './project-colors';
@@ -25,26 +26,6 @@ export function accentContrast(color: string, background: string): number {
 function AppearanceRow({ id, label, children, description, value }: { id?: string; label: string; children: ReactNode; description?: string; value?: ReactNode }) {
   return <div className="settings-card-row" data-setting-id={id}><div><strong>{label}</strong>{description && <p>{description}</p>}</div><div className="settings-inline-controls">{value}{children}</div></div>;
 }
-// Single source for the nested appearance fields: the registry searches these ids/terms,
-// and the panel renders the matching controls (T06 — no independent child query filter).
-export const APPEARANCE_FIELDS: readonly { id: string; label: string; terms: string; description?: string }[] = [
-  { id: 'appearance-theme', label: 'Theme', terms: 'color scheme dark light system' },
-  { id: 'appearance-appearanceAccent', label: 'Accent', terms: 'color palette' },
-  { id: 'appearance-customAccent', label: 'Custom accent', terms: 'hex color', description: 'Hex color; checked against light and dark surfaces.' },
-  { id: 'appearance-density', label: 'Density', terms: 'compact comfortable touch' },
-  { id: 'appearance-interfaceFont', label: 'Interface font', terms: 'typeface' },
-  { id: 'appearance-promptFont', label: 'Composer font', terms: 'typeface prompt' },
-  { id: 'appearance-codeFont', label: 'Code font', terms: 'typeface monospace' },
-  { id: 'appearance-uiFontSize', label: 'UI size', terms: 'px pixels' },
-  { id: 'appearance-chatFontSize', label: 'Chat size', terms: 'px pixels' },
-  { id: 'appearance-codeFontSize', label: 'Code size', terms: 'px pixels' },
-  { id: 'appearance-controlRadius', label: 'Control radius', terms: 'square rounded soft corners' },
-  { id: 'chat-width', label: 'Chat width', terms: '680 760 full comfortable wide' },
-  { id: 'word-wrap', label: 'Code line wrap', terms: 'wrap lines' },
-  { id: 'appearance-contrast', label: 'Contrast', terms: 'standard high' },
-  { id: 'appearance-motion', label: 'Motion', terms: 'system reduced off animation' },
-  { id: 'appearance-motionSpeed', label: 'Motion speed', terms: '0.75 1 1.25 duration' },
-];
 export interface AppearanceLeaveGuard { dirty: () => boolean; apply: () => Promise<boolean>; discard: () => void; }
 export function AppearanceSettings({ preferences, theme, threads = [], projects: projectMetadata, busy, save, registerLeaveGuard }: { preferences: UiPreferences; theme: Theme; threads?: Pick<Thread, 'projectId' | 'projectName'>[]; projects?: {id: string; name: string}[]; busy: boolean; save: (patch: Partial<UiPreferences>, theme?: Theme, onAccepted?: () => void) => Promise<boolean>; registerLeaveGuard?: (guard: AppearanceLeaveGuard | null) => void }) {
   const [draft, setDraft] = useState(preferences), [draftTheme, setDraftTheme] = useState(theme), [preview, setPreview] = useState(false), [error, setError] = useState('');

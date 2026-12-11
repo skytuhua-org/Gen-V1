@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {AgentFollowUpSchema,type AgentFollowUp,type AgentFollowUpTarget,type AgentInputTicket,type AgentInputStatus} from '../contracts/agent-input.ts';
 import { z } from 'zod';
-import { EMPTY_USAGE,HarnessError, type DataRecord,type HostCommand,type CommandReceipt,type Message, type ResourceGrant, type RunContext, type RuntimeAdapter, type RuntimeEvent,type RuntimeUsage, type StartRun, type Thread, type ToolCall } from '../contracts/index.ts';
+import { EMPTY_USAGE,HarnessError, type DataRecord,type HostCommand,type CommandReceipt,type Message, type ResourceGrant, type RunContext, type RuntimeAdapter, type RuntimeEvent, type StartRun, type Thread, type ToolCall } from '../contracts/index.ts';
 import {
   AgentProgressSchema, AgentUsageSchema, DelegateSchema, PlanRecordSchema, PlanUpdateSchema, PLANNING_PROVENANCE, planDataId,
   type AgentJob, type AgentUsage, type DelegateArgs, type PlanRecord,
@@ -10,58 +10,10 @@ import { digest, Store } from '../storage/store.ts';
 import { handleDomainTool, type DomainContext } from '../capabilities/index.ts';
 import {accountResolver,assertAccountAvailable,modelProvider} from './accounts.ts';
 import {listSkills,viewSkill} from './skills.ts';
+import { sameRunContext } from './run-context-utils.ts';
 import { canonicalPlanJobs, jobStepId, legacyStepStatus, projectPlanTimeline, stepState, type CanonicalPlanJobProvider, type PlanTimeline } from './plan-timeline.ts';
 import { storedAgentInput, storedAgentInputs, storedPlanningBatch, storedPlanningBatches, storedPlanningData, storedPlanningDataRows, storedPlanningResource, storedPlanningResources, storedPlanningThread, type PlanningBatch } from './plan-timeline.ts';
-
-function invalidPlanningEvidence(): never {
-  throw new HarnessError('PLANNING_STORE_INVALID', 'Durable planning evidence is invalid.');
-}
-function checkedPlanningEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidPlanningEvidence();
-  return parsed.data as T;
-}
-function planningEvidenceJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidPlanningEvidence(); }
-}
-function planningEvidenceRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: planningEvidenceJson(row.body)};
-}
-const nullableNumber = z.number().finite().nullable();
-const runtimeUsageEvidenceSchema = z.looseObject({
-  contextTokens: nullableNumber, contextWindow: nullableNumber, inputTokens: nullableNumber, outputTokens: nullableNumber,
-  cacheReadTokens: nullableNumber.optional(), cacheWriteTokens: nullableNumber.optional(), cost: nullableNumber,
-  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']),
-  sessionPercent: nullableNumber, weeklyPercent: nullableNumber,
-});
-function storedPlanningUsage(store: Store, threadId: string): RuntimeUsage | null {
-  const row = planningEvidenceRow(store, 'usage', threadId);
-  if (!row) return null;
-  const envelope = checkedPlanningEvidence(z.looseObject({value: runtimeUsageEvidenceSchema}), row.value) as {value: RuntimeUsage};
-  if (row.threadId !== threadId) invalidPlanningEvidence();
-  return envelope.value;
-}
-const planningMessageSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(),
-});
-function storedPlanningMessage(store: Store, id: string): Message | null {
-  const row = planningEvidenceRow(store, 'message', id);
-  if (!row) return null;
-  const message = checkedPlanningEvidence(planningMessageSchema, row.value) as unknown as Message;
-  if (message.id !== id || row.threadId !== message.threadId) invalidPlanningEvidence();
-  return message;
-}
-function archivedPlanningThread(store: Store, threadId: string): boolean {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('archivedThread', threadId) as {threadId: string | null; body: string} | undefined;
-  if (!row) return false;
-  const marker = planningEvidenceJson(row.body);
-  if (!marker) return false;
-  const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as {id?: unknown}).id === threadId;
-  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidPlanningEvidence();
-  return true;
-}
+import { archivedPlanningThread, storedPlanningMessage, storedPlanningUsage } from './planning-evidence.ts';
 export { isNewerPlanSnapshot } from './plan-timeline.ts';
 
 export interface PlanningHooks {
@@ -89,7 +41,6 @@ interface ActiveJob {
 }
 const readers = new Set(['repository_files', 'repository_search', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish']);
 const terminal = new Set<AgentJob['status']>(['completed', 'needs_review', 'failed', 'cancelled', 'interrupted']);
-const same = (a: RunContext, b: RunContext) => a.threadId === b.threadId && a.runId === b.runId && a.epoch === b.epoch;
 const now = () => new Date().toISOString();
 function short(value: unknown): string {
   const text = (typeof value === 'string' ? value : value instanceof Error ? value.message : 'Agent failed').slice(0, 4096);
@@ -136,7 +87,7 @@ export class PlanningCoordinator {
   }
   private followUpOwner(parentThreadId:string,args:Omit<AgentFollowUp,'content'>):ActiveJob {
     const job=this.active.get(args.jobId),parent={threadId:parentThreadId,...args.parentRun};
-    if(!job||job.closed||!job.runtime||!job.input||!same(job.parent,parent)||!same(job.child,args.childRun))throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
+    if(!job||job.closed||!job.runtime||!job.input||!sameRunContext(job.parent,parent)||!sameRunContext(job.child,args.childRun))throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
     this.assert(parent,job.signal);this.assertChild(job);
     const thread=storedPlanningThread(this.hooks.store, parentThreadId),child=storedPlanningThread(this.hooks.store, job.child.threadId);
     if(!thread||thread.kind==='delegate'||thread.sideParentId||archivedPlanningThread(this.hooks.store,parentThreadId)||archivedPlanningThread(this.hooks.store,job.child.threadId)||this.followUpBinding(thread)!==job.binding||!child||this.followUpBinding(child)!==job.binding)throw new HarnessError('CAPABILITY_DENIED','The agent owner or project binding changed.');
@@ -186,7 +137,7 @@ export class PlanningCoordinator {
     job.deliveries=delivery;void delivery.catch(()=>{});return receipt;
   }
   private jobInputs(job:ActiveJob):AgentInputTicket[]{
-    return storedAgentInputs(this.hooks.store, job.parent.threadId).filter(ticket=>ticket.jobId===job.id&&same({threadId:ticket.parentThreadId,...ticket.parentRun},job.parent)&&same(ticket.childRun,job.child));
+    return storedAgentInputs(this.hooks.store, job.parent.threadId).filter(ticket=>ticket.jobId===job.id&&sameRunContext({threadId:ticket.parentThreadId,...ticket.parentRun},job.parent)&&sameRunContext(ticket.childRun,job.child));
   }
   private changeInput(job:ActiveJob,id:string,status:AgentInputStatus,error?:string):void {
     const ticket=this.jobInputs(job).find(item=>item.id===id);
@@ -293,7 +244,7 @@ export class PlanningCoordinator {
   }
   progressFromChild(ctx: RunContext, jobId: string, raw: unknown): AgentJob {
     const job = this.active.get(jobId);
-    if (!job || job.closed || !same(job.parent, ctx)) throw new HarnessError('CANCELLED_RUN', 'Agent job is no longer active');
+    if (!job || job.closed || !sameRunContext(job.parent, ctx)) throw new HarnessError('CANCELLED_RUN', 'Agent job is no longer active');
     this.assertChild(job);
     this.assert(ctx, job.signal);
     const args = parse(AgentProgressSchema, raw);
@@ -387,7 +338,7 @@ export class PlanningCoordinator {
       this.change(ctx, record.id, previous => ({ ...previous, status: 'working' }));
       const inputId = randomUUID();
       assertAccountAvailable(this.hooks.store,modelProvider(modelId),accountId);
-      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
+      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, toolProfile: 'planning_child', thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
       activeJob.input={...input,resources:resources.map(grant=>({...grant}))};activeJob.binding=this.followUpBinding(storedPlanningThread(this.hooks.store, ctx.threadId)!);
       const started = adapter.start(input).catch(error => { this.fail(activeJob, error); });
       // Settlement/cancellation may arrive during startup. It must still release the root RPC.
@@ -409,7 +360,7 @@ export class PlanningCoordinator {
     return this.toolBody(job, call, supplied);
   }
   private async toolBody(job: ActiveJob, call: ToolCall, supplied: RunContext): Promise<unknown> {
-    if (job.closed || !same(job.child, supplied)) throw new HarnessError('CANCELLED_RUN', 'The child context is no longer active');
+    if (job.closed || !sameRunContext(job.child, supplied)) throw new HarnessError('CANCELLED_RUN', 'The child context is no longer active');
     this.assertChild(job);
     this.assert(job.parent, job.signal);
     if (call.name === 'agent_progress') { job.finish = false; return this.progressFromChild(job.parent, job.id, call.args); }
@@ -450,7 +401,7 @@ export class PlanningCoordinator {
     const result = await handleDomainTool(call.name, call.args, restricted); check(); return result;
   }
   private event(job: ActiveJob, event: RuntimeEvent): void {
-    if (job.closed || !same(job.child, event)) return;
+    if (job.closed || !sameRunContext(job.child, event)) return;
     try { this.assert(job.parent, job.signal);this.assertChild(job); } catch { void this.stopJob(job, 'cancelled').catch(() => {}); return; }
     if(event.type==='input.processing'&&Array.isArray(event.inputIds))for(const id of event.inputIds){const ticket=this.jobInputs(job).find(item=>item.id===id);if(ticket?.status==='queued'||ticket?.status==='delivery_uncertain'){job.finish=false;this.changeInput(job,String(id),'processing');}}
     if(['assistant.delta','assistant.message','activity','usage','session','error'].includes(event.type))this.projectEvent(job,event);
@@ -527,7 +478,7 @@ export class PlanningCoordinator {
   async cancel(ctx: RunContext): Promise<void> {
     const record = this.inspect(ctx.threadId);
     if (record && (!record.value.runState || record.value.runState === 'running')) this.hooks.store.internal('plan.cancelled', ctx.threadId, () => this.endRun(ctx, 'cancelled'));
-    const outcomes=await Promise.allSettled([...this.active.values()].filter(job => same(job.parent, ctx)).map(job => this.stopJob(job, 'cancelled'))),failures=outcomes.flatMap(outcome=>outcome.status==='rejected'?[outcome.reason]:[]);
+    const outcomes=await Promise.allSettled([...this.active.values()].filter(job => sameRunContext(job.parent, ctx)).map(job => this.stopJob(job, 'cancelled'))),failures=outcomes.flatMap(outcome=>outcome.status==='rejected'?[outcome.reason]:[]);
     if(failures.length===1)throw failures[0];
     if(failures.length)throw new AggregateError(failures,failures.map(error=>error instanceof Error?error.message:String(error)).join('; '));
   }

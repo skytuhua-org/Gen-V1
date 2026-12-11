@@ -11,7 +11,7 @@ describe('third-party notices coverage (issue #3787 T03)',()=>{
   expect(notices).toContain('`2.87.3`');
   expect(notices).toContain('`24.22.2`');
   expect(notices).toContain('`3.14` series');
-  expect(notices).toContain('`45.5.0`');
+  expect(notices).toContain('`45.6.1`');
  });
  it('points MinGit at its GPL license, upstream source, and pinned archive URL',()=>{
   expect(notices).toContain('GPL-2.0');
@@ -45,8 +45,8 @@ describe('third-party notices coverage (issue #3787 T03)',()=>{
    expect(()=>compare({...entry,id:'nonexistent-integration'})).toThrow();
   });
  });
- it('keeps mysql2 at the pinned 3.24.6 version',()=>{
-  expect(notices).toContain('mysql2` 3.24.6');
+ it('keeps mysql2 at the pinned 3.26.1 version',()=>{
+  expect(notices).toContain('mysql2` 3.26.1');
   expect(notices).not.toContain('mysql2` 3.15.3');
  });
  it('preserves the KaTeX SIL Open Font License text',()=>{

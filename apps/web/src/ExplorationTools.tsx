@@ -87,7 +87,7 @@ function slotDuration(slot:ScheduleData['slots'][number]){
  const hours=Math.floor(minutes/60),remaining=minutes-hours*60;
  return `${hours} hr${remaining?` ${durationFormat.format(remaining)} min`:''}`;
 }
-export function SchedulePicker({element:{props}}:ComponentRenderProps){
+function SchedulePicker({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),action=useTaskAction(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState(''),list=useRef<HTMLElement>(null),chooseCause=useRef<Activation|null>(null),previousSelected=useRef<string|null|undefined>(undefined);
  const parsed=useMemo(()=>boundedExplorationData('SchedulePicker',raw)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),layout=useMemo(()=>scheduleLayout(data),[data]),{slots,dates,datesById,groups}=layout;

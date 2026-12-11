@@ -47,7 +47,10 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
  const send=async(content=draft)=>{
   assertSendable(content);
   if(!content.trim())return;
-  sending.current=true;setBusy(true);setError('');const generation=journalGeneration(draftKey);
+  sending.current=true;setBusy(true);setError('');
+  // The caller captures the generation before async work; the CAS primitive
+  // flushes pending same-key writes before comparing durable state.
+  const generation=journalGeneration(draftKey);
   try{
    let id=side?.id,newGeneration:string|undefined,copiedGeneration:string|undefined;
    if(!id){
