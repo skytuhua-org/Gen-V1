@@ -2,7 +2,7 @@ import {Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, us
 import {ArrowUp, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
 import type { ArtifactRecord, CompactionOutcomeV1, Snapshot, Thread,Message, TurnTimingV1, WorkspaceEvent } from '../../../packages/contracts';
-import {ApiError, authenticated, bootstrap, command, csrfToken, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
+import {ApiError, bootstrap, command, getSnapshot, getThreadMessages, searchThreadMessages, subscribe, postJson} from './api';
 import {downloadThreadMarkdown} from './thread-export-api';
 import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
@@ -110,8 +110,6 @@ import {createExplorerOpenHandler} from './explorer-open-project';
 import {useModelCatalog} from './useModelCatalog';
 import {ProjectContextSurface} from './ProjectContextSurface';
 import {DesktopBrowserSlot, DesktopBrowserToolbar} from './DesktopBrowser';
-
-const apiPost=<T,>(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(apiRead<T>);
 
 import {AssistantProse, Dialog, messageOf, SettingsWindow} from './app-panels';
 
@@ -872,12 +870,12 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const openTerminalInDirectory=async(projectId:string,threadId:string|undefined,directory:{path:string;proof:string})=>{
     const terminalId=crypto.randomUUID();
-    const created=await apiPost<{id:string}>('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId,directory});
+    const created=await postJson<{id:string}>('/api/terminals',{projectId,...(threadId?{threadId}:{}),terminalId,directory});
     if(created.id!==terminalId)throw Error('The terminal acknowledgement did not match the request.');
     try{
       await addCanvasPanel('terminal',{authority:{kind:'local'},projectId,...(threadId?{threadId}:{}),terminalId,terminalAttachOnly:true});
     }catch(error){
-      await apiPost(`/api/terminals/${encodeURIComponent(terminalId)}/commands`,{projectId,...(threadId?{threadId}:{}),type:'stop'}).catch(()=>undefined);
+      await postJson(`/api/terminals/${encodeURIComponent(terminalId)}/commands`,{projectId,...(threadId?{threadId}:{}),type:'stop'}).catch(()=>undefined);
       throw error;
     }
   };

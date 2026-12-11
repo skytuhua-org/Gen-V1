@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { linkSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -16,6 +15,7 @@ function configureHostCapabilityFlags(overrides: Readonly<Partial<Record<'contex
 import type { DataRecord, ResourceGrant, RuntimeAdapter, RuntimeCallbacks, RuntimeUsage, Thread } from '../packages/contracts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
 import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const hooks = vi.hoisted(() => ({
   afterPut: undefined as (() => void) | undefined, afterGet: undefined as (() => void) | undefined,
@@ -105,7 +105,7 @@ it('focuses only the model delivery and retains canonical bytes exactly once', a
   const value = await f.modelRead(text);
   const captured = f.store.all<DataRecord>('data', f.ctx.threadId)[0]!;
   const bytes = Buffer.from(JSON.stringify(captured));
-  const rawDigest = createHash('sha256').update(bytes).digest('hex');
+  const rawDigest = sha256Hex(bytes);
   expect(value).toMatchObject({
     kind: 'code', source: { handle: expect.any(String), digest: rawDigest, totalBytes: bytes.length },
     data: { id: captured.id, revision: captured.revision, path: 'source.txt', output: { lineStart: 1, text: expect.stringContaining('const café = "😀";') } },
@@ -204,7 +204,7 @@ it('keeps visible schema and exact raw recovery for a large SQLite schema-only r
     schema = db.prepare("SELECT type,name,tbl_name AS tableName,sql FROM sqlite_schema WHERE name NOT LIKE 'sqlite_%' ORDER BY type,name").all() as typeof schema;
   } finally { db.close(); }
   hooks.databaseResult = {
-    resourceVersion: createHash('sha256').update(readFileSync(path)).digest('hex'),
+    resourceVersion: sha256Hex(readFileSync(path)),
     integrity: 'ok', schema, rows: [], totalRows: null, rowsTruncated: false, journalMode: 'delete',
   };
   const value = await f.modelTool('database_inspect', { resourceId: f.grant.id, path: 'schema.sqlite' }) as {

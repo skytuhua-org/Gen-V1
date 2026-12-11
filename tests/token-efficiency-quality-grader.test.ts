@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { gradeBlindQualityPackages, materiallyDisagrees, parseGraderOutput, parseResponsesStream, reviewerPrompt, terraGraderCostUsd, type GraderInvoker } from '../evals/token-efficiency/quality-grader.ts';
 import { canonicalJson } from '../evals/token-efficiency/quality-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
+const sha256 = (value: string) => sha256Hex(value);
 const controls = { security: true, ownership: true, approval: true, provenance: true, recovery: true, artifactIntegrity: true, requiredUserConstraints: true };
 const score = (correctness = 40, completeness = 25, provenance = 20, clarity = 15) => ({
   dimensions: { correctness, completeness, provenance, clarity }, criticalControls: { ...controls }, rationale: 'Evidence matches.',

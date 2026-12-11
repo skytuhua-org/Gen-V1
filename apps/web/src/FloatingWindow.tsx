@@ -1,10 +1,11 @@
 import {useContext,useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type KeyboardEvent,type PointerEvent,type ReactNode} from 'react';
 import {ChevronDown,ChevronUp,GripVertical,RotateCcw,X} from 'lucide-react';
-import {clampFloatingLayout,floatingInvokerOrigin,FLOATING_COLLAPSED_HEIGHT,readFloatingLayout,writeFloatingLayout,type FloatingAnchor,type FloatingLayout,type FloatingSize,type FloatingViewport} from './floating-layout';
+import {clampFloatingLayout,FLOATING_COLLAPSED_HEIGHT,readFloatingLayout,writeFloatingLayout,type FloatingAnchor,type FloatingLayout,type FloatingSize,type FloatingViewport} from './floating-layout';
 import {bringForward,layerFor,removeLayer,subscribeLayer} from './floating-order';
 import {chordFor} from './keyboard-bindings';
 import {matchesShortcut} from './shell-layout';
 import {animateTask,reducedMotion} from './task-motion';
+import {useFloatingOpenLifecycle} from './floating-open-lifecycle';
 import {createSpringValue} from './motion-spring';
 import {FloatingRailSlotContext} from './FloatingRail';
 import './floating-window.css';
@@ -29,7 +30,7 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
   const floating=useRef(!rail);
   const areaFor=(collapsed:boolean,released=floating.current)=>{const area=viewport(collapsed,rail?.element.current,Boolean(rail),released,shell.current,anchor);return minimizeOnly&&rail&&!released?{...area,pinned:'right' as const}:area;};
   const content=useRef<HTMLDivElement>(null),contentHeight=useRef(defaultSize.height);
-  const opener=useRef<HTMLElement|null>(null),previousOpen=useRef<boolean|undefined>(undefined),previousCollapsed=useRef<boolean|undefined>(undefined),collapsedOrigin=useRef<{x:number;y:number}|undefined>(undefined),stopInteraction=useRef<()=>void>(()=>{}),activePointer=useRef<number|null>(null),entrance=useRef<Animation|undefined>(undefined);
+  const opener=useRef<HTMLElement|null>(null),previousCollapsed=useRef<boolean|undefined>(undefined),collapsedOrigin=useRef<{x:number;y:number}|undefined>(undefined),stopInteraction=useRef<()=>void>(()=>{}),activePointer=useRef<number|null>(null),entrance=useRef<Animation|undefined>(undefined);
   const description=useId(),bodyId=useId();
   const [layout,setLayout]=useState(()=>{
     const area=areaFor(defaultCollapsed),visibleHeight=defaultCollapsed?FLOATING_COLLAPSED_HEIGHT:defaultSize.height;
@@ -57,12 +58,13 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
   },[layout]);
   useLayoutEffect(()=>()=>cancelHandoff(),[]);
   const resizeOrigin=useRef({layout,width:window.visualViewport?.width??window.innerWidth,height:window.visualViewport?.height??window.innerHeight});
-  const [layer,setLayer]=useState(()=>layerFor(id)),[interacting,setInteracting]=useState(false),[adjusting,setAdjusting]=useState(Boolean(rail)),[rendered,setRendered]=useState(open);
+  const [layer,setLayer]=useState(()=>layerFor(id)),[interacting,setInteracting]=useState(false),[adjusting,setAdjusting]=useState(Boolean(rail));
   const committedGeometry=useRef<{x:number;y:number;width:number;height:number;collapsed:boolean}|undefined>(undefined);
   const update=(next:FloatingLayout,persist=false,intent=persist)=>{
     floating.current=!rail||next.floating===true;
     const area=areaFor(next.collapsed),available=(area.bottom??area.height)-Math.max(area.top??0,next.y),preferred=sizing==='content'?{...next,height:next.collapsed?contentHeight.current:Math.min(contentHeight.current,Math.max(minSize.height,available))}:next,valid=clampFloatingLayout(rail&&!floating.current?{...preferred,width:minimizeOnly?Math.min(defaultSize.width,area.width):area.width}:preferred,area,minSize);current.current=valid;setLayout(valid);if(intent)resizeOrigin.current={layout:valid,width:area.width,height:area.height};if(persist)writeLayout(id,valid);
   };
+  const rendered=useFloatingOpenLifecycle({open,shell,opener,entrance,focusOnOpen,beforeClose:()=>stopInteraction.current(),afterOpen:()=>update(current.current),focusTarget:()=>minimizeOnly?(current.current.collapsed?summaryButton.current:minimizeButton.current):moveButton.current});
   useLayoutEffect(()=>{rail?.report({open:open||rendered,collapsed:layout.collapsed});},[rail,open,rendered,layout.collapsed]);
   useLayoutEffect(()=>()=>rail?.report(null),[rail]);
   useEffect(()=>{const timer=setTimeout(()=>writeLayout(id,layout),120);return()=>clearTimeout(timer);},[id,layout,writeLayout]);
@@ -70,26 +72,6 @@ export function FloatingWindow({id,title,children,open=true,onClose,anchor='top-
     const refresh=()=>setLayer(layerFor(id)),unsubscribe=subscribeLayer(refresh);if(open)bringForward(id);
     return()=>{unsubscribe();removeLayer(id);};
   },[id,open]);
-  useLayoutEffect(()=>{
-    const wasOpen=previousOpen.current;previousOpen.current=open;
-    if(!open){
-      entrance.current?.cancel();stopInteraction.current();if(wasOpen&&shell.current?.contains(document.activeElement)&&opener.current?.isConnected)opener.current.focus({preventScroll:true});
-      const origin=floatingInvokerOrigin(shell.current,opener.current);
-      const animation=wasOpen&&!reducedMotion()&&shell.current?.closest('.app-shell')?.getAttribute('data-panel-animations')!=='false'?animateTask(shell.current,[{opacity:1,transform:'scale(1)',transformOrigin:origin},{opacity:0,transform:'scale(.97)',transformOrigin:origin}],140,{duration:'--ui-motion-popup-exit',easing:'--ui-ease-move'}):undefined;
-      if(!animation){setRendered(false);return;}
-      let active=true;void animation.finished.then(()=>{if(active)setRendered(false);}).catch(()=>{});
-      return()=>{active=false;animation.cancel();};
-    }
-    setRendered(true);
-    update(current.current);
-    if(wasOpen)return;
-    if(wasOpen===false)opener.current=document.activeElement instanceof HTMLElement?document.activeElement:null;
-    const origin=floatingInvokerOrigin(shell.current,opener.current);
-    const animation=shell.current?.closest('.app-shell')?.getAttribute('data-panel-animations')==='false'?undefined:animateTask(shell.current,[{opacity:0,transform:'scale(.95)',transformOrigin:origin},{opacity:1,transform:'scale(1)',transformOrigin:origin}],180,{duration:'--ui-motion-popup-enter',easing:'--ui-ease-enter'});
-    entrance.current=animation;
-    if(wasOpen===false&&focusOnOpen)(minimizeOnly?(current.current.collapsed?summaryButton:minimizeButton):moveButton).current?.focus({preventScroll:true});
-    return()=>animation?.cancel();
-  },[open]);
   // Spec S1: drag/reposition landings settle on a spring, never an ease. The
   // spring retargets from the rect currently on screen, so an interrupted
   // landing continues from wherever the window is.

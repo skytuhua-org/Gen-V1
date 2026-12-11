@@ -1,5 +1,5 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createHash, randomUUID} from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import {mkdirSync, statSync, writeFileSync} from 'node:fs';
 import {join} from 'node:path';
 import type {ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
@@ -10,8 +10,9 @@ import {Service, type ServiceOptions} from '../packages/core/service.ts';
 import {digest} from '../packages/storage/store.ts';
 import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
 import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
   vi.restoreAllMocks();

@@ -7,25 +7,12 @@ import {
   type PairingRequestV1,
 } from '../../packages/contracts/paired-device.ts';
 import type { Store } from '../../packages/storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../../packages/storage/durable-rows.ts';
 
 function invalidPairingState(): never { throw new HarnessError('DEVICE_PAIRING_STORE_INVALID', 'Durable device pairing state is invalid.'); }
-function parsePairingJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidPairingState(); }
-}
-export function pairingRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(row => ({ id: row.id, threadId: row.threadId, value: parsePairingJson(row.body) }));
-}
-function pairingRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: parsePairingJson(row.body) };
-}
-function checkedPairingState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidPairingState();
-  return parsed.data as T;
-}
+export const pairingRows = (store: Store, kind: string) => durableStateRows(store, kind, invalidPairingState);
+const pairingRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidPairingState);
+const checkedPairingState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidPairingState);
 export function checkedPairingRequest(value: unknown, pairingId: string, threadId: string | null): PairingRequestV1 {
   const parsed = pairingRequestV1Schema.safeParse(value);
   if (!parsed.success || parsed.data.pairingId !== pairingId || threadId !== null) invalidPairingState();

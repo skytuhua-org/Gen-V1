@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { drainBoundedBody } from '../bounded-stream';
 import { Folder } from "lucide-react";
 import type { Snapshot } from "../../../../packages/contracts";
 import { Select } from "../../../../packages/ui-shell/Select";
@@ -111,30 +112,8 @@ function GrantedReader({
 				);
 			}
 			if (!response.body) throw new Error("The file response was empty.");
-			const reader = response.body.getReader(),
-				chunks: Uint8Array[] = [];
-			let length = 0;
-			try {
-				while (true) {
-					const chunk = await reader.read();
-					if (chunk.done) break;
-					length += chunk.value.byteLength;
-					if (length > limit) {
-						await reader.cancel();
-						throw new Error("This file exceeds the preview size limit.");
-					}
-					chunks.push(chunk.value);
-				}
-			} finally {
-				reader.releaseLock();
-			}
+			const bytes = await drainBoundedBody(response.body, limit, () => new Error("This file exceeds the preview size limit."));
 			signal.throwIfAborted();
-			const bytes = new Uint8Array(length);
-			let offset = 0;
-			for (const chunk of chunks) {
-				bytes.set(chunk, offset);
-				offset += chunk.length;
-			}
 			if (image)
 				return { kind: "image", blob: new Blob([bytes], { type: mime }) };
 			if (bytes.subarray(0, 4096).includes(0)) return { kind: "unsupported" };

@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import * as fs from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -9,6 +8,7 @@ import { Store } from '../packages/storage/store.ts';
 import { ProjectTools, type WorkspaceBinding } from '../packages/workspace/tools.ts';
 import { ProjectSearch, PROJECT_SEARCH_LIMITS } from '../packages/workspace/project-search.ts';
 import { withPathGuard } from '../packages/core/file-access.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Only the native guard edge is synthetic in portable service tests. Files, byte reads,
 // hashes, SQLite and ProjectTools.binding are real. A separate test uses the real guard.
@@ -27,7 +27,7 @@ beforeEach(async () => {
   vi.mocked(withPathGuard).mockImplementation(async (_paths, signal, action) => { signal.throwIfAborted(); return action([]); });
 });
 afterEach(async () => { vi.useRealTimers(); vi.restoreAllMocks(); vi.mocked(withPathGuard).mockClear(); for (const close of cleanup.splice(0).reverse()) await close(); });
-const digest = (data: string | Buffer) => createHash('sha256').update(data).digest('hex');
+const digest = (data: string | Buffer) => sha256Hex(data);
 const statIdentity = async (path: string) => { const info = await fs.lstat(path, { bigint: true }); return { dev: String(info.dev), ino: String(info.ino) }; };
 async function fixture(clock?: { now(): number; monotonic(): number }) {
   const root = await fs.mkdtemp(join(tmpdir(), 'gen-project-search-')), path = join(root, 'repo'), store = new Store(join(root, 'data'));

@@ -1,10 +1,10 @@
-import {createHash} from 'node:crypto';
 import {expect,it,vi} from 'vitest';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
 import {EMPTY_USAGE} from '../packages/contracts/index.ts';
 import {runtimeUsageReport,usageCount,usageCost} from '../apps/web/src/usage-presentation.ts';
 import {modelRequestObservationV1Schema} from '../packages/contracts/model-request.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const input:StartRun={threadId:'outer',runId:'run',epoch:1,inputId:'i',inputIds:['i'],modelId:'openai/model',accountId:'acct',prompt:'p',sessionPath:null,resources:[]};
 function native(){let callbacks!:RuntimeCallbacks;let started!:StartRun;const runtime:RuntimeAdapter={configure:value=>{callbacks=value;},models:async()=>[],start:vi.fn(async value=>{started=value;}),followUp:async()=>{},cancel:vi.fn(async()=>{}),compact:async()=>{},history:async()=>[],dispose:vi.fn(async()=>{})};return{runtime,get input(){return started;},event(type:string,data:Record<string,unknown>={}){callbacks.onEvent({...started,type,...data});}};}
@@ -53,7 +53,7 @@ it('keeps native cache affinity stable when short-lived ACP session IDs change a
    n.event('settled');
    await (await response).json();
   }
-  const digest=createHash('sha256').update(input.threadId,'utf8').digest('hex');
+  const digest=sha256Hex(input.threadId);
   expect(first.input.threadId).toBe('hermes-model-'+digest);
   expect(second.input.threadId).toBe(first.input.threadId);
   expect(first.input.transportSessionId).toBe('hermes-'+digest.slice(0,56));

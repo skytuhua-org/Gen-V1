@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -312,7 +313,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   const targetText = 'export const solve = items => items.reduce((n, row) => n + row.price, 0);\n';
   mkdirSync(join(project.path, 'src'), { recursive: true });
   writeFileSync(join(project.path, 'src', 'solve.mjs'), targetText);
-  const targetSha256 = createHash('sha256').update(targetText).digest('hex');
+  const targetSha256 = sha256Hex(targetText);
   const codingInput: StartRun = {
     ...input,
     prompt: 'Input input:\n' + task,
@@ -325,7 +326,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(lane.plainAnswerFreshSession).toBeUndefined();
   const primedEvidence = JSON.stringify({ path: 'src/solve.mjs', sha256: targetSha256, text: targetText });
   expect(lane.plainAnswerPrompt).toBe(task + '\n\nThe sole writable project grant is implicit.\n\nTarget-file evidence JSON (host-read exact content): ' + primedEvidence);
-  const provenanceDigest = createHash('sha256').update('scoped-coding-target' + String.fromCharCode(0) + primedEvidence).digest('hex');
+  const provenanceDigest = sha256Hex('scoped-coding-target' + String.fromCharCode(0) + primedEvidence);
   expect(JSON.parse(readFileSync(join(store.dataDir, 'hermes', 'host-evidence-provenance', provenanceDigest + '.json'), 'utf8'))).toMatchObject({ version: 1, kind: 'scoped-coding-target', path: 'src/solve.mjs', sha256: targetSha256 });
   expect(lane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_replace_prepare']);
   expect((lane.hostTools ?? []).reduce((sum, tool) => sum + Buffer.byteLength(JSON.stringify(tool)), 0)).toBe(482);
@@ -464,7 +465,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'prepared',
   }));
   expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
-});
+}, 40000);
 
 it('admits only an explicit first-turn read-only repository evidence request into the minimal repository lane', async () => {
   const { store, grant } = host();

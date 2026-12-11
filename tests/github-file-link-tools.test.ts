@@ -5,7 +5,6 @@ import {execFileSync} from 'node:child_process';
 import {mkdtemp,mkdir,readFile,rm,utimes,writeFile,symlink} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {ZodError} from 'zod';
 import {Store} from '../packages/storage/store.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
@@ -17,10 +16,11 @@ import {ProjectTools as RealProjectTools} from '../packages/workspace/tools.ts';
 import type {Thread} from '../packages/contracts/index.ts';
 import {registerWorkspaceHost} from '../apps/server/workspace-host.ts';
 import {registerWorkspaceRoutes} from '../apps/server/workspace-routes.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const cleanup:(()=>Promise<void>)[]=[];
 afterEach(async()=>{for(const close of cleanup.splice(0).reverse())await close();});
-const sha256=(data:Buffer|string)=>createHash('sha256').update(data).digest('hex');
+const sha256=(data:Buffer|string)=>sha256Hex(data);
 async function fixture(origin='https://github.com/acme/widgets.git',gitExe?:string){
  const root=await mkdtemp(join(tmpdir(),'gen-github-link-')),path=join(root,'source');await mkdir(path);
  const store=new Store(join(root,'data')),tools=new RealProjectTools(store,{git:gitExe??(process.platform==='win32'?'C:/Program Files/Git/cmd/git.exe':'git')});

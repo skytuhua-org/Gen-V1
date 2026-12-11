@@ -7,6 +7,7 @@ import {
   type ToolEffectRecord,
 } from "../contracts/tool-effects.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedDurableState, durableStateRow } from "../storage/durable-rows.ts";
 
 export const TOOL_EFFECT_TRANSITION_CAP = 200;
 const effectTransitionSchema = z.strictObject({
@@ -24,19 +25,8 @@ const storedToolEffectSchema = toolEffectSchema.extend({
 function invalidEffectState(): never {
   throw new HarnessError("EFFECT_STORE_INVALID", "Durable tool effect state is invalid.");
 }
-function checkedEffectState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidEffectState();
-  return parsed.data;
-}
-function parseEffectJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidEffectState(); }
-}
-function effectValue(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare("SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?").get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: parseEffectJson(row.body) };
-}
+const checkedEffectState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidEffectState);
+const effectValue = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidEffectState);
 function checkedToolEffect(value: unknown, rowThreadId: string | null): ToolEffectRecord {
   const effect = checkedEffectState(storedToolEffectSchema, value);
   if (effect.threadId !== effect.owner.threadId || rowThreadId !== effect.threadId) invalidEffectState();

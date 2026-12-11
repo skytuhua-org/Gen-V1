@@ -1,9 +1,9 @@
 import {afterEach,beforeEach,expect,it} from 'vitest';
 import {mkdtemp,mkdir,rm,writeFile} from 'node:fs/promises';
-import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {assertInstalledControlProvenance,runInstalledBrowserControlScenario,type InstalledControlProvenance,type ScenarioPage} from '../scripts/m16-installed-control-scenario.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 type JsonRow=Record<string,unknown>&{phase:string};
 
@@ -56,7 +56,7 @@ function fakeHost(directory:string,options:{tamperArtifact?:boolean;wrongTarget?
    const ref='control-captures/thread-1/capture-1.png',bytes=options.tamperArtifact?pngBytes(320,240):artifactPng;
    await mkdir(join(directory,'host','control-captures','thread-1'),{recursive:true});
    await writeFile(join(directory,'host',...ref.split('/')),bytes,{mode:0o600});
-   return {status:200,body:{capture:{artifactRef:ref,sha256:createHash('sha256').update(artifactPng).digest('hex'),artifactId:'capture-1',frameDimensions:{width:800,height:600},captureScope:{kind:'TAB'}}}};
+   return {status:200,body:{capture:{artifactRef:ref,sha256:sha256Hex(artifactPng),artifactId:'capture-1',frameDimensions:{width:800,height:600},captureScope:{kind:'TAB'}}}};
   }
   if(path.includes('/control-observe'))return {status:200,body:{observation:{observationId:'obs-1'}}};
   if(path.includes('/control-action'))return {status:400,body:{error:{code:'CAPABILITY_DENIED',message:'This action was not consented.'}}};
@@ -90,7 +90,7 @@ it('runs the consented Observe-only capture and independent Stop proof',async()=
  const phases=(receipt.phases as {phase:string}[]).map(row=>row.phase);
  expect(phases).toEqual(['session-bound','thread-created','consent-requested','browser-opened','consent-granted','capture-bound','interact-denied','stop-revoked']);
  const bound=(receipt.phases as JsonRow[]).find(row=>row.phase==='capture-bound')!;
- expect(bound.sha256).toBe(createHash('sha256').update(pngBytes(800,600)).digest('hex'));
+ expect(bound.sha256).toBe(sha256Hex(pngBytes(800,600)));
  expect(bound.bytes).toBe(33);expect(bound.width).toBe(800);expect(bound.height).toBe(600);
  expect(((receipt.phases as JsonRow[]).find(row=>row.phase==='interact-denied'))!.scope).toBe('consent-scope-denial');
  const granted=(receipt.phases as JsonRow[]).find(row=>row.phase==='consent-granted')!;

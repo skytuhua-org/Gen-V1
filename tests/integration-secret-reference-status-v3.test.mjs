@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import { link, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { ownedContext7 } from './fixtures/owned-context7.mjs';
@@ -36,7 +36,7 @@ describe('Context7 secret-reference metadata at the actual host boundary', () =>
     expect(second).toEqual(first);
     const serialized = JSON.stringify(first);
     expect(serialized).not.toContain(key);
-    expect(serialized).not.toContain(createHash('sha256').update(key).digest('hex'));
+    expect(serialized).not.toContain(sha256Hex(key));
     expect(await x.starts()).toEqual([]);
     first.references[0].destination.envName = 'CHANGED_BY_READER';
     expect(await status(x.host)).toEqual(second);
