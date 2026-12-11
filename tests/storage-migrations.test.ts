@@ -27,6 +27,28 @@ describe("crash-safe migrations", () => {
     reopen.close();
   });
 
+  it("uses WAL mode and a busy timeout for file-backed stores", () => {
+    const d = dir();
+    const store = new Store(d);
+    expect(store.db.prepare("PRAGMA journal_mode").get()).toEqual({ journal_mode: "wal" });
+    expect(store.db.prepare("PRAGMA busy_timeout").get()).toEqual({ timeout: 5000 });
+    store.close();
+  });
+
+  it("rejects a newer store before initialization creates or replaces schema objects", () => {
+    const d = dir();
+    const seed = database(d);
+    seed.exec("CREATE TABLE migrations (version INTEGER PRIMARY KEY); INSERT INTO migrations(version) VALUES (3)");
+    seed.close();
+
+    expect(() => new Store(d)).toThrowError(expect.objectContaining({ code: "STORAGE_DOWNGRADE_UNSUPPORTED" }));
+
+    const probe = database(d);
+    expect(currentVersion(probe)).toBe(3);
+    expect(probe.prepare("SELECT name FROM sqlite_master WHERE type IN ('table','index') AND name IN ('entities','events','receipts','entities_thread','wakeup_due','wakeup_invalid_json','wakeup_expired_claims','wakeup_backfill_turn')").all()).toEqual([]);
+    probe.close();
+  });
+
   it("keeps migrations above SCHEMA_VERSION dormant in Store and applies them only to an explicit target", () => {
     const d = dir();
     const store = new Store(d, { migrations: [v2] });

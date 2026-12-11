@@ -1,6 +1,6 @@
 import {spawnSync} from 'node:child_process';
 import {randomUUID} from 'node:crypto';
-import {existsSync,mkdirSync,readdirSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync} from 'node:fs';
 import {createRequire} from 'node:module';
 import {resolve} from 'node:path';
 import {fileURLToPath} from 'node:url';
@@ -10,20 +10,68 @@ const root=resolve(fileURLToPath(new URL('../',import.meta.url)));
 const require=createRequire(import.meta.url);
 const escapePattern=(value:string)=>value.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
 
+// Documented retry policy (#3730): browser lanes run with zero retries locally
+// and one retry in CI (or whenever GEN_BROWSER_RETRIES is set explicitly). A
+// test that only passes on retry is never invisible: every retried test is
+// surfaced per suite with its final outcome, and the JSON report with the
+// first-attempt failure evidence is retained in the uploaded artifacts.
+export function browserRetryCount(env:NodeJS.ProcessEnv=process.env):string{
+  const explicit=env.GEN_BROWSER_RETRIES;
+  if(explicit!==undefined)return explicit;
+  return env.CI?'1':'0';
+}
+
+interface JsonSpecResult{retry?:number;status?:string}
+interface JsonSpecTest{results?:JsonSpecResult[]}
+interface JsonSpec{title?:string;tests?:JsonSpecTest[]}
+interface JsonSuite{specs?:JsonSpec[];suites?:JsonSuite[]}
+
+function collectSpecs(suite:JsonSuite,into:JsonSpec[]):void{
+  for(const spec of suite.specs??[])into.push(spec);
+  for(const child of suite.suites??[])collectSpecs(child,into);
+}
+
+export function surfaceRetriedTests(reportPath:string):{title:string,status:string,attempts:number}[]{
+  if(!existsSync(reportPath))return[];
+  let report:{suites?:JsonSuite[]};
+  try{report=JSON.parse(readFileSync(reportPath,'utf8'));}
+  catch{return[];}
+  const specs:JsonSpec[]=[];
+  for(const suite of report.suites??[])collectSpecs(suite,specs);
+  const retried:{title:string,status:string,attempts:number}[]=[];
+  for(const spec of specs)for(const test of spec.tests??[]){
+    const results=test.results??[];
+    if(results.some(entry=>(entry.retry??0)>0)){
+      const last=results[results.length-1];
+      retried.push({title:spec.title??'(untitled spec)',status:last?.status??'unknown',attempts:results.length});
+    }
+  }
+  return retried;
+}
+
 export function runBrowserSuites(suites:BrowserSuite[], list=false):number {
   const cli=require.resolve('@playwright/test/cli');
   const directory=resolve(root,'test-results','browser',`run-${Date.now()}-${randomUUID()}`);
   console.log(`Browser results: ${directory}`);
   const failed:{name:string,status:number}[]=[];
+  const retries=list?'0':browserRetryCount();
+  const retryArgs=retries==='0'?[]:['--retries',retries];
   for(const suite of suites){
     const output=resolve(directory,suite.name);
     mkdirSync(output,{recursive:true});
     const args=[cli,'test','--config',suite.config,...suite.specs.map(spec=>`(?:^|[/\\\\])${escapePattern(spec)}$`),
-      ...(suite.project?['--project',suite.project]:[]),'--output',resolve(output,'artifacts'),'--reporter=list,json',...(list?['--list']:[])];
+      ...(suite.project?['--project',suite.project]:[]),'--output',resolve(output,'artifacts'),'--reporter=list,json',...retryArgs,...(list?['--list']:[])];
     console.log(`\nBrowser suite: ${suite.name} (${suite.specs.length} spec files)`);
+    const reportPath=resolve(output,list?'discovery.json':'results.json');
     const result=spawnSync(process.execPath,args,{cwd:root,stdio:'inherit',windowsHide:true,
-      env:{...process.env,GEN_E2E:'1',GEN_MEMORY_MODE:'',GEN_BROWSER_OUTPUT_DIR:resolve(output,'artifacts'),...suite.env,PLAYWRIGHT_JSON_OUTPUT_FILE:resolve(output,list?'discovery.json':'results.json')}});
+      env:{...process.env,GEN_E2E:'1',GEN_MEMORY_MODE:'',GEN_BROWSER_OUTPUT_DIR:resolve(output,'artifacts'),...suite.env,PLAYWRIGHT_JSON_OUTPUT_FILE:reportPath}});
     if(result.error)throw result.error;
+    if(!list&&retries!=='0'){
+      const retried=surfaceRetriedTests(reportPath);
+      const flaky=retried.filter(entry=>entry.status==='passed');
+      console.log(`[retry-visibility] ${suite.name}: retries=${retries}, retried-tests=${retried.length}, passed-after-retry=${flaky.length}`);
+      for(const entry of retried)console.log(`[retry-visibility]   ${entry.status} after ${entry.attempts} attempt(s): ${entry.title}`);
+    }
     if(result.status!==0)failed.push({name:suite.name,status:result.status??1});
   }
   if(failed.length){

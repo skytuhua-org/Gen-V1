@@ -1,5 +1,5 @@
 import {useMemo,useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {agentFilePolicyDenier,admitAgentFileCandidate,filterAgentFileCandidates,agentFilePolicyDefaults} from '../../apps/web/src/agent-file-policy';
 import {parseAgentFilePolicyRules} from '../../packages/contracts/agent-file-policy';
 import '../../apps/web/src/styles.css';
@@ -45,4 +45,4 @@ function Fixture(){
 		<button data-testid="send" onClick={send}>Send</button>
 	</div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

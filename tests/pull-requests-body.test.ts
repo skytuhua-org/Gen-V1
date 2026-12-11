@@ -11,7 +11,7 @@ import { createRoot } from 'react-dom/client';
 import { PullRequestsBody } from './apps/web/src/WorkspaceSurfaceBody';
 const linked = new URLSearchParams(location.search).get('linked') === '1';
 createRoot(document.getElementById('root')!).render(
-  <PullRequestsBody base="/api" query={new URLSearchParams()} active journalKey="t:1" linked={linked} timeFormat="24h" />);
+  <PullRequestsBody base="/api" query={new URLSearchParams()} active projectId="p1" journalKey="t:1" linked={linked} timeFormat="24h" />);
 `;
 
 let browser: Browser, server: Server, port: number;
@@ -184,7 +184,7 @@ it('uses token-backed neutral selection in dark and light themes', async () => {
   const page = await mount(true, prRows, richDetailFixture);
   const firstButton = page.locator('.live-change-list li').first().getByRole('button');
   await firstButton.click();
-  await page.waitForTimeout(150);
+  await browserExpect(firstButton).toHaveAttribute('aria-current', 'true');
   const read = async () => page.evaluate(() => {
     const row = document.querySelector('.live-change-list li[data-selected="true"]')!;
     const root = getComputedStyle(document.documentElement);
@@ -196,11 +196,40 @@ it('uses token-backed neutral selection in dark and light themes', async () => {
     };
   });
   expect(await read()).toMatchObject({ expected: '#ededed', hover: '#ededed', radius: '8px' });
+  await browserExpect.poll(async () => (await read()).background).toBe('rgb(237, 237, 237)');
   await page.evaluate(() => { document.documentElement.dataset.theme = 'dark'; });
-  await page.waitForTimeout(150);
   const darkRead = await read(); expect(darkRead).toMatchObject({ expected: '#1f1f1f', hover: '#262626', radius: '8px' });
-  const background = (await read()).background;
-  expect(background).toBe('rgb(31, 31, 31)');
+  await browserExpect.poll(async () => (await read()).background).toBe('rgb(31, 31, 31)');
+  await page.close();
+});
+it('opens the secret-check sheet when a create-with-push is refused', async () => {
+  const page = await mount(false, []);
+  // R12: a push refusal must open the finding sheet rather than surface as an
+  // ordinary error. The fixture mimics the server contract: 409 with the real
+  // code plus not-applied/operationId details clearing the durable pending.
+  await page.route('**/api/actions**', route => {
+    let operationId: string | undefined;
+    try { operationId = (route.request().postDataJSON() as { id?: string }).id; } catch { operationId = undefined; }
+    route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({
+      state: 'not-applied',
+      error: { code: 'SECRET_DETECTED', message: 'Possible secrets found in the commits being pushed.', details: {
+        state: 'not-applied', operationId, scanId: 'scan-1',
+        result: { version: 1, rulesVersion: 2, scope: 'push', findings: [{ id: 'f1', ruleId: 'generic-api-key', ruleLabel: 'Generic API key', confidence: 'high', path: 'src/config.ts', line: 3, preview: 'sk-…abcd', fingerprint: '0'.repeat(32) }], skipped: [], incomplete: false },
+      } },
+    }) });
+  });
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await trigger.click();
+  const titleInput = page.locator('.pr-draft-form input').first();
+  await titleInput.fill('My draft');
+  await page.locator('.pr-draft-form input[type="checkbox"]').check();
+  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
+  await browserExpect(submit).toBeEnabled({ timeout: 8000 });
+  await submit.click();
+  const sheet = page.getByRole('dialog');
+  await browserExpect(sheet).toBeVisible({ timeout: 8000 });
+  await browserExpect(sheet.locator('.secret-check-path')).toHaveAttribute('title', 'src/config.ts');
   await page.close();
 });
 it('moves focus to the Title input after keyboard and pointer activation of New draft PR', async () => {
@@ -223,10 +252,32 @@ it('returns focus to New draft PR when preparation fails', async () => {
   const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
   await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
   await page.unroute('**/api/git**');
-  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: 'boom' }) }));
+  await page.route('**/api/git**', route => route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'boom' } }) }));
   await trigger.focus();
   await page.keyboard.press('Enter');
   await browserExpect(trigger).toBeFocused({ timeout: 8000 });
+  await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
+  await page.close();
+});
+it('does not steal focus back when the user moves during failed preparation', async () => {
+  const page = await mount(false, []);
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await page.unroute('**/api/git**');
+  let releaseGit!: () => void;
+  const gate = new Promise<void>(resolve => { releaseGit = resolve; });
+  await page.route('**/api/git**', async route => {
+    await gate;
+    await route.fulfill({ status: 500, contentType: 'application/json', body: JSON.stringify({ error: { message: 'boom' } }) });
+  });
+  await trigger.focus();
+  await page.keyboard.press('Enter');
+  const linkInput = page.locator('.pr-link-form input');
+  await linkInput.focus();
+  releaseGit();
+  await browserExpect(page.locator('.error-text').filter({ hasText: 'boom' })).toBeVisible({ timeout: 8000 });
+  await browserExpect(linkInput).toBeFocused({ timeout: 8000 });
+  await browserExpect(trigger).not.toBeFocused();
   await browserExpect(page.locator('.pr-draft-form')).toHaveCount(0);
   await page.close();
 });
@@ -317,7 +368,6 @@ it('keeps focus on Create draft PR after a failed creation', async () => {
   await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
   await trigger.click();
   const titleInput = page.locator('.pr-draft-form input').first();
-  await browserExpect(titleInput).toBeFocused({ timeout: 8000 });
   await titleInput.fill('My draft');
   const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
   await browserExpect(submit).toBeEnabled({ timeout: 8000 });

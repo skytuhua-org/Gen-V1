@@ -12,7 +12,8 @@ import { Modal } from '../../../packages/ui-shell/Modal';
 import { toast } from '../../../packages/ui-shell/Toast';
 import { command, getModels, getShellSettings } from './api';
 import { PersonalInstructionsCard } from './PersonalInstructionsCard';
-import type { SettingsInventoryRow } from './settings-inventory';
+import { APPEARANCE_FIELDS, SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability, type SettingsInventoryRow } from './settings-inventory';
+export { SETTINGS_ROWS, SETTINGS_SECTIONS, settingAvailability };
 import { buildSupportedSettings, searchSettings, settingVisible, GROUPS, type SupportedSettingRow } from './settings-registry';
 import { EXPLORER_INTEGRATION_TITLE, explorerIntegrationRowModel, explorerIntegrationSurfaceAllowed } from './explorer-integration-settings';
 import type { DesktopBridge, ExplorerIntegrationStatus, QuickAskRegistration } from '../../../packages/desktop-contract/index';
@@ -28,7 +29,7 @@ import { SUBSCRIPTION_CONNECTIONS } from '../../../packages/contracts/connection
 import { SkillLibrary } from './SkillLibrary';
 import { IntegrationSettings } from './IntegrationSettings';
 import { UpdateControl } from './UpdateControl';
-import { AppearanceSettings, NotificationSettings, APPEARANCE_FIELDS, DiscardAppearanceDialog, type AppearanceLeaveGuard } from './AppearanceSettings';
+import { AppearanceSettings, NotificationSettings, DiscardAppearanceDialog, type AppearanceLeaveGuard } from './AppearanceSettings';
 import { PairedDevicesPanel } from './PairedDevicesPanel';
 import { StartupSettings } from './StartupSettings';
 import { NetworkProxySettings } from './NetworkProxySettings';
@@ -39,14 +40,6 @@ import {snapshotDraftReferences, type DraftReferenceSource} from './draft-transf
 import './settings.css';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
-// Selective T3 Code presentation adaptation; see third-party/t3code/README.md.
-export const SETTINGS_SECTIONS = [
-  ['general', 'General'], ['appearance', 'Appearance'], ['chat', 'Chat & Composer'],
-  ['providers', 'Models & Accounts'], ['projects', 'Projects & Working Copies'],
-  ['diffs', 'Source Control & Reviews'], ['skills', 'Skills & Integrations'],
-  ['notifications', 'Notifications & Usage'], ['browser', 'Browser'],
-  ['keybindings', 'Keyboard Shortcuts'], ['maintenance', 'Data & Recovery'], ['about', 'About & Licenses'],
-] as const;
 const SECTION_ICONS: Record<string, LucideIcon> = {general: Settings2, appearance: Palette, chat: MessageSquare, providers: Plug, projects: Folder, diffs: GitBranch, skills: Boxes, notifications: Bell, browser: Globe, keybindings: Keyboard, maintenance: Database, about: Info};
 const legacySections: Record<string, string> = { threads: 'chat', integrations: 'skills', connections: 'providers', 'source-control': 'diffs', worktrees: 'projects', archived: 'maintenance', diagnostics: 'maintenance', licenses: 'about' };
 const preferenceRows: Record<string, { key: keyof UiPreferences; options?: readonly string[]; labels?: readonly string[]; description: string }> = {
@@ -55,6 +48,7 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
   'unpin-confirmation': { key: 'unpinConfirmation', description: 'Ask before removing a pinned thread.' },
   'composer-context': { key: 'showComposerContext', description: 'Show conversation capacity beside the composer.' },
   'harness-composer-predictions': { key: 'composerPredictions', description: 'Uses the selected model and subscription quota.' },
+  'composer-spellcheck': { key: 'composerSpellcheck', description: 'Underline misspelled words in messages you write.' },
   'image-generation': { key: 'imageGeneration', description: 'Generate and edit images in a thread with the signed-in subscription. Generation consumes subscription usage faster than text turns.' },
   'thread-details-items': { key: 'showThreadDetails', description: 'Show task status in the conversation header.' },
   'project-grouping': { key: 'projectGrouping', description: 'Group sidebar threads by project.' },
@@ -64,118 +58,13 @@ const preferenceRows: Record<string, { key: keyof UiPreferences; options?: reado
   'in-app-notifications': { key: 'inAppNotifications', description: 'Show notices for other tasks in the app.' },
   'live-usage': { key: 'showUsageFooter', description: 'Show the compact Live usage summary.' },
   'send-shortcut': { key: 'sendShortcut', options: ['enter', 'mod-enter-multiline', 'mod-enter'], labels: ['Enter to send', 'Ctrl / ⌘ Enter; expandable input', 'Ctrl / ⌘ Enter to send'], description: 'Shift Enter inserts a new line.' },
+  'paste-collapse': { key: 'pasteCollapse', options: ['off', '20', '40', '100'], labels: ['Off', 'Over 20 lines', 'Over 40 lines', 'Over 100 lines'], description: 'Long pastes become an attachment chip. Pastes over 4,000 characters also collapse. Ctrl+Shift+V pastes inline.' },
   'diff-layout': { key: 'diffLayout', options: ['stacked', 'split'], labels: ['Stacked', 'Side by side'], description: 'Layout for recorded before/after comparisons. Unified source patches stay verbatim.' },
   'hide-whitespace-changes': { key: 'hideWhitespace', description: 'In recorded comparisons, hide unchanged and whitespace-only lines. In unified patches, hide whitespace emphasis without changing the patch text.' },
   'default-diff-file-state': { key: 'diffDefaultExpanded', description: 'Expand executor diff records when opening review.' },
   'diff-color-scheme': { key: 'diffColors', options: ['red-green', 'blue-orange'], labels: ['Red and green', 'Blue and orange'], description: 'Colors for additions and removals in recorded, checkpoint, and selected change diffs.' },
   'secret-scan': { key: 'secretScan', description: 'Scan commits and pushes for secrets before they leave this machine.' },
 };
-const row = (id: string, title: string, section: string, terms = ''): SettingsInventoryRow => ({ id, title, section, terms });
-const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
-export const SETTINGS_ROWS: SettingsInventoryRow[] = [
-  row('start-at-sign-in', 'Start at sign-in', 'general', 'windows startup tray login boot launch automatic hidden signin'),
-  row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'), row('explorer-integration', EXPLORER_INTEGRATION_TITLE, 'general', 'windows file explorer right click context menu folder open project shell verb registry'),
-  row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
-  row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
-  row('harness-personal-instructions', 'Personal instructions', 'chat', 'personal instructions global AGENTS.md custom rules always every project'), row('send-shortcut', 'Send shortcut', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('image-generation', 'Image generation', 'chat', 'pictures media create'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
-  row('harness-local-models', 'Available models', 'providers', 'refresh runtime'), row('default-model', 'Default model', 'providers'), row('harness-accounts', 'Accounts', 'providers', 'subscriptions sign in credentials'), row('harness-runtime', 'Local runtime & environments', 'providers', 'environment variables secret local host'), row('network-proxy', 'Network proxy', 'providers', 'proxy corporate networking HTTPS_PROXY NO_PROXY bypass endpoint credentials'),
-  ...SUBSCRIPTION_CONNECTIONS.map(connection => row(`provider-${connection.id}`, connection.label, 'providers', `${connection.id} ${connection.description}`)),
-  ...APPEARANCE_FIELDS.filter(field => field.id !== 'chat-width' && field.id !== 'word-wrap').map(field => row(field.id, field.label, 'appearance', field.terms)),
-  row('agent-file-protection', 'Agent file protection', 'projects', 'secret deny agent file .env rules blocked pattern privacy'),
-  row('project-overview', 'Granted resources', 'projects', 'project folder working copies permissions access'), row('project-model-defaults', 'Project model defaults', 'projects', 'model reasoning effort default per project new thread'),
-  row('diff-layout', 'Diff layout', 'diffs'), row('hide-whitespace-changes', 'Hide whitespace changes', 'diffs'), row('default-diff-file-state', 'Expand diffs', 'diffs'), row('diff-color-scheme', 'Diff colors', 'diffs'), row('secret-scan', 'Check for secrets before commit and push', 'diffs', 'secret scan api key token leak credentials commit push block'),
-  row('harness-skills', 'Skills & learning', 'skills', 'library proposals automatic learning review archive restore rollback'), row('harness-integrations', 'Bundled integrations', 'skills', 'humanizer impeccable graphify superpowers ponytail tools hooks mcp'),
-  row('thread-notifications', 'Task notifications', 'notifications', 'sound popup'), row('in-app-notifications', 'In-app notifications', 'notifications'), row('live-usage', 'Live usage', 'notifications'), row('harness-notification-controls', 'Notification preferences', 'notifications', 'volume sound preview privacy quiet hours'),
-  row('browser-start-page', 'Start page', 'browser', 'manual browser address website blank page'),
-  row('quick-ask-enabled', 'Quick ask', 'general', 'hotkey global shortcut quick ask popup any app'), row('quick-ask-shortcut', 'Quick ask shortcut', 'general', 'hotkey global shortcut chord keybinding alt space'),
-  ...PREFERENCE_BINDINGS.filter(({ preference }) => preference !== 'quickAsk').map(({ preference, label }) => row(`harness-keybinding-${preference}`, label, 'keybindings', `keyboard shortcut ${preference}`)),
-  row('harness-keyboard-reference', 'Shortcut reference', 'keybindings', 'all shortcuts cheat sheet kbd keys chords bindings list'),
-  row('settings-transfer', 'Settings file', 'maintenance', 'export import backup restore preferences profile transfer move another pc reinstall json'),
-  row('harness-draft-transfer', 'Move browser drafts', 'maintenance', 'import export recovery transfer'), row('archive', 'Archived threads', 'maintenance', 'restore recovery'), row('harness-export-diagnostics', 'Workspace diagnostics', 'maintenance', 'snapshot counts uncertain operations refresh'), row('harness-paired-devices', 'Paired devices', 'maintenance', 'remote sync phone tablet pairing revoke read only'),
-  row('app-version', 'Version & updates', 'about', 'update'), row('harness-licenses', 'T3 Code', 'about', 'copyright MIT license attribution settings account picker'), row('harness-hermes-license', 'Hermes Agent learning', 'about', 'Nous Research MIT license'), row('harness-dependency-notices', 'Dependency notices', 'about', 'licenses'),
-  ...DEPENDENCY_NOTICES.map(([name, installed, license]) => row(`license-${name}`, name, 'about', `dependency ${installed} ${license}`)),
-  // Search-only leaf rows keep the primary row ordering stable while making nested labels reachable.
-  nestedRow('appearance-preview', 'Preview', 'appearance', 'theme appearance draft preview', 'harness-personalization'),
-  nestedRow('appearance-apply', 'Apply', 'appearance', 'apply appearance changes theme draft', 'harness-personalization'),
-  nestedRow('appearance-cancel', 'Cancel', 'appearance', 'cancel appearance changes theme draft', 'harness-personalization'),
-  nestedRow('appearance-reset', 'Reset appearance', 'appearance', 'reset appearance defaults theme', 'harness-personalization'),
-  nestedRow('appearance-save-color', 'Save color', 'appearance', 'save project color custom palette custom accent #4f6eff', 'harness-personalization'),
-  ...(['blue','violet','cyan','orange','rose','green'] as const).map(color => nestedRow(`appearance-${color}-accent`, `${color} accent`, 'appearance', `${color} accent color theme`, 'appearance-appearanceAccent')),
-  nestedRow('notification-volume', 'Notification volume', 'notifications', 'volume sound notification', 'harness-notification-controls'),
-  nestedRow('notification-preview-sound', 'Preview sound', 'notifications', 'play preview notification sound volume', 'harness-notification-controls'),
-  nestedRow('notification-preview-privacy', 'Notification preview privacy', 'notifications', 'privacy hide notification content preview', 'harness-notification-controls'),
-  nestedRow('notification-quiet-hours', 'Quiet hours', 'notifications', 'quiet hours start end notification sound', 'harness-notification-controls'),
-  nestedRow('provider-refresh-models', 'Refresh models', 'providers', 'refresh available models runtime', 'harness-local-models'),
-  nestedRow('provider-connect-account', 'Connect account', 'providers', 'connect sign in login subscription account provider', 'harness-accounts'),
-  nestedRow('provider-check-connection', 'Check connection', 'providers', 'check connection status retry account provider', 'harness-accounts'),
-  nestedRow('provider-cancel-sign-in', 'Cancel sign-in', 'providers', 'cancel stop sign in login account', 'harness-accounts'),
-  nestedRow('provider-sign-out', 'Sign out locally', 'providers', 'sign out logout local account', 'harness-accounts'),
-  nestedRow('connect-from-terminal', 'Connect from a terminal', 'providers', 'terminal command cli agent login provider connection', 'connect-from-terminal'),
-  nestedRow('provider-use-account', 'Use account', 'providers', 'use account default new tasks', 'harness-accounts'),
-  nestedRow('provider-add-account', 'Add account', 'providers', 'add new account label provider', 'harness-accounts'),
-  nestedRow('provider-account-label', 'Account label', 'providers', 'account label personal work rename e.g. personal or work', 'harness-accounts'),
-  nestedRow('provider-save-account', 'Save account', 'providers', 'save account label provider', 'harness-accounts'),
-  nestedRow('runtime-setup-details', 'Runtime and setup details', 'providers', 'runtime setup details connection source description', 'runtime-setup-details'),
-  nestedRow('provider-connection-details', 'Connection details', 'providers', 'connection details source link runtime setup', 'runtime-setup-details'),
-  nestedRow('environment-variables', 'Environment variables and advanced runtime settings', 'providers', 'environment variables advanced runtime settings', 'harness-runtime'),
-  nestedRow('environment-applies-to', 'Applies to', 'providers', 'environment variable applies scope device project', 'harness-runtime'),
-  nestedRow('environment-variable-name', 'Variable name', 'providers', 'environment variable name example api key example_api_key', 'harness-runtime'),
-  nestedRow('environment-variable-value', 'Value', 'providers', 'environment variable value secret', 'harness-runtime'),
-  nestedRow('environment-protected-secret', 'Store as a protected secret', 'providers', 'store protected secret environment variable', 'harness-runtime'),
-  nestedRow('environment-save-variable', 'Save variable', 'providers', 'save environment variable', 'environment-save-variable'),
-  nestedRow('network-proxy-url', 'Proxy URL', 'providers', 'proxy url https://proxy.example:8443 endpoint', 'network-proxy'),
-  nestedRow('network-proxy-bypass-list', 'Bypass list', 'providers', 'bypass list .example.org build.example.net:443 proxy', 'network-proxy'),
-  nestedRow('network-proxy-credentials', 'Proxy credentials', 'providers', 'proxy credentials user password optional user:password (optional)', 'network-proxy'),
-  nestedRow('network-proxy-save', 'Save proxy', 'providers', 'save proxy endpoint credentials bypass', 'network-proxy'),
-  nestedRow('network-proxy-configure', 'Configure proxy', 'providers', 'configure change proxy url endpoint', 'network-proxy'),
-  nestedRow('network-proxy-remove', 'Remove proxy', 'providers', 'remove confirm keep proxy', 'network-proxy'),
-  nestedRow('agent-file-rules-scope', 'Rules scope', 'projects', 'rules scope all local projects agent file protection', 'agent-file-protection'),
-  nestedRow('agent-file-deny-rules', 'Deny rules (one pattern per line)', 'projects', 'deny rules one pattern per line env secrets pem .env .env.* secrets/** *.pem agent file protection', 'agent-file-protection'),
-  nestedRow('agent-file-save-rules', 'Save rules', 'projects', 'save deny rules agent file protection', 'agent-file-save-rules'),
-  nestedRow('agent-file-discard-changes', 'Discard changes', 'projects', 'discard unsaved deny rules agent file protection', 'agent-file-protection'),
-  nestedRow('agent-file-reset-defaults', 'Reset defaults', 'projects', 'reset default deny rules agent file protection', 'agent-file-protection'),
-  nestedRow('project-add-resource', 'Add resource', 'projects', 'add resource file folder database granted resources', 'project-overview'),
-  nestedRow('project-remove-grant', 'Remove grant', 'projects', 'remove grant granted resource permission', 'project-overview'),
-  nestedRow('project-read-only', 'Read only', 'projects', 'read only grant permission resource', 'project-overview'),
-  nestedRow('project-approved-changes', 'Approved changes allowed', 'projects', 'approved changes allowed writable grant permission resource', 'project-overview'),
-  nestedRow('project-remove-default', 'Remove project default', 'projects', 'remove project model default reasoning effort', 'project-model-defaults'),
-  nestedRow('skill-automatic-learning-reviews', 'Automatic learning reviews', 'skills', 'automatic learning reviews skill', 'harness-skills'),
-  nestedRow('skill-review-after-model-iterations', 'Review after model iterations', 'skills', 'review after model iterations skill learning', 'harness-skills'),
-  nestedRow('skill-require-approval-for-agent-writes', 'Require approval for agent writes', 'skills', 'require approval agent writes skill learning', 'harness-skills'),
-  nestedRow('skill-idle-curation', 'Idle curation', 'skills', 'idle curation skill learning', 'harness-skills'),
-  nestedRow('skill-save', 'Save skill', 'skills', 'save skill draft learning library', 'harness-skills'),
-  nestedRow('skill-review-saved', 'Review saved version', 'skills', 'review saved skill version draft', 'harness-skills'),
-  nestedRow('skill-discard-draft', 'Discard draft', 'skills', 'discard skill draft learning', 'harness-skills'),
-  nestedRow('skill-use-saved', 'Use saved version', 'skills', 'use saved skill version', 'harness-skills'),
-  nestedRow('skill-revision-history', 'Revision history', 'skills', 'skill revision history older revisions restore', 'harness-skills'),
-  nestedRow('skill-restore-revision', 'Restore this revision', 'skills', 'restore this skill revision history', 'harness-skills'),
-  nestedRow('skill-review-changes', 'Review changes', 'skills', 'review skill changes approve reject learning', 'harness-skills'),
-  nestedRow('skill-approve-changes', 'Approve changes', 'skills', 'approve skill changes learning review', 'harness-skills'),
-  nestedRow('skill-reject-changes', 'Reject changes', 'skills', 'reject skill changes learning review', 'harness-skills'),
-  nestedRow('skill-stop-review', 'Stop learning review', 'skills', 'stop learning review skill', 'harness-skills'),
-  nestedRow('skill-inspect', 'Inspect', 'skills', 'inspect open close skill library', 'harness-skills'),
-  nestedRow('skill-restore', 'Restore', 'skills', 'restore archived skill', 'harness-skills'),
-  nestedRow('skill-enable', 'Enable', 'skills', 'enable disable skill', 'harness-skills'),
-  nestedRow('skill-protect', 'Protect', 'skills', 'protect unprotect skill archive', 'harness-skills'),
-  nestedRow('skill-archive', 'Archive', 'skills', 'archive skill library', 'harness-skills'),
-  nestedRow('integration-ponytail-mode', 'Ponytail mode', 'skills', 'ponytail mode integration', 'harness-integrations'),
-  nestedRow('browser-save-start-page', 'Save start page', 'browser', 'save manual browser start page url', 'browser-save-start-page'),
-  nestedRow('browser-open-browser', 'Open browser', 'browser', 'open manual browser start page', 'browser-open-browser'),
-  nestedRow('draft-export-local', 'Export local drafts', 'maintenance', 'export local browser drafts backup', 'harness-draft-transfer'),
-  nestedRow('draft-import-browser', 'Import browser drafts', 'maintenance', 'import browser drafts backup file', 'harness-draft-transfer'),
-  nestedRow('draft-backup-file', 'Draft backup file', 'maintenance', 'draft backup file import export', 'harness-draft-transfer'),
-  nestedRow('maintenance-refresh-settings', 'Refresh settings', 'maintenance', 'refresh settings workspace diagnostics', 'harness-export-diagnostics'),
-  nestedRow('maintenance-restore-thread', 'Restore thread', 'maintenance', 'restore archived thread conversation', 'archive'),
-  nestedRow('device-pair', 'Pair a device', 'maintenance', 'pair device remote sync phone tablet', 'harness-paired-devices'),
-  nestedRow('device-approve-read-only', 'Approve read-only access', 'maintenance', 'approve read only access paired device', 'harness-paired-devices'),
-  nestedRow('device-deny', 'Deny', 'maintenance', 'deny paired device access', 'harness-paired-devices'),
-  nestedRow('device-revoke', 'Revoke', 'maintenance', 'revoke paired device access', 'harness-paired-devices'),
-  nestedRow('about-check-updates', 'Check for updates', 'about', 'check for updates gen version', 'app-version'),
-  nestedRow('about-restart-update', 'Restart to update', 'about', 'restart to update gen version', 'app-version'),
-  nestedRow('about-package-notice', 'Package notice', 'about', 'package notice dependency license link', 'harness-dependency-notices'),
-];
-// Registration support only — functional effect evidence lives in the T07 effect inventory, never inferred here.
-export function settingAvailability(item: SettingsInventoryRow): 'Registered' | 'Unavailable' { return SETTINGS_ROWS.some(value => value.id === item.id) ? 'Registered' : 'Unavailable'; }
 const SUPPORTED_SETTINGS = buildSupportedSettings(SETTINGS_ROWS, SETTINGS_SECTIONS);
 function PreferenceControl({ item, preferences, update, busy, disabled }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; disabled?: boolean }) {
   const definition = preferenceRows[item.id]!, value = preferences[definition.key], off = busy || disabled;
@@ -256,6 +145,17 @@ function ShortcutInput({ action, label, value, bindings, save, busy }: { action:
 
 }
 export interface LeaveGuardChannel { current: {dirty: () => boolean; pending: () => boolean; confirm: (proceed: () => void) => void} | null; }
+function SpellcheckLanguageControl({ item, preferences, update, busy, desktop }: { item: SettingsInventoryRow; preferences: UiPreferences; update: (value: Partial<UiPreferences>) => Promise<void>; busy: boolean; desktop: ReturnType<typeof useDesktop> }) {
+  const [languages, setLanguages] = useState<{ platformManaged: boolean; available: string[] } | null>(null);
+  useEffect(() => { let active = true; void desktop?.bridge.spellcheckLanguages?.().then(value => { if (active) setLanguages(value); }).catch(() => { if (active) setLanguages({ platformManaged: false, available: [] }); }); return () => { active = false; }; }, [desktop?.bridge]);
+  const displayNames = new Intl.DisplayNames([navigator.language], { type: 'language' });
+  if (!desktop) return <span className="settings-note muted">Your browser chooses the spelling language.</span>;
+  if (languages?.platformManaged) return <span className="settings-note muted">macOS uses the languages set in System Settings &gt; Keyboard &gt; Text Input.</span>;
+  const labels = (languages?.available ?? []).map(tag => ({ tag, label: displayNames.of(tag) ?? tag }));
+  const collisions = new Set(labels.map((a, i) => labels.some((b, j) => i !== j && a.label === b.label)).map((hit, i) => hit ? labels[i]!.tag : '').filter(Boolean));
+  const options = [{ value: '', label: 'Match system' }, ...[...labels].sort((a, b) => a.label.localeCompare(b.label)).map(({ tag, label }) => ({ value: tag, label: collisions.has(tag) ? `${label} (${tag})` : label }))];
+  return <Select aria-label={item.title} disabled={busy} value={preferences.spellcheckLanguage ?? ''} onValueChange={next => void update({ spellcheckLanguage: next === '' ? null : next })} options={options}/>;
+}
 export interface SettingsActions {
   environmentSettings?: ReactNode; openBrowser?: (url: string) => Promise<void>;
   modelError: string; refresh: () => Promise<void>; loadModels: (refresh?: boolean, target?: AccountAuthTarget) => Promise<void>;
@@ -490,7 +390,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const [flags, setFlags] = useState<Record<string, boolean>>({});
   useEffect(() => { let live = true; void getShellSettings().then(value => { if (live) setFlags(value.flags ?? {}); }).catch(() => {}); return () => { live = false; }; }, []);
   const explorerSurface = explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind);
-  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags) && (item.id !== 'explorer-integration' || explorerSurface));
+  const rows = (searching ? searchSettings(query, SUPPORTED_SETTINGS, platform) : SUPPORTED_SETTINGS.filter(item => !item.searchOnly && item.section === section && (item.platform === 'all' || item.platform === platform))).filter(item => settingVisible(item, flags) && (item.id !== 'explorer-integration' || explorerSurface) && (!searching || item.id !== 'spellcheck-language' || preferences.composerSpellcheck));
   const matches = (id: string) => rows.some(item => item.id === id);
   const heading = searching ? `Search results (${rows.length})` : visibleSections.find(([id]) => id === section)?.[1];
   const HeadingIcon = searching ? Search : SECTION_ICONS[section] ?? Settings2;
@@ -500,7 +400,9 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
   const revealTarget = (item: SupportedSettingRow) => { chooseSection(item.section, () => { if(item.targetId.startsWith('provider-'))setConnectionProvider(item.targetId.slice('provider-'.length)); setPendingTarget({targetId: item.targetId, focusLabel: item.focusLabel, focusId: item.id}); }); };
   customRows.add('harness-personal-instructions');
   const details = (item: SettingsInventoryRow): { description: string; control: ReactNode } => {
+    if (item.id === 'spellcheck-language') return { description: 'Language used to check spelling.', control: <SpellcheckLanguageControl item={item} preferences={preferences} update={update} busy={busy} desktop={desktop}/> };
     if (item.id === 'thread-notifications') return { description: desktop ? preferenceRows[item.id]!.description : `${preferenceRows[item.id]!.description} Desktop notifications and sounds only work in the Windows app.`, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
+    if (item.id === 'in-app-notifications') return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy} disabled={!desktop}/> };
     if (item.id === 'secret-scan') return { description: preferenceRows[item.id]!.description, control: <SecretScanControl enabled={preferences.secretScan} busy={busy} onChange={value => update({ secretScan: value })}/> };
     if (preferenceRows[item.id]) return { description: preferenceRows[item.id]!.description, control: <PreferenceControl item={item} preferences={preferences} update={update} busy={busy}/> };
     if (item.id.startsWith('harness-keybinding-')) { const action = item.id.slice('harness-keybinding-'.length) as keyof UiPreferences['keybindings']; return { description: desktop ? 'Focus and press a shortcut.' : "Focus and press a shortcut. Browser-reserved keys can't be used.", control: <ShortcutInput action={action} label={item.title} value={keybindingsForPlatform[action]} bindings={keybindingsForPlatform} busy={busy} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/> }; }
@@ -554,7 +456,7 @@ export function SettingsView({data, draftReferences, modelError, refresh, loadMo
       {matches('settings-transfer') && <section className="settings-row" data-setting-id="settings-transfer"><SettingsTransfer theme={data.settings.theme} preferences={preferences} persist={persist}/></section>}
       {desktop && matches('quick-ask-enabled') && <section className="settings-row" data-setting-id="quick-ask-enabled"><div className="settings-row-copy"><h2>Quick ask</h2><p>Press the shortcut in any app to ask Gen V1 without switching windows.</p></div><div className="settings-row-control"><button type="button" role="switch" aria-label="Quick ask" aria-checked={preferences.quickAskEnabled} disabled={busy} className="settings-switch" onClick={() => void update({ quickAskEnabled: !preferences.quickAskEnabled })}><span/></button></div></section>}
       {desktop && matches('quick-ask-shortcut') && <section className="settings-row" data-setting-id="quick-ask-shortcut"><div className="settings-row-copy"><h2>Quick ask shortcut</h2>{quickAskStatusText && <p>{quickAskStatusText}</p>}</div><div className="settings-row-control"><ShortcutInput action="quickAsk" label="Quick ask" value={keybindingsForPlatform.quickAsk} bindings={keybindingsForPlatform} busy={busy || !preferences.quickAskEnabled} save={(key, value) => void persist({ preferences: { keybindings: { [key]: value } } })}/></div></section>}
-      {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
+      {rows.filter(item => !customRows.has(item.id)).map(item => { const { description, control } = details(item); const row = <section key={item.id} className="settings-row" data-setting-id={item.id==='harness-runtime'?'harness-runtime-summary':item.id} tabIndex={item.id.startsWith('harness-keybinding-')?-1:undefined}><div className="settings-row-copy"><h2>{item.title}</h2>{description&&<p>{description}</p>}</div><div className="settings-row-control">{control}</div></section>; if (item.id === 'spellcheck-language') return <div key={item.id} className="settings-row-reveal" data-open={preferences.composerSpellcheck} inert={!preferences.composerSpellcheck}>{row}</div>; return item.id === 'archive' || item.id === 'project-overview' || item.id === 'project-model-defaults' ? <div key={item.id} className="settings-row-group">{row}{item.id === 'archive' ? archiveRecords : item.id === 'project-overview' ? grantRecords : projectDefaultRecords}</div> : row; })}
       {matches('explorer-integration') && explorerIntegrationSurfaceAllowed(desktop?.context.surface.kind) && desktop?.bridge.explorerIntegration && <ExplorerIntegrationRow api={desktop.bridge.explorerIntegration}/>}
       {matches('harness-keyboard-reference') && <div data-setting-id="harness-keyboard-reference"><KeyboardReference keybindings={keybindingsForPlatform} desktop={Boolean(desktop)} quickAskEnabled={preferences.quickAskEnabled}/></div>}
       {matches('harness-notification-controls') && <div data-setting-id="harness-notification-controls"><NotificationSettings preferences={preferences} busy={busy} update={update} desktop={Boolean(desktop)}/></div>}

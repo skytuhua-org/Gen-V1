@@ -26,7 +26,7 @@ test('the empty composer is compact, grows for multiline work and keeps its draf
  await serveTaskFixture(page,fixture());await openApp(page);const input=page.getByRole('textbox',{name:'Message',exact:true}),composer=page.locator('form.composer');await expect(input).toBeEnabled();
  expect((await composer.boundingBox())!.height).toBeLessThanOrEqual(96);expect((await input.boundingBox())!.height).toBeLessThanOrEqual(32);
  await input.fill('One\nTwo\nThree\nFour\nFive\nSix');expect((await composer.boundingBox())!.height).toBeGreaterThan(150);await reloadApp(page);await expect(input).toHaveValue('One\nTwo\nThree\nFour\nFive\nSix');
- for(const name of ['Attach files','Select project','Inspect context usage','Send message'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+ for(const name of ['Attach files','Inspect context usage','Send message'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();await expect(page.getByRole('button',{name:/Select project$/})).toBeVisible();
 });
 test('desktop navigation becomes inert immediately on collapse and restores on reopen',async({page})=>{
  await serveTaskFixture(page,fixture());await openApp(page);const sidebar=page.getByRole('complementary',{name:'Thread navigation',exact:true});await expect(sidebar).toBeVisible();await page.getByRole('button',{name:'Collapse sidebar',exact:true}).click();

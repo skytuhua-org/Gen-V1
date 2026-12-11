@@ -75,7 +75,7 @@ export const memoryPreparedRequestSchema = z.strictObject({
   injectedBytes: z.number().int().min(0).max(PROJECT_MEMORY_LIMITS.recallBytes), expiresAt: time,
 });
 export type MemoryPreparedRequest = z.infer<typeof memoryPreparedRequestSchema>;
-const memorySpendSchema = z.strictObject({modelCalls: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), inputTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), outputTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), cost: z.number().nonnegative().nullable(), pending: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)});
+const memorySpendSchema = z.strictObject({modelCalls: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), inputTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), outputTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable(), cacheReadTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().default(null), cacheWriteTokens: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable().default(null), cost: z.number().nonnegative().nullable(), pending: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER)});
 export const memoryUsageReportSchema = z.strictObject({
   scope: memoryScopeSchema, extraction: memorySpendSchema, consolidation: memorySpendSchema,
   retrieval: z.strictObject({requests: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), injectedBytes: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), latencyMs: z.number().nonnegative()}),

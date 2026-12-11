@@ -108,6 +108,37 @@ it('computes deterministic memory display names without exposing UUIDs', async (
   expect(memoryDisplayName({...item, id: uuid, text: 'Use UTC for exported dates.'})).toBe('Use UTC for exported dates.');
 });
 
+it('extends display names until colliding memories are distinguishable', async () => {
+  const {memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
+  const shared = 'Always export reports using the shared project template before review';
+  const first = {...item, id: 'memory-first', text: `${shared} and archive the result`};
+  const second = {...item, id: 'memory-second', text: `${shared} and discard drafts`};
+  const unique = {...item, id: 'memory-unique', text: 'Use UTC for exported dates.'};
+  const names = memoryDisplayNames([first, second, unique]);
+  expect(names.get(first.id)).not.toBe(names.get(second.id));
+  expect(names.get(first.id)!.startsWith(shared.slice(0, 48))).toBe(true);
+  expect(names.get(unique.id)).toBe('Use UTC for exported dates.');
+  expect(names.get(first.id)!.length).toBeGreaterThan(48);
+});
+
+it('keeps short non-colliding names unchanged within a mixed list', async () => {
+  const {memoryDisplayName, memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
+  const alpha = {...item, id: 'memory-alpha', text: 'Alpha memory'};
+  const beta = {...item, id: 'memory-beta', text: 'Beta memory'};
+  const names = memoryDisplayNames([alpha, beta]);
+  expect(names.get(alpha.id)).toBe(memoryDisplayName(alpha));
+  expect(names.get(beta.id)).toBe(memoryDisplayName(beta));
+});
+
+it('disambiguates exact duplicate memory texts with stable ordinals', async () => {
+  const {memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
+  const first = {...item, id: 'memory-dup-a', text: 'Identical text', observedAt: '2026-01-01T00:00:00Z'};
+  const second = {...item, id: 'memory-dup-b', text: 'Identical text', observedAt: '2026-01-02T00:00:00Z'};
+  const names = memoryDisplayNames([first, second]);
+  expect(names.get(first.id)).toBe('Identical text');
+  expect(names.get(second.id)).toBe('Identical text (2)');
+});
+
 it('rejects a view that republishes text for an existing deletion tombstone', async () => {
   const value = view(); value.tombstones = [{itemId: item.id, projectIdentity: scope.projectIdentity, deletionRevision: 3, deletedAt: item.observedAt, sourceExclusions: item.sourceRefs, affectedDerivedArtifacts: [], purgeStatus: 'PENDING'}]; responses(value);
   await expect((await api()).getProjectMemory(owner)).rejects.toMatchObject({code: 'INVALID_RESPONSE'});

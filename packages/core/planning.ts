@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import {AgentFollowUpSchema,type AgentFollowUp,type AgentFollowUpTarget,type AgentInputTicket,type AgentInputStatus} from '../contracts/agent-input.ts';
 import { z } from 'zod';
-import { EMPTY_USAGE,HarnessError, type DataRecord,type HostCommand,type CommandReceipt,type Message, type ResourceGrant, type RunContext, type RuntimeAdapter, type RuntimeEvent,type RuntimeUsage, type StartRun, type Thread, type ToolCall } from '../contracts/index.ts';
+import { EMPTY_USAGE,HarnessError, type DataRecord,type HostCommand,type CommandReceipt,type Message, type ResourceGrant, type RunContext, type RuntimeAdapter, type RuntimeEvent, type StartRun, type Thread, type ToolCall } from '../contracts/index.ts';
 import {
   AgentProgressSchema, AgentUsageSchema, DelegateSchema, PlanRecordSchema, PlanUpdateSchema, PLANNING_PROVENANCE, planDataId,
   type AgentJob, type AgentUsage, type DelegateArgs, type PlanRecord,
@@ -12,56 +12,7 @@ import {accountResolver,assertAccountAvailable,modelProvider} from './accounts.t
 import {listSkills,viewSkill} from './skills.ts';
 import { canonicalPlanJobs, jobStepId, legacyStepStatus, projectPlanTimeline, stepState, type CanonicalPlanJobProvider, type PlanTimeline } from './plan-timeline.ts';
 import { storedAgentInput, storedAgentInputs, storedPlanningBatch, storedPlanningBatches, storedPlanningData, storedPlanningDataRows, storedPlanningResource, storedPlanningResources, storedPlanningThread, type PlanningBatch } from './plan-timeline.ts';
-
-function invalidPlanningEvidence(): never {
-  throw new HarnessError('PLANNING_STORE_INVALID', 'Durable planning evidence is invalid.');
-}
-function checkedPlanningEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidPlanningEvidence();
-  return parsed.data as T;
-}
-function planningEvidenceJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidPlanningEvidence(); }
-}
-function planningEvidenceRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: planningEvidenceJson(row.body)};
-}
-const nullableNumber = z.number().finite().nullable();
-const runtimeUsageEvidenceSchema = z.looseObject({
-  contextTokens: nullableNumber, contextWindow: nullableNumber, inputTokens: nullableNumber, outputTokens: nullableNumber,
-  cacheReadTokens: nullableNumber.optional(), cacheWriteTokens: nullableNumber.optional(), cost: nullableNumber,
-  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']),
-  sessionPercent: nullableNumber, weeklyPercent: nullableNumber,
-});
-function storedPlanningUsage(store: Store, threadId: string): RuntimeUsage | null {
-  const row = planningEvidenceRow(store, 'usage', threadId);
-  if (!row) return null;
-  const envelope = checkedPlanningEvidence(z.looseObject({value: runtimeUsageEvidenceSchema}), row.value) as {value: RuntimeUsage};
-  if (row.threadId !== threadId) invalidPlanningEvidence();
-  return envelope.value;
-}
-const planningMessageSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(),
-});
-function storedPlanningMessage(store: Store, id: string): Message | null {
-  const row = planningEvidenceRow(store, 'message', id);
-  if (!row) return null;
-  const message = checkedPlanningEvidence(planningMessageSchema, row.value) as unknown as Message;
-  if (message.id !== id || row.threadId !== message.threadId) invalidPlanningEvidence();
-  return message;
-}
-function archivedPlanningThread(store: Store, threadId: string): boolean {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get('archivedThread', threadId) as {threadId: string | null; body: string} | undefined;
-  if (!row) return false;
-  const marker = planningEvidenceJson(row.body);
-  if (!marker) return false;
-  const legacyThreadMarker = typeof marker === 'object' && !Array.isArray(marker) && (marker as {id?: unknown}).id === threadId;
-  if ((marker !== true && !legacyThreadMarker) || (row.threadId !== null && row.threadId !== threadId)) invalidPlanningEvidence();
-  return true;
-}
+import { archivedPlanningThread, storedPlanningMessage, storedPlanningUsage } from './planning-evidence.ts';
 export { isNewerPlanSnapshot } from './plan-timeline.ts';
 
 export interface PlanningHooks {
@@ -387,7 +338,7 @@ export class PlanningCoordinator {
       this.change(ctx, record.id, previous => ({ ...previous, status: 'working' }));
       const inputId = randomUUID();
       assertAccountAvailable(this.hooks.store,modelProvider(modelId),accountId);
-      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
+      const input: StartRun = { ...child,accountId, prompt: this.prompt(task), modelId, toolProfile: 'planning_child', thinkingLevel:storedPlanningThread(this.hooks.store, ctx.threadId)?.thinkingLevel, sessionPath: null, inputId, inputIds: [inputId], resources };
       activeJob.input={...input,resources:resources.map(grant=>({...grant}))};activeJob.binding=this.followUpBinding(storedPlanningThread(this.hooks.store, ctx.threadId)!);
       const started = adapter.start(input).catch(error => { this.fail(activeJob, error); });
       // Settlement/cancellation may arrive during startup. It must still release the root RPC.
@@ -465,7 +416,7 @@ export class PlanningCoordinator {
       job.closed = true; job.resolve(); return;
     }
     if (event.type === 'usage') {
-      const parsed = AgentUsageSchema.safeParse(event.usage && typeof event.usage === 'object' ? Object.fromEntries(Object.entries(event.usage).filter(([key]) => ['inputTokens', 'outputTokens', 'contextTokens', 'contextWindow', 'cost', 'sessionPercent', 'weeklyPercent'].includes(key))) : null);
+      const parsed = AgentUsageSchema.safeParse(event.usage && typeof event.usage === 'object' ? Object.fromEntries(Object.entries(event.usage).filter(([key]) => ['inputTokens', 'outputTokens', 'cacheReadTokens', 'cacheWriteTokens', 'contextTokens', 'contextWindow', 'cost', 'sessionPercent', 'weeklyPercent'].includes(key))) : null);
       if (parsed.success) {
         job.pendingUsage = { ...job.pendingUsage, ...parsed.data };
         if (Date.now() - job.lastUsage < 100) return;
