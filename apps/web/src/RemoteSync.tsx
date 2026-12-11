@@ -2,14 +2,14 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {ArrowDown,ArrowDownToLine,ArrowUp,Check,CloudOff,GitFork,RefreshCw} from 'lucide-react';
 import {gitSyncResultSchema,type GitSyncResult,type GitSyncBlocker} from '../../../packages/contracts/workspace-sync.ts';
 import {workspaceActionSummaryReceiptResponseSchema} from '../../../packages/contracts/workspace-action-outcomes.ts';
-import {ApiError,authenticated,csrfToken,getJson,read} from './api.ts';
+import {ApiError,getJson,postJson} from './api.ts';
 import {toast} from '../../../packages/ui-shell/Toast';
 import {GitHubSignIn} from './GitHubSignIn.tsx';
 import {formatLocalDateTime,type TimeFormat} from './time-format';
 import './remote-sync.css';
 
 const getSync=(url:string,signal?:AbortSignal)=>getJson<unknown>(url, signal).then(value=>{const parsed=gitSyncResultSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync response is invalid.');return parsed.data;});
-const postAction=(url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(read<unknown>).then(value=>{const parsed=workspaceActionSummaryReceiptResponseSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync action response is invalid.');return parsed.data;});
+const postAction=(url:string,body:unknown)=>postJson<unknown>(url,body).then(value=>{const parsed=workspaceActionSummaryReceiptResponseSchema.safeParse(value);if(!parsed.success)throw new Error('The Git sync action response is invalid.');return parsed.data;});
 
 const pullBlockedReason=(blockers:GitSyncBlocker[],overlapPath?:string)=>{
  if(blockers.includes('RUN_ACTIVE'))return 'Wait for the agent to finish before pulling.';
