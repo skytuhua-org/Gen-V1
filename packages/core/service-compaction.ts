@@ -104,7 +104,13 @@ export class ServiceCompactionCustody {
       // recovery path so redelivery re-prepares the same unchanged content
       // against the current basis instead of stranding the thread.
       if(!this.deps.isClosed())try{
-        this.deps.store.internal('context.compaction.reprepare',thread.id,()=>{
+        // An internal transaction records a durable event even when its body
+        // writes nothing, so entering it unconditionally would advance the
+        // store sequence for compactions that never admitted — breaking the
+        // pure-no-op contract of an unsupported or inadmissible rejection.
+        // Read first, and only transact when a stale claim actually exists.
+        const stale=this.deps.store.all<{id:string;status:string;requestContextId?:string}>('outbox',thread.id).filter(i=>i.status!=='handled'&&i.requestContextId);
+        if(stale.length)this.deps.store.internal('context.compaction.reprepare',thread.id,()=>{
           for(const input of this.deps.store.all<{id:string;status:string;requestContextId?:string}>('outbox',thread.id).filter(i=>i.status!=='handled'&&i.requestContextId)){
             this.deps.releaseRequest(input.requestContextId!);
             this.deps.store.put('outbox',input.id,thread.id,{...input,requestContextId:undefined,status:'persisted'});

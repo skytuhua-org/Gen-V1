@@ -33,7 +33,8 @@ it('only projects minimal, current request observations under the host flag', as
   const observed = () => (store.get<{ value: { lastRequest?: unknown } }>('usage', ctx.threadId)?.value)?.lastRequest;
   const budget = createInferenceBudgetLedger(null).preview({ sequence: 4, inputIds: ['input'], phase: 'foreground' }, 13);
   const observedBudget = () => store.get<{ value: { inferenceBudget?: unknown } }>('usage', ctx.threadId)?.value?.inferenceBudget;
-  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false, false]);
+  // The union registry carries six M04 gates: main's four plus the cascade's context.autoCompactionV1 and tools.grantAwareSurfaceV1.
+  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false, false, false]);
   emit(1);
   callbacks.onEvent({ ...ctx, type: 'context.budget', provider: 'hermes', budget });
   expect(observed()).toBeUndefined();
@@ -562,12 +563,15 @@ it('applies only the protected source-cut CAS and records the exact native recei
   expect(f.runtime.nativeHistoryDigest).toHaveBeenCalledOnce();
   const envelope = vi.mocked(f.runtime.compactProtected!).mock.calls[0][4];
   expect(envelope.plan.sourceSha256).toBe('d'.repeat(64));
-  expect(envelope.plan.retainedIndices).toEqual([0, 2, 3]);
+  // Cascade retention semantics: user messages beyond the last are no longer force-retained — index 0 folds into the extraction-biased summary. The tail from the last user message (indices 2-3) stays verbatim.
+  expect(envelope.plan.retainedIndices).toEqual([2, 3]);
   expect(envelope.plan.owner).toMatchObject({threadId: f.threadId, runId: expect.stringMatching(/^compaction:/), epoch: 5,
     workspaceId: 'thread:' + f.threadId, modelId: 'test/model', accountId: null, generation: 1});
   const usage = f.store.get<{value: {compaction: {candidates: unknown[]}}}>('usage', f.threadId);
   expect(usage?.value.compaction.candidates).toEqual([expect.objectContaining({status: 'APPLIED', verdict: 'APPLIED', measuredBeforeBytes: 20000, measuredAfterBytes: 8192,
-    metadata: expect.objectContaining({sourceInterval: null, usageObservationRef: `compactionUsage:${envelope.plan.candidateId}`}), retainedConstraints: expect.arrayContaining(['native-record:' + 'd'.repeat(64) + ':0'])})]);
+    metadata: expect.objectContaining({sourceInterval: null, usageObservationRef: `compactionUsage:${envelope.plan.candidateId}`}), retainedConstraints: expect.arrayContaining(['native-record:' + 'd'.repeat(64) + ':2'])})]);
+  // Index 0 (the older user instruction) is not among the retained constraints: the cascade folds it into the extraction summary instead of force-retaining the verbatim record.
+  expect((f.store.all('compactionUsage', f.threadId)[0] as {nativeReceipt?: {retainedConstraints?: string[]}}).nativeReceipt?.retainedConstraints??[]).not.toContain('native-record:' + 'd'.repeat(64) + ':0');
   expect(f.store.get('compactionAttempt', envelope.plan.candidateId)).toMatchObject({metadata: {usageObservationRef: `compactionUsage:${envelope.plan.candidateId}`}});
   expect(f.store.all('compactionUsage', f.threadId)).toEqual([expect.objectContaining({nativeReceipt: nativeProof(envelope), settled: true})]);
 });
@@ -673,7 +677,8 @@ it.each(['prepared input', 'stop', 'model'] as const)('retains native applicatio
     else expect(projection?.candidates).toEqual([expect.objectContaining({status: 'APPLIED', verdict: 'APPLIED', measuredBeforeBytes: 20000, measuredAfterBytes: 8192})]);
     if (change === 'prepared input') {
       await vi.waitFor(() => expect(f.runtime.start).toHaveBeenCalledOnce());
-      expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 3});
+      // The cascade's stale-input repreparation releases the queued input's claim after the compaction epoch rotation, so redelivery re-prepares against the current basis and the generation rotates once more than in the pre-cascade flow.
+      expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 4});
     } else {
       expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 2});
       expect(f.service.thread(f.threadId)).toMatchObject(change === 'stop' ? {status: 'stopped', runId: null} : {modelId: 'test/other', runId: null});
