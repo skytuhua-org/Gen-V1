@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {sha256Json as sha256} from '../core/hash.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
 import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
@@ -804,6 +805,28 @@ function currentPromptModules(store: Store, input: StartRun | undefined,
   };
 }
 
+/** Domain tools whose execution requires a resourceId naming a live grant of a
+ * matching kind; without any such grant in the input they can never execute, so
+ * shipping their schemas is pure per-turn cost. Conservative: anything uncertain
+ * stays shipped. */
+const GRANT_KIND_REQUIREMENTS: Record<string, ReadonlyArray<ResourceGrant['kind']>> = {
+  repository_files: ['project'], repository_search: ['project'], repository_read: ['project'],
+  repository_status: ['project'], repository_diff: ['project'], repository_log: ['project'],
+  repository_map: ['project'],
+  file_replace_prepare: ['project'], file_patch_prepare: ['project'], repository_test_prepare: ['project'],
+  database_inspect: ['database'], database_prepare: ['database'],
+  pdf_inspect: ['file', 'attachment'], pdf_prepare: ['file', 'attachment'],
+  text_import: ['project', 'file', 'attachment'],
+};
+function grantAwareHostTools(tools: NonNullable<HermesSettings['hostTools']>, input: StartRun | undefined): NonNullable<HermesSettings['hostTools']> {
+  if (!capabilityEnabled('tools.grantAwareSurfaceV1') || !input) return tools;
+  const kinds = new Set(input.resources.map(grant => grant.kind));
+  return tools.filter(tool => {
+    const required = GRANT_KIND_REQUIREMENTS[tool.name];
+    return !required || required.some(kind => kinds.has(kind));
+  });
+}
+
 /** Capture the app's role and controls; original Hermes owns cadence and tool schemas. */
 export async function hermesSettings(store:Store,input?:StartRun,options?:{readonly promptModules?:boolean}):Promise<HermesSettings>{
  const saved=store.get<Snapshot['settings']>('settings','global');
@@ -850,7 +873,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane||hasActiveSkills,allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
   systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):projectLane?projectCodingSystemPrompt(hasActiveSkills):plain?plainAnswerSystemPrompt(plain.memory):hostSystemPrompt(input?.memory,modules)),input?.personalInstructions),
-  hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
+  hostTools:work?childTools:plain?[]:directLane?laneTools:grantAwareHostTools(hostTools,input),
   ...(projectLane?{projectCodingWritePaths:projectLane.writePaths,...(projectLane.writeReceiptHashes?{projectCodingWriteReceiptHashes:projectLane.writeReceiptHashes}:{})}:{}),
   ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':projectLane?'project-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),...(codingLane&&codingPrimed?{scopedCodingPrimed:true}:{}),plainAnswerPrompt:(projectLane?projectCodingReceiptPromptText(plainAnswerText(input!.prompt)):plainAnswerText(input!.prompt))+laneResourceSuffix}:{}),
  };
