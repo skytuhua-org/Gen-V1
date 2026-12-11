@@ -64,6 +64,42 @@ def scoped_prepared_replacement(message):
     # envelopes instead, so the operation identity and kind are affirmative.
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"file\.replace"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
+def scoped_prepare_handoff_terminal(result):
+    if not isinstance(result, dict) or result.get("interrupted") or result.get("partial"):
+        return False
+    reason = str(result.get("turn_exit_reason") or "")
+    if reason == "pending_tool_result":
+        return True
+    if result.get("failed"):
+        return False
+    return reason.startswith("max_iterations_reached(") or reason.startswith("text_response(")
+def canonicalize_scoped_prepared_result(result, incremental_persistence_failed=False):
+    # The upstream finalizer can overwrite session_persistence_failed to
+    # pending_tool_result after a trailing tool row; the live per-turn flag
+    # preserves that lossy failure custody.
+    if incremental_persistence_failed or not scoped_prepare_handoff_terminal(result):
+        return False
+    messages = result.get("messages") or []
+    # Prepared operations remain in the resumed session history after their
+    # executor receipts arrive. Only a preparation after the latest user input
+    # belongs to this turn; otherwise every receipt continuation would be
+    # overwritten with the original preparation handoff.
+    last_user = max((index for index, message in enumerate(messages) if isinstance(message, dict) and message.get("role") == "user"), default=-1)
+    write_indexes = [index for index, message in enumerate(messages) if scoped_prepared_replacement(message)]
+    if not write_indexes or max(write_indexes) <= last_user:
+        return False
+    for message in reversed(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            message["content"] = SCOPED_WRITE_HANDOFF
+            break
+    # Upstream stamps the pending-tool recovery as a loop_error before this host
+    # boundary can recognize the prepared operation. A positive handoff is a
+    # coherent non-failure terminal envelope, so those verdict fields must not
+    # survive merely because `failed` was reset.
+    for key in ("error", "failure_reason", "failure_retryable"):
+        result.pop(key, None)
+    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+    return True
 BUNDLED_INTEGRATIONS = frozenset({"humanizer", "emil", "impeccable", "graphify", "promptfoo", "biome", "superpowers", "spec-kit", "context7", "ponytail"})
 class SourceConflictError(RuntimeError):
     code = "STALE_SKILL"
@@ -2172,16 +2208,8 @@ class Worker:
             finally:
                 finish_writes()
                 self.foreground_active = False
-            exit_reason = str(result.get("turn_exit_reason") or "")
-            if params.get("answerLane") == "scoped-coding" and (exit_reason == "pending_tool_result" or exit_reason.startswith("max_iterations_reached(")):
-                messages = result.get("messages") or []
-                prepared = any(scoped_prepared_replacement(message) for message in messages)
-                if prepared:
-                    for message in reversed(messages):
-                        if isinstance(message, dict) and message.get("role") == "assistant":
-                            message["content"] = SCOPED_WRITE_HANDOFF
-                            break
-                    result.update(final_response=SCOPED_WRITE_HANDOFF, completed=True, failed=False, partial=False, turn_exit_reason="prepared_operation_handoff")
+            if params.get("answerLane") == "scoped-coding":
+                canonicalize_scoped_prepared_result(result, bool(getattr(self.agent, "_incremental_persistence_failed", False)))
             result_messages = copy.deepcopy(result.get("messages") or self.agent._last_messages or [])
             self.history = (retained_history or []) + result_messages if fresh_receipt else result_messages
             data["result"] = result
