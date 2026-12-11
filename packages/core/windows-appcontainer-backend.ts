@@ -3,7 +3,8 @@ import {z} from 'zod';
 import type {Readable,Writable} from 'node:stream';
 import {copyFile,lstat,mkdir,readdir,rm,writeFile} from 'node:fs/promises';
 import {existsSync} from 'node:fs';
-import {createHash,randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {release} from 'node:os';
 import {basename,join,resolve} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
@@ -56,7 +57,7 @@ const ENV_NAME=/^[A-Za-z_][A-Za-z0-9_]{0,127}$/;
 
 function backendError(code:string,message:string,details?:Record<string,unknown>):never{throw new HarnessError(code,message,details);}
 export function windowsAppContainerConfigurationSha256(configuration:WindowsAppContainerApprovedBackendConfiguration):string{
-  return createHash('sha256').update(stableJson(configuration),'utf8').digest('hex');
+  return sha256Hex(stableJson(configuration));
 }
 
 function assertApprovedConfiguration(options:WindowsAppContainerBackendOptions):WindowsAppContainerApprovedBackendConfiguration{

@@ -1,4 +1,4 @@
-import { createHash } from 'node:crypto';
+import { sha256Hex } from './hash.ts';
 import { z } from 'zod';
 import { HarnessError, type InputRequest, type Operation, type TaskMemory } from '../contracts/index.ts';
 import { AGENT_WORK_TERMINAL_STATES, type AgentWorkV1 } from '../contracts/agent-work.ts';
@@ -242,7 +242,7 @@ export function prepareNativeCompaction(snapshot: {sha256: string; messages: unk
     }
     projectedToolResults.push({index: result.index, toolCallId: result.toolCallId,
       recordRef: 'native-record:' + snapshot.sha256 + ':' + result.index,
-      originalBytes: Buffer.byteLength(message.content), contentDigest: createHash('sha256').update(message.content, 'utf8').digest('hex'), contextHandle: null});
+      originalBytes: Buffer.byteLength(message.content), contentDigest: sha256Hex(message.content), contextHandle: null});
   }
   const retainedIndices = [...selected].sort((a, b) => a - b);
   const projectedToolResultIndices = projectedToolResults.map(result => result.index);
@@ -266,7 +266,7 @@ export function nativeCompactionEnvelope(prepared: PreparedNativeCompaction, can
   const plan = {version: 1 as const, candidateId, owner: structuredClone(owner), sourceSha256: prepared.sourceSha256,
     retainedIndices: [...prepared.retainedIndices], projectedToolResultIndices: [...prepared.projectedToolResultIndices],
     references: structuredClone(prepared.references), maxRetainedBytes: MAX_RETAINED_BYTES as 65536};
-  const envelope = {plan, planDigest: createHash('sha256').update(JSON.stringify(plan)).digest('hex')};
+  const envelope = {plan, planDigest: sha256Hex(JSON.stringify(plan))};
   nativeCompactionEnvelopeSchema.parse(envelope);
   return envelope;
 }
