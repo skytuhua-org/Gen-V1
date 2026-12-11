@@ -720,6 +720,11 @@ it('returns the same admitted compaction through authenticated HTTP and exposes 
   } finally {await app.close();}
 });
 
+async function expectCompactionRefused(f:Awaited<ReturnType<typeof ownedCompactionFixture>>){
+  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
+  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+}
+
 it.each(['silent', 'settled without compaction', 'failed', 'receipt without host admission'] as const)('rejects a %s native result', async result => {
   const f = await ownedCompactionFixture();
   vi.mocked(f.runtime.compactProtected!).mockImplementation(async (ctx, _path, _model, _account, envelope) => {
@@ -727,8 +732,7 @@ it.each(['silent', 'settled without compaction', 'failed', 'receipt without host
     if (result === 'failed') f.callbacks().onEvent({...ctx, type: 'error', message: 'Native compaction failed'});
     return result === 'receipt without host admission' ? nativeProof(envelope) : undefined as unknown as NativeCompactionReceiptV1;
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
   expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 1});
 });
 
@@ -759,8 +763,7 @@ it.each(['threadId', 'runId', 'epoch', 'workspaceId', 'generation', 'instruction
       expect(() => f.callbacks().onCompactionCommit!(request)).toThrow(expect.objectContaining({code: 'HERMES_COMPACTION_OWNER'}));
       return nativeProof(envelope);
     });
-    await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-    expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+    await expectCompactionRefused(f);
   });
 
 it('does not share mutable expected owner or source identity with the adapter', async () => {
@@ -771,8 +774,7 @@ it('does not share mutable expected owner or source identity with the adapter', 
     expect(() => f.callbacks().onCompactionCommit!(commitRequest(envelope))).toThrow(expect.objectContaining({code: 'HERMES_COMPACTION_OWNER'}));
     return nativeProof(envelope);
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
 });
 
 it.each(['run', 'epoch', 'workspace', 'generation', 'instruction', 'registry', 'decision', 'approval', 'work', 'flag'] as const)
@@ -827,8 +829,7 @@ it.each(['selected content', 'capture record', 'explicit choice'] as const)('ref
     });
     return f.confirm(ctx, envelope);
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
 });
 
 it('uses an older input recovery choice only after delivery and keeps the explicitly retained source version', async () => {
@@ -854,8 +855,7 @@ it.each([{archiveRef: null}, {archiveSha256: null}, {afterBytes: 20000}, {afterB
     vi.mocked(f.runtime.compactProtected!).mockImplementation(async (_ctx, _path, _model, _account, envelope) => {
       f.callbacks().onCompactionCommit!(commitRequest(envelope)); return {...nativeProof(envelope), ...patch};
     });
-    await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-    expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+    await expectCompactionRefused(f);
     expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 1});
   });
 
