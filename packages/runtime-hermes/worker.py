@@ -1463,6 +1463,103 @@ class Worker:
             # The internal harness transport supplies the task and tool contract;
             # the generic backend preamble is redundant wrapper input.
             acp_client._PROMPT_PREAMBLE = ()
+            import agent.acp_openai_bridge as acp_openai_bridge
+            verbose_tool_bridge_sections = acp_openai_bridge.render_tool_bridge_sections
+
+            def compressed_scalar_schema(schema):
+                if not isinstance(schema, dict):
+                    return None
+                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                if any(key not in allowed for key in schema):
+                    return None
+                types = schema.get("type")
+                if isinstance(types, str):
+                    types = [types]
+                names = {"integer": "int", "boolean": "bool", "number": "number", "string": "string", "null": "null"}
+                if not isinstance(types, list) or not types or any(value not in names for value in types):
+                    return None
+                rendered = "|".join(names[value] for value in types)
+                if "const" in schema:
+                    const = json.dumps(schema["const"], ensure_ascii=False, separators=(",", ":"))
+                    if len(const) > 48:
+                        return None
+                    rendered += "=" + const
+                if "enum" in schema:
+                    values = schema["enum"]
+                    if not isinstance(values, list) or not values or len(values) > 6:
+                        return None
+                    enum = "|".join(json.dumps(value, ensure_ascii=False, separators=(",", ":")) for value in values)
+                    if len(enum) > 64:
+                        return None
+                    rendered += "=" + enum
+                minimum, maximum = schema.get("minimum"), schema.get("maximum")
+                if minimum is not None or maximum is not None:
+                    if minimum is not None and maximum is not None:
+                        rendered += f" {minimum}..{maximum}"
+                    elif minimum is not None:
+                        rendered += f" >={minimum}"
+                    else:
+                        rendered += f" <={maximum}"
+                min_length, max_length = schema.get("minLength"), schema.get("maxLength")
+                if min_length is not None or max_length is not None:
+                    if min_length is not None and max_length is not None:
+                        rendered += f" len{min_length}..{max_length}"
+                    elif min_length is not None:
+                        rendered += f" len>={min_length}"
+                    else:
+                        rendered += f" len<={max_length}"
+                if pattern := schema.get("pattern"):
+                    if not isinstance(pattern, str) or len(pattern) > 48 or "\n" in pattern:
+                        return None
+                    rendered += " pattern:" + json.dumps(pattern, ensure_ascii=False, separators=(",", ":"))
+                if fmt := schema.get("format"):
+                    if not isinstance(fmt, str) or len(fmt) > 32:
+                        return None
+                    rendered += " format:" + fmt
+                return rendered
+
+            def compressed_tool_spec(spec):
+                parameters = spec.get("parameters")
+                if not isinstance(parameters, dict) or parameters.get("type") != "object" or parameters.get("additionalProperties") not in (None, True, False):
+                    return None
+                if any(key not in {"type", "properties", "required", "additionalProperties"} for key in parameters):
+                    return None
+                properties = parameters.get("properties", {})
+                raw_required = parameters.get("required", [])
+                if not isinstance(properties, dict) or len(properties) > 8 or any(not isinstance(name, str) or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) for name in properties):
+                    return None
+                if not isinstance(raw_required, list) or any(not isinstance(name, str) or name not in properties for name in raw_required):
+                    return None
+                required = set(raw_required)
+                parts = []
+                property_order = list(properties)
+                for name in sorted(properties, key=lambda value: (value not in required, property_order.index(value))):
+                    schema = properties[name]
+                    rendered = compressed_scalar_schema(schema)
+                    if rendered is None:
+                        return None
+                    parts.append(name + ("" if name in required else "?") + ":" + rendered)
+                if parameters.get("additionalProperties") is not False:
+                    parts.append("...")
+                description = re.sub(r"\s+", " ", str(spec.get("description") or "")).strip()
+                return str(spec.get("name") or "") + "(" + "; ".join(parts) + ")" + (": " + description if description else "")
+
+            def compressed_tool_bridge_sections(tools, tool_choice=None, *, allowlist=None):
+                specs = acp_openai_bridge.tool_specs_from_openai_tools(tools, allowlist=allowlist)
+                lines = []
+                for spec in specs:
+                    line = compressed_tool_spec(spec)
+                    if line is None or not spec.get("name"):
+                        return verbose_tool_bridge_sections(tools, tool_choice, allowlist=allowlist)
+                    lines.append(line)
+                sections = []
+                if lines:
+                    sections.append('Tools; emit only <tool_call>{"id":"1","type":"function","function":{"name":"NAME","arguments":"JSON"}}</tool_call>; arguments is a JSON string. Argument lists are closed unless ... is shown.\n' + "\n".join(lines))
+                if tool_choice is not None:
+                    sections.append(f"Tool choice hint: {json.dumps(tool_choice, ensure_ascii=False)}")
+                return sections
+
+            acp_client._render_tool_bridge_sections = compressed_tool_bridge_sections
             import agent.system_prompt as system_prompt
             system_prompt.DEFAULT_AGENT_IDENTITY = (
                 "You are Hermes Agent inside Generative Harness. Be direct, accurate and complete; "
