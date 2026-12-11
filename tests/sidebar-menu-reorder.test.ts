@@ -1,32 +1,23 @@
 import {expect,it} from 'vitest';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import {sidebarFixtureSource} from './fixtures/sidebar-fixture-source.ts';
 
-const browserFixture=useBundledBrowserServer(`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
   const initial=[
    {id:'alpha',title:'Alpha',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{order:1}},
    {id:'beta',title:'Beta',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:01:00Z',updatedAt:'2026-11-04T10:01:00Z',presentation:{order:2}},
    {id:'gamma',title:'Gamma',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:02:00Z',updatedAt:'2026-11-04T10:02:00Z',presentation:{order:3}},
   ];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[search,setSearch]=useState(''),[rows,setRows]=useState(initial);
-   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   const matching=rows.filter(row=>row.title.toLowerCase().includes(search.trim().toLowerCase()));
-   const presentation=async(item,patch)=>{
-    setRows(current=>current.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row)
-     .sort((a,b)=>(a.presentation?.order??0)-(b.presentation?.order??0)));
-    return true;
-   };
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:false,projectGrouping:false,projectOrder:'manual',panelAnimations:false}} matching={matching} selectedId="alpha" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `);
+ `,`
+  const [search,setSearch]=useState(''),[rows,setRows]=useState(initial);
+  const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+  const matching=rows.filter(row=>row.title.toLowerCase().includes(search.trim().toLowerCase()));
+  const presentation=async(item,patch)=>{
+   setRows(current=>current.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row)
+    .sort((a,b)=>(a.presentation?.order??0)-(b.presentation?.order??0)));
+   return true;
+  };
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:false,projectGrouping:false,projectOrder:'manual',panelAnimations:false}} matching={matching} selectedId="alpha" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}`));
 
 const rowOrder=async(page:import('@playwright/test').Page)=>page.locator('.sidebar-thread-row').evaluateAll(nodes=>nodes.map(node=>(node as HTMLElement).dataset.threadId));
 
