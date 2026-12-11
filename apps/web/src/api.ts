@@ -75,6 +75,8 @@ const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), r
 export const getJson = <T>(url: string, signal?: AbortSignal) =>
   authenticated(() => fetch(url, { credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}) })).then(read<T>);
 
+const getSchema = <T>(schema: z.ZodType<T>, url: string, signal?: AbortSignal): Promise<T> => getJson<unknown>(url, signal).then(value => parseResponse(schema, value));
+
 export const postJson = <T>(url: string, body: unknown = {}, signal?: AbortSignal) =>
   authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
 
@@ -176,8 +178,8 @@ export function commandIdentity() {
   };
 }
 
-export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);
-export const getShellSettings = () => authenticated(() => fetch('/api/shell-settings', { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(shellSettingsSchema)) as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
+export const getSnapshot = () => getSchema(snapshotSchema, '/api/snapshot').then(value => value as unknown as Snapshot);
+export const getShellSettings = () => getSchema(shellSettingsSchema, '/api/shell-settings') as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
 export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal): Promise<ComposerPredictionResult> {
   return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
 }
@@ -207,7 +209,7 @@ export const getModels = (refresh = false, threadId?: string, signal?: AbortSign
   let entry = modelsReads.get(key);
   if (!entry) {
     const controller = new AbortController();
-    const promise = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    const promise = getSchema(modelsResponseSchema, `/api/models${query ? `?${query}` : ''}`, controller.signal) as Promise<{ models: ModelInfo[]; error?: string }>;
     entry = { promise, controller, waiting: 0 };
     modelsReads.set(key, entry);
     const cleanup = () => { if (modelsReads.get(key) === entry) modelsReads.delete(key); };
@@ -237,10 +239,10 @@ export const getModels = (refresh = false, threadId?: string, signal?: AbortSign
     );
   });
 };
-export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(resourceTreeSchema));
+export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => getSchema(resourceTreeSchema, `/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, signal);
 export const getThreadMessages = (id: string, beforeId?: string, limit = 300) => {
   const query = new URLSearchParams({ ...(beforeId ? { beforeId } : {}), limit: String(limit) }).toString();
-  return authenticated(() => fetch(`/api/threads/${encodeURIComponent(id)}/messages?${query}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(threadMessagesSchema)) as Promise<{ messages: Message[]; truncated: number }>;
+  return getSchema(threadMessagesSchema, `/api/threads/${encodeURIComponent(id)}/messages?${query}`) as Promise<{ messages: Message[]; truncated: number }>;
 };
 // Deep message search over threads the snapshot windowed; in-window threads are
 // already covered by the local matchingThreads scan.
@@ -255,7 +257,7 @@ export const searchThreadMessages = (q: string, threadIds: string[], signal?: Ab
   }
   return Promise.all(batches.map(batch => {
     const query = new URLSearchParams({ q, threads: batch }).toString();
-    return authenticated(() => fetch(`/api/threads/search?${query}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(threadSearchSchema));
+    return getSchema(threadSearchSchema, `/api/threads/search?${query}`, signal);
   })).then(pages => ({ threadIds: pages.flatMap(page => page.threadIds) }));
 };
 export const getResourceContent = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/content${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal, redirect: 'error' }));
