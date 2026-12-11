@@ -109,6 +109,16 @@ it('computes deterministic memory display names without exposing UUIDs', async (
 });
 
 
+
+it('derives order-independent source-scope dirty state', async () => {
+  const {sourceScopeSelectionDirty} = await import('../apps/web/src/ProjectMemoryReview');
+  expect(sourceScopeSelectionDirty(['thread-a', 'thread-extra'], ['thread-extra', 'thread-a'])).toBe(false);
+  expect(sourceScopeSelectionDirty(['thread-a'], ['thread-a'])).toBe(false);
+  expect(sourceScopeSelectionDirty(['thread-a', 'thread-extra'], ['thread-a'])).toBe(true);
+  expect(sourceScopeSelectionDirty(['thread-a'], ['thread-a', 'thread-extra'])).toBe(true);
+  expect(sourceScopeSelectionDirty([], ['thread-a'])).toBe(true);
+});
+
 it('exposes memory byte-count validation programmatically in valid and over-limit states', async () => {
   const {MemoryEditor} = await import('../apps/web/src/ProjectMemoryReview');
   const renderEditor = (text: string) => renderToStaticMarkup(createElement(MemoryEditor, {item, text, onTextChange: () => {}, disabled: false, onCancel: () => {}, onSave: async () => true}));

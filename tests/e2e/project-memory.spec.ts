@@ -10,14 +10,14 @@ const sourceDigest = createHash('sha256').update(sourceContent).digest('hex');
 function memory(id: string, state: MemoryItemV1['state'], text: string, revision = 1): MemoryItemV1 {
   return {id, projectIdentity: scope.projectIdentity, scope: 'PROJECT', kind: 'CONSTRAINT', text, revision, state, sourceRefs: [{ownerThreadId: 'thread-a', sourceKind: 'MESSAGE', sourceId: 'message-' + id, sourceRevision: 'source-r1', capturedSeq: 4, digest: sourceDigest, observedStatus: 'REPORTED'}], assertedBy: {kind: 'AGENT', id: 'agent-a'}, observedAt: stamp, expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: null};
 }
-async function host(page: Page, options: {available?: boolean; enabled?: boolean; stale?: boolean; expired?: boolean} = {}) {
+async function host(page: Page, options: {available?: boolean; enabled?: boolean; stale?: boolean; expired?: boolean; twoSources?: boolean; configureFailures?: number} = {}) {
   const accepted = memory('accepted', 'ACCEPTED', 'Use UTC for exported dates.'), conflict = memory('conflict', 'CONFLICT', 'Use API version two.', 3);
   accepted.sourceRefs.push({...accepted.sourceRefs[0], sourceId: 'message-accepted-2', sourceRevision: 'source-r2', capturedSeq: 5});
   const rejectedExpired = {...memory('rejected-expired', 'EXPIRED', 'Avoid stale review notes.', 2), reviewDecision: {action: 'REJECT' as const, userId: 'local-user', at: stamp}};
-  const view: ProjectMemoryView = {scope, projectName: 'Project A', available: options.available ?? true, disabledReason: options.available === false ? 'Project memory is disabled by the host.' : null, enabled: options.enabled ?? true, configRevision: 1, sourceThreadIds: options.enabled === false ? [] : ['thread-a'], eligibleThreads: [{id: 'thread-a', title: 'Source conversation'}, {id: 'thread-extra', title: 'Other source conversation'}], items: [{item: accepted, lastUsedAt: stamp, conflictRevisions: []}, {item: memory('proposal', 'PROPOSED', 'Keep reports in CSV.'), lastUsedAt: null, conflictRevisions: []}, {item: conflict, lastUsedAt: null, conflictRevisions: [memory('conflict', 'CONFLICT', 'Use API version one.', 2), conflict]}, ...(options.expired ? [{item: {...memory('expired', 'EXPIRED', 'Cache offline project exports.', 3), expiresAt: '2020-01-01T00:00:00Z'}, lastUsedAt: null, conflictRevisions: []}, {item: rejectedExpired, lastUsedAt: null, conflictRevisions: []}] : [])], tombstones: []};
+  const view: ProjectMemoryView = {scope, projectName: 'Project A', available: options.available ?? true, disabledReason: options.available === false ? 'Project memory is disabled by the host.' : null, enabled: options.enabled ?? true, configRevision: 1, sourceThreadIds: options.enabled === false ? [] : options.twoSources ? ['thread-a', 'thread-extra'] : ['thread-a'], eligibleThreads: [{id: 'thread-a', title: 'Source conversation'}, {id: 'thread-extra', title: 'Second memory source conversation with a very long title that should remain readable in the consent picker'}], items: [{item: accepted, lastUsedAt: stamp, conflictRevisions: []}, {item: memory('proposal', 'PROPOSED', 'Keep reports in CSV.'), lastUsedAt: null, conflictRevisions: []}, {item: conflict, lastUsedAt: null, conflictRevisions: [memory('conflict', 'CONFLICT', 'Use API version one.', 2), conflict]}, ...(options.expired ? [{item: {...memory('expired', 'EXPIRED', 'Cache offline project exports.', 3), expiresAt: '2020-01-01T00:00:00Z'}, lastUsedAt: null, conflictRevisions: []}, {item: rejectedExpired, lastUsedAt: null, conflictRevisions: []}] : [])], tombstones: []};
   const writes: {commandId: string; scope: MemoryScope; operation: MemoryAction}[] = [], reads: string[] = [];
   const preparations: {prompt: string; modelId: string; thinkingLevel: string; request: MemoryPreparedRequest}[] = [], exclusions: unknown[] = [], sends: {id: string; payload: {content: string; requestContextId?: string}}[] = [];
-  let captured: MemoryPreparedRequest | null = null;
+  let captured: MemoryPreparedRequest | null = null, configureFailures = options.configureFailures ?? 0;
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/bootstrap') return route.fulfill({json: {csrfToken: 'synthetic-csrf'}});
@@ -55,7 +55,10 @@ async function host(page: Page, options: {available?: boolean; enabled?: boolean
       expect(route.request().headers()['x-harness-csrf']).toBe('synthetic-csrf');
       const body = route.request().postDataJSON() as typeof writes[number]; writes.push(body); const op = body.operation;
       if (options.stale && op.action === 'edit') return route.fulfill({status: 409, json: {error: {code: 'STALE_MEMORY', message: 'This revision changed. Review the conflict before retrying.'}}});
-      if (op.action === 'configure') {view.enabled = op.enabled; view.sourceThreadIds = op.sourceThreadIds; view.configRevision++;}
+      if (op.action === 'configure') {
+        if (configureFailures) {configureFailures--; return route.fulfill({status: 500, json: {error: {code: 'CONFIGURE_FAILED', message: 'Synthetic source-scope save failure.'}}});}
+        view.enabled = op.enabled; view.sourceThreadIds = op.sourceThreadIds; view.configRevision++;
+      }
       else {
         const row = view.items.find(row => row.item.id === op.itemId)!;
         if (op.action === 'forget') {view.items = view.items.filter(value => value !== row); view.tombstones.push({itemId: row.item.id, projectIdentity: scope.projectIdentity, deletionRevision: row.item.revision + 1, deletedAt: stamp, sourceExclusions: row.item.sourceRefs, affectedDerivedArtifacts: ['index-project-a', 'summary-project-a'], purgeStatus: 'PENDING'});}
@@ -190,6 +193,25 @@ test('exposes expired-memory editing as reactivation before and after save', asy
   await expect(panel.locator('.project-memory-row').filter({hasText: 'Avoid stale review notes.'}).getByRole('button', {name: 'Edit and reactivate memory “Avoid stale review notes.”', exact: true})).toBeVisible();
   await panel.getByRole('tab', {name: 'Accepted', exact: true}).click(); await page.setViewportSize({width: 390, height: 844});
   expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('exposes source-scope dirty validation and preserves unsaved selections across refresh', async ({page}) => {
+  const fixture = await host(page, {twoSources: true, configureFailures: 1}); await page.setViewportSize({width: 1440, height: 1000}); await open(page);
+  const panel = modal(page), save = panel.getByRole('button', {name: 'Save source scope', exact: true}), first = panel.getByRole('checkbox', {name: 'Source conversation', exact: true}), long = panel.getByRole('checkbox', {name: 'Second memory source conversation with a very long title that should remain readable in the consent picker', exact: true});
+  const summary = panel.getByText('Source conversations (2)', {exact: true}); await expect(summary).toBeVisible(); await summary.focus(); await page.keyboard.press('Enter'); await expect(first).toBeChecked(); await expect(long).toBeChecked();
+  await expect(save).toBeDisabled(); expect(await save.getAttribute('aria-describedby')).toBeNull(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0);
+  await long.uncheck(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled(); expect(await save.getAttribute('aria-describedby')).toMatch(/-source-scope-status$/);
+  await long.check(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled(); expect(fixture.writes).toEqual([]);
+  await first.uncheck(); await long.uncheck(); await expect(panel.getByText('Select at least one source conversation.', {exact: true})).toBeVisible(); await expect(save).toBeDisabled();
+  await long.check(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled();
+  await save.click(); await expect(panel.getByRole('alert')).toContainText('Synthetic source-scope save failure.'); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled(); expect(fixture.writes).toHaveLength(1);
+  await save.click(); await expect(panel.getByText('Project memory updated.', {exact: true})).toBeVisible(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled();
+  expect(fixture.writes[1].operation).toEqual({action: 'configure', baseRevision: 1, enabled: true, sourceThreadIds: ['thread-extra']}); await expect(panel.getByText('Source conversations (1)', {exact: true})).toBeVisible();
+  await first.check(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(first).toBeChecked(); await expect(long).toBeChecked(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled();
+  await first.uncheck(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled();
+  await page.setViewportSize({width: 390, height: 844}); expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const longBox = (await long.boundingBox())!, panelBox = (await panel.boundingBox())!; expect(longBox.x).toBeGreaterThanOrEqual(panelBox.x); expect(longBox.x + longBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
 });
 
 test('exposes memory byte-limit validation through the editor description and alert', async ({page}) => {
