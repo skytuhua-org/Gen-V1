@@ -8,6 +8,7 @@ import * as childProcess from "node:child_process";
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
 import { BackgroundWorkCoordinator, captureCreationToken, verifyProcessIdentity, type BackgroundWorkRecord } from "../packages/core/background-work.ts";
+import type { BackgroundWorkAdmissionInput } from "../packages/core/background-work-admission.ts";
 import { WindowsTaskSchedulerSupervisor, type ServiceJobMetadataV1 as SchedulerServiceJobMetadataV1 } from "../packages/core/windows-task-scheduler-supervisor.ts";
 import { DurableWakeupScheduler, type WakeupDelivery } from "../packages/core/durable-wakeups.ts";
 import { ModelCapacity } from "../packages/runtime/model-capacity.ts";
@@ -235,6 +236,14 @@ function killOwnedProcess(pid: number): void {
     if (process.platform === "win32") process.kill(pid, "SIGKILL");
     else process.kill(-pid, "SIGKILL");
   } catch { /* already gone */ }
+}
+
+function failStoreWrite(type: string, message: string) {
+  const original = Store.prototype.internal;
+  vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, t: string, ...rest: unknown[]) {
+    if (t === type) throw new Error(message);
+    return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, t, ...rest);
+  } as typeof Store.prototype.internal);
 }
 
 describe("M10-C01/C02 strict contracts", () => {
@@ -1358,11 +1367,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const f = fixture({ executionGate: gate });
     enable("jobs.backgroundV1");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "startup rollback", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
-    const originalInternal = Store.prototype.internal;
-    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
-      if (type === "background.command.started") throw new Error("startup registration unavailable");
-      return originalInternal.call(this, type, threadId, apply);
-    });
+    failStoreWrite("background.command.started", "startup registration unavailable");
     await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("startup registration unavailable");
     expect(terminate).toHaveBeenCalledTimes(1);
     expect(f.coordinator.work(work.workId).state).toBe("QUEUED");
@@ -1387,11 +1392,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const f = fixture({ executionGate: gate, serviceSupervisor: supervisor });
     enable("jobs.backgroundV1", "jobs.serviceLifetimeV1");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "service startup rollback", lifetime: "APPROVED_SERVICE", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
-    const originalInternal = Store.prototype.internal;
-    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
-      if (type === "background.command.started") throw new Error("startup registration unavailable");
-      return originalInternal.call(this, type, threadId, apply);
-    });
+    failStoreWrite("background.command.started", "startup registration unavailable");
     await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("startup registration unavailable");
     expect(terminate).toHaveBeenCalledTimes(1);
     expect(unregister).toHaveBeenCalledWith(job);
@@ -1408,11 +1409,7 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const f = fixture({ executionGate: gate });
     enable("jobs.backgroundV1");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "startup rollback uncertain", command: { executable: process.execPath, argv: ["-e", "setTimeout(()=>{},30000)"], cwd: f.root, profileId: "p" } });
-    const originalInternal = Store.prototype.internal;
-    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
-      if (type === "background.command.started") throw new Error("startup registration unavailable");
-      return originalInternal.call(this, type, threadId, apply);
-    });
+    failStoreWrite("background.command.started", "startup registration unavailable");
     await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("startup registration unavailable");
     const current = f.coordinator.work(work.workId);
     expect(current.state).toBe("UNKNOWN");
@@ -1428,12 +1425,8 @@ describe("M10-S02/S03/T02 owned RUN-lifetime commands", () => {
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "exit bookkeeping", command: { executable: process.execPath, argv: ["-e", "0"], cwd: f.root, profileId: "p" } });
     const started = await f.coordinator.startCommand(work.workId);
     expect(started.state).toBe("RUNNING");
-    const originalInternal = Store.prototype.internal;
     const secret = "PRIVATE_EXIT_STORE_DETAIL";
-    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, threadId: string | null, apply: () => unknown) {
-      if (type === "background.command.exited") throw new Error(secret);
-      return originalInternal.call(this, type, threadId, apply);
-    });
+    failStoreWrite("background.command.exited", secret);
     const warning = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     resolveWait({ exitCode: 0, termination: "NONE" });
     await waitFor(() => f.coordinator.work(work.workId).state === "UNKNOWN");
@@ -2584,12 +2577,7 @@ describe("M10 v6 completeness regressions", () => {
   it("S08: a confirmed successful idle teardown releases its permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true }) });
-    enable("jobs.backgroundV1", "jobs.idleReviewV1");
-    const idle = { ...IDLE_PROFILE };
-    configureIdle(f);
-    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
-    f.advance(60_000);
-    await f.coordinator.scheduler.tick();
+    const work = await startIdle(f);
     await waitFor(() => !f.coordinator.permitHeld(work.workId));
     const release = await gate.acquire("background", null);
     release();
@@ -2604,11 +2592,14 @@ describe("M10 v6 completeness regressions", () => {
     const idle = { ...IDLE_PROFILE };
     expect(() => f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "replacement", idle })).not.toThrow();
   });
-  async function startIdle(f: ReturnType<typeof fixture>) {
+  function admitIdle(f: ReturnType<typeof fixture>, extra: Partial<Pick<BackgroundWorkAdmissionInput, "kind" | "title" | "parentThreadId" | "advisory">> = {}) {
     enable("jobs.backgroundV1", "jobs.idleReviewV1");
     const idle = { ...IDLE_PROFILE };
     configureIdle(f);
-    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
+    return f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle, ...extra });
+  }
+  async function startIdle(f: ReturnType<typeof fixture>, extra: Parameters<typeof admitIdle>[1] = {}) {
+    const work = admitIdle(f, extra);
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
     return work;
@@ -2687,12 +2678,7 @@ describe("M10 v6 completeness regressions", () => {
 
   it("cancels recurrent idle work waiting between confirmed occurrences", async () => {
     const f = fixture({ idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true }) });
-    enable("jobs.backgroundV1", "jobs.idleReviewV1");
-    const idle = { ...IDLE_PROFILE };
-    configureIdle(f);
-    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
-    f.advance(60_000);
-    await f.coordinator.scheduler.tick();
+    const work = await startIdle(f);
     await waitFor(() => f.coordinator.work(work.workId).state === "RUNNING" && !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
     const cancelled = f.coordinator.cancel(command("background.work.cancel"), work.workId);
     expect(cancelled).toMatchObject({ state: "SETTLED", outcome: "CANCELLED" });
@@ -2702,10 +2688,7 @@ describe("M10 v6 completeness regressions", () => {
   it("stores a late active idle review result as historical after a new parent turn", async () => {
     let finish!: () => void;
     const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed before executor completion"); }, idleExecutor: () => new Promise(resolve => { finish = () => resolve({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "late" } }); }) });
-    enable("jobs.backgroundV1", "jobs.idleReviewV1");
-    const idle = { ...IDLE_PROFILE };
-    configureIdle(f);
-    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true, idle });
+    const work = admitIdle(f, { kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true });
     f.advance(60_000);
     const ticking = f.coordinator.scheduler.tick();
     await waitFor(() => f.coordinator.permitHeld(work.workId));
@@ -2720,12 +2703,7 @@ describe("M10 v6 completeness regressions", () => {
 
   it("foreground admission cancels recurrent idle work waiting for the next interval", async () => {
     const f = fixture({ gate: new ModelCapacity(1), forkApi: () => { throw new Error("not needed"); }, idleExecutor: async () => ({ outcome: "SUCCEEDED", teardownConfirmed: true, advisory: { kind: "idle-review", content: "fresh" } }) });
-    enable("jobs.backgroundV1", "jobs.idleReviewV1");
-    const idle = { ...IDLE_PROFILE };
-    configureIdle(f);
-    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true, idle });
-    f.advance(60_000);
-    await f.coordinator.scheduler.tick();
+    const work = await startIdle(f, { kind: "REVIEW", title: "idle review", parentThreadId: f.owner.threadId, advisory: true });
     await waitFor(() => !f.coordinator.permitHeld(work.workId) && !f.coordinator.scheduler.busy);
     expect(f.coordinator.work(work.workId).state).toBe("RUNNING");
     f.coordinator.noteForegroundAdmission(f.owner.threadId);
@@ -2739,12 +2717,7 @@ describe("M10 v6 completeness regressions", () => {
   it("records idle executor failure instead of confirming the occurrence and still releases a vacuous permit", async () => {
     const gate = new ModelCapacity(1);
     const f = fixture({ gate, idleExecutor: async () => ({ outcome: "FAILED", teardownConfirmed: true, error: "source snapshot unavailable" }) });
-    enable("jobs.backgroundV1", "jobs.idleReviewV1");
-    const idle = { ...IDLE_PROFILE };
-    configureIdle(f);
-    const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "MAINTENANCE", title: "idle", idle });
-    f.advance(60_000);
-    await f.coordinator.scheduler.tick();
+    const work = await startIdle(f);
     await waitFor(() => !f.coordinator.permitHeld(work.workId));
     expect(f.coordinator.work(work.workId)).toMatchObject({ state: "SETTLED", outcome: "FAILED", error: "source snapshot unavailable" });
     expect(f.store.get("backgroundWakeup", `${work.workId}:idle`)).toMatchObject({ state: "BLOCKED", blockedReason: "DELIVERY_FAILED" });
@@ -3657,11 +3630,7 @@ describe("M10-T04 lifecycle rollback, cancellation preservation and permit clean
     // The executor completes, but the settlement write itself fails: execution
     // can no longer be durably confirmed, so the record must not strand in
     // RUNNING and the permit must be held for confirmation rather than leaked.
-    const original = Store.prototype.internal;
-    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, ...rest: unknown[]) {
-      if (type === "background.idle.settled") throw new Error("settlement store write failed");
-      return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, type, ...rest);
-    } as typeof Store.prototype.internal);
+    failStoreWrite("background.idle.settled", "settlement store write failed");
     f.advance(60_000);
     await f.coordinator.scheduler.tick();
     await waitFor(() => f.coordinator.work(work.workId).state === "UNKNOWN");
@@ -3696,11 +3665,7 @@ describe("M10-T04 lifecycle rollback, cancellation preservation and permit clean
     });
     const f = fixture({ executionGate });
     enable("jobs.backgroundV1");
-    const original = Store.prototype.internal;
-    vi.spyOn(Store.prototype, "internal").mockImplementation(function (this: Store, type: string, ...rest: unknown[]) {
-      if (type === "background.command.started") throw new Error("store failed after process start");
-      return (original as (this: Store, type: string, ...args: unknown[]) => unknown).call(this, type, ...rest);
-    } as typeof Store.prototype.internal);
+    failStoreWrite("background.command.started", "store failed after process start");
     const work = f.coordinator.admit(command("background.work.admit"), { owner: f.owner, kind: "COMMAND", title: "long-running", command: { executable: process.execPath, argv: ["-e", "setInterval(()=>{},1000)"], cwd: f.root, profileId: "p" } });
     await expect(f.coordinator.startCommand(work.workId)).rejects.toThrow("store failed after process start");
     void spawned;
