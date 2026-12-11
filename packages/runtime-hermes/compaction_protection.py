@@ -334,9 +334,9 @@ class ProtectedCompaction:
                 raise OSError("Archive path changed")
             self.current()
             self.archived = True
-        except OSError:
+        except OSError as failure:
             self.archived = False
-            self.fail("ARCHIVE_FAILED")
+            self.fail("ARCHIVE_FAILED:" + type(failure).__name__ + ":" + str(getattr(failure, "errno", "?")))
         finally:
             if descriptor is not None:
                 os.close(descriptor)
