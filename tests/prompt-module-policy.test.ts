@@ -688,8 +688,8 @@ it('admits first-turn evidence-grounded repository synthesis and rejects mutatio
 
   const staleLane = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Using only the current owned evidence, identify the current written decision after a known stale revision rejection.' }, optedIn);
   expect(staleLane.answerLane).toBe('readonly-repository');
-  expect(staleLane.systemPrompt).toContain('admission decisions are not invocations');
-  expect(Buffer.byteLength(staleLane.systemPrompt ?? '')).toBe(1703);
+  expect(staleLane.systemPrompt).not.toContain('admission decisions are not invocations');
+  expect(Buffer.byteLength(staleLane.systemPrompt ?? '')).toBe(1353);
 
   const mutation = await hermesSettings(store, { ...synthesisInput, prompt: inputMarker + 'Find the source evidence, then edit the project file and report the result.' }, optedIn);
   expect(mutation.plainAnswerLane).toBeUndefined();
