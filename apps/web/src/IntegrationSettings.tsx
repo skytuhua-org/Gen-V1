@@ -3,15 +3,15 @@ import {settingsOperation} from './settings-operations';
 import {IntegrationSecretReferences} from './IntegrationSecretReferences';
 import {useEffect,useState} from 'react';
 import {integrationInventoryResponseSchema,type IntegrationStatus,type PonytailMode} from '../../../packages/contracts/integrations.ts';
-import {authenticated,csrfToken,read} from './api';
+import {authenticated,csrfToken,read,getJson} from './api';
 import {checkedResponse} from './response-validation';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 import {integrationPlainError,inventoryPlainError} from './integration-errors';
 
 export function IntegrationSettings({query=''}:{query?:string}){
  const [items,setItems]=useState<IntegrationStatus[]>([]),[error,setError]=useState(''),[inventoryError,setInventoryError]=useState(''),[busy,setBusy]=useState<string|null>(null),[loading,setLoading]=useState(true);
- const load=()=>authenticated(()=>fetch('/api/integrations',{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>checkedResponse(integrationInventoryResponseSchema,value,'The integration inventory response is invalid.')).then(value=>setItems(value.integrations));
- const loadInventory=(alive:()=>boolean)=>authenticated(()=>fetch('/api/integrations',{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>checkedResponse(integrationInventoryResponseSchema,value,'The integration inventory response is invalid.')).then(value=>{if(alive())setItems(value.integrations);}).catch(cause=>{if(alive())setInventoryError(errorMessage(cause, 'Integration inventory could not load.'));}).finally(()=>{if(alive())setLoading(false);});
+ const load=()=>getJson<unknown>('/api/integrations').then(value=>checkedResponse(integrationInventoryResponseSchema,value,'The integration inventory response is invalid.')).then(value=>setItems(value.integrations));
+ const loadInventory=(alive:()=>boolean)=>getJson<unknown>('/api/integrations').then(value=>checkedResponse(integrationInventoryResponseSchema,value,'The integration inventory response is invalid.')).then(value=>{if(alive())setItems(value.integrations);}).catch(cause=>{if(alive())setInventoryError(errorMessage(cause, 'Integration inventory could not load.'));}).finally(()=>{if(alive())setLoading(false);});
  const recheckInventory=()=>{setInventoryError('');setLoading(true);void loadInventory(()=>true);};
  useEffect(()=>{let alive=true;void loadInventory(()=>alive);return()=>{alive=false;};},[]);
  const update=(id:string,type:string,payload:Record<string,unknown>={})=>{setBusy(id);setError('');void settingsOperation(()=>authenticated(()=>fetch(`/api/integrations/${encodeURIComponent(id)}/commands`,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({id:crypto.randomUUID(),type,payload})})).then(read).then(load)).catch(cause=>setError(errorMessage(cause, 'Integration could not be updated.'))).finally(()=>setBusy(null));};
