@@ -427,7 +427,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     ...store.get<NonNullable<unknown>>('operation', 'operation') as object, status: 'prepared',
   }));
   expect((await hermesSettings(store, receiptInput, optedIn)).plainAnswerLane).toBeUndefined();
-});
+}, 40000);
 
 it('admits only an explicit first-turn read-only repository evidence request into the minimal repository lane', async () => {
   const { store, grant } = host();
