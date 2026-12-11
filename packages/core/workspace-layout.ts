@@ -6,6 +6,7 @@ import {threadNavigationRevision} from '../contracts/shell-read-models.ts';
 import {DEFAULT_INTEGRATIONS,integrationIdSchema,integrationPreferenceSchema} from '../contracts/integrations.ts';
 import {canvasLayoutSchema,isSupportedWorkspacePreset,nativeLayoutSchema,panelBindingSchema,panelBoundsSchema,panelPlacementSchema,surfaceRefSchema,workspaceIdSchema,workspacePanelKindSchema,workspacePresetSchema,workspaceStateSchema,type CanvasLayout,type PanelBinding,type PanelPlacement,type ProjectSummary,type WorkspaceEnvelope,type WorkspaceState} from '../contracts/workspace.ts';
 import {Store} from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, parseDurableStateJson } from '../storage/durable-rows.ts';
 
 const name=z.string().trim().min(1).max(100),revision=z.number().int().nonnegative();
 const expectedReviewOwner=z.strictObject({projectId:workspaceIdSchema,workingCopyId:workspaceIdSchema,revision:z.string().min(1).max(2048)});
@@ -13,12 +14,9 @@ const now=()=>new Date().toISOString();
 const missing=(kind:string)=>new HarnessError('NOT_FOUND',`The ${kind} is no longer available.`);
 
 function invalidWorkspaceState():never{throw new HarnessError('WORKSPACE_STORE_INVALID','Durable workspace state is invalid.');}
-function workspaceJson(body:string):unknown{try{return JSON.parse(body);}catch{invalidWorkspaceState();}}
-function workspaceRow(store:Store,kind:string,id:string):{threadId:string|null;value:unknown}|null{
- const row=store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind,id) as {threadId:string|null;body:string}|undefined;
- return row===undefined?null:{threadId:row.threadId,value:workspaceJson(row.body)};
-}
-function checkedWorkspaceState<T>(schema:z.ZodType<T>,value:unknown):T{const parsed=schema.safeParse(value);if(!parsed.success)invalidWorkspaceState();return parsed.data;}
+const workspaceJson=(body:string):unknown=>parseDurableStateJson(body,invalidWorkspaceState);
+const workspaceRow=(store:Store,kind:string,id:string)=>durableStateRow(store,kind,id,invalidWorkspaceState);
+const checkedWorkspaceState=<T>(schema:z.ZodType<T>,value:unknown):T=>checkedDurableState(schema,value,invalidWorkspaceState);
 const workspaceThreadStateSchema=z.looseObject({id:z.string().min(1),projectId:z.string().nullable().optional(),projectName:z.string().nullable().optional(),workspaceId:z.string().nullable().optional(),kind:z.enum(['main','side','delegate']).optional(),sideParentId:z.string().nullable().optional(),parentThreadId:z.string().nullable().optional(),epoch:z.number().int().nonnegative().optional(),updatedAt:z.string().optional(),modelId:z.string().nullable().optional(),thinkingLevel:z.string().nullable().optional()});
 function checkedWorkspaceThread(value:unknown,id:string,threadId:string|null):Thread{const thread=checkedWorkspaceState(workspaceThreadStateSchema,value) as unknown as Thread;if(thread.id!==id||threadId!==id)invalidWorkspaceState();return thread;}
 function storedWorkspaceThread(store:Store,id:string):Thread|null{const row=workspaceRow(store,'thread',id);return row?checkedWorkspaceThread(row.value,id,row.threadId):null;}
