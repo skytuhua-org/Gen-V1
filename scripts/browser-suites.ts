@@ -62,6 +62,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('redundant-ui'),
   suite('saved-drafts'),
   suite('scoped-conversation'),
+  suite('hook-settings'),
   suite('prompt-history'),
   suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts', 'settings-search-targeting.spec.ts']),
   suite('settings-appearance-guard'),

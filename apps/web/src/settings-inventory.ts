@@ -29,7 +29,7 @@ export const APPEARANCE_FIELDS: readonly { id: string; label: string; terms: str
 export const SETTINGS_SECTIONS = [
   ['general', 'General'], ['appearance', 'Appearance'], ['chat', 'Chat & Composer'],
   ['providers', 'Models & Accounts'], ['projects', 'Projects & Working Copies'],
-  ['diffs', 'Source Control & Reviews'], ['skills', 'Skills & Integrations'],
+  ['diffs', 'Source Control & Reviews'], ['skills', 'Skills & Integrations'], ['hooks', 'Hooks'],
   ['notifications', 'Notifications & Usage'], ['browser', 'Browser'],
   ['keybindings', 'Keyboard Shortcuts'], ['maintenance', 'Data & Recovery'], ['about', 'About & Licenses'],
 ] as const;
@@ -51,6 +51,7 @@ export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('project-overview', 'Granted resources', 'projects', 'project folder working copies permissions access'), row('project-model-defaults', 'Project model defaults', 'projects', 'model reasoning effort default per project new thread'),
   row('diff-layout', 'Diff layout', 'diffs'), row('hide-whitespace-changes', 'Hide whitespace changes', 'diffs'), row('default-diff-file-state', 'Expand diffs', 'diffs'), row('diff-color-scheme', 'Diff colors', 'diffs'), row('secret-scan', 'Check for secrets before commit and push', 'diffs', 'secret scan api key token leak credentials commit push block'),
   row('harness-skills', 'Skills & learning', 'skills', 'library proposals automatic learning review archive restore rollback'), row('harness-integrations', 'Bundled integrations', 'skills', 'humanizer impeccable graphify superpowers ponytail tools hooks mcp'),
+  row('hooks-enabled', 'Run hooks', 'hooks', 'hooks script command formatter block automation event'), row('hooks-list', 'Your hooks', 'hooks', 'hooks script command formatter block automation event matcher timeout test'),
   row('thread-notifications', 'Task notifications', 'notifications', 'sound popup'), row('in-app-notifications', 'In-app notifications', 'notifications'), row('live-usage', 'Live usage', 'notifications'), row('harness-notification-controls', 'Notification preferences', 'notifications', 'volume sound preview privacy quiet hours'),
   row('browser-start-page', 'Start page', 'browser', 'manual browser address website blank page'),
   row('quick-ask-enabled', 'Quick ask', 'general', 'hotkey global shortcut quick ask popup any app'), row('quick-ask-shortcut', 'Quick ask shortcut', 'general', 'hotkey global shortcut chord keybinding alt space'),
