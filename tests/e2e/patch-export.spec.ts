@@ -63,7 +63,7 @@ test('row copy requests only that file path', async ({ page }) => {
   await expect(page.locator('.ui-toast').filter({ hasText: 'File patch copied to the clipboard.' }).first()).toBeVisible();
   const sent = await requests(page);
   expect(sent).toHaveLength(1);
-  expect(sent[0]).toContain('path=' + encodeURIComponent('src/layout.ts').replace(/%2F/g, '%2F'));
+  expect(sent[0]).toContain('path=src%2Flayout.ts');
 });
 
 test('save patch downloads the byte-exact file with the R11 filename', async ({ page }) => {
