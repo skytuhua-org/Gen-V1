@@ -37,6 +37,7 @@ export interface EditorUiState {
 	conflict: boolean;
 	unavailable: boolean;
 	saved: boolean;
+	sha256: string;
 }
 
 /** Imperative surface the parent uses for the unsaved-changes dialog and Done. */
@@ -132,6 +133,7 @@ export function ProjectFileEditor({
 		null,
 	);
 	const [savedFlash, setSavedFlash] = useState(false);
+	const [digestVersion, setDigestVersion] = useState(0);
 	const [notice, setNotice] = useState("");
 	const [errorBar, setErrorBar] = useState<{
 		text: string;
@@ -242,6 +244,7 @@ export function ProjectFileEditor({
 				});
 				if (outcome.kind === "saved") {
 					shaRef.current = outcome.sha256;
+					setDigestVersion((version) => version + 1);
 					handle.rebase();
 					loadedText.current = handle.document();
 					writeDraft(handle.document(), outcome.sha256);
@@ -280,6 +283,7 @@ export function ProjectFileEditor({
 			const display = displayText(text);
 			bomRef.current = nextBom;
 			shaRef.current = disk.sha256;
+			setDigestVersion((version) => version + 1);
 			loadedText.current = display;
 			handleRef.current?.replaceAll(display);
 			writeDraft(display, disk.sha256);
@@ -369,8 +373,9 @@ export function ProjectFileEditor({
 			conflict: phase === "conflict" || phase === "comparing",
 			unavailable: phase === "unavailable",
 			saved: savedFlash,
+			sha256: shaRef.current,
 		});
-	}, [phase, dirtyNow, savedFlash, onState]);
+	}, [phase, dirtyNow, savedFlash, digestVersion, onState]);
 
 	const reloadFromDisk = useCallback(async () => {
 		try {

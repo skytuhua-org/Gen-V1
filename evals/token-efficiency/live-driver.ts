@@ -167,6 +167,7 @@ type SideProcessConfig = {
   compilerV1: boolean;
   promptModulesV1: boolean;
   deferredTools: boolean;
+  progressiveSchemaCandidate: boolean;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -182,7 +183,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     host = await launchHost({
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true, launchToken,
       promptModules: config.promptModulesV1,
-      progressiveSchemaCandidate: false,
+      progressiveSchemaCandidate: config.progressiveSchemaCandidate,
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.compilerV1,
@@ -234,11 +235,21 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
+export function sideProcessConfig(arm: Arm, root: string, modelId: string, authFile: string, flags: Record<string, unknown>): SideProcessConfig {
+  const dataDir = join(root, arm);
+  return { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile,
+    compilerV1: flags['context.compilerV1'] === true,
+    promptModulesV1: flags['context.promptModulesV1'] === true,
+    deferredTools: flags['tools.deferredV1'] === true,
+    progressiveSchemaCandidate: flags['context.progressiveSchemaCandidateV1'] === true,
+  };
+}
+
 async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, flags: Record<string, unknown>): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
+  const config = sideProcessConfig(arm, root, modelId, authFile, flags);
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -786,15 +797,18 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 }
 
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
-  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
-    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
+  for (const key of ['context.compilerV1', 'context.promptModulesV1', 'context.progressiveSchemaCandidateV1', 'tools.deferredV1']) if (typeof flags[key] !== 'boolean') return false;
+  if (flags['context.progressiveSchemaCandidateV1'] === true && (flags['context.compilerV1'] !== true || flags['tools.deferredV1'] !== true)) return false;
+  return isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
 }
 
 export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
   if (!validFrozenGenArmFlags(baseline) || !validFrozenGenArmFlags(candidate)) return false;
-  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false;
-  const deferredAblation = baseline['context.compilerV1'] === candidate['context.compilerV1'] && baseline['context.promptModulesV1'] === candidate['context.promptModulesV1'] && baseline['tools.deferredV1'] !== candidate['tools.deferredV1'];
-  return standardComparison || deferredAblation;
+  const same = (key: 'context.compilerV1' | 'context.promptModulesV1' | 'context.progressiveSchemaCandidateV1' | 'tools.deferredV1') => baseline[key] === candidate[key];
+  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false && baseline['context.progressiveSchemaCandidateV1'] === false && candidate['context.progressiveSchemaCandidateV1'] === false;
+  const deferredAblation = same('context.compilerV1') && same('context.promptModulesV1') && same('context.progressiveSchemaCandidateV1') && !same('tools.deferredV1');
+  const progressiveAblation = same('context.compilerV1') && same('context.promptModulesV1') && same('tools.deferredV1') && !same('context.progressiveSchemaCandidateV1');
+  return standardComparison || deferredAblation || progressiveAblation;
 }
 
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
@@ -823,7 +837,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
   if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
-  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be either the standard lane comparison or a deferred-tools-only ablation');
+  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be the standard lane comparison, a deferred-tools-only ablation, or a progressive-schema-only ablation');
   if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
