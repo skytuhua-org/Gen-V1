@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authenticated, command, read } from './api.ts';
+import { command, getJson } from './api.ts';
 import {
   adapterCapabilityV1Schema, branchIntentV1Schema, branchRequestV1Schema, forkCapabilitySchema,
   importPreviewV1Schema, importReceiptV1Schema, importedConversationV1Schema, importedMessageV1Schema,
@@ -88,8 +88,7 @@ const importedPageSchema = z.strictObject({
 });
 
 const get = <T>(schema: z.ZodType<T>, message: string, path: string, signal?: AbortSignal) =>
-  authenticated(() => fetch(path, { credentials: 'same-origin', cache: 'no-store', signal }))
-    .then(read<unknown>)
+  getJson<unknown>(path, signal)
     .then(value => checked(schema, value, message));
 
 export const getSessionBranchOverview = (threadId: string, signal?: AbortSignal) =>

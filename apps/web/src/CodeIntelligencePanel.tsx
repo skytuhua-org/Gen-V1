@@ -1,6 +1,6 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
-import {authenticated,csrfToken,read} from './api';
+import {getJson,postJson} from './api';
 import {
  codeIntelligenceCapabilitySchema,codeIntelligenceProblemsResponseSchema,editPreviewsResponseSchema,navigationResultSchema,
  renamePlanResponseSchema,renameRecoveryResultSchema,type CodeDiagnostic,type DiagnosticObservationV1,type EditPreviewV1,type RenamePlanV1,type RenameRecoveryResult,
@@ -24,8 +24,8 @@ const operationEvidenceSchema=z.strictObject({
 });
 const invalid=()=>new Error('The code intelligence response is invalid.');
 const checked=<S extends z.ZodTypeAny>(schema:S,value:unknown):z.output<S>=>{const parsed=schema.safeParse(value);if(!parsed.success)throw invalid();return parsed.data;};
-const get=<S extends z.ZodTypeAny>(schema:S,url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>checked(schema,value));
-const post=<S extends z.ZodTypeAny>(schema:S,url:string,body:unknown)=>authenticated(()=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)})).then(read<unknown>).then(value=>checked(schema,value));
+const get=<S extends z.ZodTypeAny>(schema:S,url:string,signal?:AbortSignal)=>getJson<unknown>(url, signal).then(value=>checked(schema,value));
+const post=<S extends z.ZodTypeAny>(schema:S,url:string,body:unknown)=>postJson<unknown>(url,body).then(value=>checked(schema,value));
 const errorText=(error:unknown)=>error instanceof Error?error.message:'Code intelligence is unavailable.';
 const stateLabel=(state:DiagnosticObservationV1['state'])=>state==='CURRENT'?'Current':state==='STALE'?'Stale':'Unavailable';
 const diagLabel=(diagnostic:CodeDiagnostic)=>`${diagnostic.severity} · line ${diagnostic.range.start.line+1}, column ${diagnostic.range.start.character+1}`;

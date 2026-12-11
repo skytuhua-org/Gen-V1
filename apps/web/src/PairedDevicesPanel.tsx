@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { authenticated, postJson, read } from './api';
+import { getJson, postJson } from './api';
 import { checkedResponse } from './response-validation';
 import { devicePairingChallengeResponseSchema, deviceSurfaceSchema, type DeviceSurface, type DeviceSurfacePending, type DeviceSurfaceRow } from '../../../packages/contracts/paired-device.ts';
 import { settingsOperation } from './settings-operations';
@@ -43,8 +43,7 @@ export function PairedDevicesPanel() {
   }, []);
   const load = useCallback((polling: PollingTaskState) => {
     const { request, signal } = nextRequest(surfaceSeq, surfaceAbort);
-    return authenticated(() => fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store', signal }))
-      .then(read<unknown>).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.'))
+    return getJson<unknown>('/api/devices', signal).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.'))
       .then(value => { if (!polling.disposed && !lifecycle.disposed && request === surfaceSeq.current) { setSurface(value); setError(''); } })
       .catch(cause => { if (!lifecycle.disposed && request === surfaceSeq.current) throw cause; });
   }, [lifecycle]);
