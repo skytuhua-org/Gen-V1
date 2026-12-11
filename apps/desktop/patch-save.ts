@@ -1,7 +1,8 @@
 // One-use guarded download for "Save .patch…" (#1604, plan D5). Mirrors
 // memory-export.ts: the download is admitted only for the owning document's
 // single matching will-download event, then verified byte-for-byte.
-import {createHash, randomBytes} from 'node:crypto';
+import {randomBytes} from 'node:crypto';
+import {sha256Hex} from '../../packages/core/hash.ts';
 import type {DownloadItem, Session, WebContents, WebFrameMain} from 'electron';
 import {addExportDownloadPending,hasExportDownloadPending} from './export-download-pending.ts';
 import {surfaceOwnsThread} from './export-download-lane.ts';
@@ -40,7 +41,7 @@ function prepare(payload: unknown) {
   if (request.threadId !== undefined && (typeof request.threadId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(request.threadId))) throw error('a valid patch payload is required.');
   const bytes = Buffer.from(request.contentBase64, 'base64');
   if (bytes.length > MAX_BYTES) throw error('the patch exceeds its byte bound.');
-  if (createHash('sha256').update(bytes).digest('hex') !== request.sha256) throw error('the patch digest does not match.');
+  if (sha256Hex(bytes) !== request.sha256) throw error('the patch digest does not match.');
   return {bytes, filename: request.filename, sha256: request.sha256, threadId: request.threadId as string | undefined};
 }
 function current(entry: Pick<Pending, 'owner' | 'frame'>) {

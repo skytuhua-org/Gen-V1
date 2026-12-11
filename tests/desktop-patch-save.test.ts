@@ -1,5 +1,5 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../packages/core/hash.ts';
 import type {DesktopSurface, DesktopPatchSaveResult} from '../packages/desktop-contract/index.ts';
 import {createNativeExportFixture, documentUrl, nativeExportContractTests, nativeExportCapacityTests, NativeContents, NativeDownload} from './fixtures/native-export-download.ts';
 
@@ -7,7 +7,7 @@ type Outcome = {result?: DesktopPatchSaveResult; error?: Error};
 const patchText = 'diff --git a/one.txt b/one.txt\nindex 0000000..1111111 100644\n--- a/one.txt\n+++ b/one.txt\n@@ -1 +1 @@\n-old\n+new\n';
 const payload = (overrides: Record<string, unknown> = {}) => {
   const merged: Record<string, unknown> = {filename: 'workspace-main-unstaged.patch', contentBase64: Buffer.from(patchText, 'utf8').toString('base64'), threadId: 'thread-a', ...overrides};
-  if (!('sha256' in overrides) && typeof merged.contentBase64 === 'string') merged.sha256 = createHash('sha256').update(Buffer.from(merged.contentBase64, 'base64')).digest('hex');
+  if (!('sha256' in overrides) && typeof merged.contentBase64 === 'string') merged.sha256 = sha256Hex(Buffer.from(merged.contentBase64, 'base64'));
   return merged;
 };
 const implementation = async () => {
