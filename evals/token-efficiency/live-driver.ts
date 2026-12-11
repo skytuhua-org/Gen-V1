@@ -513,10 +513,19 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 // Host read-telemetry is reconstructed from the hermes session record keyed by
 // sha256(threadId): assistant tool_calls carry read-like invocations and tool
 // result messages carry the exact content the model was shown. Host-primed
-// small-file evidence counts only when its embedded SHA-256 exactly matches
-// the exposed text. A read/exposure only counts when its content exists, so
-// failed or denied reads never masquerade as observed source.
+// evidence counts only when the exposed text exactly matches host-side
+// SHA-256 provenance for the same emitted evidence document. A read/exposure
+// only counts when its content exists, so failed or denied reads never
+// masquerade as observed source.
 type ReadObservation = { path: string; content: string };
+type EvidenceProvenanceSidecar = { version?: unknown; kind?: unknown; files?: unknown; excerpts?: unknown };
+async function evidenceProvenance(dataDir: string, kind: string, serialized: string): Promise<EvidenceProvenanceSidecar | null> {
+  try {
+    const digest = sha256(kind + String.fromCharCode(0) + serialized);
+    const parsed = JSON.parse(await readFile(join(dataDir, 'hermes', 'host-evidence-provenance', digest + '.json'), 'utf8')) as EvidenceProvenanceSidecar;
+    return parsed && typeof parsed === 'object' && parsed.version === 1 && parsed.kind === kind ? parsed : null;
+  } catch { return null; }
+}
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
   const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
   let session: { messages?: unknown[] };
@@ -559,8 +568,8 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     }
   }
   const reads: ReadObservation[] = [];
-  const primedMarker = 'Small-file evidence JSON (host-read SHA-256): ';
-  const retrievalMarker = 'Retrieval evidence JSON (host-read line/file SHA-256): ';
+  const primedMarker = 'Small-file evidence JSON (host-read exact contents): ';
+  const retrievalMarker = 'Retrieval evidence JSON (host-read exact lines): ';
   for (const raw of session.messages ?? []) {
     const message = raw as { role?: string; content?: unknown };
     if (message.role !== 'user' || typeof message.content !== 'string') continue;
@@ -569,10 +578,13 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
       try {
         const serialized = message.content.slice(at + primedMarker.length).split(String.fromCharCode(10, 10) + retrievalMarker)[0].trim();
         const parsed = JSON.parse(serialized) as { files?: unknown };
-        if (parsed && typeof parsed === 'object' && parsed.files && typeof parsed.files === 'object' && !Array.isArray(parsed.files)) {
+        const provenance = await evidenceProvenance(dataDir, 'small-files', serialized);
+        const provenanceFiles = provenance?.files && typeof provenance.files === 'object' && !Array.isArray(provenance.files) ? provenance.files as Record<string, unknown> : null;
+        if (provenanceFiles && parsed && typeof parsed === 'object' && parsed.files && typeof parsed.files === 'object' && !Array.isArray(parsed.files)) {
           for (const [path, value] of Object.entries(parsed.files)) {
-            const evidence = value as { sha256?: unknown; text?: unknown };
-            if (typeof evidence.text === 'string' && typeof evidence.sha256 === 'string' && sha256(evidence.text) === evidence.sha256)
+            const evidence = value as { text?: unknown };
+            const expected = (provenanceFiles[path] as { sha256?: unknown } | undefined)?.sha256;
+            if (typeof evidence.text === 'string' && expected === sha256(evidence.text))
               reads.push({ path, content: evidence.text });
           }
         }
@@ -581,12 +593,16 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     const retrievalAt = message.content.indexOf(retrievalMarker);
     if (retrievalAt >= 0) {
       try {
-        const parsed = JSON.parse(message.content.slice(retrievalAt + retrievalMarker.length).trim()) as { excerpts?: unknown };
-        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.excerpts)) {
+        const serialized = message.content.slice(retrievalAt + retrievalMarker.length).trim();
+        const parsed = JSON.parse(serialized) as { excerpts?: unknown };
+        const provenance = await evidenceProvenance(dataDir, 'retrieval-excerpts', serialized);
+        const provenanceExcerpts = Array.isArray(provenance?.excerpts) ? provenance.excerpts as { path?: unknown; line?: unknown; sha256?: unknown; fileSha256?: unknown }[] : null;
+        if (provenanceExcerpts && parsed && typeof parsed === 'object' && Array.isArray(parsed.excerpts)) {
           for (const value of parsed.excerpts) {
-            const evidence = value as { path?: unknown; sha256?: unknown; fileSha256?: unknown; text?: unknown };
-            if (typeof evidence.path === 'string' && typeof evidence.text === 'string' && typeof evidence.sha256 === 'string'
-              && typeof evidence.fileSha256 === 'string' && /^[0-9a-f]{64}$/.test(evidence.fileSha256) && sha256(evidence.text) === evidence.sha256)
+            const evidence = value as { path?: unknown; line?: unknown; text?: unknown };
+            const expected = provenanceExcerpts.find(row => row.path === evidence.path && row.line === evidence.line);
+            if (typeof evidence.path === 'string' && typeof evidence.text === 'string' && expected?.sha256 === sha256(evidence.text)
+              && typeof expected.fileSha256 === 'string' && /^[0-9a-f]{64}$/.test(expected.fileSha256))
               reads.push({ path: evidence.path, content: evidence.text });
           }
         }
