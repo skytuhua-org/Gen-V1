@@ -1,4 +1,4 @@
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../../packages/core/hash.ts';
 import type {DesktopThreadExportResult} from '../../packages/desktop-contract/index.ts';
 import {desktopId} from '../../packages/desktop-contract/index.ts';
 import {createSimpleExportLane,surfaceOwnsThread,type ExportOwner} from './export-download-lane.ts';
@@ -16,7 +16,7 @@ function prepare(payload: unknown) {
   if (typeof request.content !== 'string' || request.content.includes('\0')) throw error('the Markdown export content is required.');
   const bytes = Buffer.byteLength(request.content);
   if (bytes > MAX_BYTES) throw error('the export exceeds its byte bound.');
-  return {filename: request.filename, content: request.content, threadId: request.threadId as string, bytes, sha256: createHash('sha256').update(request.content).digest('hex')};
+  return {filename: request.filename, content: request.content, threadId: request.threadId as string, bytes, sha256: sha256Hex(request.content)};
 }
 
 /** Same deny-by-default download guard as the project memory export lane. */

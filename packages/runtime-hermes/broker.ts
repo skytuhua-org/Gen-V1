@@ -1,5 +1,6 @@
 import {createServer,type ServerResponse} from 'node:http';
-import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {EMPTY_USAGE,HarnessError,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage,type StartRun,type NativeAttemptUsageV1,type RunContext} from '../contracts/index.ts';
 import type {ModelRequestObservationV1,ModelRequestUsageV1} from '../contracts/model-request.ts';
 import {MODEL_ONLY_MAX_PROMPT_BYTES,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
@@ -77,7 +78,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    const metadata=pending,streaming=body.stream===true;pending=undefined;
    const ensureStreamHeaders=()=>{if(streaming&&!response.headersSent&&!response.destroyed)response.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store'});};
    // ACP model sessions are short-lived per inference; the broker-owned outer thread is the stable cache namespace.
-   const id=randomUUID(),transportDigest=createHash('sha256').update(input.threadId,'utf8').digest('hex'),nativeInput:StartRun={threadId:'hermes-model-'+transportDigest,runId:id,epoch:1,inputId:id,modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel,sessionPath:null,prompt:body.prompt,resources:[],transportSessionId:'hermes-'+transportDigest.slice(0,56)};
+   const id=randomUUID(),transportDigest=sha256Hex(input.threadId),nativeInput:StartRun={threadId:'hermes-model-'+transportDigest,runId:id,epoch:1,inputId:id,modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel,sessionPath:null,prompt:body.prompt,resources:[],transportSessionId:'hermes-'+transportDigest.slice(0,56)};
    const providerId=input.modelId.split('/')[0];
    const metrics=new RequestMetrics({version:1,requestId:id,owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,sequence:metadata.sequence,inputIds:[...metadata.inputIds],phase:metadata.phase==='foreground'?'foreground':'background'},binding:{providerId,modelId:input.modelId,accountId:input.accountId??null},measurementSource:'hermes-broker'});
    const stage=(name:ModelRequestStage,observedAt?:number)=>{if(metrics.mark(name,observedAt)!==null){try{options.onStage?.(name,metadata);}catch{/* Stage observers cannot release a live request. */}}};
@@ -222,7 +223,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    const result=await owned.operation;
    if(!owned.cancelled){
     if(streaming){
-     const finalFrame={type:'final',contentBytes:Buffer.byteLength(content),contentSha256:createHash('sha256').update(content,'utf8').digest('hex'),usage:(result as {usage:RuntimeUsage}).usage};
+     const finalFrame={type:'final',contentBytes:Buffer.byteLength(content),contentSha256:sha256Hex(content),usage:(result as {usage:RuntimeUsage}).usage};
      if(!emitStream(finalFrame))throw failure??invalid();
      response.end();
     }

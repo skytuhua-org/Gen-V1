@@ -1,10 +1,11 @@
 import {createHash} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {lstat,open} from 'node:fs/promises';
 import {resolve,sep} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
 import {withPathGuard} from '../core/file-access.ts';
 
-export const hash=(data:string|Buffer)=>createHash('sha256').update(data).digest('hex');
+export const hash=(data:string|Buffer)=>sha256Hex(data);
 
 export type FileReviewIdentity={fingerprint:string}|{unavailable:string};
 export interface GitFile{path:string;oldPath?:string;index:string;worktree:string;staged:boolean;untracked:boolean;binary:boolean;added:number|null;removed:number|null;review?:{staged?:FileReviewIdentity;unstaged?:FileReviewIdentity}}

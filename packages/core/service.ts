@@ -1,7 +1,8 @@
 import { storeThreadAttachment } from './generated-images.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
-import { randomUUID, createHash } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from "./hash.ts";
 import { isDeepStrictEqual } from 'node:util';
 import { MODEL_ONLY_MAX_PROMPT_BYTES, assertEnhanceModel } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
@@ -432,7 +433,7 @@ export class Service {
       registry: hostControlDriverRegistry,
       isGrantAttached: grant => this.controlRuntime.ownsGrant(grant),
     });
-    this.controlDevice = { deviceId: 'device:' + createHash('sha256').update(hostname() + '|' + store.dataDir).digest('hex').slice(0, 32), sessionId: 'session-' + randomUUID() };
+    this.controlDevice = { deviceId: 'device:' + sha256Hex(hostname() + '|' + store.dataDir).slice(0, 32), sessionId: 'session-' + randomUUID() };
     this.controlRuntime = new ControlRuntime(store, this.controlConsent, { registry: hostControlDriverRegistry, device: this.controlDevice, artifactRoot: store.dataDir, currentOwner: threadId => {
       if (this.closed) return null;
       const thread = store.get<Thread>('thread', threadId);
@@ -2913,7 +2914,7 @@ export class Service {
       const file = await open(grant.path, "r");
       try {
         const { bytes, info } = await readOpenFileBounded(file, 8 * 1024 * 1024);
-        if (createHash("sha256").update(bytes).digest("hex") !== result.sha256 || await canonical(grant.path) !== grant.path) return null;
+        if (sha256Hex(bytes) !== result.sha256 || await canonical(grant.path) !== grant.path) return null;
         return { ...grant, identity: { dev: String(info.dev), ino: String(info.ino) } };
       } finally { await file.close(); }
     } catch { return null; }

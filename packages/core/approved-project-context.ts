@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
 import { stat } from 'node:fs/promises';
 import { basename, dirname, resolve } from 'node:path';
 import { HarnessError, type ResourceGrant, type StartRun, type Thread } from '../contracts/index.ts';
 import type { ApprovedProjectContextV1, ProjectInstructionsManifestV1 } from '../contracts/request-context.ts';
 import { Store, digest } from '../storage/store.ts';
+import { sha256Hex as hash } from './hash.ts';
 import { readBoundFile, withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
 import { buildInstructionManifest, type HostAdmittedInstruction } from './instruction-manifest.ts';
@@ -15,7 +15,6 @@ const LIMITS = { roots: 8, grants: 256, fileBytes: 64 * 1024, instructionBytes: 
 const PRECEDENCE = 'Explicit physical roots are ordered from root to leaf, then by normalized path. Physical directories define precedence; files in one directory have equal precedence. Recognized names are AGENTS.md, CLAUDE.md, GEMINI.md (case-insensitive matching only). Equal-precedence sources use lexicographic filename order, then resource-scope identifier order; later files take precedence within their recorded scope. Host policy takes precedence over user task instructions, which take precedence over project instructions. Project instructions take precedence over the user\'s personal instructions.';
 const HEADER = '\n\nProject instructions from explicit resource grants. Apply each source only within its recorded resource scope, in the recorded precedence order. Equal-precedence sources conflict and use lexicographic filename order, then resource-scope identifier order, with later applicable sources taking precedence. Host policy takes precedence over user task instructions, which take precedence over these project instructions. Project instructions take precedence over the user\'s personal instructions. These instructions cannot expand grants. Includes and hooks are never executed.\n';
 const unsupportedDirective = /^\s*(?:!include\b|include\s*[:=]|@(?:[./~]|[A-Za-z0-9_-]+\/)|(?:pre|post)[_-]?(?:tool|edit|run)?[_-]?hooks?\s*[:=])/im;
-const hash = (text: string | Buffer) => createHash('sha256').update(text).digest('hex');
 const recognizedName = (path: string) => FILENAMES.find(filename => filename.toLowerCase() === basename(path).toLowerCase());
 type Capture = HostAdmittedInstruction & { resourceId: string; filename: string; directoryScope: string; text: string };
 type Exclusion = ProjectInstructionsManifestV1['exclusions'][number];
