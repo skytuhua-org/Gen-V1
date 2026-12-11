@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { authenticated, csrfToken, read } from './api.ts';
+import {authenticated, csrfToken, read, getJson} from './api.ts';
 import { hookSchema, HOOK_EVENTS, type Hook, type HookRunRecord, type HooksView } from '../../../packages/contracts/hooks.ts';
 
 const hookRunRecordSchema = z.object({
@@ -19,7 +19,7 @@ export type HookDraft = Omit<Hook, 'id'> & { id?: string };
 const json = (body: unknown) => ({ method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) }) as const;
 
 export async function loadHooks(): Promise<HooksView> {
-  return hooksViewSchema.parse(await authenticated(() => fetch('/api/hooks', { credentials: 'same-origin', cache: 'no-store' })).then(read));
+  return hooksViewSchema.parse(await getJson('/api/hooks'));
 }
 export async function saveHook(hook: HookDraft, baseRevision: number): Promise<HooksView> {
   await authenticated(() => fetch('/api/hooks', { ...json({ hook, baseRevision }), method: 'PUT' })).then(read);
