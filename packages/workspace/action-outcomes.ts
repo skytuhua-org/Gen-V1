@@ -1,4 +1,5 @@
 import { lstat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { join } from 'node:path';
 import { HarnessError, type HostCommand } from '../contracts/index.ts';
@@ -34,6 +35,12 @@ interface Intent {
   ownerFence: string;
   status: 'prepared' | 'started' | 'confirmed' | 'not-applied';
   result?: unknown;
+  /** Cross-process recovery lease: the host instance token that owns the
+   * close-out/retry of this envelope generation and the ISO instant that
+   * lease expires. Present on every prepared reservation; the lease is the
+   * superseded marker — the status itself never lies about write truth. */
+  leaseOwner?: string;
+  leaseExpiresAt?: string;
 }
 interface Fence {
   hash: string;
@@ -55,6 +62,8 @@ const workspaceActionIntentSchema = z.looseObject({
   ownerFence: z.string().min(1),
   status: z.enum(['prepared', 'started', 'confirmed', 'not-applied']),
   result: z.unknown().optional(),
+  leaseOwner: z.string().min(1).optional(),
+  leaseExpiresAt: z.string().min(1).optional(),
 });
 const legacyWorkspaceActionSchema = z.looseObject({ command: hostCommandStateSchema.optional() });
 const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
@@ -64,10 +73,75 @@ const denied = () => new HarnessError('CAPABILITY_DENIED', 'The original action 
 
 /** Host only. Private intent/results never flow through Store transaction return values. */
 export class WorkspaceActionOutcomes {
+  /** Recovery lease identity of this host instance. Two app processes share
+   * the store but never share a token; the token only proves lease custody,
+   * never write authority. */
+  private readonly leaseToken = randomUUID();
+  private readonly leaseTtlMs: number;
   constructor(
     private readonly projects: ProjectTools,
     private readonly github: GitHubTools,
-  ) {}
+    options: { leaseTtlMs?: number } = {},
+  ) {
+    // The lease must outlive the prepared→started window (fence capture and
+    // revision validation, seconds even under load) with a wide margin: once
+    // a record is started the uncertain-outcome gates fence retries regardless
+    // of lease state, so a generous TTL costs nothing but crash-recovery wait.
+    this.leaseTtlMs = options.leaseTtlMs ?? 5 * 60_000;
+  }
+  private leaseExpiry(now: number): string {
+    return new Date(now + this.leaseTtlMs).toISOString();
+  }
+  /** Host-internal cross-process recovery lease acquisition. Atomically — in
+   * one store transaction — marks the envelope generation's non-terminal
+   * journal record as leased by this host, so exactly one recovery writer
+   * across any number of processes can own the close-out and retry of that
+   * generation. Returns:
+   * - 'acquired': the caller owns the close-out (fresh, re-owned, or expired
+   *   lease handoff) and may advance the retry generation;
+   * - 'held': another live host owns the lease — refuse with a retry-later
+   *   outcome rather than duplicating the write;
+   * - 'terminal': the generation reached a confirmed outcome concurrently;
+   *   no retry write is needed or permitted;
+   * - 'unnecessary': no journal record exists, so no generation close-out is
+   *   needed — the atomic reservation inside execute() already serializes
+   *   first writers of an envelope id.
+   * Never executes, never inspects current diffs; custody mismatches throw
+   * like every other journal read. */
+  acquireRecoveryLease(projectId: string, threadId: string, id: string): 'acquired' | 'held' | 'terminal' | 'unnecessary' {
+    identifier.parse(projectId); identifier.parse(threadId); identifier.parse(id);
+    return this.store.internal('project.action.lease', threadId, () => {
+      const row = storedWorkspaceCustodyValue(this.store, kind, id);
+      if (!row) return 'unnecessary' as const;
+      if (row.threadId !== threadId) invalidWorkspaceCustody();
+      const intent = checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent;
+      if ((intent.command.payload as { projectId?: unknown }).projectId !== projectId) invalidWorkspaceCustody();
+      if (intent.status === 'confirmed') return 'terminal' as const;
+      const now = Date.now(), expiry = intent.leaseExpiresAt ? Date.parse(intent.leaseExpiresAt) : 0;
+      if (intent.leaseOwner && intent.leaseOwner !== this.leaseToken && expiry > now) return 'held' as const;
+      this.store.put(kind, id, threadId, { ...intent, leaseOwner: this.leaseToken, leaseExpiresAt: this.leaseExpiry(now) });
+      return 'acquired' as const;
+    }) as 'acquired' | 'held' | 'terminal' | 'unnecessary';
+  }
+  /** Host-internal lease release: only the owning host instance can release,
+   * and only while its lease is still live. Handoff after release is
+   * immediate; handoff after expiry needs no release. */
+  releaseRecoveryLease(projectId: string, threadId: string, id: string): boolean {
+    identifier.parse(projectId); identifier.parse(threadId); identifier.parse(id);
+    return this.store.internal('project.action.lease.release', threadId, () => {
+      const row = storedWorkspaceCustodyValue(this.store, kind, id);
+      if (!row) return false;
+      if (row.threadId !== threadId) invalidWorkspaceCustody();
+      const intent = checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent;
+      if ((intent.command.payload as { projectId?: unknown }).projectId !== projectId) invalidWorkspaceCustody();
+      if (intent.leaseOwner !== this.leaseToken) return false;
+      const released: Intent = { ...intent };
+      delete released.leaseOwner;
+      delete released.leaseExpiresAt;
+      this.store.put(kind, id, threadId, released);
+      return true;
+    }) as boolean;
+  }
   private get store() {
     return this.projects.store;
   }
@@ -247,6 +321,12 @@ export class WorkspaceActionOutcomes {
           command,
           ownerFence: fence.hash,
           status: 'prepared',
+          // The reserving host owns this generation's close-out from the
+          // first durable instant: a concurrent cross-process recovery that
+          // reads the prepared record cannot inflate the retry generation
+          // while this write is still inside its pre-write window.
+          leaseOwner: this.leaseToken,
+          leaseExpiresAt: this.leaseExpiry(Date.now()),
         } satisfies Intent);
         reserved = true;
       }
@@ -345,7 +425,7 @@ export class WorkspaceActionOutcomes {
    * executes, never inspects current diffs. Callers in the host trust domain
    * (publish recovery) use the journaled command itself, so no digest input is
    * needed; custody mismatches throw like every other journal read. */
-  journaled(projectId: string, threadId: string, id: string): { status: 'prepared' | 'started' | 'confirmed' | 'not-applied'; type: string; revision?: string; result?: unknown } | null {
+  journaled(projectId: string, threadId: string, id: string): { status: 'prepared' | 'started' | 'confirmed' | 'not-applied'; type: string; revision?: string; result?: unknown; leaseOwner?: string; leaseExpiresAt?: string } | null {
     identifier.parse(projectId); identifier.parse(threadId); identifier.parse(id);
     const row = storedWorkspaceCustodyValue(this.store, kind, id);
     if (!row) return null;
@@ -353,7 +433,7 @@ export class WorkspaceActionOutcomes {
     const intent = checkedWorkspaceCustodyState(workspaceActionIntentSchema, row.value) as Intent;
     if ((intent.command.payload as { projectId?: unknown }).projectId !== projectId) invalidWorkspaceCustody();
     const payloadRevision = (intent.command.payload as { revision?: unknown }).revision;
-    return { status: intent.status, type: intent.command.type, ...(typeof payloadRevision === 'string' ? { revision: payloadRevision } : {}), ...(intent.result === undefined ? {} : { result: intent.result }) };
+    return { status: intent.status, type: intent.command.type, ...(typeof payloadRevision === 'string' ? { revision: payloadRevision } : {}), ...(intent.result === undefined ? {} : { result: intent.result }), ...(intent.leaseOwner === undefined ? {} : { leaseOwner: intent.leaseOwner }), ...(intent.leaseExpiresAt === undefined ? {} : { leaseExpiresAt: intent.leaseExpiresAt }) };
   }
 
   /** Read only: no commands, retries, current diff inspection, or remote review searches. */
