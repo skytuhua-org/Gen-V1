@@ -7,7 +7,7 @@ import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
 import {join} from 'node:path';
 import {fileURLToPath} from 'node:url';
 import {promisify} from 'node:util';
-import {createHash} from 'node:crypto';
+import {sha256Hex} from '../core/hash.ts';
 import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import {processEnvironment} from '../capabilities/process.ts';
@@ -258,7 +258,7 @@ export class GitHubTools{
   });
  }
  // Status reads may use persisted observations; review effects require a fresh provider read.
- async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=createHash('sha256').update(`${repo}#${pullNumber}`).digest('hex'),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
+ async details(projectId:string,threadId:string|undefined,pullNumber:number,fresh=false){const{path,repo}=await this.repo(projectId,threadId),status=await this.projects.gitStatus(projectId,threadId),observationId=sha256Hex(`${repo}#${pullNumber}`),stored=this.projects.store.get<unknown>('prCheckObservation',observationId),storedParsed=stored===undefined?undefined:prCheckObservationSchema.safeParse(stored),current=storedParsed?.success?storedParsed.data:undefined,present=(record:PrCheckObservation,stale:boolean)=>({repo,item:record.item,head:status.head,revision:status.revision,canReview:!stale&&status.gitWrite===true&&record.headOid===status.head,checkObservation:{headOid:record.headOid,observedAt:record.observedAt,state:record.state,checks:record.checks,stale,attempt:record.attempt,nextEligibleAt:record.nextEligibleAt}});
   if(!fresh&&current&&current.nextEligibleAt>new Date().toISOString())return present(current,true);
   let item:z.infer<typeof pullRequestDetailsSchema>;
   try{item=checkedGithubOutput(pullRequestDetailsSchema,this.parseOutput(await this.run(path,['pr','view',String(number.parse(pullNumber)),'--repo',repo,'--json','number,title,url,state,baseRefOid,headRefOid,headRefName,isDraft,files,statusCheckRollup'])));pullIdentity(item,repo,pullNumber);}
