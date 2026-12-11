@@ -17,7 +17,7 @@ import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 import { driverArgvDigest } from './driver-argv.ts';
-import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
+import { accountScopeDigest, hardwareDigest, persistRotatedOAuthCredential as persistRotatedShared, terraPricingVersion, type Row } from './driver-common.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -139,24 +139,6 @@ async function writeOAuthCredential(dataDir: string, credential: string): Promis
   return authPath;
 }
 
-export async function persistRotatedOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
-  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  });
-  if (updated === undefined) return;
-  const original = await readFile(sourcePath, 'utf8');
-  if (updated === original) return;
-  validateOAuthCredentialText(updated);
-  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
-  await writeFile(temporary, updated, { mode: 0o600 });
-  try {
-    await rename(temporary, sourcePath);
-  } catch (error) {
-    await rm(temporary, { force: true }).catch(() => undefined);
-    throw error;
-  }
-}
 
 type SideProcessConfig = {
   arm: Arm;
@@ -197,7 +179,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
     const close = async () => {
       await host!.close();
-      await persistRotatedOAuthCredential(authPath, config.authFile);
+      await persistRotatedShared(authPath, config.authFile, validateOAuthCredentialText);
       await rm(authPath, { force: true });
     };
     return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString(), launchToken };
