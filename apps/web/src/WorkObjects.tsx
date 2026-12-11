@@ -25,7 +25,7 @@ type PendingMove={cardId:string;laneId:string;revision:string;rects:Map<string,D
 type Proposal=NonNullable<ReturnType<typeof boardProposal>>;
 const submittedMatchesProposal=(submitted:BoardDraft['submitted'],proposal:Proposal):boolean=>Boolean(submitted&&submitted.sourceRevision===proposal.sourceRevision&&submitted.moves.length===proposal.moves.length&&submitted.moves.every((move,index)=>{const other=proposal.moves[index]!;return move.cardId===other.cardId&&move.fromLaneId===other.fromLaneId&&move.toLaneId===other.toLaneId;}));
 
-export function WorkflowBoard({element:{props}}:ComponentRenderProps){
+function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
  const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState(''),[liveMessage,setLiveMessage]=useState({sequence:0,text:''});
  const parsed=useMemo(()=>boundedWorkObjectData('WorkflowBoard',raw)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(raw):null,[raw]);
