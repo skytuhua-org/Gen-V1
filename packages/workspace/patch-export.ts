@@ -9,7 +9,7 @@ import { withPathGuard } from "../core/file-access.ts";
 import type { WorkspacePatch, WorkspacePatchSkip } from "../contracts/workspace-patch.ts";
 import { WORKSPACE_PATCH_LIMIT_BYTES } from "../contracts/workspace-patch.ts";
 
-export interface PatchFileInfo { path: string; oldPath?: string; untracked: boolean; binary: boolean }
+interface PatchFileInfo { path: string; oldPath?: string; untracked: boolean; binary: boolean }
 export interface PatchInput {
   scope: "staged" | "worktree";
   purpose: "copy" | "save";

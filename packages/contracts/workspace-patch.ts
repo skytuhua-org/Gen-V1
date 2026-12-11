@@ -8,7 +8,7 @@ export const workspacePatchQuerySchema = z.object({
   path: z.string().min(1).max(4096).refine(value => !value.includes("\0")).optional(),
   threadId: z.string().optional(),
 });
-export const workspacePatchSkipSchema = z.object({
+const workspacePatchSkipSchema = z.object({
   path: z.string(),
   reason: z.enum(["binary", "not-utf8", "unreadable", "unsupported-file"]),
 });
