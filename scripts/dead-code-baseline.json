@@ -15,5 +15,9 @@
   "intentional-public-alias-groups": [
     "duplicates|apps/web/src/account-api.ts|notifyAccountAuthChanged+notifyAccountCatalogChanged",
     "duplicates|apps/web/src/plugin-frame-client.ts|journalFlush+pluginFlush+prepareEditorHandoff"
+  ],
+  "vite-virtual-test-module-imports": [
+    "unresolved|tests/e2e/generated-selects.html|/@react-refresh",
+    "unresolved|tests/e2e/markdown-math-leaf.html|/@react-refresh"
   ]
 }

@@ -4,7 +4,7 @@ import { LoadingState } from './LoadingState';
 import { SettingsSkeleton } from './ViewSkeletons';
 import { ErrorState } from '../../../packages/ui-shell/Feedback';
 
-export const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
 
 /** Lazy settings-surface module loader. The resolved component is cached at
  *  module scope so the chunk loads once per app run; each mount races the import
