@@ -202,7 +202,7 @@ function DiffBody({base,query,active,fallback,checkpointOwner,selectiveEnabled=f
     toast((path?'File patch copied to the clipboard.':'Patch copied to the clipboard.')+(summary?' '+summary:''));
    }else{
     const name=patchFilename(undefined,value.branch,value.head,patch.scope,path);
-    if(await savePatchBytes(name,patch,bytes)==='saved')toast('Patch saved as '+name+(summary?' '+summary:''));
+    if(await savePatchBytes(name,patch,bytes,query.get('threadId')??undefined)==='saved')toast('Patch saved as '+name+(summary?' '+summary:''));
    }
   }catch(cause){
    if(controller.signal.aborted)return;

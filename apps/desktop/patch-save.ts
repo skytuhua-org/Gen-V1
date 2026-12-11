@@ -4,7 +4,8 @@
 import {createHash, randomBytes} from 'node:crypto';
 import type {DownloadItem, Session, WebContents, WebFrameMain} from 'electron';
 import {addExportDownloadPending,hasExportDownloadPending} from './export-download-pending.ts';
-import type {DesktopPatchSaveRequest, DesktopPatchSaveResult, DesktopSurface} from '../../packages/desktop-contract/index.ts';
+import {surfaceOwnsThread} from './export-download-lane.ts';
+import type {DesktopPatchSaveResult, DesktopSurface} from '../../packages/desktop-contract/index.ts';
 
 const MAX_BYTES = 4 * 1024 * 1024, MAX_PENDING = 4, ADMISSION_MS = 10_000, SAVE_MS = 300_000;
 const WORLD = 1702;
@@ -30,12 +31,17 @@ interface Pending {
   done(event: unknown, state: string): void;
 }
 const error = (reason: string) => Error('Patch save: ' + reason);
-function prepare(request: DesktopPatchSaveRequest) {
-  if (!request || typeof request.filename !== 'string' || !FILENAME.test(request.filename)) throw error('the filename is not a safe .patch name.');
-  const bytes = Buffer.from(String(request.contentBase64 ?? ''), 'base64');
+function prepare(payload: unknown) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload) || Object.getPrototypeOf(payload) !== Object.prototype) throw error('a valid patch payload is required.');
+  const request = payload as Record<string, unknown>;
+  if (Object.keys(request).some(key => !['filename', 'contentBase64', 'sha256', 'threadId'].includes(key))) throw error('a valid patch payload is required.');
+  if (typeof request.filename !== 'string' || !FILENAME.test(request.filename)) throw error('the filename is not a safe .patch name.');
+  if (typeof request.contentBase64 !== 'string' || typeof request.sha256 !== 'string') throw error('a valid patch payload is required.');
+  if (request.threadId !== undefined && (typeof request.threadId !== 'string' || !/^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$/.test(request.threadId))) throw error('a valid patch payload is required.');
+  const bytes = Buffer.from(request.contentBase64, 'base64');
   if (bytes.length > MAX_BYTES) throw error('the patch exceeds its byte bound.');
   if (createHash('sha256').update(bytes).digest('hex') !== request.sha256) throw error('the patch digest does not match.');
-  return {bytes, filename: request.filename, sha256: request.sha256};
+  return {bytes, filename: request.filename, sha256: request.sha256, threadId: request.threadId as string | undefined};
 }
 function current(entry: Pick<Pending, 'owner' | 'frame'>) {
   try {
@@ -74,8 +80,9 @@ export function createPatchSaveDownloads() {
       } catch {event.preventDefault(); entry.finish(error('native download admission failed.'));}
     });
   }
-  async function savePatch(owner: PatchSaveOwner, request: DesktopPatchSaveRequest): Promise<DesktopPatchSaveResult> {
-    const prepared = prepare(request), frame = owner.contents.mainFrame;
+  async function savePatch(owner: PatchSaveOwner, payload: unknown): Promise<DesktopPatchSaveResult> {
+    const prepared = prepare(payload), frame = owner.contents.mainFrame;
+    if (!surfaceOwnsThread(owner.surface, prepared.threadId ?? '')) throw error('the native surface does not own this save.');
     if (!current({owner, frame})) throw error('the native surface does not own this save.');
     if (pending.has(owner.contents) || pending.size >= MAX_PENDING) throw error('another save must finish before opening this dialog.');
     guard(owner.contents.session);
@@ -98,7 +105,7 @@ export function createPatchSaveDownloads() {
           clearTimeout(entry.timer); pending.delete(owner.contents); entry.url = '';
           owner.contents.removeListener('did-start-navigation', navigation); owner.contents.removeListener('destroyed', destroyed);
           if (entry.item) {entry.item.removeListener('done', entry.done); if (cause) {try {entry.item.cancel();} catch { /* already closed */ }}}
-          if (cause) reject(cause); else resolve({status: status!, ...(status === 'saved' ? {filename: entry.receipt.filename} : {})});
+          if (cause) reject(cause); else resolve({status: status as 'saved' | 'cancelled', admitted: true, ...entry.receipt});
         },
         done(_event, state) {
           if (!current(entry)) {entry.finish(error('the owning document changed before save completion.')); return;}

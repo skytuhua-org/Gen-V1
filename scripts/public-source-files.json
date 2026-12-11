@@ -2388,6 +2388,7 @@
     "tests/desktop-open-project-delivery.test.ts",
     "tests/desktop-output.test.ts",
     "tests/desktop-packaging.test.ts",
+    "tests/desktop-patch-save.test.ts",
     "tests/desktop-preload-accounts.test.ts",
     "tests/desktop-project-path.test.ts",
     "tests/desktop-quick-ask.test.ts",

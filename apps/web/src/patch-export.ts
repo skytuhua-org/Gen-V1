@@ -41,9 +41,9 @@ export async function decodePatch(patch: WorkspacePatch): Promise<Uint8Array> {
 }
 
 /** R10/R12: desktop savePatch bridge when present, else Blob download. */
-export async function savePatchBytes(filename: string, patch: WorkspacePatch, bytes: Uint8Array): Promise<'saved' | 'cancelled'> {
-  const desktop = (window as { harnessDesktop?: { savePatch?: (request: { filename: string; contentBase64: string; sha256: string }) => Promise<{ status: 'saved' | 'cancelled'; filename?: string }> } }).harnessDesktop;
-  if (desktop?.savePatch) return (await desktop.savePatch({ filename, contentBase64: patch.contentBase64, sha256: patch.sha256 })).status;
+export async function savePatchBytes(filename: string, patch: WorkspacePatch, bytes: Uint8Array, threadId?: string): Promise<'saved' | 'cancelled'> {
+  const desktop = (window as { harnessDesktop?: { savePatch?: (request: { filename: string; contentBase64: string; sha256: string; threadId?: string }) => Promise<{ status: 'saved' | 'cancelled'; filename?: string }> } }).harnessDesktop;
+  if (desktop?.savePatch) return (await desktop.savePatch({ filename, contentBase64: patch.contentBase64, sha256: patch.sha256, ...(threadId ? { threadId } : {}) })).status;
   const url = URL.createObjectURL(new Blob([bytes as unknown as BlobPart], { type: 'text/x-diff' }));
   try {
     const link = document.createElement('a');
