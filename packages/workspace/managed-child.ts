@@ -103,13 +103,13 @@ try{
    const bytes=Buffer.from(job.text,'utf8');
    writeAll(fd,bytes);
    const readBack=readBoundedDescriptor(fd,1024*1024);
-   result({ok:true,sha256:sha256(readBack),bytes:readBack.length});
+   result({ok:true,sha256:crypto.createHash('sha256').update(readBack).digest('hex'),bytes:readBack.length});
   }finally{fs.closeSync(fd);}
  }else if(job.operation==='read'){
   const fd=openVerifiedRegular(target,false);
   try{
    const bytes=readBoundedDescriptor(fd,1024*1024);
-   result({ok:true,text:bytes.toString('utf8'),sha256:sha256(bytes),bytes:bytes.length});
+   result({ok:true,text:bytes.toString('utf8'),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
   }finally{fs.closeSync(fd);}
  }else fail('unsupported operation');
 }catch(error){fail(error&&error.message?String(error.message):'operation failed');}
