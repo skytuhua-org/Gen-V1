@@ -1003,9 +1003,9 @@ export class Service {
       // against the current basis instead of stranding the thread.
       if(!this.closed)try{
         this.store.internal('context.compaction.reprepare',thread.id,()=>{
-          for(const input of this.store.all<Outbox>('outbox',thread.id).filter(i=>i.status==='persisted'&&i.runId===null&&i.requestContextId)){
+          for(const input of this.store.all<Outbox>('outbox',thread.id).filter(i=>i.status!=='handled'&&i.requestContextId)){
             this.requestCustody.release(input.requestContextId!,'cancelled');
-            this.store.put('outbox',input.id,thread.id,{...input,requestContextId:undefined});
+            this.store.put('outbox',input.id,thread.id,{...input,requestContextId:undefined,status:'persisted'});
           }
           return{runId:null};
         });
