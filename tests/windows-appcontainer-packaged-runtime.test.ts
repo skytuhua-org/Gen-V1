@@ -1,5 +1,4 @@
 import {afterEach,describe,expect,it} from 'vitest';
-import {createHash} from 'node:crypto';
 import {existsSync} from 'node:fs';
 import {copyFile,mkdir,mkdtemp,readFile,rm,writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
@@ -7,8 +6,9 @@ import {dirname,join,relative,resolve} from 'node:path';
 import {APPCONTAINER_PACKAGED_FILES as F,APPCONTAINER_PACKAGED_MANIFEST,stageWindowsAppContainerPayload,verifyWindowsAppContainerPayload,type AppContainerLauncherBuild} from '../scripts/appcontainer-assets.ts';
 import {REQUIRED_RUNTIME_FILES,runtimeSourceAllowed} from '../scripts/desktop-assets.ts';
 import {gitBlobSha,WINDOWS_APPCONTAINER_SOURCE_FILES} from '../packages/core/windows-appcontainer-host-config.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const repo=resolve(import.meta.dirname,'..'),sha256=(bytes:Buffer)=>createHash('sha256').update(bytes).digest('hex');
+const repo=resolve(import.meta.dirname,'..'),sha256=(bytes:Buffer)=>sha256Hex(bytes);
 const temps:string[]=[];
 afterEach(async()=>{for(const path of temps.splice(0))await rm(path,{recursive:true,force:true,maxRetries:5});});
 async function fixture(){

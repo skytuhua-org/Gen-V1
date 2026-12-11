@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
 import { writeFileSync } from 'node:fs';
 import * as fs from 'node:fs/promises';
@@ -13,6 +12,7 @@ import { encodeInput } from '../packages/runtime-pi/input-envelope.ts';
 import { openManifest, saveManifest } from '../packages/runtime-official/manifest.ts';
 import { readGeminiNativeHistory } from '../packages/runtime-official/gemini-native-history.ts';
 import { geminiHistory } from '../packages/runtime-official/gemini.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 vi.mock('node:fs/promises', async importOriginal => ({...await importOriginal<typeof import('node:fs/promises')>()}));
 
@@ -30,7 +30,7 @@ async function fixture() {
   await writeFile(join(home, '.gemini', 'projects.json'), JSON.stringify({ projects: { [registryKey]: 'task-slug' } }));
   await writeFile(join(projectDir, '.project_root'), registryKey);
   const nativeFile = join(projectDir, 'chats', 'session-2026-10-31T00-00-12345678.jsonl');
-  const header = { sessionId: manifest.value.sessionId, projectHash: createHash('sha256').update(taskDir).digest('hex'), startTime: '2026-10-31' };
+  const header = { sessionId: manifest.value.sessionId, projectHash: sha256Hex(taskDir), startTime: '2026-10-31' };
   const old = input({ runId: 'r-old', epoch: 1, inputId: 'old-input', prompt: 'old prompt' });
   await writeFile(nativeFile, [JSON.stringify(header), JSON.stringify({ type: 'user', id: 'official-user-id', content: [{ text: encodeInput(old) }] }), JSON.stringify({ type: 'gemini', content: [{ text: 'old assistant' }] })].join('\n') + '\n');
   return { dataDir, manifest, nativeFile, header };

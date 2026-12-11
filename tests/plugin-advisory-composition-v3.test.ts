@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { cp, mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -8,6 +7,7 @@ import type { AdvisoryDatabase } from '../packages/core/package-screening.ts';
 import { createOsvAdvisoryDatabase, OSV_ADVISORY_ENDPOINT } from '../packages/plugins/osv-advisory.ts';
 import { createStoreScreeningCache } from '../packages/plugins/screening-cache.ts';
 import { installPluginPackage, readPluginIndex } from '../packages/plugins/installation.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const identity = { name: 'example-plugin', version: '1.0.0', digest: 'a'.repeat(64) };
 // This advisory snapshot must stay fresh relative to the test run: screening
@@ -73,7 +73,7 @@ async function writePackageFixture(source: string, version = '1.0.0', id = ident
     'frontend/index.html': '<p>Screening fixture</p>',
     'host/main.mjs': 'export default { activate() { throw Error("must not execute"); } };',
   };
-  const sha = (bytes: string) => createHash('sha256').update(bytes).digest('hex');
+  const sha = (bytes: string) => sha256Hex(bytes);
   const inventory = JSON.stringify({ version: 1, files: Object.entries(files).map(([path, bytes]) => ({
     path, bytes: Buffer.byteLength(bytes), sha256: sha(bytes),
   })) });

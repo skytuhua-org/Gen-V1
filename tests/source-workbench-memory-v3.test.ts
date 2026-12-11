@@ -1,5 +1,4 @@
 import {afterEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import {mkdtempSync, rmSync} from 'node:fs';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
@@ -11,11 +10,12 @@ import {SUPPLEMENTAL_EVIDENCE_HEADER} from '../packages/core/request-custody.ts'
 import type {ArtifactRecord, DataRecord, Thread} from '../packages/contracts/index.ts';
 import {memoryFixture, useTestModelThreads} from './project-memory-fixture.ts';
 import {recordingRuntime} from './fixtures/synthetic-runtime.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Real Service, Store, source capture and ProjectMemory custody. The recording
 // adapter observes host dispatch only; it is not native Hermes/provider evidence.
 const cleanups: (() => Promise<void>)[] = [];
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 afterEach(async () => {
   vi.restoreAllMocks();
   try {for (const cleanup of cleanups.splice(0).reverse()) await cleanup();}

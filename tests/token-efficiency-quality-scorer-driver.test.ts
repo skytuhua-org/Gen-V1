@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
@@ -7,8 +6,9 @@ import { describe, expect, it } from 'vitest';
 import { packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow, type QualityEvidenceSlot } from '../evals/token-efficiency/quality-evidence.ts';
 import { runQualityScorerDriver } from '../evals/token-efficiency/quality-scorer-driver.ts';
 import type { BlindQualityScore } from '../evals/token-efficiency/quality.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const hex = (value: string) => sha256Hex(value);
 const controls = { security: true, ownership: true, approval: true, provenance: true, recovery: true, artifactIntegrity: true, requiredUserConstraints: true };
 
 function fixture() {
@@ -60,7 +60,7 @@ function writeGrading(fixtureResult: ReturnType<typeof fixture>, overrides: Reco
   const scores = scoresFor(fixtureResult.packaged);
   writeFileSync(join(fixtureResult.gradingDir, 'scores.json'), JSON.stringify(scores));
   writeFileSync(join(fixtureResult.gradingDir, 'summary.json'), JSON.stringify({
-    evidenceDigest: createHash('sha256').update(evidenceBytes).digest('hex'), incompleteChunks: [], failures: 0,
+    evidenceDigest: sha256Hex(evidenceBytes), incompleteChunks: [], failures: 0,
     scores: scores.length, graderIdentity: 'test-grader', dryRun: true, usage: { unknown: false }, ...overrides,
   }));
   return scores;

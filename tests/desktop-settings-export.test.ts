@@ -1,6 +1,5 @@
 import {afterEach, beforeEach, describe, expect, it, vi} from 'vitest';
 import {EventEmitter} from 'node:events';
-import {createHash} from 'node:crypto';
 import {runInNewContext} from 'node:vm';
 import type {DesktopSettingsExportResult, DesktopSurface} from '../packages/desktop-contract/index.ts';
 import {parseDesktopSettingsExportRequest} from '../packages/desktop-contract/index.ts';
@@ -8,6 +7,7 @@ import {buildSettingsFile, SETTINGS_FILE_LIMIT} from '../packages/contracts/sett
 import {DEFAULT_PREFERENCES} from '../packages/contracts/preferences.ts';
 import {createMemoryExportDownloads} from '../apps/desktop/memory-export.ts';
 import {createSettingsExportDownloads} from '../apps/desktop/settings-export.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const documentUrl = 'http://127.0.0.1:4317/?desktopWindow=main-1#launch=owned';
 const filename = 'gen-settings-2026-11-22.json';
@@ -90,7 +90,7 @@ describe('createSettingsExportDownloads', () => {
     await Promise.resolve(); expect(settled).toBe(false);
     const replay = f.download(); expect(replay.event.preventDefault).toHaveBeenCalledOnce();
     item.emit('done', {}, 'completed');
-    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename, bytes: Buffer.byteLength(text), sha256: createHash('sha256').update(text).digest('hex')}});
+    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename, bytes: Buffer.byteLength(text), sha256: sha256Hex(text)}});
     expect(f.contents.listenerCount('destroyed')).toBe(0); expect(vi.getTimerCount()).toBe(0);
   });
   it('resolves cancelled when the native save is cancelled', async () => {

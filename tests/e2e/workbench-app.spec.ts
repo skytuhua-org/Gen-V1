@@ -1,4 +1,3 @@
-import {createHash} from 'node:crypto';
 import {test,expect,type Locator,type Page} from '@playwright/test';
 import type {HostCommand,Snapshot} from '../../packages/contracts';
 import type {ProjectContext} from '../../packages/contracts/workspace';
@@ -6,7 +5,8 @@ import {memoryPreparedRequestSchema,memorySourceDetailSchema,projectMemoryViewSc
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture';
 import {serveWorkbenchNativeReturnFixture} from './workbench-native-return-fixture';
 import type {CapturedSourceV1,LogicalOwnerV1,SelectedSourceV1,SourceRefV1,WorkbenchInputV1} from '../../packages/contracts/source-selection';
-const digest=(text:string)=>createHash('sha256').update(text).digest('hex');
+import { sha256Hex } from '../../packages/core/hash.ts';
+const digest=(text:string)=>sha256Hex(text);
 /** Production App, API client, journal and composer. Only host HTTP is a labeled
  * deterministic fixture; host authorization is exercised in the separate host suite. */
 async function fixture(page:Page,enabled=true,setup:{configure?:(snapshot:Snapshot)=>void;routes?:(snapshot:Snapshot)=>Promise<void>}={}){

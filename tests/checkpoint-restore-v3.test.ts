@@ -8,6 +8,7 @@ import { CheckpointService, unifiedDiff } from "../packages/workspace/checkpoint
 import { withPathGuard } from "../packages/core/file-access.ts";
 import { readCheckpointDetail, readCheckpointList, readCheckpointReview } from "../apps/web/src/file-checkpoint-api.ts";
 import type { CheckpointOwner } from "../apps/web/src/file-checkpoint-api.ts";
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Deterministic fault injection at the single file-replacement seam: a test can
 // tamper with or abort the destination write the moment a restore lands.
@@ -215,8 +216,7 @@ it("provisions only manifest-pinned non-secret files", async () => {
   await mkdir(target);
   await writeFile(join(target, "example.json"), Buffer.alloc(1024 * 1024 + 1, 65));
   await writeFile(join(source, "example.json"), '{ "ok": true }\n');
-  const { createHash } = await import("node:crypto");
-  const digest = createHash("sha256").update(await readFile(join(source, "example.json"))).digest("hex");
+  const digest = sha256Hex(await readFile(join(source, "example.json")));
   const manifest = { version: 1 as const, id: "manifest-1", entries: [{ path: "example.json", digest, bytes: Buffer.byteLength('{ "ok": true }\n') }], approvedBy: "reviewer-1" };
   const result = await service.provisionManifest(manifest, source, target);
   expect(result.copied).toEqual(["example.json"]);

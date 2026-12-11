@@ -1,7 +1,7 @@
-import { createHash } from 'node:crypto';
 import { expect, it } from 'vitest';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const hash = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex');
+const hash = (value: unknown) => sha256Hex(JSON.stringify(value));
 const binding = { owner: { threadId: 'thread', workspaceId: 'workspace' }, modelBinding: { modelId: 'model', accountId: 'account' },
   bindingDigest: 'a'.repeat(64), instructionDigest: 'b'.repeat(64), toolRegistryDigest: 'c'.repeat(64), grantDigest: 'd'.repeat(64) };
 const source = (sequence: number, generation = 1, category = 'USER') => ({ sequence, id: `native:${generation}:${sequence}`, revision: 1, category, utf8Bytes: 17 + sequence, sha256: hash(['message', sequence]) });

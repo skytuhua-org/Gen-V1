@@ -2,12 +2,12 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import type { RequestContextV1 } from '../packages/contracts/request-context.ts';
 import { nativeCompactionPlanSchema, type NativeCompactionOwnerV1, type NativeCompactionReceiptV1, type NativeCompactionReferenceV1 } from '../packages/contracts/native-compaction.ts';
 import type { SourceRefV1 } from '../packages/contracts/source-selection.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from '../packages/core/native-compaction-protection.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const snapshot = () => ({sha256: 'd'.repeat(64), messages: [
   {role: 'system', content: 'Retain the system constraint.'},
@@ -33,7 +33,7 @@ it('protects exact native roles, complete tool groups and the recent tail withou
   expect(prepared.retainedIndices).toEqual([0, 1, 3, 5, 6]);
   expect(prepared.projectedToolResultIndices).toEqual([4]);
   expect(prepared.projectedToolResults).toEqual([{index: 4, toolCallId: 'read-1', recordRef: 'native-record:' + source.sha256 + ':4',
-    originalBytes: Buffer.byteLength('Evidence at revision 7.'), contentDigest: createHash('sha256').update('Evidence at revision 7.', 'utf8').digest('hex'), contextHandle: null}]);
+    originalBytes: Buffer.byteLength('Evidence at revision 7.'), contentDigest: sha256Hex('Evidence at revision 7.'), contextHandle: null}]);
   expect(prepared.toolPairs).toEqual([{call: 'read-1', result: 'native-record:' + source.sha256 + ':4'}]);
   expect(prepared.references).toEqual(references);
   expect(prepared.sourceInterval).toBeNull();
@@ -42,7 +42,7 @@ it('protects exact native roles, complete tool groups and the recent tail withou
   expect(source).toEqual(original);
   expect(envelope.plan.owner).toEqual(owner);
   expect(envelope.plan.projectedToolResultIndices).toEqual([4]);
-  expect(envelope.planDigest).toBe(createHash('sha256').update(JSON.stringify(envelope.plan)).digest('hex'));
+  expect(envelope.planDigest).toBe(sha256Hex(JSON.stringify(envelope.plan)));
   refs[0].digest = 'f'.repeat(64);
   expect(prepared.references).toEqual(references);
 });
