@@ -4,10 +4,10 @@
 // unless workspace.ciFixV1 is on (R01) and the row is a failed check.
 import {Fragment,useCallback,useEffect,useRef,useState} from 'react';
 import {ChevronRight,Wrench} from 'lucide-react';
-import {ApiError,authenticated,command,getShellSettings,read} from './api.ts';
+import {ApiError,command,getJson,getShellSettings} from './api.ts';
 import {CiFailureReportV1,type CiFailedJob,type CiFailureReport,type CiStoredFailure,type CiStoredJob} from '../../../packages/contracts/ci-failures.ts';
 
-const get=(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<unknown>).then(value=>{const parsed=CiFailureReportV1.safeParse(value);if(!parsed.success)throw new Error('The CI failure response is invalid.');return parsed.data;});
+const get=(url:string,signal?:AbortSignal)=>getJson<unknown>(url, signal).then(value=>{const parsed=CiFailureReportV1.safeParse(value);if(!parsed.success)throw new Error('The CI failure response is invalid.');return parsed.data;});
 const message=(error:unknown)=>error instanceof Error?error.message:'The failure report could not be loaded.';
 const actionsJobUrl=/^https:\/\/github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+)\/actions\/runs\/\d+\/job\/\d+$/;
 const isActionsCheckUrl=(repo:string,url:string|undefined)=>{const match=url?actionsJobUrl.exec(url):null;return !!match&&match[1].toLowerCase()===repo.toLowerCase();};

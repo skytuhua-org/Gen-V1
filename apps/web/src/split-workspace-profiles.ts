@@ -1,13 +1,13 @@
 import {useCallback,useEffect,useRef,useState} from 'react';
 import {z} from 'zod';
 import {splitWorkspaceIdSchema} from '../../../packages/contracts/split-workspace.ts';
-import {authenticated,read} from './api';
+import {getJson} from './api';
 import {createSplitLayoutProfileActions} from './layout-profile';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const profilesSchema=z.array(z.strictObject({id:splitWorkspaceIdSchema,name:z.string().min(1).max(100),updatedAt:z.string().datetime()})).max(50);
 export type SplitWorkspaceProfileSummary=z.infer<typeof profilesSchema>[number];
-const getSplitWorkspaceProfiles=(workspaceId='workspace')=>authenticated(()=>fetch('/api/split-workspace/profiles?'+new URLSearchParams({workspaceId}),{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>profilesSchema.parse(value));
+const getSplitWorkspaceProfiles=(workspaceId='workspace')=>getJson<unknown>('/api/split-workspace/profiles?'+new URLSearchParams({workspaceId})).then(value=>profilesSchema.parse(value));
 
 /** Lists only saved-layout metadata; apply/save use the revision-checked split command path. */
 export function useSplitWorkspaceProfiles(enabled=true,workspaceId='workspace'){
