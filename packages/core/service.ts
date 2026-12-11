@@ -245,7 +245,7 @@ export interface ServiceOptions {
     serviceSupervisor?:BackgroundWorkOptions['serviceSupervisor'];
   };
 }
-const AUTO_COMPACTION_THRESHOLD_TOKENS = 2400;
+const AUTO_COMPACTION_THRESHOLD_TOKENS = 4000;
 
 export class Service {
   readonly sourceWorkbench: SourceWorkbench;
@@ -996,6 +996,20 @@ export class Service {
     tail.finally(()=>{
       if(this.compactionInflight.get(thread.id)!==tail)return;
       this.compactionInflight.delete(thread.id);
+      // Every compaction attempt rotates the thread epoch, which is part of the
+      // admission custody basis. Inputs prepared before the attempt can never
+      // admit again; release their stale claims exactly like the interrupted-
+      // recovery path so redelivery re-prepares the same unchanged content
+      // against the current basis instead of stranding the thread.
+      if(!this.closed)try{
+        this.store.internal('context.compaction.reprepare',thread.id,()=>{
+          for(const input of this.store.all<Outbox>('outbox',thread.id).filter(i=>i.status==='persisted'&&i.runId===null&&i.requestContextId)){
+            this.requestCustody.release(input.requestContextId!,'cancelled');
+            this.store.put('outbox',input.id,thread.id,{...input,requestContextId:undefined});
+          }
+          return{runId:null};
+        });
+      }catch{/* Repreparation cleanup is best-effort; redelivery revalidates custody regardless. */}
       if(!this.closed)this.background(this.deliverOutbox(thread.id));
     });
     return run;
