@@ -1206,7 +1206,20 @@ export class Service {
     if(verdict.status==='APPLIED')this.compactionRegistry.markApplied(metadata.candidateId);
     else if(verdict.status==='FAILED')this.compactionRegistry.markFailed(metadata.candidateId);
     else this.compactionRegistry.markDiscarded(metadata.candidateId);
-    if(verdict.status!=='APPLIED')this.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
+    if(verdict.status!=='APPLIED'){
+      // A protected refusal is a verified no-op: the native receipt proves the
+      // original transcript is byte-intact, so the conversation continues
+      // exactly as if the attempt never happened. Only unconfirmed outcomes
+      // are runtime failures.
+      const cleanRefusal=nativeError instanceof HarnessError&&nativeError.code==='HERMES_COMPACTION_REFUSED';
+      if(cleanRefusal&&!this.closed)this.store.internal('context.compaction.refused',thread.id,()=>{
+        const current=this.thread(thread.id);
+        const intent=this.store.get<{kind:string;previousStatus:Thread['status']}>('runtimeIntent',ctx.runId);
+        if(current.epoch===ctx.epoch&&current.runId===ctx.runId)this.store.put('thread',thread.id,thread.id,{...current,runId:null,status:this.afterMaintenance(thread.id,intent?.previousStatus??'ready'),error:null,updatedAt:now()});
+        return{runId:null};
+      });
+      if(!cleanRefusal)this.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
+    }
     if(!this.closed)this.store.internal('context.compaction.observed',thread.id,()=>{
       const attempt=this.store.get<CompactionAttemptRecord>('compactionAttempt',metadata.candidateId);
       if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.compactionRegistry.get(attempt.id)!.candidate,verdict:verdict.status,...(nativeError instanceof Error?{error:nativeError.message.slice(0,500)}:{})} as CompactionAttemptRecord);
