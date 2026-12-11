@@ -363,7 +363,7 @@ function MonitorShell({workspace, settings, controller, composers, choosePreset,
     await navigation.refresh();
   });
   return <div className="app-shell workspace-host" data-sidebar-collapsed={layout.sidebarCollapsed} data-panel-animations={preferences.panelAnimations} style={{'--sidebar-width': layout.sidebarWidth + 'px'} as CSSProperties} inert={desktop?.closing}>
-    <a href="#workspace-host-main-workarea" className="skip-link">Skip to main content</a>
+    <a href="#workspace-host-main-workarea" className="skip-link" onClick={event=>{event.preventDefault();const target=document.getElementById('workspace-host-main-workarea');target?.scrollIntoView();target?.focus({preventScroll:true});}}>Skip to main content</a>
     {open && <button ref={scrim} className="sidebar-scrim" aria-label="Close navigation" onClick={() => setOpen(false)}/>}
     <SurfaceBoundary resetKey="shell-sidebar" label="navigation sidebar"><ShellSidebar hoverBlocked={settingsOpen||Boolean(rename||archive||unpin)} onOpenThreadPR={(target,scope)=>fail(()=>openReview(target,scope))} elementRef={sidebar} searchRef={searchRef} mobile={mobile} open={open} layout={layout} preferences={preferences}
       matching={navigation.page?.items ?? []} loaded={Boolean(navigation.page)} creating={false} search={search} setSearch={setSearch}

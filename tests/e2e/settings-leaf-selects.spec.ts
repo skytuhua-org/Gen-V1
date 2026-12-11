@@ -153,6 +153,9 @@ test('malformed integration inventory fails closed before rendering controls', a
   await setup(page);
   await page.route('**/api/integrations', route => route.fulfill({json: {integrations: [{id: 'ponytail', name: 'Ponytail', version: 'synthetic', installed: true, enabled: true, state: 'compromised', capabilities: {skills: [], commands: [], hooks: [], mcp: false}}]}}));
   await page.reload();
+  await expect(page.getByText('The integration inventory could not be loaded. The technical details below may help diagnose the problem.', {exact: true})).toBeVisible();
+  await expect(page.getByText('The integration inventory response is invalid.', {exact: true})).toBeHidden();
+  await page.getByText('Technical details', {exact: true}).click();
   await expect(page.getByText('The integration inventory response is invalid.', {exact: true})).toBeVisible();
   await expect(page.getByRole('switch', {name: 'Ponytail integration', exact: true})).toHaveCount(0);
 });

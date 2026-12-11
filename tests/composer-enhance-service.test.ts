@@ -112,10 +112,10 @@ it('admits approved idle project notes read-only and reports their use',async()=
 });
 
 it('enforces auth, CSRF, the 64 KiB body cap and the documented error envelope statuses',async()=>{
- const x=await fixture(),run=await x.start(),threadId=x.settle(run),app=await buildServer(x.service,{port:4317,dev:false});cleanups.push(()=>app.close());
+ const x=await fixture(),run=await x.start(),threadId=x.settle(run),app=await buildServer(x.service,{port:4317,dev:false,launchToken:'a'.repeat(64)});cleanups.push(()=>app.close());
  const path='/api/composer-enhance',host={host:'127.0.0.1:4317'},input={draft:'make it formal',target:{kind:'thread',threadId}};
  expect((await app.inject({method:'POST',url:path,headers:host,payload:input})).statusCode).toBe(401);
- const boot=await app.inject({url:'/api/bootstrap',headers:host}),cookie=String(boot.headers['set-cookie']).split(';')[0],headers={...host,cookie,'x-harness-csrf':boot.json().csrfToken};
+ const boot=await app.inject({url:'/api/bootstrap',headers:{...host,'x-harness-launch':'a'.repeat(64)}}),cookie=String(boot.headers['set-cookie']).split(';')[0],headers={...host,cookie,'x-harness-csrf':boot.json().csrfToken};
  expect((await app.inject({method:'POST',url:path,headers:{...host,cookie},payload:input})).statusCode).toBe(403);
  for(const bad of [{...input,extra:true},{draft:'  ',target:input.target},{draft:'x'.repeat(8193),target:input.target},{draft:'x',target:{kind:'thread',threadId:'missing'}}])expect((await app.inject({method:'POST',url:path,headers,payload:bad})).statusCode).toBeOneOf([400,404]);
  const pending=app.inject({method:'POST',url:path,headers,payload:input});

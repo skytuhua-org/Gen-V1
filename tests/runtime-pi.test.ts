@@ -14,6 +14,7 @@ import { MEMORY_CHECKPOINT_TIMEOUT_MS } from "../packages/runtime/memory-checkpo
 import { getOrCreateDeviceId } from "../packages/runtime-pi/login.ts";
 import { UI_TOOLS, loadDomainTools } from "../packages/runtime-pi/tool-definitions.ts";
 import { safeError } from "../packages/runtime-pi/sdk.ts";
+import { enforceResponsesMaxOutputTokenCap } from "../packages/runtime-pi/models.ts";
 import { spawn } from "node:child_process";
 import * as childProcess from "node:child_process";
 import * as fileSystem from "node:fs/promises";
@@ -161,6 +162,67 @@ it("marks retry-disabled worker commands only when the eval parity option is con
   await standard.dispose();
 });
 
+it("treats context-auxiliary as a tool-free one-shot Pi purpose", async () => {
+  const workers = mockWorkers(), runtime = createPiRuntime({ dataDir: await temp(), purpose: "context-auxiliary" });
+  runtime.configure({ onEvent: () => {}, onTool: async () => ({}) });
+  await runtime.start(input);
+  expect(workers.commands).toContainEqual(expect.objectContaining({ command: "start", modelOnly: true, purpose: "context-auxiliary" }));
+  await expect(runtime.followUp({ ...input, inputId: "denied-context-follow-up", inputIds: ["denied-context-follow-up"] })).rejects.toMatchObject({ code: "CONTEXT_AUXILIARY_SESSION_UNSUPPORTED" });
+  await expect(runtime.compact(input, "session.jsonl", input.modelId)).rejects.toMatchObject({ code: "CONTEXT_AUXILIARY_SESSION_UNSUPPORTED" });
+  await expect(runtime.history("session.jsonl")).rejects.toMatchObject({ code: "CONTEXT_AUXILIARY_SESSION_UNSUPPORTED" });
+  await runtime.dispose();
+});
+
+it("fails closed before an unenforceable context-auxiliary provider cap reaches the network", async () => {
+  const sdk = await import("@earendil-works/pi-coding-agent");
+  const dir = await mkdtemp(join(tmpdir(), "pi-output-cap-"));
+  try {
+    const nativeRuntime = await sdk.ModelRuntime.create({ authPath: join(dir, "auth.json"), modelsPath: null, refreshOnCreate: false, allowModelNetwork: false });
+    const model = nativeRuntime.getModels("openai")[0]!;
+    const stream: Parameters<typeof enforceResponsesMaxOutputTokenCap>[0] = (streamModel, streamContext, options) => nativeRuntime.streamSimple(streamModel, streamContext, options);
+    const capped = enforceResponsesMaxOutputTokenCap(stream, 4096);
+    const streamContext = { messages: [{ role: "user" as const, content: "hello", timestamp: Date.now() }] } as Parameters<typeof capped>[1];
+
+    const blockedFetch = vi.fn(async () => { throw new Error("network must not be called"); });
+    const blocked = await (await capped(model, streamContext, { apiKey: "oauth-token", fetch: blockedFetch, maxRetries: 0 })).result();
+    expect(blocked.stopReason).toBe("error");
+    expect(blocked.errorMessage).toContain("cannot enforce the bounded output cap of 4096 tokens");
+    expect(blockedFetch).not.toHaveBeenCalled();
+
+    const bodies: { max_output_tokens?: unknown }[] = [];
+    const successfulFetch: typeof fetch = async (request, init) => {
+      bodies.push(JSON.parse(await new Request(request, init).text()));
+      const response = { id: "resp_cap", model: model.id, status: "completed", output: [], usage: { input_tokens: 0, output_tokens: 0, total_tokens: 0, input_tokens_details: { cached_tokens: 0 }, output_tokens_details: { reasoning_tokens: 0 } } };
+      return new Response("data: " + JSON.stringify({ type: "response.completed", response }) + "\n\n", { headers: { "content-type": "text/event-stream" } });
+    };
+    const accepted = await (await capped(model, streamContext, { apiKey: "sk-test", fetch: successfulFetch, maxRetries: 0 })).result();
+    expect(accepted.stopReason).toBe("stop");
+    expect(bodies).toEqual([expect.objectContaining({ max_output_tokens: 4096 })]);
+  } finally { await rm(dir, { recursive: true, force: true }); }
+});
+
+it("marks worker commands with the verification workflow capability only when the host flag is enabled", async () => {
+  const saved = process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
+  try {
+    process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1 = '1';
+    const enabledWorkers = mockWorkers(), enabled = createPiRuntime({ dataDir: await temp() });
+    enabled.configure({ onEvent: () => {}, onTool: async () => ({}) });
+    await enabled.start(input);
+    expect(enabledWorkers.commands.filter(command => command.command === "start")[0]).toMatchObject({ verificationWorkflow: true });
+    await enabled.dispose();
+
+    delete process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
+    const disabledWorkers = mockWorkers(), disabled = createPiRuntime({ dataDir: await temp() });
+    disabled.configure({ onEvent: () => {}, onTool: async () => ({}) });
+    await disabled.start({ ...input, threadId: "task-verification-disabled", runId: "run-verification-disabled" });
+    expect(disabledWorkers.commands.filter(command => command.command === "start")[0]).not.toHaveProperty("verificationWorkflow");
+    await disabled.dispose();
+  } finally {
+    if (saved === undefined) delete process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1;
+    else process.env.HARNESS_FLAG_VERIFICATION_WORKFLOW_V1 = saved;
+  }
+});
+
 it("rediscovers only the invalidated Pi provider when requested by scope", async () => {
   const workers = mockWorkers(), runtime = createPiRuntime({dataDir: await temp()});
   const spawnWorker = workers.spawnWorker.getMockImplementation()!;
@@ -212,6 +274,12 @@ describe("durable delivery", () => {
   it("does not mistake IDs embedded in user text for delivered envelope IDs", () => {
     const text = encodeInput({ ...input, prompt: 'inputId="never-delivered"\n' + encodeInput({ ...input, inputId: "nested" }) });
     expect(extractInputIds(JSON.stringify({ type: "message", message: { role: "user", content: text } }))).toEqual(["input-001"]);
+  });
+
+  it.each(["planning_child", "side"] as const)("keeps the host-owned %s tool profile out of the model-visible input envelope", toolProfile => {
+    const wire = encodeInput({ ...input, toolProfile });
+    expect(wire).not.toContain("toolProfile");
+    expect(wire).not.toContain(toolProfile);
   });
 
   it("persists explicit batch IDs independently of quoted markers in opaque prompt text", () => {

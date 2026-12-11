@@ -106,7 +106,7 @@ it("serves emitted module workers as JavaScript under nosniff",async()=>{
  const root=resolve('dist/web/assets');mkdirSync(root,{recursive:true});
  const name=`module-worker-${randomUUID()}.mjs`,path=join(root,name);writeFileSync(path,'export const worker=true;',{flag:'wx'});
  cleanups.push(async()=>{rmSync(path,{force:true})});
- const {app}=await setup();const response=await app.inject({url:`/assets/${name}`,headers:{host:'127.0.0.1:4317'}});
+ const {app}=await serverTestApp("harness-http-",{authenticate:false,removeRoot:true,serverOptions:{dev:false}});const response=await app.inject({url:`/assets/${name}`,headers:{host:'127.0.0.1:4317'}});
  expect(response.statusCode).toBe(200);expect(response.headers['x-content-type-options']).toBe('nosniff');
  expect(response.headers['content-type']).toContain('text/javascript');expect(response.body).toContain('worker=true');
 });
@@ -140,7 +140,7 @@ it("rejects an oversized static web asset before serving it",async()=>{
  const root=resolve('dist/web/assets');mkdirSync(root,{recursive:true});
  const name=`oversized-${randomUUID()}.js`,path=join(root,name);writeFileSync(path,'x',{flag:'wx'});truncateSync(path,32*1024*1024+1);
  cleanups.push(async()=>{rmSync(path,{force:true})});
- const {app}=await setup();expect((await app.inject({url:`/assets/${name}`,headers:{host:'127.0.0.1:4317'}})).statusCode).toBe(503);
+ const {app}=await serverTestApp("harness-http-",{authenticate:false,removeRoot:true,serverOptions:{dev:false}});expect((await app.inject({url:`/assets/${name}`,headers:{host:'127.0.0.1:4317'}})).statusCode).toBe(503);
 });
 it("serves a credential-free worker asset with independent network and worker denial", async()=>{
  const {app}=await setup();

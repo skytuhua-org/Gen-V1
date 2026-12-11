@@ -15,6 +15,7 @@ import {integrationIdSchema} from '../../packages/contracts/integrations.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,GitHistoryCommitQuerySchema,GitHistoryFileQuerySchema,GitHistoryQuerySchema} from '../../packages/contracts/code-review.ts';
 import {workspaceHost,githubFor} from './workspace-host.ts';
 import {registerEnvironmentRoutes} from './environment-routes.ts';
+import {registerHookRoutes} from './hook-routes.ts';
 import {registerNetworkProxyRoutes} from './network-proxy-routes.ts';
 import {registerAgentFilePolicyRoutes} from './agent-file-policy-routes.ts';
 import {registerIntegrationSecretReferenceRoutes} from './integration-secret-reference-routes.ts';
@@ -45,6 +46,7 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
  app.get('/api/split-workspace',async request=>{const query=z.strictObject({workspaceId:identifier.optional()}).parse(request.query);return split.read(query.workspaceId??'workspace');});
  app.post('/api/split-workspace/commands',{bodyLimit:128*1024},async request=>split.command(envelope.parse(request.body)));
  registerEnvironmentRoutes(app,service);
+ registerHookRoutes(app,service);
  registerNetworkProxyRoutes(app,service);
  registerAgentFilePolicyRoutes(app,service);
  const host=workspaceHost(service),{projects,terminals}=host,github=githubFor(host);projects.workspace.migrateProjects();
@@ -228,6 +230,11 @@ export function registerWorkspaceRoutes(app:FastifyInstance,service:Service){
    }catch{checkpoint='unavailable';}
   }:undefined);
   return manualEditSaveResponseV1.parse({sha256:result.sha256,bytes:result.bytes,checkpoint,...(checkpointId?{checkpointId}:{})});
+ });
+ app.get('/api/projects/:projectId/file/github-link',async(request,reply)=>{
+  reply.header('Cache-Control','no-store');
+  const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,path,sha256}=querySchema.extend({sha256:z.string().regex(/^[0-9a-f]{64}$/i)}).parse(request.query);
+  return projects.githubFileLink(projectId,threadId,z.string().min(1).parse(path),sha256);
  });
  app.get('/api/projects/:projectId/pull-requests',async request=>{
   const{projectId}=z.object({projectId:identifier}).parse(request.params),{threadId,linked}=pullQuerySchema.parse(request.query);
