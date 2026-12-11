@@ -13,7 +13,7 @@ import type {FileReviewIdentity,GitFile,GitStatus} from '../../../packages/works
 import {type ViewedRowState,type ViewedView,markViewed,mutateViewed,parseViewedRecord,reconcileViewed,mergeReconciledViewed,sameViewedEntries,unmarkViewed,viewedKey} from './changes-viewed-state.ts';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {toast} from '../../../packages/ui-shell/Toast';
-import {ApiError,authenticated,csrfToken,read} from './api.ts';
+import {ApiError,authenticated,csrfToken,getJson,read} from './api.ts';
 import {UsageSummary,WorkspaceLauncher,GrantedFiles,RecordedDiffPanel,OutputPanel} from './WorkspacePanelBodies.tsx';
 import {getPreferences,type UiPreferences} from '../../../packages/contracts/preferences.ts';
 import type {TimeFormat} from './time-format';
@@ -40,7 +40,7 @@ import {ConnectFolderNotice,canConnectFolder} from './ConnectFolderNotice';
 import {panelLabels} from './WorkspaceControls';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
-const get=<T,>(url:string,signal?:AbortSignal)=>authenticated(()=>fetch(url,{credentials:'same-origin',cache:'no-store',signal})).then(read<T>);
+const get=<T,>(url:string,signal?:AbortSignal)=>getJson<T>(url, signal);
 const post=<T,>(url:string,body:unknown,isCurrent?:()=>boolean)=>authenticated(()=>{if(isCurrent&&!isCurrent())throw new ApiError('CAPABILITY_DENIED','The owning workspace changed.');return fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(body)});}).then(read<T>);
 const message=(error:unknown)=>errorMessage(error, 'The project tool could not complete this request.');
 function useProjectRequest<T>(url:string,active:boolean,schema?:z.ZodType<T>){

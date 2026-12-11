@@ -452,6 +452,7 @@
     "apps/web/src/registry.tsx",
     "apps/web/src/relationship-graph.css",
     "apps/web/src/remote-sync.css",
+    "apps/web/src/request-sequence.ts",
     "apps/web/src/response-validation.ts",
     "apps/web/src/run-announcements.ts",
     "apps/web/src/run-progress.tsx",
