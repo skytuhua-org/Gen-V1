@@ -94,7 +94,7 @@ import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-j
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { ServiceRequestContext } from './service-request-context.ts';
 import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
-import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
+import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment, evaluateAutomaticCompactionTrigger, type AutomaticCompactionLineageV1 } from './context-compaction.ts';
 import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
@@ -245,6 +245,8 @@ export interface ServiceOptions {
     serviceSupervisor?:BackgroundWorkOptions['serviceSupervisor'];
   };
 }
+const AUTO_COMPACTION_THRESHOLD_TOKENS = 2400;
+
 export class Service {
   readonly sourceWorkbench: SourceWorkbench;
   readonly controlConsent: BrowserConsentHost;
@@ -280,6 +282,7 @@ export class Service {
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
   private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
+  private readonly automaticCompactionLineage = new Map<string, AutomaticCompactionLineageV1>();
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
   private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
@@ -2353,6 +2356,17 @@ export class Service {
     if (thread.runId && (this.store.get<{kind:string}>("runtimeIntent", thread.runId)?.kind === "compaction" || this.store.get("finish", thread.runId))) return;
     this.assertNoOtherRun(threadId);
     if(!this.store.all<Outbox>('outbox',threadId).some(i=>this.outboxInputEligible(i,Boolean(thread.runId))))return;
+    if(!thread.runId&&!thread.sideParentId&&thread.sessionPath&&capabilityEnabled('context.autoCompactionV1')&&capabilityEnabled('context.lossAwareCompactionV1')){
+      const measured=this.store.get<{value:RuntimeUsage}>('usage',threadId)?.value?.contextTokens??null;
+      let lineage=this.automaticCompactionLineage.get(threadId)??null;
+      if(lineage&&typeof measured==='number'&&measured<lineage.measuredContextTokens*0.6){this.automaticCompactionLineage.delete(threadId);lineage=null;}
+      if(evaluateAutomaticCompactionTrigger({contextTokens:measured,thresholdTokens:AUTO_COMPACTION_THRESHOLD_TOKENS,lineage}).trigger){
+        this.automaticCompactionLineage.set(threadId,{measuredContextTokens:measured as number});
+        const command:HostCommand={id:'auto-compact:'+randomUUID(),type:'run.compact',threadId,payload:{reason:'cost-driven automatic compaction'}};
+        this.background(this.applyLossAwareCompaction(command,this.thread(threadId)).then(()=>undefined,()=>undefined));
+        return;
+      }
+    }
     // Executor completions can enqueue input without a user command. Re-read
     // the thread after teardown; no captured state survives the async boundary.
     if(this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy){this.predictionMutations++;try{await Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
