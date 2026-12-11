@@ -148,8 +148,16 @@ for (const recovered of [false, true]) test(`${recovered ? 'recovered' : 'genera
   await expect(page.locator('.artifact-restoring').getByRole('status', { includeHidden: true })).toHaveText('Restoring Task surface…');
   await expect(page.locator('.signature-well-tools button').first()).toBeEnabled();
   expect(uploads).toBe(0);
-  if (!recovered) expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+  if (!recovered) {
+    expect(await page.evaluate(() => localStorage.getItem('harness:signature-assets:v1:task-thread:task-state'))).toBeNull();
+    await expect(page.getByRole('button', { name: 'Use this signature', exact: true })).toHaveCount(0);
+  }
   await releaseArtifactJournal(page);
+  if (!recovered) {
+    const usePreview = page.getByRole('button', { name: 'Use this signature', exact: true });
+    await expect(usePreview).toBeVisible();
+    await usePreview.click();
+  }
   await expect.poll(() => uploads).toBe(1);
   await expect(page.getByRole('img', { name: 'Selected visual signature', exact: true })).toBeVisible();
 });
@@ -233,18 +241,28 @@ for (const width of [1024, 1440, 768]) {
 test('entrance resolves inherited panel tokens and the existing motion speed', async ({ page }) => {
   await recordEntrances(page); await fixture(page);
   await page.evaluate(() => {
-    document.documentElement.style.setProperty('--motion-speed', '2');
+    document.documentElement.style.setProperty('--motion-speed', '1.25');
     const host = document.querySelector('main')!;
     host.style.setProperty('--ui-motion-panel-enter', '.48s');
     host.style.setProperty('--ui-ease-enter', 'cubic-bezier(.2,.8,.4,1)');
   });
   await publish(page);
-  expect((await records(page))[0]).toMatchObject({ duration: 240, easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)', durationToken: '.48s' });
+  expect((await records(page))[0]).toMatchObject({ duration: 480, easing: 'cubic-bezier(0.2, 0.8, 0.4, 1)', durationToken: '.48s' });
   await page.evaluate(async () => {
     const animation = (window as unknown as EntranceWindow).artifactAnimations[0];
     animation.play(); await animation.finished;
   });
   await expect(page.locator('.artifact')).toHaveAttribute('data-entry-phase', 'settled'); await settled(page);
+});
+
+for (const motionSpeed of [.75, 1, 1.25] as const) test(`artifact panel entrance applies real preference speed ${motionSpeed} exactly once`, async ({ page }) => {
+  await recordEntrances(page); await fixture(page, `?speed=${motionSpeed}`);
+  await expect.poll(() => page.evaluate(() => document.documentElement.style.getPropertyValue('--motion-speed'))).toBe(String(motionSpeed));
+  await publish(page);
+  const entry = (await records(page))[0];
+  expect(entry.duration).toBeCloseTo(220 / motionSpeed, 6);
+  expect(Number.parseFloat(entry.durationToken)).toBeCloseTo(220 / motionSpeed, 6);
+  await finish(page); await settled(page);
 });
 
 for (const width of [1024, 1440]) for (const policy of ['os-reduced', 'reduced', 'off'] as const) {
@@ -359,7 +377,8 @@ for (const width of [1024, 1440, 768]) for (const failFirst of [false, true]) {
     const mount = await holdWidgetMount(page, failFirst);
     await page.getByRole('button', { name: 'Publish artifact', exact: true }).click();
     await expect.poll(mount.requests).toBe(1);
-    await expect(page.getByRole('status')).toHaveText('Opening secure widget…');
+    const opening = page.getByRole('status').filter({ hasText: 'Opening secure widget…' });
+    await expect(opening).toHaveText('Opening secure widget…');
     await finish(page);
     const pending = await expectArtifactGeometry(page);
     mount.release();
@@ -371,7 +390,7 @@ for (const width of [1024, 1440, 768]) for (const failFirst of [false, true]) {
     const frame = page.frameLocator('.widget-frame');
     await expect(frame.getByText('Secure widget ready', { exact: true })).toBeVisible();
     await expect(frame.getByRole('textbox', { name: 'Widget note', exact: true })).toHaveValue('Keep this saved note');
-    await expect(page.getByRole('status')).toHaveCount(0);
+    await expect(opening).toHaveCount(0);
     const final = await expectArtifactGeometry(page);
     expect(final.final).toEqual(pending.final);
     const sizes = await page.locator('.widget-frame').evaluate(node => ({ frame: node.getBoundingClientRect().height, slot: node.parentElement!.getBoundingClientRect().height }));
@@ -400,9 +419,9 @@ test('the conversation host animates a live publication once and keeps restored 
   const snapshot = taskFixture({ root: 'note', elements: { note: { type: 'Input', props: { label: 'Live note', stateKey: 'note' } } } }, {}, { note: 'Saved from the host' });
   const artifact = snapshot.artifacts[0]; snapshot.artifacts = [];
   const host = await serveTaskFixture(page, snapshot); await page.goto('/');
-  // Full-App cold start on the dev server can exceed the default 5s expect timeout
-  // while Vite transforms the module graph; the assertion itself is unchanged.
-  await expect(page.getByRole('textbox', { name: 'Message', exact: true })).toBeVisible({ timeout: 30_000 });
+  // The composer can mount before the embedded conversation applies its initial snapshot.
+  const conversation = page.locator('[data-split-view="thread:task-thread"]');
+  await expect(conversation.getByText(snapshot.messages[0].content, { exact: true })).toBeVisible({ timeout: 30_000 });
   snapshot.artifacts = [artifact]; await host.publish();
   await expect(page.getByRole('textbox', { name: 'Live note', exact: true })).toHaveValue('Saved from the host');
   expect(await records(page)).toHaveLength(1); expect((await records(page))[0].target).toBe('artifact-body');

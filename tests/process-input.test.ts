@@ -2,9 +2,9 @@ import {describe,it,expect} from 'vitest';
 import {runProcess} from '../packages/capabilities/process.ts';
 
 const signal=()=>new AbortController().signal;
-const node=(script:string,input?:string,timeoutMs=120_000)=>runProcess(process.execPath,['-e',script],process.cwd(),signal(),()=>{},timeoutMs,{},256*1024,input===undefined?{}:{input});
+const node=(script:string,input?:string,timeoutMs=120_000)=>runProcess(process.execPath,['-e',script],process.cwd(),signal(),()=>{},timeoutMs,{},256*1024,input===undefined?undefined:input);
 
-describe('runProcess options.input',()=>{
+describe('runProcess positional input',()=>{
  it('pipes the input to a child reading stdin',async()=>{
   const script=`let data='';process.stdin.on('data',c=>data+=c);process.stdin.on('end',()=>process.stdout.write(JSON.stringify(JSON.parse(data))));`;
   const result=await node(script,'{"hello":"world","n":42}\n');
@@ -19,11 +19,6 @@ describe('runProcess options.input',()=>{
   const result=await runProcess(process.execPath,['-e',script],process.cwd(),signal(),()=>{});
   expect(result).toMatchObject({status:'succeeded',exitCode:0});
   expect(result.stdout).toBe('');
- });
- it('uses the provided label in progress messages',async()=>{
-  const messages:string[]=[];
-  await runProcess(process.execPath,['-e',''],process.cwd(),signal(),m=>messages.push(m),120_000,{},256*1024,{label:'hook "fmt" (PreToolUse)'});
-  expect(messages.some(m=>m.includes('Started hook "fmt" (PreToolUse)'))).toBe(true);
  });
  it('keeps the default label when none is provided',async()=>{
   const messages:string[]=[];

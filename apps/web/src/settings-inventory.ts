@@ -1,6 +1,151 @@
+import { SUBSCRIPTION_CONNECTIONS } from '../../../packages/contracts/connections';
+import { DEPENDENCY_NOTICES } from './dependency-notices';
+import { EXPLORER_INTEGRATION_TITLE } from './explorer-integration-settings';
+import { PREFERENCE_BINDINGS } from './keyboard-bindings';
+
+// Settings search inventory: current Gen rows plus the pinned upstream comparison catalog.
+export interface SettingsInventoryRow { id: string; title: string; section: string; terms: string; targetId?: string; searchOnly?: boolean; focusLabel?: string }
+// Single source for the nested appearance fields: the registry searches these ids/terms,
+// and the panel renders the matching controls (T06 — no independent child query filter).
+export const APPEARANCE_FIELDS: readonly { id: string; label: string; terms: string; description?: string }[] = [
+  { id: 'appearance-theme', label: 'Theme', terms: 'color scheme dark light system' },
+  { id: 'appearance-appearanceAccent', label: 'Accent', terms: 'color palette' },
+  { id: 'appearance-customAccent', label: 'Custom accent', terms: 'hex color', description: 'Hex color; checked against light and dark surfaces.' },
+  { id: 'appearance-density', label: 'Density', terms: 'compact comfortable touch' },
+  { id: 'appearance-interfaceFont', label: 'Interface font', terms: 'typeface' },
+  { id: 'appearance-promptFont', label: 'Composer font', terms: 'typeface prompt' },
+  { id: 'appearance-codeFont', label: 'Code font', terms: 'typeface monospace' },
+  { id: 'appearance-uiFontSize', label: 'UI size', terms: 'px pixels' },
+  { id: 'appearance-chatFontSize', label: 'Chat size', terms: 'px pixels' },
+  { id: 'appearance-codeFontSize', label: 'Code size', terms: 'px pixels' },
+  { id: 'appearance-controlRadius', label: 'Control radius', terms: 'square rounded soft corners' },
+  { id: 'chat-width', label: 'Chat width', terms: '680 760 full comfortable wide' },
+  { id: 'word-wrap', label: 'Code line wrap', terms: 'wrap lines' },
+  { id: 'appearance-contrast', label: 'Contrast', terms: 'standard high' },
+  { id: 'appearance-motion', label: 'Motion', terms: 'system reduced off animation' },
+  { id: 'appearance-motionSpeed', label: 'Motion speed', terms: '0.75 1 1.25 duration' },
+];
+// Selective T3 Code presentation adaptation; see third-party/t3code/README.md.
+export const SETTINGS_SECTIONS = [
+  ['general', 'General'], ['appearance', 'Appearance'], ['chat', 'Chat & Composer'],
+  ['providers', 'Models & Accounts'], ['projects', 'Projects & Working Copies'],
+  ['diffs', 'Source Control & Reviews'], ['skills', 'Skills & Integrations'], ['hooks', 'Hooks'],
+  ['notifications', 'Notifications & Usage'], ['browser', 'Browser'],
+  ['keybindings', 'Keyboard Shortcuts'], ['maintenance', 'Data & Recovery'], ['about', 'About & Licenses'],
+] as const;
+
+const row = (id: string, title: string, section: string, terms = ''): SettingsInventoryRow => ({ id, title, section, terms });
+const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
+export const SETTINGS_ROWS: SettingsInventoryRow[] = [
+  row('start-at-sign-in', 'Start at sign-in', 'general', 'windows startup tray login boot launch automatic hidden signin'),
+  row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'), row('explorer-integration', EXPLORER_INTEGRATION_TITLE, 'general', 'windows file explorer right click context menu folder open project shell verb registry'),
+  row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
+  row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),
+
+  row('harness-personal-instructions', 'Personal instructions', 'chat', 'personal instructions global AGENTS.md custom rules always every project'), row('send-shortcut', 'Send shortcut', 'chat'), row('paste-collapse', 'Collapse long pastes', 'chat'), row('composer-context', 'Composer context', 'chat'), row('harness-composer-predictions', 'Suggest my next message', 'chat'), row('composer-spellcheck', 'Check spelling', 'chat', 'spelling spellcheck typo dictionary language'), row('spellcheck-language', 'Spelling language', 'chat', 'spelling language dictionary'), row('image-generation', 'Image generation', 'chat', 'pictures media create'), row('thread-details-items', 'Thread details', 'chat'), row('project-grouping', 'Group threads by project', 'chat'), row('project-order', 'Project order', 'chat'), row('working-shelf', 'Working section', 'chat'),
+
+  row('harness-local-models', 'Available models', 'providers', 'refresh runtime'), row('default-model', 'Default model', 'providers'), row('harness-accounts', 'Accounts', 'providers', 'subscriptions sign in credentials'), row('harness-runtime', 'Local runtime & environments', 'providers', 'environment variables secret local host'), row('network-proxy', 'Network proxy', 'providers', 'proxy corporate networking HTTPS_PROXY NO_PROXY bypass endpoint credentials'),
+  ...SUBSCRIPTION_CONNECTIONS.map(connection => row(`provider-${connection.id}`, connection.label, 'providers', `${connection.id} ${connection.description}`)),
+  ...APPEARANCE_FIELDS.filter(field => field.id !== 'chat-width' && field.id !== 'word-wrap').map(field => row(field.id, field.label, 'appearance', field.terms)),
+  row('agent-file-protection', 'Agent file protection', 'projects', 'secret deny agent file .env rules blocked pattern privacy'),
+  row('project-overview', 'Granted resources', 'projects', 'project folder working copies permissions access'), row('project-model-defaults', 'Project model defaults', 'projects', 'model reasoning effort default per project new thread'),
+  row('diff-layout', 'Diff layout', 'diffs'), row('hide-whitespace-changes', 'Hide whitespace changes', 'diffs'), row('default-diff-file-state', 'Expand diffs', 'diffs'), row('diff-color-scheme', 'Diff colors', 'diffs'), row('secret-scan', 'Check for secrets before commit and push', 'diffs', 'secret scan api key token leak credentials commit push block'),
+  row('harness-skills', 'Skills & learning', 'skills', 'library proposals automatic learning review archive restore rollback'), row('harness-integrations', 'Bundled integrations', 'skills', 'humanizer impeccable graphify superpowers ponytail tools hooks mcp'),
+  row('hooks-enabled', 'Run hooks', 'hooks', 'hooks script command formatter block automation event'), row('hooks-list', 'Your hooks', 'hooks', 'hooks script command formatter block automation event matcher timeout test'),
+  row('thread-notifications', 'Task notifications', 'notifications', 'sound popup'), row('in-app-notifications', 'In-app notifications', 'notifications'), row('live-usage', 'Live usage', 'notifications'), row('harness-notification-controls', 'Notification preferences', 'notifications', 'volume sound preview privacy quiet hours'),
+  row('browser-start-page', 'Start page', 'browser', 'manual browser address website blank page'),
+  row('quick-ask-enabled', 'Quick ask', 'general', 'hotkey global shortcut quick ask popup any app'), row('quick-ask-shortcut', 'Quick ask shortcut', 'general', 'hotkey global shortcut chord keybinding alt space'),
+  ...PREFERENCE_BINDINGS.filter(({ preference }) => preference !== 'quickAsk').map(({ preference, label }) => row(`harness-keybinding-${preference}`, label, 'keybindings', `keyboard shortcut ${preference}`)),
+  row('harness-keyboard-reference', 'Shortcut reference', 'keybindings', 'all shortcuts cheat sheet kbd keys chords bindings list'),
+  row('settings-transfer', 'Settings file', 'maintenance', 'export import backup restore preferences profile transfer move another pc reinstall json'),
+  row('harness-draft-transfer', 'Move browser drafts', 'maintenance', 'import export recovery transfer'), row('archive', 'Archived threads', 'maintenance', 'restore recovery'), row('harness-export-diagnostics', 'Workspace diagnostics', 'maintenance', 'snapshot counts uncertain operations refresh'), row('harness-paired-devices', 'Paired devices', 'maintenance', 'remote sync phone tablet pairing revoke read only'),
+  row('app-version', 'Version & updates', 'about', 'update'), row('harness-licenses', 'T3 Code', 'about', 'copyright MIT license attribution settings account picker'), row('harness-hermes-license', 'Hermes Agent learning', 'about', 'Nous Research MIT license'), row('harness-dependency-notices', 'Dependency notices', 'about', 'licenses'),
+  ...DEPENDENCY_NOTICES.map(([name, installed, license]) => row(`license-${name}`, name, 'about', `dependency ${installed} ${license}`)),
+  // Search-only leaf rows keep the primary row ordering stable while making nested labels reachable.
+  nestedRow('appearance-preview', 'Preview', 'appearance', 'theme appearance draft preview', 'harness-personalization'),
+  nestedRow('appearance-apply', 'Apply', 'appearance', 'apply appearance changes theme draft', 'harness-personalization'),
+  nestedRow('appearance-cancel', 'Cancel', 'appearance', 'cancel appearance changes theme draft', 'harness-personalization'),
+  nestedRow('appearance-reset', 'Reset appearance', 'appearance', 'reset appearance defaults theme', 'harness-personalization'),
+  nestedRow('appearance-save-color', 'Save color', 'appearance', 'save project color custom palette custom accent #4f6eff', 'harness-personalization'),
+  ...(['blue','violet','cyan','orange','rose','green'] as const).map(color => nestedRow(`appearance-${color}-accent`, `${color} accent`, 'appearance', `${color} accent color theme`, 'appearance-appearanceAccent')),
+  nestedRow('notification-volume', 'Notification volume', 'notifications', 'volume sound notification', 'harness-notification-controls'),
+  nestedRow('notification-preview-sound', 'Preview sound', 'notifications', 'play preview notification sound volume', 'harness-notification-controls'),
+  nestedRow('notification-preview-privacy', 'Notification preview privacy', 'notifications', 'privacy hide notification content preview', 'harness-notification-controls'),
+  nestedRow('notification-quiet-hours', 'Quiet hours', 'notifications', 'quiet hours start end notification sound', 'harness-notification-controls'),
+  nestedRow('provider-refresh-models', 'Refresh models', 'providers', 'refresh available models runtime', 'harness-local-models'),
+  nestedRow('provider-connect-account', 'Connect account', 'providers', 'connect sign in login subscription account provider', 'harness-accounts'),
+  nestedRow('provider-check-connection', 'Check connection', 'providers', 'check connection status retry account provider', 'harness-accounts'),
+  nestedRow('provider-cancel-sign-in', 'Cancel sign-in', 'providers', 'cancel stop sign in login account', 'harness-accounts'),
+  nestedRow('provider-sign-out', 'Sign out locally', 'providers', 'sign out logout local account', 'harness-accounts'),
+  nestedRow('connect-from-terminal', 'Connect from a terminal', 'providers', 'terminal command cli agent login provider connection', 'connect-from-terminal'),
+  nestedRow('provider-use-account', 'Use account', 'providers', 'use account default new tasks', 'harness-accounts'),
+  nestedRow('provider-add-account', 'Add account', 'providers', 'add new account label provider', 'harness-accounts'),
+  nestedRow('provider-account-label', 'Account label', 'providers', 'account label personal work rename e.g. personal or work', 'harness-accounts'),
+  nestedRow('provider-save-account', 'Save account', 'providers', 'save account label provider', 'harness-accounts'),
+  nestedRow('runtime-setup-details', 'Runtime and setup details', 'providers', 'runtime setup details connection source description', 'runtime-setup-details'),
+  nestedRow('provider-connection-details', 'Connection details', 'providers', 'connection details source link runtime setup', 'runtime-setup-details'),
+  nestedRow('environment-variables', 'Environment variables and advanced runtime settings', 'providers', 'environment variables advanced runtime settings', 'harness-runtime'),
+  nestedRow('environment-applies-to', 'Applies to', 'providers', 'environment variable applies scope device project', 'harness-runtime'),
+  nestedRow('environment-variable-name', 'Variable name', 'providers', 'environment variable name example api key example_api_key', 'harness-runtime'),
+  nestedRow('environment-variable-value', 'Value', 'providers', 'environment variable value secret', 'harness-runtime'),
+  nestedRow('environment-protected-secret', 'Store as a protected secret', 'providers', 'store protected secret environment variable', 'harness-runtime'),
+  nestedRow('environment-save-variable', 'Save variable', 'providers', 'save environment variable', 'environment-save-variable'),
+  nestedRow('network-proxy-url', 'Proxy URL', 'providers', 'proxy url https://proxy.example:8443 endpoint', 'network-proxy'),
+  nestedRow('network-proxy-bypass-list', 'Bypass list', 'providers', 'bypass list .example.org build.example.net:443 proxy', 'network-proxy'),
+  nestedRow('network-proxy-credentials', 'Proxy credentials', 'providers', 'proxy credentials user password optional user:password (optional)', 'network-proxy'),
+  nestedRow('network-proxy-save', 'Save proxy', 'providers', 'save proxy endpoint credentials bypass', 'network-proxy'),
+  nestedRow('network-proxy-configure', 'Configure proxy', 'providers', 'configure change proxy url endpoint', 'network-proxy'),
+  nestedRow('network-proxy-remove', 'Remove proxy', 'providers', 'remove confirm keep proxy', 'network-proxy'),
+  nestedRow('agent-file-rules-scope', 'Rules scope', 'projects', 'rules scope all local projects agent file protection', 'agent-file-protection'),
+  nestedRow('agent-file-deny-rules', 'Deny rules (one pattern per line)', 'projects', 'deny rules one pattern per line env secrets pem .env .env.* secrets/** *.pem agent file protection', 'agent-file-protection'),
+  nestedRow('agent-file-save-rules', 'Save rules', 'projects', 'save deny rules agent file protection', 'agent-file-save-rules'),
+  nestedRow('agent-file-discard-changes', 'Discard changes', 'projects', 'discard unsaved deny rules agent file protection', 'agent-file-protection'),
+  nestedRow('agent-file-reset-defaults', 'Reset defaults', 'projects', 'reset default deny rules agent file protection', 'agent-file-protection'),
+  nestedRow('project-add-resource', 'Add resource', 'projects', 'add resource file folder database granted resources', 'project-overview'),
+  nestedRow('project-remove-grant', 'Remove grant', 'projects', 'remove grant granted resource permission', 'project-overview'),
+  nestedRow('project-read-only', 'Read only', 'projects', 'read only grant permission resource', 'project-overview'),
+  nestedRow('project-approved-changes', 'Approved changes allowed', 'projects', 'approved changes allowed writable grant permission resource', 'project-overview'),
+  nestedRow('project-remove-default', 'Remove project default', 'projects', 'remove project model default reasoning effort', 'project-model-defaults'),
+  nestedRow('skill-automatic-learning-reviews', 'Automatic learning reviews', 'skills', 'automatic learning reviews skill', 'harness-skills'),
+  nestedRow('skill-review-after-model-iterations', 'Review after model iterations', 'skills', 'review after model iterations skill learning', 'harness-skills'),
+  nestedRow('skill-require-approval-for-agent-writes', 'Require approval for agent writes', 'skills', 'require approval agent writes skill learning', 'harness-skills'),
+  nestedRow('skill-idle-curation', 'Idle curation', 'skills', 'idle curation skill learning', 'harness-skills'),
+  nestedRow('skill-save', 'Save skill', 'skills', 'save skill draft learning library', 'harness-skills'),
+  nestedRow('skill-review-saved', 'Review saved version', 'skills', 'review saved skill version draft', 'harness-skills'),
+  nestedRow('skill-discard-draft', 'Discard draft', 'skills', 'discard skill draft learning', 'harness-skills'),
+  nestedRow('skill-use-saved', 'Use saved version', 'skills', 'use saved skill version', 'harness-skills'),
+  nestedRow('skill-revision-history', 'Revision history', 'skills', 'skill revision history older revisions restore', 'harness-skills'),
+  nestedRow('skill-restore-revision', 'Restore this revision', 'skills', 'restore this skill revision history', 'harness-skills'),
+  nestedRow('skill-review-changes', 'Review changes', 'skills', 'review skill changes approve reject learning', 'harness-skills'),
+  nestedRow('skill-approve-changes', 'Approve changes', 'skills', 'approve skill changes learning review', 'harness-skills'),
+  nestedRow('skill-reject-changes', 'Reject changes', 'skills', 'reject skill changes learning review', 'harness-skills'),
+  nestedRow('skill-stop-review', 'Stop learning review', 'skills', 'stop learning review skill', 'harness-skills'),
+  nestedRow('skill-inspect', 'Inspect', 'skills', 'inspect open close skill library', 'harness-skills'),
+  nestedRow('skill-restore', 'Restore', 'skills', 'restore archived skill', 'harness-skills'),
+  nestedRow('skill-enable', 'Enable', 'skills', 'enable disable skill', 'harness-skills'),
+  nestedRow('skill-protect', 'Protect', 'skills', 'protect unprotect skill archive', 'harness-skills'),
+  nestedRow('skill-archive', 'Archive', 'skills', 'archive skill library', 'harness-skills'),
+  nestedRow('integration-ponytail-mode', 'Ponytail mode', 'skills', 'ponytail mode integration', 'harness-integrations'),
+  nestedRow('browser-save-start-page', 'Save start page', 'browser', 'save manual browser start page url', 'browser-save-start-page'),
+  nestedRow('browser-open-browser', 'Open browser', 'browser', 'open manual browser start page', 'browser-open-browser'),
+  nestedRow('draft-export-local', 'Export local drafts', 'maintenance', 'export local browser drafts backup', 'harness-draft-transfer'),
+  nestedRow('draft-import-browser', 'Import browser drafts', 'maintenance', 'import browser drafts backup file', 'harness-draft-transfer'),
+  nestedRow('draft-backup-file', 'Draft backup file', 'maintenance', 'draft backup file import export', 'harness-draft-transfer'),
+  nestedRow('maintenance-refresh-settings', 'Refresh settings', 'maintenance', 'refresh settings workspace diagnostics', 'harness-export-diagnostics'),
+  nestedRow('maintenance-restore-thread', 'Restore thread', 'maintenance', 'restore archived thread conversation', 'archive'),
+  nestedRow('device-pair', 'Pair a device', 'maintenance', 'pair device remote sync phone tablet', 'harness-paired-devices'),
+  nestedRow('device-approve-read-only', 'Approve read-only access', 'maintenance', 'approve read only access paired device', 'harness-paired-devices'),
+  nestedRow('device-deny', 'Deny', 'maintenance', 'deny paired device access', 'harness-paired-devices'),
+  nestedRow('device-revoke', 'Revoke', 'maintenance', 'revoke paired device access', 'harness-paired-devices'),
+  nestedRow('about-check-updates', 'Check for updates', 'about', 'check for updates gen version', 'app-version'),
+  nestedRow('about-restart-update', 'Restart to update', 'about', 'restart to update gen version', 'app-version'),
+  nestedRow('about-package-notice', 'Package notice', 'about', 'package notice dependency license link', 'harness-dependency-notices'),
+];
+// Registration support only — functional effect evidence lives in the T07 effect inventory, never inferred here.
+export function settingAvailability(item: SettingsInventoryRow): 'Registered' | 'Unavailable' { return SETTINGS_ROWS.some(value => value.id === item.id) ? 'Registered' : 'Unavailable'; }
+
 // T3 settings search inventory, pinned to da8cc591dadd75819ae62961da4a882767efb145.
 // Labels and search terms transcribed from the upstream source; behavior is classified locally.
-export interface SettingsInventoryRow { id: string; title: string; section: string; terms: string }
 // One pinned setting per row; labelled columns avoid repeating the same object shape.
 type IndexedSetting = [id: string, title: string, section: string, terms: string];
 const indexedSettings: IndexedSetting[] = [
@@ -114,6 +259,7 @@ const indexedSettings: IndexedSetting[] = [
   ["automatic-pull", "Automatically pull", "source-control", "auto pull default branch current checkout fast forward upstream"],
   ["remove-agent-credits-on-merge", "Remove agent credits when merging", "source-control", "pull request source control squash co-authored-by attribution claude codex generated ,"],
   ["pull-request-merge-method", "Default merge method", "source-control", "pull request merge squash rebase last selected"],
+  ["secret-scan", "Check for secrets before commit and push", "source-control", "secret scan api key token leak credentials commit push block"],
   ["source-control", "Source control", "source-control", "version control git source control hosting integrations credentials scan server environment ,"],
   ["git-fetch-interval", "Git fetch interval", "maintenance", "automatic remote branch refresh background credentials security keys seconds off ,"],
   ["worktree-branch-naming", "Worktree branch naming", "worktrees", "static semantic prefix custom prompt instructions feat fix refactor chore"],

@@ -1,9 +1,13 @@
 import { z } from 'zod';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
+import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
+import {skillDetailResponseSchema,skillProposalResponseSchema,type SkillDetail,type SkillProposal} from '../../../packages/contracts/skills.ts';
+import {toolEffectContextResponseSchema,toolEffectObservationResponseSchema} from '../../../packages/contracts/tool-effects.ts';
+import {modelRequestObservationV1Schema} from '../../../packages/contracts/model-request.ts';
 
 export class ApiError extends Error {
-  constructor(public code: string, message: string, public details?: unknown) { super(message); }
+  constructor(public code: string, message: string, public details?: unknown, public retryAfterMs?: number) { super(message); }
 }
 
 // A same-origin endpoint bug or hostile response must not grow renderer memory
@@ -37,7 +41,10 @@ export async function read<T>(response: Response): Promise<T> {
     throw cause;
   });
   const failure = body as { error?: { code?: string; message?: string; details?: unknown } } | null;
-  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details);
+  const retryAfterHeader = response.headers.get('Retry-After');
+  const retryAfterSeconds = retryAfterHeader === null ? NaN : Number(retryAfterHeader);
+  const retryAfterMs = Number.isFinite(retryAfterSeconds) && retryAfterSeconds >= 0 ? retryAfterSeconds * 1000 : undefined;
+  throw new ApiError(failure?.error?.code ?? 'HTTP_ERROR', failure?.error?.message ?? `Request failed (${response.status})`, failure?.error?.details, retryAfterMs);
 }
 
 const invalidResponse = () => new ApiError('INVALID_RESPONSE', 'The host returned an unexpected response.');
@@ -46,7 +53,7 @@ function parseResponse<T>(schema: z.ZodType<T>, value: unknown): T {
   if (!parsed.success) throw invalidResponse();
   return parsed.data;
 }
-const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
+export const readSchema = <T>(schema: z.ZodType<T>) => async (response: Response): Promise<T> => parseResponse(schema, await read<unknown>(response));
 
 const nonEmpty = z.string().min(1);
 const bootstrapSchema = z.object({ csrfToken: nonEmpty, widgetOrigin: nonEmpty.optional() });
@@ -60,7 +67,12 @@ const widgetMountSchema = z.object({
   token: nonEmpty, mountId: nonEmpty, revision: z.number().int().nonnegative(),
 });
 const credentialMetadataSchema = z.object({ present: z.boolean(), version: z.number().int().nonnegative(), expiresAt: z.number().nullable() });
-const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty });
+const nullableFinite = z.number().finite().nullable();
+const composerPredictionUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty, usage: composerPredictionUsageSchema.optional() });
+export type ComposerPredictionResult = z.infer<typeof composerPredictionSchema>;
 const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional() });
 const modelsResponseSchema = z.object({ models: z.array(modelInfoSchema), error: z.string().optional() });
 const resourceTreeSchema = z.object({
@@ -68,30 +80,47 @@ const resourceTreeSchema = z.object({
   entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.enum(['file', 'directory']), bytes: z.number() })),
   truncated: z.boolean(),
 });
-const messageSchema = z.object({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(), activityKind: z.string().optional() });
+const messageSchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(), activityKind: z.string().optional() });
 const threadMessagesSchema = z.object({ messages: z.array(messageSchema), truncated: z.number() });
 const threadSearchSchema = z.object({ threadIds: z.array(nonEmpty) });
-const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional() });
+const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional() });
+const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
+const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
+const snapshotUsageSchema = z.looseObject({
+  // Durable pre-ledger usage rows may carry only the counters they originally
+  // recorded. Validate every field that is present without requiring fields
+  // whose absence is already supported persisted state.
+  contextTokens: nullableFinite.optional(), contextWindow: nullableFinite.optional(), inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(),
+  cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+  activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
+  sessionPercent: nullableFinite.optional(), weeklyPercent: nullableFinite.optional(),
+});
 const snapshotSchema = z.looseObject({
-  seq: z.number(), threads: z.array(z.unknown()), messages: z.array(z.unknown()), artifacts: z.array(z.unknown()),
-  userStates: z.array(z.unknown()), data: z.array(z.unknown()), requests: z.array(z.unknown()),
-  operations: z.array(z.unknown()), resources: z.array(z.unknown()), usage: z.record(z.string(), z.unknown()),
+  seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), threads: z.array(snapshotEntitySchema), messages: z.array(messageSchema), artifacts: z.array(snapshotThreadEntitySchema),
+  userStates: z.array(snapshotThreadEntitySchema), data: z.array(snapshotThreadEntitySchema), requests: z.array(snapshotThreadEntitySchema),
+  operations: z.array(snapshotThreadEntitySchema), resources: z.array(snapshotThreadEntitySchema), usage: z.record(z.string(), snapshotUsageSchema),
+  modelRequests: z.record(z.string(), z.array(modelRequestObservationV1Schema)).optional(),
   settings: z.looseObject({}), activeThreadId: z.string().nullable(),
 });
+const workspaceEventSchema = z.looseObject({
+  seq: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER), id: nonEmpty, type: nonEmpty,
+  threadId: nonEmpty.nullable(), payload: z.unknown(), occurredAt: z.string(),
+}).refine(value => 'payload' in value);
 
 export let csrfToken = '';
 export let widgetOrigin = 'http://localhost:4318';
 let bootstrapPromise: Promise<void> | undefined;
-// Desktop windows carry a per-boot launch secret in the URL fragment; it is
-// exchanged once for the session cookie and never sent in requests itself.
-function launchToken(): string | undefined {
+// Keep the initial desktop launch secret in this document's memory so anchor
+// navigation cannot replace the value used for session bootstrap and renewal.
+function readLaunchToken(): string | undefined {
   try {
     const token = new URLSearchParams(location.hash.slice(1)).get('launch');
     return token && /^[a-f0-9]{32,128}$/i.test(token) ? token : undefined;
   } catch { return undefined; }
 }
+const desktopLaunchToken = readLaunchToken();
 export function bootstrap() {
-  const token = launchToken(), headers = token ? { 'x-harness-launch': token } : undefined;
+  const headers = desktopLaunchToken ? { 'x-harness-launch': desktopLaunchToken } : undefined;
   return bootstrapPromise ??= fetch('/api/bootstrap', { credentials: 'same-origin', ...(headers ? { headers } : {}) }).then(readSchema(bootstrapSchema)).then(value => { csrfToken = value.csrfToken; if (value.widgetOrigin) widgetOrigin = value.widgetOrigin; }).catch(error => { bootstrapPromise = undefined; throw error; });
 }
 
@@ -112,31 +141,96 @@ export async function authenticated(send: () => Promise<Response>) {
   return response;
 }
 
-export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean): Promise<CommandReceipt> {
+export async function command(type: string, payload: Record<string, unknown> = {}, threadId?: string, commandId: string = crypto.randomUUID(), isCurrent?: () => boolean, signal?: AbortSignal): Promise<CommandReceipt> {
   await bootstrap();
   const command: HostCommand = { id: commandId, type, payload, ...(threadId ? { threadId } : {}) };
   const body = JSON.stringify(command);
   const send = () => {
     if (isCurrent && !isCurrent()) throw Error('The command owner changed. Retry from the current view.');
-    return fetch('/api/commands', { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body });
+    return fetch('/api/commands', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body });
   };
   const response = await authenticated(async () => { try { return await send(); } catch { return send(); } });
   return readSchema(commandReceiptSchema)(response) as Promise<CommandReceipt>;
 }
 
+/** Binds one command id to an unchanged in-flight command so a retry after an
+    ambiguous transport failure resolves to the host-recorded receipt instead
+    of executing a second write. A changed command always issues a fresh id —
+    the host rejects a reused id under a different body. settle() releases the
+    identity once the outcome is known. */
+export function commandIdentity() {
+  let pending: { body: string; id: string } | undefined;
+  return {
+    issue(command: { type: string; threadId?: string; payload: Record<string, unknown> }) {
+      const body = JSON.stringify(command);
+      if (pending?.body !== body) pending = { body, id: crypto.randomUUID() };
+      return pending.id;
+    },
+    settle() { pending = undefined; },
+  };
+}
+
 export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);
-export const getShellSettings = () => authenticated(() => fetch('/api/shell-settings', { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(shellSettingsSchema)) as Promise<Pick<Snapshot['settings'],'theme'|'preferences'>>;
-export interface ComposerPrediction { suggestion: string | null; replyId: string; modelId: string }
-export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal) {
+export const getShellSettings = () => authenticated(() => fetch('/api/shell-settings', { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(shellSettingsSchema)) as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
+export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal): Promise<ComposerPredictionResult> {
   return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
 }
-export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillDetail>);};
-export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(read<import('../../../packages/contracts/skills.ts').SkillProposal>);
-export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget) => {
+const composerEnhanceUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: z.boolean(), usage: composerEnhanceUsageSchema.optional() });
+export type ComposerEnhanceResult = z.infer<typeof composerEnhanceSchema>;
+export interface ComposerEnhanceInput { draft: string; target: { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string } }
+export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<ComposerEnhanceResult> {
+  return authenticated(() => fetch('/api/composer-enhance', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerEnhanceSchema));
+}
+export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillDetailResponseSchema)).then(value=>value as SkillDetail);};
+export const getSkillProposal=(id:string)=>authenticated(()=>fetch(`/api/skill-proposals/${encodeURIComponent(id)}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillProposalResponseSchema)).then(value=>value as SkillProposal);
+// Catalog reads are deduplicated app-wide while in flight: every composer, Settings and
+// background surface asks for the same binding's catalog, and uncoordinated effect refires
+// once fired 45 requests in a single test — well past the server's per-session budget of 30.
+// The binding state is part of the key because the catalog a conversation is offered narrows
+// to its account/provider once the first send binds it. A caller's abort detaches only its
+// own view of the shared read: siblings still awaiting it are unaffected. Entries evict as
+// soon as the read settles, so retries after a failure always reach the network.
+type ModelsRead={promise:Promise<{models:ModelInfo[];error?:string}>;controller:AbortController;waiting:number};
+const modelsReads = new Map<string, ModelsRead>();
+export const getModels = (refresh = false, threadId?: string, signal?: AbortSignal, target?:AccountAuthTarget, binding?: string) => {
   const query = new URLSearchParams({ ...(refresh ? { refresh: '1' } : {}), ...(threadId ? { threadId } : {}), ...(target?{providerId:target.providerId,accountId:target.accountId??''}:{}) }).toString();
-  return authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+  const key = `${query}|${binding ?? ''}`;
+  let entry = modelsReads.get(key);
+  if (!entry) {
+    const controller = new AbortController();
+    const promise = authenticated(() => fetch(`/api/models${query ? `?${query}` : ''}`, { credentials: 'same-origin', cache: 'no-store', signal: controller.signal })).then(readSchema(modelsResponseSchema)) as Promise<{ models: ModelInfo[]; error?: string }>;
+    entry = { promise, controller, waiting: 0 };
+    modelsReads.set(key, entry);
+    const cleanup = () => { if (modelsReads.get(key) === entry) modelsReads.delete(key); };
+    promise.then(cleanup, cleanup);
+  }
+  const read = entry;
+  read.waiting++;
+  let released = false;
+  const release = () => {
+    if (released) return;
+    released = true;
+    read.waiting--;
+    if (read.waiting === 0 && modelsReads.get(key) === read) read.controller.abort();
+  };
+  if (!signal) {
+    read.promise.then(release, release);
+    return read.promise;
+  }
+  return new Promise<{ models: ModelInfo[]; error?: string }>((resolve, reject) => {
+    const aborted = () => { release(); reject(new DOMException('The read was aborted.', 'AbortError')); };
+    if (signal.aborted) { aborted(); return; }
+    const onAbort = () => aborted();
+    signal.addEventListener('abort', onAbort, { once: true });
+    read.promise.then(
+      value => { signal.removeEventListener('abort', onAbort); release(); if (signal.aborted) reject(new DOMException('The read was aborted.', 'AbortError')); else resolve(value); },
+      cause => { signal.removeEventListener('abort', onAbort); release(); reject(cause); },
+    );
+  });
 };
-export interface ResourceTree { path: string; entries: { name: string; path: string; kind: 'file' | 'directory'; bytes: number }[]; truncated: boolean }
 export const getResourceTree = (id: string, path = '', signal?: AbortSignal) => authenticated(() => fetch(`/api/resources/${encodeURIComponent(id)}/tree${path ? '?path=' + encodeURIComponent(path) : ''}`, { credentials: 'same-origin', cache: 'no-store', signal })).then(readSchema(resourceTreeSchema));
 export const getThreadMessages = (id: string, beforeId?: string, limit = 300) => {
   const query = new URLSearchParams({ ...(beforeId ? { beforeId } : {}), limit: String(limit) }).toString();
@@ -175,7 +269,7 @@ export const getCredentialSlot=(scope:CredentialScope,key:string)=>authenticated
 export const saveCredentialSlot=(scope:CredentialScope,key:string,token:string,version:number)=>authenticated(()=>fetch(credentialPath(scope,key),{method:'PUT',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({threadId:scope.threadId,artifactRevision:scope.revision,token,version})})).then(readSchema(credentialMetadataSchema));
 export const removeCredentialSlot=(scope:CredentialScope,key:string,version:number)=>authenticated(()=>fetch(credentialPath(scope,key),{method:'DELETE',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({threadId:scope.threadId,artifactRevision:scope.revision,version})})).then(readSchema(credentialMetadataSchema));
 
-export function subscribe(after: number, accept: (event: WorkspaceEvent) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
+export function subscribe(after: number, accept: (event: WorkspaceEvent | null) => void, connectivity: (online: boolean) => void, reconnect: () => Promise<void> = async () => {}) {
   const desktop=window.harnessDesktop;
   if(desktop?.onWorkspaceChanged){
     let closed=false,pending=false,again=false,connected=true,retry=250,timer:ReturnType<typeof setTimeout>|undefined;
@@ -199,8 +293,20 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
   let sequence = after;
   const receive = (message: MessageEvent<string>) => {
     try {
-      const event = JSON.parse(message.data) as WorkspaceEvent;
-      if (!Number.isSafeInteger(event.seq) || event.seq <= sequence) return;
+      const value = JSON.parse(message.data) as unknown;
+      const parsed = workspaceEventSchema.safeParse(value);
+      if (!parsed.success) {
+        // A sequence-bearing malformed envelope is acknowledged so replay cannot
+        // loop forever, but it never enters state. The null signal requests one
+        // coalesced snapshot resync from the caller instead.
+        const seq = (value as { seq?: unknown } | null)?.seq;
+        if (!Number.isSafeInteger(seq) || (seq as number) <= sequence) return;
+        sequence = seq as number;
+        accept(null);
+        return;
+      }
+      const event = parsed.data as WorkspaceEvent;
+      if (event.seq <= sequence) return;
       sequence = event.seq;
       accept(event);
     } catch { /* An invalid event cannot replace the last durable snapshot. */ }
@@ -234,6 +340,9 @@ export function subscribe(after: number, accept: (event: WorkspaceEvent) => void
 export interface ToolEffectRecord {
   effectId: string;
   invocationId: string;
+  attemptId: number;
+  parentInvocationId: string | null;
+  threadId: string;
   toolId: string;
   state: string;
   publicRedactedSummary: string;
@@ -246,12 +355,12 @@ export interface ToolEffectRecord {
   transitions: { from: string | null; to: string; at: string; note?: string }[];
   outcome?: { value?: unknown; error?: string };
 }
-export interface ToolEffectApproval { approvalId: string; operationId: string; expiresAt: string; issuedAt: string; remainingUses: number; issuer: string }
+export interface ToolEffectApproval { approvalId: string; operationId: string; owner: { threadId: string; runId: string | null; epoch: number; projectId: string | null; workspaceId: string | null; accountBinding: string | null }; targetPreconditions: string[]; expiresAt: string; issuedAt: string; remainingUses: number; issuer: string }
 export interface ToolEffectObservation { effect: ToolEffectRecord | null; approval: ToolEffectApproval | null; freshness: 'CURRENT' | 'STALE' | 'INDETERMINATE'; coverage: string[] }
 export const getToolEffectObservation = async (threadId: string, invocationId: string): Promise<ToolEffectObservation> => {
-  const context = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })).then(read<{ scopeKey: string; coverage: string[] }>);
+  const context = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}`, { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(toolEffectContextResponseSchema));
   try {
-    const observation = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}/observations?` + new URLSearchParams({ scopeKey: context.scopeKey, invocationId }), { credentials: 'same-origin', cache: 'no-store' })).then(read<{ effect: ToolEffectRecord; approval: ToolEffectApproval | null; freshness: ToolEffectObservation['freshness'] }>);
+    const observation = await authenticated(() => fetch(`/api/tool-effects/${encodeURIComponent(threadId)}/observations?` + new URLSearchParams({ scopeKey: context.scopeKey, invocationId }), { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(toolEffectObservationResponseSchema)).then(value=>value as {effect: ToolEffectRecord; approval: ToolEffectApproval | null; freshness: ToolEffectObservation['freshness']});
     return { ...observation, coverage: context.coverage };
   } catch (error) {
     if (error instanceof ApiError && error.code === 'NOT_FOUND')
@@ -259,3 +368,8 @@ export const getToolEffectObservation = async (threadId: string, invocationId: s
     throw error;
   }
 };
+
+// #1531 T05 — profile network proxy management (authenticated, no-store).
+export const getNetworkProxy=()=>authenticated(()=>fetch('/api/network-proxy',{credentials:'same-origin',cache:'no-store',redirect:'error'})).then(readSchema(networkProxyPublicStateSchema));
+export const saveNetworkProxy=(input:NetworkProxySave)=>authenticated(()=>fetch('/api/network-proxy',{method:'PUT',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(input)})).then(readSchema(networkProxyPublicStateSchema));
+export const removeNetworkProxy=(input:NetworkProxyDelete)=>authenticated(()=>fetch('/api/network-proxy',{method:'DELETE',credentials:'same-origin',cache:'no-store',redirect:'error',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify(input)})).then(readSchema(networkProxyPublicStateSchema));

@@ -25,6 +25,23 @@ describe('settings registry search (T06)',()=>{
  it('matches the section label like the rendered search',()=>{
   expect(ids('keyboard')).toContain('harness-keybinding-search');
  });
+ it('finds nested buttons, disclosures and field labels named in the settings plan',()=>{
+  expect(ids('terminal','browser')).toContain('connect-from-terminal');
+  expect(ids('save rules')).toContain('agent-file-save-rules');
+  expect(ids('runtime')).toContain('runtime-setup-details');
+  for(const id of ['environment-variable-name','environment-variable-value','environment-save-variable'])expect(ids('variable')).toContain(id);
+ });
+ it('finds exact rendered nested control labels',()=>{
+  for(const [query,id] of [
+   ['Environment variables and advanced runtime settings','environment-variables'],
+   ['Deny rules (one pattern per line)','agent-file-deny-rules'],
+   ['Automatic learning reviews','skill-automatic-learning-reviews'],
+   ['Review after model iterations','skill-review-after-model-iterations'],
+   ['Require approval for agent writes','skill-require-approval-for-agent-writes'],
+   ['Idle curation','skill-idle-curation'],
+  ] as const)expect(ids(query)).toContain(id);
+  for(const color of ['blue','violet','cyan','orange','rose','green'])expect(ids(`${color} accent`)).toContain(`appearance-${color}-accent`);
+ });
  it('scopes rows by platform',()=>{
   const scoped:SupportedSettingRow[]=[
    {id:'all-row',title:'Everywhere',section:'general',terms:'',group:'Basics',targetId:'all-row',platform:'all',sectionLabel:'General'},

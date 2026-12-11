@@ -38,11 +38,12 @@ function GrantSelection({
 	const active = grants.some((item) => item.id === resourceId)
 		? resourceId
 		: (grants[0]?.id ?? "");
+	const activeGrant = grants.find((grant) => grant.id === active);
 	const selector = (
 		<label className="files-grant-selector">
 			<span className="sr-only">Granted resource</span>
 			<Select
-				aria-label="Granted resource"
+				aria-label={`${activeGrant?.label ?? "No granted resources"}, granted resource`}
 				value={active}
 				onValueChange={setResourceId}
 				disabled={!grants.length}

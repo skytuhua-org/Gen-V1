@@ -1,12 +1,10 @@
 import {
 	useCallback,
 	useEffect,
-	useLayoutEffect,
 	useMemo,
 	useRef,
 	useState,
 } from "react";
-import type { CSSProperties, PointerEvent as ReactPointerEvent } from "react";
 import manifest from "../plugin.json";
 import { runtime } from "./runtime";
 import {
@@ -16,8 +14,9 @@ import {
 	type VisualDocumentRecord,
 	VISUAL_LIMITS,
 } from "./contracts";
-import { diagramLayout, exampleDiagram, nodeColors } from "./diagram";
+import { exampleDiagram, nodeColors } from "./diagram";
 import { prepareVisualDraft } from "./draft";
+import { VisualCanvas } from "./visual-canvas";
 import "./visuals.css";
 
 const host = runtime!;
@@ -35,277 +34,6 @@ host.registerPlugin(manifest, {
 	},
 });
 type Receipt = { documentId: string; revision: number; requestId: string };
-function VisualCanvas({
-	document,
-	selected,
-	select,
-}: {
-	document: DiagramDocument;
-	selected: string;
-	select: (id: string) => void;
-}) {
-	const layout = useMemo(() => diagramLayout(document), [document]),
-		viewportRef = useRef<HTMLDivElement>(null),
-		autoFit = useRef(true),
-		[view, setView] = useState({ x: 12, y: 12, zoom: 1 });
-	const viewRef = useRef(view);
-	viewRef.current = view;
-	const fit = useCallback(() => {
-		const rect = viewportRef.current?.getBoundingClientRect();
-		if (rect && rect.width > 0 && rect.height > 0)
-			setView({
-				x: 16,
-				y: 16,
-				zoom: Math.max(
-					0.2,
-					Math.min(
-						1.5,
-						(rect.width - 32) / layout.width,
-						(rect.height - 32) / layout.height,
-					),
-				),
-			});
-	}, [layout.width, layout.height]);
-	useLayoutEffect(() => {
-		autoFit.current = true;
-		fit();
-		const observer = new ResizeObserver(() => {
-			if (autoFit.current) fit();
-		});
-		if (viewportRef.current) observer.observe(viewportRef.current);
-		return () => observer.disconnect();
-	}, [fit, document]);
-	useEffect(() => {
-		const element = viewportRef.current;
-		if (!element) return;
-		const wheel = (event: WheelEvent) => {
-			event.preventDefault();
-			autoFit.current = false;
-			const rect = element.getBoundingClientRect(),
-				x = event.clientX - rect.left,
-				y = event.clientY - rect.top;
-			setView((value) => {
-				const zoom = Math.max(
-					0.2,
-					Math.min(2.5, value.zoom * Math.exp(-event.deltaY * 0.001)),
-				);
-				return {
-					zoom,
-					x: x - ((x - value.x) * zoom) / value.zoom,
-					y: y - ((y - value.y) * zoom) / value.zoom,
-				};
-			});
-		};
-		element.addEventListener("wheel", wheel, { passive: false });
-		return () => element.removeEventListener("wheel", wheel);
-	}, []);
-	function pan(event: ReactPointerEvent<HTMLDivElement>) {
-		if (
-			event.button !== 0 ||
-			(event.target as Element).closest('button,[role="button"]')
-		)
-			return;
-		const element = event.currentTarget,
-			initial = viewRef.current,
-			start = { x: event.clientX, y: event.clientY };
-		autoFit.current = false;
-		element.setPointerCapture(event.pointerId);
-		const move = (next: PointerEvent) =>
-			setView({
-				...initial,
-				x: initial.x + next.clientX - start.x,
-				y: initial.y + next.clientY - start.y,
-			});
-		const end = () => {
-			element.removeEventListener("pointermove", move);
-			element.removeEventListener("pointerup", end);
-			element.removeEventListener("pointercancel", cancel);
-			element.removeEventListener("lostpointercapture", cancel);
-		};
-		const cancel = () => {
-			setView(initial);
-			end();
-		};
-		element.addEventListener("pointermove", move);
-		element.addEventListener("pointerup", end);
-		element.addEventListener("pointercancel", cancel);
-		element.addEventListener("lostpointercapture", cancel);
-	}
-	return (
-		<section className="pv-canvas" aria-label={document.title}>
-			<div className="pv-canvas-tools">
-				<span>
-					{document.kind === "dependencies"
-						? "Dependency map"
-						: document.kind === "flow"
-							? "System flow"
-							: document.kind === "timeline"
-								? "Timeline"
-								: "Architecture"}
-				</span>
-				<button
-					onClick={() => {
-						autoFit.current = true;
-						fit();
-					}}
-				>
-					Fit
-				</button>
-				<button
-					aria-label="Zoom out diagram"
-					onClick={() => {
-						autoFit.current = false;
-						setView((value) => ({
-							...value,
-							zoom: Math.max(0.2, value.zoom - 0.1),
-						}));
-					}}
-				>
-					−
-				</button>
-				<span>{Math.round(view.zoom * 100)}%</span>
-				<button
-					aria-label="Zoom in diagram"
-					onClick={() => {
-						autoFit.current = false;
-						setView((value) => ({
-							...value,
-							zoom: Math.min(2.5, value.zoom + 0.1),
-						}));
-					}}
-				>
-					+
-				</button>
-			</div>
-			<div className="pv-canvas-viewport" ref={viewportRef} onPointerDown={pan}>
-				<div
-					className="pv-world"
-					style={{
-						width: layout.width,
-						height: layout.height,
-						transform: `translate(${view.x}px,${view.y}px) scale(${view.zoom})`,
-					}}
-				>
-					<svg
-						width={layout.width}
-						height={layout.height}
-						className="pv-connections"
-						aria-label="Diagram relationships"
-					>
-						<defs>
-							<marker
-								id="pv-arrow"
-								viewBox="0 0 10 10"
-								refX="9"
-								refY="5"
-								markerWidth="7"
-								markerHeight="7"
-								orient="auto-start-reverse"
-							>
-								<path d="M0 0 10 5 0 10Z" fill="currentColor" />
-							</marker>
-						</defs>
-						{layout.timeRange && (
-							<g className="pv-time-axis">
-								<path d="M130 28H930" />
-								<text x="130" y="18">
-									{layout.timeRange.start} {document.timeUnit ?? "units"}
-								</text>
-								<text x="930" y="18" textAnchor="end">
-									{layout.timeRange.end} {document.timeUnit ?? "units"}
-								</text>
-							</g>
-						)}
-						{document.edges.map((edge) => {
-							const a = layout.nodes[edge.from],
-								b = layout.nodes[edge.to],
-								path = `M${a.x + a.width},${a.y + a.height / 2} C${a.x + a.width + 50},${a.y + a.height / 2} ${b.x - 50},${b.y + b.height / 2} ${b.x},${b.y + b.height / 2}`;
-							return (
-								<g
-									key={edge.id}
-									className={
-										selected === "edge:" + edge.id ? "is-selected" : ""
-									}
-								>
-									<path d={path} markerEnd="url(#pv-arrow)" />
-									<path
-										className="pv-edge-hit"
-										d={path}
-										role="button"
-										tabIndex={0}
-										aria-label={`${document.nodes.find((node) => node.id === edge.from)?.label} ${edge.label || "connects to"} ${document.nodes.find((node) => node.id === edge.to)?.label}`}
-										onClick={() => select("edge:" + edge.id)}
-										onKeyDown={(event) => {
-											if (event.key === "Enter" || event.key === " ") {
-												event.preventDefault();
-												select("edge:" + edge.id);
-											}
-										}}
-									/>
-									{edge.label && (
-										<text
-											x={(a.x + a.width + b.x) / 2}
-											y={(a.y + a.height / 2 + b.y + b.height / 2) / 2 - 8}
-										>
-											{edge.label}
-										</text>
-									)}
-								</g>
-							);
-						})}
-					</svg>
-					{document.nodes.map((node) => {
-						const rect = layout.nodes[node.id];
-						return (
-							<button
-								key={node.id}
-								className={
-									"pv-node" +
-									(document.kind === "timeline" ? " pv-timeline-node" : "") +
-									(selected === "node:" + node.id ? " is-selected" : "")
-								}
-								style={
-									{
-										left: rect.x,
-										top: rect.y,
-										width: rect.width,
-										height: rect.height,
-										"--node-color": nodeColors[node.kind],
-									} as CSSProperties
-								}
-								onClick={() => select("node:" + node.id)}
-								aria-pressed={selected === "node:" + node.id}
-								title={node.label}
-							>
-								<span className="pv-node-kind" aria-hidden="true">
-									{node.kind === "data"
-										? "▱"
-										: node.kind === "actor"
-											? "◉"
-											: node.kind === "event"
-												? "◆"
-												: "◇"}
-								</span>
-								<strong>{node.label}</strong>
-								{document.kind !== "timeline" && <small>{node.kind}</small>}
-							</button>
-						);
-					})}
-				</div>
-			</div>
-			<div className="pv-legend">
-				{[...new Set(document.nodes.map((node) => node.kind))].map((kind) => (
-					<span key={kind}>
-						<i style={{ background: nodeColors[kind] }} />
-						{kind}
-					</span>
-				))}
-				<small>Structure and supplied sources · no live status inferred</small>
-			</div>
-		</section>
-	);
-}
-
 function App() {
 	const initial = useMemo(() => exampleDiagram("architecture"), []),
 		[diagram, setDiagram] = useState(initial),
@@ -334,10 +62,24 @@ function App() {
 		hasEdits = useRef(false),
 		file = useRef<HTMLInputElement>(null),
 		exportButton = useRef<HTMLButtonElement>(null),
-		exportInput = useRef<HTMLTextAreaElement>(null);
+		exportInput = useRef<HTMLTextAreaElement>(null),
+		editButton = useRef<HTMLButtonElement>(null),
+		jsonEditor = useRef<HTMLTextAreaElement>(null),
+		examplesSummary = useRef<HTMLElement>(null),
+		replaceReturn = useRef<HTMLElement | null>(null),
+		keepEditing = useRef<HTMLButtonElement>(null);
 	useEffect(() => {
 		if (exportText !== undefined) exportInput.current?.focus();
 	}, [exportText]);
+	useEffect(() => {
+		if (!pendingReplace) return;
+		replaceReturn.current =
+			document.activeElement instanceof HTMLElement
+				? document.activeElement
+				: null;
+		const frame = requestAnimationFrame(() => keepEditing.current?.focus());
+		return () => cancelAnimationFrame(frame);
+	}, [pendingReplace]);
 	// Host presentation is hide-only: a persisted dismissal never reopens the intro.
 	useEffect(
 		() =>
@@ -506,18 +248,35 @@ function App() {
 			void enqueue("draft", latest.current).catch(() => {});
 		}, 250);
 	}
-	function stage(value: DiagramDocument) {
+	function closeReplace() {
+		setPendingReplace(undefined);
+		requestAnimationFrame(() => {
+			const target = replaceReturn.current;
+			if (target?.isConnected) target.focus();
+			else examplesSummary.current?.focus();
+		});
+	}
+	function closeReplacement() {
+		if (!pendingReplace || !stage(pendingReplace)) return;
+		requestAnimationFrame(() => {
+			if (editing) jsonEditor.current?.focus();
+			else editButton.current?.focus();
+		});
+	}
+	function stage(value: DiagramDocument): boolean {
 		try {
 			const prepared = prepareVisualDraft(value);
-			if (!readyRef.current || unconfirmed.current) return;
+			if (!readyRef.current || unconfirmed.current) return false;
 			acceptEdit(prepared.text, prepared);
 			setPendingReplace(undefined);
+			return true;
 		} catch (cause) {
 			setError(
 				cause instanceof Error
 					? cause.message
 					: "The diagram could not be staged.",
 			);
+			return false;
 		}
 	}
 	function propose(value: DiagramDocument) {
@@ -649,7 +408,7 @@ function App() {
 			unconfirmed.current = undefined;
 			setError("");
 			setWriteFailed(false);
-			setStatus("Saved revision recovered ? your local draft is kept");
+			setStatus("Saved revision recovered. Your local draft is kept.");
 		} catch (cause) {
 			setError(
 				cause instanceof Error
@@ -700,6 +459,7 @@ function App() {
 					Import JSON
 				</button>
 				<button
+					ref={editButton}
 					disabled={!ready}
 					onClick={() => setEditing(!editing)}
 					aria-expanded={editing}
@@ -748,7 +508,7 @@ function App() {
 					</button>
 				)}
 				<details>
-					<summary>Examples</summary>
+					<summary ref={examplesSummary}>Examples</summary>
 					<div>
 						{(
 							["architecture", "dependencies", "flow", "timeline"] as const
@@ -790,6 +550,7 @@ function App() {
 						<section className="pv-editor">
 							<label htmlFor="pv-json">Structured diagram JSON</label>
 							<textarea
+								ref={jsonEditor}
 								id="pv-json"
 								spellCheck={false}
 								value={text}
@@ -964,17 +725,37 @@ function App() {
 						role="dialog"
 						aria-modal="true"
 						aria-labelledby="pv-replace-title"
+						aria-describedby="pv-replace-copy"
 						className="pv-dialog"
+						onKeyDown={(event) => {
+							if (event.key === "Escape") {
+								event.preventDefault();
+								event.stopPropagation();
+								closeReplace();
+							} else if (event.key === "Tab") {
+								const controls =
+										event.currentTarget.querySelectorAll<HTMLElement>("button"),
+									first = controls[0],
+									last = controls[controls.length - 1];
+								if (event.shiftKey && document.activeElement === first) {
+									event.preventDefault();
+									last?.focus();
+								} else if (!event.shiftKey && document.activeElement === last) {
+									event.preventDefault();
+									first?.focus();
+								}
+							}
+						}}
 					>
 						<h2 id="pv-replace-title">Replace the current draft?</h2>
-						<p>
+						<p id="pv-replace-copy">
 							The committed document stays unchanged until you save. Export the
 							current draft first if you want another copy.
 						</p>
-						<button onClick={() => setPendingReplace(undefined)}>
+						<button ref={keepEditing} onClick={closeReplace}>
 							Keep editing
 						</button>
-						<button onClick={() => stage(pendingReplace)}>Replace draft</button>
+						<button onClick={closeReplacement}>Replace draft</button>
 					</section>
 				</div>
 			)}

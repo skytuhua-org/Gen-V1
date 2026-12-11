@@ -6,5 +6,5 @@ import isolated from './vite.config';
 const root = resolve(import.meta.dirname, '../..');
 export default defineConfig({
   ...isolated, cacheDir: resolve(root, '.harness-hook-settings/node_modules/.vite'),
-  server: {...isolated.server, port: 5795, strictPort: true, fs: {allow: [root, realpathSync(resolve(root, 'node_modules'))]}},
+  server: {...isolated.server, port: 5797, strictPort: true, fs: {allow: [root, realpathSync(resolve(root, 'node_modules'))]}},
 });

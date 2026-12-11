@@ -34,6 +34,14 @@ it('enumerates every page, keeps colliding names distinct, and exposes metadata 
  expect(await all(repo)).toEqual(entries);
 });
 
+it.each(['skill','skillVersion'] as const)('fails closed when harness %s evidence contradicts SQL custody',async(kind)=>{
+ const f=await fixture(),store=new Store(join(f.root,'data'));cleanups.push(async()=>store.close());
+ store.internal('test.seed',null,()=>applySkillOperations(store,[{action:'create',name:'procedure',baseRevision:0,description:'Procedure',content:'First'}],{kind:'user'}));
+ const key=kind==='skill'?'procedure':'procedure@1',saved=store.get<unknown>(kind,key);
+ store.internal('test.foreign-custody','foreign-thread',()=>store.put(kind,key,'foreign-thread',saved));
+ await expect(new SkillCatalogRepository([harnessCatalog(store)]).list()).rejects.toMatchObject({code:'SKILL_CATALOG_STORE_INVALID'});
+});
+
 it('pins exact bytes and supporting-file custody, rejecting edits even when size and display name stay equal',async()=>{
  const f=await fixture(),path=await f.skill('multi word name','A description','body','first');
  const first=(await f.repo.list()).skills[0];expect(first.files).toBe(2);expect(first.ref).toMatchObject({sourceId:'personal:test',digest:expect.stringMatching(/^[a-f0-9]{64}$/)});
@@ -182,4 +190,12 @@ it('requires composition to supply the installed registry instead of guessing a 
  const f=await fixture(),store=new Store(join(f.root,'data'));cleanups.push(async()=>store.close());
  const page=await createPersonalSkillCatalog(store,{personalRoots:[],bundleRoot:join(f.root,'absent')}).list();
  expect(page.sources.find(s=>s.id==='app:registry')?.availability).toEqual({status:'unavailable',reason:'unsupported'});
+});
+
+it('fails closed when project catalog thread evidence contradicts SQL custody',async()=>{
+ const f=await fixture(),store=new Store(join(f.root,'custody-data'));cleanups.push(async()=>store.close());
+ const project=join(f.root,'project');await mkdir(project,{recursive:true});const info=await lstat(project,{bigint:true});
+ store.internal('test.seed',null,()=>{store.put('workspaceProject','project',null,{id:'project',name:'Connected',authority:{kind:'local'},createdAt:new Date().toISOString()});store.put('workspaceProjectRoot','project',null,{path:project,identity:{dev:String(info.dev),ino:String(info.ino)}});store.put('thread','thread','foreign',{id:'thread',kind:'main',projectId:'project'});});
+ const repo=new SkillCatalogRepository([projectCatalog(store)]);
+ await expect(repo.list({threadId:'thread'})).rejects.toMatchObject({code:'WORKSPACE_CUSTODY_STORE_INVALID'});
 });

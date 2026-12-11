@@ -1,15 +1,35 @@
 import {randomUUID} from 'node:crypto';
-import {fstatSync,lstatSync,readFileSync,type BigIntStats} from 'node:fs';
-import {lstat,readFile,realpath} from 'node:fs/promises';
+import {fstatSync,lstatSync,type BigIntStats} from 'node:fs';
+import {lstat,realpath} from 'node:fs/promises';
 import {Socket} from 'node:net';
 import {posix} from 'node:path';
+import {z} from 'zod';
 import {HarnessError} from '../contracts/index.ts';
 import type {GuardEntry} from './file-access.ts';
+import {readLinuxProcText,readLinuxProcTextSync} from './linux-proc-file.ts';
 
 type DirectoryPath={path:string;leaf:boolean;dev?:string;ino?:string;empty?:boolean;tree?:boolean;readOnly?:boolean;allowChildWrites?:boolean;childWriteRoot?:string;gitMetadataImport?:boolean};
-interface Session {rpc(request:Record<string,unknown>):Promise<readonly GuardEntry[]>;readonly exited:boolean;faulted:boolean;loss:Set<()=>void>}
+const linuxGuardManifestEntrySchema=z.strictObject({
+ path:z.string().min(1).max(4096),
+ directory:z.boolean(),
+ dev:z.string().regex(/^\d{1,20}$/),
+ ino:z.string().regex(/^\d{1,20}$/),
+ size:z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+});
+/** Validate broker manifest entries before any path/custody evidence is frozen or interpreted. */
+export function linuxGuardManifestEntriesLimit(paths:readonly Pick<DirectoryPath,'tree'|'gitMetadataImport'>[]):number{
+ return paths.reduce((total,path)=>total+(path.tree?(path.gitMetadataImport?100000:10000):0),0);
+}
+export function parseLinuxGuardManifestEntries(value:unknown,root:string,tree:boolean,entriesLimit:number):readonly GuardEntry[]|null{
+ const parsed=z.array(linuxGuardManifestEntrySchema).max(entriesLimit).safeParse(value);
+ if(!parsed.success||(!tree&&parsed.data.length))return null;
+ for(const entry of parsed.data)if(entry.path.includes('\0')||!posix.isAbsolute(entry.path)||posix.normalize(entry.path)!==entry.path||!within(root,entry.path))return null;
+ return Object.freeze(parsed.data.map(entry=>Object.freeze(entry)));
+}
+interface Session {rpc(request:Record<string,unknown>):Promise<readonly GuardEntry[]>;readonly exited:boolean;readonly faulted:boolean;loss:Set<()=>void>}
 const denied=()=>new HarnessError('CAPABILITY_DENIED','File access check failed — the folder could not be opened safely for this action');
 const within=(root:string,path:string)=>path===root||path.startsWith(root+'/');
+const LINUX_STATUS_MAX_BYTES=64*1024,LINUX_UID_MAP_MAX_BYTES=16*1024,LINUX_MOUNTINFO_MAX_BYTES=4*1024*1024;
 export function validateLinuxDirectoryPaths(paths:DirectoryPath[],root:string){
  if(!paths.length||paths.length>256)throw denied();
  for(const path of paths){
@@ -25,7 +45,7 @@ export function validateLinuxDirectoryPaths(paths:DirectoryPath[],root:string){
 /** Verify the OS boundary, not an environment assertion or broker promise. */
 async function kernelBoundary(root:string,paths:DirectoryPath[]){
  const uid=process.geteuid?.();if(!uid)throw denied();
- const [status,mapping,mounts,info,actual]=await Promise.all([readFile('/proc/self/status','utf8'),readFile('/proc/self/uid_map','utf8'),readFile('/proc/self/mountinfo','utf8'),lstat(root,{bigint:true}),realpath(root)]);
+ const [status,mapping,mounts,info,actual]=await Promise.all([readLinuxProcText('/proc/self/status',LINUX_STATUS_MAX_BYTES),readLinuxProcText('/proc/self/uid_map',LINUX_UID_MAP_MAX_BYTES),readLinuxProcText('/proc/self/mountinfo',LINUX_MOUNTINFO_MAX_BYTES),lstat(root,{bigint:true}),realpath(root)]);
  if(!/^0\s+0\s+4294967295$/.test(mapping.trim())||!/^NoNewPrivs:\s+1$/m.test(status)||['CapEff','CapPrm','CapBnd','CapAmb'].some(name=>!new RegExp('^'+name+':\\s+0+$','m').test(status)))throw denied();
  const backing=fstatSync(4,{bigint:true});
  if(actual!==root||!backing.isDirectory()||!info.isDirectory()||info.isSymbolicLink()||info.dev!==backing.dev||info.ino!==backing.ino||info.uid!==BigInt(uid)||backing.uid===info.uid||backing.uid===0n||info.mode&0o077n)throw denied();
@@ -86,7 +106,7 @@ function connect(){return broker??=(async()=>{
     if(error)reject(mutation?uncertain():error);
     else if(!result||result.id!==value.id)reject(mutation?uncertain():denied());
     else if(result.error==='CREDENTIAL_BARRIER_UNCERTAIN'){faulted=true;reject(uncertain());}
-    else if(result.error){faulted=true;const message=typeof result.message==='string'&&result.message.length&&result.message.length<512&&!result.message.includes('/')&&!result.message.includes('\0')?result.message:undefined;reject(new HarnessError(result.error==='RESOURCE_LIMIT'?'RESOURCE_LIMIT':'CAPABILITY_DENIED',message??'File access check failed — the folder could not be opened safely for this action'));}
+    else if(result.error){const message=typeof result.message==='string'&&result.message.length&&result.message.length<512&&!result.message.includes('/')&&!result.message.includes('\0')?result.message:undefined;const precondition=message!==undefined&&/Replacement destination (?:bytes|identity) changed/.test(message);reject(new HarnessError(result.error==='RESOURCE_LIMIT'?'RESOURCE_LIMIT':precondition?'PRECONDITION_FAILED':'CAPABILITY_DENIED',message??'File access check failed — the folder could not be opened safely for this action'));}
     else{reply=result;accept();}
    }
    pending=finish;pendingLimit=metadataImport?64*1024*1024:value.command==='acquire'&&Array.isArray(value.paths)&&(value.paths as DirectoryPath[]).some(path=>path.tree)?16*1024*1024:65536;
@@ -95,20 +115,31 @@ function connect(){return broker??=(async()=>{
  }
  const hello=await request({command:'hello',id:randomUUID()});
  if(hello.protocol!=='gen-linux-directory-guard.v1'||hello.root!==root)throw denied();
- const session:Session={get exited(){return ended;},get faulted(){return faulted;},set faulted(value:boolean){faulted=value;},loss,async rpc(value){
+ const session:Session={get exited(){return ended;},get faulted(){return faulted;},loss,async rpc(value){
   if(value.command==='acquire')validateLinuxDirectoryPaths(value.paths as DirectoryPath[],root);
   else if(value.command==='removeOwned')ownedPath(value.path as string,root);
   else if(value.command==='replaceOwned'){ownedPath(value.source as string,root);ownedPath(value.destination as string,root);if(posix.dirname(value.source as string)!==posix.dirname(value.destination as string))throw denied();}
   else if(value.command!=='release')throw denied();
   const reply=await request(value);
   if(value.command==='acquire'){
-   await kernelBoundary(root,value.paths as DirectoryPath[]);
-   if(!Array.isArray(reply.entries)||reply.entries.length>100000||(!(value.paths as DirectoryPath[]).some(path=>path.tree)&&reply.entries.length))throw denied();
-   for(const entry of reply.entries){
-    if(typeof entry!=='object'||entry===null||typeof entry.path!=='string'||typeof entry.directory!=='boolean'||typeof entry.dev!=='string'||!/^\d+$/.test(entry.dev)||typeof entry.ino!=='string'||!/^\d+$/.test(entry.ino)||typeof entry.size!=='number'||!Number.isSafeInteger(entry.size)||entry.size<0)throw denied();
-    Object.freeze(entry);
+   let manifest:readonly GuardEntry[]|undefined;
+   try{
+    await kernelBoundary(root,value.paths as DirectoryPath[]);
+    const paths=value.paths as DirectoryPath[],tree=paths.some(path=>path.tree);
+    const entries=parseLinuxGuardManifestEntries(reply.entries,root,tree,linuxGuardManifestEntriesLimit(paths));
+    if(entries===null)throw denied();
+    manifest=entries;
+   }catch(error){
+    // The broker has already installed this acquisition when post-reply
+    // evidence validation runs. An invalid or over-cap namespace cannot skip
+    // ownership cleanup merely because the caller never received a manifest.
+    try{
+     const released=await request({command:'release',id:value.id});
+     if(!Array.isArray(released.entries)||released.entries.length)throw denied();
+    }catch{faulted=true;throw new HarnessError('LINUX_GUARD_RELEASE_UNCERTAIN','Linux directory guard ownership did not settle. Retain caller custody.');}
+    throw error;
    }
-   return Object.freeze(reply.entries) as readonly GuardEntry[];
+   return manifest!;
   }
   if(!Array.isArray(reply.entries)||reply.entries.length)throw denied();return [];
  }};
@@ -157,7 +188,7 @@ export async function acquireLinuxCredentialReadBarrier(authPath:string,options:
   try{
    const current=lstatSync(parent,{bigint:true});
    if(current.dev!==identity.dev||current.ino!==identity.ino)throw denied();
-   const records=readFileSync('/proc/self/mountinfo','utf8').trim().split('\n').map(line=>{
+   const records=readLinuxProcTextSync('/proc/self/mountinfo',LINUX_MOUNTINFO_MAX_BYTES).trim().split('\n').map(line=>{
     const parts=line.split(' - ')[0]!.split(' ');
     return {id:parts[0]!,path:parts[4]!.replace(/\\(040|011|012|134)/g,(_,code:string)=>String.fromCharCode(parseInt(code,8))),readonly:parts[5]!.split(',').includes('ro')};
    });
@@ -181,10 +212,23 @@ export async function acquireLinuxCredentialReadBarrier(authPath:string,options:
 
 export async function withLinuxDirectoryGuard<T>(paths:DirectoryPath[],signal:AbortSignal,action:(session:Session,manifest:readonly GuardEntry[])=>Promise<T>,onLoss?:()=>void):Promise<T>{
  signal.throwIfAborted();const {session}=await connect();const id=randomUUID();
- // A broker error ends this guard call's authority like the Windows guard's
- // process exit; the next outer acquisition starts a clean one.
- session.faulted=false;
- const manifest=await session.rpc({command:'acquire',id,paths});if(onLoss)session.loss.add(onLoss);
- try{signal.throwIfAborted();const result=await action(session,manifest);if(session.exited||session.faulted)throw denied();return result;}
- finally{if(onLoss)session.loss.delete(onLoss);if(!session.exited)await session.rpc({command:'release',id});}
+ // Request-scoped refusals fault only the guard action that issued them. The
+ // shared broker remains fail-closed for transport loss or uncertain custody.
+ let scopedFaulted=false;
+ const scoped:Session={
+  get exited(){return session.exited;},
+  get faulted(){return scopedFaulted||session.faulted;},
+  loss:session.loss,
+  async rpc(value){
+   if(scopedFaulted&&value.command!=='release')throw denied();
+   try{return await session.rpc(value);}
+   catch(error){
+    if(error instanceof HarnessError&&['CAPABILITY_DENIED','RESOURCE_LIMIT','PRECONDITION_FAILED'].includes(error.code))scopedFaulted=true;
+    throw error;
+   }
+  },
+ };
+ const manifest=await scoped.rpc({command:'acquire',id,paths});if(onLoss)session.loss.add(onLoss);
+ try{signal.throwIfAborted();const result=await action(scoped,manifest);if(scoped.exited||scoped.faulted)throw denied();return result;}
+ finally{if(onLoss)session.loss.delete(onLoss);if(!scoped.exited)await scoped.rpc({command:'release',id});}
 }

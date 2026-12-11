@@ -1,0 +1,30 @@
+##[group]Run python -I -S -B tests/hermes_source_contract.py -v
+2026-12-01T03:57:26.7235178Z [36;1mpython -I -S -B tests/hermes_source_contract.py -v[0m
+2026-12-01T03:57:26.7259701Z shell: C:\Program Files\PowerShell\7\pwsh.EXE -command ". '{0}'"
+2026-12-01T03:57:26.7260033Z env:
+2026-12-01T03:57:26.7260148Z   GIT_CONFIG_COUNT: 1
+2026-12-01T03:57:26.7260277Z   GIT_CONFIG_KEY_0: core.longpaths
+2026-12-01T03:57:26.7260428Z   GIT_CONFIG_VALUE_0: true
+2026-12-01T03:57:26.7260599Z   PNPM_HOME: C:\Users\runneradmin\setup-pnpm\node_modules\.bin
+2026-12-01T03:57:26.7260832Z   pythonLocation: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:26.7261089Z   PKG_CONFIG_PATH: C:\hostedtoolcache\windows\Python\3.14.10\x64/lib/pkgconfig
+2026-12-01T03:57:26.7261340Z   Python_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:26.7261569Z   Python2_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:26.7261820Z   Python3_ROOT_DIR: C:\hostedtoolcache\windows\Python\3.14.10\x64
+2026-12-01T03:57:26.7262068Z   HARNESS_HERMES_PYTHON: C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe
+2026-12-01T03:57:26.7262279Z ##[endgroup]
+2026-12-01T03:57:27.3536511Z test_every_vendored_file_matches_its_official_blob_and_sha256 (__main__.OriginalHermesSource.test_every_vendored_file_matches_its_official_blob_and_sha256) ... ok
+2026-12-01T03:57:27.3679350Z test_fuzzy_patching_executes_the_original_function (__main__.OriginalHermesSource.test_fuzzy_patching_executes_the_original_function) ... ok
+2026-12-01T03:57:27.3742388Z test_learn_executes_the_original_function (__main__.OriginalHermesSource.test_learn_executes_the_original_function) ... ok
+2026-12-01T03:57:27.9748131Z test_original_acp_parser_preserves_object_arguments_without_double_encoding (__main__.OriginalHermesSource.test_original_acp_parser_preserves_object_arguments_without_double_encoding) ... ok
+2026-12-01T03:57:28.8152782Z test_original_session_database_formats_storage_errors (__main__.OriginalHermesSource.test_original_session_database_formats_storage_errors) ... ok
+2026-12-01T03:57:28.8311201Z test_original_session_database_retires_a_session (__main__.OriginalHermesSource.test_original_session_database_retires_a_session) ... Not granting the current user access to C:\Users\RUNNER~1\AppData\Local\Temp\tmp96bt8dil while elevated (C:\Users\RUNNER~1\AppData\Local\Temp\tmp96bt8dil has no trusted root to check (icacls fallback, no pywin32)): an elevated grant never follows a junction or link out of the Hermes home. If this is your own link, point HERMES_HOME (or the link) at the real directory.
+2026-12-01T03:57:28.9208342Z state.db: linked SQLite 3.50.4 (interpreter C:\hostedtoolcache\windows\Python\3.14.10\x64\python.exe) is vulnerable to the WAL-reset corruption bug (https://sqlite.org/wal.html#walresetbug) — using journal_mode=DELETE instead of enabling WAL. Upgrade to SQLite 3.51.3+ (or backports 3.50.7 / 3.44.6); Hermes-managed installs can repair the embedded runtime with `hermes update`. See `hermes doctor`. This warning fires once per process per database.
+2026-12-01T03:57:30.5941593Z ok
+2026-12-01T03:57:30.5965222Z test_source_batch_limit_remains_twenty (__main__.OriginalHermesSource.test_source_batch_limit_remains_twenty) ... ok
+2026-12-01T03:57:30.5965618Z 
+2026-12-01T03:57:30.5965794Z ----------------------------------------------------------------------
+2026-12-01T03:57:30.5966082Z Ran 7 tests in 3.310s
+2026-12-01T03:57:30.5966166Z 
+2026-12-01T03:57:30.5966216Z OK
+2026-12-01T03:57:30.8304343Z 

@@ -1,0 +1,64 @@
+# Repeatable lanes for every scheduled-class browser suite (#3703). This
+# workflow is deliberately outside the required merge checks: it gives the
+# retained suites a recurring Windows lane whose run logs name coverage,
+# durations and failures, without changing what may merge. Suite membership
+# comes from the lane classification in scripts/browser-suites.ts, so a newly
+# added suite joins a shard automatically and cannot remain unassigned.
+name: Scheduled browser suites
+
+on:
+  schedule:
+    - cron: '0 5 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: browser-suites-scheduled-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  shard:
+    name: Scheduled browser suites (shard ${{ matrix.shard }}/8)
+    runs-on: windows-2022
+    timeout-minutes: 120
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Install toolchain
+        uses: ./.github/actions/setup
+        with:
+          python: 'true'
+          playwright: 'true'
+
+      - name: Build web application
+        run: pnpm build
+
+      - name: Run the shard's scheduled browser suites
+        run: pnpm test:browser --lane scheduled --shard ${{ matrix.shard }}/8
+
+      - name: Preserve browser reports and failure traces
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: browser-scheduled-${{ matrix.shard }}-${{ github.run_id }}-${{ github.run_attempt }}
+          retention-days: 14
+          if-no-files-found: ignore
+          path: |
+            test-results/browser/**/results.json
+            test-results/browser/**/artifacts/**/*.png
+            test-results/browser/**/artifacts/**/trace.zip
+            test-results/browser/**/artifacts/**/host-observations.json
+            test-results/browser/**/artifacts/**/verification-host-observations.json
+            test-results/browser/**/artifacts/**/memory-host-observations.json

@@ -6,6 +6,7 @@ const search = (page: Page) =>
 const hits = (page: Page) => page.locator(".project-search-hit");
 const preview = (page: Page) =>
 	page.getByRole("region", { name: "File content" });
+const previewContent = (page: Page) => page.locator(".files-preview-content");
 async function fixture(page: Page, query = "") {
 	await page.route("**/api/**", (route) =>
 		route.fulfill({
@@ -19,6 +20,7 @@ async function fixture(page: Page, query = "") {
 	await page.route("**/api/projects/*/files?*", (route) =>
 		route.fulfill({
 			json: {
+				bindingId: "b".repeat(64),
 				entries: new URL(route.request().url()).searchParams.has("path")
 					? []
 					: [
@@ -46,6 +48,7 @@ async function fixture(page: Page, query = "") {
 				).join("\n"),
 				binary: false,
 				sha256: (query.includes("state=stale") ? "b" : "a").repeat(64),
+				bindingId: "b".repeat(64),
 			},
 		});
 	});
@@ -104,10 +107,10 @@ test("production keeps the fast folder filter and exposes Project unavailable", 
 		.getByRole("searchbox", { name: "Filter this folder" })
 		.fill("README");
 	await expect(
-		page.getByRole("button", { name: "README.md", exact: true }),
+		page.getByRole("button", { name: /^README\.md(?:\s|$)/ }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "workspace.test.ts", exact: true }),
+		page.getByRole("button", { name: /^workspace\.test\.ts(?:\s|$)/ }),
 	).toHaveCount(0);
 	await page.getByRole("combobox", { name: "Search scope" }).click();
 	await expect(
@@ -123,7 +126,7 @@ test("folder/project scopes keep path and text hits distinct and open a matching
 	page,
 }) => {
 	await fixture(page);
-	await page.getByRole("button", { name: "src", exact: true }).click();
+	await page.getByRole("button", { name: /^src(?:\s|$)/ }).click();
 	await expect(page.getByText("Folder is empty.")).toBeVisible();
 	await projectScope(page);
 	await expect(hits(page)).toHaveCount(3);
@@ -133,9 +136,16 @@ test("folder/project scopes keep path and text hits distinct and open a matching
 	await expect(page.locator(".files-matching-line")).toHaveText(
 		"const workspace = restoreLayout();",
 	);
-	const text = await preview(page).locator("pre").textContent();
-	expect(text?.split("\n")).toHaveLength(100);
-	expect(text?.split("\n")[47]).toBe("const workspace = restoreLayout();");
+	const lines = preview(page).locator(".files-text-lines");
+	await expect(
+		lines.locator(".files-text-cell", { hasText: "const workspace = restoreLayout();" }),
+	).toHaveText("const workspace = restoreLayout();");
+	await lines.evaluate((element) => {
+		element.scrollTop = element.scrollHeight;
+	});
+	await expect(
+		lines.locator(".files-text-gutter", { hasText: "100" }),
+	).toBeVisible();
 	const request = await page.evaluate(
 		() => window.projectSearchFixture.requests[0],
 	);
@@ -175,7 +185,7 @@ test("keyboard-only scope selection, result navigation, line preview and Escape 
 	await expect(search(page)).toBeFocused();
 	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Enter");
-	await expect(preview(page)).toBeFocused();
+	await expect(previewContent(page)).toBeFocused();
 	await expect(page.locator(".files-matching-line")).toBeVisible();
 });
 
@@ -467,7 +477,11 @@ test("a changed checksum shows current file content without a misleading line hi
 	await projectScope(page);
 	await hits(page).first().click();
 	await expect(preview(page)).toContainText("changed since the search");
-	await expect(preview(page).locator("pre")).toContainText("workspace");
+	const lines = preview(page).locator(".files-text-lines");
+	await lines.evaluate((element) => {
+		element.scrollTop = element.scrollHeight / 2;
+	});
+	await expect(lines).toContainText("workspace");
 	await expect(page.locator(".files-matching-line")).toHaveCount(0);
 });
 
@@ -494,7 +508,12 @@ test("a denied preview retries and a late file read cannot replace another resul
 			return;
 		}
 		return route.fulfill({
-			json: { text: "Accepted README", binary: false, sha256: "a".repeat(64) },
+			json: {
+				text: "Accepted README",
+				binary: false,
+				sha256: "a".repeat(64),
+				bindingId: "b".repeat(64),
+			},
 		});
 	});
 	await hits(page).first().click();
@@ -505,7 +524,12 @@ test("a denied preview retries and a late file read cannot replace another resul
 	await hits(page).nth(1).click();
 	await expect(preview(page)).toContainText("Accepted README");
 	await held!.fulfill({
-		json: { text: "Stale file", binary: false, sha256: "a".repeat(64) },
+		json: {
+			text: "Stale file",
+			binary: false,
+			sha256: "a".repeat(64),
+			bindingId: "b".repeat(64),
+		},
 	});
 	await settled(page);
 	await expect(preview(page)).toContainText("Accepted README");
@@ -522,7 +546,7 @@ test("GrantedFiles retains its filter, grant owner and preview without Project s
 	await page
 		.getByRole("searchbox", { name: "Filter this folder" })
 		.fill("granted");
-	await page.getByRole("button", { name: "granted.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^granted\.txt(?:\s|$)/ }).click();
 	await expect(preview(page)).toContainText("Granted content");
 	expect(
 		await page.evaluate(() => window.projectSearchFixture.requests.length),
@@ -599,14 +623,14 @@ for (const motion of ["system", "reduced", "off"])
 		await expect(hits(page).first()).toBeVisible();
 		await search(page).press("ArrowDown");
 		await page.keyboard.press("Enter");
-		await expect(preview(page)).toBeFocused();
+		await expect(previewContent(page)).toBeFocused();
 		await expect(page.locator(".files-matching-line")).toBeVisible();
 		expect(
 			await page
 				.locator(".files-surface")
 				.evaluate((element) => element.getAnimations({ subtree: true }).length),
 		).toBe(0);
-		const toggle = page.getByRole("button", { name: "Toggle file list" });
+		const toggle = page.getByRole("button", { name: "Files", exact: true });
 		await toggle.focus();
 		await page.keyboard.press("Enter");
 		await expect(search(page)).toBeVisible();
@@ -846,7 +870,12 @@ test("QA r2 valid control paths stay visible and retain the exact read target", 
 	await page.route("**/api/projects/*/file?*", (route) => {
 		readTarget = new URL(route.request().url()).searchParams.get("path");
 		return route.fulfill({
-			json: { text: "needle", binary: false, sha256: "a".repeat(64) },
+			json: {
+				text: "needle",
+				binary: false,
+				sha256: "a".repeat(64),
+				bindingId: "b".repeat(64),
+			},
 		});
 	});
 	await hits(page).first().click();
@@ -907,21 +936,32 @@ for (const { name, text, line } of [
 			{ line },
 		);
 		await page.route("**/api/projects/*/file?*", (route) =>
-			route.fulfill({ json: { text, binary: false, sha256: "a".repeat(64) } }),
+			route.fulfill({
+				json: {
+					text,
+					binary: false,
+					sha256: "a".repeat(64),
+					bindingId: "b".repeat(64),
+				},
+			}),
 		);
 		await hits(page).first().click();
 		await expect(page.locator(".files-matching-line")).toHaveText("needle");
 		await expect(preview(page)).toContainText(`Matching line ${line}`);
-		expect(await preview(page).locator("pre").textContent()).toBe(text);
+		const cells = preview(page).locator(".files-text-cell");
+		expect(await cells.allTextContents()).toEqual(
+			text
+				.split(/\r\n|\r|\n/)
+				.map((content) => (content === "" ? "\u00a0" : content)),
+		);
 		const position = await preview(page)
-			.locator("pre")
+			.locator(".files-text-lines")
 			.evaluate((element) => {
-				const first = document.createRange();
-				first.setStart(element.firstChild!, 0);
-				first.setEnd(element.firstChild!, 1);
+				const first = element.querySelector(".files-text-row")!;
+				const target = element.querySelector(".files-matching-line")!;
 				return {
 					offset:
-						element.querySelector("mark")!.getBoundingClientRect().top -
+						target.getBoundingClientRect().top -
 						first.getBoundingClientRect().top,
 					height: Number.parseFloat(getComputedStyle(element).lineHeight),
 				};
@@ -932,3 +972,864 @@ for (const { name, text, line } of [
 			fullPage: true,
 		});
 	});
+
+const filtersToggle = (page: Page) =>
+	page.locator(".project-search-filters-toggle");
+const includeInput = (page: Page) => page.getByLabel("Include paths");
+const excludeInput = (page: Page) => page.getByLabel("Exclude paths");
+const requests = (page: Page) =>
+	page.evaluate(() => window.projectSearchFixture.requests);
+
+test("path filters apply canonically, stay collapsed-aware and send the pair only when applied", async ({
+	page,
+}) => {
+	await fixture(page);
+	await projectScope(page);
+	const toggle = filtersToggle(page);
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(includeInput(page)).toHaveCount(0);
+	await toggle.click();
+	await expect(toggle).toHaveAttribute("aria-expanded", "true");
+	await includeInput(page).fill(" src/** ");
+	await excludeInput(page).fill("**/*.test.ts");
+	await expect(toggle).toContainText("Unapplied changes");
+	await page.getByRole("button", { name: "Apply filters" }).click();
+	await expect(toggle).toContainText("2 active");
+	await expect(toggle).not.toContainText("Unapplied");
+	const sent = (await requests(page)).at(-1)!;
+	expect(sent).toMatchObject({
+		include: "src/**",
+		exclude: "**/*.test.ts",
+	});
+	// The initial query debounce can combine with the first filter application.
+	// Equivalent reapply must preserve the observed count in either ordering.
+	const requestCount = (await requests(page)).length;
+	await includeInput(page).fill("src/**   ");
+	await page.getByRole("button", { name: "Apply filters" }).click();
+	await settled(page);
+	expect(await requests(page)).toHaveLength(requestCount);
+	// Collapsing preserves drafts and applied state.
+	await toggle.click();
+	await expect(includeInput(page)).toHaveCount(0);
+	await toggle.click();
+	await expect(includeInput(page)).toHaveValue("src/**   ");
+	await expect(toggle).toContainText("2 active");
+	// Clear resets drafts, errors and the applied pair, then focuses Include.
+	await page.getByRole("button", { name: "Clear filters" }).click();
+	await expect(includeInput(page)).toBeFocused();
+	await expect(includeInput(page)).toHaveValue("");
+	await expect(toggle).not.toContainText("active");
+	const cleared = (await requests(page)).at(-1)!;
+	expect(cleared.include).toBeUndefined();
+	expect(cleared.exclude).toBeUndefined();
+});
+
+test("invalid filter apply sends nothing, retains criteria and focuses the first invalid field", async ({
+	page,
+}) => {
+	await fixture(page);
+	await projectScope(page);
+	await filtersToggle(page).click();
+	await includeInput(page).fill("a//b");
+	await excludeInput(page).fill("**/*.test.ts");
+	await page.getByRole("button", { name: "Apply filters" }).click();
+	await expect(page.getByText("Use one path glob")).toBeVisible();
+	await expect(includeInput(page)).toBeFocused();
+	await expect(includeInput(page)).toHaveAttribute("aria-invalid", "true");
+	expect(await requests(page)).toHaveLength(1);
+	await includeInput(page).fill("src/**");
+	await excludeInput(page).press("Enter");
+	await expect(filtersToggle(page)).toContainText("2 active");
+	expect((await requests(page)).at(-1)!).toMatchObject({
+		include: "src/**",
+		exclude: "**/*.test.ts",
+	});
+});
+
+test("Escape in the filter region collapses the panel and returns focus", async ({
+	page,
+}) => {
+	await fixture(page);
+	await projectScope(page);
+	const toggle = filtersToggle(page);
+	await toggle.click();
+	await excludeInput(page).fill("**/*.test.ts");
+	await excludeInput(page).focus();
+	await page.keyboard.press("Escape");
+	await expect(toggle).toBeFocused();
+	await expect(includeInput(page)).toHaveCount(0);
+	// Drafts survive the collapse for a later apply.
+	await toggle.click();
+	await expect(excludeInput(page)).toHaveValue("**/*.test.ts");
+});
+
+test("a changed filter pair fences a held earlier response", async ({ page }) => {
+	await fixture(page, "?state=loading");
+	await projectScope(page);
+	await waitForSearchRequest(page);
+	await filtersToggle(page).click();
+	await includeInput(page).fill("src/**");
+	await page.getByRole("button", { name: "Apply filters" }).click();
+	await expect
+		.poll(() =>
+			page.evaluate(() => window.projectSearchFixture.pending.length),
+		)
+		.toBe(2);
+	await page.evaluate(() => window.projectSearchFixture.release(1));
+	await expect(hits(page)).toHaveCount(3);
+	await page.evaluate(() => window.projectSearchFixture.release(0));
+	await settled(page);
+	await expect(hits(page)).toHaveCount(3);
+	await expect(page.locator(".files-error[role=status]")).toHaveCount(0);
+	expect(
+		await page.evaluate(
+			() => window.projectSearchFixture.pending[0].signal.aborted,
+		),
+	).toBe(true);
+});
+
+test("filtered complete emptiness uses filter copy; owner switch resets the controls", async ({
+	page,
+}) => {
+	await fixture(page, "?state=empty");
+	await projectScope(page);
+	await filtersToggle(page).click();
+	await includeInput(page).fill("src/**");
+	await page.getByRole("button", { name: "Apply filters" }).click();
+	await expect(
+		page.getByText("No results match these path filters."),
+	).toBeVisible();
+	await expect(
+		page.getByText("Try a different search or clear the filters."),
+	).toBeVisible();
+	await page.getByRole("button", { name: "Switch project" }).click();
+	await projectScope(page);
+	const toggle = filtersToggle(page);
+	await expect(toggle).toHaveAttribute("aria-expanded", "false");
+	await expect(toggle).not.toContainText("active");
+	await toggle.click();
+	await expect(includeInput(page)).toHaveValue("");
+});
+
+test("filter disclosure is immediate under reduced motion and stays narrow-safe", async ({
+	page,
+}, testInfo) => {
+	await page.emulateMedia({ reducedMotion: "reduce" });
+	await page.setViewportSize({ width: 420, height: 760 });
+	await fixture(page, "?width=375");
+	await projectScope(page);
+	const toggle = filtersToggle(page);
+	await toggle.click();
+	await includeInput(page).fill("src/**");
+	await page.getByRole("button", { name: "Apply filters" }).click();
+	await expect(toggle).toContainText("1 active");
+	expect(
+		await page
+			.locator(".project-search-filters")
+			.evaluate((element) => element.getAnimations({ subtree: true }).length),
+	).toBe(0);
+	expect(
+		await page
+			.locator(".files-surface")
+			.evaluate((element) => element.scrollWidth <= element.clientWidth),
+	).toBe(true);
+	await page.screenshot({
+		path: testInfo.outputPath("filters-expanded-narrow-dark.png"),
+		fullPage: true,
+	});
+});
+
+for (const theme of ["dark", "light"])
+	for (const width of [920, 375])
+		test(`filters disclosure at ${width}px ${theme}: applied, unapplied and invalid states`, async ({
+			page,
+		}, testInfo) => {
+			await page.setViewportSize({ width: Math.max(width, 520), height: 760 });
+			await fixture(page, `?width=${width}&theme=${theme}`);
+			await projectScope(page);
+			const toggle = filtersToggle(page);
+			await toggle.click();
+			await includeInput(page).fill("src/**");
+			await excludeInput(page).fill("a//b");
+			await page.getByRole("button", { name: "Apply filters" }).click();
+			await expect(page.getByText("Use one path glob")).toBeVisible();
+			await expect(toggle).toContainText("Unapplied changes");
+			await page.screenshot({
+				path: testInfo.outputPath(`filters-invalid-${width}-${theme}.png`),
+				fullPage: true,
+			});
+			await excludeInput(page).fill("**/*.test.ts");
+			await page.getByRole("button", { name: "Apply filters" }).click();
+			await expect(toggle).toContainText("2 active");
+			await page.screenshot({
+				path: testInfo.outputPath(`filters-applied-${width}-${theme}.png`),
+				fullPage: true,
+			});
+			expect(
+				await page
+					.locator(".files-surface")
+					.evaluate(
+						(element) => element.scrollWidth <= element.clientWidth,
+					),
+			).toBe(true);
+		});
+
+declare global {
+	interface Window {
+		__clipboardFixture: { writes: string[]; failures: number };
+	}
+}
+async function clipboardWrites(page: Page) {
+	await page.addInitScript(() => {
+		const state = { writes: [] as string[], failures: 0 };
+		Object.assign(window, { __clipboardFixture: state });
+		const write = navigator.clipboard.writeText.bind(navigator.clipboard);
+		navigator.clipboard.writeText = (value: string) => {
+			state.writes.push(value);
+			return write(value);
+		};
+	});
+}
+const clipboard = (page: Page) =>
+	page.evaluate(() => window.__clipboardFixture.writes);
+async function resolveSearch(
+	page: Page,
+	matches: { path: string; line: number | null; kind?: string }[],
+) {
+	await page.evaluate((list) => {
+		const pending = window.projectSearchFixture.pending[0];
+		pending.resolve({
+			owner: {
+				...pending.request.owner,
+				workingCopyId: `copy-${pending.request.owner.projectId}`,
+				binding: "b".repeat(64),
+			},
+			matches: list.map((match) => ({
+				path: match.path,
+				kind: (match.kind ?? "text") as "text",
+				line: match.line,
+				column: match.line == null ? null : 1,
+				preview: match.path,
+				sha256: "a".repeat(64),
+			})),
+			nextCursor: null,
+			complete: true,
+			exclusions: [],
+			limits: {
+				files: 10000,
+				bytes: 33554432,
+				matches: 1000,
+				timeoutMs: 2000,
+				fileBytes: 1048576,
+			},
+			issues: [],
+			issuesTruncated: false,
+		});
+	}, matches);
+}
+
+test("a verified text hit copies path:line; a query edit keeps the accepted target", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	await fixture(page);
+	await projectScope(page);
+	await hits(page).first().click();
+	const copy = page.getByRole("button", { name: "Copy file reference" });
+	await expect(copy).toBeVisible();
+	await copy.click();
+	expect(await clipboard(page)).toEqual([
+		"src/workspace/workspace-layout.ts:48",
+	]);
+	expect(await page.evaluate(() => navigator.clipboard.readText())).toBe(
+		"src/workspace/workspace-layout.ts:48",
+	);
+	await search(page).fill("edited");
+	await copy.click();
+	expect(await clipboard(page)).toEqual([
+		"src/workspace/workspace-layout.ts:48",
+		"src/workspace/workspace-layout.ts:48",
+	]);
+});
+
+test("a digest-stale hit falls back to the relative path", async ({ page }) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	await fixture(page, "?state=stale");
+	await projectScope(page);
+	await hits(page).first().click();
+	await expect(preview(page)).toContainText("changed since the search");
+	const copy = page.getByRole("button", { name: "Copy relative path" });
+	await expect(copy).toBeVisible();
+	await copy.click();
+	expect(await clipboard(page)).toEqual([
+		"src/workspace/workspace-layout.ts",
+	]);
+});
+
+test("an out-of-bounds hit line falls back to the relative path", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	await fixture(page, "?state=loading");
+	await projectScope(page);
+	await waitForSearchRequest(page);
+	await resolveSearch(page, [
+		{ path: "src/workspace/workspace-layout.ts", line: 200 },
+	]);
+	await hits(page).first().click();
+	await expect(preview(page)).toContainText("no longer available");
+	const copy = page.getByRole("button", { name: "Copy relative path" });
+	await expect(copy).toBeVisible();
+	await copy.click();
+	expect(await clipboard(page)).toEqual([
+		"src/workspace/workspace-layout.ts",
+	]);
+});
+
+test("a filename hit copies the project-relative path only", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	await fixture(page);
+	await projectScope(page);
+	await hits(page).nth(2).click();
+	const copy = page.getByRole("button", { name: "Copy relative path" });
+	await expect(copy).toBeVisible();
+	await copy.click();
+	expect(await clipboard(page)).toEqual(["tests/workspace.test.ts"]);
+});
+
+test("reselecting a hit in the same file updates the line when the read settles", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	await fixture(page, "?state=loading");
+	await projectScope(page);
+	await waitForSearchRequest(page);
+	await resolveSearch(page, [
+		{ path: "src/workspace/workspace-layout.ts", line: 3 },
+		{ path: "src/workspace/workspace-layout.ts", line: 7 },
+	]);
+	const copy = page.getByRole("button", { name: "Copy file reference" });
+	await hits(page).first().click();
+	await copy.click();
+	let held: import("@playwright/test").Route | undefined;
+	await page.route("**/api/projects/*/file?*", (route) => {
+		held = route;
+	});
+	await hits(page).nth(1).click();
+	await expect.poll(() => !!held).toBe(true);
+	await expect(copy).toHaveCount(0);
+	expect(await clipboard(page)).toEqual([
+		"src/workspace/workspace-layout.ts:3",
+	]);
+	await held!.fulfill({
+		json: {
+			text: Array.from(
+				{ length: 100 },
+				(_, index) => `// File line ${index + 1}`,
+			).join("\n"),
+			binary: false,
+			sha256: "a".repeat(64),
+			bindingId: "b".repeat(64),
+		},
+	});
+	await copy.click();
+	expect(await clipboard(page)).toEqual([
+		"src/workspace/workspace-layout.ts:3",
+		"src/workspace/workspace-layout.ts:7",
+	]);
+});
+
+test("a line from a carriage-return file copies the verified line", async ({
+	page,
+}) => {
+	await page
+		.context()
+		.grantPermissions(["clipboard-read", "clipboard-write"]);
+	await clipboardWrites(page);
+	await fixture(page, "?state=loading");
+	await page.route("**/api/projects/*/file?*", (route) =>
+		route.fulfill({
+			json: {
+				text: "first\rneedle",
+				binary: false,
+				sha256: "a".repeat(64),
+				bindingId: "b".repeat(64),
+			},
+		}),
+	);
+	await projectScope(page);
+	await waitForSearchRequest(page);
+	await resolveSearch(page, [{ path: "notes.txt", line: 2 }]);
+	await hits(page).first().click();
+	const copy = page.getByRole("button", { name: "Copy file reference" });
+	await expect(copy).toBeVisible();
+	await copy.click();
+	expect(await clipboard(page)).toEqual(["notes.txt:2"]);
+});
+
+// -- T05: Files Markdown preview (issue #1583) ------------------------------
+// Every byte below is synthetic: the fixture serves no real resources and the
+// external link is intercepted, so no test contacts a live service.
+
+const png1x1 = Buffer.from(
+	"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==",
+	"base64",
+);
+const article = (page: Page) => preview(page).locator(".files-preview-article");
+const modeButtons = (page: Page) => preview(page).locator(".files-mode button");
+const imageRequests = (page: Page) => {
+	const urls: string[] = [];
+	page.on("request", (request) => {
+		if (request.url().includes("/file/image?")) urls.push(request.url());
+	});
+	return urls;
+};
+
+/** Text reads resolve from a path map; anything else keeps the fixture default. */
+async function markdownFiles(
+	page: Page,
+	files: Record<
+		string,
+		{ text?: string; binary?: boolean; status?: number; sha?: string }
+	>,
+) {
+	await page.route("**/api/projects/*/file?*", (route) => {
+		const path = new URL(route.request().url()).searchParams.get("path")!,
+			entry = files[path];
+		if (!entry)
+			return route.fulfill({
+				status: 404,
+				json: { error: { code: "NOT_FOUND", message: "No such file" } },
+			});
+		if (entry.status)
+			return route.fulfill({
+				status: entry.status,
+				json: {
+					error: { code: "CAPABILITY_DENIED", message: "Access denied" },
+				},
+			});
+		return route.fulfill({
+			json: {
+				text: entry.text ?? "",
+				binary: entry.binary ?? false,
+				sha256: (entry.sha ?? "a").repeat(64),
+				bindingId: "b".repeat(64),
+			},
+		});
+	});
+}
+
+test("markdown preview renders headings, lists, code, tables and a mode control", async ({
+	page,
+}, testInfo) => {
+	await fixture(page);
+	await markdownFiles(page, {
+		"README.md": {
+			text: [
+				"# Title",
+				"## Setup",
+				"- one",
+				"- **two**",
+				"",
+				"| a | b |",
+				"| --- | --- |",
+				"| 1 | 2 |",
+				"",
+				"```js",
+				"const x = 1;",
+				"```",
+				"",
+				"inline `code` and **em**",
+			].join("\n"),
+		},
+	});
+	const imageUrls = imageRequests(page);
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	await expect(article(page).getByRole("heading", { name: "Title" })).toBeVisible();
+	await expect(article(page).locator("h2")).toHaveText("Setup");
+	await expect(article(page).locator("ul li")).toHaveCount(2);
+	await expect(article(page).locator("table td")).toHaveCount(2);
+	await expect(article(page).locator("pre")).toContainText("const x = 1;");
+	await expect(article(page).locator("code").last()).toHaveText("code");
+	await expect(article(page).locator("strong").last()).toHaveText("em");
+	await expect(
+		modeButtons(page).filter({ hasText: "Preview" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await page.screenshot({
+		path: testInfo.outputPath("markdown-preview-mode.png"),
+		fullPage: true,
+	});
+	await modeButtons(page).filter({ hasText: "Source" }).click();
+	const raw = await preview(page).locator(".files-text-preview").textContent();
+	expect(raw).toContain("# Title");
+	expect(raw).toContain("## Setup");
+	await page.screenshot({
+		path: testInfo.outputPath("markdown-source-mode.png"),
+		fullPage: true,
+	});
+	await modeButtons(page).filter({ hasText: "Preview" }).click();
+	await expect(article(page).locator("h2")).toHaveText("Setup");
+	expect(imageUrls).toEqual([]);
+});
+
+test("local links navigate through the file selection and carry heading fragments", async ({
+	page,
+}) => {
+	await fixture(page);
+	await markdownFiles(page, {
+		"README.md": {
+			text: [
+				"# Home",
+				"## Details",
+				"[same](#details)",
+				"[guide](docs/GUIDE.md#setup)",
+				"[notes](notes.txt)",
+				"[secret](secret.md)",
+			].join("\n"),
+		},
+		"docs/GUIDE.md": {
+			text: "# Guide\n## Setup\nSteps here.\n[top](../TOP.md#intro)",
+		},
+		"TOP.md": { text: "# Top\n## Intro" },
+		"notes.txt": { text: "plain text body" },
+		"secret.md": { status: 403 },
+	});
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	// Same-document heading link focuses the heading without re-reading.
+	await article(page).getByRole("button", { name: "same" }).click();
+	await expect
+		.poll(() =>
+			page.evaluate(() => document.activeElement?.id ?? ""),
+		)
+		.toMatch(/-details$/);
+	// Relative file link keeps fragment: GUIDE.md loads and #setup takes focus.
+	await article(page).getByRole("button", { name: "guide" }).click();
+	await expect(preview(page).locator("header strong")).toHaveText("GUIDE.md");
+	await expect
+		.poll(() =>
+			page.evaluate(() => document.activeElement?.id ?? ""),
+		)
+		.toMatch(/-setup$/);
+	// `..` climbs to the worktree root and still carries the fragment.
+	await article(page).getByRole("button", { name: "top" }).click();
+	await expect(preview(page).locator("header strong")).toHaveText("TOP.md");
+	await expect
+		.poll(() =>
+			page.evaluate(() => document.activeElement?.id ?? ""),
+		)
+		.toMatch(/-intro$/);
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	await article(page).getByRole("button", { name: "notes" }).click();
+	await expect(preview(page).locator("header strong")).toHaveText("notes.txt");
+	// Link navigation hands keyboard focus into the preview instead of dropping it.
+	await expect
+		.poll(() =>
+			page.evaluate(
+				() =>
+					document
+						.querySelector('[aria-label="File content"]')
+						?.contains(document.activeElement) ?? false,
+			),
+		)
+		.toBe(true);
+	await expect(preview(page).locator(".files-text-preview")).toContainText("plain text body");
+	await expect(modeButtons(page)).toHaveCount(0);
+	// A denied target surfaces the read error inside the preview.
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	await article(page).getByRole("button", { name: "secret" }).click();
+	await expect(page.locator(".files-error[role=status]")).toContainText(
+		"Access denied",
+	);
+});
+
+test("external links keep reply semantics and denied references stay literal", async ({
+	page,
+}) => {
+	const external: string[] = [];
+	await page.route("https://links.example.test/**", (route) => {
+		external.push(route.request().url());
+		return route.fulfill({ body: "synthetic" });
+	});
+	await fixture(page);
+	await markdownFiles(page, {
+		"README.md": {
+			text: [
+				"[site](https://links.example.test/page)",
+				"[drive](file:///etc/passwd)",
+				"[weird](a%2Fb.md)",
+				"[double](docs//GUIDE.md)",
+				"[over](../../TOP.md)",
+				"<script>alert(1)</script>",
+			].join("\n"),
+		},
+	});
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	const anchor = article(page).getByRole("link", { name: "site" });
+	await expect(anchor).toHaveAttribute("target", "_blank");
+	await expect(anchor).toHaveAttribute("rel", "noreferrer");
+	await expect(anchor).toHaveAttribute(
+		"href",
+		"https://links.example.test/page",
+	);
+	expect(external).toEqual([]);
+	// Denied or malformed references render their literal markdown spelling.
+	for (const text of [
+		"[drive](file:///etc/passwd)",
+		"[weird](a%2Fb.md)",
+		"[double](docs//GUIDE.md)",
+		"[over](../../TOP.md)",
+	])
+		await expect(article(page)).toContainText(text);
+	// Raw HTML stays inert text; no script element is mounted.
+	await expect(article(page)).toContainText("<script>alert(1)</script>");
+	expect(await article(page).locator("script").count()).toBe(0);
+});
+
+test("images read only through the bound route: dedupe, notes and the eight-image cap", async ({
+	page,
+}) => {
+	await fixture(page);
+	const nine = Array.from(
+		{ length: 7 },
+		(_, index) => `![n${index}](i${index}.png)`,
+	);
+	await markdownFiles(page, {
+		"README.md": {
+			text: [
+				"![one](img%20one.png)",
+				"![one again](img%20one.png)",
+				"![lost](missing.png)",
+				"![fake](mislabeled.png)",
+				"![remote](https://links.example.test/x.png)",
+				"![vector](icon.svg)",
+				"![os](file:///etc/x.png)",
+				...nine,
+			].join("\n"),
+		},
+	});
+	// Registered last so the generic `/file?*` glob cannot shadow image reads.
+	const requested: string[] = [];
+	await page.route("**/api/projects/*/file/image?*", (route) => {
+		const path = new URL(route.request().url()).searchParams.get("path")!;
+		requested.push(path);
+		if (path === "missing.png")
+			return route.fulfill({
+				status: 404,
+				json: { error: { code: "NOT_FOUND", message: "No such file" } },
+			});
+		if (path === "mislabeled.png")
+			return route.fulfill({
+				status: 415,
+				json: { error: { code: "NOT_IMAGE", message: "Not an image" } },
+			});
+		return route.fulfill({ contentType: "image/png", body: png1x1 });
+	});
+	const urls = imageRequests(page);
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	// Eight distinct paths are admitted (two share one read); i5/i6 overflow.
+	await expect(article(page).locator("img.files-md-image")).toHaveCount(7);
+	// Duplicate document references share one bound read; percent paths decode once.
+	expect(requested.sort()).toEqual([
+		"i0.png", "i1.png", "i2.png", "i3.png", "i4.png",
+		"img one.png", "missing.png", "mislabeled.png",
+	].sort());
+	for (const url of urls) {
+		const parsed = new URL(url);
+		expect(parsed.origin).toBe("http://127.0.0.1:5521");
+		expect(parsed.pathname.endsWith("/file/image")).toBe(true);
+	}
+	for (const img of await article(page).locator("img.files-md-image").all())
+		expect(await img.getAttribute("src")).toMatch(/^blob:/);
+	for (const note of [
+		"[image: lost, unavailable]",
+		"[image: fake, unavailable]",
+		"[image: remote, external images are not fetched]",
+		"[image: vector, unsupported image type]",
+		"[image: os, not allowed]",
+		"[image: n5, too many images]",
+		"[image: n6, too many images]",
+	])
+		await expect(article(page)).toContainText(note);
+	// Source mode performs zero image reads for the same document.
+	await modeButtons(page).filter({ hasText: "Source" }).click();
+	expect(urls).toHaveLength(8);
+});
+
+test("a selection or owner change discards an in-flight image read", async ({
+	page,
+}) => {
+	await fixture(page);
+	await markdownFiles(page, {
+		"README.md": { text: "![slow](slow.png)" },
+		"workspace.test.ts": { text: "const test = 1;" },
+	});
+	const held: (() => void)[] = [];
+	await page.route("**/api/projects/*/file/image?*", async (route) => {
+		await new Promise<void>((resolve) => held.push(resolve));
+		await route
+			.fulfill({ contentType: "image/png", body: png1x1 })
+			.catch(() => {});
+	});
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	await expect(article(page)).toContainText("loading");
+	// Selecting another file discards the pending read before it can paint.
+	await page
+		.getByRole("button", { name: /^workspace\.test\.ts(?:\s|$)/ })
+		.click();
+	await expect(preview(page).locator("header strong")).toHaveText(
+		"workspace.test.ts",
+	);
+	held.shift()!();
+	await settled(page);
+	await expect(article(page)).toHaveCount(0);
+	await expect(article(page).locator("img")).toHaveCount(0);
+	// An owner switch remounts the reader and fences the second held read.
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	await expect(article(page)).toContainText("loading");
+	await page.getByRole("button", { name: "Switch project" }).click();
+	held.shift()!();
+	await settled(page);
+	await expect(article(page)).toHaveCount(0);
+	await expect(page.locator("img.files-md-image")).toHaveCount(0);
+});
+
+test("a text search hit on markdown forces source with the matching line highlighted", async ({
+	page,
+}) => {
+	await fixture(page);
+	const lines = Array.from(
+		{ length: 100 },
+		(_, index) =>
+			index === 11 ? "Open the workspace to continue a task." : `# H ${index + 1}`,
+	);
+	await markdownFiles(page, {
+		"docs/README.md": { text: lines.join("\n") },
+	});
+	await projectScope(page);
+	await hits(page).nth(1).click();
+	await expect(page.locator(".files-matching-line")).toHaveText(
+		"Open the workspace to continue a task.",
+	);
+	await expect(
+		modeButtons(page).filter({ hasText: "Source" }),
+	).toHaveAttribute("aria-pressed", "true");
+	await modeButtons(page).filter({ hasText: "Preview" }).click();
+	await expect(article(page)).toHaveCount(1);
+});
+
+test("mixed-case extensions and CRLF bodies still open in Preview", async ({
+	page,
+}) => {
+	await fixture(page);
+	await page.route("**/api/projects/*/files?*", (route) =>
+		route.fulfill({
+			json: {
+				bindingId: "b".repeat(64),
+				entries: new URL(route.request().url()).searchParams.has("path")
+					? []
+					: [
+							{ name: "Notes.MD", path: "Notes.MD", kind: "file", bytes: 60 },
+						],
+			},
+		}),
+	);
+	await markdownFiles(page, {
+		"Notes.MD": { text: "# Mixed\r\n\r\nbody **bold**\r\n\r\n- item\r\n" },
+	});
+	await page.getByRole("button", { name: "Refresh", exact: true }).click();
+	await page.getByRole("button", { name: /^Notes\.MD(?:\s|$)/ }).click();
+	await expect(article(page).locator("h1")).toHaveText("Mixed");
+	await expect(article(page).locator("strong")).toHaveText("bold");
+	await expect(article(page).locator("ul li")).toHaveText("item");
+});
+
+test("markdown over the render bound stays in source with a status note", async ({
+	page,
+}) => {
+	await fixture(page);
+	await markdownFiles(page, {
+		"README.md": { text: "# Big\n" + "x".repeat(300 * 1024) },
+	});
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+	await expect(preview(page)).toContainText("Too large to render");
+	await expect(preview(page).locator(".files-text-preview")).toContainText("# Big");
+	await expect(article(page)).toHaveCount(0);
+});
+
+for (const theme of ["dark", "light"])
+	test(`markdown preview fits a 320px pane with reduced motion in ${theme}`, async ({
+		page,
+	}, testInfo) => {
+		await page.emulateMedia({ reducedMotion: "reduce" });
+		await fixture(page, `?width=320&theme=${theme}&motion=reduced`);
+		await markdownFiles(page, {
+			"README.md": {
+				text: "# Narrow\r\n\r\na very long unbroken paragraph abcdefghijklmnopqrstuvwxyz0123456789 and [self](#narrow)",
+			},
+		});
+		await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
+		await expect(article(page).locator("h1")).toHaveText("Narrow");
+		await expect(modeButtons(page)).toHaveCount(2);
+		expect(
+			await page
+				.locator(".files-surface")
+				.evaluate((element) => element.getAnimations({ subtree: true }).length),
+		).toBe(0);
+		expect(
+			await page
+				.locator(".files-surface")
+				.evaluate((element) => element.scrollWidth <= element.clientWidth),
+		).toBe(true);
+		// Keyboard: tab to the local reference, Enter focuses the heading.
+		await article(page).getByRole("button", { name: "self" }).focus();
+		await page.keyboard.press("Enter");
+		await expect
+			.poll(() =>
+				page.evaluate(() => document.activeElement?.tagName),
+			)
+			.toBe("H1");
+		await page.screenshot({
+			path: testInfo.outputPath(`markdown-320-${theme}.png`),
+			fullPage: true,
+		});
+	});
+
+for (const [label, invalid] of [["control-only", "\t"], ["overlong blank", " ".repeat(513)]]) {
+	test(`invalid ${label} filter draft preserves applied criteria and sends nothing`, async ({page}) => {
+		await fixture(page);
+		await projectScope(page);
+		await filtersToggle(page).click();
+		await includeInput(page).fill("src/**");
+		await page.getByRole("button", {name:"Apply filters"}).click();
+		await expect(filtersToggle(page)).toContainText("1 active");
+		const count=(await requests(page)).length;
+		await includeInput(page).fill(invalid);
+		await page.getByRole("button", {name:"Apply filters"}).click();
+		await expect(includeInput(page)).toHaveAttribute("aria-invalid", "true");
+		await expect(includeInput(page)).toBeFocused();
+		await expect(filtersToggle(page)).toContainText("1 active");
+		expect(await requests(page)).toHaveLength(count);
+		expect((await requests(page)).at(-1)).toMatchObject({include:"src/**"});
+		await includeInput(page).fill("   ");
+		await page.getByRole("button", {name:"Apply filters"}).click();
+		await expect(filtersToggle(page)).not.toContainText("active");
+		expect((await requests(page)).at(-1)?.include).toBeUndefined();
+	});
+}

@@ -1,17 +1,19 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 import { z } from "zod";
+import { Sha256Hex } from '../contracts/hashing.ts';
 import { HarnessError } from "../contracts/index.ts";
-import type { ApprovalV1, ToolEffectRecord } from "../contracts/tool-effects.ts";
-import { observationFreshness } from "./effect-recovery.ts";
+import { approvalSchema, toolEffectSchema, type ApprovalV1, type ToolEffectRecord } from "../contracts/tool-effects.ts";
+import { effectReadFreshness } from "./effect-recovery.ts";
 import { TOOL_COVERAGE_NOTES } from "./tool-authority.ts";
 import type { Store } from "../storage/store.ts";
+import { checkedAuthorityState, invalidToolAuthorityState, parseAuthorityJson, storedAuthorityThread, storedAuthorityValue } from "./authority-entity-state.ts";
 
 /** Bounded read-only invocation/observation pages through the existing
  * read-model boundary. A scope retains a bounded, immutable observation cut;
  * current owner checks still apply before any captured data is released. */
 
 const target = z.strictObject({ threadId: z.string().min(1).max(200) });
-const hash = z.string().regex(/^[a-f0-9]{64}$/);
+const hash = Sha256Hex;
 const scope = target.extend({ scopeKey: hash });
 const invocationPageSchema = scope.extend({
   limit: z.number().int().min(1).max(50).default(25),
@@ -43,7 +45,7 @@ function publicEffect(effect: ToolEffectRecord): PublicToolEffect {
     providerReceiptRef: effect.providerReceiptRef, createdAt: effect.createdAt, updatedAt: effect.updatedAt,
     transitions: effect.transitions.map(item => ({ from: item.from, to: item.to, at: item.at,
       ...(item.note === undefined ? {} : { note: item.note }) })),
-    ...(effect.outcome === undefined ? {} : { outcome: effect.outcome }),
+    ...(effect.outcome === undefined ? {} : { outcome: { ...(effect.outcome.value === undefined ? {} : { value: effect.outcome.value }), ...(effect.outcome.error === undefined ? {} : { error: effect.outcome.error }) } }),
   };
 }
 function publicApproval(approval: ApprovalV1): PublicApproval {
@@ -52,7 +54,6 @@ function publicApproval(approval: ApprovalV1): PublicApproval {
     remainingUses: approval.remainingUses, issuer: approval.issuer };
 }
 
-interface ThreadBinding { id: string; accountId?: string | null; projectId?: string | null; workspaceId?: string | null }
 interface SnapshotRow { invocationId: string; lastSeq: number; body: string; approval: string | null }
 interface Scope { threadId: string; accountId: string | null; projectId: string | null; workspaceId: string | null; revoked: boolean;
   sequence: number; rows: SnapshotRow[]; byId: Map<string, SnapshotRow>; bytes: number }
@@ -60,6 +61,42 @@ interface Cursor { scope: string; position: number; filter: string; limit: numbe
 const MAX_SNAPSHOT_ROWS = 10_000;
 const MAX_SCOPE_BYTES = 16 * 1024 * 1024;
 const MAX_TOTAL_BYTES = 64 * 1024 * 1024;
+const effectStateSchema = z.enum(["PREPARED", "DISPATCHED", "SUCCEEDED", "FAILED", "CANCELLED", "DENIED", "UNKNOWN_EXTERNAL_OUTCOME"]);
+const transitionSchema = z.strictObject({ from: effectStateSchema.nullable(), to: effectStateSchema, at: z.string(), note: z.string().optional() });
+const storedToolEffectSchema = z.looseObject({
+  ...toolEffectSchema.shape,
+  threadId: z.string(), transitions: z.array(transitionSchema),
+  outcome: z.looseObject({ value: z.unknown().optional(), error: z.string().optional() }).optional(),
+});
+const storedApprovalSchema = z.looseObject(approvalSchema.shape);
+const sqlJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
+const sqlJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
+
+function storedEffect(store: Store, invocationId: string): ToolEffectRecord | null {
+  const row = storedAuthorityValue(store, "toolEffect", invocationId);
+  if (!row) return null;
+  const effect = checkedAuthorityState(storedToolEffectSchema, row.value) as ToolEffectRecord;
+  if (effect.invocationId !== invocationId || row.threadId !== effect.threadId) invalidToolAuthorityState();
+  return effect;
+}
+function storedApproval(store: Store, approvalId: string): ApprovalV1 | null {
+  const row = storedAuthorityValue(store, "approval", approvalId);
+  if (!row) return null;
+  const approval = checkedAuthorityState(storedApprovalSchema, row.value) as ApprovalV1;
+  if (approval.approvalId !== approvalId || row.threadId !== approval.owner.threadId) invalidToolAuthorityState();
+  return approval;
+}
+function checkedCapturedEffect(body: string, invocationId: string, threadId: string): ToolEffectRecord {
+  const effect = checkedAuthorityState(storedToolEffectSchema, parseAuthorityJson(body)) as ToolEffectRecord;
+  if (effect.invocationId !== invocationId || effect.threadId !== threadId) invalidToolAuthorityState();
+  return effect;
+}
+function checkedCapturedApproval(body: string, threadId: string, custodyThreadId: string | null): ApprovalV1 {
+  const approval = checkedAuthorityState(storedApprovalSchema, parseAuthorityJson(body)) as ApprovalV1;
+  if (custodyThreadId !== threadId || approval.owner.threadId !== threadId) invalidToolAuthorityState();
+  return approval;
+}
+
 
 export class ToolEffectReadModels {
   readonly authority = "personal" as const;
@@ -97,37 +134,49 @@ export class ToolEffectReadModels {
    * current authorized bodies once, synchronously under the sole host writer.
    * SQL bounds each materialized row before it enters JavaScript memory. */
   private capture(found: Scope): void {
+    const malformedEvent = this.store.db.prepare("SELECT 1 AS found FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%' AND CASE WHEN json_valid(payload)<>1 THEN 1 WHEN json_type(payload)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1")
+      .get(found.sequence, found.threadId);
+    const malformedEffect = this.store.db.prepare(`SELECT 1 AS found FROM entities e
+      WHERE e.kind='toolEffect' AND e.thread_id=? AND CASE WHEN json_valid(e.body)<>1 THEN 1 WHEN json_type(e.body)<>'object' THEN 1 ELSE 0 END = 1
+      AND EXISTS (
+        SELECT 1 FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'
+          AND json_valid(payload) AND ${sqlJsonType('payload','$.result.invocationId')} = 'text'
+          AND COALESCE(${sqlJson('payload','$.result.reused')},0) = 0
+          AND ${sqlJson('payload','$.result.state')} IN ('DISPATCHED','PREPARED','DENIED')
+          AND ${sqlJson('payload','$.result.invocationId')} = e.id
+      ) LIMIT 1`).get(found.threadId, found.sequence, found.threadId);
+    if (malformedEvent || malformedEffect) invalidToolAuthorityState();
     const rows = this.store.db.prepare(`
       WITH origins AS (
-        SELECT json_extract(payload,'$.result.invocationId') AS id, MIN(seq) AS first_seq
+        SELECT ${sqlJson('payload','$.result.invocationId')} AS id, MIN(seq) AS first_seq
         FROM events WHERE seq <= ? AND thread_id = ? AND type LIKE 'toolEffect.%'
-          AND json_type(payload,'$.result.invocationId') = 'text'
-          AND COALESCE(json_extract(payload,'$.result.reused'),0) = 0
-          AND json_extract(payload,'$.result.state') IN ('DISPATCHED','PREPARED','DENIED')
-        GROUP BY json_extract(payload,'$.result.invocationId')
+          AND json_valid(payload) AND ${sqlJsonType('payload','$.result.invocationId')} = 'text'
+          AND COALESCE(${sqlJson('payload','$.result.reused')},0) = 0
+          AND ${sqlJson('payload','$.result.state')} IN ('DISPATCHED','PREPARED','DENIED')
+        GROUP BY ${sqlJson('payload','$.result.invocationId')}
       ), captured AS (
-        SELECT e.id, origins.first_seq, e.body, a.body AS approval,
+        SELECT e.id, origins.first_seq, e.body, a.body AS approval, a.thread_id AS approvalThreadId,
           length(CAST(e.body AS BLOB)) + COALESCE(length(CAST(a.body AS BLOB)),0) AS bytes
         FROM origins JOIN entities e ON e.kind='toolEffect' AND e.id=origins.id
-        LEFT JOIN entities a ON a.kind='approval' AND a.id=json_extract(e.body,'$.approvalId')
-        WHERE e.thread_id = ? AND json_extract(e.body,'$.threadId') = ?
-          AND json_extract(e.body,'$.owner.threadId') = ?
-          AND json_extract(e.body,'$.owner.accountBinding') IS ?
-          AND json_extract(e.body,'$.owner.projectId') IS ?
-          AND json_extract(e.body,'$.owner.workspaceId') IS ?
+        LEFT JOIN entities a ON a.kind='approval' AND a.id=${sqlJson('e.body','$.approvalId')}
+        WHERE e.thread_id = ? AND json_valid(e.body) AND ${sqlJson('e.body','$.threadId')} = ?
+          AND ${sqlJson('e.body','$.owner.threadId')} = ?
+          AND ${sqlJson('e.body','$.owner.accountBinding')} IS ?
+          AND ${sqlJson('e.body','$.owner.projectId')} IS ?
+          AND ${sqlJson('e.body','$.owner.workspaceId')} IS ?
       )
-      SELECT id, first_seq, bytes,
+      SELECT id, first_seq, bytes, approvalThreadId,
         CASE WHEN bytes <= ? THEN body END AS body,
         CASE WHEN bytes <= ? THEN approval END AS approval
       FROM captured ORDER BY first_seq,id LIMIT ?
     `).iterate(found.sequence, found.threadId, found.threadId, found.threadId, found.threadId,
       found.accountId, found.projectId, found.workspaceId, MAX_SCOPE_BYTES, MAX_SCOPE_BYTES, MAX_SNAPSHOT_ROWS + 1);
     for (const value of rows) {
-      const row = value as { id: string; first_seq: number; bytes: number; body: string | null; approval: string | null };
+      const row = value as { id: string; first_seq: number; bytes: number; body: string | null; approval: string | null; approvalThreadId: string | null };
       if (found.rows.length >= MAX_SNAPSHOT_ROWS || row.body === null || found.bytes + row.bytes > MAX_SCOPE_BYTES)
         throw new HarnessError("LEDGER_SNAPSHOT_LIMIT", "This ledger view exceeds the bounded snapshot limit; no partial view was opened");
-      const body = JSON.stringify(publicEffect(JSON.parse(row.body) as ToolEffectRecord));
-      const approval = row.approval ? JSON.stringify(publicApproval(JSON.parse(row.approval) as ApprovalV1)) : null;
+      const body = JSON.stringify(publicEffect(checkedCapturedEffect(row.body, row.id, found.threadId)));
+      const approval = row.approval ? JSON.stringify(publicApproval(checkedCapturedApproval(row.approval, found.threadId, row.approvalThreadId))) : null;
       const entry = { invocationId: row.id, lastSeq: row.first_seq, body, approval };
       found.rows.push(entry); found.byId.set(row.id, entry); found.bytes += row.bytes;
     }
@@ -137,7 +186,7 @@ export class ToolEffectReadModels {
     const found = this.scopes.get(scopeKey);
     if (!found || found.revoked || found.threadId !== threadId)
       throw new HarnessError("RESYNC_REQUIRED", "This ledger view expired; reopen it");
-    const current = this.store.get<ThreadBinding>("thread", found.threadId);
+    const current = storedAuthorityThread(this.store, found.threadId);
     if (!current || current.id !== found.threadId || (current.accountId ?? null) !== found.accountId
       || (current.projectId ?? null) !== found.projectId || (current.workspaceId ?? null) !== found.workspaceId) {
       found.revoked = true;
@@ -156,7 +205,7 @@ export class ToolEffectReadModels {
   /** Opens an owner-fenced view of a thread's ledger. */
   context(input: unknown): { authority: "personal"; threadId: string; scopeKey: string; sequence: number; coverage: string[]; freshness: "CURRENT" | "STALE" | "INDETERMINATE" } {
     const parsed = target.parse(input);
-    const thread = this.store.get<ThreadBinding>("thread", parsed.threadId);
+    const thread = storedAuthorityThread(this.store, parsed.threadId);
     if (!thread || thread.id !== parsed.threadId) throw new HarnessError("NOT_FOUND", "Thread unavailable");
     const scopeKey = randomBytes(32).toString("hex");
     const found: Scope = { threadId: thread.id, accountId: thread.accountId ?? null, projectId: thread.projectId ?? null,
@@ -179,13 +228,13 @@ export class ToolEffectReadModels {
     while (position < found.rows.length && effects.length < parsed.limit) {
       const row = found.rows[position++]!;
       if (filter && row.invocationId !== filter) continue;
-      const current = this.store.get<ToolEffectRecord>("toolEffect", row.invocationId);
+      const current = storedEffect(this.store, row.invocationId);
       if (!current || !this.owns(current, found)) continue;
       const effect = JSON.parse(row.body) as PublicToolEffect;
       effects.push({ ...effect, lastSeq: row.lastSeq });
     }
     const nextCursor = position < found.rows.length ? this.encode({ scope: parsed.scopeKey, position, filter, limit: parsed.limit }) : null;
-    return { effects, nextCursor, freshness: observationFreshness(this.store, found.sequence), sequence: found.sequence };
+    return { effects, nextCursor, freshness: effectReadFreshness(this.store, found.sequence), sequence: found.sequence };
   }
 
   /** Returns one effect with its retained transitions and the approval that
@@ -194,17 +243,17 @@ export class ToolEffectReadModels {
     const parsed = observationQuerySchema.parse(input);
     const found = this.scoped(parsed.scopeKey, parsed.threadId);
     const row = found.byId.get(parsed.invocationId);
-    const current = this.store.get<ToolEffectRecord>("toolEffect", parsed.invocationId);
+    const current = storedEffect(this.store, parsed.invocationId);
     if (!row || !current || !this.owns(current, found)) throw new HarnessError("NOT_FOUND", "Tool effect unavailable");
     const effect = JSON.parse(row.body) as PublicToolEffect;
     const capturedApproval = row.approval ? JSON.parse(row.approval) as PublicApproval : null;
-    const currentApproval = capturedApproval ? this.store.get<ApprovalV1>("approval", capturedApproval.approvalId) : null;
+    const currentApproval = capturedApproval ? storedApproval(this.store, capturedApproval.approvalId) : null;
     const ownsApproval = (approval: { owner: PublicOwner } | null): boolean => Boolean(approval
       && approval.owner.threadId === effect.owner.threadId && approval.owner.runId === effect.owner.runId
       && approval.owner.epoch === effect.owner.epoch && approval.owner.accountBinding === effect.owner.accountBinding
       && approval.owner.projectId === effect.owner.projectId && approval.owner.workspaceId === effect.owner.workspaceId);
     const approval = ownsApproval(capturedApproval) && ownsApproval(currentApproval) ? capturedApproval : null;
-    return { effect, approval, freshness: observationFreshness(this.store, found.sequence) };
+    return { effect, approval, freshness: effectReadFreshness(this.store, found.sequence) };
   }
 
   dispose(): void { this.scopes.clear(); this.snapshotBytes = 0; }

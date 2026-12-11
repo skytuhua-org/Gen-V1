@@ -52,7 +52,7 @@ export const PlanUpdateSchema = z.object({
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 const percentage = z.number().min(0).max(100).nullable();
 export const AgentUsageSchema = z.object({
-  inputTokens: count.optional(), outputTokens: count.optional(), contextTokens: count.optional(), contextWindow: count.optional(),
+  inputTokens: count.optional(), outputTokens: count.optional(), cacheReadTokens: count.optional(), cacheWriteTokens: count.optional(), contextTokens: count.optional(), contextWindow: count.optional(),
   cost: z.number().finite().nonnegative().nullable().optional(), sessionPercent: percentage.optional(), weeklyPercent: percentage.optional(),
 }).strict();
 export const AgentJobSchema = z.object({
@@ -60,7 +60,7 @@ export const AgentJobSchema = z.object({
   stepId: id.optional(), parentJobId: id.optional(), parentRun: PlanRunSchema.optional(), childThreadId:id.optional(), status: z.enum(['queued', 'working', 'completed', 'needs_review', 'failed', 'cancelled', 'interrupted']),
   requirements: z.array(requirement).max(16).refine(uniqueIds, 'Requirement IDs must be unique'),
   completedRequirementIds: z.array(id).max(16), reportedPercent: percentage,
-  evidence: z.array(z.object({ id: z.string().min(1).max(200), revision: z.number().int().positive() }).strict()).max(8).optional(),
+  evidence: z.array(z.object({ id: z.string().min(1).max(200), revision: z.number().int().positive().max(Number.MAX_SAFE_INTEGER) }).strict()).max(8).optional(),
   evidenceTruncated: z.boolean().optional(),
   usage: AgentUsageSchema.optional(), summary: brief.optional(), error: brief.optional(),
   createdAt: z.string().datetime(), updatedAt: z.string().datetime(),

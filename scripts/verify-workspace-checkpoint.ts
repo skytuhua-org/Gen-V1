@@ -2,7 +2,8 @@ import {_electron,expect,type ElectronApplication,type Page} from '@playwright/t
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hashing.ts';
 import {Store} from '../packages/storage/store.ts';
 import {ProjectTools} from '../packages/workspace/tools.ts';
 import type {GitStatus} from '../packages/workspace/tools.ts';
@@ -19,7 +20,7 @@ const root=resolve('.'),directory=resolve('.harness-gen-v1-workspace/checkpoint/
 await mkdir(directory,{recursive:true});
 const executable=process.argv[2]?resolve(process.argv[2]):undefined;
 const sourceFiles=['apps/web/src/App.tsx','apps/web/src/WorkspaceSurfaceBody.tsx','packages/core/workspace-layout.ts','packages/workspace/terminal.ts','packages/workspace/tools.ts','scripts/verify-workspace-checkpoint.ts'];
-const sources=await Promise.all(sourceFiles.map(async file=>({file,sha256:createHash('sha256').update(await readFile(join(root,file))).digest('hex')})));
+const sources=await Promise.all(sourceFiles.map(async file=>({file,sha256:sha256Hex(await readFile(join(root,file)))})));
 const checks:{name:string;passed:boolean;details?:unknown}[]=[],diagnostics:unknown[]=[];
 const terminalOpens:{url:string;request:Record<string,unknown>;result:TerminalRead}[]=[];
 const blockers=['Live agent/model execution and task run cancellation are not exercised: tasks are prepared, pinned fixture threads with inference=false.','Company mode is verified by its separate owner during the same combined window.'];
@@ -60,7 +61,7 @@ const env=Object.fromEntries(Object.entries({...systemEnvironment,HOME:profile,U
 delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
 if(executable){delete env.HARNESS_DESKTOP_NODE_PATH;delete env.HARNESS_DESKTOP_HOST_ROOT;}
 type TerminalRead={id:string;projectId:string;threadId?:string;output:string;exited:boolean;exitCode:number|null};
-async function api<T>(page:Page,url:string,body?:unknown):Promise<T>{return page.evaluate(async({url,body})=>{const bootstrap=await fetch('/api/bootstrap',{credentials:'same-origin'}).then(response=>response.json());const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','x-harness-csrf':bootstrap.csrfToken},body:JSON.stringify(body)})});const value=await response.json();if(!response.ok)throw Error(value.error?.code+': '+value.error?.message);return value;},{url,body});}
+async function api<T>(page:Page,url:string,body?:unknown):Promise<T>{return page.evaluate(async({url,body})=>{const launchToken=new URLSearchParams(location.hash.slice(1)).get('launch');const bootstrap=await fetch('/api/bootstrap',{credentials:'same-origin',headers:launchToken?{'x-harness-launch':launchToken}:undefined}).then(response=>response.json());const response=await fetch(url,{credentials:'same-origin',cache:'no-store',...(body===undefined?{}:{method:'POST',headers:{'Content-Type':'application/json','x-harness-csrf':bootstrap.csrfToken},body:JSON.stringify(body)})});const value=await response.json();if(!response.ok)throw Error(value.error?.code+': '+value.error?.message);return value;},{url,body});}
 const terminalUrl=(owner:Owner)=>'/api/terminals/'+encodeURIComponent(owner.terminalId)+'?'+new URLSearchParams({projectId:owner.projectId,threadId:owner.threadId});
 const terminalCommand=(page:Page,owner:Owner,input:Record<string,unknown>)=>api<TerminalRead>(page,'/api/terminals/'+encodeURIComponent(owner.terminalId)+'/commands',{projectId:owner.projectId,threadId:owner.threadId,...input});
 const nativeState=async(page:Page)=>(await app!.browserWindow(page)).evaluate(window=>({id:window.id,bounds:window.getBounds(),visible:window.isVisible(),minimized:window.isMinimized()}));

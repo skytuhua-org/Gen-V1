@@ -1,9 +1,9 @@
-import {requiresMemoryCheckpoint} from '../runtime/memory-checkpoint.ts';
+import {requiresMemoryCheckpoint,routeMemoryCheckpoint} from '../runtime/memory-checkpoint.ts';
 import { spawn, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { rm, stat } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
-import { HarnessError, type ModelInfo, type RuntimeAdapter, type RuntimeCallbacks, type RunContext, type StartRun } from '../contracts/index.ts';
+import { HarnessError, type ModelInfo, type NativeAttemptUsageV1, type RuntimeAdapter, type RuntimeCallbacks, type RunContext, type StartRun } from '../contracts/index.ts';
 import { OFFICIAL_RUNTIME_PROVIDER_IDS, isConnectionProviderId, isOfficialRuntimeProviderId } from '../contracts/connections.ts';
 import { encodeInput } from '../runtime-pi/input-envelope.ts';
 import { sameContext } from '../runtime-pi/ipc.ts';
@@ -16,8 +16,7 @@ import { createHostMcp, type HostMcp } from './mcp.ts';
 import { bounded, type DriverContext, type HistoryReceipt, type OfficialDriver } from './internal.ts';
 import {assertModelOnlyInput,PREDICTION_MAX_OUTPUT_BYTES,type ModelPurpose} from '../runtime/model-only.ts';
 
-export { officialRuntimeCommand, officialRuntimeHome, officialRuntimeEnvironment } from './environment.ts';
-export type { OfficialProvider } from './environment.ts';
+export { officialRuntimeHome } from './environment.ts';
 export interface OfficialRuntimeDependencies {
   claudeSdk?: ClaudeSdk;
   claudeHistory?: (dataDir: string, manifest: ManifestState, spawnProcess?: typeof spawn) => Promise<HistoryReceipt[]>;
@@ -46,7 +45,7 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
   let modelCache:ModelInfo[]|undefined,modelDiscovery:Promise<ModelInfo[]>|undefined;
   let modelCacheEpoch=0,modelDiscoveryEpoch=0,modelDiscoveryProvider:string|undefined;
   // An empty provider can be a fresh result or an invalidated cache slot.
-  const invalidatedProviders=new Set<string>();
+  const invalidatedProviders=new Set<string>(),cachedProviders=new Set<string>();
   const current = (authority: Authority) => !disposed && !authority.revoked && runs.get(authority.ctx.threadId) === authority;
   const assert = (authority: Authority) => { if (!current(authority)) throw new HarnessError('OFFICIAL_RUN_ABORTED', 'Official run authority was revoked.'); };
   function serial<T>(key: string, action: () => Promise<T>): Promise<T> {
@@ -71,6 +70,16 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       // clean close releases it.
       if (failed) throw new HarnessError('RUNTIME_TEARDOWN_FAILED', 'The official runtime did not close completely. Account sign-in remains blocked.');
       authorities.delete(authority);
+      // #3741 — a settled authority must not accumulate in the runs registry for
+      // the process lifetime: once teardown completes, the object and its driver,
+      // mcp and manifest references are obsolete. The conditional delete is the
+      // follow-up safeguard — a late-finishing close can never evict a newer
+      // authority that has since taken ownership of the same thread.
+      // Only a genuinely settled terminal authority releases the registry: a
+      // cancellation, disposal or startup/submission failure leaves the input
+      // outcome uncertain, so the equal/lower-epoch ownership fence must survive
+      // to keep a retried same-epoch start from duplicating the input.
+      if (authority.settled && runs.get(authority.ctx.threadId) === authority) runs.delete(authority.ctx.threadId);
     })().catch(()=>{throw new HarnessError('RUNTIME_TEARDOWN_FAILED','The official runtime did not close completely. Account sign-in remains blocked.');});
     return authority.closing;
   }
@@ -105,15 +114,15 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     const home = await secureDirectory(storage, officialRuntimeHome(storage, provider));
     await Promise.all(['tmp', '.config', '.cache', join('.local', 'share'), join('.local', 'state'), join('AppData', 'Roaming'), join('AppData', 'Local')].map(part => secureDirectory(storage, join(home, part))));
   }
-  async function context(authority: Authority, sessionPath: string | null, memory?: string,thinkingLevel?:string|null): Promise<DriverContext> {
+  async function context(authority: Authority, sessionPath: string | null, memory?: string,thinkingLevel?:string|null, programTools?:StartRun['programTools'], personalInstructions?:{text:string;digest:string}, toolProfile?:StartRun['toolProfile']): Promise<DriverContext> {
     assert(authority);
     await prepareHome(authority.provider); assert(authority);
     const manifest = authority.manifest = await openManifest(storage, authority.provider, authority.ctx.threadId, sessionPath,purpose==='prediction'); assert(authority);
-    const tools = modelOnly?[]:createHostTools(await loadDomainTools(), async () => { throw new Error('Official tools execute through the host MCP bridge.'); }); assert(authority);
+    const tools = modelOnly?[]:createHostTools(await loadDomainTools(), async () => { throw new Error('Official tools execute through the host MCP bridge.'); }, programTools, { profile: toolProfile }); assert(authority);
     const mcp = authority.mcp = await createHostMcp({ ctx: authority.ctx, current: () => current(authority), onTool: (call, ctx) => {if(modelOnly)throw new HarnessError('MODEL_ONLY_TOOL_DENIED','Native tools are unavailable to the Hermes model transport.');return callbacks!.onTool(call, ctx);}, tools: tools.map(tool => ({ name: tool.name, description: tool.description, parameters: tool.parameters as Record<string, unknown> })) });
     if (!current(authority)) { await mcp.close(); assert(authority); }
     return {
-      dataDir: storage, taskDir: dirname(manifest.path), manifest, mcp, memory,thinkingLevel,...(modelOnly?{modelOnly:true}:{}),...(purpose?{purpose}:{}),
+      dataDir: storage, taskDir: dirname(manifest.path), manifest, mcp, memory,personalInstructions,thinkingLevel,...(modelOnly?{modelOnly:true}:{}),...(purpose?{purpose}:{}),...(toolProfile?{toolProfile}:{}),
       current: () => current(authority),
       event(type, value = {}) {
         if (!current(authority)) return;
@@ -148,15 +157,31 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       ready(driver) { authority.driver = driver; if (!current(authority)) void driver.close().catch(() => {}); },
     };
   }
+  function reportNativeUsage(authority: Authority, wireId: string, receipt: NativeAttemptUsageV1): void {
+    if (!current(authority) || authority.settled) return;
+    const inputs = authority.manifest?.value.inputs;
+    const input = inputs && Object.hasOwn(inputs, wireId) ? inputs[wireId] : undefined;
+    if (!input || input.runId !== authority.ctx.runId || input.epoch !== authority.ctx.epoch) return;
+    // An owned submission may carry unavailable coverage. Raw counters need the
+    // confirmed native receipt even when they will stay an unresolved aggregate.
+    if (!input.observed && receipt.source !== 'unavailable') return;
+    try { void Promise.resolve(callbacks?.onNativeAttemptUsage?.({ ...authority.ctx }, receipt)).catch(() => {}); }
+    catch { /* Private evidence cannot veto native settlement. */ }
+  }
   async function open(authority: Authority, ctx: DriverContext, modelId?: string,maintenance=false): Promise<OfficialDriver> {
-    if (authority.provider === 'claude-code') return openClaude(ctx, dependencies.claudeSdk ?? await import('@anthropic-ai/claude-agent-sdk'), modelId);
+    const observeUsage = callbacks?.onNativeAttemptUsage;
+    if (authority.provider === 'claude-code') return openClaude(ctx, dependencies.claudeSdk ?? await import('@anthropic-ai/claude-agent-sdk'), modelId,
+      observeUsage ? ({ wireUuid, ...receipt }) => reportNativeUsage(authority, wireUuid, receipt) : undefined);
     if (authority.provider === 'gemini-cli') {
       const { openGemini } = await import('./gemini.ts');
       // Maintenance suppresses every replayed conversation update. Only an advertised
       // command and its terminal response can establish compaction completion.
-      return openGemini(ctx, dependencies.spawn ?? spawn, modelId,maintenance);
+      return openGemini(observeUsage ? { ...ctx, onAttemptUsage: ({ wireId, ...receipt }) => reportNativeUsage(authority, wireId, receipt) } : ctx,
+        dependencies.spawn ?? spawn, modelId,maintenance);
     }
-    if (authority.provider === 'cursor-sdk') return (await import('./cursor.ts')).openCursor(ctx, dependencies.spawn ?? spawn, modelId, maintenance);
+    if (authority.provider === 'cursor-sdk') return (await import('./cursor.ts')).openCursor(ctx, dependencies.spawn ?? spawn, modelId, maintenance,
+      observeUsage ? ({ wireId, ...receipt }) => reportNativeUsage(authority, wireId, receipt) : undefined);
+    if (authority.provider === 'local-openai') return (await import('./local-openai.ts')).openLocalOpenAi(ctx, modelId);
     throw new HarnessError('OFFICIAL_PROVIDER_UNAVAILABLE', 'The official runtime provider is unknown.');
   }
   async function deliver(authority: Authority, input: StartRun): Promise<void> {
@@ -164,16 +189,18 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     if(modelOnly)assertModelOnlyInput(input,purpose);
     if (input.modelId !== `${authority.provider}/${providerModel(input.modelId).modelId}`) throw new HarnessError('OFFICIAL_SESSION_MISMATCH', 'A follow-up cannot switch official providers.');
     if (authority.modelId !== input.modelId) throw new HarnessError('OFFICIAL_MODEL_MISMATCH', 'Stop the active run before changing models.');
-    const text = encodeInput(input);
+    const text = authority.provider === 'local-openai' ? input.prompt : encodeInput(input);
     const uuid = randomUUID();
     const ids = [...new Set(input.inputIds ?? [input.inputId])];
     authority.manifest!.value.inputs[uuid] = { inputIds: ids, runId: authority.ctx.runId, epoch: authority.ctx.epoch, observed: false };
     await saveManifest(authority.manifest!); assert(authority);
-    await authority.driver!.submit({ uuid, text, inputIds: ids }); assert(authority);
+    await authority.driver!.submit({ uuid, text, inputIds: ids, ...(input.memory !== undefined ? { memory: input.memory } : {}) }); assert(authority);
   }
   function queue(input: StartRun, compact: boolean): Promise<void> {
-    if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
-    try{if(requiresMemoryCheckpoint(input.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
+    let admissionProvider: OfficialProvider | undefined;
+    try { admissionProvider = providerModel(input.modelId).provider; } catch { /* The normal model validation below returns the same refusal. */ }
+    if(purpose==='memory-extraction'&&admissionProvider!=='local-openai')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.'));
+    try{if(requiresMemoryCheckpoint(input.memoryCheckpoint)&&admissionProvider!=='local-openai')throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
     if (disposed) return Promise.reject(new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.'));
     if (!callbacks) return Promise.reject(new HarnessError('OFFICIAL_NOT_CONFIGURED', 'Configure runtime callbacks before starting work.'));
     if(modelOnly){try{assertModelOnlyInput(input,purpose);}catch(error){return Promise.reject(error);}}
@@ -191,10 +218,16 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     return serial(input.threadId, async () => {
       try {
         if (existing) await stop(existing); assert(authority);
-        const ctx = await context(authority, snapshot.sessionPath, snapshot.memory,snapshot.thinkingLevel); assert(authority);
+        const ctx = await context(authority, snapshot.sessionPath, snapshot.memory,snapshot.thinkingLevel,snapshot.programTools,snapshot.personalInstructions,snapshot.toolProfile); assert(authority);
         await open(authority, ctx, model.modelId,compact); assert(authority);
         callbacks?.onEvent({ ...authority.ctx, type: 'session', sessionPath: ctx.manifest.path });
-        if (compact) await authority.driver!.compact(); else await deliver(authority, snapshot);
+        if (compact) {
+          if (authority.provider === 'local-openai' && requiresMemoryCheckpoint(snapshot.memoryCheckpoint)) {
+            const binding = {adapterId: 'local-openai' as const, ctx: authority.ctx, sessionPath: ctx.manifest.path, modelId: snapshot.modelId, accountId: snapshot.accountId ?? null};
+            await routeMemoryCheckpoint({...binding, apiVersion: 2, requestId: randomUUID(), reason: 'manual'}, binding, callbacks?.onMemoryCheckpoint, () => assert(authority));
+          }
+          await authority.driver!.compact();
+        } else await deliver(authority, snapshot);
       } catch (error) { await stop(authority); throw error; }
     });
   }
@@ -204,9 +237,15 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
       if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');
       if(modelDiscovery&&(options?.providerId!==modelDiscoveryProvider||modelCacheEpoch!==modelDiscoveryEpoch)){await modelDiscovery.catch(()=>{});return models(options);}
       if(!modelDiscovery){
-       if(modelCache&&!options?.refresh&&(!options?.providerId||!invalidatedProviders.has(options.providerId)))return structuredClone(options?.providerId?modelCache.filter(model=>model.provider===options.providerId):modelCache);
-       if(modelCache&&options?.providerId)invalidatedProviders.add(options.providerId);
-       modelCache=options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
+       if(modelCache&&!options?.refresh&&(options?.providerId
+        ?cachedProviders.has(options.providerId)&&!invalidatedProviders.has(options.providerId)
+        :invalidatedProviders.size===0&&OFFICIAL_RUNTIME_PROVIDER_IDS.every(provider=>!isConnectionProviderId(provider)||cachedProviders.has(provider))))return structuredClone(options?.providerId?modelCache.filter(model=>model.provider===options.providerId):modelCache);
+       if(options?.providerId){
+        invalidatedProviders.add(options.providerId);cachedProviders.delete(options.providerId);
+        modelCache=modelCache?.filter(model=>model.provider!==options.providerId);
+       }else{
+        modelCache=undefined;cachedProviders.clear();invalidatedProviders.clear();
+       }
        const epoch=modelCacheEpoch;modelDiscoveryEpoch=epoch;modelDiscoveryProvider=options?.providerId;
        modelDiscovery=(async()=>{
         const providers = OFFICIAL_RUNTIME_PROVIDER_IDS.filter(provider=>(!options?.providerId||provider===options.providerId)&&isConnectionProviderId(provider));
@@ -215,6 +254,9 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         for (let index = 0; index < providers.length; index += 2) {
           if (disposed) throw new HarnessError('OFFICIAL_DISPOSED', 'Official runtime is disposed.');
           values.push(...await Promise.allSettled(providers.slice(index, index + 2).map(provider => auxiliary(provider, async authority => {
+            if (provider === 'local-openai') {
+              try { return (await import('./local-openai.ts')).discoverLocalOpenAiModels(); } catch { return []; }
+            }
             if (provider === 'cursor-sdk') {
               // An empty private profile must not import the SDK or start a worker.
               try { if (!(await stat(join(officialRuntimeHome(storage, provider), 'sdk-browser-login.json'))).isFile()) return []; }
@@ -231,8 +273,12 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
         if(teardown?.status==='rejected')throw teardown.reason;
         const result=values.flatMap(result=>result.status==='fulfilled'?result.value:[]);
         if(epoch===modelCacheEpoch){
-         modelCache=options?.providerId?(modelCache?[...modelCache,...result]:undefined):result;
-         if(options?.providerId)invalidatedProviders.delete(options.providerId);else invalidatedProviders.clear();
+         if(options?.providerId){
+          modelCache=[...(modelCache??[]),...result];cachedProviders.add(options.providerId);invalidatedProviders.delete(options.providerId);
+         }else{
+          modelCache=result;cachedProviders.clear();for(const provider of providers)cachedProviders.add(provider);
+          invalidatedProviders.clear();
+         }
         }
         return result;
        })().finally(()=>{modelDiscovery=undefined;});
@@ -241,13 +287,16 @@ export function createOfficialRuntime({ dataDir,modelOnly:requestedModelOnly,pur
     },
     async invalidateModels(options) {
       modelCacheEpoch++;
-      if(options?.providerId&&modelCache)invalidatedProviders.add(options.providerId);else invalidatedProviders.clear();
-      modelCache = options?.providerId?modelCache?.filter(model=>model.provider!==options.providerId):undefined;
+      if(options?.providerId){
+       invalidatedProviders.add(options.providerId);cachedProviders.delete(options.providerId);
+       modelCache=modelCache?.filter(model=>model.provider!==options.providerId);
+      }else{
+       invalidatedProviders.clear();cachedProviders.clear();modelCache=undefined;
+      }
     },
     start(input) { return queue(input, false); },
     followUp(input) {
       if(purpose==='memory-extraction')return Promise.reject(new HarnessError('MEMORY_EXTRACTION_SESSION_UNSUPPORTED','Memory extraction cannot continue a conversation.'));
-      try{if(requiresMemoryCheckpoint(input.memoryCheckpoint))throw new HarnessError('MEMORY_CHECKPOINT_UNSUPPORTED','This external adapter cannot enforce required native memory checkpoints.');}catch(error){return Promise.reject(error);}
       if(purpose==='prediction')return Promise.reject(new HarnessError('PREDICTION_SESSION_UNSUPPORTED','Predictions cannot continue a conversation.'));
       return serial(input.threadId, async () => {
         const authority = runs.get(input.threadId);

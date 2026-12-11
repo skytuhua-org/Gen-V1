@@ -1,9 +1,9 @@
-import { createHash } from 'node:crypto';
-import { createReadStream } from 'node:fs';
+import { stat } from 'node:fs/promises';
+import { sha256File } from './hash.ts';
 import { canonical, inside } from './security.ts';
 import { HarnessError } from '../contracts/index.ts';
 import { hostFlagEnabled } from './host-flags.ts';
-import { verifyProjectTrust, trustScopeCovers, type TrustVerification } from './project-trust.ts';
+import { canonicalRootIdentity, verifyProjectTrust, trustScopeCovers, type RootIdentity, type TrustVerification } from './project-trust.ts';
 import {
   executionProfileV1Schema, isTrustedHostProfile,
   type ExecutionProfileV1, type ProjectTrustV1, type ProjectTrustScopeV1,
@@ -25,13 +25,20 @@ export interface PlatformProof {
   status: 'PASS' | 'FAIL' | 'BLOCKED' | 'UNTESTED';
   recordedAt: string;
   evidenceRef?: string;
+  /** Backend-specific immutable custody binding, when the backend exposes one. */
+  backendId?: string;
+  backendConfigurationSha256?: string;
+  backendSourceBlobSha?: string;
+  proofScriptBlobSha?: string;
 }
 
-interface ExecutionHandle { id: string; terminate(): Promise<void> }
+export interface ExecutionHandle { id: string; terminate(): Promise<void> }
 export interface ApprovedLaunch {
   profileId: string; profileVersion: number;
-  executable: string; executableSha256: string; argv: string[]; cwd: string;
-  readRoots: string[]; writeRoots: string[];
+  /** Canonical executable path whose digest and physical identity were admitted. */
+  executable: string; executableSha256: string; executableIdentity: { dev: string; ino: string } | null; argv: string[]; cwd: string;
+  /** Canonical read/write roots plus physical identities for their distinct directories. */
+  readRoots: string[]; writeRoots: string[]; rootIdentities: readonly RootIdentity[];
   networkPolicy: ExecutionProfileV1['networkPolicy'];
   secretRefs: string[];
 }
@@ -39,19 +46,32 @@ export interface ExecutionBackend {
   backendId: string;
   platform: string;
   installed: boolean;
-  /** Independently approved by the operator/source lock — not by this code. */
+  /** Independently approved by the operator/source lock â€” not by this code. */
   approved: boolean;
   proof: PlatformProof | null;
+  /** Immutable digest of the operator-approved backend configuration, when
+   * the backend has configuration whose exact custody is security relevant. */
+  configurationDigest?: string;
+  /** `none`: the backend delivers no secret material, so a profile or launch with secretRefs is refused before any resolution. */
+  secretDelivery?: 'none';
+  /** Launch exactly the admitted canonical executable bytes. A backend must
+   * reverify the digest and, where the platform exposes device/inode identity,
+   * reject identity drift inside its own launch custody rather than launching
+   * replacement bytes at the same path. */
   launch(request: ApprovedLaunch): Promise<ExecutionHandle>;
 }
 
 /** A proof is valid only for the backend and host platform that it tested. */
 export function hasCurrentPlatformProof(backend: ExecutionBackend): boolean {
-  return backend.platform === process.platform && backend.proof?.status === 'PASS' &&
-    backend.proof.platform === backend.platform;
+  if (backend.platform !== process.platform || backend.proof?.status !== 'PASS' || backend.proof.platform !== backend.platform) return false;
+  if (backend.configurationDigest && (
+    backend.proof.backendId !== backend.backendId ||
+    backend.proof.backendConfigurationSha256 !== backend.configurationDigest
+  )) return false;
+  return true;
 }
 
-/** Every host launch boundary — execution, debugger, language server — needs
+/** Every host launch boundary â€” execution, debugger, language server â€” needs
  * the same admission: one installed, approved backend proven for this host. */
 export function assertProvenBackend(backends: readonly ExecutionBackend[], approvedBackendId: string | null | undefined): void {
   const selection = selectBackend(approvedBackendId, backends);
@@ -84,16 +104,7 @@ export function classifyShellCommand(_command: string): { effectful: true; effec
 }
 
 export const MAX_EXECUTABLE_BYTES = 256 * 1024 * 1024;
-export async function digestFileSha256(path: string): Promise<string> {
-  const hash = createHash('sha256');
-  let bytes = 0;
-  for await (const chunk of createReadStream(path)) {
-    bytes += (chunk as Buffer).length;
-    if (bytes > MAX_EXECUTABLE_BYTES) throw new HarnessError('RESOURCE_LIMIT', 'Executable exceeds the digest size limit');
-    hash.update(chunk as Buffer);
-  }
-  return hash.digest('hex');
-}
+export const digestFileSha256 = (path: string) => sha256File(path, MAX_EXECUTABLE_BYTES, 'Executable exceeds the digest size limit');
 
 export interface AdvisoryRisk {
   label: 'Advisory';
@@ -107,18 +118,24 @@ export interface AdvisoryRisk {
 
 /** Deterministic advisory classifier. It runs after the authority decision,
  * explains why approval is required, and can never convert DENY to ALLOW. */
-export function advisoryRiskAssessment(request: LaunchRequest, profile: Pick<ExecutionProfileV1, 'executableAllowlist'>): AdvisoryRisk {
+export function advisoryRiskAssessment(request: LaunchRequest, _profile: Pick<ExecutionProfileV1, 'executableAllowlist'>): AdvisoryRisk {
+  // Preparation has no verified executable digest. Matching argv alone is
+  // never evidence of an approved executable identity.
+  return advisoryForVerifiedMatch(request, false);
+}
+
+function advisoryForVerifiedMatch(request: LaunchRequest, exactMatch: boolean): AdvisoryRisk {
   let uncertainty: AdvisoryRisk['uncertainty'] = 'low';
   let rationale = 'The launch matches the approved executable allowlist.';
   if (request.kind === 'shell') { uncertainty = 'high'; rationale = 'Arbitrary shell syntax is effectful and cannot be classified as read-only.'; }
-  else if (!profile.executableAllowlist.some(entry => entry.argv.length === request.argv.length && entry.argv.every((arg, i) => arg === request.argv[i]))) {
+  else if (!exactMatch) {
     uncertainty = 'medium'; rationale = 'The executable or argument vector is not an approved exact match.';
   }
   return { label: 'Advisory', classifier: 'execution-policy-advisory', model: 'deterministic-v1', version: '1.0.0', uncertainty, rationale, cannotAuthorize: true };
 }
 
 export type ExecutionDecision =
-  | { status: 'ALLOW'; backendId: string; unrestricted?: boolean; launch: ApprovedLaunch; policy: Record<string, unknown> }
+  | { status: 'ALLOW'; backendId: string; backend?: ExecutionBackend; unrestricted?: boolean; launch: ApprovedLaunch; policy: Record<string, unknown> }
   | { status: 'REQUIRE_APPROVAL'; effect: 'process' | 'shell'; effectful: true; reasons: string[]; advisory: AdvisoryRisk }
   | { status: 'DENY'; reasons: string[]; advisory?: AdvisoryRisk }
   | { status: 'BLOCKED'; code: 'BLOCKED_BACKEND_SELECTION' | 'UNSUPPORTED_BACKEND' | 'PLATFORM_PROOF_REQUIRED' | 'PROJECT_TRUST_DISABLED' | 'SECRET_REFS_DISABLED'; reasons: string[] }
@@ -153,7 +170,7 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
     if (!input.explicitTrustedHost) return { status: 'DENY', reasons: ['TRUSTED_HOST requires an explicit trusted-host selection; it is never an automatic fallback.'] };
     return {
       status: 'ALLOW', backendId: 'TRUSTED_HOST', unrestricted: true,
-      launch: { profileId: profile.profileId, profileVersion: profile.version, executable: '', executableSha256: '', argv: [], cwd: input.request.cwd, readRoots: profile.readRoots, writeRoots: profile.writeRoots, networkPolicy: profile.networkPolicy, secretRefs: [] },
+      launch: { profileId: profile.profileId, profileVersion: profile.version, executable: '', executableSha256: '', executableIdentity: null, argv: [], cwd: input.request.cwd, readRoots: profile.readRoots, writeRoots: profile.writeRoots, rootIdentities: [], networkPolicy: profile.networkPolicy, secretRefs: [] },
       policy: { unrestricted: true, label: 'TRUSTED_HOST' },
     };
   }
@@ -163,7 +180,8 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
   }
 
   const request = input.request;
-  const advisory = () => advisoryRiskAssessment(request, profile);
+  let exactExecutableMatch = false;
+  const advisory = () => advisoryForVerifiedMatch(request, exactExecutableMatch);
   const deny = (reasons: string[]): ExecutionDecision => ({ status: 'DENY', reasons, advisory: advisory() });
   const requireApproval = (effect: 'process' | 'shell', reasons: string[]): ExecutionDecision => ({ status: 'REQUIRE_APPROVAL', effect, effectful: true, reasons, advisory: advisory() });
 
@@ -191,21 +209,40 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
   catch { return deny(['The launch working directory is unavailable.']); }
   const trustedRoot = input.trust.root.canonicalPath;
   if (!inside(trustedRoot, cwdCanonical)) return deny(['The launch working directory leaves the trusted root.']);
-  const profileRoots: string[] = [];
-  for (const root of [...profile.readRoots, ...profile.writeRoots]) {
-    try { profileRoots.push(await canonical(root)); } catch { /* an unavailable declared root cannot admit cwd */ }
-  }
-  if (!profileRoots.some(root => inside(root, cwdCanonical))) return deny(['The launch working directory is outside every declared profile root.']);
+  const canonicalizeProfileRoots = async (roots: readonly string[], kind: 'read' | 'write'): Promise<RootIdentity[] | ExecutionDecision> => {
+    const identities: RootIdentity[] = [];
+    for (const root of roots) {
+      let identity: RootIdentity;
+      try { identity = await canonicalRootIdentity(root); }
+      catch { return deny([`The declared ${kind} root is unavailable or is not a directory.`]); }
+      if (!inside(trustedRoot, identity.canonicalPath)) return deny([`The declared ${kind} root leaves the trusted root.`]);
+      identities.push(identity);
+    }
+    return identities;
+  };
+  const readRootIdentities = await canonicalizeProfileRoots(profile.readRoots, 'read');
+  if (!Array.isArray(readRootIdentities)) return readRootIdentities;
+  const writeRootIdentities = await canonicalizeProfileRoots(profile.writeRoots, 'write');
+  if (!Array.isArray(writeRootIdentities)) return writeRootIdentities;
+  const canonicalReadRoots = readRootIdentities.map(identity => identity.canonicalPath);
+  const canonicalWriteRoots = writeRootIdentities.map(identity => identity.canonicalPath);
+  if (![...canonicalReadRoots, ...canonicalWriteRoots].some(root => inside(root, cwdCanonical))) return deny(['The launch working directory is outside every declared profile root.']);
 
   if (request.kind === 'shell') return requireApproval('shell', [classifyShellCommand(request.command).reason]);
 
-  let executableSha256: string;
-  try { executableSha256 = await digestFileSha256(request.executable); }
-  catch { return deny(['The executable could not be read for digest verification.']); }
+  let executableCanonical: string, executableSha256: string, executableIdentity: { dev: string; ino: string };
+  try {
+    executableCanonical = await canonical(request.executable);
+    const info = await stat(executableCanonical, { bigint: true });
+    if (!info.isFile()) return deny(['The executable is not a regular file.']);
+    executableIdentity = { dev: String(info.dev), ino: String(info.ino) };
+    executableSha256 = await digestFileSha256(executableCanonical);
+  } catch { return deny(['The executable could not be read for digest verification.']); }
   const approvedEntry = profile.executableAllowlist.find(entry =>
     entry.executableSha256 === executableSha256 &&
     entry.argv.length === request.argv.length && entry.argv.every((arg, index) => arg === request.argv[index]));
   if (!approvedEntry) return requireApproval('process', ['The executable digest or argument vector is not an approved exact match.']);
+  exactExecutableMatch = true;
 
   const selection = selectBackend(input.approvedBackendId, input.backends ?? []);
   if (selection.status === 'UNSUPPORTED_BACKEND') return blocked('UNSUPPORTED_BACKEND', [selection.reason]);
@@ -214,22 +251,27 @@ export async function evaluateExecution(input: EvaluateExecutionInput): Promise<
   if (backend.backendId !== profile.backendId) {
     return deny(['The operator-approved backend does not match the backend declared by the execution profile.']);
   }
+  if (profile.secretRefs.length && backend.secretDelivery === 'none') {
+    return deny([`SECRET_REFS_UNSUPPORTED: backend ${backend.backendId} delivers no secret material; secret references are refused.`]);
+  }
   if (!profile.platformProofRef || !hasCurrentPlatformProof(backend) || backend.proof?.platformProofRef !== profile.platformProofRef) {
     return blocked('PLATFORM_PROOF_REQUIRED', ['Launch requires a PASS proof for this host and backend platform matching the profile platformProofRef.']);
   }
 
+  const rootIdentities = [...readRootIdentities, ...writeRootIdentities].filter((identity, index, all) =>
+    all.findIndex(other => other.canonicalPath === identity.canonicalPath && other.dev === identity.dev && other.ino === identity.ino) === index);
   const launch: ApprovedLaunch = {
     profileId: profile.profileId, profileVersion: profile.version,
-    executable: request.executable, executableSha256, argv: [...request.argv], cwd: cwdCanonical,
-    readRoots: profile.readRoots, writeRoots: profile.writeRoots,
+    executable: executableCanonical, executableSha256, executableIdentity, argv: [...request.argv], cwd: cwdCanonical,
+    readRoots: canonicalReadRoots, writeRoots: canonicalWriteRoots, rootIdentities,
     networkPolicy: profile.networkPolicy, secretRefs: [...profile.secretRefs],
   };
   return {
-    status: 'ALLOW', backendId: backend.backendId, launch,
+    status: 'ALLOW', backendId: backend.backendId, backend, launch,
     policy: {
       profileId: profile.profileId, version: profile.version, backendId: backend.backendId,
-      executableSha256, executable: request.executable, argv: [...request.argv], cwd: cwdCanonical,
-      readRoots: [...profile.readRoots], writeRoots: [...profile.writeRoots],
+      executableSha256, executable: executableCanonical, executableIdentity, argv: [...request.argv], cwd: cwdCanonical,
+      readRoots: [...canonicalReadRoots], writeRoots: [...canonicalWriteRoots], rootIdentities,
       networkPolicy: profile.networkPolicy, secretRefs: [...profile.secretRefs],
       capabilities: [...profile.capabilities], platformProofRef: profile.platformProofRef,
     },

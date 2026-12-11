@@ -1,17 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { relative, sep } from 'node:path';
 import { HarnessError, type Operation, type ResourceGrant, type Thread } from '../contracts/index.ts';
-import type { ToolOwner } from '../contracts/tool-effects.ts';
+import { toolOwnerSchema, type ToolOwner } from '../contracts/tool-effects.ts';
+import { sha256HexSchema } from '../contracts/execution-profile.ts';
+import { z } from 'zod';
 import {
   operationProjectTrustTargetSchema, operationProjectTrustDecisionSchema, operationProjectTrustRevokeSchema,
   type OperationProjectTrustTarget, type OperationProjectTrustDecision, type OperationProjectTrustRevoke,
   type OperationProjectTrustReview, type OperationProjectTrustReceipt, type OperationProjectTrustState, type OperationProjectTrustStatus,
 } from '../contracts/operation-project-trust.ts';
-import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, type RepositoryTestBinding } from '../capabilities/repository-test-binding.ts';
+import { parseRepositoryTestOperation, requireRepositoryTestBinding, withRepositoryTestBinding, type RepositoryTestBinding, type StoredRepositoryTestBinding } from '../capabilities/repository-test-binding.ts';
 import { Store, digest } from '../storage/store.ts';
 import { ProjectTrustLedger } from './project-trust.ts';
 import { withResourceGrant } from './file-access.ts';
 import { resolveGrant } from './security.ts';
+import { storedExecutionArchiveMarker, storedExecutionOperation, storedExecutionThread } from './execution-context-state.ts';
+import { storedAuthorityResource } from './authority-entity-state.ts';
 
 const SCOPE = Object.freeze({ read: true, write: true, network: 'none' as const });
 const REVIEW_TTL_MS = 5 * 60_000, MAX_REVIEWS = 128;
@@ -21,15 +25,47 @@ const ownerOf = (thread: Thread): ToolOwner => ({ threadId: thread.id, runId: th
 const operationCommitment = (op: Operation) => digest({ id: op.id, threadId: op.threadId, revision: op.revision,
   kind: op.kind, args: op.args, resourceIds: op.resourceIds, preconditions: op.preconditions });
 const trustIdFor = (op: Operation) => 'operation-trust-' + digest([op.threadId, op.id]);
-const approvedFile = (binding: RepositoryTestBinding) => ({ path: relative(binding.cwd.path, binding.test.path).split(sep).join('/'),
+const approvedFile = (binding: StoredRepositoryTestBinding) => ({ path: relative(binding.cwd.path, binding.test.path).split(sep).join('/'),
   kind: 'configuration' as const, sha256: binding.test.sha256 });
 interface Publication {
   version: 1; owner: ToolOwner; operationCommitment: string; trustId: string; trustRevision: number;
   executionMode: 'TRUSTED_HOST' | null;
 }
+interface TrustRequirement { version: 1; operationId: string; operationRevision: number; operationCommitment: string }
+const digestHex = sha256HexSchema;
+const trustRequirementSchema = z.strictObject({ version: z.literal(1), operationId: z.string().min(1), operationRevision: z.number().int().positive(), operationCommitment: digestHex });
+const publicationSchema = z.strictObject({
+  version: z.literal(1), owner: toolOwnerSchema, operationCommitment: digestHex,
+  trustId: z.string().regex(/^operation-trust-[a-f0-9]{64}$/), trustRevision: z.number().int().positive(),
+  executionMode: z.enum(['TRUSTED_HOST']).nullable(),
+});
+function invalidProjectTrustState(): never {
+  throw new HarnessError('PROJECT_TRUST_STORE_INVALID', 'Durable operation project-trust state is invalid.');
+}
+function parseProjectTrustJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidProjectTrustState(); }
+}
+function storedProjectTrustRow<T>(store: Store, kind: string, operationId: string, threadId: string, schema: z.ZodType<T>): T | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, operationId) as { threadId: string | null; body: string } | undefined;
+  if (row === undefined) return null;
+  const parsed = schema.safeParse(parseProjectTrustJson(row.body));
+  if (!parsed.success || row.threadId !== threadId) invalidProjectTrustState();
+  return parsed.data;
+}
+function storedTrustRequirement(store: Store, operation: Operation): TrustRequirement | null {
+  const requirement = storedProjectTrustRow(store, 'operationProjectTrustRequirement', operation.id, operation.threadId, trustRequirementSchema);
+  if (requirement && requirement.operationId !== operation.id) invalidProjectTrustState();
+  return requirement;
+}
+function storedTrustPublication(store: Store, operation: Operation): Publication | null {
+  const publication = storedProjectTrustRow(store, 'operationProjectTrust', operation.id, operation.threadId, publicationSchema);
+  if (publication && publication.trustId !== trustIdFor(operation)) invalidProjectTrustState();
+  return publication;
+}
 interface Basis {
   operation: Operation; grant: ResourceGrant; owner: ToolOwner; key: string;
-  binding: RepositoryTestBinding; testFile: string;
+  binding: StoredRepositoryTestBinding; testFile: string;
 }
 interface Review { target: OperationProjectTrustTarget; basis: Basis; trustRevision: number; expiresAt: number }
 
@@ -54,22 +90,23 @@ export class OperationProjectTrustHost {
       { version: 1, operationId: operation.id, operationRevision: operation.revision, operationCommitment: operationCommitment(operation) });
   }
   private required(operation: Operation): boolean {
-    return !!(this.store.get('operationProjectTrustRequirement', operation.id) || this.store.get('operationProjectTrust', operation.id)
+    return !!(storedTrustRequirement(this.store, operation) || storedTrustPublication(this.store, operation)
       || this.ledger.get(trustIdFor(operation)));
   }
   private operation(target: OperationProjectTrustTarget, running = false, allowApproved = false) {
     this.active();
-    const operation = this.store.get<Operation>('operation', target.operationId), thread = this.store.get<Thread>('thread', target.threadId);
-    if (!operation || !thread || thread.id !== target.threadId || operation.threadId !== target.threadId || this.store.get('archivedThread', thread.id)) throw new HarnessError('NOT_FOUND', 'Prepared operation is unavailable');
+    const operation = storedExecutionOperation(this.store, target.operationId), thread = storedExecutionThread(this.store, target.threadId);
+    if (!operation || !thread || thread.id !== target.threadId || operation.threadId !== target.threadId || storedExecutionArchiveMarker(this.store, thread.id)) throw new HarnessError('NOT_FOUND', 'Prepared operation is unavailable');
     if (operation.kind !== 'repository.test') throw new HarnessError('PROJECT_TRUST_UNSUPPORTED', 'This trust review supports prepared repository tests only');
-    if (operation.revision !== target.operationRevision || operation.status !== (running ? 'running' : 'prepared') || !running && !allowApproved && operation.approved) throw stale();
+    const transferred = running && operation.status === 'succeeded' && !!operation.foregroundTransfer;
+    if (operation.revision !== target.operationRevision || operation.status !== (running ? 'running' : 'prepared') && !transferred || !running && !allowApproved && operation.approved) throw stale();
     if (thread.mode === 'plan' || thread.kind === 'delegate' || thread.sideParentId || ['stopped', 'interrupted', 'failed'].includes(thread.status)) throw stale();
     return { operation, thread };
   }
   private basis(target: OperationProjectTrustTarget, running = false, allowApproved = false): Basis {
     const { operation, thread } = this.operation(target, running, allowApproved), args = parseRepositoryTestOperation(operation.args);
     if (!args.executionBinding) throw new HarnessError('PRECONDITION_FAILED', 'Prepare a new repository test with an exact launch binding');
-    const grant = this.store.get<ResourceGrant>('resource', args.resourceId);
+    const grant = storedAuthorityResource(this.store, args.resourceId);
     if (!grant || grant.threadId !== thread.id || !grant.writable || operation.resourceIds.length !== 1 || operation.resourceIds[0] !== grant.id) throw new HarnessError('CAPABILITY_DENIED', 'The operation requires its current writable project grant');
     const owner = ownerOf(thread), key = digest({ owner, status: thread.status, grant, operation: operationCommitment(operation) });
     return { operation, grant, owner, key, binding: args.executionBinding, testFile: args.testFile };
@@ -92,7 +129,7 @@ export class OperationProjectTrustHost {
     const trustId = trustIdFor(basis.operation), envelope = this.ledger.get(trustId);
     if (!envelope) return { trustId, revision: 0, decision: 'required' };
     if (envelope.revokedAt) return { trustId, revision: envelope.record.revision, decision: 'revoked' };
-    const publication = this.store.get<Publication>('operationProjectTrust', basis.operation.id);
+    const publication = storedTrustPublication(this.store, basis.operation);
     const record = envelope.record;
     const matches = publication?.version === 1 && publication.trustId === trustId && publication.trustRevision === record.revision
       && publication.operationCommitment === operationCommitment(basis.operation) && digest(publication.owner) === digest(basis.owner)
@@ -106,7 +143,7 @@ export class OperationProjectTrustHost {
   status(input: OperationProjectTrustTarget): OperationProjectTrustStatus {
     this.active();
     const target = operationProjectTrustTargetSchema.parse(input);
-    const running = this.store.get<Operation>('operation', target.operationId)?.status === 'running';
+    const running = storedExecutionOperation(this.store, target.operationId)?.status === 'running';
     const { operation } = this.operation(target, running, true);
     if (!this.options.enabled) {
       if (this.required(operation)) throw new HarnessError('PROJECT_TRUST_DISABLED', 'This operation requires project trust; disabling it cannot authorize legacy execution');
@@ -181,7 +218,7 @@ export class OperationProjectTrustHost {
     this.active();
     if (!this.options.enabled) throw new HarnessError('PROJECT_TRUST_DISABLED', 'Project trust decisions are disabled on this host');
     const parsed = operationProjectTrustRevokeSchema.parse(input), target = { threadId: parsed.threadId, operationId: parsed.operationId, operationRevision: parsed.operationRevision };
-    const basis = this.basis(target, this.store.get<Operation>('operation', target.operationId)?.status === 'running', true), current = this.state(basis);
+    const basis = this.basis(target, storedExecutionOperation(this.store, target.operationId)?.status === 'running', true), current = this.state(basis);
     for (const [id, review] of this.reviews) if (review.target.operationId === target.operationId) this.reviews.delete(id);
     if (parsed.trustId !== current.trustId || parsed.expectedTrustRevision !== current.revision) throw stale();
     this.ledger.revoke(current.trustId);

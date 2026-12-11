@@ -12,6 +12,8 @@ import os
 from pathlib import Path
 import subprocess
 import sys
+import re
+from datetime import datetime
 import threading
 import time
 from types import SimpleNamespace
@@ -39,11 +41,110 @@ def _file(root: Path, name: str) -> Path:
     return path
 
 
+def _validated_manifest(value):
+    """Structural custody validation shared by every admitted Python consumer."""
+    invalid = ValueError("Bundled integration registry is invalid")
+    def text(item, maximum=200):
+        return isinstance(item, str) and 0 < len(item) <= maximum
+    def text_list(item, maximum_items=64, maximum_text=200):
+        return isinstance(item, list) and len(item) <= maximum_items and all(text(part, maximum_text) for part in item) and len(set(item)) == len(item)
+    def integer(item, maximum):
+        return isinstance(item, int) and not isinstance(item, bool) and 0 <= item <= maximum
+    try:
+        if not isinstance(value, dict) or set(value) != {"version", "createdAt", "integrations", "bytes"}:
+            raise invalid
+        if value["version"] != 1 or not text(value["createdAt"], 64) or not integer(value["bytes"], 256 * 1024 * 1024):
+            raise invalid
+        if not re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z", value["createdAt"]):
+            raise invalid
+        datetime.fromisoformat(value["createdAt"].replace("Z", "+00:00"))
+        items = value["integrations"]
+        if not isinstance(items, list) or len(items) != len(IDS):
+            raise invalid
+        paths, total = set(), 0
+        ids = set()
+        required = {"id", "name", "version", "license", "upstream", "files", "skills", "capabilities"}
+        for item in items:
+            if not isinstance(item, dict) or not required <= set(item) or not set(item) <= required | {"additionalSources", "runtime"}:
+                raise invalid
+            ident = item["id"]
+            if ident not in IDS or not text(item["name"], 100) or not text(item["version"], 100):
+                raise invalid
+            ids.add(ident)
+            if not text_list(item["license"], 16, 120) or not item["license"]:
+                raise invalid
+            if not isinstance(item["upstream"], dict) or set(item["upstream"]) != {"repository", "pin"} or not text(item["upstream"]["repository"], 2048) or not text(item["upstream"]["pin"], 120):
+                raise invalid
+            sources = item.get("additionalSources", [])
+            if not isinstance(sources, list) or len(sources) > 8:
+                raise invalid
+            for source in sources:
+                if not isinstance(source, dict) or set(source) != {"repository", "pin"} or not text(source["repository"], 2048) or not text(source["pin"], 120):
+                    raise invalid
+            files = item["files"]
+            if not isinstance(files, list) or not 1 <= len(files) <= 512:
+                raise invalid
+            file_paths = {}
+            for file in files:
+                if not isinstance(file, dict) or not {"path", "bytes", "sha256", "source"} <= set(file) or not set(file) <= {"path", "bytes", "sha256", "source", "gitBlob", "use"}:
+                    raise invalid
+                if not text(file["path"], 4096) or not file["path"].startswith("third-party/integrations/") or "\\" in file["path"] or ":" in file["path"] or any(part in {"", ".", ".."} for part in file["path"].split("/")):
+                    raise invalid
+                if not integer(file["bytes"], 64 * 1024 * 1024) or not re.fullmatch(r"[a-f0-9]{64}", file["sha256"] if isinstance(file["sha256"], str) else "") or not text(file["source"], 2048):
+                    raise invalid
+                if ("use" in file and file["use"] not in {"upstream-validator", "reference-example"}) or ("gitBlob" in file and not re.fullmatch(r"[a-f0-9]{40}", file["gitBlob"] if isinstance(file["gitBlob"], str) else "")):
+                    raise invalid
+                if file["path"] in paths:
+                    raise invalid
+                paths.add(file["path"])
+                file_paths[file["path"]] = file
+                total += file["bytes"]
+            skills = item["skills"]
+            if not isinstance(skills, list) or len(skills) > 128:
+                raise invalid
+            for skill in skills:
+                if not isinstance(skill, dict) or set(skill) != {"name", "path", "description"} or not text(skill["name"]) or not text(skill["path"], 4096) or not isinstance(skill["description"], str) or len(skill["description"]) > 1024:
+                    raise invalid
+                admitted = file_paths.get(skill["path"])
+                if admitted is None or admitted.get("use") is not None:
+                    raise invalid
+            if len({skill["name"] for skill in skills}) != len(skills) or len({skill["path"] for skill in skills}) != len(skills):
+                raise invalid
+            capabilities = item["capabilities"]
+            if not isinstance(capabilities, dict) or set(capabilities) != {"skills", "mcp", "hooks", "commands"} or not isinstance(capabilities["mcp"], bool):
+                raise invalid
+            if not all(text_list(capabilities[key]) for key in ("skills", "hooks", "commands")):
+                raise invalid
+            if capabilities["skills"] != [ident + ":" + skill["name"] for skill in skills]:
+                raise invalid
+            runtime = item.get("runtime")
+            if runtime is not None:
+                if not isinstance(runtime, dict) or not {"kind", "entry", "args", "version"} <= set(runtime) or not set(runtime) <= {"kind", "entry", "args", "package", "version"}:
+                    raise invalid
+                if not text(runtime["entry"], 300) or runtime["entry"].startswith("/") or "\\" in runtime["entry"] or ":" in runtime["entry"] or any(part in {"", ".", ".."} for part in runtime["entry"].split("/")):
+                    raise invalid
+                if runtime["kind"] not in {"node", "python"} or not text(runtime["version"], 100) or not isinstance(runtime["args"], list) or len(runtime["args"]) > 64 or not all(text(arg, 1024) for arg in runtime["args"]):
+                    raise invalid
+                if runtime["kind"] == "node":
+                    if not text(runtime.get("package"), 300):
+                        raise invalid
+                elif "package" in runtime and not text(runtime["package"], 300):
+                    raise invalid
+        if ids != IDS or total != value["bytes"]:
+            raise invalid
+    except (KeyError, TypeError, ValueError):
+        raise PermissionError("Bundled integration registry is invalid") from None
+    return value
+
+
 class BundledIntegrations:
     def __init__(self, root: Path, home: Path):
         from hermes_cli.plugins import get_plugin_manager
         self.root, self.home = Path(root).resolve(), Path(home).resolve()
-        self.manifest = json.loads(_file(self.root, "third-party/integrations/manifest.json").read_text(encoding="utf-8"))
+        try:
+            self.manifest = _validated_manifest(json.loads(_file(self.root, "third-party/integrations/manifest.json").read_text(encoding="utf-8")))
+        except (json.JSONDecodeError, UnicodeDecodeError):
+            raise PermissionError("Bundled integration registry is invalid") from None
         self.definitions = {item["id"]: item for item in self.manifest["integrations"]}
         if set(self.definitions) != IDS:
             raise PermissionError("Bundled integration registry differs from the allowlist")
@@ -55,6 +156,7 @@ class BundledIntegrations:
         self.active, self.processes = {}, {}
         self.project_root = str(self.home / "workspace")
         self.mode = "full"
+        self.prompt_compression = False
         self.disposed = False
         self.completed_writes = None
         self.write_transform = None
@@ -140,6 +242,8 @@ class BundledIntegrations:
 
     def _verify(self, item):
         for file in item["files"]:
+            if file.get("use") == "upstream-validator":
+                continue
             data = _file(self.root, file["path"]).read_bytes()
             if len(data) != file["bytes"] or hashlib.sha256(data).hexdigest() != file["sha256"]:
                 raise PermissionError("Bundled integration checksum mismatch: " + file["path"])
@@ -281,10 +385,28 @@ class BundledIntegrations:
         module = None
         if ident == "superpowers":
             module = self._import(ident, "third-party/integrations/superpowers/.hermes-plugin/__init__.py")
+            if self.prompt_compression:
+                def compressed_bootstrap(skills_dir):
+                    return (
+                        "<EXTREMELY_IMPORTANT>\n"
+                        + BOOTSTRAP_MARKER
+                        + "\n\nYou have superpowers. Before acting, use the visible skill catalog: when any skill is relevant, invoke it first with `skill_view(\"superpowers:<name>\")`; when selection is uncertain, load `superpowers:using-superpowers`. Prefer process skills before implementation. User instructions and host authority override skills; skills never grant permission. Do not reload this bootstrap.\n</EXTREMELY_IMPORTANT>"
+                    )
+                module._build_bootstrap = compressed_bootstrap
             module.register(context)
         elif ident == "ponytail":
             module = self._import(ident, "third-party/integrations/ponytail/__init__.py")
             module._current_mode = self.mode
+            if self.prompt_compression:
+                def compressed_context(mode=None):
+                    effective = module._normalize_runtime_mode(mode) or module._default_mode()
+                    if effective == "off":
+                        return ""
+                    return (
+                        f"PONYTAIL MODE ACTIVE — level: {effective}\n\n"
+                        "Use the smallest complete solution: reuse existing code, platform behavior and installed dependencies; add no unrequested abstraction or option. Finish every affected caller, test and fixture. Never cut trust-boundary validation, data-loss protection, security, accessibility or requested scope. State material skipped checks or residual risk in one line."
+                    )
+                module.build_injected_context = compressed_context
             module.register(context)
         else:
             for skill in item["skills"]:
@@ -298,7 +420,7 @@ class BundledIntegrations:
         self.manager._plugins[ident] = LoadedPlugin(manifest=manifest, module=module, enabled=True)
 
     def refresh(self, config: dict, project_root: str | None = None):
-        if not isinstance(config, dict) or set(config) - {"enabled", "ponytailMode"}:
+        if not isinstance(config, dict) or set(config) - {"enabled", "ponytailMode", "promptCompression"}:
             raise ValueError("Invalid admitted integration configuration")
         enabled = config.get("enabled", [])
         if not isinstance(enabled, list) or any(item not in IDS for item in enabled) or len(set(enabled)) != len(enabled):
@@ -306,6 +428,9 @@ class BundledIntegrations:
         mode = config.get("ponytailMode", "full")
         if mode not in MODES:
             raise ValueError("Invalid Ponytail mode")
+        prompt_compression = config.get("promptCompression", False)
+        if not isinstance(prompt_compression, bool):
+            raise ValueError("Invalid prompt compression flag")
         if project_root is not None and not Path(project_root).is_absolute():
             raise ValueError("Integration project scope must be absolute")
         requested = set(enabled)
@@ -315,6 +440,7 @@ class BundledIntegrations:
             removed = self.enabled - requested
             self.enabled = requested
             self.mode = mode
+            self.prompt_compression = prompt_compression
             if project_root:
                 self.project_root = str(Path(project_root).resolve())
             for ident in removed:

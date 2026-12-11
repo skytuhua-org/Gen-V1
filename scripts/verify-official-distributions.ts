@@ -2,7 +2,7 @@ import {spawn} from 'node:child_process';
 import {mkdir,readFile,writeFile} from 'node:fs/promises';
 import {join,resolve} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {createHash} from 'node:crypto';
+import {sha256Hex} from './hashing.ts';
 import {officialRuntimeCommand,officialRuntimeEnvironment,officialRuntimeHome,type OfficialProvider} from '../packages/runtime-official/environment.ts';
 import {terminateProcessTree} from '../packages/runtime-pi/process-tree.ts';
 
@@ -16,6 +16,8 @@ export function readOfficialVersion(command:{file:string;args:string[]},cwd:stri
   };
   const timer=setTimeout(()=>fail(Error('Official distribution version check exceeded its deadline.')),30000);
   child.once('error',fail);
+  const pipeFailed=()=>fail(Error('Official distribution version output could not be read.'));
+  child.stdout.on('error',pipeFailed);child.stderr.on('error',pipeFailed);
   const capture=(chunk:Buffer,keep:boolean)=>{
    if(settled)return;
    bytes+=chunk.length;
@@ -27,7 +29,7 @@ export function readOfficialVersion(command:{file:string;args:string[]},cwd:stri
   child.once('close',code=>{
    if(settled)return;settled=true;clearTimeout(timer);
    if(code!==0){reject(Error('Official distribution version check failed.'));return;}
-   const version=Buffer.concat(stdout).toString('utf8').trim();
+   let version:string;try{version=new TextDecoder('utf-8',{fatal:true}).decode(Buffer.concat(stdout)).trim();}catch{reject(Error('Invalid UTF-8 CLI version output.'));return;}
    if(!version){reject(Error('Unexpected CLI version output.'));return;}
    done(version);
   });
@@ -42,7 +44,7 @@ async function main(){
   await Promise.all([home,env.TEMP!,env.APPDATA!,env.LOCALAPPDATA!,env.XDG_CONFIG_HOME!].map(path=>mkdir(path,{recursive:true})));
   const started=Date.now(),output=await readOfficialVersion(command,home,env);
   const entry=command.args[0]??command.file;
-  checks.push({provider,passed:true,versionOutput:output,elapsedMs:Date.now()-started,distributionEntry:entry,entrySha256:createHash('sha256').update(await readFile(entry)).digest('hex'),arguments:['--version'],auth:false,inference:false});
+  checks.push({provider,passed:true,versionOutput:output,elapsedMs:Date.now()-started,distributionEntry:entry,entrySha256:sha256Hex(await readFile(entry)),arguments:['--version'],auth:false,inference:false});
  }
  await writeFile(join(directory,'verification.json'),JSON.stringify({createdAt:new Date().toISOString(),scope:'Published bundled CLI startup/version only; isolated empty homes, no auth or inference.',checks},null,2));
  console.log(JSON.stringify({directory,checks}));

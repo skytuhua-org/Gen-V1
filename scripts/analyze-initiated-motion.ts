@@ -1,8 +1,8 @@
 /** Offline, bounded motion evidence. Never imported by the app or its recorder. */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import {sha256Hex} from './hashing.ts';
 
 type Rect = [number, number, number, number];
 type NodeSample = { id: string; rect: Rect };
@@ -148,14 +148,19 @@ function inkTiming(series: Awaited<ReturnType<typeof inkExtent>>) {
 }
 await mkdir(output, { recursive: true });
 const manifestPath = join(folder, 'manifest.json');
-const manifest = await readJson<{ captures: Capture[] }>(manifestPath).catch(() => ({ captures: [] }));
+// A missing or unreadable manifest must fail: an empty analysis written as if it
+// measured real captures would report success on invalid input.
+const manifest = await readJson<{ captures: Capture[] }>(manifestPath).catch(cause => {
+  throw new Error(`Capture manifest is missing or unreadable: ${manifestPath} (${cause instanceof Error ? cause.message : cause})`);
+});
+if (!Array.isArray(manifest.captures)) throw new Error(`Capture manifest has no captures array: ${manifestPath}`);
 const sources = await readJson<Source[]>(resolve('docs/evidence/frontend-review/fidelity-20261030/analysis/originals-metadata.json'));
 const evidence: Record<string, unknown> = { capturedAt: new Date().toISOString(), fps, toleranceFrames: 2, scope: 'Offline analysis of actual renderer recordings, DOM observations and original encoded frames. Not backend provenance.', sources: [], recordings: [], observations: [], sheets: [], limits: ['Two-frame agreement is assessed only for isolatable effects with both onset and settle measurable.', 'Source video includes global camera zoom/smear; pixel changes alone do not identify app motion.', 'The horizontal original is supplementary; both PR demonstrations follow the vertical source.'] };
 let signingProbe: MotionProbe | undefined;
 for (const capture of manifest.captures.filter(capture => !selectedScenario || capture.scenario === selectedScenario)) {
   if (!capture.motionFile) continue;
   const probe = normalizeProbe(await readJson<MotionProbe | ChunkProbe>(join(folder, capture.motionFile)));
-  if (!inspectOnly) { const bytes = await readFile(join(folder, capture.file)); (evidence.recordings as unknown[]).push({ scenario: capture.scenario, file: basename(capture.file), sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length }); }
+  if (!inspectOnly) { const bytes = await readFile(join(folder, capture.file)); (evidence.recordings as unknown[]).push({ scenario: capture.scenario, file: basename(capture.file), sha256: sha256Hex(bytes), bytes: bytes.length }); }
   const observation = describe(probe, capture);
   (evidence.observations as unknown[]).push(observation);
   if (!inspectOnly && capture.scenario === 'signing') {
@@ -220,7 +225,7 @@ for (const capture of manifest.captures.filter(capture => !selectedScenario || c
 }
 if (!inspectOnly) {
   for (const source of sources) {
-    const bytes = await readFile(source.path), actual = createHash('sha256').update(bytes).digest('hex');
+    const bytes = await readFile(source.path), actual = sha256Hex(bytes);
     if (actual !== source.sha256) throw new Error('Original hash changed: ' + source.index);
     (evidence.sources as unknown[]).push({ index: source.index, path: source.path, sha256: actual, size: (await stat(source.path)).size });
   }

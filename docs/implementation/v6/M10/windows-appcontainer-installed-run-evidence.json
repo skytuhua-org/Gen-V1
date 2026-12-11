@@ -1,0 +1,159 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-07T18:07:32.965785Z",
+  "candidateOnly": false,
+  "candidateSource": "exact merged main source head 4c40c54198fb9bc86c9be98c84da5ed79dd4e48b",
+  "platform": {
+    "platform": "win32",
+    "release": "10.0.20348",
+    "version": "Windows Server 2022 Standard",
+    "scope": "Windows is the declared approved native service target; Linux is not claimed as an approved service-backend target"
+  },
+  "backendId": "windows-appcontainer-v1",
+  "approval": {
+    "proofSchemaVersion": 3,
+    "proofStatus": "PASS",
+    "proofCases": 39,
+    "evidenceSha256": "9a0f9e12e8afa670a108f229403165fc6ff32da91229643f4c66a0198f1f2052",
+    "backendSourceBlobSha": "ca79ad17a61d9bf6b81f260e48ea4d339e91637d",
+    "statementId": "cc5b6ef6-7468-4491-bb78-c9791b08342f",
+    "supersessionEpoch": 7,
+    "offlineHklmRecordCheck": "PASS",
+    "hostComposition": "COMPOSED",
+    "approvalAudit": "RECORDED",
+    "approvalFence": "CURRENT"
+  },
+  "package": {
+    "installerSha256": "f9ddee2227f608e2875c7b4465f8db6c117c6194f2dc998316f9f218a4170931",
+    "installerBytes": 482181985,
+    "backendFileSha256": "46f8ad430266bfd6f2c3f2bf6fb86d1da8e729c8fd447605c8b9cd388cd4154e",
+    "nodeSha256": "1c331340fa6cac5e4294725959070a143fa0507195a78ad77eed7943f719aac9"
+  },
+  "accountBoundary": "installed host exercised as non-administrator standard local user; exact AppContainer confined process identity required",
+  "scheduledRunMatrix": {
+    "status": "PASS-installed-scheduled-matrix",
+    "marker": "x",
+    "baselineOutcome": "SUCCEEDED",
+    "durableScheduleAudit": [
+      {
+        "name": "account",
+        "wakeupId": "eb41fb0d-e16c-4e20-a3fe-d6c53214601a",
+        "workId": "4b2d506d-dc24-44d3-b91c-c0c59ff9e4e3",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "ACCOUNT_MISMATCH",
+        "workState": "QUEUED",
+        "processIdentity": null,
+        "startedAtMs": null
+      },
+      {
+        "name": "project",
+        "wakeupId": "b6ebfcb7-7723-4275-959e-002d9ca97f87",
+        "workId": "f27c1741-b8a7-46b8-9985-4068c3116ac5",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "SCOPE_CHANGED",
+        "workState": "QUEUED",
+        "processIdentity": null,
+        "startedAtMs": null
+      },
+      {
+        "name": "workspace",
+        "wakeupId": "e485bb4c-f4e5-4e15-9b4c-b24c084eec77",
+        "workId": "a31801cb-00ee-415b-911b-d3c2dccb41fd",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "SCOPE_CHANGED",
+        "workState": "QUEUED",
+        "processIdentity": null,
+        "startedAtMs": null
+      },
+      {
+        "name": "epoch",
+        "wakeupId": "bc3dc0f9-1198-4d39-8944-8337ec4f0f7f",
+        "workId": "3008e9a6-9b9c-40fe-b521-408f061ee0f6",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "OWNER_REVOKED",
+        "workState": "QUEUED",
+        "processIdentity": null,
+        "startedAtMs": null
+      },
+      {
+        "name": "grant",
+        "wakeupId": "7e8af693-f43f-444e-b5fa-ca7e4f6c8665",
+        "workId": "09e18662-bb06-408b-a9cf-0b1bc5d99c0e",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "HOLD_EXECUTION_PROFILE",
+        "workState": "BLOCKED",
+        "processIdentity": null,
+        "startedAtMs": null
+      },
+      {
+        "name": "budget",
+        "wakeupId": "5b59c488-b61d-45ce-8fea-eef51ee66f66",
+        "workId": "ec39d29b-9962-4c85-b0ba-af12bc9f3ba6",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "DEADLINE_EXCEEDED",
+        "workState": "QUEUED",
+        "processIdentity": null,
+        "startedAtMs": null
+      },
+      {
+        "name": "missingProvider",
+        "wakeupId": "669bbef1-bbfd-4f89-ba57-962d90569f35",
+        "workId": "59e014b4-1ca5-4da3-971e-3185f3cf40b4",
+        "scheduleState": "BLOCKED",
+        "blockedReason": "ACCOUNT_NOT_FOUND",
+        "workState": "QUEUED",
+        "processIdentity": null,
+        "startedAtMs": null
+      }
+    ],
+    "boundary": "Controlled installed fixture: baseline approved scheduled RUN executed exactly once before a forced host crash; authority was mutated offline; after reopen the account/project/workspace/epoch/grant/budget/missing-provider schedules blocked without process start or replay. Grant revocation is isolated in a separate trusted root/profile, so epoch drift must report OWNER_REVOKED rather than being masked by the grant fault."
+  },
+  "ordinaryRunLifecycle": {
+    "fast": {
+      "state": "SETTLED",
+      "outcome": "SUCCEEDED",
+      "processIdentity": {
+        "pid": 12492,
+        "creationToken": "windows-appcontainer:S-1-15-2-1006879051-2915888844-1559852074-1962465224-235118610-4192123991-808134497:12492"
+      },
+      "outputRef": null,
+      "outputContainedStdoutAndStderr": true
+    },
+    "cancelled": {
+      "state": "SETTLED",
+      "outcome": "CANCELLED",
+      "processIdentity": {
+        "pid": 3784,
+        "creationToken": "windows-appcontainer:S-1-15-2-1617209168-3677841245-1820585369-2609251162-3466871710-1197621079-3105400466:3784"
+      },
+      "error": "Cancelled before exit."
+    },
+    "closeBoundary": {
+      "stateAfterReopen": "SETTLED",
+      "outcomeAfterReopen": "CANCELLED",
+      "error": "Cancelled before exit.",
+      "heartbeatBeforeClose": "1796666444690",
+      "reopenedHeartbeat": "1796666444690",
+      "laterHeartbeat": "1796666444690",
+      "heartbeatFrozenAcrossClose": true
+    },
+    "close": {
+      "method": "cdp-browser-close",
+      "graceful": true,
+      "hostClosed": true
+    },
+    "closeSummaryBeforeClose": {
+      "serviceSupervisorProven": false,
+      "runWorkStopsWithApp": true,
+      "uncertainWork": 0,
+      "activeWork": 1
+    },
+    "closeSummaryAfterReopen": {
+      "serviceSupervisorProven": false,
+      "runWorkStopsWithApp": true,
+      "uncertainWork": 0,
+      "activeWork": 0
+    }
+  },
+  "interpretation": "Installed ordinary RUN work used the approved AppContainer backend with exact confined process identity and byte output custody. A user stop became SETTLED/CANCELLED instead of UNKNOWN. A RUN active across graceful application close did not continue as foreground-owned work: after reopen it was settled CANCELLED, heartbeat evidence did not advance, and no uncertain work remained. This is RUN-lifetime evidence only; service work has separate Task Scheduler custody evidence. The host launch did not enable the service supervisor, so serviceSupervisorProven is intentionally false in this ordinary RUN lane."
+}

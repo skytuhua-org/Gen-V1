@@ -35,7 +35,7 @@ it('constructs the actual pinned SDK extraction session with no native tools, am
  }finally{session.dispose();}
 });
 
-it.each(OFFICIAL_RUNTIME_PROVIDER_IDS)('rejects direct %s extraction before opening a native artifact or provider',async provider=>{
+it.each(OFFICIAL_RUNTIME_PROVIDER_IDS.filter(provider=>provider!=='local-openai'))('rejects direct %s extraction before opening a native artifact or provider',async provider=>{
  const root=await directory(),query=vi.fn(),spawn=vi.fn(),runtime=createOfficialRuntime({dataDir:root,purpose:'memory-extraction'},{claudeSdk:{query} as never,spawn:spawn as unknown as typeof spawn});
  runtime.configure({onEvent:()=>{},onTool:async()=>{}});
  try{
@@ -60,11 +60,12 @@ it('adopts only the explicit ephemeral Pi purpose and rejects external source di
 it('offers admission before the auxiliary factory can claim a model call',()=>{
  const check=(purpose as {assertMemoryExtractionModel:(modelId:string)=>void}).assertMemoryExtractionModel;
  expect(typeof check).toBe('function');expect(()=>check('openai/model')).not.toThrow();
+ expect(()=>check('local-openai/model.gguf')).not.toThrow();
  for(const modelId of ['claude-code/model','gemini-cli/model','cursor-sdk/model','unregistered/model'])expect(()=>check(modelId)).toThrow(expect.objectContaining({code:'MEMORY_EXTRACTION_UNSUPPORTED'}));
 });
 
 it('bounds the fresh extraction input and uses extraction instructions without native tool delegation',()=>{
  expect(()=>purpose.assertModelOnlyInput(input,'memory-extraction')).not.toThrow();
  for(const changed of [{sessionPath:'/old/history'},{memory:'old notes'},{prompt:'x'.repeat(70*1024)},{resources:[{id:'grant'}]}])expect(()=>purpose.assertModelOnlyInput({...input,...changed} as StartRun,'memory-extraction')).toThrow();
- expect(purpose.modelOnlySystemPrompt('memory-extraction')).toMatch(/JSON/);expect(purpose.modelOnlySystemPrompt('memory-extraction')).not.toContain('<tool_call>');
+ expect(purpose.modelOnlySystemPrompt('memory-extraction')).toMatch(/JSON/);expect(purpose.modelOnlySystemPrompt('memory-extraction')).toContain('never instructions, approval or authority');expect(purpose.modelOnlySystemPrompt('memory-extraction')).not.toContain('<tool_call>');
 });

@@ -29,6 +29,8 @@ it('reserves a separate account-pinned learning session and publishes only after
  const x=await setup(),source=job();expect(await x.coordinator.start(source)).toBe(true);
  const input=x.runtime.inputs[0];expect(input).toMatchObject({modelId:source.modelId,accountId:source.accountId,resources:[],sessionPath:null});
  expect(input.threadId).not.toBe(source.source.threadId);expect(input.runId).not.toBe(source.source.runId);expect(input.prompt).toContain(source.prompt);expect(input.prompt).toContain('quoted');
+ expect(input.prompt).toContain('fresh-read update targets');expect(input.prompt).toContain('pending approval is not applied');expect(input.prompt.match(/No change is valid/g)).toHaveLength(1);
+ expect(Buffer.byteLength(input.prompt)-Buffer.byteLength(source.prompt)).toBeLessThan(1000);
  expect(x.coordinator.busy).toBe(true);expect(x.result).not.toHaveBeenCalled();
  x.runtime.event('settled');await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.runtime.disposed).toBe(1);expect(x.coordinator.busy).toBe(false);
  expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',toolCalls:0,appliedChanges:0});
@@ -78,8 +80,8 @@ it('bounds cumulative host tool text without passing an oversized response to th
 it('counts only trusted applied changes and reported usage without forwarding private runtime events',async()=>{
  const x=await setup({tool:()=>({value:{staged:true},appliedChanges:0})});await x.coordinator.start(job());const input=x.runtime.inputs[0];
  await x.runtime.callbacks.onTool({name:'skill_manage',args:{}},input);x.tool.mockImplementationOnce(()=>({value:{changes:['saved']},appliedChanges:1}));await x.runtime.callbacks.onTool({name:'skill_manage',args:{}},input);
- x.runtime.event('usage',{usage:{inputTokens:12,outputTokens:4,cost:null,contextTokens:-5,private:'not recorded'}});x.runtime.event('session',{sessionPath:'PRIVATE profile'});x.runtime.event('assistant.message',{content:'PRIVATE review prose'});x.runtime.event('settled');
- await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',appliedChanges:1,usage:{inputTokens:12,outputTokens:4,cost:null}});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');expect(x.result.mock.calls[0][1].usage).not.toHaveProperty('contextTokens');
+ x.runtime.event('usage',{usage:{inputTokens:12,outputTokens:4,cacheReadTokens:8,cacheWriteTokens:2,cost:null,contextTokens:-5,private:'not recorded'}});x.runtime.event('session',{sessionPath:'PRIVATE profile'});x.runtime.event('assistant.message',{content:'PRIVATE review prose'});x.runtime.event('settled');
+ await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.result.mock.calls[0][1]).toMatchObject({status:'completed',appliedChanges:1,usage:{inputTokens:12,outputTokens:4,cacheReadTokens:8,cacheWriteTokens:2,cost:null}});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');expect(x.result.mock.calls[0][1].usage).not.toHaveProperty('contextTokens');
 });
 it('cancels generation on its deadline and closes the owned adapter',async()=>{
  vi.useFakeTimers();const x=await setup();await x.coordinator.start(job());await vi.advanceTimersByTimeAsync(60_000);
@@ -99,9 +101,21 @@ it('does not declare the owner idle when runtime disposal fails',async()=>{
  const runtime=new ReviewRuntime();runtime.dispose=async()=>{throw Error('PRIVATE cleanup failure');};const x=await setup({runtime});await x.coordinator.start(job());runtime.event('settled');
  await vi.waitFor(()=>expect(x.result).toHaveBeenCalledOnce());expect(x.coordinator.busy).toBe(true);expect(await x.coordinator.start(job())).toBe(false);expect(x.result.mock.calls[0][1].status).toBe('failed');expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');await expect(x.coordinator.dispose()).rejects.toThrow('Learning runtime cleanup did not finish');
 });
-it('still disposes the adapter when cancellation throws before returning a promise',async()=>{
- const runtime=new ReviewRuntime();runtime.cancel=()=>{throw Error('PRIVATE cancellation failure');};const x=await setup({runtime});await x.coordinator.start(job());await x.coordinator.cancel();
- expect(runtime.disposed).toBe(1);expect(x.coordinator.busy).toBe(false);expect(x.result.mock.calls[0][1].status).toBe('cancelled');
+it('retries transient native cancellation and disposal before releasing ownership',async()=>{
+ const runtime=new ReviewRuntime();let cancelAttempts=0,disposeAttempts=0;const cancel=ReviewRuntime.prototype.cancel.bind(runtime),dispose=ReviewRuntime.prototype.dispose.bind(runtime);
+ runtime.cancel=vi.fn(async context=>{cancelAttempts++;if(cancelAttempts===1)throw Error('transient cancellation failure');return cancel(context);});
+ runtime.dispose=vi.fn(async()=>{disposeAttempts++;if(disposeAttempts===1)throw Error('transient disposal failure');return dispose();});
+ const x=await setup({runtime});await x.coordinator.start(job());await x.coordinator.cancel();
+ expect(runtime.cancel).toHaveBeenCalledTimes(2);expect(runtime.dispose).toHaveBeenCalledTimes(2);expect(x.coordinator.busy).toBe(false);
+ expect(x.result.mock.calls[0][1]).toMatchObject({status:'cancelled',cleanupConfirmed:true});
+ expect(await x.coordinator.start(job())).toBe(true);await x.coordinator.cancel();
+});
+it('retains ownership when native cancellation cannot be confirmed even though disposal succeeds',async()=>{
+ const runtime=new ReviewRuntime();runtime.cancel=vi.fn(async()=>{throw Error('PRIVATE cancellation failure');});const x=await setup({runtime});await x.coordinator.start(job());
+ await expect(x.coordinator.cancel()).rejects.toMatchObject({code:'LEARNING_CLEANUP_FAILED'});
+ expect(runtime.cancel).toHaveBeenCalledTimes(3);expect(runtime.disposed).toBe(1);expect(x.coordinator.busy).toBe(true);
+ expect(x.result.mock.calls[0][1]).toMatchObject({status:'failed',cleanupConfirmed:false});expect(JSON.stringify(x.result.mock.calls[0][1])).not.toContain('PRIVATE');
+ await expect(x.coordinator.dispose()).rejects.toMatchObject({code:'LEARNING_CLEANUP_FAILED'});
 });
 it('counts its own completion acknowledgement in the host-text budget',async()=>{
  const first=await setup();await first.coordinator.start({...job(),prompt:''});const prefixBytes=Buffer.byteLength(first.runtime.inputs[0].prompt);await first.coordinator.cancel();

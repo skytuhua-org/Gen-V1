@@ -1,0 +1,19 @@
+
+Running 14 tests using 1 worker
+
+  ok  1 tests\e2e\background-work-host.spec.ts:67:1 › actual App binds one human response to the exact background request (1.7s)
+  ok  2 tests\e2e\background-work-host.spec.ts:95:1 › actual App decline records cancellation without approval or follow-up (1.4s)
+  ok  3 tests\e2e\background-work-host.spec.ts:115:1 › actual App IME composition cannot submit before composition end (1.4s)
+  ok  4 tests\e2e\background-work-host.spec.ts:141:1 › actual App supersedes a dirty old revision instead of transferring its draft (1.6s)
+  ok  5 tests\e2e\background-work-host.spec.ts:170:1 › actual App exposes empty and unavailable-intake states before work exists (1.3s)
+  ok  6 tests\e2e\background-work-host.spec.ts:182:1 › actual App keeps offline failure distinct and retries to success (1.5s)
+  ok  7 tests\e2e\background-work-host.spec.ts:215:1 › actual App cancel settles live human work without approval or follow-up (1.3s)
+  ok  8 tests\e2e\background-work-host.spec.ts:235:1 › actual App keeps focus identity across schedule pause and output disclosure controls (1.6s)
+  ok  9 tests\e2e\background-work-host.spec.ts:271:1 › actual App keeps a same-owner same-revision draft across refresh (1.4s)
+  ok 10 tests\e2e\background-work-host.spec.ts:287:1 › actual App exposes a stale response error and recovery without completing work (1.4s)
+  ok 11 tests\e2e\background-work-host.spec.ts:340:1 › actual host rejects a foreign-thread response without resuming owned work (1.3s)
+  ok 12 tests\e2e\background-work-host.spec.ts:369:1 › actual host preserves replay identity and rejects a changed replay (75ms)
+  ok 13 tests\e2e\background-work-host.spec.ts:409:1 › actual App credential steps use the secure surface rather than plaintext entry (1.4s)
+  ok 14 tests\e2e\background-work-host.spec.ts:423:1 › actual App loading state is distinct before real host data arrives (1.3s)
+
+  14 passed (22.8s)

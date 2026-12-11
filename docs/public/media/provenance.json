@@ -10,11 +10,11 @@
   "method": {
     "frontend": "Unmodified public DesktopEntry/App, served by an isolated loopback Vite fixture",
     "reference": [
-      "scripts/capture-repository-screenshots.ts",
+      "scripts/capture-public-media.ts",
       "tests/e2e/compact-tools-cleanup.spec.ts",
       "tests/e2e/task-interface-fixture.ts"
     ],
-    "screenshots": "Unedited application captures; desktop 1440 x 1200, narrow 390 x 844. The narrow view shows project context expanded.",
+    "screenshots": "Unedited application captures; desktop 1440 x 1200, narrow 390 x 844. The narrow view shows the project overview collapsed. See screenshots for their source commit.",
     "videos": "Uninterrupted actual UI recordings at 1440 x 1000. Trimmed loading lead-in; 100-pixel caption band added outside UI; silent MP4/H.264 and WebM/VP9 copies.",
     "posters": "Frames extracted from the encoded UI recordings.",
     "animatedPreview": "Four-second silent excerpt, scaled and palette-optimized.",
@@ -23,41 +23,41 @@
   "files": [
     {
       "file": "models.png",
-      "bytes": 82682,
-      "sha256": "4d1e7a19fca3ba39cd66a39ab21494e48930852021455ea1ce161b4b51cfeafe",
+      "bytes": 497442,
+      "sha256": "5cfc7147ba1d9a9b299f6ccebf19d6f03029fb02cdd5850696ff133ac9c23d3f",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "narrow.png",
-      "bytes": 36267,
-      "sha256": "ebd1178597ec66208da929986ab1a505d2c3d2dff677ec0541c949cf90e3af5e",
+      "bytes": 95318,
+      "sha256": "dc48a96748aeea12096a821a5455d23e6c3242c52969294a5a2e7b329d02c15a",
       "width": 390,
       "height": 844
     },
     {
       "file": "plan-context.png",
-      "bytes": 93878,
-      "sha256": "02bdbb6fbf45e0387bff310f891e5f7de61fd5ca86b786dcf0f3aeadadb1b6c6",
+      "bytes": 479904,
+      "sha256": "8ec245cce6bf2f8a552b08075e5110e1d838abd5044aa1c671794a77a9180a2e",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "projects.png",
-      "bytes": 90321,
-      "sha256": "6350e296992469abb4afeb8446b610bc1fd170be6aa5a58904a0dc3066a6fcc5",
+      "bytes": 198097,
+      "sha256": "ac50912c8d414b2a9937ee0dabe76e5536c6f06cf30e026028e2acfdf4f4dedb",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "README.md",
-      "bytes": 3907,
-      "sha256": "48a56eff9870d590f7e80b649bec3e027c2dcf403dcf28b4a842e05d2702df05"
+      "bytes": 4204,
+      "sha256": "49c9ef5e9d6045cf793453ce1b960ecfa0952614f4f24f86660fe772bd9eb8d3"
     },
     {
       "file": "skills.png",
-      "bytes": 95614,
-      "sha256": "95d6bc9fe9a12f7c4ca6523fb3c07835ab11262349f72995a9e93dcc80ac2100",
+      "bytes": 199546,
+      "sha256": "de19cd1595348557a28746cc53d0195b71d46893dbadeed26924074fd6051bb2",
       "width": 1440,
       "height": 1200
     },
@@ -108,15 +108,15 @@
     },
     {
       "file": "workspace-dark.png",
-      "bytes": 83251,
-      "sha256": "9060b1617761637be3c15f76f43db38b4c630df0bbfa78c1c949286000b4c346",
+      "bytes": 674694,
+      "sha256": "027bd6b8c54efd477325ea75763302cdc626da01941b00a0d3937f8c65c138f1",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "workspace-light.png",
-      "bytes": 78690,
-      "sha256": "2bf9091d982081616ffc6816b3e46297c58ec642bdcfaf6e9538d9f55f4b56c7",
+      "bytes": 690048,
+      "sha256": "887f938dcf284d0e3077434d97f326c66425db1db00a55e1ce8fb2b128a60d91",
       "width": 1440,
       "height": 1200
     },
@@ -156,5 +156,23 @@
       "codec": "vp9",
       "durationSeconds": 60.0
     }
-  ]
+  ],
+  "screenshots": {
+    "source": {
+      "repository": "https://github.com/Skytuhua/Gen-V1",
+      "commit": "3137502c325992711ee7edaeec0cf7407ec836e6",
+      "version": "0.6.5 source"
+    },
+    "capturedAtUtc": "2026-12-08T23:37:38.123Z",
+    "files": [
+      "workspace-dark.png",
+      "workspace-light.png",
+      "models.png",
+      "skills.png",
+      "plan-context.png",
+      "projects.png",
+      "narrow.png"
+    ],
+    "method": "scripts/capture-public-media.ts: unmodified public DesktopEntry/App served by the root Vite config with the tests/e2e task-interface fixture and authored API responses. External requests blocked. Desktop 1440 x 1200, narrow 390 x 844, en-US, America/Los_Angeles, reduced motion."
+  }
 }

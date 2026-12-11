@@ -1,19 +1,39 @@
-import {createHash, randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {closeSync, constants, fstatSync, fsyncSync, lstatSync, mkdirSync, openSync, readSync, realpathSync, unlinkSync, writeSync, type BigIntStats} from 'node:fs';
 import {join, resolve} from 'node:path';
 import {crc32, inflateSync} from 'node:zlib';
+import {z} from 'zod';
 import {HarnessError, type Thread} from '../contracts/index.ts';
 import {toolOwnerSchema, type ToolOwner} from '../contracts/tool-effects.ts';
 import type {CheckObservationV1, VisualObservationV1} from '../contracts/verification.ts';
 import {verificationArtifactRecordSchema, verificationArtifactRefSchema, verificationArtifactRootSchema, type VerificationArtifactAttestation, type VerificationArtifactRecord, type VerificationArtifactRoot} from '../contracts/verification-artifacts.ts';
 import {digest, type Store} from '../storage/store.ts';
 import {observationMatchesThreadOwner} from './verification-gate.ts';
+import {storedExecutionArchiveMarker,storedExecutionThread} from './execution-context-state.ts';
 
 export const VERIFICATION_ARTIFACT_LIMITS = Object.freeze({logBytes: 64 * 1024, screenshotBytes: 8 * 1024 * 1024, executionCount: 50, executionBytes: 64 * 1024 * 1024, assessmentCount: 256, assessmentBytes: 64 * 1024 * 1024});
 interface AttestationBudget {remainingBytes: number; remainingArtifacts: number}
 type AttestationCache = Map<string, VerificationArtifactAttestation | null>;
 const rootKind = 'verificationArtifactRoot', artifactKind = 'verificationArtifact', rootId = 'v1';
 const denied = (message: string) => new HarnessError('VERIFICATION_ARTIFACT_UNAVAILABLE', message);
+function invalidArtifactState(): never {
+  throw new HarnessError('VERIFICATION_ARTIFACT_STORE_INVALID', 'Durable verification artifact state is invalid.');
+}
+function artifactJson(body: string): unknown {
+  try { return JSON.parse(body); }
+  catch { invalidArtifactState(); }
+}
+function checkedArtifactState<T>(schema: z.ZodType<T>, value: unknown): T {
+  const parsed = schema.safeParse(value);
+  if (!parsed.success) invalidArtifactState();
+  return parsed.data;
+}
+function checkedArtifactRecord(row: {id: string; threadId: string | null; body: string}): VerificationArtifactRecord {
+  const record = checkedArtifactState(verificationArtifactRecordSchema, artifactJson(row.body));
+  if (record.ref !== row.id || row.threadId !== record.owner.threadId) invalidArtifactState();
+  return record;
+}
 const identity = (stat: BigIntStats) => ({device: String(stat.dev), inode: String(stat.ino)});
 const sameIdentity = (a: {device: string; inode: string}, b: {device: string; inode: string}) => a.device === b.device && a.inode === b.inode;
 const sameOwner = (a: ToolOwner, b: ToolOwner) => digest(a) === digest(b);
@@ -33,8 +53,8 @@ function directory(path: string, privateScope = false): ReturnType<typeof identi
 }
 
 function currentThread(store: Store, owner: ToolOwner, exact: boolean): Thread {
-  const thread = store.get<Thread>('thread', owner.threadId);
-  if (!observationMatchesThreadOwner({owner}, thread) || store.get('archivedThread', owner.threadId) ||
+  const thread = storedExecutionThread(store, owner.threadId);
+  if (!observationMatchesThreadOwner({owner}, thread) || storedExecutionArchiveMarker(store, owner.threadId) ||
       (exact && (thread!.runId !== owner.runId || thread!.epoch !== owner.epoch)))
     throw denied('The producing verification owner was revoked or changed.');
   return thread!;
@@ -134,9 +154,10 @@ export class VerificationArtifactStore {
   private root(create: boolean): VerificationArtifactRoot {
     const storage = directory(this.store.dataDir);
     if (!sameIdentity(storage, this.initialStorage)) throw denied('Verification storage root was replaced.');
-    const retained = this.store.get(rootKind, rootId);
+    const retained = this.store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(rootKind, rootId) as {threadId: string | null; body: string} | undefined;
     if (retained) {
-      const expected = verificationArtifactRootSchema.parse(retained);
+      if (retained.threadId !== null) invalidArtifactState();
+      const expected = checkedArtifactState(verificationArtifactRootSchema, artifactJson(retained.body));
       if (!sameIdentity(expected.storage, storage) || !sameIdentity(expected.artifacts, directory(this.parent)) || !sameIdentity(expected.namespace, directory(this.namespace, true)))
         throw denied('Verification artifact storage identity changed.');
       return expected;
@@ -159,18 +180,21 @@ export class VerificationArtifactStore {
 
   private metadata(ref: string): VerificationArtifactRecord {
     verificationArtifactRefSchema.parse(ref);
-    const record = verificationArtifactRecordSchema.parse(this.store.get(artifactKind, ref));
-    if (record.ref !== ref) throw denied('Verification artifact reference changed.');
-    return record;
+    const row = this.store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(artifactKind, ref) as {id: string; threadId: string | null; body: string} | undefined;
+    if (!row) throw denied('Verification artifact metadata is unavailable.');
+    return checkedArtifactRecord(row);
   }
 
   private checkBudget(owner: ToolOwner, executionId: string, byteLength: number): void {
-    const row = this.store.db.prepare(`SELECT COUNT(*) AS count, COALESCE(SUM(json_extract(body,'$.byteLength')),0) AS bytes
-      FROM entities WHERE kind=? AND thread_id=? AND json_extract(body,'$.executionId')=?
-      AND json_extract(body,'$.owner.projectId') IS ? AND json_extract(body,'$.owner.workspaceId') IS ?
-      AND json_extract(body,'$.owner.accountBinding') IS ? AND json_extract(body,'$.owner.runId') IS ? AND json_extract(body,'$.owner.epoch')=?`)
-      .get(artifactKind, owner.threadId, executionId, owner.projectId, owner.workspaceId, owner.accountBinding, owner.runId, owner.epoch) as {count: number; bytes: number};
-    if (row.count >= VERIFICATION_ARTIFACT_LIMITS.executionCount || row.bytes + byteLength > VERIFICATION_ARTIFACT_LIMITS.executionBytes)
+    const malformed = this.store.db.prepare("SELECT COUNT(*) AS count FROM entities WHERE kind=? AND thread_id=? AND (json_valid(body)<>1 OR CASE WHEN json_valid(body)=1 THEN json_type(body) END<>'object')")
+      .get(artifactKind, owner.threadId) as {count: number};
+    if (malformed.count) invalidArtifactState();
+    const rows = this.store.db.prepare(`SELECT id, thread_id AS threadId, body FROM entities
+      WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)=1 THEN json_type(body) END='object' AND CASE WHEN json_valid(body)=1 THEN json_extract(body,'$.executionId') END=?`)
+      .all(artifactKind, owner.threadId, executionId) as {id: string; threadId: string | null; body: string}[];
+    const retained = rows.map(checkedArtifactRecord).filter(record => sameOwner(record.owner, owner));
+    const count = retained.length, bytes = retained.reduce((total, record) => total + record.byteLength, 0);
+    if (count >= VERIFICATION_ARTIFACT_LIMITS.executionCount || bytes + byteLength > VERIFICATION_ARTIFACT_LIMITS.executionBytes)
       throw denied('Verification artifact execution budget exceeded.');
   }
 
@@ -211,7 +235,7 @@ export class VerificationArtifactStore {
       if (!retainedFile.isFile() || retainedFile.nlink !== 1n || !sameIdentity(written, identity(retainedFile)))
         throw denied('Verification artifact was replaced during publication.');
       const record = verificationArtifactRecordSchema.parse({version: 1, ref, owner, executionId: input.executionId, kind: input.kind,
-        mediaType: input.kind === 'LOG' ? 'text/plain; charset=utf-8' : 'image/png', sha256: createHash('sha256').update(bytes).digest('hex'), byteLength: bytes.length,
+        mediaType: input.kind === 'LOG' ? 'text/plain; charset=utf-8' : 'image/png', sha256: sha256Hex(bytes), byteLength: bytes.length,
         viewport: input.viewport ?? null, truncated: input.truncated ?? false, identity: written, createdAt: new Date().toISOString()});
       this.store.internal('verification.artifact', owner.threadId, () => {
         currentThread(this.store, owner, true); this.checkBudget(owner, input.executionId, bytes.length);
@@ -257,7 +281,7 @@ export class VerificationArtifactStore {
       const after = fstatSync(file, {bigint: true});
       if (before.size !== after.size || before.mtimeNs !== after.mtimeNs || before.ctimeNs !== after.ctimeNs || after.nlink !== 1n ||
           !sameIdentity(metadata.identity, identity(lstatSync(path, {bigint: true}))) || digest(this.root(false)) !== digest(root) ||
-          createHash('sha256').update(bytes).digest('hex') !== metadata.sha256)
+          sha256Hex(bytes) !== metadata.sha256)
         throw denied('Verification artifact changed while being read.');
       return {metadata, bytes};
     } finally {closeSync(file);}

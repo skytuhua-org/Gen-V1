@@ -44,7 +44,44 @@ export interface ScreeningComputation {
 }
 
 const DEFAULT_MAX_CACHE_AGE_MS = 24 * 60 * 60 * 1000;
+const ADVISORY_ID_DISPLAY_LIMIT = 4;
+const ADVISORY_ID_DISPLAY_CHARS = 80;
 const cacheKey = (identity: PackageIdentity) => JSON.stringify([identity.name, identity.version, identity.digest]);
+
+/** Advisory identifiers are diagnostic evidence, not the decision authority.
+ * Keep the durable reason inside its 500-character contract even when a
+ * database reports many or unusually long identifiers for one exact match. */
+function utf16SliceWithoutSurrogateSplit(value: string, end: number): string {
+  if (end > 0 && end < value.length) {
+    const last = value.charCodeAt(end - 1), next = value.charCodeAt(end);
+    if (last >= 0xd800 && last <= 0xdbff && next >= 0xdc00 && next <= 0xdfff) return value.slice(0, end - 1);
+  }
+  return value.slice(0, end);
+}
+function advisorySummary(input: readonly string[] | undefined): string {
+  const values = Array.isArray(input) ? input : [];
+  const unique = [...new Set(values.flatMap(value => {
+    if (typeof value !== 'string') return [];
+    const clean = value.replace(/[\u0000-\u001f\u007f-\u009f]/g, '?').trim();
+    return clean ? [clean] : [];
+  }))];
+  const shown = unique.slice(0, ADVISORY_ID_DISPLAY_LIMIT).map(value => value.length > ADVISORY_ID_DISPLAY_CHARS ? utf16SliceWithoutSurrogateSplit(value, ADVISORY_ID_DISPLAY_CHARS - 1) + '…' : value);
+  const omitted = unique.length - shown.length;
+  const summary = shown.join(', ') || 'unidentified';
+  return omitted > 0 ? `${summary}, +${omitted} more` : summary;
+}
+function matchReason(database: string, input: readonly string[] | undefined): string {
+  const prefix = `Exact advisory match on ${database}: `;
+  const summary = advisorySummary(input);
+  const available = 500 - prefix.length - 1;
+  const bounded = summary.length > available ? utf16SliceWithoutSurrogateSplit(summary, Math.max(0, available - 1)) + '…' : summary;
+  return prefix + bounded + '.';
+}
+function validateAdvisoryDatabase(advisory: AdvisoryDatabase): void {
+  if (typeof advisory.database !== 'string' || !advisory.database || advisory.database.length > 200) {
+    throw new HarnessError('INVALID_INPUT', 'Package screening requires a bounded advisory database identifier.');
+  }
+}
 // Historical records used a delimiter key. Read the exact old identity during
 // migration but write new records only under the collision-free key.
 const legacyCacheKey = (identity: PackageIdentity) => `${identity.name}@${identity.version}#${identity.digest}`;
@@ -62,6 +99,7 @@ function validateIdentity(identity: PackageIdentity): PackageIdentity {
 /** Run (or reuse a fresh cached) advisory check. UNAVAILABLE and stale cache
  * stay distinct from a clean lookup; KNOWN_BAD is exact-match only. */
 export async function screenPackage(identity: PackageIdentity, advisory: AdvisoryDatabase, options: ScreenPackageOptions = {}): Promise<ScreeningComputation> {
+  validateAdvisoryDatabase(advisory);
   const pkg = validateIdentity(identity);
   const now = options.now ?? Date.now;
   const maxAge = options.maxCacheAgeMs ?? DEFAULT_MAX_CACHE_AGE_MS;
@@ -107,11 +145,26 @@ export async function screenPackage(identity: PackageIdentity, advisory: Advisor
       (typeof result.asOf !== 'string' || !Number.isFinite(Date.parse(result.asOf)))) {
     throw new HarnessError('INVALID_INPUT', 'A clean advisory result requires an explicit, valid database snapshot time.');
   }
-  const asOf = typeof result.asOf === 'string' ? result.asOf : checkedAt;
+  const asOf = typeof result.asOf === 'string' && Number.isFinite(Date.parse(result.asOf)) ? result.asOf : checkedAt;
   const snapshotTime = Date.parse(asOf);
   const snapshotAge = Date.parse(checkedAt) - snapshotTime;
   const freshSnapshot = Number.isSafeInteger(snapshotAge) && snapshotAge >= 0 &&
     snapshotAge <= DEFAULT_MAX_CACHE_AGE_MS;
+  // A concurrent refresh may have published a newer denial while this query
+  // was awaiting the provider. Re-read the same cache before deciding or
+  // writing; only a strictly newer fresh clean snapshot may clear a denial.
+  const latest = options.cache?.get(key) ?? options.cache?.get(legacyCacheKey(pkg));
+  if (latest) {
+    const parsed = packageScreeningV1Schema.parse(latest);
+    const sameIdentity = parsed.pkg.name === pkg.name && parsed.pkg.version === pkg.version &&
+      parsed.pkg.digest === pkg.digest && parsed.advisory.database === advisory.database;
+    if (sameIdentity && parsed.status === 'KNOWN_BAD' && parsed.decision === 'DENY' &&
+        (!previousKnownBad || Date.parse(parsed.advisory.asOf) > Date.parse(previousKnownBad.advisory.asOf))) {
+      previousKnownBad = parsed;
+      const age = Date.parse(checkedAt) - Date.parse(parsed.checkedAt);
+      previousCacheAgeMs = Number.isSafeInteger(age) && age >= 0 ? age : 0;
+    }
+  }
   if (previousKnownBad) {
     const previousSnapshotTime = Date.parse(previousKnownBad.advisory.asOf);
     // Only a fresh, strictly newer snapshot can clear a denial. An older
@@ -131,7 +184,7 @@ export async function screenPackage(identity: PackageIdentity, advisory: Advisor
   let reason: string;
   if (result.status === 'MATCH') {
     status = 'KNOWN_BAD'; decision = 'DENY';
-    reason = `Exact advisory match on ${advisory.database}: ${(result.advisoryIds ?? []).join(', ') || 'unidentified'}.`;
+    reason = matchReason(advisory.database, result.advisoryIds);
   } else if (result.status === 'NO_MATCH' && freshSnapshot) {
     status = 'NO_KNOWN_MATCH'; decision = 'ALLOW';
     reason = `No exact advisory match in ${advisory.database} as of ${asOf}. A clean lookup is not evidence of safety and does not grant trust.`;
@@ -171,26 +224,4 @@ export function screeningGate(record: PackageScreeningV1): 'BLOCK' | 'NEUTRAL' |
   if (parsed.status === 'UNAVAILABLE')
     return parsed.decision === 'OPERATOR_EXCEPTION' ? 'EXCEPTION_RECORDED' : 'BLOCK';
   return parsed.decision === 'ALLOW' ? 'NEUTRAL' : 'BLOCK';
-}
-
-export interface ScreeningAdvisory {
-  label: 'Advisory';
-  classifier: string;
-  model: string;
-  version: string;
-  uncertainty: 'low' | 'medium' | 'high';
-  rationale: string;
-  cannotAuthorize: true;
-}
-
-/** Deterministic advisory note attached to a screening outcome. It explains,
- * it never decides: KNOWN_BAD stays denied and clean lookups stay neutral. */
-export function screeningAdvisory(record: PackageScreeningV1): ScreeningAdvisory {
-  const parsed = packageScreeningV1Schema.parse(record);
-  const uncertainty = parsed.status === 'UNAVAILABLE' ? 'high' : parsed.status === 'KNOWN_BAD' ? 'low' : 'medium';
-  return {
-    label: 'Advisory', classifier: 'package-screening-advisory',
-    model: 'deterministic-v1', version: '1.0.0', uncertainty,
-    rationale: parsed.reason, cannotAuthorize: true,
-  };
 }

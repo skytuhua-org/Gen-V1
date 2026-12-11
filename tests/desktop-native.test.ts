@@ -1,12 +1,12 @@
 import {describe,it,expect,beforeEach,afterEach,vi} from 'vitest';
 import {EventEmitter} from 'node:events';
 import {desktopSurfaceKey,parseDesktopSurface} from '../packages/desktop-contract/index.ts';
-import {allowRemoteBrowserUrl,clampDesktopBounds,pluginDesktopChannelAllowed,desktopSurfaceAllowed,isTrustedDesktopSender,needsEditorHandoff,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
-import {DESKTOP_CHANNELS} from '../packages/desktop-contract/index.ts';
+import {allowRemoteBrowserUrl,clampDesktopBounds,externalLinkUrl,pluginDesktopChannelAllowed,desktopSurfaceAllowed,isTrustedDesktopSender,needsEditorHandoff,parseBrowserCommand,publicAddress,remoteBrowserUrl,trustedDesktopUrl} from '../apps/desktop/window-policy.ts';
+import {DESKTOP_CHANNELS,PERSONAL_INSTRUCTIONS_CHANNEL} from '../packages/desktop-contract/index.ts';
 import {createBrowserProxy,pinnedBrowserTarget} from '../apps/desktop/browser-proxy.ts';
 import {createServer,request as httpRequest} from 'node:http';
 import {createServer as tcpServer,connect} from 'node:net';
-import {nodeSidecarArguments,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
+import {createBackendRestartSupervisor,createBackendStderrTail,nodeSidecarArguments,terminateBackendProcess,waitForBackendReady} from '../apps/desktop/backend-policy.ts';
 import * as backendPolicy from '../apps/desktop/backend-policy.ts';
 import {execFileSync,spawn,type ChildProcess} from 'node:child_process';
 import {mkdtemp,rm} from 'node:fs/promises';
@@ -45,6 +45,16 @@ describe('bounded backend readiness',()=>{
   const child=fixture(),error=Error('Could not spawn owned backend'),rejected=expect(waitForBackendReady(child,token,4357,()=>'')).rejects.toBe(error);
   child.emit('error',error);await rejected;clean(child);
  });
+ it('retains localized sidecar exit diagnostics split across stderr chunks',async()=>{
+  const child=fixture(),stderr=createBackendStderrTail(),message='Could not read 測試.txt';
+  const bytes=Buffer.from(message),at=Buffer.from('Could not read ').length+1;
+  const result=waitForBackendReady(child,token,4357,stderr.read);
+  stderr.write(Buffer.alloc(9000,120));stderr.write(bytes.subarray(0,at));stderr.write(bytes.subarray(at));
+  expect(stderr.read()).toHaveLength(8000);
+  child.emit('exit',23);
+  await expect(result).rejects.toThrow(message);
+  clean(child);
+ });
  it('fails immediately on child exit with the bounded diagnostic tail',async()=>{
   const child=fixture(),stderr='x'.repeat(700)+'source failure',rejected=expect(waitForBackendReady(child,token,4357,()=>stderr)).rejects.toThrow('The local backend stopped during startup (23). '+stderr.slice(-500));
   child.emit('exit',23);await rejected;clean(child);
@@ -63,14 +73,102 @@ describe('bounded backend readiness',()=>{
  });
 });
 
+describe('bounded backend startup cleanup',()=>{
+ beforeEach(()=>vi.useFakeTimers());afterEach(()=>vi.useRealTimers());
+ const token='c'.repeat(64);
+ const fixture=(send:unknown,kill=vi.fn(()=>true))=>Object.assign(new EventEmitter(),{pid:4321,exitCode:null,signalCode:null,connected:true,send,kill}) as unknown as ChildProcess;
+ const clean=(child:ChildProcess)=>{for(const name of ['message','exit'])expect(child.listenerCount(name)).toBe(0);expect(vi.getTimerCount()).toBe(0);};
+ it('terminates an unready startup child through the authenticated shutdown handshake',async()=>{
+  const kill=vi.fn(()=>true);let child!:ChildProcess;
+  const send=vi.fn((_value:unknown,callback?:(error:Error|null)=>void)=>{callback?.(null);child.emit('message',{type:'harness.stopped',token});child.emit('exit',0);return true;});
+  child=fixture(send,kill);
+  await expect(terminateBackendProcess(child,token)).resolves.toBe(true);
+  expect(send).toHaveBeenCalledWith({type:'harness.shutdown',token},expect.any(Function));
+  expect(kill).not.toHaveBeenCalled();clean(child);
+ });
+ it('force-terminates an unresponsive startup child before returning control to the retry supervisor',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill);let forced=false;
+  const outcome=terminateBackendProcess(child,token,()=>{forced=true;child.emit('exit',null);});
+  await vi.advanceTimersByTimeAsync(10999);expect(forced).toBe(false);
+  await vi.advanceTimersByTimeAsync(1);expect(forced).toBe(true);
+  await expect(outcome).resolves.toBe(false);clean(child);
+ });
+ it('does not force-kill a startup child that already exited nonzero during the grace period',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{exitCode:number|null};let forced=false;
+  const outcome=terminateBackendProcess(child,token,()=>{forced=true;});
+  await vi.advanceTimersByTimeAsync(1000);expect(forced).toBe(false);
+  child.exitCode=1;child.emit('exit',1);
+  await expect(outcome).resolves.toBe(false);expect(forced).toBe(false);clean(child);
+ });
+ it('treats a spawn failure with no child process as already ownerless without waiting',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{pid:number|undefined};
+  child.pid=undefined;
+  await expect(terminateBackendProcess(child,token)).resolves.toBe(false);
+  expect(send).not.toHaveBeenCalled();expect(kill).not.toHaveBeenCalled();expect(vi.getTimerCount()).toBe(0);
+ });
+ it('does not send another shutdown or force-kill when the startup child already exited',async()=>{
+  const kill=vi.fn(()=>true),send=vi.fn(()=>true),child=fixture(send,kill) as ChildProcess&{exitCode:number|null};
+  child.exitCode=1;
+  await expect(terminateBackendProcess(child,token)).resolves.toBe(false);
+  expect(send).not.toHaveBeenCalled();expect(kill).not.toHaveBeenCalled();clean(child);
+ });
+});
+
+
+
+describe('bounded backend restart recovery',()=>{
+ beforeEach(()=>vi.useFakeTimers());afterEach(()=>vi.useRealTimers());
+ const fixture=(launch:()=>Promise<void>,maxAttempts=3)=>{const statuses:string[]=[];let shutdown=false;const supervisor=createBackendRestartSupervisor({launch,report:message=>statuses.push(message??'healthy'),isShuttingDown:()=>shutdown,maxAttempts,baseDelayMs:10,maxDelayMs:100});return {statuses,supervisor,stop:()=>{shutdown=true;supervisor.shutdown();},shutdown:()=>{shutdown=true;}};};
+ it('recovers from one transient restart failure and reports a healthy state',async()=>{
+  let calls=0;const {statuses,supervisor}=fixture(async()=>{calls++;if(calls===1)throw Error('transient startup failure');});
+  supervisor.childStopped();expect(statuses).toEqual(['The local backend stopped. Reconnecting…']);
+  await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);expect(statuses.at(-1)).toBe('Backend restart failed. Retrying in 1s…');
+  await vi.advanceTimersByTimeAsync(19);expect(calls).toBe(1);
+  await vi.advanceTimersByTimeAsync(1);expect(calls).toBe(2);expect(statuses.at(-1)).toBe('healthy');expect(vi.getTimerCount()).toBe(0);
+ });
+ it('uses bounded backoff, then leaves a clear exhausted state without more launches',async()=>{
+  let calls=0;const {statuses,supervisor}=fixture(async()=>{calls++;throw Error('persistent startup failure');});
+  supervisor.childStopped();
+  await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  await vi.advanceTimersByTimeAsync(20);expect(calls).toBe(2);
+  await vi.advanceTimersByTimeAsync(39);expect(calls).toBe(2);
+  await vi.advanceTimersByTimeAsync(1);expect(calls).toBe(3);
+  expect(statuses.at(-1)).toBe('The local backend is unavailable after 3 restart attempts. Restart Gen V1 to try again.');
+  await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(3);expect(vi.getTimerCount()).toBe(0);
+ });
+ it('keeps rapid exits single-flight while one restart is pending or running',async()=>{
+  let calls=0;const {supervisor}=fixture(async()=>{calls++;await new Promise(()=>{});});
+  supervisor.childStopped();supervisor.childStopped();
+  await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  supervisor.childStopped();await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(1);
+ });
+ it('cancels a pending retry during shutdown before any child is launched',async()=>{
+  let calls=0;const {supervisor,stop}=fixture(async()=>{calls++;});
+  supervisor.childStopped();stop();await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(0);expect(vi.getTimerCount()).toBe(0);
+ });
+ it('does not queue another child when shutdown wins during an in-flight launch',async()=>{
+  let calls=0,rejectLaunch:(error:Error)=>void=()=>{};const {statuses,supervisor,stop}=fixture(()=>{calls++;return new Promise<void>((_resolve,reject)=>{rejectLaunch=reject;});});
+  supervisor.childStopped();await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  stop();rejectLaunch(Error('late startup failure'));await Promise.resolve();await vi.advanceTimersByTimeAsync(1000);
+  expect(calls).toBe(1);expect(statuses).not.toContain('Backend restart failed. Retrying in 1s…');expect(vi.getTimerCount()).toBe(0);
+ });
+ it('stops retrying when startup cleanup cannot prove the failed child stopped',async()=>{
+  let calls=0;const failure=Error('startup failed before readiness') as Error&{retryable?:boolean};failure.retryable=false;
+  const {statuses,supervisor}=fixture(async()=>{calls++;throw failure;});
+  supervisor.childStopped();await vi.advanceTimersByTimeAsync(10);expect(calls).toBe(1);
+  expect(statuses.at(-1)).toBe('The local backend could not be stopped safely after a startup failure. Restart Gen V1 to try again.');
+  await vi.advanceTimersByTimeAsync(1000);expect(calls).toBe(1);expect(vi.getTimerCount()).toBe(0);
+ });
+});
+
 describe('native desktop surface authority',()=>{
  it('retains the original personal sidecar and immutable native document URL',()=>{
-  expect(nodeSidecarArguments(resolve('.'))[2]).toBe(resolve('apps/server/main.ts'));
+  expect(nodeSidecarArguments(resolve('.'))[4]).toBe(resolve('apps/server/main.ts'));
   expect(trustedDesktopUrl('http://127.0.0.1:4317','main:1')).toBe('http://127.0.0.1:4317/?desktopWindow=main%3A1');
  });
  it('restricts plug-in native IPC to its window lifecycle',()=>{
-  const allowed=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach]);
-  for(const channel of Object.values(DESKTOP_CHANNELS))expect(pluginDesktopChannelAllowed(channel),channel).toBe(allowed.has(channel));
+  const allowed=new Set<string>([DESKTOP_CHANNELS.theme,DESKTOP_CHANNELS.context,DESKTOP_CHANNELS.ready,DESKTOP_CHANNELS.list,DESKTOP_CHANNELS.control,DESKTOP_CHANNELS.minimize,DESKTOP_CHANNELS.reset,DESKTOP_CHANNELS.focus,DESKTOP_CHANNELS.closeAnswer,DESKTOP_CHANNELS.detach,DESKTOP_CHANNELS.reattach,DESKTOP_CHANNELS.zoom]);
+  for(const channel of [...Object.values(DESKTOP_CHANNELS),PERSONAL_INSTRUCTIONS_CHANNEL])expect(pluginDesktopChannelAllowed(channel),channel).toBe(allowed.has(channel));
   expect(pluginDesktopChannelAllowed('harness-desktop:unknown')).toBe(false);
  });
  it('keeps plug-in task ownership distinct from personal surfaces',()=>{
@@ -86,7 +184,7 @@ describe('native desktop surface authority',()=>{
   for(const provider of ['claude','--eval','openai --eval code',{},null])expect(()=>desktopSignInArguments(resolve('.'),resolve('isolated-data'),provider as never)).toThrow('subscription provider');
  });
  it('launches the real Node sidecar loader through a file URL, including Windows paths with spaces',()=>{
-  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe(resolve('apps/server/main.ts'));
+  const args=nodeSidecarArguments(resolve('.'));expect(args[0]).toBe('--import');expect(args[1]).toMatch(/^file:\/\//);expect(fileURLToPath(args[1])).toBe(resolve('node_modules/tsx/dist/loader.mjs'));expect(args[2]).toBe('--import');expect(fileURLToPath(args[3])).toBe(resolve('packages/core/trusted-module-resolution-preload.ts'));expect(args[4]).toBe(resolve('apps/server/main.ts'));
   const env={...process.env};delete env.ELECTRON_RUN_AS_NODE;delete env.NODE_OPTIONS;
   expect(execFileSync(process.execPath,[...args.slice(0,2),'--eval','process.stdout.write("SIDECAR_LOADER_READY")'],{encoding:'utf8',windowsHide:true,env})).toBe('SIDECAR_LOADER_READY');
  });
@@ -156,6 +254,13 @@ describe('isolated built-in browser',()=>{
   for(const url of ['file:///C:/secret','javascript:alert(1)','https://user:pass@example.org','http://localhost:4317','http://127.0.0.1:4317','http://2130706433/','http://0x7f000001/','http://10.0.0.1/','http://169.254.169.254/','http://[::1]/','http://[::ffff:127.0.0.1]/','https://intranet/','https://server.local/','https://example.org./'])expect(()=>remoteBrowserUrl(url),url).toThrow();
   expect(remoteBrowserUrl('https://example.org/path?q=ok').href).toBe('https://example.org/path?q=ok');
  });
+ it('externalLinkUrl admits http(s) incl. loopback, rejects other inputs (#1536)',()=>{
+  expect(externalLinkUrl('https://example.com/a?b=1').href).toBe('https://example.com/a?b=1');
+  expect(externalLinkUrl('http://localhost:5173/').href).toBe('http://localhost:5173/');
+  expect(externalLinkUrl('http://192.168.1.10:8080/x').href).toBe('http://192.168.1.10:8080/x');
+  for(const raw of ['javascript:alert(1)','file:///etc/passwd','ftp://x.example','mailto:a@b.c','https://user:pw@example.com','https://example.com/a b','https://example.com/a\nb','https://'+'a'.repeat(2050),'','not a url',42,null,{},['https://x']])expect(()=>externalLinkUrl(raw),String(raw)).toThrow();
+  expect(pluginDesktopChannelAllowed(DESKTOP_CHANNELS.openExternal)).toBe(false);
+ });
  it('fails closed for DNS failures and mixed public/private DNS responses',async()=>{
   expect(await allowRemoteBrowserUrl('https://example.org/',async()=>[{address:'93.184.216.34'}])).toBe(true);
   expect(await allowRemoteBrowserUrl('https://example.org/',async()=>[{address:'93.184.216.34'},{address:'127.0.0.1'}])).toBe(false);
@@ -166,6 +271,38 @@ describe('isolated built-in browser',()=>{
   expect(publicAddress('::ffff:7f00:1')).toBe(false);expect(publicAddress('fc00::1')).toBe(false);expect(publicAddress('fe80::1')).toBe(false);expect(publicAddress('2002:7f00:1::')).toBe(false);expect(publicAddress('2606:4700:4700::1111')).toBe(true);
   expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:96,width:400,height:0}})).toEqual({type:'bounds',bounds:{x:0,y:96,width:400,height:0}});
   for(const value of [{type:'executeJavaScript',code:'process.exit()'},{type:'back',url:'file:///'},{type:'bounds',bounds:{x:Infinity,y:0,width:1,height:1}},{type:'navigate',url:'https://example.org',extra:true}])expect(()=>parseBrowserCommand(value)).toThrow();
+  expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'fit'});
+  for(const preset of [390,768])expect(parseBrowserCommand({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset})).toEqual({type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:preset});
+ });
+ it('parses bookmark and overlay commands strictly',()=>{
+  const id='1c9a3f2e-4b5d-4e6f-8a0b-1c2d3e4f5a6b',bookmark={id,url:'https://example.org/guide',title:'Guide',createdAt:'2026-11-21T22:00:00.000Z',updatedAt:'2026-11-21T22:00:00.000Z'};
+  expect(parseBrowserCommand({type:'bookmark-add'})).toEqual({type:'bookmark-add'});
+  expect(parseBrowserCommand({type:'bookmark-add',keepQuery:true})).toEqual({type:'bookmark-add',keepQuery:true});
+  expect(parseBrowserCommand({type:'bookmark-update',id,title:'  New name  '})).toEqual({type:'bookmark-update',id,title:'New name'});
+  expect(parseBrowserCommand({type:'bookmark-update',id,keepQuery:true})).toEqual({type:'bookmark-update',id,keepQuery:true});
+  expect(parseBrowserCommand({type:'bookmark-remove',id})).toEqual({type:'bookmark-remove',id});
+  expect(parseBrowserCommand({type:'bookmark-open',id})).toEqual({type:'bookmark-open',id});
+  expect(parseBrowserCommand({type:'bookmark-restore',bookmark})).toEqual({type:'bookmark-restore',bookmark});
+  expect(parseBrowserCommand({type:'bookmark-notice-dismiss'})).toEqual({type:'bookmark-notice-dismiss'});
+  expect(parseBrowserCommand({type:'overlay',open:true})).toEqual({type:'overlay',open:true});
+  for(const value of [
+   {type:'bookmark-add',url:'https://example.org'},
+   {type:'bookmark-add',keepQuery:'yes'},
+   {type:'bookmark-update',id:'not-a-uuid',title:'x'},
+   {type:'bookmark-update',id,title:''},
+   {type:'bookmark-update',id,title:'x'.repeat(121)},
+   {type:'bookmark-remove',id:'not-a-uuid'},
+   {type:'bookmark-open',id,extra:true},
+   {type:'bookmark-restore',bookmark:{...bookmark,url:'http://127.0.0.1/admin'}},
+   {type:'bookmark-restore',bookmark:{...bookmark,id:'x'}},
+   {type:'bookmark-restore',bookmark:{...bookmark,extra:true}},
+   {type:'bookmark-notice-dismiss',id},
+   {type:'overlay',open:'yes'},
+   {type:'overlay'},
+  ])expect(()=>parseBrowserCommand(value)).toThrow();
+ });
+ it('rejects unknown preview presets without relaxing legacy bounds validation',()=>{
+  for(const value of [{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'512'},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:512},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:'768px'},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:null},{type:'bounds',bounds:{x:0,y:0,width:400,height:200},widthPreset:768,extra:true},{type:'bounds',bounds:{x:Infinity,y:0,width:1,height:1},widthPreset:'fit'}])expect(()=>parseBrowserCommand(value)).toThrow();
  });
 });
 

@@ -3,6 +3,7 @@ import {createElement} from 'react';
 import {renderToStaticMarkup} from 'react-dom/server';
 import type {MemoryScope, MemoryItemV1, ProjectMemoryView} from '../packages/contracts/project-memory';
 import type {Snapshot, Thread} from '../packages/contracts';
+import type {ProjectContext} from '../packages/contracts/workspace';
 
 const scope: MemoryScope = {projectId: 'project-a', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: 'account-a', bindingDigest: 'b'.repeat(64)};
 const item: MemoryItemV1 = {id: 'memory-a', projectIdentity: scope.projectIdentity, scope: 'PROJECT', kind: 'CONSTRAINT', text: 'Use UTC for exported dates.', revision: 2, state: 'ACCEPTED', sourceRefs: [{ownerThreadId: 'thread-a', sourceKind: 'MESSAGE', sourceId: 'message-a', sourceRevision: '1', capturedSeq: 4, digest: 'c'.repeat(64), observedStatus: 'REPORTED'}], assertedBy: {kind: 'USER', id: 'local-user'}, observedAt: '2026-11-15T00:00:00Z', expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: null};
@@ -22,10 +23,54 @@ function responses(body: unknown) {
 it('makes project memory reachable from an owning main project context without making a request', async () => {
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
   const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
-  const thread = {id: 'thread-a', projectId: 'project-a', kind: 'main', accountId: 'account-a'} as Thread;
+  const thread = {id: 'thread-a', title: 'Project conversation', projectId: 'project-a', kind: 'main', accountId: 'account-a'} as Thread;
   const snapshot = {threads: [thread], data: [], messages: [], artifacts: [], operations: [], requests: []} as unknown as Snapshot;
   expect(renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot}))).toContain('Project memory');
   expect(fetch).not.toHaveBeenCalled();
+});
+
+const memoryThread = () => ({id: 'thread-a', title: 'Project conversation', projectId: 'project-a', kind: 'main', accountId: 'account-a'} as Thread);
+const memorySnapshot = (thread: Thread) => ({threads: [thread], data: [], messages: [], artifacts: [], operations: [], requests: []} as unknown as Snapshot);
+const launcherDisabled = (markup: string) => /<button[^>]*disabled[^>]*>Project memory<\/button>/.test(markup);
+
+it.each([
+  ['missing root path', {id: 'project-a', authority: {kind: 'local'}}, true],
+  ['an empty root path', {id: 'project-a', authority: {kind: 'local'}, rootPath: ''}, true],
+  ['a connected root path', {id: 'project-a', authority: {kind: 'local'}, rootPath: '/connected'}, false],
+  ['plug-in authority', {id: 'project-a', authority: {kind: 'plugin', pluginId: 'plugin-a', scopeId: 'scope-a'}, rootPath: '/not-local'}, true],
+] as const)('keeps the memory launcher disabled for an envelope project with %s', async (_label, project, disabled) => {
+  const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
+  const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
+  const thread = memoryThread();
+  const markup = renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot: memorySnapshot(thread), workspaceProjects: [project]}));
+  expect(markup).toContain('Project memory');
+  expect(launcherDisabled(markup)).toBe(disabled);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('uses the same-thread context root only when no matching envelope project exists', async () => {
+  const context = (projectId: string, threadId: string, rootPath?: string): ProjectContext => ({project: {id: projectId, name: 'Project A', authority: {kind: 'local'}, ...(rootPath === undefined ? {} : {rootPath}), createdAt: '2026-11-15T00:00:00Z'}, threadId, machineName: 'Fixture', editor: {available: false, label: 'Editor'}, branch: null, head: null, changes: {added: null, removed: null, files: null}, lineage: [], scripts: [], capabilities: {git: false, terminal: false, pullRequests: false}});
+  for (const [value, disabled] of [[context('project-a', 'thread-a', '/connected'), false], [context('project-a', 'thread-a'), true], [context('project-a', 'other-thread', '/connected'), true], [context('other-project', 'thread-a', '/connected'), true]] as const) {
+    vi.resetModules();
+    vi.doMock('../apps/web/src/project-api', async importOriginal => ({...await importOriginal(), useProjectContext: () => ({context: value, loading: false, error: '', action: async () => undefined, refresh: () => undefined})}));
+    const {ProjectContextSurface} = await import('../apps/web/src/ProjectContextSurface');
+    const thread = memoryThread();
+    expect(launcherDisabled(renderToStaticMarkup(createElement(ProjectContextSurface, {thread, snapshot: memorySnapshot(thread), workspaceProjects: []})))).toBe(disabled);
+    vi.doUnmock('../apps/web/src/project-api');
+  }
+});
+
+it.each([undefined, 'project-a'])('shows overview inside the project picker only for a selected project: %s', async selectedProjectId => {
+  const {ProjectPicker} = await import('../apps/web/src/ProjectPicker');
+  const markup = renderToStaticMarkup(createElement(ProjectPicker, {open:true, authority:{kind:'local'}, projects:[], selectedProjectId, colors:{}, overview:createElement('p', null, 'Existing project content'), onClose:()=>{}, onSelect:()=>{}, onAddProject:()=>{}, onColorChange:()=>{}}));
+  expect(markup.includes('aria-label="Project overview"')).toBe(Boolean(selectedProjectId));
+  expect(markup.includes('Existing project content')).toBe(Boolean(selectedProjectId));
+  expect(markup).toContain('aria-label="Search projects"');
+  expect(markup).toContain('aria-label="Projects"');
+  expect(markup.includes('>Current project</h3>')).toBe(Boolean(selectedProjectId));
+  expect(markup).toContain('>Switch project</h3>');
+  expect(markup).not.toContain('>Cancel</button>');
+  expect(markup).toContain('Change color');
 });
 
 it.each(['projectId', 'threadId', 'accountId'] as const)('rejects a view returned for a different %s', async field => {
@@ -51,6 +96,74 @@ it('allows an explicit refresh to adopt the current run binding within the same 
 it.each(['projectId', 'threadId', 'accountId', 'projectIdentity'] as const)('keeps %s fenced even when the user explicitly refreshes the binding', async field => {
   responses({...view(), items: [], scope: {...scope, bindingDigest: 'd'.repeat(64), [field]: field === 'projectIdentity' ? 'e'.repeat(64) : 'foreign'}});
   await expect((await api()).getProjectMemory(owner, undefined, scope, {refreshBinding: true})).rejects.toMatchObject({code: 'INVALID_RESPONSE'});
+});
+
+
+it('computes deterministic memory display names without exposing UUIDs', async () => {
+  const {memoryDisplayName} = await import('../apps/web/src/ProjectMemoryReview');
+  expect(memoryDisplayName({...item, text: '  alpha\n\tbeta   gamma  '})).toBe('alpha beta gamma');
+  expect(memoryDisplayName({...item, text: 'x'.repeat(49)})).toBe('x'.repeat(48) + '…');
+  expect(memoryDisplayName({...item, text: '', revision: 7})).toBe('memory revision 7');
+  const uuid = '215896d9-dc96-4817-8ab0-d90ebf258400';
+  expect(memoryDisplayName({...item, id: uuid, text: 'Use UTC for exported dates.'})).toBe('Use UTC for exported dates.');
+});
+
+
+
+it('derives order-independent source-scope dirty state', async () => {
+  const {sourceScopeSelectionDirty} = await import('../apps/web/src/ProjectMemoryReview');
+  expect(sourceScopeSelectionDirty(['thread-a', 'thread-extra'], ['thread-extra', 'thread-a'])).toBe(false);
+  expect(sourceScopeSelectionDirty(['thread-a'], ['thread-a'])).toBe(false);
+  expect(sourceScopeSelectionDirty(['thread-a', 'thread-extra'], ['thread-a'])).toBe(true);
+  expect(sourceScopeSelectionDirty(['thread-a'], ['thread-a', 'thread-extra'])).toBe(true);
+  expect(sourceScopeSelectionDirty([], ['thread-a'])).toBe(true);
+});
+
+it('exposes memory byte-count validation programmatically in valid and over-limit states', async () => {
+  const {MemoryEditor} = await import('../apps/web/src/ProjectMemoryReview');
+  const renderEditor = (text: string) => renderToStaticMarkup(createElement(MemoryEditor, {item, text, onTextChange: () => {}, disabled: false, onCancel: () => {}, onSave: async () => true}));
+  const valid = renderEditor('x'.repeat(2048));
+  expect(valid).toContain('2048 of 2048 UTF-8 bytes');
+  expect(valid).toMatch(/aria-describedby="[^"]*-byte-count"/);
+  expect(valid).not.toContain('aria-invalid');
+  expect(valid).not.toContain('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.');
+  const invalid = renderEditor('é'.repeat(2048));
+  expect(invalid).toContain('4096 of 2048 UTF-8 bytes');
+  expect(invalid).toContain('role="alert"');
+  expect(invalid).toContain('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.');
+  expect(invalid).toContain('aria-invalid="true"');
+  expect(invalid).toMatch(/aria-describedby="[^"]*-byte-count [^"]*-byte-error"/);
+});
+
+it('extends display names until colliding memories are distinguishable', async () => {
+  const {memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
+  const shared = 'Always export reports using the shared project template before review';
+  const first = {...item, id: 'memory-first', text: `${shared} and archive the result`};
+  const second = {...item, id: 'memory-second', text: `${shared} and discard drafts`};
+  const unique = {...item, id: 'memory-unique', text: 'Use UTC for exported dates.'};
+  const names = memoryDisplayNames([first, second, unique]);
+  expect(names.get(first.id)).not.toBe(names.get(second.id));
+  expect(names.get(first.id)!.startsWith(shared.slice(0, 48))).toBe(true);
+  expect(names.get(unique.id)).toBe('Use UTC for exported dates.');
+  expect(names.get(first.id)!.length).toBeGreaterThan(48);
+});
+
+it('keeps short non-colliding names unchanged within a mixed list', async () => {
+  const {memoryDisplayName, memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
+  const alpha = {...item, id: 'memory-alpha', text: 'Alpha memory'};
+  const beta = {...item, id: 'memory-beta', text: 'Beta memory'};
+  const names = memoryDisplayNames([alpha, beta]);
+  expect(names.get(alpha.id)).toBe(memoryDisplayName(alpha));
+  expect(names.get(beta.id)).toBe(memoryDisplayName(beta));
+});
+
+it('disambiguates exact duplicate memory texts with stable ordinals', async () => {
+  const {memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
+  const first = {...item, id: 'memory-dup-a', text: 'Identical text', observedAt: '2026-01-01T00:00:00Z'};
+  const second = {...item, id: 'memory-dup-b', text: 'Identical text', observedAt: '2026-01-02T00:00:00Z'};
+  const names = memoryDisplayNames([first, second]);
+  expect(names.get(first.id)).toBe('Identical text');
+  expect(names.get(second.id)).toBe('Identical text (2)');
 });
 
 it('rejects a view that republishes text for an existing deletion tombstone', async () => {

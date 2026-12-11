@@ -5,6 +5,7 @@ import { command, getWidgetMount, widgetOrigin } from './api';
 import type { UserStateRecord } from '../../../packages/contracts';
 import { createWidgetRuntime } from '../../../packages/widgets/controller';
 import {ErrorState} from '../../../packages/ui-shell/Feedback';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const ajv = new Ajv({ strict: false, allErrors: true });
 function themeTokens(mode: 'light' | 'dark') {
@@ -76,7 +77,7 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
       clientId.current = `widget:${artifact.id}:${ticket.mountId}`;
       leaseSuspended.current = false;
       setMount(ticket);
-    }).catch(error => { if (current) setError(error instanceof Error ? error.message : 'Widget mount failed.'); });
+    }).catch(error => { if (current) setError(errorMessage(error, 'Widget mount failed.')); });
     return () => { current = false; };
   }, [artifact.id, artifact.revision, attempt]);
 
@@ -84,6 +85,7 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
     if (!mount) return;
     let active = true;
     let checkpointing = false;
+    let checkpointLeaseHeld = false;
     const sameOwner = () => active && latest.current.artifact.id === artifact.id && latest.current.artifact.revision === artifact.revision && latest.current.artifact.stateId === artifact.stateId && latest.current.artifact.threadId === artifact.threadId;
     const reportError = (error: unknown, fallback: string) => { if (sameOwner()) setError(error instanceof Error ? error.message : fallback); };
     const send = (type: string, payload: Record<string, unknown> = {}) => {
@@ -121,7 +123,7 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
         const definition = latest.current.artifact.actions[actionId]!;
         if (definition.schema && !ajv.validate(definition.schema, actionPayload)) { rejectAction('Action payload does not match its schema.', actionId); return; }
         const action = latest.current.onAction, actionClient = clientId.current;
-        const pending = resumeLease().then(() => action(actionId, actionPayload, actionClient)).then(() => { if (sameOwner()) { setActionError(''); send('action.ack', { actionId }); } }).catch(error => rejectAction(error instanceof Error ? error.message : 'Action failed.', actionId));
+        const pending = resumeLease().then(() => action(actionId, actionPayload, actionClient)).then(() => { if (sameOwner()) { setActionError(''); send('action.ack', { actionId }); } }).catch(error => rejectAction(errorMessage(error, 'Action failed.'), actionId));
         pendingActions.current.add(pending); void pending.then(() => pendingActions.current.delete(pending));
         return;
       }
@@ -130,18 +132,33 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
       checkpointing = true;
       leaseSuspended.current = false;
       const checkpointGeneration = editGeneration.current;
-      checkpointPending.current = lease().then(() => command('widget.checkpoint', { artifactId: artifact.id, revision: artifact.revision, clientId: clientId.current, baseStateRevision: latest.current.stateRevision, stateSchemaVersion: payload.stateSchemaVersion, values: payload.values }, artifact.threadId)).then(async receipt => {
+      // The draft was authored against the state the editor observed now, not
+      // the revision current when a delayed lease resolves.
+      const baseStateRevision = latest.current.stateRevision;
+      checkpointPending.current = lease().then(() => command('widget.checkpoint', { artifactId: artifact.id, revision: artifact.revision, clientId: clientId.current, baseStateRevision, stateSchemaVersion: payload.stateSchemaVersion, values: payload.values }, artifact.threadId)).then(async receipt => {
         const state = receipt.result as UserStateRecord;
         if (state?.id !== artifact.stateId || !Number.isSafeInteger(state.revision)) throw new Error('The accepted checkpoint was not returned by the host.');
         if (!sameOwner()) return;
-        latest.current.onAccepted(state.values, state.revision);
-        latest.current.stateRevision = state.revision;
+        // A receipt older than the canonical state already mounted is stale:
+        // keep the newer values instead of regressing them.
+        if (state.revision > latest.current.stateRevision) {
+          latest.current.onAccepted(state.values, state.revision);
+          latest.current.stateRevision = state.revision;
+        }
         const stillDirty = editGeneration.current !== checkpointGeneration;
         leaseDirty.current = stillDirty;
         latest.current.onDirty(stillDirty);
         send('checkpoint.ack', { requestId: payload.requestId, stateRevision: state.revision });
-        if (!stillDirty) await command('edit.end', { stateId: artifact.stateId, clientId: clientId.current }, artifact.threadId);
-      }).catch(error => send('checkpoint.error', { requestId: payload.requestId, message: error instanceof Error ? error.message : 'Checkpoint was not saved.' })).finally(() => { checkpointing = false; checkpointPending.current = null; });
+        if (!stillDirty) {
+          checkpointLeaseHeld = true;
+          try {
+            await command('edit.end', { stateId: artifact.stateId, clientId: leaseClientId }, artifact.threadId);
+            checkpointLeaseHeld = false;
+          } catch {
+            if (sameOwner()) setError('The checkpoint was saved, but its edit lease could not be released.');
+          }
+        }
+      }).catch(error => send('checkpoint.error', { requestId: payload.requestId, message: errorMessage(error, 'Checkpoint was not saved.') })).finally(() => { checkpointing = false; checkpointPending.current = null; });
     };
     if (!iframe.current || !artifact.widget) return;
     try {
@@ -153,12 +170,12 @@ function WidgetOwner({ ref: widgetRef, artifact, inputs, values, stateRevision, 
     const beat = () => { if (sameOwner() && leaseDirty.current && !leaseSuspended.current) void lease().catch(error => reportError(error, 'The edit lease expired.')); if (active) timer = setTimeout(beat, heartbeatMs()); };
     timer = setTimeout(beat, heartbeatMs());
     const leaseClientId = clientId.current;
-    return () => { active = false; runtime.current?.dispose(); runtime.current = null; clearTimeout(timer); window.removeEventListener('message', receive); if (!leaseSuspended.current && (leaseDirty.current || leasePending.current || checkpointPending.current || pendingActions.current.size)) void Promise.allSettled([leasePending.current, checkpointPending.current, ...pendingActions.current]).then(() => command('edit.end', { stateId: artifact.stateId, clientId: leaseClientId }, artifact.threadId)).catch(() => {}); };
+    return () => { active = false; runtime.current?.dispose(); runtime.current = null; clearTimeout(timer); window.removeEventListener('message', receive); if (!leaseSuspended.current && (checkpointLeaseHeld || leaseDirty.current || leasePending.current || checkpointPending.current || pendingActions.current.size)) void Promise.allSettled([leasePending.current, checkpointPending.current, ...pendingActions.current]).then(() => command('edit.end', { stateId: artifact.stateId, clientId: leaseClientId }, artifact.threadId)).catch(() => {}); };
   }, [mount, artifact.id, artifact.revision, artifact.stateId, artifact.threadId, validators]);
 
   useEffect(() => {
     if (!mount || !ready) return;
-    if (!validators.input(inputs)) { setError('Updated inputs do not match this widget’s schema.'); return; }
+    if (!validators.input(inputs) || !validators.state(values)) { setError('Updated inputs or saved state do not match this widget’s schema.'); return; }
     runtime.current?.post({ channel: 'harness-widget', token: mount.token, mountId: mount.mountId, artifactId: artifact.id, type: 'init', inputs, state: values, stateRevision, theme: themeTokens(theme) });
   }, [mount, ready, artifact.id, updateKey, validators]);
   return <div className="widget-container">{error && <ErrorState className="notice widget-mount-error" message={error} retryLabel="Retry widget" onRetry={() => setAttempt(value => value + 1)}/>}{actionError && <div className="notice widget-action-error" role="alert">{actionError}<button type="button" className="quiet" aria-label="Dismiss widget action error" onClick={() => setActionError('')}>Dismiss</button></div>}{!ready && !error && <p className="muted widget-loading" role="status">Opening secure widget…</p>}{mount && <iframe ref={iframe} title={artifact.title} src={mount.url} sandbox="allow-scripts" referrerPolicy="no-referrer" className="widget-frame" />}</div>;
