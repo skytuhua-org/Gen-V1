@@ -1,4 +1,4 @@
-import {existsSync,readdirSync,readFileSync} from 'node:fs';
+import {existsSync,mkdirSync,readdirSync,readFileSync,rmSync,writeFileSync} from 'node:fs';
 import {dirname,relative,resolve,sep} from 'node:path';
 import {expect,it} from 'vitest';
 import ts from 'typescript';
@@ -17,6 +17,7 @@ type InventoryDocument={version:number;entries:InventoryEntry[]};
 const root=resolve(import.meta.dirname,'..');
 const posix=(path:string)=>path.split(sep).join('/');
 const sourceExtensions=new Set(['.ts','.tsx','.js','.mjs']);
+const entryExtensions=new Set([...sourceExtensions,'.py','.cs','.ps1']);
 
 function walk(directory:string):string[]{
  const out:string[]=[];
@@ -33,7 +34,8 @@ function resolveInsideRepository(spec:string,owner:string):string|null{
  const target=resolve(dirname(owner),spec);
  if(!existsSync(target))return null;
  const rel=posix(relative(root,target));
- return rel.startsWith('..')?null:rel;
+ if(rel.startsWith('..')||!/^(?:apps|packages)\//.test(rel))return null;
+ return entryExtensions.has(rel.slice(rel.lastIndexOf('.')))?rel:null;
 }
 
 function scanSpawnedEntries():string[]{
@@ -174,6 +176,21 @@ const typedInventory=inventory as InventoryDocument;
 it('registers exactly the spawned entry points detectable in source',()=>{
  expect(inventoryErrors(inventory,detected)).toEqual([]);
  expect(typedInventory.entries.map(entry=>entry.path).sort()).toEqual(detected);
+});
+
+it('ignores generated non-source payloads outside the spawned-entry inventory domain',()=>{
+ const externalPayload=resolve(root,'.harness-tool-bundles/test-entry.exe');
+ const internalPayload=resolve(root,'packages/capabilities/generated-test-entry.exe');
+ mkdirSync(dirname(externalPayload),{recursive:true});
+ writeFileSync(externalPayload,'generated');
+ writeFileSync(internalPayload,'generated');
+ try{
+  expect(resolveInsideRepository('../../.harness-tool-bundles/test-entry.exe',resolve(root,'packages/capabilities/process.ts'))).toBeNull();
+  expect(resolveInsideRepository('./generated-test-entry.exe',resolve(root,'packages/capabilities/process.ts'))).toBeNull();
+ }finally{
+  rmSync(externalPayload,{force:true});
+  rmSync(internalPayload,{force:true});
+ }
 });
 
 it('accepts the audit-named and indirectly constructed entries explicitly',()=>{
