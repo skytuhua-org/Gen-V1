@@ -1,4 +1,4 @@
-import {timingSafeEqual} from 'node:crypto';
+import {randomBytes,timingSafeEqual} from 'node:crypto';
 import {writeSync} from 'node:fs';
 import {launchHost,readHostOptions,type RunningHost} from './host.ts';
 import {handleDesktopControl} from './desktop-controls.ts';
@@ -15,8 +15,9 @@ function startupErrorDiagnostic(error:unknown):{category:string;code:string|null
  }catch{return {category:'unknown',code:null};}
 }
 
-const startupStarted=Date.now(),token=process.env.HARNESS_DESKTOP_LAUNCH_TOKEN;
-const validToken=token!==undefined&&/^[a-f0-9]{32,128}$/i.test(token);
+const startupStarted=Date.now(),startupEnv={...process.env},suppliedToken=startupEnv.HARNESS_DESKTOP_LAUNCH_TOKEN;
+if(suppliedToken!==undefined)delete process.env.HARNESS_DESKTOP_LAUNCH_TOKEN;
+let token=suppliedToken,validToken=token!==undefined&&/^[a-f0-9]{32,128}$/i.test(token),generatedToken=false;
 let host:RunningHost|undefined,closing=false,requestedClose=false,deadline:ReturnType<typeof setTimeout>|undefined;
 const message=(value:Record<string,unknown>)=>new Promise<void>(resolve=>{
  if(!process.send||!process.connected){resolve();return;}
@@ -35,7 +36,7 @@ process.on('SIGINT',()=>void close());process.on('SIGTERM',()=>void close());
 process.on('disconnect',()=>void close());
 // M16 control bridge: backend→desktop driver calls share the launch-token
 // channel. Replies route to pending calls before the request dispatcher.
-const controlChannel=validToken?createControlSidecarChannel({send:value=>message(value),token:token!}):undefined;
+let controlChannel:ReturnType<typeof createControlSidecarChannel>|undefined;
 process.on('message',(value:unknown)=>{
  if(!value||typeof value!=='object'||Array.isArray(value))return;
  const input=value as Record<string,unknown>;
@@ -45,11 +46,16 @@ process.on('message',(value:unknown)=>{
 });
 
 try{
- if(token!==undefined&&!validToken)throw new Error('HARNESS_DESKTOP_LAUNCH_TOKEN must be 32 to 128 hexadecimal characters.');
- host=await launchHost({...readHostOptions(),controlChannel});
+ if(suppliedToken!==undefined&&!validToken)throw new Error('HARNESS_DESKTOP_LAUNCH_TOKEN must be 32 to 128 hexadecimal characters.');
+ const options=readHostOptions(startupEnv);
+ if(suppliedToken===undefined&&!options.dev){token=randomBytes(32).toString('hex');validToken=true;generatedToken=true;}
+ if(validToken)controlChannel=createControlSidecarChannel({send:value=>message(value),token:token!});
+ if(options.dev&&!validToken)process.stderr.write('Development harness is running without a desktop launch token; do not use this mode with untrusted local processes.\n');
+ host=await launchHost({...options,launchToken:token,controlChannel});
  if(requestedClose)await close();
  else{
   process.stdout.write(`Harness host: ${host.origin}\n`);
+  if(generatedToken)process.stdout.write(`Harness browser URL: ${host.origin}/#launch=${token}\n`);
   if(validToken)await message({type:'harness.ready',token,origin:host.origin,pid:host.pid,...(host.nativeLayout?{nativeLayout:host.nativeLayout}:{})});
  }
 }catch(error){
