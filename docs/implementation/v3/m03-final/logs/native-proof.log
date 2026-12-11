@@ -1,4 +1,4 @@
-{"argv":["pnpm","exec","tsx","scripts/prove-windows-appcontainer-backend.ts","--two-user"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-05T22:18:51.230Z","endedAt":"2026-12-05T22:24:44.500Z","gitHead":"548f7bf1a36458edc5103af0aa12f00ffe5ccb76","worktreeClean":true}
+{"argv":["pnpm","exec","tsx","scripts/prove-windows-appcontainer-backend.ts","--two-user"],"cwd":"C:\\m03-proof-run","executable":"C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)","exitCode":0,"termination":"NONE","startedAt":"2026-12-11T19:39:15.049Z","endedAt":"2026-12-11T19:44:11.505Z","gitHead":"a2e9c9c689f96359680b99bb63ca0af379667b2d","worktreeClean":true}
 
 --- stdout ---
 {
@@ -15,7 +15,7 @@
     "exitCodes": "0",
     "stderr": ""
   },
-  "artifact": "C:\\m03-final-evidence-548f7bf1\\m03-windows-appcontainer-native-proof.json",
+  "artifact": "C:\\m03-final-evidence-a2e9c9c6\\m03-windows-appcontainer-native-proof.json",
   "cleanup": {
     "accountsLeft": 0,
     "profilesLeft": 0,
