@@ -6,6 +6,7 @@ import {CONTEXT_RESULT_READ} from '../core/context-result-tool.ts';
 import {createProgressiveToolSession} from '../core/context-tool-discovery.ts';
 import {CONTEXT_DISCOVER_TOOLS,CONTEXT_DESCRIBE_TOOL,contextDiscoverArgs,contextDescribeArgs,hermesContextExposure,isBoundedContextRead} from '../core/context-progressive-tools.ts';
 import {GENERATED_APPS_ENABLED} from '../core/widgets.ts';
+import {appendFileSync} from 'node:fs';
 import {appendFile,lstat,realpath,truncate} from 'node:fs/promises';
 import {dirname,join,resolve} from 'node:path';
 import {fileURLToPath,pathToFileURL} from 'node:url';
@@ -501,11 +502,11 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
   if(protection){
    const parsed=nativeCompactionReceiptSchema.safeParse(result.protection);
    if(!parsed.success||parsed.data.candidateId!==protection.plan.candidateId||parsed.data.planDigest!==protection.planDigest||parsed.data.sourceSha256!==protection.plan.sourceSha256)
-    throw error('HERMES_COMPACTION_UNCONFIRMED','The native protection receipt does not match the admitted plan.');
+    throw error('HERMES_COMPACTION_UNCONFIRMED','The native protection receipt does not match the admitted plan. '+JSON.stringify({schemaIssues:parsed.success?null:parsed.error.issues.slice(0,5),receipt:result.protection}).slice(0,900));
    receipt=parsed.data;
    if(receipt.status==='REFUSED')throw error('HERMES_COMPACTION_REFUSED','Native protected compaction refused: '+(receipt.reason??'NATIVE_REFUSED'));
    if(receipt.archiveRef!=='native-archive:'+protection.plan.sourceSha256||receipt.archiveSha256!==protection.plan.sourceSha256||receipt.summarySha256===null||receipt.reason!==null||receipt.afterBytes===null||receipt.afterBytes>=receipt.beforeBytes||receipt.retainedBytes<=0||receipt.protectedRecords!==protection.plan.retainedIndices.length||receipt.referenceCount!==protection.plan.references.length)
-    throw error('HERMES_COMPACTION_UNCONFIRMED','The native receipt does not prove retention, an original archive, and reduction.');
+    throw error('HERMES_COMPACTION_UNCONFIRMED','The native receipt does not prove retention, an original archive, and reduction. '+JSON.stringify({receipt,expectedProtected:protection.plan.retainedIndices.length,expectedReferences:protection.plan.references.length}).slice(0,900));
    receipt=Object.freeze(receipt);
   }
   if(result.compacted!==true)throw error('HERMES_COMPACTION_UNCONFIRMED','The original source did not compact its conversation.');
@@ -545,7 +546,8 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
    }finally{ticket.finish();}
   },
   async followUp(value){activeSource();if(value.completedWrites?.length)throw error('HERMES_INPUT_INVALID','Completed writes require an idle source turn.');const owner=active;if(!owner||!owner.foreground||!same(value,owner.input)||value.modelId!==owner.input.modelId||(value.accountId??null)!==(owner.input.accountId??null))throw error('HERMES_STALE_RUN','This follow-up does not belong to the active Hermes run.');projectContextSystemPrompt(value,'');if((value.approvedProjectContext?.instructionDigest??null)!==(owner.input.approvedProjectContext?.instructionDigest??null)||(value.approvedProjectContext?.grantDigest??null)!==(owner.input.approvedProjectContext?.grantDigest??null))throw error('STALE_REQUEST_CONTEXT','Project instructions changed during the active native turn; resume in a new turn.');if(!sameMemoryCheckpointRequirement(value.memoryCheckpoint,owner.memoryCheckpoint))throw error('MEMORY_CHECKPOINT_OWNER','Follow-up changed the captured checkpoint requirement.');if((value.automaticCompactionProtection===undefined)!==(owner.input.automaticCompactionProtection===undefined)||value.automaticCompactionProtection!==undefined&&!automaticCompactionRequirementSchema.safeParse(value.automaticCompactionProtection).success)throw error('HERMES_AUTOMATIC_COMPACTION_OWNER','Follow-up changed the captured automatic compaction requirement.');assertModelOnlyInput(value);const ids=value.inputIds??[value.inputId];const receiptFollowUp=ids.length>0&&ids.every(id=>typeof id==='string'&&id.startsWith('operation-result:'));if((owner.settings.answerLane==='scoped-coding'||owner.settings.answerLane==='project-coding')&&!receiptFollowUp)throw error('HERMES_STEER_REJECTED','The bounded coding lane cannot accept active steering; cancel or finish the bounded write turn first.');if(!ids.length||ids.length>INPUT_BATCH_LIMIT||ids[0]!==value.inputId||new Set(ids).size!==ids.length||ids.some(id=>typeof id!=='string'||!id||owner.known.has(id)))throw error('HERMES_INPUT_INVALID','A source steering ticket must identify new inputs.');for(const id of ids)owner.known.add(id);owner.tickets.set(value.inputId,[...ids]);try{const result=await(await ensure(owner.settings)).request<{accepted?:boolean}>('agent.followUp',{prompt:owner.settings.plainAnswerLane===true?plainAnswerText(value.prompt):encodeInput(value),inputId:value.inputId});if(result.accepted!==true)throw error('HERMES_STEER_REJECTED','The original source did not accept this follow-up.');}catch(failure){for(const id of ids)owner.known.delete(id);owner.tickets.delete(value.inputId);throw failure;}},
-  async cancel(ctx){const ticket=admission&&same(ctx,{...admission.input,...admission.curation})?admission:undefined;if(ticket){ticket.revoked=true;ticket.controller.abort();}const owner=active;if(owner&&same(ctx,{...owner.input,...owner.maintenance,...owner.curation}))await cancelOwner(owner);if(ticket)await ticket.done;},
+  async cancel(ctx){const ticket=admission&&same(ctx,{...admission.input,...admission.curation})?admission:undefined;if(ticket){try{appendFileSync(join(root,'cancel-trace.log'),JSON.stringify({at:Date.now(),via:'cancel',ctx,stack:new Error().stack?.slice(0,1500)})+'
+');}catch{}ticket.revoked=true;ticket.controller.abort();}const owner=active;if(owner&&same(ctx,{...owner.input,...owner.maintenance,...owner.curation}))await cancelOwner(owner);if(ticket)await ticket.done;},
   async cancelBackground(){if(admission?.maintenance){await runtime.cancel(admission.curation??admission.input);return;}const owner=active;if(!owner)return;owner.reviewAbort?.abort();if(!owner.sourceClosing&&!owner.cleanupFailure)await owner.source.request('agent.cancelBackground');if(!owner.foreground)await waitForOwner(owner);},
   async compact(ctx,path,modelId,accountId,memoryCheckpoint,expectedHistorySha256){await compactNative(ctx,path,modelId,accountId??null,memoryCheckpoint,expectedHistorySha256);},
   async compactProtected(ctx,path,modelId,accountId,protection,memoryCheckpoint){
@@ -559,7 +561,8 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
   history,
   dispose(){return disposing??=(async()=>{
    disposed=true;
-   const ticket=admission;if(ticket){ticket.revoked=true;ticket.controller.abort();}
+   const ticket=admission;if(ticket){try{appendFileSync(join(root,'cancel-trace.log'),JSON.stringify({at:Date.now(),via:'dispose',stack:new Error().stack?.slice(0,1500)})+'
+');}catch{}ticket.revoked=true;ticket.controller.abort();}
    const owner=active,source=client,cleanup=[owner?forceOwner(owner):source?closeSource(source):Promise.resolve()];
    if(catalogPending)cleanup.push((async()=>{await catalog.dispose();catalogPending=false;})());
    const outcomes=await Promise.allSettled(cleanup);
