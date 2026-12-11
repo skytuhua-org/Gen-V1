@@ -337,8 +337,8 @@ class ProtectedCompaction:
         except OSError as failure:
             self.archived = False
             try:
-                import logging
-                logging.getLogger("compaction_protection").warning("archive failed: %r", failure)
+                import logging, traceback
+                logging.getLogger("compaction_protection").warning("archive failed: %r path=%r tb=%s", failure, fs_path, "".join(traceback.format_exception(failure))[-500:])
             except Exception:
                 pass
             self.fail("ARCHIVE_FAILED")
