@@ -10,11 +10,12 @@ import type { RunContext, RuntimeAdapter, RuntimeCallbacks, StartRun } from '../
 import type { MemoryCheckpointAckV1, MemoryCheckpointRequirementV1 } from '../packages/contracts/memory-checkpoint.ts';
 import type { ModelRequestObservationV1 } from '../packages/contracts/model-request.ts';
 import type { NativeCompactionAckV1, NativeCompactionEnvelopeV1, NativeCompactionReceiptV1 } from '../packages/contracts/native-compaction.ts';
-import type { MemorySourceRefV1 } from '../packages/contracts/project-memory.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
 
+export const MEMORY_LAUNCH_TOKEN = 'd'.repeat(64);
 export const MEMORY_HOST_URL = 'http://127.0.0.1:5549';
+export const MEMORY_HOST_PAGE_URL = MEMORY_HOST_URL + '/#launch=' + MEMORY_LAUNCH_TOKEN;
 export const MEMORY_FIXTURE_LABEL = 'Memory host contract fixture (no model inference)';
 export const MEMORY_CLAIM = 'Use SQLite for project persistence.';
 export const MEMORY_SOURCE = `Scripted source observation. ${MEMORY_CLAIM}`;
@@ -140,9 +141,9 @@ class ExtractionRuntime implements RuntimeAdapter {
   async history() { return []; }
   async start(input: StartRun) {
     this.deliveries.push(input);
-    const cut = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)) as { sources: { ref: MemorySourceRefV1; content: string }[] };
+    const cut = JSON.parse(input.prompt.slice(input.prompt.indexOf('\n{') + 1)) as { sources: { id: string; content: string }[] };
     const source = cut.sources.find(value => value.content === MEMORY_SOURCE);
-    const proposals = source ? [{ kind: 'DECISION', text: MEMORY_CLAIM, sourceRefs: [source.ref] }] : [];
+    const proposals = source ? [{ kind: 'DECISION', text: MEMORY_CLAIM, sourceRefs: [source.id] }] : [];
     this.callbacks.onEvent({ ...input, type: 'assistant.message', messageId: randomUUID(), content: JSON.stringify(proposals) });
     this.callbacks.onEvent({ ...input, type: 'settled' });
   }
@@ -212,7 +213,7 @@ export class MemoryHostFixture {
   async start() {
     this.closing = undefined;
     this.host = await launchHost({ dataDir: join(this.folder, 'profile'), port: 5549, widgetPort: 5550, dev: false,
-      pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
+      launchToken: MEMORY_LAUNCH_TOKEN, pluginDir: join(this.folder, 'plugins'), capabilityFlags: { 'memory.projectV1': this.memoryCapability, 'ui.sourceWorkbenchV1': this.sourceWorkbench,
         ...(this.protectedCompaction ? {'context.compilerV1': this.compilerObservation, 'context.lossAwareCompactionV1': true} : {}),
         ...(this.compactionModelCosts ? {'models.requestMetricsV1': true} : {}) } }, {
       createRuntime: () => { this.runtime = new MemoryRuntime(this.folder, this.protectedCompaction, this.compactionModelCosts, this); this.generations.push(this.runtime); return this.runtime; },

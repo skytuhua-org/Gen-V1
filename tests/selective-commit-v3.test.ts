@@ -8,6 +8,7 @@ import { registerStoreCleanup } from "./fixtures/store-cleanup.ts";
 import type { Thread } from "../packages/contracts/index.ts";
 import { ProjectTools } from "../packages/workspace/tools.ts";
 import { SelectiveCommitService } from "../packages/workspace/selective-commit.ts";
+import { SELECTIVE_APPROVAL_KIND, SELECTIVE_COMMIT_KIND, SELECTIVE_PREVIEW_KIND } from "../packages/workspace/selective-commit-state.ts";
 import { checkpointScope, EditJournal, sha256hex } from "../packages/workspace/edit-journal.ts";
 
 const { roots, stores } = registerStoreCleanup();
@@ -556,4 +557,62 @@ it("reports files beyond the selective preview cap without admitting them", asyn
   expect(preview.omissions.every((omission) => omission.reason === "preview-cap")).toBe(true);
   expect(preview.omissionReasons["preview-cap"]).toBe(6);
   expect(preview.candidates.some((candidate) => preview.omissions.some((omission) => omission.path === candidate.path))).toBe(false);
+});
+
+it("fails closed on malformed durable preview evidence", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  f.store.internal("fixture.corrupt-preview", f.threadId, () => {
+    f.store.put(SELECTIVE_PREVIEW_KIND, f.workspace.id, f.threadId, { version: 1 });
+  });
+  await expect(f.service.approve(f.projectId, f.threadId, {
+    expectedHead: preview.expectedHead,
+    branch: git(f.workspace.path, "branch", "--show-current").trim(),
+    selectedHunks: select(preview, ["one.txt"]),
+    message: "corrupt preview",
+    scope: f.scope,
+  })).rejects.toMatchObject({ code: "SELECTIVE_COMMIT_STORE_INVALID" });
+});
+
+it("fails closed on malformed durable approval evidence", async () => {
+  const f = await fixture();
+  await writeFile(join(f.workspace.path, "one.txt"), "one-1\n");
+  const preview = await f.service.preview(f.projectId, f.threadId, f.scope);
+  const input = {
+    expectedHead: preview.expectedHead,
+    selectedHunks: select(preview, ["one.txt"]),
+    message: "corrupt approval",
+    scope: f.scope,
+  };
+  const approved = await f.service.approve(f.projectId, f.threadId, {
+    ...input,
+    branch: git(f.workspace.path, "branch", "--show-current").trim(),
+  });
+  f.store.internal("fixture.corrupt-approval", f.threadId, () => {
+    f.store.put(SELECTIVE_APPROVAL_KIND, approved.approvalId, f.threadId, { version: 1 });
+  });
+  await expect(f.service.commit(f.projectId, f.threadId, { ...input, approvalId: approved.approvalId }))
+    .rejects.toMatchObject({ code: "SELECTIVE_COMMIT_STORE_INVALID" });
+});
+
+it("fails closed when durable commit evidence does not match its storage key", async () => {
+  const f = await fixture();
+  const key = "a".repeat(40);
+  const observed = "b".repeat(40);
+  const digest = "c".repeat(64);
+  f.store.internal("fixture.corrupt-selective-record", f.threadId, () => {
+    f.store.put(SELECTIVE_COMMIT_KIND, key, f.threadId, {
+      version: 1,
+      repositoryIdentity: digest,
+      managedWorktreeId: f.workspace.id,
+      expectedHead: observed,
+      privateIndexDigest: digest,
+      selectedHunks: [],
+      messageDigest: digest,
+      approvalId: "approval",
+      observedCommit: observed,
+    });
+  });
+  expect(() => f.service.records(f.workspace.id)).toThrowError(expect.objectContaining({ code: "SELECTIVE_COMMIT_STORE_INVALID" }));
 });

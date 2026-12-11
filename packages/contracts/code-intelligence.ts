@@ -182,7 +182,6 @@ export const navigationResultSchema = z.strictObject({
   locations: z.array(codeLocationSchema).max(100),
   truncated: z.boolean(),
 });
-export type NavigationResult = z.infer<typeof navigationResultSchema>;
 
 const renameReviewFileSchema = z.strictObject({
   path: nonEmpty,
