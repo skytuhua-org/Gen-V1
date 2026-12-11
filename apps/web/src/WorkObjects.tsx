@@ -1,7 +1,7 @@
 import {useContext,useId,useLayoutEffect,useMemo,useRef,useState,type CSSProperties,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowRight,Check,ChevronDown,ChevronRight,Database,Focus,GripVertical,Layers,Monitor,Search,Server,Workflow} from 'lucide-react';
-import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
+import {WORK_OBJECT_SCHEMAS,WORK_OBJECT_DATA_SCHEMAS,boundedWorkObjectData,readBoardDraft,boardDraftMatchesSource,boardProposal,type BoardDraft,type WorkflowData,type ArchitectureData,type TraceData} from '../../../packages/ui-catalog/work-objects';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {MotionRegion,animateTask} from './task-motion';
 import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
@@ -22,13 +22,16 @@ type Cause='pointer'|'keyboard'|'program';
  * first committed layout carrying the expected revision and destination. Only a
  * pointer-validated move claims one; keyboard, restore and remote updates settle. */
 type PendingMove={cardId:string;laneId:string;revision:string;rects:Map<string,DOMRect>};
+type Proposal=NonNullable<ReturnType<typeof boardProposal>>;
+const submittedMatchesProposal=(submitted:BoardDraft['submitted'],proposal:Proposal):boolean=>Boolean(submitted&&submitted.sourceRevision===proposal.sourceRevision&&submitted.moves.length===proposal.moves.length&&submitted.moves.every((move,index)=>{const other=proposal.moves[index]!;return move.cardId===other.cardId&&move.fromLaneId===other.fromLaneId&&move.toLaneId===other.toLaneId;}));
 
 function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const inline=useContext(ArtifactInline);
- const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState('');
+ const p=WORK_OBJECT_SCHEMAS.WorkflowBoard.parse(props),store=useStateStore(),action=useTaskAction(),raw=store.get(inputPath(p.dataBinding)),stage=useRef<HTMLDivElement>(null),dragged=useRef<string|null>(null),[dropLane,setDropLane]=useState<string|null>(null),[selectionError,setSelectionError]=useState(''),[liveMessage,setLiveMessage]=useState({sequence:0,text:''});
  const parsed=useMemo(()=>boundedWorkObjectData('WorkflowBoard',raw)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=data?readBoardDraft(store.get(statePath(p.stateKey)),data):null,hintId=useId(),cardPrefix=useId().replace(/[^a-zA-Z0-9_-]/g,'');
  const stale=Boolean(data&&saved&&!boardDraftMatchesSource(saved,data)),placements=new Map(stale?data?.cards.map(card=>[card.id,card.laneId]):saved?.placements.map(row=>[row.cardId,row.laneId])),selected=data?.cards.find(card=>card.id===saved?.selectedId),proposal=data?boardProposal(saved,data):null;
+ const sentWaiting=Boolean(proposal&&submittedMatchesProposal(saved?.submitted,proposal));
  const pendingMove=useRef<PendingMove|null>(null),transfers=useRef(new Map<string,Animation>()),selectCause=useRef<Cause|null>(null);
  const layoutKey=JSON.stringify([data?.revision,saved?.placements]);
  const stopTransfers=()=>{transfers.current.forEach(item=>item.cancel());transfers.current.clear();};
@@ -57,10 +60,19 @@ function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const current=()=>readBoardDraft(store.get(statePath(p.stateKey)),data);
  const save=(value:ReturnType<typeof current>)=>{setSelectionError('');store.set(statePath(p.stateKey),value);};
  const select=(cardId:string)=>save({...current(),selectedId:cardId});
+ const announce=(text:string)=>setLiveMessage(current=>({sequence:current.sequence+1,text}));
  const move=(cardId:string,laneId:string,cause:Cause)=>{
   const latest=current();if(!boardDraftMatchesSource(latest,data)||!data.cards.some(card=>card.id===cardId)||!data.lanes.some(lane=>lane.id===laneId))return;
+  if(latest.placements.find(row=>row.cardId===cardId)?.laneId===laneId){
+   save({...latest,selectedId:cardId});
+   requestAnimationFrame(()=>stage.current?.querySelector<HTMLButtonElement>(`[data-card-select="${cardId}"]`)?.focus({preventScroll:true}));
+   return;
+  }
   if(cause==='pointer'){stopTransfers();const rects=new Map<string,DOMRect>();stage.current?.querySelectorAll<HTMLElement>('[data-work-card]').forEach(card=>rects.set(card.dataset.workCard!,card.getBoundingClientRect()));pendingMove.current={cardId,laneId,revision:data.revision,rects};}
-  save({...latest,selectedId:cardId,placements:latest.placements.map(row=>row.cardId===cardId?{...row,laneId}:row)});
+  const nextPlacements=latest.placements.map(row=>row.cardId===cardId?{...row,laneId}:row),nextDraft={...latest,selectedId:cardId,placements:nextPlacements};
+  save(nextDraft);
+  const card=data.cards.find(item=>item.id===cardId)!,lane=data.lanes.find(item=>item.id===laneId)!,unsent=nextPlacements.filter(row=>{const source=data.cards.find(item=>item.id===row.cardId)!;return source.laneId!==row.laneId;}).length,nextProposal=boardProposal(nextDraft,data),alreadySent=nextProposal&&submittedMatchesProposal(nextDraft.submitted,nextProposal);
+  announce(!unsent?`${card.title} moved back to ${lane.label}. No unsent moves.`:alreadySent?`${card.title} moved to ${lane.label}. ${unsent} ${unsent===1?'move':'moves'} already sent, waiting for the source to update.`:`${card.title} moved to ${lane.label}. ${unsent} unsent ${unsent===1?'move':'moves'}.`);
   requestAnimationFrame(()=>stage.current?.querySelector<HTMLButtonElement>(`[data-card-select="${cardId}"]`)?.focus({preventScroll:true}));
  };
  const keyboard=(event:KeyboardEvent<HTMLButtonElement>,card:WorkflowData['cards'][number])=>{
@@ -69,17 +81,17 @@ function WorkflowBoard({element:{props}}:ComponentRenderProps){
  const submit=()=>{
   const latest=store.get(inputPath(p.dataBinding)),source=boundedWorkObjectData('WorkflowBoard',latest)?WORK_OBJECT_DATA_SCHEMAS.WorkflowBoard.safeParse(latest):null,payload=source?.success?boardProposal(readBoardDraft(store.get(statePath(p.stateKey)),source.data),source.data):null;
   if(!payload){setSelectionError('The source or local draft changed. Review the current cards before sending.');return;}
-  if(p.actionId)void action.run(p.actionId,payload);
+  if(p.actionId)void (async()=>{const sent=await action.run(p.actionId!,payload);if(sent){const draft=readBoardDraft(store.get(statePath(p.stateKey)),data);save({...draft,submitted:JSON.parse(JSON.stringify(payload))});announce(`Proposal sent: ${payload.moves.length} ${payload.moves.length===1?'move':'moves'}. Waiting for the source to update.`);}else announce('Proposal not sent. Review the error message.');})();
  };
  return <section className="work-object workflow-board" aria-label={data.title??'Workflow board'}>
-  <Heading title={data.title} caption={`${data.cards.length} cards \u00b7 ${stale?'local draft out of date':proposal?`${proposal.moves.length} unsent ${proposal.moves.length===1?'move':'moves'}`:'no unsent changes'}`}/><p className="surface-purpose">These are the source's cards. Move a card to propose a change. Nothing moves until you send it.</p>
+  <Heading title={data.title} caption={`${data.cards.length} cards \u00b7 ${stale?'local draft out of date':proposal?(sentWaiting?`${proposal.moves.length} ${proposal.moves.length===1?'move':'moves'} sent, waiting for source`:`${proposal.moves.length} unsent ${proposal.moves.length===1?'move':'moves'}`):'no unsent changes'}`}/><p className="surface-purpose">These are the source's cards. Move a card to propose a change. Nothing moves until you send it.</p>
   <p className="work-object-legend">Lane dots show moved cards — empty = none · half-filled = some · filled = all</p><div className="workflow-lanes-scroll"><div className="workflow-lanes" aria-describedby={hintId} ref={stage} style={{gridTemplateColumns:inline?'repeat(auto-fit,minmax(min(100%,170px),1fr))':`repeat(${data.lanes.length},minmax(170px,1fr))`}}>
    {data.lanes.map((lane)=>{
     const cards=data.cards.filter(card=>placements.get(card.id)===lane.id);
     return <section key={lane.id} role="region" aria-label={`${lane.label}, ${cards.length} ${cards.length===1?'card':'cards'}, ${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?'all cards moved locally':cards.some(card=>placements.get(card.id)!==card.laneId)?'some cards moved locally':'no cards moved locally'}`} className="workflow-lane" data-drop-target={dropLane===lane.id} onDragOver={event=>{if(!dragged.current||stale)return;event.preventDefault();event.dataTransfer.dropEffect='move';setDropLane(lane.id);}} onDragLeave={event=>{if(!(event.relatedTarget instanceof Node)||!event.currentTarget.contains(event.relatedTarget))setDropLane(null);}} onDrop={event=>{event.preventDefault();const cardId=dragged.current;dragged.current=null;setDropLane(null);if(cardId)move(cardId,lane.id,'pointer');}}>
      <header><span className={`workflow-lane-mark mark-${cards.length&&cards.every(card=>placements.get(card.id)!==card.laneId)?2:cards.some(card=>placements.get(card.id)!==card.laneId)?1:0}`} aria-hidden="true"/><h4>{lane.label}</h4>{' '}<span className="workflow-lane-count">{cards.length}</span></header>{lane.detail&&<p className="workflow-lane-description">{lane.detail}</p>}
      <div className="workflow-lane-cards">{cards.map(card=><article key={card.id} className="workflow-card" data-work-card={card.id} data-selected={selected?.id===card.id} draggable={!stale} onDragStart={event=>{if(stale){event.preventDefault();return;}dragged.current=card.id;event.dataTransfer.effectAllowed='move';event.dataTransfer.setData('text/plain',card.id);select(card.id);}} onDragEnd={()=>{dragged.current=null;setDropLane(null);}}>
-      <button type="button" className="workflow-card-select" data-card-select={card.id} aria-labelledby={`${cardPrefix}-${card.id}-tag ${cardPrefix}-${card.id}-title ${cardPrefix}-${card.id}-owner`} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag" id={`${cardPrefix}-${card.id}-tag`}>{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span>{' '}<strong id={`${cardPrefix}-${card.id}-title`}>{card.title}</strong>{' '}<span className="workflow-card-owner" id={`${cardPrefix}-${card.id}-owner`}>{card.owner?<><span className="workflow-avatar" aria-hidden="true" data-initial={card.owner.slice(0,1).toUpperCase()}/><span>{card.owner}</span></>:<span>Unassigned</span>}{' '}{placements.get(card.id)!==card.laneId&&<span className="workflow-local">Moved (not sent)</span>}</span></button>
+      <button type="button" className="workflow-card-select" data-card-select={card.id} aria-labelledby={`${cardPrefix}-${card.id}-tag ${cardPrefix}-${card.id}-title ${cardPrefix}-${card.id}-owner${placements.get(card.id)!==card.laneId?` ${cardPrefix}-${card.id}-moved`:''}`} aria-pressed={selected?.id===card.id} onClick={()=>select(card.id)} onKeyDown={event=>keyboard(event,card)}><span className="workflow-card-tag" id={`${cardPrefix}-${card.id}-tag`}>{card.tag??'Work item'}<GripVertical size={12} aria-hidden="true"/></span>{' '}<strong id={`${cardPrefix}-${card.id}-title`}>{card.title}</strong>{' '}<span className="workflow-card-owner" id={`${cardPrefix}-${card.id}-owner`}>{card.owner?<><span className="workflow-avatar" aria-hidden="true" data-initial={card.owner.slice(0,1).toUpperCase()}/><span>{card.owner}</span></>:<span>Unassigned</span>}{' '}{placements.get(card.id)!==card.laneId&&<span className="workflow-local" id={`${cardPrefix}-${card.id}-moved`}>{sentWaiting?'Move sent':'Moved (not sent)'}</span>}</span></button>
      </article>)}{!cards.length&&<p className="workflow-lane-empty">Drop a card here</p>}</div>
     </section>;
    })}
@@ -87,7 +99,8 @@ function WorkflowBoard({element:{props}}:ComponentRenderProps){
   <p className="work-object-legend" id={hintId}>Drag cards or use Alt + Left / Right</p>
   <MotionRegion open={Boolean(selected)}><div className="workflow-selected">{selected&&<><div><strong id={`${cardPrefix}-selected-title`}>{selected.title}</strong>{selected.detail&&<p>{selected.detail}</p>}</div><label><span>Change lane</span><span className="workflow-move-select" onPointerDownCapture={()=>{selectCause.current='pointer';}} onKeyDownCapture={()=>{selectCause.current='keyboard';}}><Select aria-label="Change lane" aria-describedby={`${cardPrefix}-selected-title`} value={placements.get(selected.id)??''} disabled={stale} onValueChange={laneId=>{const cause=selectCause.current??'program';selectCause.current=null;move(selected.id,laneId,cause);}} options={data.lanes.map(lane=>({value:lane.id,label:lane.label}))}/></span></label></>}</div></MotionRegion>
   {stale&&<div className="workflow-stale"><p>The source moved on. Your local move is out of date. Reset to the source or re-do the move.</p><button type="button" className="secondary" onClick={()=>{const {previous,...checkpoint}=current();save({sourceRevision:data.revision,selectedId:null,placements:data.cards.map(card=>({cardId:card.id,laneId:card.laneId})),previous:checkpoint});}}>Reset to source</button></div>}
-  <footer className="work-object-footer"><span className="work-object-footer-caption">Sends your local moves to the agent as a proposal.</span><span>{proposal?`${proposal.moves.length} unsent ${proposal.moves.length===1?'move':'moves'}`:''}</span>{p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending…':proposal&&!stale&&p.actionLabel?p.actionLabel:proposal?(proposal.moves.length===1?'Send 1 card':`Send ${proposal.moves.length} cards`):'No moves to send'}</button></>}</footer>
+  <span role="status" aria-live="polite" aria-atomic="true" className="sr-only"><span key={liveMessage.sequence}>{liveMessage.text}</span></span>
+  <footer className="work-object-footer"><span className="work-object-footer-caption">Sends your local moves to the agent as a proposal.</span><span>{proposal?(sentWaiting?`${proposal.moves.length} ${proposal.moves.length===1?'move':'moves'} sent, waiting for source`:`${proposal.moves.length} unsent ${proposal.moves.length===1?'move':'moves'}`):''}</span>{p.actionId&&<>{' '}<button type="button" className="primary" disabled={action.busy||!proposal||stale} onClick={submit}>{action.busy?'Sending…':proposal?(sentWaiting?(proposal.moves.length===1?'Send 1 card again':`Send ${proposal.moves.length} cards again`):!stale&&p.actionLabel?p.actionLabel:proposal.moves.length===1?'Send 1 card':`Send ${proposal.moves.length} cards`):'No moves to send'}</button></>}</footer>
   <ActionError error={selectionError||action.error}/>
  </section>;
 }
