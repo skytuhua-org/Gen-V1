@@ -3225,6 +3225,7 @@
     "tests/run-admission-v1.test.ts",
     "tests/run-announcements.test.ts",
     "tests/run_m16_bounded.py",
+    "tests/runtime-adapter-stub.ts",
     "tests/runtime-helpers-1061.test.ts",
     "tests/runtime-local-openai.test.ts",
     "tests/runtime-model-only.test.ts",
