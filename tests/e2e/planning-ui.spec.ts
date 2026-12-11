@@ -17,6 +17,11 @@ async function openPlan(page:Page,forcePanel=false){
 }
 async function showLiveUsage(page:Page){
  const direct=page.locator('.composer-usage-launcher');await expect(direct).toHaveAttribute('aria-label','Show live usage');
+ // The task-plan rail changes the composer width asynchronously. Wait for that
+ // layout before choosing between the inline usage control and its intentional
+ // overflow-menu representation; otherwise the click can start against a control
+ // that becomes visibility:hidden while Playwright is resolving actionability.
+ await expect(page.locator('.plan-status:visible').first()).toBeVisible();
  if(await direct.isVisible())await direct.click();else{await page.getByRole('button',{name:'More composer actions',exact:true}).click();await page.getByRole('menuitem',{name:'Show live usage',exact:true}).click();}
  await expect(page.getByRole('region',{name:'Live usage',exact:true})).toBeVisible();
 }
