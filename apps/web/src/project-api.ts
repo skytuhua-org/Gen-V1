@@ -1,22 +1,22 @@
 import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
-import {ApiError,authenticated,csrfToken,read} from './api.ts';
+import {ApiError,authenticated,csrfToken,read,getJson} from './api.ts';
 import {projectContextSchema,projectScriptSuggestionsSchema,type ProjectContext,type ProjectScriptSuggestions} from '../../../packages/contracts/workspace.ts';
 import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 const invalidResponse=(message:string)=>new Error(message);
-const readContextResponse=async(response:Response):Promise<ProjectContext>=>{
- const parsed=projectContextSchema.safeParse(await read<unknown>(response));
+const checkContextResponse=(value:unknown):ProjectContext=>{
+ const parsed=projectContextSchema.safeParse(value);
  if(!parsed.success)throw invalidResponse('The project context response was malformed.');
  return parsed.data;
 };
-const readSuggestionsResponse=async(response:Response):Promise<ProjectScriptSuggestions>=>{
- const parsed=projectScriptSuggestionsSchema.safeParse(await read<unknown>(response));
+const checkSuggestionsResponse=(value:unknown):ProjectScriptSuggestions=>{
+ const parsed=projectScriptSuggestionsSchema.safeParse(value);
  if(!parsed.success)throw invalidResponse('The project script suggestions response was malformed.');
  return parsed.data;
 };
 
 export async function loadScriptSuggestions(projectId:string,threadId?:string,signal?:AbortSignal):Promise<ProjectScriptSuggestions>{
- return authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/script-suggestions${threadId?'?threadId='+encodeURIComponent(threadId):''}`,{credentials:'same-origin',cache:'no-store',signal})).then(readSuggestionsResponse);
+ return getJson<unknown>(`/api/projects/${encodeURIComponent(projectId)}/script-suggestions${threadId?'?threadId='+encodeURIComponent(threadId):''}`,signal).then(checkSuggestionsResponse);
 }
 
 
@@ -27,7 +27,7 @@ function loadProjectContext(projectId:string,threadId:string|undefined,signal:Ab
  let entry=projectContextReads.get(key);
  if(!entry){
   const controller=new AbortController();
-  const promise=authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/context${query}`,{credentials:'same-origin',cache:'no-store',signal:controller.signal})).then(readContextResponse);
+  const promise=getJson<unknown>(`/api/projects/${encodeURIComponent(projectId)}/context${query}`,controller.signal).then(checkContextResponse);
   entry={promise,controller,waiting:0};projectContextReads.set(key,entry);
   const cleanup=()=>{if(projectContextReads.get(key)===entry)projectContextReads.delete(key);};
   promise.then(cleanup,cleanup);

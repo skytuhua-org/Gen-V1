@@ -75,7 +75,7 @@ const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), r
 export const getJson = <T>(url: string, signal?: AbortSignal) =>
   authenticated(() => fetch(url, { credentials: 'same-origin', cache: 'no-store', ...(signal ? { signal } : {}) })).then(read<T>);
 
-const getSchema = <T>(schema: z.ZodType<T>, url: string, signal?: AbortSignal): Promise<T> => getJson<unknown>(url, signal).then(value => parseResponse(schema, value));
+export const getSchema = <T>(schema: z.ZodType<T>, url: string, signal?: AbortSignal): Promise<T> => getJson<unknown>(url, signal).then(value => parseResponse(schema, value));
 
 export const postJson = <T>(url: string, body: unknown = {}, signal?: AbortSignal) =>
   authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);

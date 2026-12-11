@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
-import {authenticated,csrfToken,read} from './api.ts';
+import {authenticated,csrfToken,read,getJson} from './api.ts';
 import {RESTORE_STATES} from '../../../packages/contracts/workspace-checkpoints.ts';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{ignoreBOM:true});
@@ -87,8 +87,7 @@ export const disabledCheckpointAdapter:FileCheckpointAdapter={available:false,sa
 
 const checkpointCapabilitySchema=z.object({available:z.boolean(),restore:z.boolean()});
 export async function readCheckpointCapability(projectId:string,threadId:string,signal?:AbortSignal):Promise<{available:boolean;restore:boolean}>{
-  const response=await authenticated(()=>fetch(`/api/projects/${encodeURIComponent(projectId)}/checkpoints/capability?threadId=${encodeURIComponent(threadId)}`,{credentials:'same-origin',cache:'no-store',signal}));
-  return checkpointCapabilitySchema.parse(await read<unknown>(response));
+  return checkpointCapabilitySchema.parse(await getJson<unknown>(`/api/projects/${encodeURIComponent(projectId)}/checkpoints/capability?threadId=${encodeURIComponent(threadId)}`,signal));
 }
 
 /** Plan payload the restore confirmation screen shows back to the user. */
