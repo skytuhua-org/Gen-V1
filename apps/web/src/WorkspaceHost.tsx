@@ -16,9 +16,9 @@ import {detachedSurface, pendingSurface, useDesktop, useDesktopCloseGuard, useDe
 import {prepareEditorHandoff} from './editor-handoff';
 import {useModalRegion} from './focus';
 import {journalFlush} from './journal';
-import {withTimeout} from './with-timeout';
+import {useSettingsModule, SettingsModuleFallback} from './settings-module-loader';
 import {LoadingState, PendingStatus} from './LoadingState';
-import {SettingsSkeleton, WorkspaceSkeleton} from './ViewSkeletons';
+import {WorkspaceSkeleton} from './ViewSkeletons';
 import {ShellSidebar} from './ShellSidebar';
 import {getShellNavigationItem} from './shell-read-api';
 import {focusSidebarSearch, matchesShortcut, editableShortcutTarget, readShellLayout, useShellLayout} from './shell-layout';
@@ -54,25 +54,12 @@ const message = (cause: unknown) => errorMessage(cause, 'The workspace could not
 const prepare = async () => {await journalFlush(); await prepareEditorHandoff();};
 
 type CompactSettingsComponent = typeof import('./CompactSettings').CompactSettings;
-let loadedCompactSettings: CompactSettingsComponent | undefined;
-const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+const compactSettingsCache: { current: CompactSettingsComponent | undefined } = { current: undefined };
+const importCompactSettings = () => import('./CompactSettings').then(module => module.CompactSettings);
 function CompactSettingsContent({headingRef, ...props}: ComponentProps<CompactSettingsComponent> & {headingRef?: RefObject<HTMLHeadingElement | null>}) {
-  const [Settings, setSettings] = useState(() => loadedCompactSettings), [error, setError] = useState(''), [reloading, setReloading] = useState(false);
-  const read = useRef<AbortController | null>(null);
-  const load = useCallback(() => {
-    const controller = new AbortController();
-    read.current = controller;
-    setReloading(true);
-    void withTimeout(import('./CompactSettings'), 8_000, controller.signal).then(module => {loadedCompactSettings = module.CompactSettings; if (!controller.signal.aborted) setSettings(() => module.CompactSettings);}).catch(cause => {if (!controller.signal.aborted) {setError(SETTINGS_LOAD_ERROR); setReloading(false); if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort();}}).finally(() => {if (!controller.signal.aborted) setReloading(false);});
-  }, []);
-  useEffect(() => {
-    if (Settings) return;
-    load();
-    return () => {read.current?.abort();};
-  }, [Settings, load]);
-  const retry = () => {setError(''); load();};
+  const {Module: Settings, error, reloading, retry} = useSettingsModule(importCompactSettings, compactSettingsCache);
   useEffect(() => {if (error) headingRef?.current?.focus({preventScroll: true});}, [error, headingRef]);
-  return Settings ? <Settings {...props} headingRef={headingRef}/> : error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>;
+  return Settings ? <Settings {...props} headingRef={headingRef}/> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>;
 }
 
 /** Resolve the main window's canonical workspace before mounting a conversation owner. */

@@ -471,6 +471,7 @@
     "apps/web/src/session-branch.css",
     "apps/web/src/settings-data.ts",
     "apps/web/src/settings-inventory.ts",
+    "apps/web/src/settings-module-loader.tsx",
     "apps/web/src/settings-operations.ts",
     "apps/web/src/settings-registry.ts",
     "apps/web/src/settings-transfer-labels.ts",

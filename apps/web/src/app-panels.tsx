@@ -1,19 +1,16 @@
 import { memo, useCallback, useEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from 'react';
 import type { Message } from '../../../packages/contracts';
 import { getToolEffectObservation, type ToolEffectObservation } from './api';
-import { withTimeout } from './with-timeout';
-import { LoadingState } from './LoadingState';
-import { SettingsSkeleton } from './ViewSkeletons';
+import { useSettingsModule, SettingsModuleFallback } from './settings-module-loader';
 import { Markdown, ReplyMarkdown, type ReplyHeading } from './Markdown';
 import { ReplyContents } from './ReplyContents';
 import { Modal } from '../../../packages/ui-shell/Modal';
-import { ErrorState } from '../../../packages/ui-shell/Feedback';
 
 export { messageOf } from '../../../packages/ui-shell/format-utils';
 
 type SettingsComponent = typeof import('./Settings').Settings;
-let loadedSettings: SettingsComponent | undefined;
-const SETTINGS_LOAD_ERROR = "Settings didn't load. Check your connection and try again.";
+const settingsCache: { current: SettingsComponent | undefined } = { current: undefined };
+const importSettings = () => import('./Settings').then(module => module.Settings);
 
 export function Dialog({ title, children, close, initialFocusRef, closeDisabled }: { title: string; children: ReactNode; close: () => void; initialFocusRef?: RefObject<HTMLElement | null>; closeDisabled?: boolean }) {
   return <Modal open title={title} onClose={close} className="dialog" initialFocusRef={initialFocusRef} closeDisabled={closeDisabled}>{children}</Modal>;
@@ -22,28 +19,14 @@ export function Dialog({ title, children, close, initialFocusRef, closeDisabled 
 export function SettingsWindow(props: ComponentProps<SettingsComponent>) {
   const leaveGuard = useRef<null | {dirty: () => boolean; pending: () => boolean; confirm: (proceed: () => void) => void}>(null);
   const opener = useRef(document.activeElement as HTMLElement | null), heading = useRef<HTMLHeadingElement | null>(null);
-  const [Settings, setSettings] = useState(() => loadedSettings);
-  const [error, setError] = useState(''), [reloading, setReloading] = useState(false);
+  const {Module: Settings, error, reloading, retry} = useSettingsModule(importSettings, settingsCache);
   useEffect(() => () => {
     const invoker = opener.current;
     if (invoker && invoker !== document.body && invoker !== document.documentElement && invoker.isConnected && invoker.getClientRects().length) { invoker.focus({ preventScroll: true }); return; }
     (document.querySelector<HTMLElement>('button[aria-label="App controls"]') ?? document.querySelector<HTMLElement>('input[aria-label="Search threads"]'))?.focus({ preventScroll: true });
   }, []);
-  const read = useRef<AbortController | null>(null);
-  const load = useCallback(() => {
-    const controller = new AbortController();
-    read.current = controller;
-    setReloading(true);
-    void withTimeout(import('./Settings'), 8_000, controller.signal).then(module => { loadedSettings = module.Settings; if (!controller.signal.aborted) setSettings(() => module.Settings); }).catch(cause => { if (!controller.signal.aborted) { setError(SETTINGS_LOAD_ERROR); setReloading(false); if (cause instanceof Error && cause.message === 'settings-load-timeout') controller.abort(); } }).finally(() => { if (!controller.signal.aborted) setReloading(false); });
-  }, []);
-  useEffect(() => {
-    if (Settings) return;
-    load();
-    return () => { read.current?.abort(); };
-  }, [Settings, load]);
-  const retry = () => { setError(''); load(); };
   useEffect(() => { if (error) heading.current?.focus({ preventScroll: true }); }, [error]);
-  return <Modal open title="Settings" onClose={() => { const g = leaveGuard.current; if (g?.dirty()) { if (!g.pending()) g.confirm(props.close); } else props.close(); }} className="settings-dialog" titleRef={heading}>{Settings ? <Settings {...props} leaveGuard={leaveGuard} /> : <>{error ? <ErrorState message={error} retryLabel="Reload settings" busy={reloading} onRetry={retry}><p style={{fontSize: '12px', color: 'var(--muted)'}}>If this keeps happening, reload the app.</p></ErrorState> : <LoadingState pending hasContent={false} label="Opening settings…" skeleton={<SettingsSkeleton/>} className="view-loading-state"/>}</>}</Modal>;
+  return <Modal open title="Settings" onClose={() => { const g = leaveGuard.current; if (g?.dirty()) { if (!g.pending()) g.confirm(props.close); } else props.close(); }} className="settings-dialog" titleRef={heading}>{Settings ? <Settings {...props} leaveGuard={leaveGuard} /> : <SettingsModuleFallback error={error} reloading={reloading} retry={retry}/>}</Modal>;
 }
 
 export const AssistantProse = memo(function AssistantProse({message,arrivals,active,onJump}:{message:Message;arrivals:Set<string>;active:boolean;onJump?:(top:number)=>void}){
