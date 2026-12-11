@@ -4,15 +4,15 @@ import {journalCompareAndSwap,journalReadRecord} from './journal';
 import {TERMINAL_EXCERPT_MAX_BYTES,TERMINAL_EXCERPT_MAX_COUNT} from './draft-limits';
 export {TERMINAL_EXCERPT_MAX_BYTES} from './draft-limits';
 const encoder=new TextEncoder(),bounded=(value:string)=>encoder.encode(value).length<=TERMINAL_EXCERPT_MAX_BYTES;
-export const terminalExcerptSchema=z.object({version:z.literal(1),id:z.string().uuid(),terminalId:z.string().min(1).max(1024),projectId:z.string().min(1).max(1024),threadId:z.string().min(1).max(1024),capturedAt:z.string().datetime(),originalText:z.string().min(1).refine(bounded),text:z.string().min(1).refine(bounded),truncated:z.boolean(),originalBytes:z.number().int().nonnegative()}).strict().refine(value=>value.originalBytes>=encoder.encode(value.originalText).length&&value.truncated===(value.originalBytes>encoder.encode(value.originalText).length));
+export const terminalExcerptSchema=z.object({version:z.literal(1),id:z.string().uuid(),terminalId:z.string().min(1).max(1024),projectId:z.string().min(1).max(1024),threadId:z.string().min(1).max(1024),capturedAt:z.string().datetime(),originalText:z.string().min(1).refine(bounded),text:z.string().min(1).refine(bounded),truncated:z.boolean(),originalBytes:z.number().int().nonnegative(),terminalName:z.string().min(1).max(1024).optional()}).strict().refine(value=>value.originalBytes>=encoder.encode(value.originalText).length&&value.truncated===(value.originalBytes>encoder.encode(value.originalText).length));
 export type TerminalExcerpt=z.infer<typeof terminalExcerptSchema>;
 export interface TerminalExcerptOwner {projectId:string;threadId:string}
 export const excerptDraftKey=(threadId:string)=>'draft-excerpts:'+threadId;
-export function captureTerminalExcerpt(input:TerminalExcerptOwner&{terminalId:string;selection:string}):TerminalExcerpt{
+export function captureTerminalExcerpt(input:TerminalExcerptOwner&{terminalId:string;selection:string;terminalName?:string}):TerminalExcerpt{
  // HTML textareas and the serialized prompt canonicalize line endings; capture the same form on every OS.
  const selection=input.selection.replace(/\r\n?/g,'\n'),originalBytes=encoder.encode(selection).length;let originalText='',bytes=0;
  for(const scalar of selection){const size=encoder.encode(scalar).length;if(bytes+size>TERMINAL_EXCERPT_MAX_BYTES)break;originalText+=scalar;bytes+=size;}
- return terminalExcerptSchema.parse({version:1,id:crypto.randomUUID(),terminalId:input.terminalId,projectId:input.projectId,threadId:input.threadId,capturedAt:new Date().toISOString(),originalText,text:originalText,truncated:bytes<originalBytes,originalBytes});
+ return terminalExcerptSchema.parse({version:1,id:crypto.randomUUID(),terminalId:input.terminalId,projectId:input.projectId,threadId:input.threadId,capturedAt:new Date().toISOString(),originalText,text:originalText,truncated:bytes<originalBytes,originalBytes,...(input.terminalName?{terminalName:input.terminalName}:{})});
 }
 export function editTerminalExcerpt(excerpt:TerminalExcerpt,text:string):TerminalExcerpt{return terminalExcerptSchema.parse({...excerpt,text});}
 export function readTerminalExcerpts(value:unknown,owner?:TerminalExcerptOwner):TerminalExcerpt[]{

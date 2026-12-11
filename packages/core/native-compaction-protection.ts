@@ -152,7 +152,7 @@ export function readCompactionHostCut(store: Store, threadId: string, receipt: R
   return {references, sourceRefs, revisionDigest: digest({notes, requests, operations, work, sourceChoices, evidence})};
 }
 
-export interface NativeToolResultProjection {
+interface NativeToolResultProjection {
   index: number;
   toolCallId: string;
   recordRef: string;

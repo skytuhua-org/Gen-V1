@@ -703,11 +703,11 @@ it('rejects a queued draft generation that changes before the native commit gate
 
 it('returns the same admitted compaction through authenticated HTTP and exposes its measured result', async () => {
   const f = await ownedCompactionFixture(), {buildServer} = await import('../apps/server/server.ts');
-  const app = await buildServer(f.service, {port: 4317, dev: false});
+  const app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)});
   try {
     const host = {host: '127.0.0.1:4317'};
     expect((await app.inject({method: 'POST', url: '/api/commands', headers: host, payload: f.command})).statusCode).toBe(401);
-    const bootstrap = await app.inject({url: '/api/bootstrap', headers: host});
+    const bootstrap = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
     const headers = {...host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.json().csrfToken};
     const first = await app.inject({method: 'POST', url: '/api/commands', headers, payload: f.command});
     expect(first.statusCode).toBe(200);

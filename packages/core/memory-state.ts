@@ -60,7 +60,7 @@ export function storedMemoryOutboxes(store: Store, threadId: string): { status: 
 
 const memoryUsageNumbersSchema = z.strictObject({
   modelCalls: z.number().int().nonnegative(), inputBytes: z.number().nonnegative(), outputBytes: z.number().nonnegative(),
-  inputTokens: z.number().nonnegative().nullable(), outputTokens: z.number().nonnegative().nullable(), cost: z.number().nonnegative().nullable(),
+  inputTokens: z.number().nonnegative().nullable(), outputTokens: z.number().nonnegative().nullable(), cacheReadTokens: z.number().int().nonnegative().nullable().optional(), cacheWriteTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().nullable(),
 });
 const memoryAuxiliaryUsageSchema = z.looseObject({
   id: z.string().min(1), phase: z.enum(['EXTRACTION', 'CONSOLIDATION']), profileId: z.string().min(1), projectId: z.string().min(1), projectIdentity: z.string().min(1),

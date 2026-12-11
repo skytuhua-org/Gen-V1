@@ -147,7 +147,12 @@ it('does not replace terminal evidence when a completed bootstrap task is run ag
     expect(await new Promise(resolve=>processHandle.once('close',resolve))).toBe(0);
   };
   await runBootstrap();
-  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  const terminalEvidence=()=>{
+    try{return existsSync(receiptPath)&&existsSync(statusPath)&&JSON.parse(readFileSync(statusPath,'utf8')).state==='exited';}
+    catch{return false;}
+  };
+  for(let attempt=0;attempt<100&&!terminalEvidence();attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(terminalEvidence()).toBe(true);
   const firstReceipt=JSON.parse(readFileSync(receiptPath,'utf8'));
   const firstStatus=JSON.parse(readFileSync(statusPath,'utf8'));
   const firstOutput=readFileSync(stdoutPath,'utf8');
@@ -171,7 +176,12 @@ it('honors a stop request that exists before the detached worker starts',async()
   const workerPath=fileURLToPath(new URL('../packages/core/windows-service-worker.mjs',import.meta.url));
   const bootstrap=spawn(process.execPath,[workerPath,'--bootstrap',specPath],{stdio:'ignore',windowsHide:true});
   expect(await new Promise(resolve=>bootstrap.once('close',resolve))).toBe(0);
-  for(let attempt=0;attempt<100&&!existsSync(receiptPath);attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  const terminalEvidence=()=>{
+    try{return existsSync(receiptPath)&&existsSync(statusPath)&&JSON.parse(readFileSync(statusPath,'utf8')).state==='exited';}
+    catch{return false;}
+  };
+  for(let attempt=0;attempt<100&&!terminalEvidence();attempt+=1)await new Promise(resolve=>setTimeout(resolve,50));
+  expect(terminalEvidence()).toBe(true);
   expect(JSON.parse(readFileSync(receiptPath,'utf8'))).toMatchObject({specDigest,childPid:null,exitCode:null,termination:'CANCELLED',stopAcknowledged:true});
   expect(JSON.parse(readFileSync(statusPath,'utf8'))).toMatchObject({state:'exited',childPid:null,termination:'CANCELLED'});
   expect(existsSync(stdoutPath)).toBe(false);

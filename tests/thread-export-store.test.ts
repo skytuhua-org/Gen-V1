@@ -54,6 +54,46 @@ describe('thread export timeline reads', () => {
     expect(store.timelineFor('a', ['message', 'operation', 'message'])).toHaveLength(3);
   });
 
+  it('normalizes duplicate and permuted kinds into one cached statement with identical rows', () => {
+    const store = setup();
+    store.internal('fixture', null, () => {
+      store.put('message', 'm-1', 'a', { id: 'm-1', content: 'one' });
+      store.put('operation', 'op-1', 'a', { id: 'op-1' });
+      store.put('message', 'm-2', 'a', { id: 'm-2', content: 'two' });
+    });
+    const cache = (store as unknown as { timelineStatements: Map<string, unknown> }).timelineStatements;
+    const before = cache.size;
+    const expected = store.timelineFor('a', ['message', 'operation']);
+    expect(store.timelineFor('a', ['operation', 'message'])).toEqual(expected);
+    expect(store.timelineFor('a', ['message', 'operation', 'message'])).toEqual(expected);
+    expect(store.timelineFor('a', ['operation', 'message', 'operation'])).toEqual(expected);
+    expect(cache.size).toBe(before + 1);
+  });
+
+  it('reconciles an abandoned transaction before answering a timeline read', () => {
+    const store = setup();
+    const originalExec = store.db.exec.bind(store.db);
+    let failRollback = true;
+    (store.db as { exec: typeof store.db.exec }).exec = (sql: string) => {
+      if (failRollback && /ROLLBACK/i.test(sql)) throw new Error('injected: rollback device failed');
+      return originalExec(sql);
+    };
+    try {
+      expect(() => store.internal('fixture.fail', null, () => {
+        store.put('message', 'abandoned', 'a', { id: 'abandoned', content: 'not durable' });
+        throw new Error('causal: apply blew up');
+      })).toThrowError('causal: apply blew up');
+      expect(() => store.timelineFor('a', ['message'])).toThrowError(expect.objectContaining({ name: 'HarnessError', code: 'STORE_INCONSISTENT' }));
+      failRollback = false;
+      expect(store.timelineFor('a', ['message'])).toEqual([]);
+      expect(store.db.isTransaction).toBe(false);
+    } finally {
+      failRollback = false;
+      store.db.exec = originalExec;
+      if (store.db.isTransaction) store.db.exec('ROLLBACK');
+    }
+  });
+
   it('rejects unknown kinds, empty lists and SQL-shaped input without touching the store', () => {
     const store = setup();
     const before = store.sequence;

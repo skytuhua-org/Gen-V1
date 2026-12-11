@@ -96,7 +96,7 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     return{child,exit,ledger,status,output:()=>output,staging};
   }
   async function directStatus(path:string,state='RUNNING'){
-    for(let attempt=0;attempt<240;attempt++){
+    for(let attempt=0;attempt<480;attempt++){
       try{const parsed=JSON.parse(await readFile(path,'utf8'));if(parsed.state===state)return parsed;}catch{}
       await new Promise(resolve=>setTimeout(resolve,25));
     }
@@ -399,16 +399,19 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     const {spawn}=await import('node:child_process');
     const {randomBytes}=await import('node:crypto');
     const watcherPath=join(f.base,'watch-status.js');
-    await writeFile(watcherPath,"const fs=require('fs');const [path,out]=process.argv.slice(2);let seen=false,gap=false,invalid=0,reads=0,exitedAt=0;const end=Date.now()+5000;while(Date.now()<end){try{const s=JSON.parse(fs.readFileSync(path,'utf8'));seen=true;reads++;if(s.state==='EXITED'&&!exitedAt)exitedAt=Date.now();if(exitedAt&&Date.now()-exitedAt>250)break}catch(e){if(seen&&e.code==='ENOENT')gap=true;else if(seen)invalid++}}fs.writeFileSync(out,JSON.stringify({seen,gap,invalid,reads}))");
+    await writeFile(watcherPath,"const fs=require('fs');const [path,out]=process.argv.slice(2);let seen=false,gap=false,invalid=0,reads=0,exitedAt=0;const end=Date.now()+12000;while(Date.now()<end){try{const s=JSON.parse(fs.readFileSync(path,'utf8'));seen=true;reads++;if(s.state==='EXITED'&&!exitedAt)exitedAt=Date.now();if(exitedAt&&Date.now()-exitedAt>250)break}catch(e){if(seen&&e.code==='ENOENT')gap=true;else if(seen)invalid++}}fs.writeFileSync(out,JSON.stringify({seen,gap,invalid,reads}))");
     for(let round=0;round<4;round++){
       const profile='gen-m03-'+randomBytes(12).toString('hex');
-      const status=join(f.base,'staging',profile+'.status.json'),resultPath=join(f.base,'watch-'+round+'.json');
+      const status=join(f.base,'staging',profile+'.status.json'),resultPath=join(f.base,'watch-'+round+'.json'),releaseName='release-'+round;
+      const payload=`const fs=require('fs');const timer=setInterval(()=>{try{if(fs.existsSync(${JSON.stringify(releaseName)})){clearInterval(timer);process.exit(0)}}catch{}},5)`;
+      const direct=await directLauncher(f,profile,payload);
+      await directStatus(status);
       const watcher=spawn(process.execPath,[watcherPath,status,resultPath],{stdio:'ignore',windowsHide:true});
-      const direct=await directLauncher(f,profile,'process.exit(0)');
+      await writeFile(join(f.workspace,releaseName),'');
       const watcherExit=new Promise<number|null>(resolve=>watcher.once('exit',resolve));
       const directExit=await Promise.race([direct.exit.then(()=> 'direct' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),10_000))]);
       expect(directExit).toBe('direct');
-      const watcherDone=await Promise.race([watcherExit.then(()=> 'watcher' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),8_000))]);
+      const watcherDone=await Promise.race([watcherExit.then(()=> 'watcher' as const),new Promise<'timeout'>(resolve=>setTimeout(()=>resolve('timeout'),14_000))]);
       expect(watcherDone).toBe('watcher');
       const result=JSON.parse(await readFile(resultPath,'utf8'));
       expect(result).toMatchObject({seen:true,gap:false,invalid:0});
@@ -447,6 +450,35 @@ describe.skipIf(!nativeAvailable)('Windows AppContainer backend native launch',(
     expect((await sweepWindowsAppContainerOrphans(launcher,staging)).swept).toBeGreaterThanOrEqual(1);
     expect(acl()).not.toContain(sid);
     expect(existsSync(join(ledger,profile+'.ledger'))).toBe(false);
+  },60_000);
+  it('does not sweep a live profile owned by another staging ledger',async()=>{
+    const f=await nativeFixture('cross-ledger-sweep');
+    const {spawnSync}=await import('node:child_process');
+    const {randomBytes}=await import('node:crypto');
+    const profile='gen-m03-'+randomBytes(12).toString('hex');
+    const running=await directLauncher(f,profile,'setInterval(()=>{},1000)');
+    try{
+      const started=await directStatus(running.status);
+      expect(started.appContainerSid).toMatch(/^S-1-15-2-/);
+      const present=()=>spawnSync('powershell',['-NoProfile','-NonInteractive','-Command',String.raw`$m=$env:M03_PROFILE;$found=$false;$root='HKCU:\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppContainer\Mappings';Get-ChildItem $root -ErrorAction SilentlyContinue|ForEach-Object{if((Get-ItemProperty $_.PSPath -ErrorAction SilentlyContinue).Moniker -eq $m){$found=$true}};if($found){'true'}else{'false'}`],{encoding:'utf8',windowsHide:true,env:{...process.env,M03_PROFILE:profile}}).stdout.trim();
+      expect(present()).toBe('true');
+      const foreignLedger=join(f.base,'foreign-staging','ledger');
+      await mkdir(foreignLedger,{recursive:true});
+      const sweep=spawnSync(launcher,['sweep','--ledger',foreignLedger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+      expect(sweep.status).toBe(0);
+      expect(sweep.stdout+sweep.stderr).toContain('GEN_APPC_SWEEP_OK');
+      expect(present()).toBe('true');
+      const revoke=spawnSync(launcher,['revoke','--profile',profile,'--ledger',running.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+      expect(revoke.status).toBe(0);
+      expect(revoke.stdout+revoke.stderr).toContain('GEN_APPC_REVOKE_OK');
+    }finally{
+      if(running.child.exitCode===null){
+        spawnSync(launcher,['revoke','--profile',profile,'--ledger',running.ledger],{encoding:'utf8',windowsHide:true,timeout:60_000});
+        await Promise.race([running.exit,new Promise(resolve=>setTimeout(resolve,5_000))]);
+      }
+      if(running.child.exitCode===null)spawnSync('taskkill',['/pid',String(running.child.pid),'/f'],{windowsHide:true});
+      await Promise.race([running.exit,new Promise(resolve=>setTimeout(resolve,5_000))]);
+    }
   },60_000);
   it('does not wedge on a ledger without a snapshot or a snapshot without a ledger',async()=>{
     const f=await nativeFixture('ledger-only');

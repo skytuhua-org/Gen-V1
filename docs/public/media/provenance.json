@@ -23,41 +23,41 @@
   "files": [
     {
       "file": "models.png",
-      "bytes": 125041,
-      "sha256": "5e05158f619a91ff5ee69c4d8acdf6e42b67352bcd83f809f388d325ac83eff4",
+      "bytes": 497442,
+      "sha256": "5cfc7147ba1d9a9b299f6ccebf19d6f03029fb02cdd5850696ff133ac9c23d3f",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "narrow.png",
-      "bytes": 44927,
-      "sha256": "50d12c1f66fc646d2a6551c3043f922bedc1bbe67d903ba6e4e786cd155db71e",
+      "bytes": 95318,
+      "sha256": "dc48a96748aeea12096a821a5455d23e6c3242c52969294a5a2e7b329d02c15a",
       "width": 390,
       "height": 844
     },
     {
       "file": "plan-context.png",
-      "bytes": 139705,
-      "sha256": "523811817d194c0a1cac929e619275820ef0c574ebd0cb4fe1f5df6dac39c83f",
+      "bytes": 479904,
+      "sha256": "8ec245cce6bf2f8a552b08075e5110e1d838abd5044aa1c671794a77a9180a2e",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "projects.png",
-      "bytes": 112293,
-      "sha256": "ac19d9251e67ce213c672f72f1ff672f223f46393ea14f867c95d94a7bb4d561",
+      "bytes": 198097,
+      "sha256": "ac50912c8d414b2a9937ee0dabe76e5536c6f06cf30e026028e2acfdf4f4dedb",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "README.md",
-      "bytes": 4222,
-      "sha256": "1d1fd8113918a2dc6c50b8fd3bab60a7152588b355068c4d271ca0a748d8b863"
+      "bytes": 4204,
+      "sha256": "49c9ef5e9d6045cf793453ce1b960ecfa0952614f4f24f86660fe772bd9eb8d3"
     },
     {
       "file": "skills.png",
-      "bytes": 135213,
-      "sha256": "4a60a836651b647c69cedf8ae224b571490fff82952e239e3d696d23aa8ecc68",
+      "bytes": 199546,
+      "sha256": "de19cd1595348557a28746cc53d0195b71d46893dbadeed26924074fd6051bb2",
       "width": 1440,
       "height": 1200
     },
@@ -108,15 +108,15 @@
     },
     {
       "file": "workspace-dark.png",
-      "bytes": 107958,
-      "sha256": "a889d4a29a77c3de60818e3f682f54c5ee5cbd4da83b6383f1ee0b3b9d704843",
+      "bytes": 674694,
+      "sha256": "027bd6b8c54efd477325ea75763302cdc626da01941b00a0d3937f8c65c138f1",
       "width": 1440,
       "height": 1200
     },
     {
       "file": "workspace-light.png",
-      "bytes": 107334,
-      "sha256": "d729f25afc1372032eb0cb43b22f4793e8b0dd897bae139bb9e85e69a632c2c4",
+      "bytes": 690048,
+      "sha256": "887f938dcf284d0e3077434d97f326c66425db1db00a55e1ce8fb2b128a60d91",
       "width": 1440,
       "height": 1200
     },
@@ -160,10 +160,10 @@
   "screenshots": {
     "source": {
       "repository": "https://github.com/Skytuhua/Gen-V1",
-      "commit": "26ddf4d16c2fc1196b520d8a46c5441d64d01463",
+      "commit": "3137502c325992711ee7edaeec0cf7407ec836e6",
       "version": "0.6.5 source"
     },
-    "capturedAtUtc": "2026-11-20T00:01:59.072Z",
+    "capturedAtUtc": "2026-12-08T23:37:38.123Z",
     "files": [
       "workspace-dark.png",
       "workspace-light.png",

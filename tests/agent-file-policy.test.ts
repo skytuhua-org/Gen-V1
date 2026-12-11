@@ -89,9 +89,27 @@ describe('union and edge cases', () => {
 		expect(filePolicyDenies([compileFilePolicy([])], '.env')).toBe(false);
 		expect(compileFilePolicy([]).size).toBe(0);
 	});
-	it('invalid persisted rules cannot inject matchers', () => {
-		const m = compileFilePolicy(['!hax', 'also*.fine']);
-		expect(m.size).toBe(1);
-		expect(m.deniesPath('also1.fine')).toBe(true);
+	it('normalizes candidate separators before matching', () => {
+		const m = compileFilePolicy(['a/b.txt', '.env']);
+		expect(m.deniesPath('a\\b.txt')).toBe(true);
+		expect(m.deniesPath('dir\\.env')).toBe(true);
+		expect(m.deniesPath('a\\b-other.txt')).toBe(false);
+	});
+	it.each(['/a', 'a/', 'a//b', 'a/./b', 'a/../b', '.', '..', 'a\\.\\b', 'a\\..\\b'])('denies malformed candidate %s', path => {
+		expect(filePolicyDenies([compileFilePolicy([])], path)).toBe(true);
+	});
+	it('keeps the empty root listing control readable', () => {
+		expect(filePolicyDenies([compileFilePolicy(['**'])], '')).toBe(false);
+	});
+	it('does not let malformed candidates bypass shipped secret rules', () => {
+		const matcher = compileFilePolicy(AGENT_FILE_POLICY_DEFAULTS);
+		for (const path of ['x/../.env', 'x\\..\\certs\\tls.pem', './x/id_rsa', 'x//id_ed25519'])
+			expect(matcher.deniesPath(path), path).toBe(true);
+	});
+	it('invalid persisted rules fail closed instead of weakening the matcher', () => {
+		let error: unknown;
+		try { compileFilePolicy(['!hax', 'also*.fine']); }
+		catch (caught) { error = caught; }
+		expect(error).toMatchObject({ code: 'AGENT_FILE_POLICY_INVALID' });
 	});
 });

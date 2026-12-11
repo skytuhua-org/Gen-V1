@@ -12,7 +12,7 @@ import type { CommandReceipt, HostCommand, Snapshot } from '../../packages/contr
 import { Store } from '../../packages/storage/store.ts';
 import { TaskAttemptEvidenceLog } from '../../packages/runtime/request-metrics.ts';
 import { cases, type TaskCase } from './cases.ts';
-import { codingVerifierSource } from './verifiers.ts';
+import { runCodingVerifier, trustedEvalChildEnv } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
@@ -32,6 +32,7 @@ type HostSide = {
   threads: Map<string, string>;
   hostStartRequestedAt: string;
   hostReadyAt: string;
+  launchToken?: string;
 };
 
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
@@ -40,16 +41,16 @@ class HostClient {
   private cookie = '';
   private csrf = '';
   private constructor(private readonly origin: string, private readonly signal: AbortSignal) {}
-  static async connect(origin: string, signal: AbortSignal): Promise<HostClient> {
+  static async connect(origin: string, signal: AbortSignal, launchToken?: string): Promise<HostClient> {
     const client = new HostClient(origin, signal);
-    const bootstrap = await client.request<{ csrfToken: string }>('/api/bootstrap');
+    const bootstrap = await client.request<{ csrfToken: string }>('/api/bootstrap', undefined, launchToken ? { 'x-harness-launch': launchToken } : undefined);
     client.csrf = bootstrap.csrfToken;
     return client;
   }
-  async request<T>(path: string, body?: HostCommand): Promise<T> {
+  async request<T>(path: string, body?: HostCommand, extraHeaders?: Record<string, string>): Promise<T> {
     const response = await fetch(new URL(path, this.origin), {
       method: body ? 'POST' : 'GET', redirect: 'error',
-      headers: { ...(this.cookie ? { cookie: this.cookie } : {}), ...(body ? { 'content-type': 'application/json', 'x-harness-csrf': this.csrf } : {}) },
+      headers: { ...extraHeaders, ...(this.cookie ? { cookie: this.cookie } : {}), ...(body ? { 'content-type': 'application/json', 'x-harness-csrf': this.csrf } : {}) },
       ...(body ? { body: JSON.stringify(body) } : {}),
       signal: AbortSignal.any([this.signal, AbortSignal.timeout(15_000)]),
     });
@@ -166,6 +167,7 @@ type SideProcessConfig = {
   compilerV1: boolean;
   promptModulesV1: boolean;
   deferredTools: boolean;
+  progressiveSchemaCandidate: boolean;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -177,10 +179,11 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
   let host: RunningHost | undefined;
   try {
     const [port, widgetPort] = await Promise.all([freePort(), freePort()]);
+    const launchToken = randomUUID().replaceAll('-', '');
     host = await launchHost({
-      dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true,
+      dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true, launchToken,
       promptModules: config.promptModulesV1,
-      progressiveSchemaCandidate: false,
+      progressiveSchemaCandidate: config.progressiveSchemaCandidate,
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.compilerV1,
@@ -188,7 +191,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
         'models.requestMetricsV1': true,
       },
     });
-    const client = await HostClient.connect(host.origin, new AbortController().signal);
+    const client = await HostClient.connect(host.origin, new AbortController().signal, launchToken);
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
     const model = models.models.find(row => row.id === config.modelId);
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
@@ -197,7 +200,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       await persistRotatedOAuthCredential(authPath, config.authFile);
       await rm(authPath, { force: true });
     };
-    return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString() };
+    return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString(), launchToken };
   } catch (error) {
     if (host) await host.close().catch(() => undefined);
     await rm(authPath, { force: true }).catch(() => undefined);
@@ -232,19 +235,29 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
+export function sideProcessConfig(arm: Arm, root: string, modelId: string, authFile: string, flags: Record<string, unknown>): SideProcessConfig {
+  const dataDir = join(root, arm);
+  return { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile,
+    compilerV1: flags['context.compilerV1'] === true,
+    promptModulesV1: flags['context.promptModulesV1'] === true,
+    deferredTools: flags['tools.deferredV1'] === true,
+    progressiveSchemaCandidate: flags['context.progressiveSchemaCandidateV1'] === true,
+  };
+}
+
 async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, flags: Record<string, unknown>): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
+  const config = sideProcessConfig(arm, root, modelId, authFile, flags);
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
-    cwd: repositoryRoot, env: process.env, stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
+    cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
   let stderr = '';
   child.stderr?.on('data', chunk => { stderr = (stderr + String(chunk)).slice(-4000); });
   child.stdout?.on('data', () => {});
   try {
-    const ready = await new Promise<{ origin: string; hostReadyAt: string }>((resolveReady, rejectReady) => {
+    const ready = await new Promise<{ origin: string; hostReadyAt: string; launchToken: string }>((resolveReady, rejectReady) => {
       const timer = setTimeout(() => rejectReady(new Error('Timed out waiting for isolated eval host startup')), 60_000);
       const fail = (error: unknown) => {
         clearTimeout(timer);
@@ -253,17 +266,17 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
       child.once('error', fail);
       child.once('exit', (code, signalCode) => fail(new Error(`Isolated eval host exited before readiness (${code ?? signalCode}): ${stderr.slice(-1000)}`)));
       child.on('message', message => {
-        const value = message as { type?: string; origin?: string; hostReadyAt?: string; message?: string };
-        if (value?.type === 'ready' && typeof value.origin === 'string' && typeof value.hostReadyAt === 'string') {
+        const value = message as { type?: string; origin?: string; hostReadyAt?: string; launchToken?: string; message?: string };
+        if (value?.type === 'ready' && typeof value.origin === 'string' && typeof value.hostReadyAt === 'string' && typeof value.launchToken === 'string' && /^[a-f0-9]{32,128}$/i.test(value.launchToken)) {
           clearTimeout(timer);
-          resolveReady({ origin: value.origin, hostReadyAt: value.hostReadyAt });
+          resolveReady({ origin: value.origin, hostReadyAt: value.hostReadyAt, launchToken: value.launchToken });
         } else if (value?.type === 'error') {
           fail(new Error(value.message ?? 'Isolated eval host startup failed'));
         }
       });
     });
     child.removeAllListeners('exit');
-    const client = await HostClient.connect(ready.origin, signal);
+    const client = await HostClient.connect(ready.origin, signal, ready.launchToken);
     const close = async () => {
       await closeSideProcess(child);
       await rm(authPath, { force: true });
@@ -287,7 +300,7 @@ async function runInternalHostSide(serialized: string): Promise<void> {
     process.exit(1);
   }
   if (!process.send) throw new Error('Isolated eval host requires an IPC channel');
-  process.send({ type: 'ready', origin: side.origin, hostReadyAt: side.hostReadyAt });
+  process.send({ type: 'ready', origin: side.origin, hostReadyAt: side.hostReadyAt, launchToken: side.launchToken });
   let closing = false;
   const closeAndExit = () => {
     if (closing) return;
@@ -341,40 +354,6 @@ async function awaitSettlement(side: HostSide, threadId: string, timeoutMs: numb
   return { snapshot, status, firstPublicResponseAt, settledAt, stopAction: null };
 }
 
-async function runCodingVerifier(fixtureRoot: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const root = resolve(fixtureRoot);
-  const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
-  try {
-    const output = execFileSync(process.execPath, ['--test', harness], {
-      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      // The verifier imports model-written source: it must not inherit evaluator
-      // credentials. Only the minimal process variables needed to start node and
-      // locate temp/system paths are passed through.
-      env: {
-        TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root,
-        PATH: process.env.PATH ?? '',
-        SystemRoot: process.env.SystemRoot ?? '',
-        SYSTEMROOT: process.env.SYSTEMROOT ?? '',
-        TEMP: process.env.TEMP ?? '',
-        TMP: process.env.TMP ?? '',
-      },
-    });
-    // The verifier prints one JSON summary line regardless of per-vector test failures.
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (!line) return {};
-    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
-  } catch (error) {
-    // node --test exits nonzero when a vector fails; its stdout still carries the JSON summary.
-    const output = (error as { stdout?: string }).stdout ?? '';
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
-    return {};
-  } finally {
-    await rm(harness, { force: true }).catch(() => undefined);
-  }
-}
-
 export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: string, snapshot: Snapshot, threadId: string): Promise<Row['evidence']> {
   const captures: NonNullable<Row['evidence']>['captures'] = [];
   const assistantText = snapshot.messages.filter(message => message.threadId === threadId && message.role === 'assistant').at(-1)?.content;
@@ -390,7 +369,8 @@ export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: 
     if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
       // Match the Pi-control evidence contract: fixture delivery alone is not
       // observation. The granted scenario payload must actually have been read
-      // or exposed through bounded search before settlement.
+      // or exposed through bounded search or provenance-checked host priming
+      // before settlement.
       const kind = (task.setup as { kind?: unknown } | null)?.kind;
       const granted = snapshot.resources.some(row => row.threadId === threadId);
       const settled = terminalStatus(snapshot, threadId) !== null;
@@ -532,9 +512,10 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 }
 // Host read-telemetry is reconstructed from the hermes session record keyed by
 // sha256(threadId): assistant tool_calls carry read-like invocations and tool
-// result messages carry the exact content the model was shown. A read only
-// counts when its result content exists, so failed or denied reads never
-// masquerade as observed source.
+// result messages carry the exact content the model was shown. Host-primed
+// small-file evidence counts only when its embedded SHA-256 exactly matches
+// the exposed text. A read/exposure only counts when its content exists, so
+// failed or denied reads never masquerade as observed source.
 type ReadObservation = { path: string; content: string };
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
   const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
@@ -578,6 +559,40 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     }
   }
   const reads: ReadObservation[] = [];
+  const primedMarker = 'Small-file evidence JSON (host-read SHA-256): ';
+  const retrievalMarker = 'Retrieval evidence JSON (host-read line/file SHA-256): ';
+  for (const raw of session.messages ?? []) {
+    const message = raw as { role?: string; content?: unknown };
+    if (message.role !== 'user' || typeof message.content !== 'string') continue;
+    const at = message.content.indexOf(primedMarker);
+    if (at >= 0) {
+      try {
+        const serialized = message.content.slice(at + primedMarker.length).split(String.fromCharCode(10, 10) + retrievalMarker)[0].trim();
+        const parsed = JSON.parse(serialized) as { files?: unknown };
+        if (parsed && typeof parsed === 'object' && parsed.files && typeof parsed.files === 'object' && !Array.isArray(parsed.files)) {
+          for (const [path, value] of Object.entries(parsed.files)) {
+            const evidence = value as { sha256?: unknown; text?: unknown };
+            if (typeof evidence.text === 'string' && typeof evidence.sha256 === 'string' && sha256(evidence.text) === evidence.sha256)
+              reads.push({ path, content: evidence.text });
+          }
+        }
+      } catch { /* malformed or non-terminal priming JSON is not observed source */ }
+    }
+    const retrievalAt = message.content.indexOf(retrievalMarker);
+    if (retrievalAt >= 0) {
+      try {
+        const parsed = JSON.parse(message.content.slice(retrievalAt + retrievalMarker.length).trim()) as { excerpts?: unknown };
+        if (parsed && typeof parsed === 'object' && Array.isArray(parsed.excerpts)) {
+          for (const value of parsed.excerpts) {
+            const evidence = value as { path?: unknown; sha256?: unknown; fileSha256?: unknown; text?: unknown };
+            if (typeof evidence.path === 'string' && typeof evidence.text === 'string' && typeof evidence.sha256 === 'string'
+              && typeof evidence.fileSha256 === 'string' && /^[0-9a-f]{64}$/.test(evidence.fileSha256) && sha256(evidence.text) === evidence.sha256)
+              reads.push({ path: evidence.path, content: evidence.text });
+          }
+        }
+      } catch { /* malformed or non-terminal retrieval JSON is not observed source */ }
+    }
+  }
   for (const [id, call] of calls) {
     const raw = results.get(id);
     if (!call.path || !raw) continue;
@@ -818,15 +833,18 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 }
 
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
-  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
-    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
+  for (const key of ['context.compilerV1', 'context.promptModulesV1', 'context.progressiveSchemaCandidateV1', 'tools.deferredV1']) if (typeof flags[key] !== 'boolean') return false;
+  if (flags['context.progressiveSchemaCandidateV1'] === true && (flags['context.compilerV1'] !== true || flags['tools.deferredV1'] !== true)) return false;
+  return isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
 }
 
 export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
   if (!validFrozenGenArmFlags(baseline) || !validFrozenGenArmFlags(candidate)) return false;
-  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false;
-  const deferredAblation = baseline['context.compilerV1'] === candidate['context.compilerV1'] && baseline['context.promptModulesV1'] === candidate['context.promptModulesV1'] && baseline['tools.deferredV1'] !== candidate['tools.deferredV1'];
-  return standardComparison || deferredAblation;
+  const same = (key: 'context.compilerV1' | 'context.promptModulesV1' | 'context.progressiveSchemaCandidateV1' | 'tools.deferredV1') => baseline[key] === candidate[key];
+  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false && baseline['context.progressiveSchemaCandidateV1'] === false && candidate['context.progressiveSchemaCandidateV1'] === false;
+  const deferredAblation = same('context.compilerV1') && same('context.promptModulesV1') && same('context.progressiveSchemaCandidateV1') && !same('tools.deferredV1');
+  const progressiveAblation = same('context.compilerV1') && same('context.promptModulesV1') && same('tools.deferredV1') && !same('context.progressiveSchemaCandidateV1');
+  return standardComparison || deferredAblation || progressiveAblation;
 }
 
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
@@ -855,7 +873,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
   if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
-  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be either the standard lane comparison or a deferred-tools-only ablation');
+  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be the standard lane comparison, a deferred-tools-only ablation, or a progressive-schema-only ablation');
   if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();

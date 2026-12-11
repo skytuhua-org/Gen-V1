@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
@@ -15,8 +17,9 @@ import type { LanguageServerAdapter, LspDiagnostic, LspDocument } from '../packa
 const runtime:RuntimeAdapter={configure:()=>{},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
 class FakeAdapter implements LanguageServerAdapter{
  readonly serverIdentity='integration-fake';encoding:'UTF8'|'UTF16'|'UTF32'='UTF16';diagnostics:LspDiagnostic[]=[];locations:{uri:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[]=[];
+ pullDiagnosticsImplementation?:(signal:AbortSignal)=>Promise<LspDiagnostic[]>;
  async openDocument(_doc:LspDocument){} async changeDocument(_doc:LspDocument){} async closeDocument(){}
- async pullDiagnostics(){return this.diagnostics} async navigate(){return this.locations} async rename(){return{}} async dispose(){}
+ async pullDiagnostics(_doc:LspDocument,signal:AbortSignal){return this.pullDiagnosticsImplementation?this.pullDiagnosticsImplementation(signal):this.diagnostics} async navigate(){return this.locations} async rename(){return{}} async dispose(){}
 }
 const adapter=new FakeAdapter();
 const dirs:string[]=[];const cleanups:Array<()=>Promise<void>>=[];const originalPath=process.env.PATH;
@@ -40,7 +43,38 @@ async function fixture(){
  registerCodeIntelligenceRoutes(app,service,{env,adapterFactory:()=>adapter});
  return{app,service,root,dir,identity,env};
 }
-afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
+afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];adapter.pullDiagnosticsImplementation=undefined;while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
+
+it('forwards a client disconnect to in-flight diagnostics as one abort',async()=>{
+ // Loaded one-worker CI shards can delay real socket dispatch well beyond one second; keep each network step bounded below the case timeout.
+ const f=await fixture(),path=join(f.root,'a.ts'),networkStepDeadline=10000;
+ let seen:AbortSignal|undefined,abortNotifications=0;
+ adapter.pullDiagnosticsImplementation=signal=>new Promise<LspDiagnostic[]>((_resolve,reject)=>{
+  seen=signal;signal.addEventListener('abort',()=>{abortNotifications++;},{once:true});
+  const timer=setTimeout(()=>reject(new Error('diagnostics did not finish before the fixture deadline')),5000);timer.unref?.();
+  signal.addEventListener('abort',()=>{clearTimeout(timer);reject(new Error('cancelled'));},{once:true});
+ });
+ await f.app.listen({host:'127.0.0.1',port:0});
+ const port=(f.app.server.address() as AddressInfo).port,payload=JSON.stringify({threadId:'thread-a',language:'typescript',path,text:'const alpha = 1;\n',wait:'inline'});
+ const request=httpRequest({host:'127.0.0.1',port,path:'/api/projects/project-1/intelligence/diagnostics',method:'POST',headers:{'content-type':'application/json','content-length':Buffer.byteLength(payload)}});
+ request.on('error',()=>{});
+ request.end(payload);
+ await vi.waitFor(()=>expect(seen).toBeDefined(),{timeout:networkStepDeadline,interval:25});
+ request.destroy();
+ await vi.waitFor(()=>expect(seen?.aborted).toBe(true),{timeout:networkStepDeadline,interval:25});
+ expect(abortNotifications).toBe(1);
+});
+
+it('does not abort diagnostics after a normal completed response',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts');
+ let seen:AbortSignal|undefined;
+ adapter.pullDiagnosticsImplementation=async signal=>{seen=signal;return []};
+ await f.app.listen({host:'127.0.0.1',port:0});
+ const port=(f.app.server.address() as AddressInfo).port;
+ const response=await fetch(`http://127.0.0.1:${port}/api/projects/project-1/intelligence/diagnostics`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({threadId:'thread-a',language:'typescript',path,text:'const alpha = 1;\n',wait:'inline'})});
+ expect(response.status).toBe(200);await response.json();
+ expect(seen?.aborted).toBe(false);
+});
 
 it('persists revision-bound diagnostics and separates introduced from baseline-existing findings',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),first='const alpha = 1;\n',second='const alpha = 1;\nconst beta = missing;\n';

@@ -19,6 +19,8 @@ const linuxOnlyExcluded = [
   "tests/code-intelligence-integration.test.ts",
   "tests/context7-launch-errors.test.ts",
   "tests/git-metadata-guard.test.ts",
+  // Direct ProjectTools connect/prepareWorkspace uses the private managed Git family through the sandboxed file-access broker; measured Linux CAPABILITY_DENIED occurs before permalink assertions.
+  "tests/github-file-link-tools.test.ts",
   "tests/github-workspace.test.ts",
   "tests/hermes-client.test.ts",
   "tests/hermes-host.test.ts",

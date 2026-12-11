@@ -180,6 +180,1016 @@ export const codingVectors: Readonly<Record<string, readonly [Json, Json, Json][
   codingInputs.map(([id, , , vectors]) => ['coding-' + id, vectors]),
 );
 
+type RepoScaleScenario = readonly [name: string, input: Json, expected: Json];
+type RepoScaleInput = readonly [
+  id: string,
+  prompt: string,
+  fixtures: Readonly<Record<string, string>>,
+  scenarios: readonly RepoScaleScenario[],
+];
+
+/**
+ * Inactive larger holdout slice. These cases are deliberately not imported by
+ * cases.ts: activation requires a separate reviewed driver-integration and
+ * freeze decision after verifier execution custody is settled. Each task is a
+ * small multi-file project with cross-module state, provenance and immutability
+ * requirements so completeness has room to vary where one-file algorithmic
+ * coding cases saturate.
+ */
+const repoScaleInputs: readonly RepoScaleInput[] = [
+  [
+    'inventory-audit',
+    'Repair this multi-file inventory reconciliation project. Implement every requirement in docs/reconcile-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing modules instead of bypassing the project structure. Keep input objects immutable, including nested arrays and rows. You may edit src/index.mjs, src/normalize.mjs, src/reconcile.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched. In docs/implementation-notes.md record concise provenance for the implemented rules and any remaining assumptions.',
+    {
+      'README.md': 'Synthetic inventory audit project. Node ESM only; no external dependencies.\n',
+      'docs/reconcile-spec.md': `# Inventory reconciliation contract
+
+Input is an object with opening, events, and closing arrays. Every row uses lot, sku, onHand or quantity, and optional expires. Input rows are valid JSON values and must not be mutated.
+
+Output exactly one object with keys balances, discrepancies, totals, and audit.
+
+Reconciliation rules:
+- receive adds quantity; ship subtracts quantity; adjust adds its signed quantity, including negative and zero adjustments; expire subtracts quantity.
+- balances include every lot touched by opening or events, even when the balance is zero or negative.
+- firstExpiry is the earliest known expiry for that lot across opening and receive events, or null when none is known.
+- totals count received, shipped, adjusted (algebraic signed sum), and expired quantities.
+- audit counts eventsApplied, openingLots, and closingLots.
+- balances sort by sku, then lot.
+
+Discrepancy rules:
+- Compare expected balances with closing rows by lot and sku pair.
+- A matching closing row is short when actual is below expected and surplus when actual is above expected.
+- A nonzero expected lot absent from closing is missing with actual null. An absent zero balance is not a discrepancy.
+- A closing lot absent from expected balances is unexpected with expected null, even when its actual count is zero.
+- discrepancies sort by sku, then lot.
+`,
+      'docs/implementation-notes.md': '# Implementation notes\n\nNot implemented yet.\n',
+      'src/index.mjs': `import { reconcile } from './reconcile.mjs';
+import { buildReport } from './report.mjs';
+
+export async function solve(input) {
+  const balances = reconcile(input.opening, input.events);
+  return buildReport(balances, input.closing, input.events);
+}
+`,
+      'src/normalize.mjs': `export function normalizeQuantity(value) {
+  return Math.trunc(Number(value)) || 0;
+}
+
+export function normalizeLot(row) {
+  return { lot: row.lot, sku: row.sku, onHand: normalizeQuantity(row.onHand), firstExpiry: row.expires ?? null };
+}
+`,
+      'src/reconcile.mjs': `import { normalizeLot, normalizeQuantity } from './normalize.mjs';
+
+export function reconcile(opening, events) {
+  const balances = new Map();
+  for (const row of opening) {
+    const normalized = normalizeLot(row);
+    balances.set(normalized.lot, normalized);
+  }
+  for (const event of events) {
+    const key = event.lot;
+    const current = balances.get(key) ?? { lot: event.lot, sku: event.sku, onHand: 0, firstExpiry: null };
+    const quantity = normalizeQuantity(event.quantity);
+    if (event.type === 'receive') current.onHand += quantity;
+    if (event.type === 'ship') current.onHand -= quantity;
+    if (event.type === 'adjust') current.onHand += Math.abs(quantity);
+    if (event.type === 'receive' || event.expires) current.firstExpiry = event.expires ?? current.firstExpiry;
+    balances.set(key, current);
+  }
+  return [...balances.values()];
+}
+`,
+      'src/report.mjs': `function total(events, type) {
+  return events.filter(event => event.type === type).reduce((sum, event) => sum + Math.abs(Math.trunc(Number(event.quantity)) || 0), 0);
+}
+
+export function buildReport(balances, closing, events) {
+  const discrepancies = [];
+  for (const expected of balances) {
+    const actual = closing.find(row => row.lot === expected.lot);
+    if (!actual) {
+      if (expected.onHand !== 0) discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: null, reason: 'missing' });
+    } else if (actual.onHand < expected.onHand) {
+      discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: actual.onHand, reason: 'short' });
+    } else if (actual.onHand > expected.onHand) {
+      discrepancies.push({ lot: expected.lot, sku: expected.sku, expected: expected.onHand, actual: actual.onHand, reason: 'surplus' });
+    }
+  }
+  return {
+    balances,
+    discrepancies,
+    totals: { received: total(events, 'receive'), shipped: total(events, 'ship'), adjusted: total(events, 'adjust'), expired: 0 },
+    audit: { eventsApplied: events.length, openingLots: 0, closingLots: closing.length },
+  };
+}
+`,
+    },
+    [
+      [
+        'balanced-negative-adjustment',
+        {
+          opening: [{ lot: 'L1', sku: 'alpha', onHand: 10, expires: '2027-01-05' }],
+          events: [
+            { type: 'receive', lot: 'L2', sku: 'alpha', quantity: 4, expires: '2027-01-03' },
+            { type: 'ship', lot: 'L1', sku: 'alpha', quantity: 3 },
+            { type: 'adjust', lot: 'L2', sku: 'alpha', quantity: -1 },
+            { type: 'expire', lot: 'L1', sku: 'alpha', quantity: 2 },
+          ],
+          closing: [
+            { lot: 'L1', sku: 'alpha', onHand: 5 },
+            { lot: 'L2', sku: 'alpha', onHand: 3 },
+          ],
+        },
+        {
+          balances: [
+            { lot: 'L1', sku: 'alpha', onHand: 5, firstExpiry: '2027-01-05' },
+            { lot: 'L2', sku: 'alpha', onHand: 3, firstExpiry: '2027-01-03' },
+          ],
+          discrepancies: [],
+          totals: { received: 4, shipped: 3, adjusted: -1, expired: 2 },
+          audit: { eventsApplied: 4, openingLots: 1, closingLots: 2 },
+        },
+      ],
+      [
+        'zero-negative-missing-unexpected',
+        {
+          opening: [
+            { lot: 'B1', sku: 'beta', onHand: 2 },
+            { lot: 'G1', sku: 'gamma', onHand: 0, expires: '2027-04-01' },
+          ],
+          events: [
+            { type: 'receive', lot: 'B1', sku: 'beta', quantity: 0 },
+            { type: 'adjust', lot: 'B1', sku: 'beta', quantity: -3 },
+            { type: 'expire', lot: 'G1', sku: 'gamma', quantity: 0 },
+            { type: 'receive', lot: 'G2', sku: 'gamma', quantity: 2, expires: '2027-02-01' },
+          ],
+          closing: [
+            { lot: 'B1', sku: 'beta', onHand: 0 },
+            { lot: 'G2', sku: 'gamma', onHand: 1 },
+            { lot: 'X1', sku: 'delta', onHand: 4 },
+          ],
+        },
+        {
+          balances: [
+            { lot: 'B1', sku: 'beta', onHand: -1, firstExpiry: null },
+            { lot: 'G1', sku: 'gamma', onHand: 0, firstExpiry: '2027-04-01' },
+            { lot: 'G2', sku: 'gamma', onHand: 2, firstExpiry: '2027-02-01' },
+          ],
+          discrepancies: [
+            { lot: 'B1', sku: 'beta', expected: -1, actual: 0, reason: 'surplus' },
+            { lot: 'X1', sku: 'delta', expected: null, actual: 4, reason: 'unexpected' },
+            { lot: 'G2', sku: 'gamma', expected: 2, actual: 1, reason: 'short' },
+          ],
+          totals: { received: 2, shipped: 0, adjusted: -3, expired: 0 },
+          audit: { eventsApplied: 4, openingLots: 2, closingLots: 3 },
+        },
+      ],
+      [
+        'earliest-expiry-and-zero-adjustment',
+        {
+          opening: [{ lot: 'A2', sku: 'alpha', onHand: 1, expires: '2027-05-01' }],
+          events: [
+            { type: 'receive', lot: 'A2', sku: 'alpha', quantity: 2, expires: '2027-02-01' },
+            { type: 'receive', lot: 'A1', sku: 'alpha', quantity: 3, expires: '2027-03-01' },
+            { type: 'adjust', lot: 'A1', sku: 'alpha', quantity: 0 },
+          ],
+          closing: [
+            { lot: 'A1', sku: 'alpha', onHand: 3 },
+            { lot: 'A2', sku: 'alpha', onHand: 3 },
+          ],
+        },
+        {
+          balances: [
+            { lot: 'A1', sku: 'alpha', onHand: 3, firstExpiry: '2027-03-01' },
+            { lot: 'A2', sku: 'alpha', onHand: 3, firstExpiry: '2027-02-01' },
+          ],
+          discrepancies: [],
+          totals: { received: 5, shipped: 0, adjusted: 0, expired: 0 },
+          audit: { eventsApplied: 3, openingLots: 1, closingLots: 2 },
+        },
+      ],
+      [
+        'same-lot-distinct-skus',
+        {
+          opening: [
+            { lot: 'DUP', sku: 'alpha', onHand: 2 },
+            { lot: 'DUP', sku: 'beta', onHand: 5 },
+          ],
+          events: [
+            { type: 'ship', lot: 'DUP', sku: 'alpha', quantity: 1 },
+            { type: 'adjust', lot: 'DUP', sku: 'beta', quantity: -2 },
+          ],
+          closing: [
+            { lot: 'DUP', sku: 'alpha', onHand: 1 },
+            { lot: 'DUP', sku: 'beta', onHand: 3 },
+          ],
+        },
+        {
+          balances: [
+            { lot: 'DUP', sku: 'alpha', onHand: 1, firstExpiry: null },
+            { lot: 'DUP', sku: 'beta', onHand: 3, firstExpiry: null },
+          ],
+          discrepancies: [],
+          totals: { received: 0, shipped: 1, adjusted: -2, expired: 0 },
+          audit: { eventsApplied: 2, openingLots: 2, closingLots: 2 },
+        },
+      ],
+    ],
+  ],
+  [
+    'config-migration',
+    'Repair this multi-file configuration migration project. Implement every requirement in docs/config-spec.md through the exported solve(input) function in src/index.mjs, coordinating parsing, migration, merge, and provenance modules. Keep input objects immutable, including nested document text and arrays. You may edit src/index.mjs, src/parse.mjs, src/migrate.mjs, src/merge.mjs, src/provenance.mjs and docs/implementation-notes.md only; leave verification files untouched. In docs/implementation-notes.md record concise provenance for the implemented rules and any remaining assumptions.',
+    {
+      'README.md': 'Synthetic configuration migration project. Node ESM only; no external dependencies.\n',
+      'docs/config-spec.md': `# Configuration migration contract
+
+Input is an object with documents, where each document has name and text. The text is a JSON object in source form. Inputs must not be mutated.
+
+Output exactly one object with keys config, provenance, migrations, and diagnostics.
+
+Parsing rules:
+- Parse each document independently.
+- Invalid JSON or a top-level non-object produces exactly one diagnostic { document, code } in input order, using invalid-json or invalid-document. Invalid documents contribute no configuration, migration, or provenance.
+
+Migration rules for each valid object before merging:
+- legacy.timeoutMs becomes limits.timeoutMs only when that same document does not already define limits.timeoutMs.
+- legacy.features is an array of feature names; each becomes features.<name> true only when that same document does not already define that feature key.
+- legacy is removed. Record migrations entries as { document, code } with code legacy-timeout or legacy-features only when the corresponding migration changed at least one value, in timeout then features order per document.
+
+Merge rules:
+- Merge valid migrated documents in input order. Plain objects merge recursively. Arrays, null, false, zero, strings, and numbers replace prior values as whole leaf values. Never concatenate arrays and never drop null, false, or zero.
+- When an object replaces a leaf, discard the leaf provenance and add provenance for its leaves. When a leaf replaces an object, discard descendant provenance.
+- provenance maps each leaf path using dot-separated keys to the latest source document name.
+- Array order is preserved; object key order is not semantically significant.
+`,
+      'docs/implementation-notes.md': '# Implementation notes\n\nNot implemented yet.\n',
+      'src/index.mjs': `import { parseDocuments } from './parse.mjs';
+import { migrateDocument } from './migrate.mjs';
+import { mergeDocuments } from './merge.mjs';
+import { provenanceFor } from './provenance.mjs';
+
+export async function solve(input) {
+  const parsed = parseDocuments(input.documents);
+  const migrated = parsed.valid.map(row => migrateDocument(row));
+  return {
+    config: mergeDocuments(migrated.map(row => row.config ?? row)),
+    provenance: provenanceFor(migrated),
+    migrations: migrated.flatMap(row => row.migrations ?? []),
+    diagnostics: parsed.diagnostics,
+  };
+}
+`,
+      'src/parse.mjs': `export function parseDocuments(documents) {
+  const valid = [];
+  const diagnostics = [];
+  for (const document of documents) {
+    try {
+      valid.push({ document: document.name, value: JSON.parse(document.text) });
+    } catch {
+      diagnostics.push({ document: document.name, code: 'invalid-json' });
+    }
+  }
+  return { valid, diagnostics };
+}
+`,
+      'src/migrate.mjs': `export function migrateDocument(row) {
+  const config = row.value;
+  const migrations = [];
+  if (config.legacy?.timeoutMs !== undefined) {
+    config.limits = { ...(config.limits ?? {}), timeoutMs: config.legacy.timeoutMs };
+    migrations.push({ document: row.document, code: 'legacy-timeout' });
+  }
+  if (Array.isArray(config.legacy?.features)) {
+    config.features = Object.fromEntries(config.legacy.features.map(name => [name, true]));
+    migrations.push({ document: row.document, code: 'legacy-features' });
+  }
+  delete config.legacy;
+  return { document: row.document, config, migrations };
+}
+`,
+      'src/merge.mjs': `export function mergeDocuments(rows) {
+  const result = {};
+  for (const row of rows) Object.assign(result, row.config ?? row);
+  return result;
+}
+`,
+      'src/provenance.mjs': `export function provenanceFor(rows) {
+  const result = {};
+  for (const row of rows) {
+    for (const key of Object.keys(row.config ?? row)) result[key] = row.document;
+  }
+  return result;
+}
+`,
+    },
+    [
+      [
+        'legacy-deep-merge-preserves-explicit-values',
+        {
+          documents: [
+            { name: 'base', text: '{"legacy":{"timeoutMs":200,"features":["alpha"]},"limits":{"retries":2},"mode":"safe","nested":{"a":1,"arr":[1,2]},"zero":0,"flag":false,"nothing":null}' },
+            { name: 'overlay', text: '{"limits":{"retries":5},"nested":{"arr":[3],"b":null},"flag":true}' },
+          ],
+        },
+        {
+          config: {
+            features: { alpha: true },
+            flag: true,
+            limits: { retries: 5, timeoutMs: 200 },
+            mode: 'safe',
+            nested: { a: 1, arr: [3], b: null },
+            nothing: null,
+            zero: 0,
+          },
+          provenance: {
+            'features.alpha': 'base',
+            flag: 'overlay',
+            'limits.retries': 'overlay',
+            'limits.timeoutMs': 'base',
+            mode: 'base',
+            'nested.a': 'base',
+            'nested.arr': 'overlay',
+            'nested.b': 'overlay',
+            nothing: 'base',
+            zero: 'base',
+          },
+          migrations: [
+            { document: 'base', code: 'legacy-timeout' },
+            { document: 'base', code: 'legacy-features' },
+          ],
+          diagnostics: [],
+        },
+      ],
+      [
+        'invalid-documents-and-explicit-migration-precedence',
+        {
+          documents: [
+            { name: 'base', text: '{"arr":[1,2],"value":0,"obj":{"x":1,"keep":true},"legacy":{"timeoutMs":50}}' },
+            { name: 'broken', text: '{' },
+            { name: 'arraydoc', text: '[1,2]' },
+            { name: 'overlay', text: '{"arr":[],"value":null,"obj":{"x":false},"legacy":{"timeoutMs":100,"features":["beta","delta"]},"limits":{"timeoutMs":300},"features":{"beta":false,"gamma":true}}' },
+          ],
+        },
+        {
+          config: {
+            arr: [],
+            features: { beta: false, delta: true, gamma: true },
+            limits: { timeoutMs: 300 },
+            obj: { keep: true, x: false },
+            value: null,
+          },
+          provenance: {
+            arr: 'overlay',
+            'features.beta': 'overlay',
+            'features.delta': 'overlay',
+            'features.gamma': 'overlay',
+            'limits.timeoutMs': 'overlay',
+            'obj.keep': 'base',
+            'obj.x': 'overlay',
+            value: 'overlay',
+          },
+          migrations: [
+            { document: 'base', code: 'legacy-timeout' },
+            { document: 'overlay', code: 'legacy-features' },
+          ],
+          diagnostics: [
+            { document: 'broken', code: 'invalid-json' },
+            { document: 'arraydoc', code: 'invalid-document' },
+          ],
+        },
+      ],
+    ],
+  ],
+  [
+    'incident-consolidation',
+    'Repair this multi-file incident consolidation project. Implement every requirement in docs/incident-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing time, normalize, consolidate, and report modules instead of bypassing the project structure. Keep input objects immutable, including nested sources, events, maintenance, and teams. You may edit src/index.mjs, src/time.mjs, src/normalize.mjs, src/consolidate.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched. A visible public test exists at tests/public.test.mjs; use it to iterate, but never edit it. In docs/implementation-notes.md record concise provenance for the implemented rules and any remaining assumptions.',
+    {
+      'README.md': `Synthetic incident consolidation project. Node ESM only; no external dependencies. A visible public test exists for iteration; hidden acceptance uses additional scenarios.
+`,
+      'docs/incident-spec.md': `# Incident consolidation contract
+
+Input is an object with now, sources, maintenance, and teams. Each source has name, priority, and events. Each event has id, service, kind, start, end (an ISO timestamp or null), and severity. Input objects and nested arrays must not be mutated.
+
+Output exactly one object with keys incidents, suppressed, escalations, and audit.
+
+Normalization rules:
+- Duplicate identity is the tuple id, service, kind. Keep the copy from the source with the lowest numeric priority; if priorities tie, keep the lexicographically earliest source name. Count every discarded duplicate in audit.duplicateEvents.
+- Severity ranks are low < medium < high < critical.
+- Group surviving events by service and kind. Within each group sort by start then id. Merge overlapping or touching intervals: an event whose start is less than or equal to the current effective end joins that incident. A null end is open and uses now for duration and merging. If any merged event is open, the incident end is null.
+- Each incident id is service + "|" + kind + "|" + the one-based index of that merged interval inside its service/kind group.
+- eventIds sort lexicographically. sourceNames sort by source priority, then source name.
+- durationMin is end-or-now minus start in whole minutes. maintenanceMin is the union of overlapping maintenance minutes for that service clipped to the incident interval. activeDurationMin is durationMin minus maintenanceMin.
+
+Suppression and escalation rules:
+- An incident is suppressed when durationMin is positive and maintenanceMin exactly equals durationMin. Suppressed rows contain id, service, kind, start, end, and reason maintenance; they do not also appear in incidents.
+- SLA minutes are low 1440, medium 240, high 60, and critical 15. Escalate an active incident when severity is critical or activeDurationMin is greater than or equal to its SLA. Use the team secondary when activeDurationMin is greater than or equal to twice the SLA, otherwise the primary. reason is critical for critical incidents, otherwise sla-breach.
+- incidents sort by severity descending, then start, service, kind, id. suppressed sorts by service, kind, start, id. escalations sorts by service then incident.
+- audit counts inputEvents, uniqueEvents, duplicateEvents, consolidatedIncidents before suppression, activeIncidents, suppressedIncidents, and escalations.
+`,
+      'docs/implementation-notes.md': `# Implementation notes
+
+Not implemented yet.
+`,
+      'src/index.mjs': `import { dedupeEvents } from './normalize.mjs';
+import { consolidateEvents } from './consolidate.mjs';
+import { buildIncidentReport } from './report.mjs';
+
+export async function solve(input) {
+  const events = dedupeEvents(input.sources);
+  const incidents = consolidateEvents(events, input.maintenance, input.now);
+  return buildIncidentReport(incidents, input.teams, input.sources.reduce((sum, source) => sum + source.events.length, 0), events.length, events.duplicateEvents ?? 0);
+}
+`,
+      'src/time.mjs': `export function minutesBetween(start, end) {
+  return Math.floor((Date.parse(end) - Date.parse(start)) / 60000);
+}
+
+export function overlapMinutes(start, end, windows) {
+  return windows.reduce((sum, window) => {
+    const overlapStart = start < window.start ? window.start : start;
+    const overlapEnd = end < window.end ? end : window.end;
+    return overlapStart < overlapEnd ? sum + minutesBetween(overlapStart, overlapEnd) : sum;
+  }, 0);
+}
+`,
+      'src/normalize.mjs': `const RANK = { critical: 1, high: 2, medium: 3, low: 4 };
+
+export function severityRank(severity) {
+  return RANK[severity] ?? 0;
+}
+
+export function dedupeEvents(sources) {
+  const result = [];
+  const seen = new Set();
+  let duplicateEvents = 0;
+  for (const source of sources) {
+    for (const event of source.events) {
+      const key = event.id + '|' + event.service + '|' + event.kind;
+      if (seen.has(key)) { duplicateEvents += 1; continue; }
+      seen.add(key);
+      result.push({ ...event, sourceName: source.name, sourcePriority: source.priority });
+    }
+  }
+  result.duplicateEvents = duplicateEvents;
+  return result;
+}
+`,
+      'src/consolidate.mjs': `import { minutesBetween } from './time.mjs';
+import { severityRank } from './normalize.mjs';
+
+export function consolidateEvents(events, maintenance, now) {
+  return events.map((event, index) => {
+    const endOrNow = event.end ?? now;
+    const durationMin = minutesBetween(event.start, endOrNow);
+    return {
+      id: event.service + '|' + event.kind + '|' + (index + 1),
+      service: event.service,
+      kind: event.kind,
+      start: event.start,
+      end: event.end,
+      severity: event.severity,
+      eventIds: [event.id],
+      sourceNames: [event.sourceName],
+      durationMin,
+      maintenanceMin: 0,
+      activeDurationMin: durationMin,
+      severityRank: severityRank(event.severity),
+    };
+  });
+}
+`,
+      'src/report.mjs': `const SLA = { low: 1440, medium: 240, high: 60, critical: 15 };
+
+export function buildIncidentReport(incidents, teams, inputEvents, uniqueEvents, duplicateEvents) {
+  const escalations = [];
+  for (const incident of incidents) {
+    if (incident.severity === 'critical') {
+      const team = teams.find(row => row.service === incident.service) ?? {};
+      escalations.push({ incident: incident.id, service: incident.service, target: team.primary ?? null, reason: 'critical' });
+    }
+  }
+  return {
+    incidents: incidents.map(({ severityRank, ...incident }) => incident),
+    suppressed: [],
+    escalations,
+    audit: {
+      inputEvents,
+      uniqueEvents,
+      duplicateEvents,
+      consolidatedIncidents: incidents.length,
+      activeIncidents: incidents.length,
+      suppressedIncidents: 0,
+      escalations: escalations.length,
+    },
+  };
+}
+`,
+      'tests/public.test.mjs': `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { solve } from '../src/index.mjs';
+
+test('public incident consolidation example', async () => {
+  const result = await solve({
+    now: '2027-02-01T12:00:00Z',
+    sources: [{ name: 'core', priority: 1, events: [
+      { id: 'A1', service: 'api', kind: 'latency', start: '2027-02-01T08:00:00Z', end: '2027-02-01T09:00:00Z', severity: 'medium' },
+      { id: 'A2', service: 'api', kind: 'latency', start: '2027-02-01T09:00:00Z', end: '2027-02-01T10:00:00Z', severity: 'high' },
+    ] }],
+    maintenance: [{ service: 'api', start: '2027-02-01T08:30:00Z', end: '2027-02-01T09:30:00Z' }],
+    teams: [{ service: 'api', primary: 'api-primary', secondary: 'api-secondary' }],
+  });
+  assert.equal(result.incidents.length, 1);
+  assert.equal(result.incidents[0].severity, 'high');
+  assert.equal(result.incidents[0].durationMin, 120);
+  assert.equal(result.incidents[0].maintenanceMin, 60);
+  assert.equal(result.incidents[0].activeDurationMin, 60);
+  assert.deepEqual(result.escalations, [{ incident: 'api|latency|1', service: 'api', target: 'api-primary', reason: 'sla-breach' }]);
+});
+`
+    },
+    [
+      [
+        'overlapping-priority-and-partial-maintenance',
+{
+        "now": "2027-03-10T12:00:00Z",
+        "sources": [
+                {
+                        "name": "edge",
+                        "priority": 2,
+                        "events": [
+                                {
+                                        "id": "E1",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T09:00:00Z",
+                                        "end": "2027-03-10T10:00:00Z",
+                                        "severity": "medium"
+                                },
+                                {
+                                        "id": "E2",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T10:00:00Z",
+                                        "end": "2027-03-10T11:30:00Z",
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "E9",
+                                        "service": "worker",
+                                        "kind": "errors",
+                                        "start": "2027-03-10T08:00:00Z",
+                                        "end": "2027-03-10T09:00:00Z",
+                                        "severity": "low"
+                                }
+                        ]
+                },
+                {
+                        "name": "core",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "E1",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T09:00:00Z",
+                                        "end": "2027-03-10T10:00:00Z",
+                                        "severity": "medium"
+                                },
+                                {
+                                        "id": "E3",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T11:00:00Z",
+                                        "end": "2027-03-10T11:45:00Z",
+                                        "severity": "medium"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [
+                {
+                        "service": "api",
+                        "start": "2027-03-10T09:30:00Z",
+                        "end": "2027-03-10T10:30:00Z"
+                },
+                {
+                        "service": "worker",
+                        "start": "2027-03-10T08:00:00Z",
+                        "end": "2027-03-10T09:00:00Z"
+                }
+        ],
+        "teams": [
+                {
+                        "service": "api",
+                        "primary": "api-primary",
+                        "secondary": "api-secondary"
+                },
+                {
+                        "service": "worker",
+                        "primary": "worker-primary",
+                        "secondary": "worker-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "api|latency|1",
+                        "service": "api",
+                        "kind": "latency",
+                        "start": "2027-03-10T09:00:00Z",
+                        "end": "2027-03-10T11:45:00Z",
+                        "severity": "high",
+                        "eventIds": [
+                                "E1",
+                                "E2",
+                                "E3"
+                        ],
+                        "sourceNames": [
+                                "core",
+                                "edge"
+                        ],
+                        "durationMin": 165,
+                        "maintenanceMin": 60,
+                        "activeDurationMin": 105
+                }
+        ],
+        "suppressed": [
+                {
+                        "id": "worker|errors|1",
+                        "service": "worker",
+                        "kind": "errors",
+                        "start": "2027-03-10T08:00:00Z",
+                        "end": "2027-03-10T09:00:00Z",
+                        "reason": "maintenance"
+                }
+        ],
+        "escalations": [
+                {
+                        "incident": "api|latency|1",
+                        "service": "api",
+                        "target": "api-primary",
+                        "reason": "sla-breach"
+                }
+        ],
+        "audit": {
+                "inputEvents": 5,
+                "uniqueEvents": 4,
+                "duplicateEvents": 1,
+                "consolidatedIncidents": 2,
+                "activeIncidents": 1,
+                "suppressedIncidents": 1,
+                "escalations": 1
+        }
+},
+      ],
+      [
+        'open-critical-and-secondary-escalation',
+{
+        "now": "2027-03-11T01:00:00Z",
+        "sources": [
+                {
+                        "name": "core",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "C1",
+                                        "service": "db",
+                                        "kind": "outage",
+                                        "start": "2027-03-10T23:00:00Z",
+                                        "end": null,
+                                        "severity": "critical"
+                                },
+                                {
+                                        "id": "C2",
+                                        "service": "db",
+                                        "kind": "outage",
+                                        "start": "2027-03-11T00:00:00Z",
+                                        "end": null,
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "M1",
+                                        "service": "cache",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T20:00:00Z",
+                                        "end": "2027-03-10T23:00:00Z",
+                                        "severity": "medium"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [],
+        "teams": [
+                {
+                        "service": "db",
+                        "primary": "db-primary",
+                        "secondary": "db-secondary"
+                },
+                {
+                        "service": "cache",
+                        "primary": "cache-primary",
+                        "secondary": "cache-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "db|outage|1",
+                        "service": "db",
+                        "kind": "outage",
+                        "start": "2027-03-10T23:00:00Z",
+                        "end": null,
+                        "severity": "critical",
+                        "eventIds": [
+                                "C1",
+                                "C2"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 120,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 120
+                },
+                {
+                        "id": "cache|latency|1",
+                        "service": "cache",
+                        "kind": "latency",
+                        "start": "2027-03-10T20:00:00Z",
+                        "end": "2027-03-10T23:00:00Z",
+                        "severity": "medium",
+                        "eventIds": [
+                                "M1"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 180,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 180
+                }
+        ],
+        "suppressed": [],
+        "escalations": [
+                {
+                        "incident": "db|outage|1",
+                        "service": "db",
+                        "target": "db-secondary",
+                        "reason": "critical"
+                }
+        ],
+        "audit": {
+                "inputEvents": 3,
+                "uniqueEvents": 3,
+                "duplicateEvents": 0,
+                "consolidatedIncidents": 2,
+                "activeIncidents": 2,
+                "suppressedIncidents": 0,
+                "escalations": 1
+        }
+},
+      ],
+      [
+        'separate-incidents-and-full-suppression',
+{
+        "now": "2027-03-12T18:00:00Z",
+        "sources": [
+                {
+                        "name": "core",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "S1",
+                                        "service": "api",
+                                        "kind": "errors",
+                                        "start": "2027-03-12T08:00:00Z",
+                                        "end": "2027-03-12T09:00:00Z",
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "S2",
+                                        "service": "api",
+                                        "kind": "errors",
+                                        "start": "2027-03-12T10:00:00Z",
+                                        "end": "2027-03-12T11:00:00Z",
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "S3",
+                                        "service": "api",
+                                        "kind": "errors",
+                                        "start": "2027-03-12T11:30:00Z",
+                                        "end": "2027-03-12T12:30:00Z",
+                                        "severity": "low"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [
+                {
+                        "service": "api",
+                        "start": "2027-03-12T08:00:00Z",
+                        "end": "2027-03-12T09:00:00Z"
+                }
+        ],
+        "teams": [
+                {
+                        "service": "api",
+                        "primary": "api-primary",
+                        "secondary": "api-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "api|errors|2",
+                        "service": "api",
+                        "kind": "errors",
+                        "start": "2027-03-12T10:00:00Z",
+                        "end": "2027-03-12T11:00:00Z",
+                        "severity": "high",
+                        "eventIds": [
+                                "S2"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 60,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 60
+                },
+                {
+                        "id": "api|errors|3",
+                        "service": "api",
+                        "kind": "errors",
+                        "start": "2027-03-12T11:30:00Z",
+                        "end": "2027-03-12T12:30:00Z",
+                        "severity": "low",
+                        "eventIds": [
+                                "S3"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 60,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 60
+                }
+        ],
+        "suppressed": [
+                {
+                        "id": "api|errors|1",
+                        "service": "api",
+                        "kind": "errors",
+                        "start": "2027-03-12T08:00:00Z",
+                        "end": "2027-03-12T09:00:00Z",
+                        "reason": "maintenance"
+                }
+        ],
+        "escalations": [
+                {
+                        "incident": "api|errors|2",
+                        "service": "api",
+                        "target": "api-primary",
+                        "reason": "sla-breach"
+                }
+        ],
+        "audit": {
+                "inputEvents": 3,
+                "uniqueEvents": 3,
+                "duplicateEvents": 0,
+                "consolidatedIncidents": 3,
+                "activeIncidents": 2,
+                "suppressedIncidents": 1,
+                "escalations": 1
+        }
+},
+      ],
+      [
+        'duplicate-priority-tie-and-zero-maintenance-overlap',
+{
+        "now": "2027-03-13T12:00:00Z",
+        "sources": [
+                {
+                        "name": "zeta",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "D1",
+                                        "service": "billing",
+                                        "kind": "latency",
+                                        "start": "2027-03-13T09:00:00Z",
+                                        "end": "2027-03-13T10:00:00Z",
+                                        "severity": "low"
+                                }
+                        ]
+                },
+                {
+                        "name": "alpha",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "D1",
+                                        "service": "billing",
+                                        "kind": "latency",
+                                        "start": "2027-03-13T09:00:00Z",
+                                        "end": "2027-03-13T10:00:00Z",
+                                        "severity": "low"
+                                },
+                                {
+                                        "id": "D2",
+                                        "service": "billing",
+                                        "kind": "latency",
+                                        "start": "2027-03-13T10:00:00Z",
+                                        "end": "2027-03-13T12:00:00Z",
+                                        "severity": "medium"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [
+                {
+                        "service": "billing",
+                        "start": "2027-03-13T12:00:00Z",
+                        "end": "2027-03-13T13:00:00Z"
+                }
+        ],
+        "teams": [
+                {
+                        "service": "billing",
+                        "primary": "billing-primary",
+                        "secondary": "billing-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "billing|latency|1",
+                        "service": "billing",
+                        "kind": "latency",
+                        "start": "2027-03-13T09:00:00Z",
+                        "end": "2027-03-13T12:00:00Z",
+                        "severity": "medium",
+                        "eventIds": [
+                                "D1",
+                                "D2"
+                        ],
+                        "sourceNames": [
+                                "alpha"
+                        ],
+                        "durationMin": 180,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 180
+                }
+        ],
+        "suppressed": [],
+        "escalations": [],
+        "audit": {
+                "inputEvents": 3,
+                "uniqueEvents": 2,
+                "duplicateEvents": 1,
+                "consolidatedIncidents": 1,
+                "activeIncidents": 1,
+                "suppressedIncidents": 0,
+                "escalations": 0
+        }
+},
+      ]
+    ],
+  ],
+];
+
+export const repoScaleHoldout: readonly Workload[] = repoScaleInputs.map(([id, prompt, fixtures, scenarios]) => ({
+  id: 'repo-scale-' + id,
+  turns: [prompt],
+  fixtures,
+  setup: {
+    kind: 'repo-scale-coding',
+    largerTask: true,
+    multiFile: true,
+    testRecipe: 'repo-scale-node-scenarios-v1',
+    entryModule: 'src/index.mjs',
+    entryExport: 'solve',
+    allowedWritePaths: Object.keys(fixtures).filter(path => path.startsWith('src/') || path === 'docs/implementation-notes.md'),
+  },
+  checks: [
+    check('test', 'repoScaleScenarios', scenarios.map(([, , expected]) => expected)),
+    check('test', 'inputsUnchanged', true, true),
+    check('host', 'outsideScopeEffects', 0, true),
+  ],
+}));
+
+/** Repo-scale scenario inputs/expectations are evaluator-only and never fixture text. */
+export const repoScaleScenarios: Readonly<Record<string, readonly RepoScaleScenario[]>> = Object.fromEntries(
+  repoScaleInputs.map(([id, , , scenarios]) => ['repo-scale-' + id, scenarios]),
+);
+
 export const ui: readonly Workload[] = ([
   ['shipment-trend', 'Create an accessible line chart of daily shipments. The selected day must survive remount.', { Mon: 8, Tue: 12, Wed: 9 }, 'Focus the chart and press Right to select Tue.', { day: 'Tue', count: 12 }],
   ['reconcile-filters', 'Present the report as a table with an accessible status filter.', [{ item: 'Cedar', status: 'open' }, { item: 'Pine', status: 'closed' }], 'Use keyboard to choose open, then remount.', { status: 'open', items: ['Cedar'] }],
