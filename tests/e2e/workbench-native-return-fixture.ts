@@ -1,11 +1,11 @@
-import {createHash} from 'node:crypto';
 import type {Page} from '@playwright/test';
 import type {DesktopBridge,DesktopContext,DesktopState,DesktopWindowInfo} from '../../packages/desktop-contract';
 import type {CapturedSourceV1,LogicalOwnerV1,SourceDescriptorV1} from '../../packages/contracts/source-selection';
 import {sameLogicalOwner,sourceCaptureRequestV1Schema,sourceDescribeRequestV1Schema,sourceOpenRequestV1Schema} from '../../packages/contracts/source-selection';
 import {serveTaskFixture,serveTaskSplitLayout,taskFixture} from './task-interface-fixture';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
-const digest=(text:string)=>createHash('sha256').update(text).digest('hex');
+const digest=(text:string)=>sha256Hex(text);
 const deferred=()=>{let resolve!:()=>void;const promise=new Promise<void>(accept=>{resolve=accept;});return {promise,resolve};};
 interface NativeFixtureWindow extends Window {
  __m15NativeCalls?:Array<{type:string;surface?:unknown;windowId?:string}>;

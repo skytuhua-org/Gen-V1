@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import { HarnessError, type StartRun } from '../packages/contracts/index.ts';
 import { projectContextSystemPrompt } from '../packages/runtime/project-context.ts';
 import { projectContextGrantDigest } from '../packages/core/approved-project-context.ts';
 import { leadingReceipts } from '../packages/runtime-official/receipts.ts';
 import type { ManifestState } from '../packages/runtime-official/manifest.ts';
 import type { ApprovedProjectContextV1 } from '../packages/contracts/request-context.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const sha = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha = (text: string) => sha256Hex(text);
 
 const startRun = (over: Partial<StartRun> = {}): StartRun => ({
   threadId: 'thread-a', runId: 'run-a', epoch: 3, prompt: 'do it', modelId: 'test/model',

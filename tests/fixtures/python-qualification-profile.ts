@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { lstatSync, readFileSync, realpathSync } from 'node:fs';
 import { isAbsolute } from 'node:path';
 import { z } from 'zod';
 import type { PythonRuntimeConfiguration } from '../../packages/runtime/python-program-worker.ts';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 // The native M12 suites require an explicit Linux x64 qualification profile
 // from a hash-verified staging manifest at the pinned disposable root.
@@ -68,7 +68,7 @@ export function verifyQualificationRoot(root: string): void {
 export function profileFromManifest(bytes: Buffer, expectedSha256: string, profileId: string, root = QUALIFICATION_ROOT): PythonQualificationProfile {
   if (!/^[0-9a-f]{64}$/.test(expectedSha256)) refuse('manifest SHA-256 must be 64 lowercase hex digits');
   if (bytes.length > MAX_MANIFEST_BYTES) refuse('manifest is too large');
-  const actual = createHash('sha256').update(bytes).digest('hex');
+  const actual = sha256Hex(bytes);
   if (actual !== expectedSha256) refuse('manifest SHA-256 mismatch');
   if (profileId !== QUALIFICATION_PROFILE_ID) refuse(`only ${QUALIFICATION_PROFILE_ID} is a qualification profile`);
   const manifest = manifestSchema.parse(JSON.parse(bytes.toString('utf8')));

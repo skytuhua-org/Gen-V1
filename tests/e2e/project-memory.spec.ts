@@ -1,12 +1,12 @@
 import {test, expect, type Page} from '@playwright/test';
 import {AxeBuilder} from '@axe-core/playwright';
-import {createHash} from 'node:crypto';
 import type {MemoryAction, MemoryItemV1, MemoryScope, ProjectMemoryView, MemoryPreparedRequest} from '../../packages/contracts/project-memory';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 const scope: MemoryScope = {projectId: 'project-a', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: 'account-a', bindingDigest: 'b'.repeat(64)};
 const stamp = '2026-11-15T00:00:00Z';
 const sourceContent = '<script>window.memoryExecuted=true</script>\nUser source at revision source-r1.';
-const sourceDigest = createHash('sha256').update(sourceContent).digest('hex');
+const sourceDigest = sha256Hex(sourceContent);
 function memory(id: string, state: MemoryItemV1['state'], text: string, revision = 1): MemoryItemV1 {
   return {id, projectIdentity: scope.projectIdentity, scope: 'PROJECT', kind: 'CONSTRAINT', text, revision, state, sourceRefs: [{ownerThreadId: 'thread-a', sourceKind: 'MESSAGE', sourceId: 'message-' + id, sourceRevision: 'source-r1', capturedSeq: 4, digest: sourceDigest, observedStatus: 'REPORTED'}], assertedBy: {kind: 'AGENT', id: 'agent-a'}, observedAt: stamp, expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: null};
 }
@@ -34,7 +34,7 @@ async function host(page: Page, options: {available?: boolean; enabled?: boolean
       expect(route.request().headers()['x-harness-csrf']).toBe('synthetic-csrf'); const body = route.request().postDataJSON();
       const other = url.pathname.includes('/project-b/'), owner = other ? {...scope, projectId: 'project-b', threadId: 'thread-b', projectIdentity: 'e'.repeat(64)} : scope;
       const requestId = `prepared-${preparations.length + 1}`, contextGeneration = preparations.length + 1, items = other ? [] : [structuredClone(accepted)];
-      const request: MemoryPreparedRequest = {scope: owner, requestId, contextGeneration, phase: 'PREPARING', items, injectedBytes: items.length ? 240 : 0, expiresAt: new Date(Date.now() + 60000).toISOString(), recall: {requestId, contextGeneration, projectIdentity: owner.projectIdentity, queryDigest: createHash('sha256').update(body.prompt).digest('hex'), candidateIds: items.map(item => item.id), selectedRevisions: items.map(item => ({itemId: item.id, revision: item.revision})), scores: [], exclusions: [], budgetBytes: 4096, producedAt: stamp, status: 'COMPLETE'}};
+      const request: MemoryPreparedRequest = {scope: owner, requestId, contextGeneration, phase: 'PREPARING', items, injectedBytes: items.length ? 240 : 0, expiresAt: new Date(Date.now() + 60000).toISOString(), recall: {requestId, contextGeneration, projectIdentity: owner.projectIdentity, queryDigest: sha256Hex(body.prompt), candidateIds: items.map(item => item.id), selectedRevisions: items.map(item => ({itemId: item.id, revision: item.revision})), scores: [], exclusions: [], budgetBytes: 4096, producedAt: stamp, status: 'COMPLETE'}};
       preparations.push({...body, request}); return route.fulfill({json: request});
     }
     if (url.pathname.endsWith('/requests/latest')) return route.fulfill({json: captured});

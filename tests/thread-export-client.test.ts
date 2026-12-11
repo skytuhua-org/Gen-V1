@@ -1,10 +1,10 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const thread = {id: 'thread-a', title: 'Export Demo!'};
 const markdown = '<!-- gen-v1-thread-export v1 -->\n# Export Demo!\n';
 const filename = 'export-demo-2026-11-21.md';
-const receipt = {status: 'saved', admitted: true, filename, bytes: Buffer.byteLength(markdown), sha256: createHash('sha256').update(markdown).digest('hex')} as const;
+const receipt = {status: 'saved', admitted: true, filename, bytes: Buffer.byteLength(markdown), sha256: sha256Hex(markdown)} as const;
 const client = async () => {
   const module = await import('../apps/web/src/thread-export-api.ts');
   expect(module.downloadThreadMarkdown, 'The export client must preserve ownership checks and await the native save result.').toBeTypeOf('function');

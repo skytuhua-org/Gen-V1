@@ -1,5 +1,5 @@
 import { test as base, expect, type Page, type TestInfo } from '@playwright/test';
-import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto';
 import { mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import type { Socket } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -10,6 +10,7 @@ import { configureHostCapabilityFlags } from '../packages/core/capability-flags.
 import { Service, type ServiceOptions } from '../packages/core/service.ts';
 import { Store, digest } from '../packages/storage/store.ts';
 import type { ArtifactRecord, DataRecord, HostCommand, Operation, RuntimeAdapter, RuntimeCallbacks, RunContext, Snapshot, StartRun, SurfaceSpec, ToolCall } from '../packages/contracts/index.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 export const HOST_LAUNCH_TOKEN = 'a'.repeat(64);
 export const HOST_URL = 'http://127.0.0.1:4337';
@@ -17,7 +18,7 @@ export const HOST_PAGE_URL = HOST_URL + '/#launch=' + HOST_LAUNCH_TOKEN;
 export const FIXTURE_LABEL = 'Host contract fixture (no model inference)';
 export const BEFORE = '# Evidence ledger\n\nOriginal test-owned source.\n';
 export const AFTER = '# Evidence ledger\n\nApproved test-owned replacement.\n';
-const sha = (value: string) => createHash('sha256').update(value).digest('hex');
+const sha = (value: string) => sha256Hex(value);
 
 // Explicit test-only signer, retained by this fixture across Service restarts.
 // This exercises the authenticated ledger contract, not protected OS key custody.

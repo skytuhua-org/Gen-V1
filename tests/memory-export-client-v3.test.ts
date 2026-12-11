@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import type {MemoryExport, MemoryScope} from '../packages/contracts/project-memory.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const scope: MemoryScope = {projectId: 'project:alpha', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: null, bindingDigest: 'b'.repeat(64)};
 const output: MemoryExport = {scope, redacted: true, items: [{id: 'memory-a', revision: 3, kind: 'CONSTRAINT', state: 'ACCEPTED', text: 'Use UTC.', sourceDigests: []}], tombstones: []};
 const canonical = JSON.stringify(output, null, 2) + '\n';
-const receipt = {status: 'saved', admitted: true, filename: 'project-memory-project_alpha.json', bytes: Buffer.byteLength(canonical), sha256: createHash('sha256').update(canonical).digest('hex')} as const;
+const receipt = {status: 'saved', admitted: true, filename: 'project-memory-project_alpha.json', bytes: Buffer.byteLength(canonical), sha256: sha256Hex(canonical)} as const;
 const client = async () => {
   const module = await import('../apps/web/src/project-memory-api.ts');
   expect(module.downloadProjectMemory, 'The native export branch must preserve HTTP scope admission and await the native save result.').toBeTypeOf('function');

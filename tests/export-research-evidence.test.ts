@@ -1,5 +1,4 @@
 import { afterEach, describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import { sha256Hex as sha } from '../packages/core/hash.ts';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
@@ -104,7 +103,7 @@ describe('researchHash', () => {
   it('computes the sha256 hex of the exact bytes', () => {
     expect(researchHash(new TextEncoder().encode('abc'))).toBe(sha('abc'));
     expect(researchHash(new Uint8Array())).toBe(sha(''));
-    expect(researchHash(new TextEncoder().encode('é'))).toBe(createHash('sha256').update(Buffer.from([0xc3, 0xa9])).digest('hex'));
+    expect(researchHash(new TextEncoder().encode('é'))).toBe(sha(Buffer.from([0xc3, 0xa9])));
   });
 });
 

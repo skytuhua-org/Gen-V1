@@ -1,5 +1,5 @@
 import { test as base, expect } from '@playwright/test';
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { writeFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -12,6 +12,7 @@ import type { ModelRequestObservationV1 } from '../packages/contracts/model-requ
 import type { NativeCompactionAckV1, NativeCompactionEnvelopeV1, NativeCompactionReceiptV1 } from '../packages/contracts/native-compaction.ts';
 import { Service } from '../packages/core/service.ts';
 import { Store } from '../packages/storage/store.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 export const MEMORY_LAUNCH_TOKEN = 'd'.repeat(64);
 export const MEMORY_HOST_URL = 'http://127.0.0.1:5549';
@@ -24,7 +25,7 @@ export const COMPACTION_HISTORY_PROMPT = '[compaction-history] Complete the scri
 export const COMPACTION_TAIL_PROMPT = '[compaction-tail] Keep the project persistence decision available.';
 export const COMPACTION_COST_FAILURE = 'Scripted compaction request failed before native apply; no provider was contacted.';
 const COMPACTION_HISTORY = 'Completed scripted investigation with no provider inference. '.repeat(240);
-const sha256 = (text: string) => createHash('sha256').update(text).digest('hex');
+const sha256 = (text: string) => sha256Hex(text);
 
 // Only the runtime is scripted. App, HTTP/CSRF, events, source capture,
 // extraction scheduling, request custody, review and SQLite are production code.

@@ -7,6 +7,7 @@ import { checkpointScope } from "../packages/workspace/edit-journal.ts";
 import { CheckpointService } from "../packages/workspace/checkpoints.ts";
 import { withPathGuard } from "../packages/core/file-access.ts";
 import type { CheckpointOwner } from "../apps/web/src/file-checkpoint-api.ts";
+import { sha256Hex } from '../packages/core/hash.ts';
 
 // Model the native deny-delete leaf pins as well as its custody checks. These
 // are deterministic boundary tests, not native Windows qualification.
@@ -28,8 +29,7 @@ vi.mock("../packages/core/file-access.ts", async (importActual) => {
   const actual = await importActual<typeof import("../packages/core/file-access.ts")>();
   const fs = await vi.importActual<typeof import("node:fs/promises")>("node:fs/promises");
   const { HarnessError } = await import("../packages/contracts/index.ts");
-  const { createHash } = await import("node:crypto");
-  const digest = (bytes: Buffer) => createHash("sha256").update(bytes).digest("hex");
+  const digest = (bytes: Buffer) => sha256Hex(bytes);
   return {
     ...actual,
     withPathGuard: async (paths: { path: string; leaf: boolean }[], signal: AbortSignal, action: (manifest: unknown) => Promise<unknown>) => {
@@ -186,7 +186,7 @@ it("accepts the verified winning publication when a same-content rename race fai
 it("keeps prior-format digest blobs readable while republishing the valid object", async () => {
   const { project, service, owner, store } = await fixture();
   const bytes = Buffer.from("prior-format\n");
-  const ref = (await import("node:crypto")).createHash("sha256").update(bytes).digest("hex");
+  const ref = sha256Hex(bytes);
   await mkdir(blobDir(store), { recursive: true });
   // A blob written by the previous format stays valid: reads verify but do not reject it.
   await writeFile(blobPath(store, ref), bytes);

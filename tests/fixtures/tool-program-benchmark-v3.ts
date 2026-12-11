@@ -1,4 +1,3 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises';
@@ -14,6 +13,7 @@ import { buildToolRegistry } from '../../packages/core/tool-authority.ts';
 import { resolveGrant } from '../../packages/core/security.ts';
 import { createJavaScriptExecutor } from '../../packages/runtime/tool-program-worker.ts';
 import { openReplayHarness, REPLAY_OWNER } from './tool-program-replay-harness-v3.ts';
+import { sha256Hex } from '../../packages/core/hash.ts';
 
 export interface AggregationAnswer {
   paidOrders: number;
@@ -60,7 +60,7 @@ const EXPECTED: AggregationAnswer = {
 const REGIONS = ['north', 'south', 'east', 'west'] as const;
 type Region = typeof REGIONS[number];
 interface Order { id: string; region: Region; status: 'paid' | 'refunded'; units: number; unitCents: number; note: string }
-const PATHS = Array.from({ length: 6 }, (_, part) => `page-${createHash('sha256').update(`host-only-fixed-cursor-m12:${part}`).digest('hex').slice(0, 32)}.json`);
+const PATHS = Array.from({ length: 6 }, (_, part) => `page-${sha256Hex(`host-only-fixed-cursor-m12:${part}`).slice(0, 32)}.json`);
 interface Part { part: number; rows: Order[]; nextPath: string | null }
 const DATA: Part[] = Array.from({ length: 6 }, (_, part) => ({
   part, nextPath: PATHS[part + 1] ?? null,
@@ -86,7 +86,7 @@ while (path !== null) {
   path = data.nextPath;
 }
 return answer;`;
-const sha256 = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
+const sha256 = (value: string | Uint8Array) => sha256Hex(value);
 const encoded = (value: unknown) => JSON.stringify(value);
 const SOURCE_FILES = [
   'tests/tool-program-benchmark-v3.test.ts', 'tests/fixtures/tool-program-benchmark-v3.ts',
