@@ -667,7 +667,10 @@ class Worker:
 
     @staticmethod
     def check_node(path):
-        info = os.lstat(path)
+        text = str(path)
+        if os.name == "nt" and os.path.isabs(text) and not text.startswith("\\\\?\\"):
+            text = "\\\\?\\" + text.replace("/", "\\")
+        info = os.lstat(text)
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             raise PermissionError("The Hermes home contains a linked or reparse node")
         if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
