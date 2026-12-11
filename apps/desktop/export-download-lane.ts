@@ -11,7 +11,7 @@ export interface ExportOwner {
   documentUrl: string;
   isCurrent(): boolean;
 }
-type Dialog = {title: string; filters: {name: string; extensions: string[]}[]; properties: ('showHiddenFiles' | 'createDirectory' | 'treatPackageAsDirectory' | 'showOverwriteConfirmation' | 'dontAddToRecent')[]};
+export type Dialog = {title: string; filters: {name: string; extensions: string[]}[]; properties: ('showHiddenFiles' | 'createDirectory' | 'treatPackageAsDirectory' | 'showOverwriteConfirmation' | 'dontAddToRecent')[]};
 export interface ExportPermit {
   owner: ExportOwner;
   frame: WebFrameMain;
@@ -141,4 +141,51 @@ export function runExportDownload<Prepared extends {content: string; filename: s
       }, cause => entry.finish(cause instanceof Error ? cause : error('the download could not start.')));
     } catch (cause) {entry.finish(cause instanceof Error ? cause : error('the download could not start.'));}
   });
+}
+
+/** Lane factory for exports whose completion check is the simple byte-count
+ *  verification. Owns the pending-permit map, the once-per-session guard wiring
+ *  and the shared verifyDone so each lane only supplies its validation and fixed
+ *  policy constants. When a host policy is passed in, its single will-download
+ *  listener serves both permit maps - two listeners on one session would each
+ *  deny the other's owned download. */
+export function createSimpleExportLane<Prepared extends {content: string; filename: string; bytes: number; sha256: string}, Result>(policy: {
+  error: (reason: string) => Error;
+  world: number;
+  ownershipError: string;
+  urlPrefix: string;
+  dialog: Dialog;
+  ownsSurface(owner: ExportOwner, prepared: Prepared): boolean;
+  host?: {guard(session: Session): void; attach(source: Map<WebContents, DownloadPermit>): void};
+}) {
+  const error = policy.error, guarded = new WeakSet<Session>(), pending = new Map<WebContents, ExportPermit>();
+  policy.host?.attach(pending);
+  function ownGuard(session: Session) {
+    if (guarded.has(session)) return;
+    guarded.add(session);
+    attachExportDownloadGuard(session, contents => pending.get(contents), error);
+  }
+  const guard = (session: Session) => (policy.host ? policy.host.guard : ownGuard)(session);
+  function run(owner: ExportOwner, prepared: Prepared): Promise<Result> {
+    return runExportDownload<Prepared, Result>(owner, prepared, {
+      world: policy.world,
+      error,
+      ownsSurface: policy.ownsSurface(owner, prepared),
+      ownershipError: policy.ownershipError,
+      urlPrefix: policy.urlPrefix,
+      dialog: policy.dialog,
+      guard,
+      pendingHas: contents => pending.has(contents),
+      pendingSet: entry => pending.set(entry.owner.contents, entry),
+      pendingDelete: contents => pending.delete(contents),
+      pendingSize: () => pending.size,
+      verifyDone(entry, prepared, state, finish) {
+        try {
+          if (state !== 'completed' || entry.item!.getReceivedBytes() !== prepared.bytes) {finish(error('the native save was interrupted or its byte count changed.')); return;}
+        } catch {finish(error('native save completion could not be verified.')); return;}
+        finish(undefined, 'saved');
+      },
+    });
+  }
+  return {guard, run};
 }

@@ -10,6 +10,7 @@ import { digest, Store } from '../storage/store.ts';
 import { handleDomainTool, type DomainContext } from '../capabilities/index.ts';
 import {accountResolver,assertAccountAvailable,modelProvider} from './accounts.ts';
 import {listSkills,viewSkill} from './skills.ts';
+import { sameRunContext } from './run-context-utils.ts';
 import { canonicalPlanJobs, jobStepId, legacyStepStatus, projectPlanTimeline, stepState, type CanonicalPlanJobProvider, type PlanTimeline } from './plan-timeline.ts';
 import { storedAgentInput, storedAgentInputs, storedPlanningBatch, storedPlanningBatches, storedPlanningData, storedPlanningDataRows, storedPlanningResource, storedPlanningResources, storedPlanningThread, type PlanningBatch } from './plan-timeline.ts';
 import { archivedPlanningThread, storedPlanningMessage, storedPlanningUsage } from './planning-evidence.ts';
@@ -40,7 +41,6 @@ interface ActiveJob {
 }
 const readers = new Set(['repository_files', 'repository_search', 'repository_read', 'repository_status', 'repository_diff', 'repository_log', 'text_import', 'knowledge_publish']);
 const terminal = new Set<AgentJob['status']>(['completed', 'needs_review', 'failed', 'cancelled', 'interrupted']);
-const same = (a: RunContext, b: RunContext) => a.threadId === b.threadId && a.runId === b.runId && a.epoch === b.epoch;
 const now = () => new Date().toISOString();
 function short(value: unknown): string {
   const text = (typeof value === 'string' ? value : value instanceof Error ? value.message : 'Agent failed').slice(0, 4096);
@@ -87,7 +87,7 @@ export class PlanningCoordinator {
   }
   private followUpOwner(parentThreadId:string,args:Omit<AgentFollowUp,'content'>):ActiveJob {
     const job=this.active.get(args.jobId),parent={threadId:parentThreadId,...args.parentRun};
-    if(!job||job.closed||!job.runtime||!job.input||!same(job.parent,parent)||!same(job.child,args.childRun))throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
+    if(!job||job.closed||!job.runtime||!job.input||!sameRunContext(job.parent,parent)||!sameRunContext(job.child,args.childRun))throw new HarnessError('STALE_AGENT_RUN','This agent is no longer accepting input for that run.');
     this.assert(parent,job.signal);this.assertChild(job);
     const thread=storedPlanningThread(this.hooks.store, parentThreadId),child=storedPlanningThread(this.hooks.store, job.child.threadId);
     if(!thread||thread.kind==='delegate'||thread.sideParentId||archivedPlanningThread(this.hooks.store,parentThreadId)||archivedPlanningThread(this.hooks.store,job.child.threadId)||this.followUpBinding(thread)!==job.binding||!child||this.followUpBinding(child)!==job.binding)throw new HarnessError('CAPABILITY_DENIED','The agent owner or project binding changed.');
@@ -137,7 +137,7 @@ export class PlanningCoordinator {
     job.deliveries=delivery;void delivery.catch(()=>{});return receipt;
   }
   private jobInputs(job:ActiveJob):AgentInputTicket[]{
-    return storedAgentInputs(this.hooks.store, job.parent.threadId).filter(ticket=>ticket.jobId===job.id&&same({threadId:ticket.parentThreadId,...ticket.parentRun},job.parent)&&same(ticket.childRun,job.child));
+    return storedAgentInputs(this.hooks.store, job.parent.threadId).filter(ticket=>ticket.jobId===job.id&&sameRunContext({threadId:ticket.parentThreadId,...ticket.parentRun},job.parent)&&sameRunContext(ticket.childRun,job.child));
   }
   private changeInput(job:ActiveJob,id:string,status:AgentInputStatus,error?:string):void {
     const ticket=this.jobInputs(job).find(item=>item.id===id);
@@ -244,7 +244,7 @@ export class PlanningCoordinator {
   }
   progressFromChild(ctx: RunContext, jobId: string, raw: unknown): AgentJob {
     const job = this.active.get(jobId);
-    if (!job || job.closed || !same(job.parent, ctx)) throw new HarnessError('CANCELLED_RUN', 'Agent job is no longer active');
+    if (!job || job.closed || !sameRunContext(job.parent, ctx)) throw new HarnessError('CANCELLED_RUN', 'Agent job is no longer active');
     this.assertChild(job);
     this.assert(ctx, job.signal);
     const args = parse(AgentProgressSchema, raw);
@@ -360,7 +360,7 @@ export class PlanningCoordinator {
     return this.toolBody(job, call, supplied);
   }
   private async toolBody(job: ActiveJob, call: ToolCall, supplied: RunContext): Promise<unknown> {
-    if (job.closed || !same(job.child, supplied)) throw new HarnessError('CANCELLED_RUN', 'The child context is no longer active');
+    if (job.closed || !sameRunContext(job.child, supplied)) throw new HarnessError('CANCELLED_RUN', 'The child context is no longer active');
     this.assertChild(job);
     this.assert(job.parent, job.signal);
     if (call.name === 'agent_progress') { job.finish = false; return this.progressFromChild(job.parent, job.id, call.args); }
@@ -401,7 +401,7 @@ export class PlanningCoordinator {
     const result = await handleDomainTool(call.name, call.args, restricted); check(); return result;
   }
   private event(job: ActiveJob, event: RuntimeEvent): void {
-    if (job.closed || !same(job.child, event)) return;
+    if (job.closed || !sameRunContext(job.child, event)) return;
     try { this.assert(job.parent, job.signal);this.assertChild(job); } catch { void this.stopJob(job, 'cancelled').catch(() => {}); return; }
     if(event.type==='input.processing'&&Array.isArray(event.inputIds))for(const id of event.inputIds){const ticket=this.jobInputs(job).find(item=>item.id===id);if(ticket?.status==='queued'||ticket?.status==='delivery_uncertain'){job.finish=false;this.changeInput(job,String(id),'processing');}}
     if(['assistant.delta','assistant.message','activity','usage','session','error'].includes(event.type))this.projectEvent(job,event);
@@ -478,7 +478,7 @@ export class PlanningCoordinator {
   async cancel(ctx: RunContext): Promise<void> {
     const record = this.inspect(ctx.threadId);
     if (record && (!record.value.runState || record.value.runState === 'running')) this.hooks.store.internal('plan.cancelled', ctx.threadId, () => this.endRun(ctx, 'cancelled'));
-    const outcomes=await Promise.allSettled([...this.active.values()].filter(job => same(job.parent, ctx)).map(job => this.stopJob(job, 'cancelled'))),failures=outcomes.flatMap(outcome=>outcome.status==='rejected'?[outcome.reason]:[]);
+    const outcomes=await Promise.allSettled([...this.active.values()].filter(job => sameRunContext(job.parent, ctx)).map(job => this.stopJob(job, 'cancelled'))),failures=outcomes.flatMap(outcome=>outcome.status==='rejected'?[outcome.reason]:[]);
     if(failures.length===1)throw failures[0];
     if(failures.length)throw new AggregateError(failures,failures.map(error=>error instanceof Error?error.message:String(error)).join('; '));
   }

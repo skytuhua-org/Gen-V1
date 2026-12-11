@@ -1,8 +1,7 @@
 import {createHash} from 'node:crypto';
-import type {Session, WebContents} from 'electron';
 import type {DesktopThreadExportResult} from '../../packages/desktop-contract/index.ts';
 import {desktopId} from '../../packages/desktop-contract/index.ts';
-import {attachExportDownloadGuard,runExportDownload,surfaceOwnsThread,type ExportPermit,type ExportOwner} from './export-download-lane.ts';
+import {createSimpleExportLane,surfaceOwnsThread,type ExportOwner} from './export-download-lane.ts';
 
 const MAX_BYTES = 32 * 1024 * 1024;
 const WORLD = 1702;
@@ -22,33 +21,16 @@ function prepare(payload: unknown) {
 
 /** Same deny-by-default download guard as the project memory export lane. */
 export function createThreadExportDownloads() {
-  const guarded = new WeakSet<Session>(), pending = new Map<WebContents, ExportPermit>();
-  function guard(session: Session) {
-    if (guarded.has(session)) return;
-    guarded.add(session);
-    attachExportDownloadGuard(session, contents => pending.get(contents), error);
-  }
+  const lane = createSimpleExportLane<ReturnType<typeof prepare>, DesktopThreadExportResult>({
+    error,
+    world: WORLD,
+    ownershipError: 'the native surface does not own this thread export.',
+    urlPrefix: 'data:text/markdown;charset=utf-8;harness-thread-export=',
+    dialog: {title: 'Export thread', filters: [{name: 'Markdown', extensions: ['md']}], properties: ['showOverwriteConfirmation']},
+    ownsSurface: (owner, prepared) => surfaceOwnsThread(owner.surface, prepared.threadId),
+  });
   async function exportThread(owner: ThreadExportOwner, payload: unknown): Promise<DesktopThreadExportResult> {
-    const prepared = prepare(payload);
-    return runExportDownload<typeof prepared, DesktopThreadExportResult>(owner, prepared, {
-      world: WORLD,
-      error,
-      ownsSurface: surfaceOwnsThread(owner.surface, prepared.threadId),
-      ownershipError: 'the native surface does not own this thread export.',
-      urlPrefix: 'data:text/markdown;charset=utf-8;harness-thread-export=',
-      dialog: {title: 'Export thread', filters: [{name: 'Markdown', extensions: ['md']}], properties: ['showOverwriteConfirmation']},
-      guard,
-      pendingHas: contents => pending.has(contents),
-      pendingSet: entry => pending.set(entry.owner.contents, entry),
-      pendingDelete: contents => pending.delete(contents),
-      pendingSize: () => pending.size,
-      verifyDone(entry, prepared, state, finish) {
-        try {
-          if (state !== 'completed' || entry.item!.getReceivedBytes() !== prepared.bytes) {finish(error('the native save was interrupted or its byte count changed.')); return;}
-        } catch {finish(error('native save completion could not be verified.')); return;}
-        finish(undefined, 'saved');
-      },
-    });
+    return lane.run(owner, prepare(payload));
   }
-  return {guard, export: exportThread};
+  return {guard: lane.guard, export: exportThread};
 }

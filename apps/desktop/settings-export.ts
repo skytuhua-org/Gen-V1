@@ -3,7 +3,7 @@ import type {Session, WebContents} from 'electron';
 import type {DesktopSettingsExportResult} from '../../packages/desktop-contract/index.ts';
 import {parseSettingsFile, SETTINGS_FILE_LIMIT} from '../../packages/contracts/settings-transfer.ts';
 import type {DownloadPermit} from './memory-export.ts';
-import {attachExportDownloadGuard,runExportDownload,type ExportPermit,type ExportOwner} from './export-download-lane.ts';
+import {createSimpleExportLane,type ExportOwner} from './export-download-lane.ts';
 
 const WORLD = 1702;
 export type SettingsExportOwner = ExportOwner;
@@ -19,38 +19,19 @@ function prepare(serialized: unknown, filename: unknown) {
 
 /** Settings export reuses the bounded one-use download policy of project memory. When
  *  the memory policy is passed in, its single `will-download` listener serves both permit
- *  maps — two listeners on one session would each deny the other's owned download. */
+ *  maps - two listeners on one session would each deny the other's owned download. */
 export function createSettingsExportDownloads(host?: {guard(session: Session): void; attach(source: Map<WebContents, DownloadPermit>): void}) {
-  const pending = new Map<WebContents, ExportPermit>();
-  host?.attach(pending);
-  const guarded = new WeakSet<Session>();
-  function ownGuard(session: Session) {
-    if (guarded.has(session)) return;
-    guarded.add(session);
-    attachExportDownloadGuard(session, contents => pending.get(contents), error);
-  }
-  const guard = (session: Session) => (host ? host.guard : ownGuard)(session);
+  const lane = createSimpleExportLane<ReturnType<typeof prepare>, DesktopSettingsExportResult>({
+    error,
+    world: WORLD,
+    ownershipError: 'the native surface does not own this export.',
+    urlPrefix: 'data:application/json;charset=utf-8;harness-settings-export=',
+    dialog: {title: 'Export settings', filters: [{name: 'JSON', extensions: ['json']}], properties: ['showOverwriteConfirmation']},
+    ownsSurface: owner => owner.surface.kind === 'main',
+    ...(host !== undefined ? {host} : {}),
+  });
   async function exportSettings(owner: SettingsExportOwner, serialized: unknown, filename: unknown): Promise<DesktopSettingsExportResult> {
-    const prepared = prepare(serialized, filename);
-    return runExportDownload<typeof prepared, DesktopSettingsExportResult>(owner, prepared, {
-      world: WORLD,
-      error,
-      ownsSurface: owner.surface.kind === 'main',
-      ownershipError: 'the native surface does not own this export.',
-      urlPrefix: 'data:application/json;charset=utf-8;harness-settings-export=',
-      dialog: {title: 'Export settings', filters: [{name: 'JSON', extensions: ['json']}], properties: ['showOverwriteConfirmation']},
-      guard,
-      pendingHas: contents => pending.has(contents),
-      pendingSet: entry => pending.set(entry.owner.contents, entry),
-      pendingDelete: contents => pending.delete(contents),
-      pendingSize: () => pending.size,
-      verifyDone(entry, prepared, state, finish) {
-        try {
-          if (state !== 'completed' || entry.item!.getReceivedBytes() !== prepared.bytes) {finish(error('the native save was interrupted or its byte count changed.')); return;}
-        } catch {finish(error('native save completion could not be verified.')); return;}
-        finish(undefined, 'saved');
-      },
-    });
+    return lane.run(owner, prepare(serialized, filename));
   }
-  return {guard, export: exportSettings};
+  return {guard: lane.guard, export: exportSettings};
 }

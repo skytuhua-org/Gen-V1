@@ -1,6 +1,7 @@
 import {randomUUID} from 'node:crypto';
 import {HarnessError,type RuntimeAdapter,type RunContext,type RuntimeEvent,type RuntimeUsage} from '../contracts/index.ts';
 import {modelOnlyTransportSessionId} from '../runtime/model-only.ts';
+import {sameRunContext} from './run-context-utils.ts';
 
 export const ENHANCE_LIMITS={draftBytes:8*1024,projectBytes:8*1024,frameBytes:40*1024,outputBytes:24*1024,timeoutMs:15000} as const;
 type EnhanceTarget={kind:'thread';threadId:string;modelId?:string}|{kind:'new';modelId:string};
@@ -11,7 +12,6 @@ export interface ProjectNote {filename:string;text:string}
  * owner state at capture, dispatch and settlement boundaries. */
 export interface EnhanceBasis {modelId:string;accountId:string|null;assertCurrent():void;capture(signal:AbortSignal):Promise<ProjectNote[]|undefined>}
 interface Owner {context:RunContext;control:AbortController;basis?:EnhanceBasis;capturing?:Promise<ProjectNote[]|undefined>;usedProjectContext:boolean;creating?:Promise<RuntimeAdapter>;startup?:Promise<void>;closed:boolean;timedOut:boolean;closing?:Promise<void>;failure?:HarnessError;text:string;usage:Partial<RuntimeUsage>;result:Promise<EnhanceResult>;resolve(value:EnhanceResult):void;reject(error:unknown):void;timer:ReturnType<typeof setTimeout>}
-const same=(left:RunContext,right:RunContext)=>left.threadId===right.threadId&&left.runId===right.runId&&left.epoch===right.epoch;
 const ENHANCE_INVALID_DRAFT='Enhancement requires a nonblank draft of at most 8 KiB.';
 function assertEnhanceDraft(draft:string):void{if(typeof draft!=='string'||!draft.trim()||Buffer.byteLength(draft)>ENHANCE_LIMITS.draftBytes)throw new HarnessError('ENHANCE_INVALID_DRAFT',ENHANCE_INVALID_DRAFT);}
 
@@ -77,7 +77,7 @@ export class ComposerEnhance {
   }catch(error){if(!owner.closed)await this.close(owner,false,error instanceof HarnessError?error:undefined).catch(()=>{});}
  }
  private event(owner:Owner,event:RuntimeEvent):void {
-  if(owner.closed||this.owner!==owner||!same(owner.context,event))return;
+  if(owner.closed||this.owner!==owner||!sameRunContext(owner.context,event))return;
   if(event.type==='usage'&&event.usage&&typeof event.usage==='object')for(const field of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','cost'] as const){const value=(event.usage as Record<string,unknown>)[field];if(value===null||typeof value==='number'&&Number.isFinite(value)&&value>=0)owner.usage[field]=value;}
   if(event.type==='assistant.message'||event.type==='assistant.delta'){
    const value=event.type==='assistant.message'?event.content:event.delta;
