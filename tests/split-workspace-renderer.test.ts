@@ -547,12 +547,16 @@ it('does not move focus for preserveFocus commands',async()=>{
  }finally{await tab.close();}
 });
 
-it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
- const tab=await page();try{
+async function detachFloatingOne(tab:import('@playwright/test').Page){
   await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
   await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
   await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
   await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+}
+
+it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
+ const tab=await page();try{
+  await detachFloatingOne(tab);
   const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
   await issue(tab,'pane.focus',{paneId:'right'});
   await grip.click();
@@ -578,10 +582,7 @@ it('exposes directional floating dock actions with keyboard menu behavior and ex
 
 it('cancels a pending keyboard dock with Escape before commit',async()=>{
  const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await detachFloatingOne(tab);
   const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
   await issue(tab,'pane.focus',{paneId:'right'});
   await grip.click();
@@ -599,10 +600,7 @@ it('cancels a pending keyboard dock with Escape before commit',async()=>{
 
 it('announces exact keyboard movement and resize geometry with a 24px resize target',async()=>{
  const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await detachFloatingOne(tab);
   const grip=tab.locator('[data-split-view="one"] .split-float-grip'),status=tab.locator('[data-split-view="one"]>[role="status"]'),resize=tab.locator('[data-split-view="one"] .split-float-resize');await grip.waitFor();
   expect((await resize.boundingBox())!.width).toBe(24);expect((await resize.boundingBox())!.height).toBe(24);
   expect(await grip.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Home');
@@ -665,10 +663,7 @@ it('sends pane focus once when keyboard focus enters a pane control',async()=>{
 
 it('moves focus to the floating grip after detaching and to the restored tab after return to main',async()=>{
  const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await detachFloatingOne(tab);
   await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.classList.contains('split-float-grip');});
   expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-label')??'')).toContain('Placement and move for');
   await tab.keyboard.press('Enter');

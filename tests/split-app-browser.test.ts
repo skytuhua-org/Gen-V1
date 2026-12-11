@@ -172,15 +172,17 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   }finally{await page.close();}
  },30000);
 
- it('cascades detached conversations and raises a floating conversation without changing its state',async()=>{
+ const makeDetach=(page:Page,key:string)=>async(viewId:string,paneId:string)=>{
+  await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
+  await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
+  await pw.poll(()=>page.evaluate(k=>JSON.parse(localStorage.getItem(k)??'null')?.pending??null,key)).toBeNull();
+ };
+
+it('cascades detached conversations and raises a floating conversation without changing its state',async()=>{
   const host=await fixture(),{page}=host;try{
    const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   const detach=async(viewId:string,paneId:string)=>{
-    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
-    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
-    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
-   };
+   const detach=makeDetach(page,key);
    await detach('thread:thread-a','pane-main');
    await detach('thread:thread-b','right');
    const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
@@ -218,12 +220,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
  it('raising while the viewport is shrunk preserves raw wide-viewport geometry',async()=>{
   const host=await fixture(),{page}=host;try{
    const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),bView=page.locator('[data-split-view="thread:thread-b"]');
-   const detach=async(viewId:string,paneId:string)=>{
-    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
-    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
-    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
-   };
+   const detach=makeDetach(page,key);
    await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
    const placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key),rawRect={x:1000,y:48,width:480,height:680};
    await page.evaluate(({key,rect})=>{const value=JSON.parse(localStorage.getItem(key)??'null');value.floating['thread:thread-a'].rect=rect;localStorage.setItem(key,JSON.stringify(value));},{key,rect:rawRect});
@@ -255,12 +252,7 @@ describe.runIf(enabled)('actual App split workspace',()=>{
   const host=await fixture({thirdThread:true}),{page}=host;let release!:()=>void,received!:()=>void;const held=new Promise<void>(resolve=>{release=resolve;}),requested=new Promise<void>(resolve=>{received=resolve;});
   try{
    const key='harness:conversation-placement:v1:'+host.layout.id,aView=page.locator('[data-split-view="thread:thread-a"]'),placement=()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null'),key);
-   const detach=async(viewId:string,paneId:string)=>{
-    await page.locator(`[data-split-pane="${paneId}"]`).getByLabel('Area actions',{exact:true}).click();
-    await page.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
-    await pw(page.locator(`[data-split-view="${viewId}"]`)).toHaveAttribute('data-floating','true');
-    await pw.poll(()=>page.evaluate(key=>JSON.parse(localStorage.getItem(key)??'null')?.pending??null,key)).toBeNull();
-   };
+   const detach=makeDetach(page,key);
    await detach('thread:thread-a','pane-main');await detach('thread:thread-b','right');
    const thirdView={id:'thread:thread-c',kind:'thread',binding:{authority:{kind:'local'},threadId:'thread-c',projectId:'project-a'}} as const;
    await host.issue('view.open',{paneId:'pane-main',view:thirdView});

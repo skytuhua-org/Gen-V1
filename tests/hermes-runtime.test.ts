@@ -460,19 +460,24 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
  }finally{await f.runtime.dispose();}
 },30_000);
 
+async function receiptTailHarness(f:Awaited<ReturnType<typeof fixture>>){
+ await f.runtime.start(run());
+ f.event('model_request',{sequence:1,inputIds:['input']});
+ const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+ const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+ const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+ await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+ const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+ const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+ return {session,receipts,readFileBytes,response,n,valid};
+}
+
 it('repairs a torn receipt tail before the next append under the same ownership',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // Seed a torn garbage tail before the first append; the write chain must
   // truncate it so old bytes never concatenate into a false interior row.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+'{"threadId":"tornfrag');
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -492,14 +497,7 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
  for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']}),JSON.stringify({threadId:'thread',accountId:'someone-else',inputIds:['foreign-account']})]){
   const f=await fixture();
   try{
-   await f.runtime.start(run());
-   f.event('model_request',{sequence:1,inputIds:['input']});
-   const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-   const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-   await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-   const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
-   const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+   const {receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
    await writeFile(receipts,valid+foreign);
    n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
    await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -515,16 +513,9 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
 it('reinstates a complete owner-valid unterminated tail instead of truncating it',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // A fully written row that lost only its terminator is complete content:
   // the repair reinstates the newline rather than discarding the receipt.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
