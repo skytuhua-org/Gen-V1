@@ -5,7 +5,7 @@ export const sameRunContext = (left: RunContext, right: RunContext) =>
 
 const retryDelaysMs = [25, 100] as const;
 
-export const pause = (ms: number) => new Promise<void>(resolve => {
+const pause = (ms: number) => new Promise<void>(resolve => {
   const timer = setTimeout(resolve, ms);
   timer.unref?.();
 });
