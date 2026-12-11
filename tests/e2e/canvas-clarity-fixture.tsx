@@ -1,5 +1,5 @@
 ﻿import {useEffect,useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {flushSync} from 'react-dom';
 import type {Thread} from '../../packages/contracts/index.ts';
 import type {CanvasLayout,PanelPlacement} from '../../packages/contracts/workspace.ts';
@@ -35,4 +35,4 @@ function Fixture(){
  window.__switchCanvas=(id:string)=>flushSync(()=>setActive(id));window.__canvasFixture={canvas,panels,saved:canvases};
  return <div style={{height:'100vh',display:'flex'}}><WorkspaceCanvas embedded={embedded} canvas={canvas} panels={panels} threads={threads} projects={[{id:'project',name:'Example project',authority:{kind:'local'},createdAt:'2026-11-04'}]} disabledKinds={[]} title={panel=>threads.find(thread=>thread.id===panel.binding.threadId)?.title??panel.id} renderBody={panel=><Body panel={panel}/>} detach={async()=>{window.__canvasDetachCalls=(window.__canvasDetachCalls??0)+1;}} setFilter={async filter=>setCanvases(current=>({...current,[owner]:{...current[owner],filter}}))} updatePanel={async(panel,patch)=>{window.__canvasPanelWrites??=[];window.__canvasPanelWrites.push({canvasId:owner,panelId:panel.id,patch});setPanelSets(current=>({...current,[owner]:current[owner].map(value=>value.id===panel.id?{...value,...patch}:value)}));}} updateViewport={async value=>{window.__canvasViewportWrites??=[];window.__canvasViewportWrites.push({canvasId:owner,...value});if(window.__delayFirstCanvasWrite&&window.__canvasViewportWrites.length===1)await new Promise<void>((resolve,reject)=>{window.__resolveCanvasWrite=resolve;window.__rejectCanvasWrite=()=>reject(new Error('Delayed viewport failure'));});setCanvases(current=>({...current,[owner]:{...current[owner],viewport:value}}));}}/></div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

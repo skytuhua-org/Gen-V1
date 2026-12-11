@@ -32,6 +32,7 @@ import {createAccountLoginFlows} from './account-login.ts';
 import {workspaceEvents} from './workspace-events.ts';
 import {applyNativeLayout,requestNativeClose,type NativeCloseOwner} from './layout-transaction.ts';
 import {createPersistenceQueue,reconcileSavedWindows} from './persistence.ts';
+import {createTerminalOutputSaver} from './terminal-output-save.ts';
 import {createMemoryExportDownloads} from './memory-export.ts';
 import {createSettingsExportDownloads} from './settings-export.ts';
 import {createThreadExportDownloads} from './thread-export.ts';
@@ -201,6 +202,7 @@ function secureBrowserSession(value:Session){
  const ready=(async()=>{const proxy=await (proxyPromise??=createBrowserProxy());await value.setProxy({mode:'fixed_servers',proxyRules:'http=127.0.0.1:'+proxy.port+';https=127.0.0.1:'+proxy.port,proxyBypassRules:'<-loopback>'});await value.closeAllConnections();})();configuredBrowserSessions.set(value,ready);return ready;
 }
 const memoryExports=createMemoryExportDownloads();
+const terminalOutputSave=createTerminalOutputSaver();
 const settingsExports=createSettingsExportDownloads(memoryExports);
 const threadExports=createThreadExportDownloads();
 function secureSessionDownloads(value:Session){memoryExports.guard(value);threadExports.guard(value);}
@@ -444,6 +446,7 @@ function registerIpc(){
   }});
  });
  handle(channels.memoryExport,(record,value)=>memoryExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
+ handle(channels.terminalOutputSave,(record,value)=>terminalOutputSave({window:record.window,kind:record.surface.kind,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.threadExport,(record,value)=>threadExports.export({contents:record.window.webContents,surface:record.surface,documentUrl:record.url,isCurrent:()=>!quitting&&!quitPending&&windows.get(record.id)===record&&!record.window.isDestroyed()&&record.ready},value));
  handle(channels.theme,(record,value)=>{const theme=nativeTitlebarTheme(value);if(process.platform==='win32')record.window.setTitleBarOverlay(theme);});
  handle(channels.spellcheck,(record,value)=>{if(record.surface.kind==='plugin')throw Error('This action is unavailable in a plug-in window.');const state=parseSpellcheckState(value),spellSession=record.window.webContents.session;spellSession.setSpellCheckerEnabled(state.enabled);const languages=resolveAppliedSpellcheckLanguages(state.language,app.getPreferredSystemLanguages(),spellSession.availableSpellCheckerLanguages,process.platform);if(state.enabled&&languages)spellSession.setSpellCheckerLanguages(languages);appliedSpellcheck=state;});

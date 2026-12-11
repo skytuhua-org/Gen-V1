@@ -218,7 +218,7 @@ export type StoredCaptureV1 = z.infer<typeof storedCaptureV1Schema>;
  * effect risk is never inferred harmless from page or model text (D05). */
 export type ControlActionClassification = 'CONSENTED' | 'REQUIRE_APPROVAL' | 'DENY';
 
-const CREDENTIAL_PARAMETER = /pass|secret|credential|token|pin|otp|2fa|cvv|card/i;
+export const CREDENTIAL_PARAMETER = /pass|secret|credential|token|pin|otp|2fa|cvv|card/i;
 export function classifyControlAction(action: ControlActionKind, redactedParameters: Record<string, unknown>): ControlActionClassification {
   if (action === 'CAPTURE' || action === 'CLICK' || action === 'KEYPRESS') return 'CONSENTED';
   if (action === 'TYPE') {

@@ -1,28 +1,26 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync } from 'node:fs';
-import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import {sha256Hex as digest} from './hashing.ts';
+import {packagedElectronBuildInput} from './electron-release-identity.ts';
+import {cachePinnedInput,replaceValidatedFile,runNativeProcess} from './native-build-utils.ts';
 
 const root = fileURLToPath(new URL('../', import.meta.url));
-import {PACKAGED_ELECTRON_VERSION,ELECTRON_HEADERS_INPUT,ELECTRON_NODE_LIB_INPUT} from './electron-release-identity.ts';
-const version = PACKAGED_ELECTRON_VERSION; // Packaged Electron — the addon must match its import lib, not Node's.
-const inputs = [
-  [ELECTRON_HEADERS_INPUT.name, ELECTRON_HEADERS_INPUT.sha256],
-  [ELECTRON_NODE_LIB_INPUT.name, ELECTRON_NODE_LIB_INPUT.sha256],
-] as const;
+// Packaged Electron — the addon must match its import lib, not Node's.
+const electronInput = packagedElectronBuildInput(join(root, 'package.json'));
+const inputs = [electronInput.headers, electronInput.nodeLib] as const;
 
 function run(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv = process.env) {
-  const result = spawnSync(file, args, { cwd, env, windowsHide: true, windowsVerbatimArguments: /[\\/]cmd\.exe$/i.test(file), stdio: 'inherit' });
-  if (result.error || result.status !== 0) throw Error('Windows control bridge compilation failed.');
+  runNativeProcess(file, args, cwd, env, 'Windows control bridge compilation failed.');
 }
 
 const stampPath = (artifact: string, cache: string) => join(cache, 'bridge-' + digest(resolve(artifact)) + '.json');
 async function controlBridgeInputs(source: string, script: string) {
   const [sourceBytes, scriptBytes] = await Promise.all([readFile(source), readFile(script)]);
-  return { version: 1, electron: version, platform: process.platform, arch: process.arch,
+  return { version: 1, electron: electronInput.version, platform: process.platform, arch: process.arch,
     sourceDigest: digest(sourceBytes), scriptDigest: digest(scriptBytes) };
 }
 
@@ -60,40 +58,41 @@ export async function buildWindowsControlBridge(outputDirectory = join(root, 'pa
   if (await controlBridgeCacheCurrent(artifact, source, script, cache)) return artifact;
   const compileInputs = await controlBridgeInputs(source, script);
   await mkdir(cache, { recursive: true });
-  for (const [name, sha256] of inputs) {
-    const target = join(cache, name.split('/').at(-1)!); let bytes: Buffer | undefined;
-    try { bytes = await readFile(target); } catch { /* Download only pinned public build inputs. */ }
-    if (!bytes || digest(bytes) !== sha256) {
-      const response = await fetch(`https://artifacts.electronjs.org/headers/dist/v${version}/${name}`);
-      if (!response.ok) throw Error('Pinned Electron build input is unavailable.');
-      bytes = Buffer.from(await response.arrayBuffer());
-      if (digest(bytes) !== sha256) throw Error('Electron build input checksum mismatch.');
-      await writeFile(target, bytes);
-    }
+  for (const input of inputs) {
+    await cachePinnedInput(join(cache, input.name.split('/').at(-1)!), input.url, input.sha256);
   }
-  run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-xzf', join(cache, inputs[0][0])], cache);
-  const include = join(cache, 'node_headers/include/node'), library = join(cache, 'node.lib');
-  if (!existsSync(join(include, 'node_api.h')) || !existsSync(library)) throw Error('Pinned Electron build inputs did not stage.');
-  const vswhere = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft Visual Studio/Installer/vswhere.exe');
-  const installation = existsSync(vswhere) ? spawnSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], { encoding: 'utf8', windowsHide: true }).stdout?.trim() : '';
-  if (!installation) throw Error('Windows control bridge build requires Visual Studio C++ Build Tools.');
-  const setup = join(installation, 'Common7/Tools/VsDevCmd.bat'), response = join(cache, 'compile-control-bridge.rsp'), output = artifact;
-  await mkdir(dirname(output), { recursive: true });
-  if ([setup, response, source, output, include, library, cache].some(path => /[\r\n"%&|<>^]/.test(path))) throw Error('Unsupported native build path.');
-  await writeFile(response, [
-    '/nologo', '/LD', '/EHsc', '/std:c++20', '/O2', '/MT', '/DNAPI_VERSION=8', '/DNODE_GYP_MODULE_NAME=windows_control_bridge',
-    `/I"${include}"`, `"${source}"`, `"${library}"`,
-    'windowsapp.lib', 'd3d11.lib', 'dxgi.lib', 'ole32.lib', 'dwmapi.lib', 'user32.lib', 'delayimp.lib',
-    // The addon loads inside Electron's main process: delay-load node.exe so the
-    // delay hook binds its imports to the host executable at load time.
-    '/link', '/DELAYLOAD:node.exe', `/OUT:"${output}"`,
-  ].join(' '));
-  run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/cmd.exe'), ['/d', '/s', '/c', `call "${setup}" -arch=x64 >nul && cl.exe @"${response}"`], cache, { ...process.env, PATH: dirname(vswhere) + ';' + process.env.PATH });
-  // Diagnostic only (Node host): developer PATH must not hide unstaged native
-  // DLL dependencies. The acceptance load is the installed Electron process.
-  run(process.execPath, ['-e', 'if(typeof require(process.argv[1]).pickWindow!=="function")process.exit(1)', output], cache, { ...process.env, PATH: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32') });
-  await recordControlBridgeBuild(output, source, script, cache, compileInputs);
-  return output;
+  const extract = await mkdtemp(join(cache, 'extract-')), compileDirectory = await mkdtemp(join(cache, 'compile-'));
+  try {
+    run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/tar.exe'), ['-xzf', join(cache, inputs[0].name), '-C', extract], extract);
+    const include = join(extract, 'node_headers/include/node'), library = join(cache, 'node.lib');
+    if (!existsSync(join(include, 'node_api.h')) || !existsSync(library)) throw Error('Pinned Electron build inputs did not stage.');
+    const vswhere = join(process.env['ProgramFiles(x86)'] ?? 'C:\\Program Files (x86)', 'Microsoft Visual Studio/Installer/vswhere.exe');
+    const installation = existsSync(vswhere) ? spawnSync(vswhere, ['-latest', '-products', '*', '-requires', 'Microsoft.VisualStudio.Component.VC.Tools.x86.x64', '-property', 'installationPath'], { encoding: 'utf8', windowsHide: true, timeout: 30_000 }).stdout?.trim() : '';
+    if (!installation) throw Error('Windows control bridge build requires Visual Studio C++ Build Tools.');
+    const setup = join(installation, 'Common7/Tools/VsDevCmd.bat'), response = join(compileDirectory, 'compile-control-bridge.rsp'), output = join(compileDirectory, 'windows-control-bridge.node');
+    if ([setup, response, source, output, include, library, cache].some(path => /[\r\n"%&|<>^]/.test(path))) throw Error('Unsupported native build path.');
+    await writeFile(response, [
+      '/nologo', '/LD', '/EHsc', '/std:c++20', '/O2', '/MT', '/DNAPI_VERSION=8', '/DNODE_GYP_MODULE_NAME=windows_control_bridge',
+      `/I"${include}"`, `"${source}"`, `"${library}"`,
+      'windowsapp.lib', 'd3d11.lib', 'dxgi.lib', 'ole32.lib', 'dwmapi.lib', 'user32.lib', 'delayimp.lib',
+      // The addon loads inside Electron's main process: delay-load node.exe so the
+      // delay hook binds its imports to the host executable at load time.
+      '/link', '/DELAYLOAD:node.exe', `/OUT:"${output}"`,
+    ].join(' '), { flag: 'wx' });
+    run(join(process.env.SystemRoot ?? 'C:\\Windows', 'System32/cmd.exe'), ['/d', '/s', '/c', `call "${setup}" -arch=x64 >nul && cl.exe @"${response}"`], compileDirectory, { ...process.env, PATH: dirname(vswhere) + ';' + process.env.PATH });
+    const postCompileInputs = await controlBridgeInputs(source, script);
+    if (JSON.stringify(postCompileInputs) !== JSON.stringify(compileInputs)) throw Error('Control bridge inputs changed during compilation; rebuild.');
+    // Diagnostic only (Node host): developer PATH must not hide unstaged native
+    // DLL dependencies. Validate the temporary artifact before replacing the
+    // existing trusted output. The acceptance load is the installed Electron process.
+    run(process.execPath, ['-e', 'if(typeof require(process.argv[1]).pickWindow!=="function")process.exit(1)', output], compileDirectory, { ...process.env, PATH: join(process.env.SystemRoot ?? 'C:\\Windows', 'System32') });
+    await replaceValidatedFile(artifact, await readFile(output));
+    await recordControlBridgeBuild(artifact, source, script, cache, compileInputs);
+    return artifact;
+  } finally {
+    await rm(extract, { recursive: true, force: true });
+    await rm(compileDirectory, { recursive: true, force: true });
+  }
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {

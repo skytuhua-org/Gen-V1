@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import {
   ARCHIVE_V1_LIMITS,
@@ -14,12 +13,20 @@ import {
   type ArchiveV1Document,
   type ImportAccessLinkV1,
   type ImportFieldReportV1,
-  type ImportIndexV1,
   type ImportPreviewV1,
   type ImportReceiptV1,
   type ImportStagingV1,
 } from '../contracts/session-branch.ts';
 import { digest, type Store } from '../storage/store.ts';
+import {
+  importOwnerKey,
+  receiptIdFor,
+  storedImportIndex,
+  storedImportReceipt,
+  storedImportStaging,
+  type ImportOwner,
+} from './history-import-state.ts';
+export type { ImportOwner } from './history-import-state.ts';
 
 /** ArchiveV1 inert import. Validation is pure and completes before any
  * Store write; publication is one atomic host command. Imported content is
@@ -27,53 +34,8 @@ import { digest, type Store } from '../storage/store.ts';
  * file effects. */
 
 const error = (code: string, message: string, details?: unknown) => new HarnessError(code, message, details);
-function invalidImportState(): never { throw error('IMPORT_STORE_INVALID', 'Durable import state is invalid.'); }
-function checkedImportState<T>(schema: { safeParse(value: unknown): { success: true; data: T } | { success: false } }, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidImportState();
-  return parsed.data;
-}
-function parseImportJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidImportState(); }
-}
-function importValue(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: parseImportJson(row.body)};
-}
-const legacyStagingSchema = importStagingV1Schema.extend({ scrubbed: z.boolean().optional() });
-type StoredImportStaging = Omit<ImportStagingV1, 'scrubbed'> & { scrubbed?: boolean };
-function storedImportStaging(store: Store, importId: string): StoredImportStaging | null {
-  const row = importValue(store, 'importStaging', importId);
-  if (!row) return null;
-  const staging = checkedImportState(legacyStagingSchema, row.value);
-  if (staging.importId !== importId || staging.owner.threadId !== row.threadId || staging.ownerKey !== importOwnerKey(staging.owner)) invalidImportState();
-  return staging;
-}
-function storedImportReceipt(store: Store, receiptId: string): ImportReceiptV1 | null {
-  const row = importValue(store, 'importReceipt', receiptId);
-  if (!row) return null;
-  const receipt = checkedImportState(importReceiptV1Schema, row.value);
-  if (receipt.receiptId !== receiptId || receipt.threadId !== row.threadId || receipt.receiptId !== receiptIdFor(receipt.ownerKey, receipt.digest)) invalidImportState();
-  return receipt;
-}
-function storedImportIndex(store: Store, importId: string, ownerThreadId: string): ImportIndexV1 | null {
-  const row = importValue(store, 'importIndex', importId);
-  if (!row) return null;
-  const index = checkedImportState(importIndexV1Schema, row.value);
-  if (index.importId !== importId || row.threadId !== ownerThreadId) invalidImportState();
-  return index;
-}
 const formatError = (reason: string, detail: string) =>
   error('IMPORT_FORMAT_ERROR', `ArchiveV1 import rejected: ${detail}`, { reason });
-
-export interface ImportOwner { threadId: string; projectId: string | null }
-// The durable owner is the exact destination thread plus its project at
-// commit time. Hashing the pair keeps ownerKey bounded for every schema-valid
-// thread/project id and prevents same-project threads from observing or
-// reusing one another's receipts.
-const importOwnerKey = (owner: ImportOwner): string => digest(['archive-owner-v1', owner.threadId, owner.projectId]);
-const receiptIdFor = (ownerKey: string, contentDigest: string) => `${ownerKey}:${contentDigest}`;
 
 /* ------------------------------------------------------------------ */
 /* Format admission                                                    */

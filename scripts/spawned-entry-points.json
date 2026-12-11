@@ -1,0 +1,197 @@
+{
+  "version": 1,
+  "entries": [
+    {
+      "path": "apps/server/main.ts",
+      "kind": "node-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/desktop-host.test.ts",
+        "tests/desktop-native.test.ts"
+      ],
+      "notes": "Desktop backend sidecar entry is constructed indirectly by nodeSidecarArguments and spawned by the desktop supervisor."
+    },
+    {
+      "path": "apps/web/src/pdf-draft.worker.ts",
+      "kind": "web-worker",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/pdf-draft-worker-v3.test.ts"
+      ],
+      "notes": "Browser worker is exercised through the pdf-draft owner lane; the entry is not imported by the test module graph."
+    },
+    {
+      "path": "packages/capabilities/pdf-worker.ts",
+      "kind": "node-worker-thread",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/pdf-worker.test.ts"
+      ],
+      "notes": "PDF worker is bootstrapped by eval source in packages/capabilities/pdf.ts."
+    },
+    {
+      "path": "packages/capabilities/sqlite-worker.mjs",
+      "kind": "node-worker-thread",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/capabilities.test.ts"
+      ],
+      "notes": "SQLite worker behavior is exercised through the database capability API."
+    },
+    {
+      "path": "packages/core/trusted-module-resolution-preload.ts",
+      "kind": "node-preload",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/runtime-pi.test.ts",
+        "tests/official-history-ownership.test.ts"
+      ],
+      "notes": "Trusted module-resolution preload is loaded through --import before spawned TypeScript entries."
+    },
+    {
+      "path": "packages/core/windows-appcontainer-launcher.cs",
+      "kind": "compiled-child-source",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/windows-appcontainer-host-wiring.test.ts",
+        "tests/windows-appcontainer-packaged-runtime.test.ts"
+      ],
+      "notes": "AppContainer launcher source is digest-bound into the approved launcher custody chain before the compiled launcher is spawned."
+    },
+    {
+      "path": "packages/core/windows-path-guard.cs",
+      "kind": "compiled-child-source",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/windows-path-guard-cache.test.ts"
+      ],
+      "notes": "C# source is compiled into the cached Windows path guard executable."
+    },
+    {
+      "path": "packages/core/windows-path-guard.ps1",
+      "kind": "powershell-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/windows-path-guard-cache.test.ts"
+      ],
+      "notes": "PowerShell fallback path guard is spawned by file-access when the compiled guard is unavailable."
+    },
+    {
+      "path": "packages/core/windows-service-worker.mjs",
+      "kind": "node-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/windows-supervisor-evidence-validation.test.ts",
+        "tests/background-work-v3.test.ts"
+      ],
+      "notes": "Windows task-scheduler service worker script is copied into job directories and executed by the scheduled task."
+    },
+    {
+      "path": "packages/integrations/promptfoo-provider.mjs",
+      "kind": "integration-child-module",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/integration-mcp.test.ts"
+      ],
+      "notes": "Promptfoo native evaluation loads this provider module inside the integration child rather than through the test module graph."
+    },
+    {
+      "path": "packages/integrations/python-entry.py",
+      "kind": "python-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/integrations.test.ts",
+        "tests/integration-host.test.ts"
+      ],
+      "notes": "Python MCP integrations are launched through this fixed Python entry by the integration manager."
+    },
+    {
+      "path": "packages/runtime-hermes/acp-server.ts",
+      "kind": "node-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/hermes-acp-server.test.ts"
+      ],
+      "notes": "Hermes ACP bridge is launched by the Python worker through the host-provided acpCommand/acpArgs."
+    },
+    {
+      "path": "packages/runtime-hermes/worker.py",
+      "kind": "python-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/hermes-client.test.ts",
+        "tests/hermes-runtime.test.ts"
+      ],
+      "notes": "Hermes Python worker is spawned by packages/runtime-hermes/client.ts."
+    },
+    {
+      "path": "packages/runtime-login/index.ts",
+      "kind": "node-child-process",
+      "coverage": "direct",
+      "evidence": [
+        "tests/connection-login.test.ts",
+        "tests/desktop-auth-launcher.test.ts"
+      ],
+      "notes": "Desktop subscription sign-in constructs this runtime entry indirectly through desktopSignInArguments; its argument parsing is directly tested."
+    },
+    {
+      "path": "packages/runtime-official/cursor-worker.ts",
+      "kind": "node-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/cursor-worker.test.ts",
+        "tests/official-runtime-cursor-integration.test.ts"
+      ],
+      "notes": "Cursor SDK worker is spawned by officialRuntimeCommand."
+    },
+    {
+      "path": "packages/runtime-official/history-command.ts",
+      "kind": "node-child-process",
+      "coverage": "direct",
+      "evidence": [
+        "tests/history-receipts.test.ts",
+        "tests/official-claude-history-encoding.test.ts"
+      ],
+      "notes": "Official Claude history child is a thin wrapper; receipt projection is directly unit-tested."
+    },
+    {
+      "path": "packages/runtime-pi/worker.ts",
+      "kind": "node-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/runtime-pi.test.ts"
+      ],
+      "notes": "Pi runtime worker is spawned through packages/runtime-pi/index.ts."
+    },
+    {
+      "path": "packages/runtime/python-program-supervisor.py",
+      "kind": "python-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/python-program-backend-v3.test.ts",
+        "tests/python-program-integration-v3.test.ts"
+      ],
+      "notes": "Python program supervisor is spawned directly before it launches the confined worker."
+    },
+    {
+      "path": "packages/runtime/python-program-worker.py",
+      "kind": "python-child-process",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/python-program-backend-v3.test.ts",
+        "tests/python-program-integration-v3.test.ts"
+      ],
+      "notes": "Confined Python program worker is launched inside the bubblewrap sandbox."
+    },
+    {
+      "path": "packages/runtime/tool-program-worker-child.mjs",
+      "kind": "node-worker-thread",
+      "coverage": "launcher",
+      "evidence": [
+        "tests/tool-program-backend-v3.test.ts",
+        "tests/tool-program-v3.test.ts"
+      ],
+      "notes": "QuickJS worker-thread child is exercised through the tool-program executor."
+    }
+  ]
+}
