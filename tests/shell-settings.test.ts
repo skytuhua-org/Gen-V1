@@ -57,7 +57,7 @@ describe('pinned T3 settings inventory', () => {
   });
   it('retains the historical inventory as evidence and exposes supported consolidated navigation', () => {
     expect(T3_SETTINGS_ROWS).toHaveLength(137);
-    expect(SETTINGS_SECTIONS).toHaveLength(12);
+    expect(SETTINGS_SECTIONS).toHaveLength(13);
     expect(SETTINGS_ROWS.find(row=>row.id==='harness-integrations')).toMatchObject({section:'skills',title:'Bundled integrations'});
     expect(SETTINGS_SECTIONS).toContainEqual(['skills', 'Skills & Integrations']);
     expect(SETTINGS_ROWS.find(row => row.id === 'harness-skills')).toMatchObject({section:'skills',title:'Skills & learning'});

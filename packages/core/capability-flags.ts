@@ -47,7 +47,7 @@ type M02FlagKey = (typeof M02_FLAG_KEYS)[number];
 
 // M04 flag set: context compiler observation, progressive tool disclosure and
 // loss-aware compaction gates.
-export const M04_FLAG_KEYS = ["context.compilerV1", "tools.deferredV1", "context.lossAwareCompactionV1", "context.precomputeExperimentV1"] as const;
+export const M04_FLAG_KEYS = ["context.compilerV1", "tools.deferredV1", "context.lossAwareCompactionV1", "context.precomputeExperimentV1", "context.autoCompactionV1", "tools.grantAwareSurfaceV1"] as const;
 type M04FlagKey = (typeof M04_FLAG_KEYS)[number];
 
 // M08 flag set: managed-workspace lifecycle. All default false and only the
@@ -179,6 +179,8 @@ const hostDefinitions: readonly CapabilityFlagDefinition[] = [
   { key: "models.newTaskProfilesV1", owner: "m11", description: "Operator-approved static task-role routing applied only at new-task creation." },
   { key: "tools.deferredV1", owner: "m04", description: "Progressive tool schema disclosure." },
   { key: "context.lossAwareCompactionV1", owner: "m04", description: "Loss-aware native compaction." },
+  { key: "context.autoCompactionV1", owner: "m04", description: "Cost-driven automatic compaction triggering; off until trigger custody and memory-preservation evidence pass." },
+  { key: "tools.grantAwareSurfaceV1", owner: "m04", description: "Filter shipped host tool schemas by the resource grants present in the input; grant-bound tools without any matching grant can never execute." },
   { key: "context.precomputeExperimentV1", owner: "m04", description: "Experimental summary precomputation." },
   { key: "sessions.branchV1", owner: "m14", description: "Immutable Inspect captures and explicitly labeled quoted-context new tasks; native fork stays unsupported by the tested task adapters." },
   { key: "sessions.inertImportV1", owner: "m14", description: "Strict ArchiveV1 inert history imports: staged validation, owner-bound dedup and atomic publication." },

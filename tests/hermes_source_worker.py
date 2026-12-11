@@ -12,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,6 +68,13 @@ def scripted_acp() -> None:
                 content = "Project instructions: first=" + str(int(first)) + ", second=" + str(int(second))
             elif "SCOPED_RECEIPT_FIXTURE" in prompt:
                 content = "receipt sees original=" + str(int("SCOPED_WRITE_FIXTURE" in prompt))
+            elif "SCOPED_WRITE_LOOP_FIXTURE" in prompt:
+                if "scoped-read-result" in prompt:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-prepare-loop", "type": "function", "function": {"name": "file_replace_prepare", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"})}}) + '</tool_call>'
+                else:
+                    content = '<tool_call>' + json.dumps({"id": "scoped-read-loop", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"resourceId": "project", "path": "src/solve.mjs"})}}) + '</tool_call>'
+            elif "SCOPED_TEST_LOOP_FIXTURE" in prompt:
+                content = '<tool_call>' + json.dumps({"id": "scoped-test-loop", "type": "function", "function": {"name": "repository_test_prepare", "arguments": json.dumps({"resourceId": "project", "testFile": "tests/public.test.mjs"})}}) + '</tool_call>'
             elif "SCOPED_WRITE_FIXTURE" in prompt:
                 if "scoped-prepare-result" in prompt:
                     content = "unexpected scoped final"
@@ -91,9 +99,11 @@ def scripted_acp() -> None:
                     "acpPreamble": "active ACP agent backend" in prompt,
                     "toolContract": "Available tools (OpenAI function schema)." in prompt or "Tools; emit only <tool_call>" in prompt,
                     "compactToolContract": "Tools; emit only <tool_call>" in prompt,
-                    "compactToolSchema": "host_gate(...): A fixture gate" in prompt,
+                    "compactToolSchema": "host_gate(path:string; edits:{find:string len1..100000; replace:string len<=100000}[] items1..100): A fixture gate" in prompt,
                     "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
                     "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
+                    "stableContinuationHeader": "Conversation transcript (continue from the latest user request):" in prompt,
+                    "trailingContinuationInstruction": prompt.rstrip().endswith("Continue the conversation from the latest user request."),
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -155,6 +165,32 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), '')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
 
+    def test_incremental_prose_with_ordinary_braces_streams_before_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('if (x) {')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) ')
+        out.extend(parser.feed('x}'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) {x}')
+        self.assertEqual(parser.flush(), [])
+
+    def test_template_braces_stream_without_waiting_for_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('template {na')
+        out.extend(parser.feed('me} done'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'template {name} done')
+        self.assertEqual(parser.flush(), [])
+
+    def test_ordinary_brace_text_does_not_hide_a_later_bare_tool_call(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse(['ordinary {name} ', call[:24], call[24:], ' after'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'ordinary {name}  after')
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_protocol_buffer_cap_still_rejects_oversized_unterminated_input(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        with self.assertRaisesRegex(ValueError, 'bounded limit'):
+            parser.feed('{"id":"' + ('x' * (1024 * 1024)))
+
     def test_terminal_complete_tool_json_recovers_missing_close_delimiter(self):
         body = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": json.dumps({"path": "scenario.json"})}})
         out = self.parse(['safe <tool_call>' + body])
@@ -164,18 +200,57 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertEqual(calls[0].function.name, 'repository_read')
         self.assertEqual(calls[0].function.arguments, '{"path": "scenario.json"}')
 
+    def test_final_tool_json_recovers_unambiguous_missing_object_closers(self):
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_patch_prepare", "arguments": {"path": "src/index.mjs", "edits": [{"find": "old", "replace": "new"}]}}})
+        missing_closers = body[:-2]
+        closed = self.parse(['safe <tool_call>' + missing_closers + '</tool_call>after'])
+        closed_calls = [value for kind, value in closed if kind == 'tool_call']
+        self.assertEqual(len(closed_calls), 1)
+        self.assertEqual(closed_calls[0].function.name, 'file_patch_prepare')
+        self.assertEqual(json.loads(closed_calls[0].function.arguments)['edits'][0]['replace'], 'new')
+        self.assertEqual(''.join(value for kind, value in closed if kind == 'text'), 'safe after')
+        unclosed_delimiter = self.parse(['safe <tool_call>' + missing_closers])
+        unclosed_calls = [value for kind, value in unclosed_delimiter if kind == 'tool_call']
+        self.assertEqual(len(unclosed_calls), 1)
+        self.assertEqual(unclosed_calls[0].function.name, 'file_patch_prepare')
+        embedded_body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": {"path": "src/index.mjs", "content": "literal </tool_call> text"}}})
+        embedded = self.parse(['safe <tool_call>' + embedded_body[:-2] + '</tool_call>after'])
+        embedded_calls = [value for kind, value in embedded if kind == 'tool_call']
+        self.assertEqual(len(embedded_calls), 1)
+        self.assertIn('literal </tool_call> text', json.loads(embedded_calls[0].function.arguments)['content'])
+        self.assertEqual(''.join(value for kind, value in embedded if kind == 'text'), 'safe after')
+
     def test_missing_close_delimiter_does_not_recover_malformed_or_nonterminal_json(self):
         valid = json.dumps({"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}})
         nonterminal = self.parse(['safe <tool_call>' + valid + ' trailing'])
         self.assertEqual(''.join(value for kind, value in nonterminal if kind == 'text'), 'safe ')
         self.assertFalse([value for kind, value in nonterminal if kind == 'tool_call'])
-        incomplete = self.parse(['safe <tool_call>' + valid[:-1]])
-        self.assertEqual(''.join(value for kind, value in incomplete if kind == 'text'), 'safe ')
-        self.assertFalse([value for kind, value in incomplete if kind == 'tool_call'])
+        missing_value = self.parse(['safe <tool_call>' + valid[:valid.index('"arguments"')] + '"arguments":'])
+        self.assertEqual(''.join(value for kind, value in missing_value if kind == 'text'), 'safe ')
+        self.assertFalse([value for kind, value in missing_value if kind == 'tool_call'])
         invalid_call = valid.replace('"repository_read"', '7')
         malformed = self.parse(['safe <tool_call>' + invalid_call])
         self.assertEqual(''.join(value for kind, value in malformed if kind == 'text'), 'safe ')
         self.assertFalse([value for kind, value in malformed if kind == 'tool_call'])
+
+    def test_missing_close_delimiter_rejects_wrapped_tool_call_envelopes(self):
+        call = {"id": "x", "type": "function", "function": {"name": "repository_read", "arguments": "{}"}}
+        for body in (json.dumps([call]), json.dumps({"tool_calls": [call]})):
+            out = self.parse(['safe <tool_call>' + body])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_tool_example_inside_quoted_replacement_does_not_break_xml_call(self):
+        example = '<tool_call>{"id":"demo","type":"function","function":{"name":"example","arguments":"{}"}}</tool_call>'
+        arguments = json.dumps({"path": "src/solve.mjs", "content": "replace with " + example})
+        body = json.dumps({"id": "x", "type": "function", "function": {"name": "file_replace_prepare", "arguments": arguments}})
+        for close in ('', '</tool_call>'):
+            out = self.parse(['safe <tool_call>' + body + close])
+            self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'safe ')
+            calls = [value for kind, value in out if kind == 'tool_call']
+            self.assertEqual(len(calls), 1)
+            self.assertEqual(calls[0].function.name, 'file_replace_prepare')
+            self.assertEqual(calls[0].function.arguments, arguments)
 
     def test_tag_prefix_inside_incomplete_json_string_is_not_dropped(self):
         out = self.parse(['ordinary {"a":"<', '", "b":1} after'])
@@ -196,6 +271,645 @@ class ACPStreamParserFixture(unittest.TestCase):
         out = self.parse([raw[:18], raw[18:]])
         self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
         self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_nested_tool_call_json_example_remains_public_across_chunks(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + '} done'
+        pieces = [raw[index:index + 7] for index in range(0, len(raw), 7)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_nested_function_json_example_without_id_remains_public_across_chunks(self):
+        nested = json.dumps({"function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + '} done'
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_bare_tool_call_after_invalid_brace_prose_in_same_chunk_is_not_lost(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('if (x) { then ' + call[:24])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'if (x) { then ')
+        out.extend(parser.feed(call[24:]))
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+        self.assertEqual(parser.flush(), [])
+
+    def test_invalid_quoted_brace_example_streams_without_waiting_for_eof(self):
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = parser.feed('example {"foo",')
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'example {"foo",')
+        out.extend(parser.feed(' after'))
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'example {"foo", after')
+        self.assertEqual(parser.flush(), [])
+
+    def test_nested_tool_call_inside_trailing_comma_example_remains_public(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        raw = 'example {"outer":' + nested + ',} done'
+        pieces = [raw[index:index + 7] for index in range(0, len(raw), 7)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_envelope_is_withheld_as_protocol(self):
+        malformed = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"},}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_function_envelope_without_id_is_withheld_as_protocol(self):
+        malformed = '{"type":"function","function":{"name":"skill_view","arguments":"{}"},}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_colon_after_id_is_withheld(self):
+        malformed = '{"id" "x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_unquoted_type_value_is_withheld(self):
+        malformed = '{"id":"x","type":function,"function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_colon_before_type_value_is_withheld(self):
+        malformed = '{"type" "function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_type_identifier_example_remains_public(self):
+        example = '{"type": functionName}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_split_open_function_identifier_example_is_released_once_disproven(self):
+        example = '{"type": functionName, "note": "open example"\n'
+        raw = example + 'explanation follows'
+        cut = raw.index('fun') + 2
+        out = self.parse([raw[:cut], raw[cut:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_typescript_optional_function_key_example_remains_public(self):
+        example = '{"type":"function","function"?: Handler}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_typescript_optional_function_key_with_comment_example_remains_public(self):
+        example = '{"type":"function","function"/* optional */?: Handler}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_quoted_function_method_example_remains_public(self):
+        example = '{"type":"function","function"(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_function_expression_with_comment_before_colon_remains_public(self):
+        example = '{"type":"function","function"/* handler */: function(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_named_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function handler(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_generator_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function* handler(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_unicode_named_function_expression_value_example_remains_public(self):
+        example = '{"type":"function","function": function gérer(value) { return value; }}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_javascript_function_expression_streamed_comment_example_remains_public(self):
+        example = '{"type":"function","function": function /* leading note */ handler(value) { return value; }}'
+        cut = example.index('/*') + 5
+        out = self.parse([example[:cut], example[cut:]])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_function_key_is_withheld(self):
+        for malformed in (
+            '{"type":"function" , }',
+            '{"id":"x","type":"function" , }',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_orphan_function_tail_is_withheld_across_chunks(self):
+        malformed = '{"id":"x","type":"function" , } "function":{"name":"skill_view","arguments":"{}"}'
+        piece_sets = [[malformed + ' answer']]
+        piece_sets.append([malformed[index:index + 5] for index in range(0, len(malformed), 5)] + [' answer'])
+        for pieces in piece_sets:
+            with self.subTest(piece_count=len(pieces)):
+                out = self.parse(pieces)
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_valid_bare_call_after_malformed_object_still_dispatches(self):
+        malformed = '{"id":"x","type":"function" , }'
+        valid = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for pieces in ([malformed + ' ' + valid], [malformed, ' ' + valid], [malformed + ' ', valid]):
+            with self.subTest(pieces=pieces):
+                out = self.parse(pieces)
+                self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+                self.assertNotIn(valid, ''.join(value for kind, value in out if kind == 'text'))
+
+    def test_prose_beginning_with_function_word_after_malformed_object_remains_public(self):
+        malformed = '{"id":"x","type":"function" , }'
+        for prose in (
+            '"function" means ordinary prose',
+            '"function": ordinary prose',
+        ):
+            with self.subTest(prose=prose):
+                out = self.parse([malformed + ' ' + prose])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' ' + prose)
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_orphan_function_tail_is_withheld_when_initial_close_ends_a_chunk(self):
+        initial = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":"{}"}'
+        out = self.parse([initial, tail + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_orphan_function_array_tail_never_dispatches_nested_bare_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for connector in (' "function":', ' , "function":'):
+            with self.subTest(connector=connector):
+                out = self.parse([malformed + connector + '[' + nested + '] answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_orphan_function_tail_mismatched_close_does_not_swallow_reply(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":["{}"}'
+        valid = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        sample = malformed + tail + ' visible answer ' + valid
+        for pieces in ([sample], [sample[:len(malformed) + 20], sample[len(malformed) + 20:]]):
+            with self.subTest(piece_count=len(pieces)):
+                out = self.parse(pieces)
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_mismatched_orphan_array_tail_still_suppresses_nested_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        nested = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        sample = malformed + ' "function":{"name":"skill_view","arguments":[{}}, ' + nested + '] visible answer ' + valid
+        for pieces in ([sample], [sample[:len(malformed) + 20], sample[len(malformed) + 20:]]):
+            with self.subTest(piece_count=len(pieces)):
+                out = self.parse(pieces)
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                calls = [value for kind, value in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_orphan_function_object_unmatched_bracket_does_not_swallow_reply(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":"{}"]'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        sample = malformed + tail + ' visible answer ' + valid
+        out = self.parse([sample])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_balanced_orphan_function_value_does_not_capture_comma_prose_or_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for suffix, expected_text, expected_calls in ((', ordinary prose', ', ordinary prose', 0), (', ' + valid, ', ', 1)):
+            with self.subTest(suffix=suffix):
+                out = self.parse([malformed + tail + suffix])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), expected_text)
+                self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), expected_calls)
+
+    def test_quoted_reply_after_damaged_orphan_function_value_remains_public(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view","arguments":["{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + tail + ' "quoted reply" ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' "quoted reply" ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_stray_bracket_does_not_expose_remaining_orphan_tool_fields(self):
+        malformed = '{"id":"x","type":"function" , }'
+        tail = ' "function":{"name":"skill_view",] "arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + tail + ' visible answer ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_balanced_orphan_value_suppresses_envelope_suffix_fields(self):
+        malformed = '{"id":"x","type":"function" , }'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for tail in (
+            ' "function":{"name":"skill_view","arguments":"{}"}} "id":"x"',
+            ' "function":{"name":"skill_view","arguments":"{}"},"id":"x"',
+        ):
+            with self.subTest(tail=tail):
+                out = self.parse([malformed + tail + ' visible answer ' + valid])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                calls = [value for kind, value in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_damaged_object_root_comma_still_allows_following_bare_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + '} , ' + valid])
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_unmatched_brace_interrupted_orphan_array_suppresses_following_entry(self):
+        malformed = '{"id":"x","type":"function" , }'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' "function":[{}}, ' + bad + '] visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_unresolved_malformed_object_keeps_orphan_object_and_array_tails_closed(self):
+        malformed = '{"type":"function","function": function /* unterminated }'
+        nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for tail in (' "function":[' + nested + '] answer', ' "function":' + nested + ' answer'):
+            for parts in ((malformed + tail,), (malformed, tail)):
+                with self.subTest(tail=tail, parts=len(parts)):
+                    out = self.parse(parts)
+                    self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                    self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_interrupted_array_close_retires_continuation_and_preserves_reply(self):
+        malformed = '{"id":"x","type":"function" , }'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' "function":[{}}, ] , visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' , visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_labeled_commented_code_example_keeps_nested_tool_shape_inert(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for value in (
+            '{ /* comment */ "x": ' + bad + ' }',
+            '{ // comment\n "x": ' + bad + ' }',
+            '{ /* } */ "x": ' + bad + ' }',
+        ):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + ' visible answer ' + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value + ' visible answer ')
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_comment_carrying_orphan_function_tail_stays_closed(self):
+        malformed = '{"type":"function","function": function /* unterminated }'
+        nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for tail in (
+            ' /*x*/"function":[' + nested + '] answer',
+            ' //x\n"function":[' + nested + '] answer',
+            ' /*x*/"function"/*x*/:/*x*/[' + nested + '] answer',
+        ):
+            for parts in ((malformed + tail,), (malformed, tail)):
+                with self.subTest(tail=tail, parts=len(parts)):
+                    parser = self.worker_module.ACPStreamParser(self.extract)
+                    out = []
+                    for part in parts:
+                        out.extend(parser.feed(part))
+                    out.extend(parser.flush())
+                    self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ' answer')
+                    self.assertFalse([item for kind, item in out if kind == 'tool_call'])
+
+    def test_slash_led_labeled_brace_prose_does_not_hide_later_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for value in ('{/usr/bin visible answer ', '{ /usr/bin visible answer '):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value)
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_unquoted_url_inside_labeled_example_does_not_hide_later_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for value in (
+            '{"x": http://example.com/a} visible answer ',
+            '{"x":// { comment\n} visible answer ',
+            '{"x":// { comment\n "y":1 } visible answer ',
+        ):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value)
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_inner_interrupted_array_close_does_not_expose_outer_entries(self):
+        malformed = '{"id":"x","type":"function" , }'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' "function":[{}}, [{}}, ] , ' + bad + '] visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_non_json_labeled_brace_prose_does_not_hide_later_valid_call(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + ', "Result": {not json visible answer ' + good])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "Result": {not json visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_labeled_json_examples_after_orphan_are_public_but_inert(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        bad = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        unbalanced_string_bad = bad.replace('"{}"', '"{unclosed"')
+        for value in ('[' + bad + ']', bad, unbalanced_string_bad):
+            with self.subTest(value=value):
+                out = self.parse([malformed + orphan + ', "Result": ' + value + ' visible answer ' + good])
+                self.assertEqual(''.join(item for kind, item in out if kind == 'text'), ', "Result": ' + value + ' visible answer ')
+                calls = [item for kind, item in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_unconfirmed_comma_quoted_reply_is_released_at_stream_end(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        out = self.parse([malformed + orphan + ', "quoted reply"'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "quoted reply"')
+
+    def test_ordinary_quoted_label_after_orphan_comma_remains_public(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        out = self.parse([malformed + orphan + ', "Result": visible answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "Result": visible answer')
+
+    def test_exact_orphan_envelope_keys_after_comma_remain_suppressed(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        for key in ('id', 'type', 'function', 'name', 'arguments'):
+            with self.subTest(key=key):
+                out = self.parse([malformed + orphan + ',"' + key + '":"x" visible answer ' + valid])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+                calls = [value for kind, value in out if kind == 'tool_call']
+                self.assertEqual(len(calls), 1)
+                self.assertEqual(calls[0].id, 'good')
+
+    def test_direct_orphan_envelope_key_without_comma_remains_suppressed(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + ' "id":"x" visible answer ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_scalar_orphan_envelope_value_does_not_drop_following_protocol_key(self):
+        malformed = '{"id":"x","type":"function" , }'
+        orphan = ' "function":{"name":"skill_view","arguments":"{}"}'
+        valid = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + orphan + ',"id":123,"type":"function" visible answer ' + valid])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' visible answer ')
+        calls = [value for kind, value in out if kind == 'tool_call']
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(calls[0].id, 'good')
+
+    def test_incomplete_orphan_tail_probe_is_released_at_stream_end(self):
+        malformed = '{"id":"x","type":"function" , }'
+        out = self.parse([malformed + ', "fun'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ', "fun')
+
+    def test_unicode_escaped_orphan_function_key_stays_closed_and_chunk_invariant(self):
+        malformed = '{"id":"x","type":"function" , }'
+        slash = chr(92)
+        spellings = [
+            slash + 'u0066unction',
+            'f' + slash + 'u0075nction',
+            'functio' + slash + 'u006E',
+            slash + 'u0066' + slash + 'u0075' + slash + 'u006e' + slash + 'u0063' + slash + 'u0074' + slash + 'u0069' + slash + 'u006f' + slash + 'u006e',
+        ]
+        nested = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+
+        def shape(out):
+            return (
+                ''.join(value for kind, value in out if kind == 'text'),
+                [value.id for kind, value in out if kind == 'tool_call'],
+            )
+
+        expected = (' visible answer ', ['good'])
+        samples = [malformed + ' "' + escaped + '":[' + nested + '] visible answer ' + good for escaped in spellings]
+        for sample in samples:
+            with self.subTest(sample=sample):
+                self.assertEqual(shape(self.parse([sample])), expected)
+            for width in (1, 2, 3, 5, 7, 11, 64):
+                pieces = [sample[index:index + width] for index in range(0, len(sample), width)]
+                with self.subTest(sample=sample, width=width):
+                    self.assertEqual(shape(self.parse(pieces)), expected)
+        for sample in (samples[0], samples[-1]):
+            for cut in range(1, len(sample)):
+                with self.subTest(sample=sample, cut=cut):
+                    self.assertEqual(shape(self.parse([sample[:cut], sample[cut:]])), expected)
+
+    def test_tail_probe_whitespace_run_is_not_quadratic_even_when_split(self):
+        malformed = '{"id":"x","type":"function" , }'
+        pieces = [' ' * 50 for _ in range(1000)]
+        started = time.perf_counter()
+        out = self.parse([malformed] + pieces + ['ordinary'])
+        elapsed = time.perf_counter() - started
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' ' * 1000 * 50 + 'ordinary')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+        self.assertLess(elapsed, 2.0)
+
+    def test_tail_probe_output_is_chunk_boundary_invariant(self):
+        malformed = '{"id":"x","type":"function" , }'
+        unresolved_malformed = '{"type":"function","function": function /* unterminated }'
+        unresolved_nested = '{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        bad_call = '{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        good_call = '{"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        samples = [
+            malformed + ' "function":[{}}, [{}}, ] , ' + bad_call + '] visible answer ' + good_call,
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": { /* } */ "x": ' + bad_call + ' } visible answer ' + good_call,
+            unresolved_malformed + ' "function":[' + unresolved_nested + '] answer',
+            unresolved_malformed + ' "function":' + unresolved_nested + ' answer',
+            unresolved_malformed + ' /*x*/"function":[' + unresolved_nested + '] answer',
+            unresolved_malformed + ' //x\n"function":[' + unresolved_nested + '] answer',
+            unresolved_malformed + ' /*x*/"function"/*x*/:/*x*/[' + unresolved_nested + '] answer',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {/usr/bin visible answer ' + good_call,
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"x": http://example.com/a} visible answer ' + good_call,
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"x":// { comment\n} visible answer ' + good_call,
+            malformed + ' "function" means ordinary prose',
+            malformed + ' "function": ordinary prose',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"} answer',
+            malformed + ' "function":[{"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}] answer',
+            malformed + ' {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":["{}"} visible answer {"id":"y","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":[{}}, {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":["{}"} "quoted reply" {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view",] "arguments":"{}"} visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}} "id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"},"id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}} , {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "quoted reply"',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": visible answer',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"} "id":"x" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"},"id":123,"type":"function" visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":[{}}, {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": [{"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}}] visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {"id":"bad","type":"function","function":{"name":"skill_view","arguments":"{}"}} visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":[{}}, ] , visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ' "function":{"name":"skill_view","arguments":"{}"}, "Result": {not json visible answer {"id":"good","type":"function","function":{"name":"skill_view","arguments":"{}"}}',
+            malformed + ', "fun',
+        ]
+        def shape(out):
+            return (
+                ''.join(value for kind, value in out if kind == 'text'),
+                len([value for kind, value in out if kind == 'tool_call']),
+            )
+        for sample in samples:
+            expected = shape(self.parse([sample]))
+            for cut in range(1, len(sample)):
+                with self.subTest(sample=sample, cut=cut):
+                    self.assertEqual(shape(self.parse([sample[:cut], sample[cut:]])), expected)
+
+    def test_malformed_bare_protocol_bare_function_keyword_value_is_withheld(self):
+        for malformed in (
+            '{"id":"x","type":"function","function": function}',
+            '{"id":"x","type":"function","function": function,}',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_type_marker_after_closed_id_example_does_not_hide_the_example(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        example = '{"id" "x"} '
+        out = self.parse([example + call])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_nested_type_marker_inside_id_example_does_not_hide_the_example(self):
+        example = '{"id" "x","nested":{"type":"function","function":{"name":"skill_view"}}}'
+        out = self.parse([example])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), example)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_colon_after_function_key_is_withheld(self):
+        malformed = '{"id":"x","type":"function","function" {"name":"skill_view","arguments":"{}"}}'
+        out = self.parse([malformed + ' answer'])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_missing_function_value_is_withheld(self):
+        for malformed in (
+            '{"id":"x","type":"function","function"}',
+            '{"id":"x","type":"function","function":}',
+        ):
+            with self.subTest(malformed=malformed):
+                out = self.parse([malformed + ' answer'])
+                self.assertEqual(''.join(value for kind, value in out if kind == 'text'), ' answer')
+                self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_split_before_function_key_never_leaks(self):
+        malformed = '{"id" "x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for index in range(0, len(malformed), 4):
+            out.extend(parser.feed(malformed[index:index + 4]))
+        out.extend(parser.feed('plain answer'))
+        out.extend(parser.flush())
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'plain answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_malformed_bare_protocol_never_leaks_across_chunks(self):
+        malformed = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"},}'
+        parser = self.worker_module.ACPStreamParser(self.extract)
+        out = []
+        for index in range(0, len(malformed), 5):
+            out.extend(parser.feed(malformed[index:index + 5]))
+        out.extend(parser.feed('plain answer'))
+        out.extend(parser.flush())
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), 'plain answer')
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_bare_tool_call_after_malformed_quoted_example_in_same_chunk_still_runs(self):
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        malformed = 'example {"foo",} '
+        out = self.parse([malformed + call])
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), malformed)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
+
+    def test_python_set_starting_with_protocol_words_remains_public(self):
+        raw = 'use {"id", "type"} literally'
+        pieces = [raw[index:index + 4] for index in range(0, len(raw), 4)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), raw)
+        self.assertFalse([value for kind, value in out if kind == 'tool_call'])
+
+    def test_early_invalid_nested_example_remains_public_and_later_call_runs_across_chunks(self):
+        nested = json.dumps({"id": "nested", "type": "function", "function": {"name": "skill_view", "arguments": "{}"}})
+        call = '{"id":"x","type":"function","function":{"name":"skill_view","arguments":"{}"}}'
+        malformed = 'example {"outer" 1,' + nested + '} '
+        raw = malformed + call
+        pieces = [raw[index:index + 5] for index in range(0, len(raw), 5)]
+        out = self.parse(pieces)
+        self.assertEqual(''.join(value for kind, value in out if kind == 'text'), malformed)
+        self.assertEqual(len([value for kind, value in out if kind == 'tool_call']), 1)
 
     def test_malformed_closed_tool_block_is_withheld_without_swallowing_answer(self):
         raw = '<tool_call>{"id":"x","type":"function","function":{"arguments":"{}"}}</tool_call>answer'
@@ -268,6 +982,12 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertNotEqual(persistence_failure['turn_exit_reason'], 'prepared_operation_handoff')
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result({'messages': [dict(assistant), dict(prepared)], 'turn_exit_reason': 'session_persistence_failed', 'failed': True}))
 
+        patch_prepared = {'role': 'tool', 'tool_name': 'file_patch_prepare', 'content': json.dumps({'id': 'operation-patch', 'kind': 'file.replace', 'status': 'prepared'})}
+        patch_result = {'messages': [dict(assistant), patch_prepared], 'turn_exit_reason': 'pending_tool_result', 'failed': True,
+                        'interrupted': False, 'partial': False, 'completed': False, 'final_response': ''}
+        self.assertTrue(self.worker_module.canonicalize_scoped_prepared_result(patch_result))
+        self.assertEqual(patch_result['final_response'], handoff)
+
         completion = 'The approved replacement is written.'
         receipt_continuation = {'messages': [
             {'role': 'user', 'content': 'repair the file'}, dict(assistant), dict(prepared),
@@ -302,6 +1022,99 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertFalse(self.worker_module.canonicalize_scoped_prepared_result(receipt_continuation))
         self.assertEqual(receipt_continuation['final_response'], completion)
 
+
+    def test_project_stale_read_elision_only_replaces_reads_superseded_by_write_receipts(self):
+        large_text = 'original file contents\n' * 30
+        read = lambda path, text=large_text: {'role': 'tool', 'tool_name': 'repository_read', 'content': json.dumps({'value': {'text': text, 'path': path}})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "x".'}
+        messages = [
+            {'role': 'user', 'content': 'repair the project'},
+            read('src/changed.mjs'),
+            read('src/unmodified.mjs'),
+            receipt,
+            read('src/changed.mjs', 'current file contents\n' * 30),
+        ]
+        del messages[1]['tool_name']
+        rendered = self.worker_module.project_stale_read_elided_messages(messages)
+        first = json.loads(rendered[1]['content'])
+        self.assertIn('stale pre-write repository_read elided', first['value']['text'])
+        self.assertTrue(first['value']['stalePreWriteReadElided'])
+        self.assertEqual(first['value']['path'], 'src/changed.mjs')
+        self.assertIn('original file contents', json.loads(rendered[2]['content'])['value']['text'])
+        self.assertIn('current file contents', json.loads(rendered[4]['content'])['value']['text'])
+        unreceipted = messages[:3]
+        self.assertIs(self.worker_module.project_stale_read_elided_messages(unreceipted), unreceipted)
+        failed = [messages[0], messages[1], {'role': 'user', 'content': 'Executor receipt: operation operation-one (file.replace) is failed.  Replacement path: "src/changed.mjs".'}]
+        self.assertIs(self.worker_module.project_stale_read_elided_messages(failed), failed)
+
+    def test_project_state_tool_call_arguments_are_rendered_for_write_continuity(self):
+        write_arguments = {'resourceId': 'resource', 'baseSha256': 'a' * 64, 'path': 'src/changed.mjs', 'content': 'export const current = true;\n', 'changeSummary': 'update current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+            {'id': 'read', 'type': 'function', 'function': {'name': 'repository_read', 'arguments': {'path': 'src/changed.mjs'}}},
+        ]}
+        test_call = {'role': 'assistant', 'content': None, 'tool_calls': [{'id': 'test', 'type': 'function', 'function': {'name': 'repository_test_prepare', 'arguments': json.dumps({'resourceId': 'resource', 'testFile': 'tests/repair.test.mjs'})}}]}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, test_call]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIsNot(rendered[1], assistant)
+        self.assertEqual(assistant['content'], 'writes prepared')
+        self.assertIn('writes prepared', rendered[1]['content'])
+        self.assertIn('Prepared state-changing tool-call arguments for continuity', rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('export const current = true;\\n', rendered[1]['content'])
+        self.assertIn('file_patch_prepare: {"path":"src/index.mjs"', rendered[1]['content'])
+        self.assertNotIn('resourceId', rendered[1]['content'])
+        self.assertNotIn('baseSha256', rendered[1]['content'])
+        self.assertNotIn('repository_read:', rendered[1]['content'])
+        self.assertIn('repository_test_prepare: {"testFile":"tests/repair.test.mjs"}', rendered[2]['content'])
+        self.assertIs(self.worker_module.project_state_tool_call_rendered_messages([messages[0]])[0], messages[0])
+
+    def test_terminal_write_receipts_compact_large_confirmed_write_payloads(self):
+        large_content = 'export const current = "' + ('x' * 400) + '";\n'
+        write_arguments = {'path': 'src/changed.mjs', 'content': large_content, 'changeSummary': 'replace current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+        ]}
+        prepared = {'role': 'tool', 'tool_call_id': 'write', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-write (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "replace current state".'}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, prepared, receipt]
+        immediate = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIn('x' * 100, immediate[1]['content'])
+        self.assertNotIn('"terminalReceiptContentElided":true', immediate[1]['content'])
+        later_messages = messages + [{'role': 'assistant', 'content': 'continuing'}]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(later_messages)
+        self.assertNotIn('x' * 100, rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('"terminalReceiptContentElided":true', rendered[1]['content'])
+        self.assertIn('"changeSummary":"replace current state"', rendered[1]['content'])
+        self.assertIn('"edits":[{"find":"old","replace":"new"}]', rendered[1]['content'])
+        unreceipted = self.worker_module.project_state_tool_call_rendered_messages(messages[:3])
+        self.assertIn('x' * 100, unreceipted[1]['content'])
+        for status in ('failed', 'cancelled', 'unknown'):
+            unsuccessful_receipt = {'role': 'user', 'content': receipt['content'].replace(' is succeeded.', ' is ' + status + '.')}
+            unsuccessful = self.worker_module.project_state_tool_call_rendered_messages(messages[:3] + [unsuccessful_receipt, {'role': 'assistant', 'content': 'continuing'}])
+            self.assertIn('x' * 100, unsuccessful[1]['content'], status)
+            self.assertNotIn('"terminalReceiptContentElided":true', unsuccessful[1]['content'], status)
+
+    def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
+        user = {'role': 'user', 'content': 'repair the project'}
+        prepared_write = {'role': 'tool', 'tool_name': 'file_replace_prepare', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        prepared_test = {'role': 'tool', 'tool_name': 'repository_test_prepare', 'content': json.dumps({'id': 'operation-test', 'kind': 'repository.test', 'status': 'prepared'})}
+        false_write = {'messages': [user], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(false_write), self.worker_module.FALSE_PREPARED_WRITE_CORRECTION)
+        actual_write = {'messages': [user, prepared_write], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction(actual_write))
+        stale_write = {'messages': [prepared_write, user], 'final_response': self.worker_module.SCOPED_WRITE_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(stale_write), self.worker_module.FALSE_PREPARED_WRITE_CORRECTION)
+        false_test = {'messages': [user], 'final_response': self.worker_module.PROJECT_TEST_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertEqual(self.worker_module.false_prepared_handoff_correction(false_test), self.worker_module.FALSE_PREPARED_TEST_CORRECTION)
+        actual_test = {'messages': [user, prepared_test], 'final_response': self.worker_module.PROJECT_TEST_HANDOFF, 'failed': False, 'interrupted': False, 'partial': False}
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction(actual_test))
+        self.assertIsNone(self.worker_module.false_prepared_handoff_correction({'messages': [user], 'final_response': 'ordinary final', 'failed': False}))
 
     def test_host_tools_create_a_resolvable_harness_toolset(self):
         from tools.registry import registry
@@ -665,6 +1478,8 @@ class WorkerFixture(unittest.TestCase):
                     result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                     if self.scoped_prepare_failed:
                         result["status"] = "failed"
+                if call["name"] == "repository_test_prepare":
+                    result = {"id": "scoped-test-result", "threadId": "scoped-write", "revision": 1, "kind": "repository.test", "status": "prepared", "args": {"resourceId": "project", "testFile": "tests/public.test.mjs", "recipe": "node-test"}, "resourceIds": ["project"], "preconditions": {"testSha256": "before"}, "description": "fixture repository test", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 if call["name"] == "$context.compaction.commit":
                     if self.on_compaction_commit is not None:
                         self.on_compaction_commit()
@@ -702,6 +1517,8 @@ class WorkerFixture(unittest.TestCase):
                     result = {"id": "scoped-prepare-result", "threadId": "scoped-write", "revision": 1, "kind": "file.replace", "args": {"resourceId": "project", "path": "src/solve.mjs", "content": "fixed", "expectedSha256": "before"}, "resourceIds": ["project"], "preconditions": {"sha256": "before"}, "description": "fixture replacement", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                     if self.scoped_prepare_failed:
                         result["status"] = "failed"
+                if call["name"] == "repository_test_prepare":
+                    result = {"id": "scoped-test-result", "threadId": "scoped-write", "revision": 1, "kind": "repository.test", "status": "prepared", "args": {"resourceId": "project", "testFile": "tests/public.test.mjs", "recipe": "node-test"}, "resourceIds": ["project"], "preconditions": {"testSha256": "before"}, "description": "fixture repository test", "approved": False, "createdAt": "2026-01-01T00:00:00Z"}
                 self.proc.stdin.write(json.dumps({"hostResult": {"id": call["id"], "result": result}}) + "\n")
                 self.proc.stdin.flush()
             else:
@@ -750,13 +1567,13 @@ class WorkerFixture(unittest.TestCase):
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": False, "user": True})
         tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
-            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "properties": {}}},
+            {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "additionalProperties": False, "required": ["edits", "path"], "properties": {"path": {"type": "string"}, "edits": {"minItems": 1, "maxItems": 100, "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["find", "replace"], "properties": {"find": {"type": "string", "minLength": 1, "maxLength": 100000}, "replace": {"type": "string", "maxLength": 100000}}}}}}},
             {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},
         ], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("tool-shape")}
         self.request("agent.start", tool_params)
@@ -770,7 +1587,7 @@ class WorkerFixture(unittest.TestCase):
         fallback_params = dict(tool_params)
         fallback_params["ctx"] = {"threadId": "fallback-tool-shape", "runId": "four"}
         fallback_params["sessionPath"] = self.session_path("fallback-tool-shape")
-        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "properties": {"value": {"type": "string"}}}}}}]
+        fallback_params["hostTools"] = tool_params["hostTools"] + [{"name": "nested_gate", "description": "A nested fixture gate", "parameters": {"type": "object", "additionalProperties": False, "properties": {"nested": {"type": "object", "oneOf": [{"type": "string"}], "properties": {"value": {"type": "string"}}}}}}]
         self.request("agent.start", fallback_params)
         fallback_shape = json.loads(self.until_settled()[-1]["data"]["result"]["final_response"])
         self.assertFalse(fallback_shape["compactToolContract"])
@@ -826,6 +1643,33 @@ class WorkerFixture(unittest.TestCase):
         self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
         for key in ("error", "failure_reason", "failure_retryable"):
             self.assertNotIn(key, result)
+
+    def test_project_coding_lane_stops_write_loop_immediately_after_successful_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "project-write-loop-stop"
+        tools = [
+            {"name": "repository_read", "description": "Read a repository file", "parameters": {"type": "object", "properties": {}}},
+            {"name": "file_replace_prepare", "description": "Prepare a replacement", "parameters": {"type": "object", "properties": {}}},
+        ]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_WRITE_LOOP_FIXTURE", "hostTools": tools,
+                  "maxIterations": 6, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "project-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The replacement is prepared for approval. I will confirm the write receipt before calling it complete.")
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertEqual(self.host_calls.count("file_replace_prepare"), 1, self.host_calls)
+
+    def test_project_coding_lane_stops_test_loop_immediately_after_successful_preparation(self):
+        self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})
+        thread = "project-test-loop-stop"
+        tools = [{"name": "repository_test_prepare", "description": "Prepare a repository test", "parameters": {"type": "object", "properties": {}}}]
+        self.request("agent.start", {"ctx": {"threadId": thread, "runId": "one"}, "modelId": "fixture-model", "prompt": "SCOPED_TEST_LOOP_FIXTURE", "hostTools": tools,
+                  "maxIterations": 6, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path(thread),
+                  "answerLane": "project-coding", "plainAnswerLane": True})
+        result = self.until_settled()[-1]["data"]["result"]
+        self.assertEqual(result["final_response"], "The repository test is prepared for approval. I will confirm the test receipt before calling it complete.")
+        self.assertEqual(result["turn_exit_reason"], "prepared_operation_handoff")
+        self.assertEqual(self.host_calls.count("repository_test_prepare"), 1, self.host_calls)
 
     def test_scoped_coding_lane_does_not_handoff_rejected_preparation(self):
         self.hello(config={"tools": {"tool_search": {"enabled": "off", "listing": "off"}}, "auxiliary": {"background_review": {"enabled": False}}})

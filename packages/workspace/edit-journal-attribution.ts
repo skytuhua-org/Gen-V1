@@ -62,7 +62,7 @@ function imageFor(receipt: EditReceiptV1, which: "before" | "after", liveBytes: 
  *  preimage at all — it asserts whole-postimage authorship and covers any
  *  hunk of the path. Null when recorded images cannot bound the delta: the
  *  caller must then treat coverage as unverifiable (coverage loss). */
-export function editJournalCoverage(receipt: EditReceiptV1, liveBytes: Buffer | null, headBytes: Buffer | null, readBlob: EditJournalBlobReader): { added: Set<number>; removed: Map<number, string> | null } | "wholesale" | null {
+function editJournalCoverage(receipt: EditReceiptV1, liveBytes: Buffer | null, headBytes: Buffer | null, readBlob: EditJournalBlobReader): { added: Set<number>; removed: Map<number, string> | null } | "wholesale" | null {
   const after = imageFor(receipt, "after", liveBytes, readBlob);
   if (!after) return null;
   const before = imageFor(receipt, "before", liveBytes, readBlob);

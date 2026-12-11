@@ -34,7 +34,7 @@ for(const policy of ['system','reduced','off'] as const)test(`menu initiation re
  const trigger=page.locator('.component-fixture').getByRole('combobox',{name:'Model',exact:true}),popup=page.locator('.model-picker-popover');
  await trigger.click();await expect(popup).toHaveAttribute('data-motion-origin','pointer');
  const pointer=await popup.evaluate(node=>({name:getComputedStyle(node).animationName,delay:getComputedStyle(node).animationDelay}));
- if(policy==='system')expect(pointer.name).toBe('model-picker-in');else expect(pointer.name).toBe('none');
+ if(policy==='system')expect(pointer.name).toBe('ui-popover-in');else expect(pointer.name).toBe('none');
  await page.keyboard.press('Escape');await expect(popup).not.toBeVisible();await trigger.focus();await trigger.press('ArrowDown');
  await expect(popup).toHaveAttribute('data-motion-origin','keyboard');
  const keyboard=await popup.evaluate(node=>({name:getComputedStyle(node).animationName,delay:getComputedStyle(node).animationDelay,transform:getComputedStyle(node).transform}));

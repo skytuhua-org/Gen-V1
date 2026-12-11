@@ -1,16 +1,13 @@
 import {Fragment, useContext, useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useMemo, useSyncExternalStore, type CSSProperties, type ReactNode} from 'react';
 import {ArrowUp, FileDown, Folder, FolderKanban, Menu, PanelLeftOpen, PanelRight, WifiOff, X} from 'lucide-react';
 import {EmptyWorkspace} from './EmptyWorkspace';
-import type { ArtifactRecord, ModelInfo, Snapshot, Thread,Message, TurnTimingV1 } from '../../../packages/contracts';
-import {ApiError, authenticated, bootstrap, command, csrfToken, getModels, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
+import type { ArtifactRecord, CompactionOutcomeV1, Snapshot, Thread,Message, TurnTimingV1, WorkspaceEvent } from '../../../packages/contracts';
+import {ApiError, authenticated, bootstrap, command, csrfToken, getSnapshot, getThreadMessages, read as apiRead, searchThreadMessages, subscribe} from './api';
 import {downloadThreadMarkdown} from './thread-export-api';
-import {onAccountCatalogChanged, notifyAccountCatalogChanged, mergeAccountModels} from './account-api';
-import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
-import {isConnectionProviderId} from '../../../packages/contracts/connections';
 import {WorkspaceNotificationContext, WorkspaceNotifications} from './WorkspaceNotifications';
 import {createWorkspaceNotifications} from './workspace-notifications';
-import {applyRuntimeEvent, createSnapshotRefresh} from './snapshot-events';
-import {journalCompareAndSwap, journalRead, journalReadRecord, journalWrite} from './journal';
+import {applyRuntimeEvent, createSnapshotRefresh, reduceCompactionFeeds, type CompactionFeed} from './snapshot-events';
+import {journalCompareAndSwap, journalReadRecord, journalWrite} from './journal';
 import {SourceWorkbenchProvider, SourceMessage} from './SourceWorkbench';
 import {prepareSourceOwnerHandoff} from './workbench-recovery';
 import {Artifact, ArtifactUndoRow} from './Artifact';
@@ -31,8 +28,8 @@ import {ShellSidebar, threadStatus} from './ShellSidebar';
 import {ProjectPicker} from './ProjectPicker';
 import './prompt-history.css';
 import {canConnectFolder} from './ConnectFolderNotice';
-import {projectColor, projectColorKey} from './project-colors';
-import {modelChoiceKey, modelSourceLocks, pickWritesGlobalDefault, projectModelDefaultFor, resolveNewThreadModel, thinkingExplicitKey, type ModelSource} from './project-model-defaults';
+import {projectColorKey} from './project-colors';
+import {modelChoiceKey} from './project-model-defaults';
 import {useShellLayout, focusSidebarSearch, pinWorkspaceTab} from './shell-layout';
 import {ariaKeyShortcuts, resolveKeybindingsForPlatform, shortcutKeys} from './keyboard-bindings';
 
@@ -53,9 +50,10 @@ import {SummaryDock, SummaryLayout} from '../../../packages/ui-shell/SummaryDock
 import {Popover} from '../../../packages/ui-shell/Popover';
 import {workspacePanelBounds} from './panel-geometry';
 import {createPlanVisibility, selectPlanRecord} from './plan-visibility';
-import {Composer, type ComposerChangesAvailability, type ComposerModelResolution, type PrepareThread, type ProjectSelection} from './Composer';
+import {Composer, type ComposerChangesAvailability, type PrepareThread, type ProjectSelection} from './Composer';
 import {InputDecision,OperationDecision,ResourcePicker,SideThreadComposer,stopConversation} from './ConversationPanels';
 import {CanvasThread} from './CanvasThread';
+import {compactionOutcomeText} from './ContextInspector';
 import {LoadingState} from './LoadingState';
 import {RunProgressCard, RunStrip, reconcileRunProgress, threadWorking} from './run-progress';
 import {SurfaceBoundary} from './SurfaceBoundary';
@@ -82,7 +80,7 @@ import {WorkspaceControls, panelLabels} from './WorkspaceControls';
 import {WorkspaceHost, type ConversationHost} from './WorkspaceHost';
 import {notifyThreadArchived} from './archive-notification';
 import type {SharedAgentComposers, ConversationComposerTarget} from './agents-workspace/composer';
-import {getWorkspace, useWorkspaceState} from './workspace-api';
+import {useWorkspaceState} from './workspace-api';
 import {liveThreadPanels, delegatedThread, threadParent, threadProject, findCanvasPanelBounds, hasPinnedAccount} from './workspace-canvas-layout';
 import {detachPanelToNative, panelDesktopSurface, panelsForDesktopSurface, panelNativeWindow} from './workspace-native';
 import type {PanelBinding,PanelPlacement,WorkspacePanelKind,SurfaceRef} from '../../../packages/contracts/workspace.ts';
@@ -109,6 +107,7 @@ import type {TerminalExcerptComposer} from './TerminalBody';
 import {WorkspaceSurfaceBody, type ReviewRequest} from './WorkspaceSurfaceBody';
 import {CiMessageChip} from './CiFailurePanel';
 import {createExplorerOpenHandler} from './explorer-open-project';
+import {useModelCatalog} from './useModelCatalog';
 import {ProjectContextSurface} from './ProjectContextSurface';
 import {DesktopBrowserSlot, DesktopBrowserToolbar} from './DesktopBrowser';
 
@@ -144,6 +143,7 @@ export function App(props:AppProps={}) {
   return <WorkspaceHost conversation={host=><SurfaceBoundary resetKey="conversation-workspace" label="conversation workspace"><ConversationWorkspace {...props} host={host}/></SurfaceBoundary>}/>;
 }
 const LIVE_USAGE_OPEN_KEY = 'harness:task-tool-open:usage:v1';
+const compactionOutcomeKey = (outcome: CompactionOutcomeV1) => `compaction:${outcome.threadId}:${outcome.runId}`;
 
 function ConversationWorkspace({registerDock,onComposerChangesAvailability,sharedComposers,embeddedThreadId,embeddedActive=true,onRequestThread,liveUsage,modelPickerRequest:externalModelPicker,hostWorkspaceContext,onRequestWorkspaceTool,projectOverviewHost,onOpenBackgroundWorkRequest,onDirtyWidgetChange,host}:AppProps&{host?:ConversationHost}={}) {
   const ownPluginCatalog=usePluginCatalog(!host&&!embeddedThreadId),pluginCatalog=host?.pluginCatalog??ownPluginCatalog,plugins=pluginCatalog.plugins,[selectedPluginId,setSelectedPluginId]=useState<string|null>(null),[openedPlugins,setOpenedPlugins]=useState<string[]>([]);
@@ -163,15 +163,22 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   const chatHeaderTarget=useContext(ChatHeaderTargetContext);
   const [notifications] = useState(() => parentNotifications ?? createWorkspaceNotifications());
   const notificationOwner = useId();
+  const [compactionFeeds, setCompactionFeeds] = useState<Record<string, CompactionFeed>>({});
+  const compactionFeedsRef = useRef<Record<string, CompactionFeed>>({});
+  const updateCompactionFeeds = useCallback((update: (current: Record<string, CompactionFeed>) => Record<string, CompactionFeed>) => {
+    const next = update(compactionFeedsRef.current);
+    if (next === compactionFeedsRef.current) return;
+    compactionFeedsRef.current = next; setCompactionFeeds(next);
+  }, []);
+  const openCompactionInspectors = useRef(new Map<string, number>());
+  const reportCompactionInspectorOpen = useCallback((threadId: string, open: boolean) => {
+    const count = (openCompactionInspectors.current.get(threadId) ?? 0) + (open ? 1 : -1);
+    if (count > 0) openCompactionInspectors.current.set(threadId, count); else openCompactionInspectors.current.delete(threadId);
+  }, []);
   const error = useSyncExternalStore(notifications.subscribe, () => notifications.getSnapshot().find(entry => !entry.leaving && entry.status !== 'success')?.message ?? '');
   const reportError = useCallback((message:string) => { notifications.report(message); }, [notifications]);
   useEffect(() => () => { if (!parentNotifications) notifications.clear(); }, [notifications, parentNotifications]);
   const [sideOpen,setSideOpen]=useState(false),sideChat=useRef<SideChatHandle>(null);
-  const [models, setModels] = useState<ModelInfo[]>([]);
-  const modelsRef=useRef<ModelInfo[]>(models);modelsRef.current=models;
-  const [modelError, setModelError] = useState('');
-  const [modelId, setModelId] = useState('');
-  const modelIdRef=useRef(modelId);modelIdRef.current=modelId;
   const [selectedId, setSelectedId] = useState<string | null>(() => { try { return pinnedThreadId??host?.initialThreadId??readString(storageKeys.selectedThread); } catch { return null; } });
   const liveMessages=useRef(new Set<string>());
   const liveTurns=useRef(new Set<string>());
@@ -371,124 +378,33 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
   };
   const resolvedMainId=pinnedThreadId||!mainPlacement?(selectedId??undefined):(mainPlacement.mainSelection.kind==='thread'?mainPlacement.mainSelection.threadId:undefined);
   const modelThread = snapshot.threads.find(item => item.id === resolvedMainId);
-  const modelThreadRef = useRef(modelThread); modelThreadRef.current = modelThread;
   const modelBinding = hasPinnedAccount(modelThread, snapshot) ? modelThread?.accountId ?? null : undefined;
   const selectedAccountsKey = JSON.stringify(Object.entries(snapshot.settings.selectedAccounts ?? {}).sort(([left], [right]) => left.localeCompare(right)));
   const modelOwner = `${modelThread?.id ?? 'new'}:${modelThread?.modelId ?? 'unset'}:${modelBinding === undefined ? 'unbound' : modelBinding ?? 'legacy'}`;
   const modelContext = modelBinding === undefined ? `${modelOwner}:${selectedAccountsKey}:${modelThread?.projectId ?? ''}` : modelOwner;
-  const modelContextRef = useRef(modelContext); modelContextRef.current = modelContext;
   // The project default can only resolve once the workspace envelope has the
   // project; reloading on this flip keeps a just-loaded composer on it.
   const projectModelReady = modelThread?.projectId ? Boolean(workspaceEnvelope?.projects.some(item => item.id === modelThread.projectId)) : true;
   // Saved project defaults live in preferences: re-resolve when they change so an
   // open, unsent composer follows the latest default (unless an explicit pick).
   const projectDefaultsStamp = modelThread?.projectId ? JSON.stringify(getPreferences(snapshot.settings).projectModelDefaults) : '';
-  const loadedModelOwner = useRef('');
-  const modelRequest = useRef(0);
-  const modelRead = useRef<AbortController|null>(null);
-  const modelRateLimitRetries = useRef(0);
-  const modelRetryTimer = useRef<ReturnType<typeof setTimeout>|null>(null);
-  const [modelResolution,setModelResolution]=useState<ComposerModelResolution>({});
-  const modelResolutionRef=useRef<ComposerModelResolution>({});
   const [modelDefaultsRequest,setModelDefaultsRequest]=useState(0);
-  const workspaceEnvelopeRef=useRef<typeof workspaceEnvelope>(undefined);workspaceEnvelopeRef.current=workspaceEnvelope;
-  const loadModels = useCallback(async (refresh = false,target?:AccountAuthTarget) => {
-    const owner = modelThreadRef.current, ownerId = owner?.id, context = modelContextRef.current, request = ++modelRequest.current;
-    modelRead.current?.abort();const controller=new AbortController();modelRead.current=controller;
-    try {
-      const result = await getModels(refresh, ownerId, controller.signal,target,`${owner?.accountId??''}/${owner?.modelId??''}`);
-      if (request !== modelRequest.current || modelContextRef.current !== context) return;
-      modelRateLimitRetries.current = 0;
-      // Resolve against the merged catalog the picker shows, not only the
-      // provider subset a sign-in refresh returns. A refresh appends the
-      // refreshed provider's models, so the fallback keeps the previously
-      // first-listed model instead of drifting providers.
-      const catalog=mergeAccountModels(modelsRef.current,result.models,target);
-      const first=target?(catalog.find(item=>modelsRef.current.some(old=>old.id===item.id))??catalog[0]):catalog[0];
-      setModels(current=>mergeAccountModels(current,result.models,target)); setModelError(result.error ?? '');
-      const bound=hasPinnedAccount(owner,snapshotRef.current);
-      let resolution:ComposerModelResolution={source:bound?'bound':undefined},resolved:ReturnType<typeof resolveNewThreadModel>|undefined,explicitChoice='',retainedUnavailableExplicit=false;
-      // Also resolve on catalog refreshes (target set): a sign-in can make the
-      // saved project model available, and the unavailable notice must re-resolve.
-      if(!bound){
-        const ownerKey=owner?.id??'new',preferences=getPreferences(snapshotRef.current.settings);
-        // Detached windows never load the workspace envelope; fetch it once for
-        // the project's authority when the live envelope does not carry it.
-        let project=owner?.projectId?workspaceEnvelopeRef.current?.projects.find(item=>item.id===owner.projectId):undefined;
-        if(owner?.projectId&&!project){try{project=(await getWorkspace()).projects.find(item=>item.id===owner.projectId);}catch{/* Project model defaults are best-effort; explicit and global fallbacks still apply. */}}
-        const projectDefault=project?projectModelDefaultFor(preferences,project.authority,project.id):null;
-        const [choice,thinking,explicitFlag]=await Promise.all([journalRead<string>(modelChoiceKey(ownerKey)),journalRead<string>('thinking:'+ownerKey),journalRead<string>(thinkingExplicitKey(ownerKey))]);
-        if(request!==modelRequest.current||modelContextRef.current!==context)return;
-        explicitChoice=(typeof choice==='string'&&choice)||'';
-        resolved=resolveNewThreadModel({bound:false,explicitModelId:explicitChoice||owner?.modelId||null,explicitThinking:explicitFlag!==undefined?thinking??null:null,project:projectDefault,globalModelId:snapshotRef.current.settings.modelId,catalog});
-        resolution={source:resolved.source,reasoningDropped:resolved.reasoningDropped,thinkingLevel:resolved.thinkingLevel,droppedLevel:projectDefault?.thinkingLevel??'',projectId:project?.id??null,projectName:project?.name??'',projectDefault,projectColor:project?projectColor(project.authority,project.id,preferences.projectColors):undefined};
-        retainedUnavailableExplicit=Boolean(target&&explicitChoice&&!catalog.some(item=>item.id===explicitChoice)&&modelIdRef.current===explicitChoice);
-        if(retainedUnavailableExplicit)resolution={...resolution,source:'explicit',reasoningDropped:false};
-      }
-      modelResolutionRef.current=resolution;setModelResolution(resolution);
-      setModelId(previous => {
-        if(resolved){
-          // A catalog refresh never moves an explicit pick, even when that pick just became unavailable.
-          if(target&&(resolved.source==='explicit'||retainedUnavailableExplicit))return previous;
-          const keep=previous&&catalog.some(item=>item.id===previous)?previous:undefined;
-          return resolved.modelId||(resolved.source==='project-unavailable'?'':keep??first?.id??'');
-        }
-        if(target)return previous;
-        if (previous && catalog.some(item => item.id === previous)) return previous;
-        // Bound tasks never silently move to another account or model when its
-        // pinned connection is unavailable. Setup and model changes are explicit.
-        // A binding whose model has not propagated yet keeps the current
-        // selection or the first advertised model instead of an empty one.
-        if (hasPinnedAccount(owner, snapshotRef.current)) return owner?.modelId ?? (previous || first?.id || '');
-        const preferred = owner?.modelId ?? snapshotRef.current.settings.modelId;
-        return catalog.some(item => item.id === preferred) ? preferred! : first?.id ?? preferred ?? '';
-      });
-    } catch (error) {
-      if (!controller.signal.aborted && request === modelRequest.current && modelContextRef.current === context) {
-        const rateLimited = error instanceof ApiError && error.code === 'RATE_LIMITED';
-        // A transient rate limit must not empty a still-valid same-owner catalog
-        // (issue #2808); other failures keep the existing reset behavior.
-        if (!rateLimited) setModels(current=>mergeAccountModels(current,[],target));
-        setModelError(messageOf(error));
-        // Nothing otherwise re-reads after the host's rate-limit window resets,
-        // so a single 429 could disable Send for the rest of the session. Schedule
-        // one bounded recovery re-read at the server's Retry-After; the chain is
-        // superseded by any newer owner/context read and capped to avoid polling.
-        if (rateLimited && !target && modelRateLimitRetries.current < 5) {
-          modelRateLimitRetries.current += 1;
-          const delay = (error as ApiError).retryAfterMs ?? 60_000;
-          if (modelRetryTimer.current !== null) clearTimeout(modelRetryTimer.current);
-          modelRetryTimer.current = setTimeout(() => {
-            modelRetryTimer.current = null;
-            if (modelRequest.current === request && modelContextRef.current === context) void loadModels(refresh, target);
-          }, delay);
-        }
-      }
-    }
-    finally { if(modelRead.current===controller)modelRead.current=null; }
-  }, []);
-  const acceptedModel = useRef<string | null | undefined>(undefined);
-  useEffect(()=>onAccountCatalogChanged(async target=>{
-    const current=modelThreadRef.current,state=snapshotRef.current;
-    // The mounted plane conversation owns this catalog; the outer shell has no composer here.
-    if(navigationOnly||!pinnedThreadId&&(canvasActive||splitEnabled&&current))return;
-    if(hasPinnedAccount(current,state)){
-      const provider=current?.modelId?.split('/')[0]??state.accounts?.find(account=>account.id===current?.accountId)?.providerId;
-      if((current?.accountId??null)!==target.accountId||provider!==target.providerId)return;
-    }else if((state.settings.selectedAccounts?.[target.providerId]??null)!==target.accountId)return;
-    await loadModels(true,target);
-  }),[loadModels,navigationOnly,pinnedThreadId,splitEnabled,canvasActive]);
-  useEffect(()=>{if(!settingsOpen||!desktop)return;let active=true;void desktop.recoverSignIn().then(flow=>{
-    if(!active||flow!==null)return;
-    const current=modelThreadRef.current,provider=current?.modelId?.split('/')[0];
-    return isConnectionProviderId(provider)?notifyAccountCatalogChanged({providerId:provider,accountId:current?.accountId??null},'reconciled'):loadModels(true);
-  }).catch(()=>{});return()=>{active=false;};},[settingsOpen,desktop?.recoverSignIn,loadModels]);
-  useEffect(() => {
-    const saved = snapshot.settings.modelId;
-    if (!loaded || hasPinnedAccount(modelThreadRef.current, snapshotRef.current) || modelSourceLocks(modelResolutionRef.current.source) || acceptedModel.current === saved || saved && !models.some(model => model.id === saved)) return;
-    acceptedModel.current = saved;
-    if (saved) setModelId(saved);
-  }, [loaded, models, snapshot.settings.modelId]);
+  const {models,modelError,modelId,setModelId,modelResolution,loadModels,markExplicitModelChoice,modelThreadRef}=useModelCatalog({
+    loaded,
+    modelThread,
+    modelOwner,
+    modelContext,
+    projectModelReady,
+    projectDefaultsStamp,
+    workspaceEnvelope,
+    snapshotRef,
+    navigationOnly,
+    pinnedThreadId,
+    canvasActive,
+    splitEnabled,
+    settingsOpen,
+    recoverSignIn:desktop?.recoverSignIn,
+  });
   useEffect(() => {
     let active = true;
     const key = 'workspace-startup:'+notificationOwner;
@@ -496,26 +412,26 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     void open().catch(cause => { if (active) notifications.report(messageOf(cause), {key,title:'Couldn’t open workspace',retry:open}); });
     return () => { active = false; for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
   }, [refresh, notifications, notificationOwner]);
-  useLayoutEffect(() => {
-    if (!loaded) return;
-    const ownerChanged = loadedModelOwner.current !== modelOwner;
-    // A same-owner context refresh must not empty a still-valid catalog: when the
-    // re-read fails transiently the composer would otherwise lose availability it
-    // already had (issue #2808). Owner changes still reset the catalog.
-    if (ownerChanged) setModels([]);
-    setModelError('');
-    if (ownerChanged) setModelId(modelThreadRef.current?.modelId ?? snapshotRef.current.settings.modelId ?? '');
-    loadedModelOwner.current = modelOwner;
-    void loadModels();
-    return () => { modelRequest.current++;modelRead.current?.abort();modelRead.current=null;if(modelRetryTimer.current!==null){clearTimeout(modelRetryTimer.current);modelRetryTimer.current=null;} };
-  }, [loaded, modelOwner, modelContext, projectModelReady, projectDefaultsStamp, loadModels]);
+  const trackCompactionOutcome = useCallback((event: WorkspaceEvent) => {
+    if (!event.threadId || event.type !== 'runtime.compaction.start' && event.type !== 'runtime.compaction.end') return;
+    const thread = snapshotRef.current.threads.find(value => value.id === event.threadId);
+    const reduction = reduceCompactionFeeds(compactionFeedsRef.current, event, thread);
+    if (reduction.feeds !== compactionFeedsRef.current) updateCompactionFeeds(() => reduction.feeds);
+    if (!reduction.outcome) return;
+    const outcome = reduction.outcome;
+    toast(compactionOutcomeText(outcome), {
+      tone: outcome.status === 'failed' ? 'error' : 'info',
+      key: compactionOutcomeKey(outcome), title: 'Context inspector', durationMs: 5000, silent: openCompactionInspectors.current.has(outcome.threadId),
+    });
+  }, [updateCompactionFeeds]);
+
   useEffect(() => {
     if (!loaded) return;
     let active = true;
     const key = 'workspace-sync:'+notificationOwner;
-    const stop = subscribe(snapshotRef.current.seq, event => {if(event===null){void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});});return;}if(event.type.startsWith('workspace.')||event.type.startsWith('project.')||event.type.startsWith('split-workspace.'))window.dispatchEvent(new Event('harness:workspace-changed'));const patched=applyRuntimeEvent(snapshotRef.current,event);if(patched)apply(patched);else void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});}); }, setOnline, refresh);
+    const stop = subscribe(snapshotRef.current.seq, event => {if(event===null){void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});});return;}if(event.type.startsWith('workspace.')||event.type.startsWith('project.')||event.type.startsWith('split-workspace.'))window.dispatchEvent(new Event('harness:workspace-changed'));trackCompactionOutcome(event);const patched=applyRuntimeEvent(snapshotRef.current,event);if(patched)apply(patched);else void refresh().catch(cause => {if(active)notifications.report(messageOf(cause),{key,title:'Couldn’t update workspace',retry:refresh});}); }, setOnline, refresh);
     return () => { active = false; stop(); for(const entry of notifications.getSnapshot())if(entry.key===key)notifications.remove(entry.id); };
-  }, [loaded, refresh, apply, notifications, notificationOwner]);
+  }, [loaded, refresh, apply, notifications, notificationOwner, trackCompactionOutcome]);
 
   useEffect(() => { const query = matchMedia('(prefers-color-scheme: dark)'); const change = () => setSystemDark(query.matches); query.addEventListener('change', change); return () => query.removeEventListener('change', change); }, []);
   const theme = snapshot.settings.theme === 'system' ? systemDark ? 'dark' : 'light' : snapshot.settings.theme;
@@ -889,10 +805,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     setModelId(id);
     const ownerKey=thread?.id??'new';
     await journalWrite(modelChoiceKey(ownerKey),id).catch(()=>reportError('The model choice could not be saved.'));
-    const resolution=modelResolutionRef.current;
-    // R05: a composer pick under a project default never rewrites the global default.
-    if(!pickWritesGlobalDefault(resolution)){const next={...resolution,source:'explicit' as ModelSource,reasoningDropped:false};modelResolutionRef.current=next;setModelResolution(next);return;}
-    if(resolution.source&&resolution.source!=='bound'){const next={...resolution,source:'explicit' as ModelSource};modelResolutionRef.current=next;setModelResolution(next);}
+    if(!markExplicitModelChoice())return;
     void command('settings.update', { modelId: id }).then(() => refresh()).catch(error => reportError(messageOf(error)));
   };
 
@@ -969,7 +882,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     }
   };
   const resolvePanelBinding=(panel:PanelPlacement):PanelBinding=>{const binding=panel.binding;if(binding.authority.kind!=='local')return binding;if(binding.liveProject&&binding.projectId){const current=thread&&threadProject(thread)===binding.projectId?thread:snapshot.threads.filter(item=>threadProject(item)===binding.projectId&&!threadParent(item)).toSorted((a,b)=>b.updatedAt.localeCompare(a.updatedAt))[0];return {...binding,threadId:current?.id};}return binding.threadId?binding:{...binding,...(thread?{threadId:thread.id}:{}),...(thread&&threadProject(thread)!=='unassigned'&&!binding.projectId?{projectId:threadProject(thread)}:{})};};
-  const canvasBody=(panel:PanelPlacement,visible:boolean)=>{const binding=resolvePanelBinding(panel),owner=snapshot.threads.find(item=>item.id===binding.threadId),native=desktop&&panelNativeWindow({...panel,binding},desktop.windows.filter(value=>value.id!==desktop.context.windowId));if(native)return <div className="panel-note"><p>This view is open in another window.</p><button className="quiet" onClick={()=>void desktop?.bridge.focus(native.id).catch(cause=>reportError(messageOf(cause)))}>Focus window</button></div>;if(binding.authority.kind==='plugin'){const authority=binding.authority,plugin=plugins.find(value=>value.id===authority.pluginId),surface=panelDesktopSurface({...panel,binding});return plugin&&surface.kind==='plugin'?<PluginFrame key={panel.id} plugin={plugin} theme={theme} surface={surface} active={visible}/>:<p className="panel-note" role="alert">The owning plug-in is unavailable. Saved panel data is retained.</p>;}if(panel.kind==='thread')return owner?<CanvasThread sharedComposers={host?.composers??sharedComposers} liveMessages={liveMessages.current} key={owner.id} thread={owner} snapshot={snapshot} visible={visible} blocked={Boolean(desktop?.closing)||settingsOpen||usageOpen||Boolean(resourcePicker)||rename} refresh={refresh} setup={()=>{setSettingsSection('providers');setSettingsOpen(true);}} openResource={(_id,opener)=>openResourcePicker(owner.id,opener)} inspectChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} reportError={reportError} selectProject={openProjectSelection}/>:<p role="alert" className="panel-note">The owning conversation is unavailable.</p>;if(panel.kind==='agent')return binding.threadId&&binding.agentId?<DelegatedAgentTranscript key={binding.threadId+':'+binding.agentId} threadId={binding.threadId} agentId={binding.agentId} snapshot={snapshot}/>:<p role='alert'>The owning subagent is unavailable.</p>;if(panel.kind==='plan')return <PlanStatus snapshot={snapshot} threadId={binding.threadId}/>;if(panel.kind==='context')return <ProjectContextSurface key={owner?.id??panel.id} thread={owner} snapshot={snapshot} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} onSelectThread={select} onShowChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} onConnect={()=>openProjectConnect(binding)}/>;if(panel.kind==='browser'){const docked=desktop?.state.dockedBrowser;return docked&&docked.browserId===binding.browserId?<div style={{display:'flex',flexDirection:'column',height:'100%'}}><DesktopBrowserToolbar state={docked.state}/><DesktopBrowserSlot/></div>:<div className="panel-note"><p>No browser is currently docked in this workspace.</p></div>;}return <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={handleReviewRequest} excerptComposer={excerptComposerFor(binding)} panelId={panel.id} kind={panel.kind} binding={binding} snapshot={snapshot} refresh={refresh} active={visible} preferences={preferences} onSelectThread={async id=>{await prepareWorkspace();select(id);}} onOpenTool={kind=>addCanvasPanel(kind,{...binding,liveProject:false})} onOpenTerminalInDirectory={openTerminalInDirectory}/>;};
+  const canvasBody=(panel:PanelPlacement,visible:boolean)=>{const binding=resolvePanelBinding(panel),owner=snapshot.threads.find(item=>item.id===binding.threadId),native=desktop&&panelNativeWindow({...panel,binding},desktop.windows.filter(value=>value.id!==desktop.context.windowId));if(native)return <div className="panel-note"><p>This view is open in another window.</p><button className="quiet" onClick={()=>void desktop?.bridge.focus(native.id).catch(cause=>reportError(messageOf(cause)))}>Focus window</button></div>;if(binding.authority.kind==='plugin'){const authority=binding.authority,plugin=plugins.find(value=>value.id===authority.pluginId),surface=panelDesktopSurface({...panel,binding});return plugin&&surface.kind==='plugin'?<PluginFrame key={panel.id} plugin={plugin} theme={theme} surface={surface} active={visible}/>:<p className="panel-note" role="alert">The owning plug-in is unavailable. Saved panel data is retained.</p>;}if(panel.kind==='thread')return owner?<CanvasThread sharedComposers={host?.composers??sharedComposers} liveMessages={liveMessages.current} key={owner.id} thread={owner} snapshot={snapshot} compactionOutcome={compactionFeeds[owner.id]?.outcome} onCompactionInspectorOpenChange={reportCompactionInspectorOpen} visible={visible} blocked={Boolean(desktop?.closing)||settingsOpen||usageOpen||Boolean(resourcePicker)||rename} refresh={refresh} setup={()=>{setSettingsSection('providers');setSettingsOpen(true);}} openResource={(_id,opener)=>openResourcePicker(owner.id,opener)} inspectChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} reportError={reportError} selectProject={openProjectSelection}/>:<p role="alert" className="panel-note">The owning conversation is unavailable.</p>;if(panel.kind==='agent')return binding.threadId&&binding.agentId?<DelegatedAgentTranscript key={binding.threadId+':'+binding.agentId} threadId={binding.threadId} agentId={binding.agentId} snapshot={snapshot}/>:<p role='alert'>The owning subagent is unavailable.</p>;if(panel.kind==='plan')return <PlanStatus snapshot={snapshot} threadId={binding.threadId}/>;if(panel.kind==='context')return <ProjectContextSurface key={owner?.id??panel.id} thread={owner} snapshot={snapshot} workspaceProjects={workspaceEnvelope?.projects} refresh={refresh} onSelectThread={select} onShowChanges={()=>{void addCanvasPanel('diff',{...binding,liveProject:false}).catch(cause=>reportError(messageOf(cause)));}} onConnect={()=>openProjectConnect(binding)}/>;if(panel.kind==='browser'){const docked=desktop?.state.dockedBrowser;return docked&&docked.browserId===binding.browserId?<div style={{display:'flex',flexDirection:'column',height:'100%'}}><DesktopBrowserToolbar state={docked.state}/><DesktopBrowserSlot/></div>:<div className="panel-note"><p>No browser is currently docked in this workspace.</p></div>;}return <WorkspaceSurfaceBody reviewRequest={reviewRequest} onReviewHandled={handleReviewRequest} excerptComposer={excerptComposerFor(binding)} panelId={panel.id} kind={panel.kind} binding={binding} snapshot={snapshot} refresh={refresh} active={visible} preferences={preferences} onSelectThread={async id=>{await prepareWorkspace();select(id);}} onOpenTool={kind=>addCanvasPanel(kind,{...binding,liveProject:false})} onOpenTerminalInDirectory={openTerminalInDirectory}/>;};
   const canvasBodyGuarded=(panel:PanelPlacement,visible:boolean)=><SurfaceBoundary resetKey={panel.id}>{canvasBody(panel,visible)}</SurfaceBoundary>;
   const renderWorkspaceCanvas=(embedded=false)=>activeCanvas&&workspaceEnvelope?<WorkspaceCanvas embedded={embedded} threads={snapshot.threads} canvas={activeCanvas} panels={embedded?canvasPanels.filter(panel=>!(panel.kind==='thread'&&panel.binding.authority.kind==='local'&&resolvePanelBinding(panel).threadId===thread?.id)):canvasPanels} projects={workspaceEnvelope.projects} disabledKinds={workspaceEnvelope.state.disabledKinds} title={panelTitle} updatePanel={updateCanvasPanel} updateViewport={async viewport=>{await workspaceState.send('workspace.canvas.viewport',{canvasId:activeCanvas.id,...viewport});}} setFilter={async filter=>{await workspaceState.send('workspace.canvas.filter',{canvasId:activeCanvas.id,filter});}} renderBody={canvasBodyGuarded} detach={desktop?async panel=>{await detachPanelToNative(panel,desktop.detachSurface,updateCanvasPanel);}:undefined}/>:null;
   const openSidebarTool=(kind:'usage'|'linked-pull-requests',review?:Omit<ReviewRequest,'panelId'>)=>{pendingReviewId.current=review?.id;setReviewRequest(undefined);if(navigationOnly){toast('Open this tool in the main workspace.');return;}if(kind==='usage'){openUsage();return;}setSelectedPluginId(null);const binding:PanelBinding|undefined=review?{authority:{kind:'local'},threadId:review.threadId,projectId:review.projectId}:undefined;const opened=(panelId:string)=>{if(review&&pendingReviewId.current===review.id)setReviewRequest({...review,panelId});};if(canvasActive)void addCanvasPanel(kind,binding,opened).catch(cause=>reportError(messageOf(cause)));else if(splitEnabled&&splitState.layout)void openSplitTool(kind,undefined,true,review?.threadId??thread?.id,false,binding,opened).catch(cause=>reportError(messageOf(cause)));else {setLayout(value=>({...value,rightPanelOpen:true,activeTab:kind,openTabs:value.openTabs.includes(kind)?value.openTabs:[...value.openTabs,kind]}));opened('sidebar');}};
@@ -1186,6 +1099,26 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
     ?<div className="split-thread-owner" onFocusCapture={()=>focusSplitOwner(view)}>{view.binding.threadId?<App projectOverviewHost={{planVisible:Boolean(view.binding.threadId&&convSplitState.layout&&planVisible(convSplitState.layout,view.binding.threadId)),openTool:kind=>{void openSplitTool(kind,undefined,true,view.binding.threadId,false,view.binding).catch(cause=>reportError(messageOf(cause)));}}} registerDock={activeThreadViewIds.length===1&&activeThreadViewIds[0]===view.id?registerDockNode:undefined} onDirtyWidgetChange={onDirtyWidget} onComposerChangesAvailability={reportComposerChanges} sharedComposers={host?.composers??sharedComposers} embeddedThreadId={view.binding.threadId} embeddedActive={active} modelPickerRequest={modelPickerRequest} hostWorkspaceContext={workspaceContext} onOpenBackgroundWorkRequest={()=>{const current=convSplitState.layout,ownerPane=current?Object.values(current.panes).find(pane=>pane.viewIds.includes(view.id)):undefined;return openBackgroundWork(ownerPane?.id??current?.focusedPaneId);}} onRequestWorkspaceTool={(kind,resourceId,artifactId)=>revealWorkspaceTool(kind,resourceId,artifactId,view.binding)} onRequestThread={select} liveUsage={{open:liveUsageOpen,toggle:()=>{focusSplitOwner(view);setLiveUsageOpen(value=>!value);}}}/>:<p>The owning conversation is unavailable.</p>}</div>
     :<SurfaceBoundary resetKey={view.id}>{renderSplitView(view,active)}</SurfaceBoundary>;
   const splitRoot=splitEnabled&&Boolean(thread||convSplitState.layout&&Object.keys(convSplitState.layout.views).length);
+  useEffect(() => {
+    const present = new Set([...snapshot.threads.map(thread => thread.id), ...(snapshot.archivedThreads ?? []).map(thread => thread.id)]);
+    const visible = new Set<string>();
+    if (pinnedThreadId) visible.add(pinnedThreadId);
+    else if (!navigationOnly) {
+      if (canvasActive) for (const panel of canvasPanels) {
+        if (panel.kind === 'thread') { const threadId = resolvePanelBinding(panel).threadId; if (threadId) visible.add(threadId); }
+      } else if (splitRoot && convSplitState.layout) for (const view of Object.values(convSplitState.layout.views)) {
+        if (view.kind === 'thread' && view.binding.threadId) visible.add(view.binding.threadId);
+      } else if (resolvedMainId) visible.add(resolvedMainId);
+    }
+    updateCompactionFeeds(current => {
+      let changed = false;
+      const next: Record<string, CompactionFeed> = {};
+      for (const [threadId, feed] of Object.entries(current)) {
+        if (present.has(threadId) && visible.has(threadId)) next[threadId] = feed; else changed = true;
+      }
+      return changed ? next : current;
+    });
+  }, [snapshot.threads, snapshot.archivedThreads, pinnedThreadId, navigationOnly, canvasActive, canvasPanels, splitRoot, convSplitState.layout, resolvedMainId, updateCompactionFeeds]);
   const panelToggle=!embeddedThreadId?<button type="button" className={`icon-button workspace-panel-toggle ${layout.rightPanelOpen ? 'selected' : ''}`} aria-label={layout.rightPanelOpen ? 'Hide workspace panel' : 'Open workspace panel'} aria-pressed={layout.rightPanelOpen} title={`${layout.rightPanelOpen ? 'Close right panel' : 'Open right panel'} (${shortcutKeys(keybindingsForPlatform.toggleRightPanel)})`} aria-keyshortcuts={ariaKeyShortcuts(['toggle-workspace-panel'], keybindingsForPlatform)} onClick={() => { if (panelOpenRef.current) rescuePanelFocus(); setLayout(value => value.rightPanelOpen ? { ...value, rightPanelOpen: false } : { ...value, rightPanelOpen: true }); }}><PanelRight size={17} /></button>:null;
   const rightWindowOpen=layout.rightPanelOpen||sideOpen||Boolean(documentWindow&&documentWindow.placement==='docked')||Boolean(desktop?.state.dockedBrowser);
   // Live Usage follows an eligible visible conversation focus; main placement remains its own navigation owner.
@@ -1323,7 +1256,7 @@ function ConversationWorkspace({registerDock,onComposerChangesAvailability,share
       <div className="sr-only" aria-live="polite" aria-atomic="true">{announcement}</div>
       <div className="sr-only" aria-live="assertive" aria-atomic="true">{alert}</div>
       {loaded && thread && threadWorking(thread) && (snapshot.messages.some(message => message.threadId === thread.id) || snapshot.artifacts.some(artifact => artifact.threadId === thread.id && artifact.lifecycle === 'active')) && <RunStrip thread={thread} snapshot={snapshot} onStop={() => void stopConversation(thread, host?.composers ?? sharedComposers).then(() => refresh()).catch(error => reportError(messageOf(error)))} />}
-      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} inspectChanges={()=>revealWorkspaceTool('diff')} openPullRequestPanel={()=>revealWorkspaceTool('pull-request')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
+      <div style={{display:'contents'}} inert={threadHeld}>{thread&&delegatedThread(thread)?<div className="canvas-thread-readonly">Read-only. Continue in the parent conversation.</div>:loaded&&thread&&threadParent(thread)?<SideThreadComposer key={thread.id} thread={thread} modelId={modelId} refresh={refresh} spellcheck={getPreferences(snapshot.settings).composerSpellcheck}/>:loaded ? <Composer starterInput={starterInput} usageOpen={liveUsage?.open??liveUsageOpen} onShowUsage={liveUsage?.toggle??(()=>setLiveUsageOpen(value=>!value))} onComposerChangesAvailability={reportComposerChanges} modelPickerRequest={pickerRequest?.threadId===thread?.id?pickerRequest?.id:undefined} onModelPickerOpened={id=>setModelPickerRequest(current=>current?.id===id?undefined:current)} sharedComposers={host?.composers??sharedComposers} selectProject={openProjectSelection} predictionBlocked={Boolean(embeddedThreadId&&!embeddedActive) || threadHeld || Boolean(projectPicker) || projectConnectOpen || settingsOpen || usageOpen || Boolean(resourcePicker) || rename || (mobile && sidebarOpen)} key={thread?.id ?? 'new'} thread={thread} models={models} modelId={modelId} setModelId={updateModel} modelResolution={modelResolution} compactionOutcome={thread ? compactionFeeds[thread.id]?.outcome : undefined} onCompactionInspectorOpenChange={reportCompactionInspectorOpen} onEditProjectDefaults={modelResolution?.projectId&&workspaceEnvelope?.projects.some(item=>item.id===modelResolution.projectId)?()=>setModelDefaultsRequest(value=>value+1):undefined} snapshot={snapshot} ensureThread={ensureThread} onNewTask={id=>{void newThreadRef.current(id).catch(error=>reportError(messageOf(error)));}} dockRef={embeddedThreadId?registerDock:(!pinnedThreadId&&!navigationOnly&&!canvasActive&&!customDock&&!splitRoot?registerDockNode:undefined)} busy={composerBusy || threadCreating} runAction={runComposerAction} refresh={refresh} setup={() => { setSettingsSection('providers'); setSettingsOpen(true); }} openResource={openResourcePicker} inspectChanges={()=>revealWorkspaceTool('diff')} openPullRequestPanel={()=>revealWorkspaceTool('pull-request')} reportError={reportError} onSide={async content=>{setSideOpen(true);if(!sideChat.current)throw new Error("The side conversation is still opening.");await sideChat.current.ask(content);}} /> : <div className="composer-dock"><LoadingState pending={!error} hasContent={false} label="Opening conversation…" skeleton={<ComposerSkeleton/>}/></div>}</div>
 
 
     </ChatView></div></SourceWorkbenchProvider>

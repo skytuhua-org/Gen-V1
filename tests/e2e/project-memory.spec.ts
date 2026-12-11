@@ -10,13 +10,14 @@ const sourceDigest = createHash('sha256').update(sourceContent).digest('hex');
 function memory(id: string, state: MemoryItemV1['state'], text: string, revision = 1): MemoryItemV1 {
   return {id, projectIdentity: scope.projectIdentity, scope: 'PROJECT', kind: 'CONSTRAINT', text, revision, state, sourceRefs: [{ownerThreadId: 'thread-a', sourceKind: 'MESSAGE', sourceId: 'message-' + id, sourceRevision: 'source-r1', capturedSeq: 4, digest: sourceDigest, observedStatus: 'REPORTED'}], assertedBy: {kind: 'AGENT', id: 'agent-a'}, observedAt: stamp, expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: null};
 }
-async function host(page: Page, options: {available?: boolean; enabled?: boolean; stale?: boolean; expired?: boolean} = {}) {
+async function host(page: Page, options: {available?: boolean; enabled?: boolean; stale?: boolean; expired?: boolean; twoSources?: boolean; configureFailures?: number} = {}) {
   const accepted = memory('accepted', 'ACCEPTED', 'Use UTC for exported dates.'), conflict = memory('conflict', 'CONFLICT', 'Use API version two.', 3);
+  accepted.sourceRefs.push({...accepted.sourceRefs[0], sourceId: 'message-accepted-2', sourceRevision: 'source-r2', capturedSeq: 5});
   const rejectedExpired = {...memory('rejected-expired', 'EXPIRED', 'Avoid stale review notes.', 2), reviewDecision: {action: 'REJECT' as const, userId: 'local-user', at: stamp}};
-  const view: ProjectMemoryView = {scope, projectName: 'Project A', available: options.available ?? true, disabledReason: options.available === false ? 'Project memory is disabled by the host.' : null, enabled: options.enabled ?? true, configRevision: 1, sourceThreadIds: options.enabled === false ? [] : ['thread-a'], eligibleThreads: [{id: 'thread-a', title: 'Source conversation'}, {id: 'thread-extra', title: 'Other source conversation'}], items: [{item: accepted, lastUsedAt: stamp, conflictRevisions: []}, {item: memory('proposal', 'PROPOSED', 'Keep reports in CSV.'), lastUsedAt: null, conflictRevisions: []}, {item: conflict, lastUsedAt: null, conflictRevisions: [memory('conflict', 'CONFLICT', 'Use API version one.', 2), conflict]}, ...(options.expired ? [{item: {...memory('expired', 'EXPIRED', 'Cache offline project exports.', 3), expiresAt: '2020-01-01T00:00:00Z'}, lastUsedAt: null, conflictRevisions: []}, {item: rejectedExpired, lastUsedAt: null, conflictRevisions: []}] : [])], tombstones: []};
+  const view: ProjectMemoryView = {scope, projectName: 'Project A', available: options.available ?? true, disabledReason: options.available === false ? 'Project memory is disabled by the host.' : null, enabled: options.enabled ?? true, configRevision: 1, sourceThreadIds: options.enabled === false ? [] : options.twoSources ? ['thread-a', 'thread-extra'] : ['thread-a'], eligibleThreads: [{id: 'thread-a', title: 'Source conversation'}, {id: 'thread-extra', title: 'Second memory source conversation with a very long title that should remain readable in the consent picker'}], items: [{item: accepted, lastUsedAt: stamp, conflictRevisions: []}, {item: memory('proposal', 'PROPOSED', 'Keep reports in CSV.'), lastUsedAt: null, conflictRevisions: []}, {item: conflict, lastUsedAt: null, conflictRevisions: [memory('conflict', 'CONFLICT', 'Use API version one.', 2), conflict]}, ...(options.expired ? [{item: {...memory('expired', 'EXPIRED', 'Cache offline project exports.', 3), expiresAt: '2020-01-01T00:00:00Z'}, lastUsedAt: null, conflictRevisions: []}, {item: rejectedExpired, lastUsedAt: null, conflictRevisions: []}] : [])], tombstones: []};
   const writes: {commandId: string; scope: MemoryScope; operation: MemoryAction}[] = [], reads: string[] = [];
   const preparations: {prompt: string; modelId: string; thinkingLevel: string; request: MemoryPreparedRequest}[] = [], exclusions: unknown[] = [], sends: {id: string; payload: {content: string; requestContextId?: string}}[] = [];
-  let captured: MemoryPreparedRequest | null = null;
+  let captured: MemoryPreparedRequest | null = null, configureFailures = options.configureFailures ?? 0;
   await page.route('**/api/**', async route => {
     const url = new URL(route.request().url());
     if (url.pathname === '/api/bootstrap') return route.fulfill({json: {csrfToken: 'synthetic-csrf'}});
@@ -54,7 +55,10 @@ async function host(page: Page, options: {available?: boolean; enabled?: boolean
       expect(route.request().headers()['x-harness-csrf']).toBe('synthetic-csrf');
       const body = route.request().postDataJSON() as typeof writes[number]; writes.push(body); const op = body.operation;
       if (options.stale && op.action === 'edit') return route.fulfill({status: 409, json: {error: {code: 'STALE_MEMORY', message: 'This revision changed. Review the conflict before retrying.'}}});
-      if (op.action === 'configure') {view.enabled = op.enabled; view.sourceThreadIds = op.sourceThreadIds; view.configRevision++;}
+      if (op.action === 'configure') {
+        if (configureFailures) {configureFailures--; return route.fulfill({status: 500, json: {error: {code: 'CONFIGURE_FAILED', message: 'Synthetic source-scope save failure.'}}});}
+        view.enabled = op.enabled; view.sourceThreadIds = op.sourceThreadIds; view.configRevision++;
+      }
       else {
         const row = view.items.find(row => row.item.id === op.itemId)!;
         if (op.action === 'forget') {view.items = view.items.filter(value => value !== row); view.tombstones.push({itemId: row.item.id, projectIdentity: scope.projectIdentity, deletionRevision: row.item.revision + 1, deletedAt: stamp, sourceExclusions: row.item.sourceRefs, affectedDerivedArtifacts: ['index-project-a', 'summary-project-a'], purgeStatus: 'PENDING'});}
@@ -105,14 +109,14 @@ test('does not steal focus from header controls during refresh state changes', a
 
 test('moves focus to the selected tab when the focused row action disappears', async ({page}) => {
   await host(page); await open(page); const panel = modal(page); await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await panel.getByRole('button', {name: 'Accept proposal', exact: true}).click();
+  await panel.getByRole('button', {name: 'Accept memory “Keep reports in CSV.”', exact: true}).click();
   await expect(panel).not.toContainText('Keep reports in CSV.');
   await expect(panel.getByRole('tab', {name: 'Proposals', exact: true})).toBeFocused();
 });
 
 test('does not steal deliberate in-body focus when a remembered row action disappears', async ({page}) => {
   await host(page); await open(page); const panel = modal(page); await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
-  const accept = panel.getByRole('button', {name: 'Accept proposal', exact: true}), source = panel.getByText('Source conversations (1)', {exact: true});
+  const accept = panel.getByRole('button', {name: 'Accept memory “Keep reports in CSV.”', exact: true}), source = panel.getByText('Source conversations (1)', {exact: true});
   await accept.focus(); await expect(accept).toBeFocused();
   await source.focus(); await expect(source).toBeFocused();
   await accept.evaluate((button: HTMLButtonElement) => button.click());
@@ -131,22 +135,22 @@ test('requires an explicit source selection before enabling the project', async 
 test('disabled host prevents new opt-in and preserves correction of retained records', async ({page}) => {
   const fixture = await host(page, {available: false, enabled: false}); await open(page); const panel = modal(page);
   await expect(panel.getByRole('button', {name: 'Enable for this project', exact: true})).toBeDisabled();
-  await panel.getByRole('button', {name: 'Edit memory revision 1', exact: true}).click(); await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill('Use ISO dates.'); await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
+  await panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true}).click(); await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill('Use ISO dates.'); await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
   await expect(panel).toContainText('Use ISO dates.'); expect(fixture.writes[0].operation).toMatchObject({action: 'edit', itemId: 'accepted', baseRevision: 1});
 });
 
 test('opens an exact source as inert text and accepts a proposal by its reviewed revision', async ({page}) => {
   const fixture = await host(page); await open(page); const panel = modal(page); await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await panel.getByRole('button', {name: 'View source proposal 1', exact: true}).click(); await expect(panel.getByRole('region', {name: 'Supporting source'})).toContainText('source-r1');
+  await panel.getByRole('button', {name: 'View pinned source 1 for memory “Keep reports in CSV.”', exact: true}).click(); await expect(panel.getByRole('region', {name: 'Supporting source'})).toContainText('source-r1');
   await expect(panel.getByRole('region', {name: 'Supporting source'})).toContainText('<script>window.memoryExecuted=true</script>'); expect(await page.evaluate(() => (window as unknown as {memoryExecuted?: boolean}).memoryExecuted)).toBeUndefined();
   expect(fixture.reads.some(url => url.includes('itemId=proposal&revision=1&sourceDigest='))).toBe(true);
-  await panel.getByRole('button', {name: 'Accept proposal', exact: true}).click(); await expect(panel).not.toContainText('Keep reports in CSV.');
+  await panel.getByRole('button', {name: 'Accept memory “Keep reports in CSV.”', exact: true}).click(); await expect(panel).not.toContainText('Keep reports in CSV.');
   expect(fixture.writes[0].operation).toEqual({action: 'accept', itemId: 'proposal', baseRevision: 1});
 });
 
 test('retains the exact correction draft when the reviewed revision is stale', async ({page}) => {
   await host(page, {stale: true}); await open(page); const panel = modal(page);
-  await panel.getByRole('button', {name: 'Edit memory revision 1', exact: true}).click(); const draft = panel.getByRole('textbox', {name: 'Memory text', exact: true}); await draft.fill('Keep this unsaved correction.'); await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
+  await panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true}).click(); const draft = panel.getByRole('textbox', {name: 'Memory text', exact: true}); await draft.fill('Keep this unsaved correction.'); await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
   await expect(panel.getByRole('alert')).toContainText('This revision changed'); await expect(draft).toHaveValue('Keep this unsaved correction.');
 });
 
@@ -157,13 +161,16 @@ test('exposes expired-memory editing as reactivation before and after save', asy
   await page.getByRole('button', {name: 'Project memory', exact: true}).focus(); await page.keyboard.press('Enter');
   const panel = modal(page), row = panel.locator('.project-memory-row').filter({hasText: 'Cache offline project exports.'});
   await expect(row).toContainText('Expired · revision 3');
-  const edit = row.getByRole('button', {name: 'Edit and reactivate memory revision 3', exact: true}); await expect(edit).toBeVisible();
+  const sourceRow = panel.locator('.project-memory-row').filter({hasText: 'Use UTC for exported dates.'});
+  await expect(sourceRow.getByRole('button', {name: 'View pinned source 1 for memory “Use UTC for exported dates.”', exact: true})).toBeVisible();
+  await expect(sourceRow.getByRole('button', {name: 'View pinned source 2 for memory “Use UTC for exported dates.”', exact: true})).toBeVisible();
+  const edit = row.getByRole('button', {name: 'Edit and reactivate memory “Cache offline project exports.”', exact: true}); await expect(edit).toBeVisible();
   await edit.focus(); await page.keyboard.press('Enter');
   await expect(panel.getByRole('heading', {name: 'Edit and reactivate memory · revision 3', exact: true})).toBeVisible();
   await expect(panel).toContainText('Saving reactivates this memory for recall.');
   const expiry = panel.getByLabel('Expiry (UTC)', {exact: true}); await expect(expiry).toHaveValue('');
   const axe = await new AxeBuilder({page}).include('.project-memory-review').withRules(['label-content-name-mismatch']).analyze();
-  expect(axe.violations.flatMap(violation => violation.nodes).filter(node => node.html.includes('Edit'))).toEqual([]);
+  expect(axe.violations).toEqual([]);
   const cancel = panel.getByRole('button', {name: 'Cancel edit', exact: true}); await cancel.focus(); await page.keyboard.press('Enter');
   expect(fixture.writes).toEqual([]); await expect(panel).not.toContainText('Memory reactivated and updated.');
   await edit.focus(); await page.keyboard.press('Enter');
@@ -178,14 +185,63 @@ test('exposes expired-memory editing as reactivation before and after save', asy
   expect(fixture.writes[0].operation).toMatchObject({action: 'edit', itemId: 'expired', baseRevision: 3, text: 'Cache offline project exports.', expiresAt: null});
   const savedRow = panel.locator('.project-memory-row').filter({hasText: 'Cache offline project exports.'});
   await expect(savedRow).toContainText('Accepted · revision 4'); await expect(savedRow).toContainText('Expire');
-  const replacementEdit = savedRow.getByRole('button', {name: 'Edit memory revision 4', exact: true}); await expect(replacementEdit).toBeVisible(); await expect(replacementEdit).toBeFocused();
+  const replacementEdit = savedRow.getByRole('button', {name: 'Edit memory “Cache offline project exports.”', exact: true}); await expect(replacementEdit).toBeVisible(); await expect(replacementEdit).toBeFocused();
   const acceptedRow = panel.locator('.project-memory-row').filter({hasText: 'Use UTC for exported dates.'});
-  await expect(acceptedRow.getByRole('button', {name: 'Edit memory revision 1', exact: true})).toBeVisible(); await expect(acceptedRow).not.toContainText('reactivate');
+  await expect(acceptedRow.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true})).toBeVisible(); await expect(acceptedRow).not.toContainText('reactivate');
   await panel.getByRole('tab', {name: 'Proposals', exact: true}).click();
-  await expect(panel.getByRole('button', {name: 'Edit and accept memory revision 1', exact: true})).toBeVisible();
-  await expect(panel.locator('.project-memory-row').filter({hasText: 'Avoid stale review notes.'}).getByRole('button', {name: 'Edit and reactivate memory revision 2', exact: true})).toBeVisible();
+  await expect(panel.getByRole('button', {name: 'Edit and accept memory “Keep reports in CSV.”', exact: true})).toBeVisible();
+  await expect(panel.locator('.project-memory-row').filter({hasText: 'Avoid stale review notes.'}).getByRole('button', {name: 'Edit and reactivate memory “Avoid stale review notes.”', exact: true})).toBeVisible();
   await panel.getByRole('tab', {name: 'Accepted', exact: true}).click(); await page.setViewportSize({width: 390, height: 844});
   expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('exposes source-scope dirty validation and preserves unsaved selections across refresh', async ({page}) => {
+  const fixture = await host(page, {twoSources: true, configureFailures: 1}); await page.setViewportSize({width: 1440, height: 1000}); await open(page);
+  const panel = modal(page), save = panel.getByRole('button', {name: 'Save source scope', exact: true}), first = panel.getByRole('checkbox', {name: 'Source conversation', exact: true}), long = panel.getByRole('checkbox', {name: 'Second memory source conversation with a very long title that should remain readable in the consent picker', exact: true});
+  const summary = panel.getByText('Source conversations (2)', {exact: true}); await expect(summary).toBeVisible(); await summary.focus(); await page.keyboard.press('Enter'); await expect(first).toBeChecked(); await expect(long).toBeChecked();
+  await expect(save).toBeDisabled(); expect(await save.getAttribute('aria-describedby')).toBeNull(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0);
+  await long.uncheck(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled(); expect(await save.getAttribute('aria-describedby')).toMatch(/-source-scope-status$/);
+  await long.check(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled(); expect(fixture.writes).toEqual([]);
+  await first.uncheck(); await long.uncheck(); await expect(panel.getByText('Select at least one source conversation.', {exact: true})).toBeVisible(); await expect(save).toBeDisabled();
+  await long.check(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled();
+  await save.click(); await expect(panel.getByRole('alert')).toContainText('Synthetic source-scope save failure.'); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled(); expect(fixture.writes).toHaveLength(1);
+  await save.click(); await expect(panel.getByText('Project memory updated.', {exact: true})).toBeVisible(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled();
+  expect(fixture.writes[1].operation).toEqual({action: 'configure', baseRevision: 1, enabled: true, sourceThreadIds: ['thread-extra']}); await expect(panel.getByText('Source conversations (1)', {exact: true})).toBeVisible();
+  await first.check(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await panel.getByRole('button', {name: 'Refresh', exact: true}).click();
+  await expect(first).toBeChecked(); await expect(long).toBeChecked(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toBeVisible(); await expect(save).toBeEnabled();
+  await first.uncheck(); await expect(panel.getByText('Unsaved source conversation changes.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled();
+  await page.setViewportSize({width: 390, height: 844}); expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  const longBox = (await long.boundingBox())!, panelBox = (await panel.boundingBox())!; expect(longBox.x).toBeGreaterThanOrEqual(panelBox.x); expect(longBox.x + longBox.width).toBeLessThanOrEqual(panelBox.x + panelBox.width);
+});
+
+test('exposes memory byte-limit validation through the editor description and alert', async ({page}) => {
+  await host(page); await page.setViewportSize({width: 1440, height: 1000}); await page.goto('/project-memory');
+  await page.getByRole('button', {name: 'Project memory', exact: true}).focus(); await page.keyboard.press('Enter');
+  const panel = modal(page);
+  await panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true}).focus(); await page.keyboard.press('Enter');
+  const editor = panel.getByRole('form', {name: 'Edit memory', exact: true}), textbox = editor.getByRole('textbox', {name: 'Memory text', exact: true}), save = editor.getByRole('button', {name: 'Save correction', exact: true});
+  await expect(textbox).toBeFocused(); await expect(save).toBeEnabled();
+  expect(await textbox.getAttribute('aria-describedby')).toMatch(/-byte-count$/); expect(await textbox.getAttribute('aria-invalid')).toBeNull();
+  await expect(editor.getByText('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.', {exact: true})).toHaveCount(0);
+  await textbox.fill('é'.repeat(2048));
+  await expect(editor).toContainText('4096 of 2048 UTF-8 bytes');
+  const alert = editor.getByRole('alert').filter({hasText: 'Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.'}); await expect(alert).toHaveCount(1);
+  expect(await textbox.getAttribute('aria-describedby')).toMatch(/-byte-count .*-byte-error$/); expect(await textbox.getAttribute('aria-invalid')).toBe('true');
+  await expect(save).toBeDisabled(); await expect(editor.getByRole('button', {name: 'Cancel edit', exact: true})).toBeEnabled();
+  expect((await new AxeBuilder({page}).include('.project-memory-detail').analyze()).violations).toEqual([]);
+  await textbox.fill('x'.repeat(2048)); await expect(alert).toHaveCount(0); expect(await textbox.getAttribute('aria-invalid')).toBeNull(); await expect(save).toBeEnabled();
+  await textbox.fill(''); await expect(editor.getByText('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.', {exact: true})).toHaveCount(0); await expect(save).toBeDisabled();
+  await page.setViewportSize({width: 390, height: 844}); await expect(textbox).toBeFocused();
+  expect(await panel.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+});
+
+test('restores focus to the same logical accepted-memory edit action after save', async ({page}) => {
+  await host(page); await open(page); const panel = modal(page);
+  const edit = panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true});
+  await edit.focus(); await page.keyboard.press('Enter');
+  await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
+  await expect(panel.getByText('Project memory updated.', {exact: true})).toBeVisible();
+  await expect(panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true})).toBeFocused();
 });
 
 test('conflict resolution requires explicit revisions and a note before preserving both', async ({page}) => {
@@ -211,7 +267,7 @@ test('a completed conflict draft cannot be submitted after the review becomes re
 });
 
 test('forget names invalidated artifacts before committing and shows pending purge afterward', async ({page}) => {
-  const fixture = await host(page); await open(page); const panel = modal(page); await panel.getByRole('button', {name: 'Forget accepted', exact: true}).click();
+  const fixture = await host(page); await open(page); const panel = modal(page); await panel.getByRole('button', {name: 'Forget memory “Use UTC for exported dates.”', exact: true}).click();
   const preview = panel.getByRole('region', {name: 'Forget preview'}); await expect(preview).toContainText('index-project-a'); await expect(preview).toContainText('summary-project-a'); await expect(preview).toContainText('immediately'); expect(fixture.writes).toHaveLength(0);
   await preview.getByRole('button', {name: 'Confirm forget', exact: true}).click(); await expect(panel).not.toContainText('Use UTC for exported dates.'); await panel.getByRole('tab', {name: 'Deleted history', exact: true}).click();
   await expect(panel).toContainText('Physical purge pending'); expect(fixture.writes[0].operation).toEqual({action: 'forget', itemId: 'accepted', baseRevision: 1});
@@ -236,7 +292,7 @@ test('recall explains exact source and disables exclusion without a request prep
 
 test('confirms a reusable preference only after explicit project-only confirmation', async ({page}) => {
   const fixture = await host(page); await open(page); const panel = modal(page);
-  await panel.getByRole('button', {name: 'Edit memory revision 1', exact: true}).click();
+  await panel.getByRole('button', {name: 'Edit memory “Use UTC for exported dates.”', exact: true}).click();
   const confirmation = panel.getByRole('checkbox', {name: 'Confirm this as a reusable preference for this project only', exact: true}); await expect(confirmation).not.toBeChecked();
   await confirmation.check(); await panel.getByRole('textbox', {name: 'Memory text', exact: true}).fill('Prefer UTC in this project.'); await panel.getByRole('button', {name: 'Save correction', exact: true}).click();
   await expect.poll(() => fixture.writes.length).toBe(1); expect(fixture.writes[0].operation).toMatchObject({action: 'confirm-preference', confirmation: 'PROJECT_ONLY', itemId: 'accepted', baseRevision: 1, text: 'Prefer UTC in this project.'});

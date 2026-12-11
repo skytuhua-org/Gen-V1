@@ -209,7 +209,7 @@ export function prepareNativeCompaction(snapshot: {sha256: string; messages: unk
       fail('COMPACTION_TOOL_PAIRS', 'Native history has an unsupported record.');
     const role = message.role;
     if (role !== 'tool' && pending.size) fail('COMPACTION_TOOL_PAIRS', 'Native tool calls and results are incomplete.');
-    if (role === 'user' || role === 'system' || role === 'developer') selected.add(index);
+    if (role === 'system' || role === 'developer') selected.add(index);
     if (role === 'user') lastUser = index;
     if (message.tool_calls !== undefined && message.tool_calls !== null) {
       if (role !== 'assistant' || !Array.isArray(message.tool_calls)) fail('COMPACTION_TOOL_PAIRS', 'Native tool calls are malformed.');

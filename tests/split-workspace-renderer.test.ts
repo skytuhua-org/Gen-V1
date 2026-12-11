@@ -280,13 +280,23 @@ it('cancels unsent keyboard resize when its split is removed from the layout',as
 it('cancels unsent keyboard resize before a pointer resize takes ownership',async()=>{
  const tab=await page();try{
   await tab.clock.install();await tab.clock.pauseAt(new Date());
-  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();await divider.press('ArrowRight');
+  const divider=tab.getByRole('separator',{name:'Resize columns'});await divider.focus();
+  const beforeBox=(await divider.boundingBox())!;await divider.press('ArrowRight');
   await browserExpect(divider).toHaveClass(/is-dragging/);
-  const box=(await divider.boundingBox())!;await tab.mouse.move(box.x+box.width/2,box.y+120);await tab.mouse.down();
+  await expect.poll(async()=>Number(await divider.getAttribute('aria-valuenow'))).toBe(51);
+  await expect.poll(async()=>(await divider.boundingBox())!.x).toBeGreaterThan(beforeBox.x+1);
+  const box=(await divider.boundingBox())!,point={x:box.x+box.width/2,y:box.y+120};
+  await expect.poll(async()=>divider.evaluate((node,position)=>document.elementFromPoint(position.x,position.y)?.closest('.split-divider')===node,point)).toBe(true);
+  await tab.mouse.move(point.x,point.y);await tab.mouse.down();
   await tab.clock.runFor(300);
   expect(await tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands)).toEqual([]);
-  await tab.mouse.move(box.x+35,box.y+120);await tab.mouse.up();
-  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length)).toBe(1);
+  await tab.evaluate(()=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=-1;document.addEventListener('pointermove',event=>{(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX=event.clientX;});});
+  await tab.mouse.move(box.x+35,box.y+120,{steps:4});
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {lastPointerMoveAfterDownX:number}).lastPointerMoveAfterDownX),{timeout:15000}).toBeGreaterThanOrEqual(box.x+34);
+  await tab.mouse.up();
+  // The pointerup commit rides the real mouse-event path, which is genuinely
+  // async and load-sensitive on CI; the fake clock does not cover it.
+  await expect.poll(()=>tab.evaluate(()=>(window as unknown as {commands:unknown[]}).commands.length),{timeout:15000}).toBe(1);
  }finally{await tab.close();}
 });
 it('a settled cancelled keyboard resize cannot clear a newer equal-ratio preview',async()=>{
@@ -537,12 +547,16 @@ it('does not move focus for preserveFocus commands',async()=>{
  }finally{await tab.close();}
 });
 
-it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
- const tab=await page();try{
+async function detachFloatingOne(tab:import('@playwright/test').Page){
   await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
   await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
   await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
   await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+}
+
+it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
+ const tab=await page();try{
+  await detachFloatingOne(tab);
   const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
   await issue(tab,'pane.focus',{paneId:'right'});
   await grip.click();
@@ -568,10 +582,7 @@ it('exposes directional floating dock actions with keyboard menu behavior and ex
 
 it('cancels a pending keyboard dock with Escape before commit',async()=>{
  const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await detachFloatingOne(tab);
   const grip=tab.locator('[data-split-view="one"] .split-float-grip');await grip.waitFor();
   await issue(tab,'pane.focus',{paneId:'right'});
   await grip.click();
@@ -589,10 +600,7 @@ it('cancels a pending keyboard dock with Escape before commit',async()=>{
 
 it('announces exact keyboard movement and resize geometry with a 24px resize target',async()=>{
  const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await detachFloatingOne(tab);
   const grip=tab.locator('[data-split-view="one"] .split-float-grip'),status=tab.locator('[data-split-view="one"]>[role="status"]'),resize=tab.locator('[data-split-view="one"] .split-float-resize');await grip.waitFor();
   expect((await resize.boundingBox())!.width).toBe(24);expect((await resize.boundingBox())!.height).toBe(24);
   expect(await grip.getAttribute('aria-keyshortcuts')).toBe('ArrowUp ArrowDown ArrowLeft ArrowRight Shift+ArrowUp Shift+ArrowDown Shift+ArrowLeft Shift+ArrowRight Home');
@@ -655,10 +663,7 @@ it('sends pane focus once when keyboard focus enters a pane control',async()=>{
 
 it('moves focus to the floating grip after detaching and to the restored tab after return to main',async()=>{
  const tab=await page();try{
-  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
-  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
-  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
-  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
+  await detachFloatingOne(tab);
   await tab.waitForFunction(()=>{const el=document.activeElement as HTMLElement|null;return el&&el.classList.contains('split-float-grip');});
   expect(await tab.evaluate(()=>(document.activeElement as HTMLElement).getAttribute('aria-label')??'')).toContain('Placement and move for');
   await tab.keyboard.press('Enter');

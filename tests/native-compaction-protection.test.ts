@@ -30,7 +30,7 @@ const owner: NativeCompactionOwnerV1 = {threadId: 'thread', runId: 'maintenance'
 it('protects exact native roles, complete tool groups and the recent tail without fabricating host sequences', () => {
   const source = snapshot(), original = structuredClone(source), refs = structuredClone(references);
   const prepared = prepareNativeCompaction(source, refs), envelope = nativeCompactionEnvelope(prepared, 'candidate', owner);
-  expect(prepared.retainedIndices).toEqual([0, 1, 3, 5, 6]);
+  expect(prepared.retainedIndices).toEqual([0, 3, 5, 6]);
   expect(prepared.projectedToolResultIndices).toEqual([4]);
   expect(prepared.projectedToolResults).toEqual([{index: 4, toolCallId: 'read-1', recordRef: 'native-record:' + source.sha256 + ':4',
     originalBytes: Buffer.byteLength('Evidence at revision 7.'), contentDigest: createHash('sha256').update('Evidence at revision 7.', 'utf8').digest('hex'), contextHandle: null}]);
@@ -69,7 +69,7 @@ it('projects completed pre-tail tool output inside the 64 KiB retained budget', 
   const source = snapshot();
   source.messages[4] = {role: 'tool', tool_call_id: 'read-1', content: 'x'.repeat(70000)};
   const prepared = prepareNativeCompaction(source, []);
-  expect(prepared.retainedIndices).toEqual([0, 1, 3, 5, 6]);
+  expect(prepared.retainedIndices).toEqual([0, 3, 5, 6]);
   expect(prepared.projectedToolResultIndices).toEqual([4]);
   expect(prepared.projectedToolResults[0]).toMatchObject({originalBytes: 70000, contextHandle: null});
   expect(prepared.retainedBytes).toBeLessThan(65536);
@@ -78,7 +78,7 @@ it('retains structured pre-tail tool content verbatim instead of inventing cross
   const base = snapshot(), source = {sha256: base.sha256, messages: [...base.messages] as unknown[]};
   source.messages[4] = {role: 'tool', tool_call_id: 'read-1', content: {z: 1, a: '界'}};
   const prepared = prepareNativeCompaction(source, []);
-  expect(prepared.retainedIndices).toEqual([0, 1, 3, 4, 5, 6]);
+  expect(prepared.retainedIndices).toEqual([0, 3, 4, 5, 6]);
   expect(prepared.projectedToolResultIndices).toEqual([]);
 });
 it('keeps active-tail tool results verbatim', () => {
@@ -89,20 +89,24 @@ it('keeps active-tail tool results verbatim', () => {
     {role: 'assistant', content: null, tool_calls: [{id: 'read-tail', type: 'function', function: {name: 'repository_read', arguments: '{}'}}]},
     {role: 'tool', tool_call_id: 'read-tail', content: 'Active evidence.'},
   ]}, []);
-  expect(prepared.retainedIndices).toEqual([0, 2, 3, 4]);
+  expect(prepared.retainedIndices).toEqual([2, 3, 4]);
   expect(prepared.projectedToolResultIndices).toEqual([]);
 });
-it('never claims reduction when only a tiny completed result can be projected', () => {
-  expect(() => prepareNativeCompaction({sha256: 'd'.repeat(64), messages: [
-    {role: 'user', content: 'Original request.'},
+it('summarizes pre-tail user records instead of retaining them verbatim', () => {
+  const prepared = prepareNativeCompaction({sha256: 'd'.repeat(64), messages: [
+    {role: 'user', content: 'Original request with bulky data.'},
     {role: 'assistant', content: null, tool_calls: [{id: 'read-small', type: 'function', function: {name: 'repository_read', arguments: '{}'}}]},
     {role: 'tool', tool_call_id: 'read-small', content: 'ok'},
     {role: 'user', content: 'Recent request.'},
     {role: 'assistant', content: 'Recent response.'},
-  ]}, [])).toThrow(expect.objectContaining({code: 'COMPACTION_NO_REDUCTION'}));
+  ]}, []);
+  // Pre-tail user content is data-bearing conversation, not live authority: the
+  // verified archive retains its exact bytes while the summary carries it in context.
+  expect(prepared.retainedIndices).toEqual([1, 3, 4]);
+  expect(prepared.projectedToolResultIndices).toEqual([2]);
 });
 it('counts multibyte protected content against the 64 KiB bound', () => {
-  const source = snapshot(); source.messages[1] = {role: 'user', content: '界'.repeat(22000)};
+  const source = snapshot(); source.messages[1] = {role: 'system', content: '界'.repeat(22000)};
   expect(() => prepareNativeCompaction(source, [])).toThrow(expect.objectContaining({code: 'COMPACTION_PROTECTION_LIMIT'}));
 });
 it('bounds the native source record count and serialized bytes before constructing a plan', () => {

@@ -56,10 +56,24 @@ it('keeps native cache affinity stable when short-lived ACP session IDs change a
   const digest=createHash('sha256').update(input.threadId,'utf8').digest('hex');
   expect(first.input.threadId).toBe('hermes-model-'+digest);
   expect(second.input.threadId).toBe(first.input.threadId);
-  expect(first.input.transportSessionId).toBe('hermes-'+digest.slice(0,56));
+  const cacheDigest=createHash('sha256').update(JSON.stringify([input.modelId,input.accountId??null,input.thinkingLevel??null]),'utf8').digest('hex');
+  expect(first.input.transportSessionId).toBe('hermes-transport-'+cacheDigest.slice(0,40));
   expect(second.input.transportSessionId).toBe(first.input.transportSessionId);
   expect(second.input.runId).not.toBe(first.input.runId);
  }finally{await b.close();}
+});
+it('shares OpenAI transport cache affinity across fresh outer threads without sharing custody identity',async()=>{
+ const first=native(),second=native(),firstInput={...input,threadId:'outer-one'},secondInput={...input,threadId:'outer-two'};
+ const firstBroker=await createHermesBroker({input:firstInput,createRuntime:()=>first.runtime}),secondBroker=await createHermesBroker({input:secondInput,createRuntime:()=>second.runtime});
+ try{
+  firstBroker.expect({sequence:1,inputIds:['i'],phase:'foreground'});secondBroker.expect({sequence:1,inputIds:['i'],phase:'foreground'});
+  const firstResponse=post(firstBroker,{sessionId:'acp-one',modelId:input.modelId,prompt:'opaque'}),secondResponse=post(secondBroker,{sessionId:'acp-two',modelId:input.modelId,prompt:'opaque'});
+  await vi.waitFor(()=>expect(first.runtime.start).toHaveBeenCalled());await vi.waitFor(()=>expect(second.runtime.start).toHaveBeenCalled());
+  first.event('settled');second.event('settled');await (await firstResponse).json();await (await secondResponse).json();
+  expect(first.input.threadId).not.toBe(second.input.threadId);
+  expect(first.input.transportSessionId).toBe(second.input.transportSessionId);
+  expect(first.input.transportSessionId).toMatch(/^hermes-transport-[a-f0-9]{40}$/);
+ }finally{await Promise.all([firstBroker.close(),secondBroker.close()]);}
 });
 it('runtimeUsageReport carries measured cache counts and unknowns stay Not reported',()=>{
  const thread={id:'t1',title:'Task',modelId:'openai/model'};

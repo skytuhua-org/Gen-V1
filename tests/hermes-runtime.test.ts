@@ -223,6 +223,10 @@ it('passes scoped coding lane controls to the owned source',async()=>{
   const input=run();
   await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
   expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.runtime.followUp({...input,inputId:'operation-result:receipt',prompt:'Input operation-result:receipt:\nExecutor receipt: operation receipt (repository.test) is succeeded.'});
+  expect(f.source().calls.filter(call=>call.method==='agent.followUp')).toHaveLength(1);
+  await expect(f.runtime.followUp({...input,inputId:'mixed',inputIds:['mixed','operation-result:other'],prompt:'Input mixed:\nUser steering plus a receipt.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
+  expect(f.source().calls.filter(call=>call.method==='agent.followUp')).toHaveLength(1);
   await f.settle();
  }finally{await f.runtime.dispose();}
 });
@@ -341,21 +345,59 @@ it('fails closed when an implicit direct resource grant is absent and leaves ful
  }finally{await full.runtime.dispose();}
 });
 
-it('enforces the bounded project coding write-path allowlist and iteration budget',async()=>{
+it('enforces the bounded project coding write-path allowlist, host hash custody, and iteration budget',async()=>{
  const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
- const laneTools=['file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const laneTools=['repository_read','file_replace_prepare','file_patch_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
  const f=await fixture({settings:()=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/allowed.mjs']})});
- const calls:Record<string,unknown>[]=[];
- f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push(call.args);return {id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:'a'.repeat(64),content:'large content'}};},onBeforeInference:()=>{}});
+ const hash='a'.repeat(64),readResult={id:'data',threadId:'thread',revision:1,value:{text:'source',sha256:hash,resourceId:'grant',path:'src/allowed.mjs'},provenance:'resource:grant/src/allowed.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ const calls:{name:string;args:Record<string,unknown>}[]=[];let failNextWrite=true;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name!=='repository_read'&&failNextWrite){failNextWrite=false;throw new Error('synthetic preparation failure');}return call.name==='repository_read'?readResult:{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:'src/allowed.mjs',expectedSha256:hash,content:'large content'}};},onBeforeInference:()=>{}});
  try{
   await f.runtime.start(run({resources:[grant]}));
   expect(f.start()).toMatchObject({answerLane:'project-coding',maxIterations:8});
   const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
   await expect(hostCall({id:'denied',name:'file_replace_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  await expect(hostCall({id:'denied-patch',name:'file_patch_prepare',args:{path:'src/denied.mjs'},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  await expect(hostCall({id:'unread',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx})).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
+  await expect(hostCall({id:'copied-hash',name:'file_replace_prepare',args:{path:'src/allowed.mjs',expectedSha256:hash},ctx})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
+  const read=await hostCall({id:'read',name:'repository_read',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
+  expect(read).toEqual({value:{text:'source',path:'src/allowed.mjs'}});
+  await expect(hostCall({id:'allowed-failed-preparation',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx})).rejects.toThrow('synthetic preparation failure');
   const prepared=await hostCall({id:'allowed',name:'file_replace_prepare',args:{path:'src/allowed.mjs'},ctx}) as Record<string,unknown>;
-  expect(calls).toEqual([{path:'src/allowed.mjs',resourceId:'grant'}]);
+  await hostCall({id:'reread',name:'repository_read',args:{path:'src/allowed.mjs'},ctx});
+  const patch=await hostCall({id:'allowed-patch',name:'file_patch_prepare',args:{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}]},ctx}) as Record<string,unknown>;
+  expect(calls.filter(call=>call.name!=='repository_read').map(call=>call.args)).toEqual([{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',expectedSha256:hash,resourceId:'grant'},{path:'src/allowed.mjs',edits:[{find:'a',replace:'b'}],expectedSha256:hash,resourceId:'grant'}]);
   expect(prepared).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(patch).toMatchObject({id:'operation',kind:'file.replace',status:'prepared',path:'src/allowed.mjs'});
+  expect(prepared.expectedSha256).toBeUndefined();
+  expect(patch.expectedSha256).toBeUndefined();
   expect(JSON.stringify(prepared)).not.toContain('large content');
+  expect(JSON.stringify(patch)).not.toContain('large content');
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('carries host hash custody across an operation receipt continuation only',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({approvedWriteHooks:true,projectRoot:'C:/repo',settings:input=>({systemPrompt:'project coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Repair the project.',answerLane:'project-coding',projectCodingWritePaths:['src/one.mjs','docs/notes.md'],...(input?.inputId.startsWith('operation-result:')?{projectCodingWriteReceiptHashes:{'docs/notes.md':'c'.repeat(64)}}:{})})});
+ const hashes:Record<string,string>={'src/one.mjs':'a'.repeat(64),'docs/notes.md':'b'.repeat(64)},calls:{name:string;args:Record<string,unknown>}[]=[];
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>{calls.push({name:call.name,args:{...call.args}});if(call.name==='repository_read'){const path=String(call.args.path),sha256=hashes[path];return{id:'data',threadId:'thread',revision:1,value:{text:'source',sha256,resourceId:'grant',path},provenance:'resource:grant/'+path+'; sha256:'+sha256,createdAt:'2026-01-01T00:00:00Z'};}return{id:'operation',kind:'file.replace',status:'prepared',approved:false,args:{path:String(call.args.path),expectedSha256:String(call.args.expectedSha256),content:'large content'}};},onBeforeInference:()=>{}});
+ try{
+  const first=run({resources:[grant]});await f.runtime.start(first);
+  let ctx={threadId:'thread',runId:'run',epoch:1};
+  await f.source().options.onHostCall!({id:'read-notes',name:'repository_read',args:{path:'docs/notes.md'},ctx});
+  const session=f.start().sessionPath as string;await f.settle();
+  const second=run({runId:'after',epoch:2,inputId:'operation-result:op',sessionPath:session,resources:[grant]});
+  await f.runtime.start(second);
+  ctx={threadId:'thread',runId:'after',epoch:2};
+  const prepared=await f.source().options.onHostCall!({id:'write-notes',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx}) as Record<string,unknown>;
+  expect(prepared).toMatchObject({path:'docs/notes.md'});
+  expect(calls.at(-1)?.args).toMatchObject({path:'docs/notes.md',expectedSha256:'c'.repeat(64),resourceId:'grant'});
+  await f.settle();
+  await f.runtime.start({...second,runId:'unrelated',epoch:3,inputId:'new-user-input',completedWrites:undefined});
+  ctx={threadId:'thread',runId:'unrelated',epoch:3};
+  await expect(f.source().options.onHostCall!({id:'write-notes-unrelated',name:'file_replace_prepare',args:{path:'docs/notes.md'},ctx})).rejects.toMatchObject({code:'PRECONDITION_FAILED'});
   await f.settle();
  }finally{await f.runtime.dispose();}
 });
@@ -491,19 +533,24 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
  }finally{await f.runtime.dispose();}
 },30_000);
 
+async function receiptTailHarness(f:Awaited<ReturnType<typeof fixture>>){
+ await f.runtime.start(run());
+ f.event('model_request',{sequence:1,inputIds:['input']});
+ const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+ const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+ const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+ await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+ const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+ const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+ return {session,receipts,readFileBytes,response,n,valid};
+}
+
 it('repairs a torn receipt tail before the next append under the same ownership',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // Seed a torn garbage tail before the first append; the write chain must
   // truncate it so old bytes never concatenate into a false interior row.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+'{"threadId":"tornfrag');
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -523,14 +570,7 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
  for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']}),JSON.stringify({threadId:'thread',accountId:'someone-else',inputIds:['foreign-account']})]){
   const f=await fixture();
   try{
-   await f.runtime.start(run());
-   f.event('model_request',{sequence:1,inputIds:['input']});
-   const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-   const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-   await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-   const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
-   const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+   const {receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
    await writeFile(receipts,valid+foreign);
    n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
    await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -546,16 +586,9 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
 it('reinstates a complete owner-valid unterminated tail instead of truncating it',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // A fully written row that lost only its terminator is complete content:
   // the repair reinstates the newline rather than discarding the receipt.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));

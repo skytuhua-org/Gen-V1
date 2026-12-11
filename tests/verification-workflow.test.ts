@@ -78,8 +78,10 @@ async function fixture(options: {browser?: boolean; serverLifetime?: number; bro
   }
   const prepare = (args: Record<string, unknown> = input) => service.tool({name: 'verification_prepare', args}, ctx) as Promise<Operation>;
   const approve = (operation: Operation) => service.command({id: randomUUID(), type: 'operation.approve', threadId: thread.id, payload: {operationId: operation.id, revision: operation.revision}});
-  const execute = async () => {const operation = await prepare(); await approve(operation); await service.dispatchOperation(operation.id); await service.deliverOutbox(thread.id); return operation;};
-  const finish = async () => {await service.deliverOutbox(thread.id); await service.tool({name: 'task_finish', args: {outcome: 'done'}}, ctx); return store.all<DeliverableAssessmentV1>('assessment', thread.id).at(-1)!;};
+  // This suite drives task_finish directly inside one persistent fixture run; receipt follow-up delivery is covered elsewhere.
+  const acceptOperationReceipts = () => {const receipts = store.all<{id: string; status: string; runId: string | null; enteredRuntime?: boolean}>('outbox', thread.id).filter(receipt => receipt.id.startsWith('operation-result:') && receipt.status !== 'handled'); if (receipts.length) store.internal('fixture.operationReceipts.accepted', thread.id, () => {for (const receipt of receipts) store.put('outbox', receipt.id, thread.id, {...receipt, status: 'processing', runId: ctx.runId, enteredRuntime: true});});};
+  const execute = async () => {const operation = await prepare(); await approve(operation); await service.dispatchOperation(operation.id); await service.deliverOutbox(thread.id); acceptOperationReceipts(); return operation;};
+  const finish = async () => {await service.deliverOutbox(thread.id); acceptOperationReceipts(); await service.tool({name: 'task_finish', args: {outcome: 'done'}}, ctx); return store.all<DeliverableAssessmentV1>('assessment', thread.id).at(-1)!;};
   return {root, executable, config, events, serverStarted, browserEntered, store, service, thread, ctx, input, backend, factory, trust, launched, terminated, prepare, approve, execute, finish};
 }
 
@@ -271,7 +273,7 @@ it('runs a restricted QA child through the exact approved M02 execution and reta
   expect((await f.finish()).label).toBe('VERIFIED'); expect((await f.service.verificationPanel(f.thread.id)).label).toBe('VERIFIED');
 });
 
-it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('retires only the completed QA child after confirmed cleanup (replacement: %s)', async replacement => {
+async function cleanupGateOperation() {
   let entered = false, release!: () => void;
   const cleanup = new Promise<void>(resolve => {release = resolve;});
   const runtime = qaRuntime(async (callbacks, ctx) => {await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);});
@@ -281,8 +283,13 @@ it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('r
   }});
   const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
   const pending = f.service.dispatchOperation(operation.id);
+  return {f, runtime, operation, pending, release, entered: () => entered};
+}
+
+it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('retires only the completed QA child after confirmed cleanup (replacement: %s)', async replacement => {
+  const {f, runtime, pending, release, entered} = await cleanupGateOperation();
   try {
-    await vi.waitFor(() => expect(entered).toBe(true), {timeout: 5000, interval: 10});
+    await vi.waitFor(() => expect(entered()).toBe(true), {timeout: 5000, interval: 10});
     const input = runtime.created[0].input!, child = f.store.get<Thread>('thread', input.threadId)!;
     expect(child).toMatchObject({status: 'completed', runId: input.runId, epoch: input.epoch});
     expect(f.store.all('verificationQaLifecycle')).toEqual([expect.objectContaining({cleanupConfirmed: null})]);
@@ -298,17 +305,9 @@ it.each(['none', 'run', 'project', 'workspace', 'account', 'model'] as const)('r
 });
 
 it('does not retire a QA child when its durable thread custody is contradictory', async () => {
-  let entered = false, release!: () => void;
-  const cleanup = new Promise<void>(resolve => {release = resolve;});
-  const runtime = qaRuntime(async (callbacks, ctx) => {await callbacks.onTool({name: 'qa_run', args: {}}, ctx); await callbacks.onTool({name: 'qa_result', args: {output: qaOutput}}, ctx);});
-  const f = await fixture({qaRuntimeFactory: policy => {
-    const native = runtime.factory(policy);
-    return {...native, dispose: async () => {entered = true; await cleanup; await native.dispose();}};
-  }});
-  const operation = await f.prepare({...f.input, qa: qaRequest}); await f.approve(operation);
-  const pending = f.service.dispatchOperation(operation.id);
+  const {f, runtime, operation, pending, release, entered} = await cleanupGateOperation();
   try {
-    await vi.waitFor(() => expect(entered).toBe(true), {timeout: 5000, interval: 10});
+    await vi.waitFor(() => expect(entered()).toBe(true), {timeout: 5000, interval: 10});
     const input = runtime.created[0].input!, before = f.store.get<Thread>('thread', input.threadId)!;
     f.store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', 'thread', input.threadId);
     release(); await expect(pending).rejects.toMatchObject({code: 'RECONCILIATION_REQUIRED'});
