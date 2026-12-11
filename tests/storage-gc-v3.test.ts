@@ -205,24 +205,34 @@ it("dry-run reports exactly what would be collected and deletes nothing", async 
 it("a candidate re-referenced between passes is spared by the recheck", async () => {
   const { store, owner } = await fixture();
   const checkpoints = new CheckpointService(store);
-  // Seed the orphan first, then make it live before the recheck pass: the
-  // settle hook republishes a checkpoint referencing the same bytes.
   const bytes = Buffer.from("recheck-bytes");
+  // Baseline: an orphan nothing re-references is collected.
   await plantOrphan(blobRoot(store), bytes);
-  let hooked = false;
   const report = await collectStorageGarbage(store, {
     settleMs: 30,
     now: Date.now(),
   });
-  void hooked;
-  // First pass saw it as a candidate; nothing republished, so it collected.
   expect(report.checkpointBlobs.collected).toBe(1);
-  // Now the true recheck proof: plant again, and publish a referencing
-  // checkpoint during the settle window.
+  // Build a schema-exact durable record referencing the digest, then remove both
+  // the record and the published inode. The race this test pins is the durable
+  // record arriving mid-scan WITHOUT any blob rewrite: publishing through
+  // createFromBytes inside the settle window would republish the blob as a
+  // fresh inode (the writer protocol never reuses in place), and the
+  // inode-identity custody check — not the reference recheck — would do the
+  // sparing, making the test pass even with the recheck neutered.
+  const created = await checkpoints.createFromBytes({ owner, files: [{ path: "late.txt", data: bytes }] });
+  const row = store.get<Record<string, unknown>>("workspaceCheckpoint", created.id)!;
+  store.internal("test.recheck-unpublish", owner.threadId, () => {
+    store.remove("workspaceCheckpoint", created.id);
+  });
+  await rm(join(blobRoot(store), digest(bytes)), { force: true });
+  // Plant the orphan afresh: this inode is the scan candidate.
   await plantOrphan(blobRoot(store), bytes);
   const publisher = (async () => {
     await new Promise((resolve) => setTimeout(resolve, 10));
-    await checkpoints.createFromBytes({ owner, files: [{ path: "late.txt", data: bytes }] });
+    store.internal("test.recheck-republish", owner.threadId, () => {
+      store.put("workspaceCheckpoint", created.id, owner.threadId, row);
+    });
   })();
   const second = await collectStorageGarbage(store, { settleMs: 60 });
   await publisher;
