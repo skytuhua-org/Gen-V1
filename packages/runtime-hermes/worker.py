@@ -778,7 +778,7 @@ class Worker:
             def compressed_scalar_schema(schema):
                 if not isinstance(schema, dict):
                     return None
-                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format", "description"}
                 if any(key not in allowed for key in schema):
                     return None
                 types = schema.get("type")
@@ -830,7 +830,7 @@ class Worker:
             def compressed_schema(schema, depth=0):
                 if not isinstance(schema, dict) or depth > 4:
                     return None
-                scalar_keys = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                scalar_keys = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format", "description"}
                 schema_type = schema.get("type")
                 if schema_type == "array":
                     if any(key not in scalar_keys | {"items", "minItems", "maxItems"} for key in schema):
