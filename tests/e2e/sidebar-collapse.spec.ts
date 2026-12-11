@@ -183,12 +183,12 @@ test('mobile search chord preserves escape focus restoration', async ({page}) =>
   await page.setViewportSize({width: 1024, height: 844});
   await fixture(page);
   await page.setViewportSize({width: 390, height: 844});
-  const composer = page.getByRole('textbox', {name: 'Message', exact: true});
-  await composer.click();
+  const invoker = page.getByRole('button', {name: 'Open navigation', exact: true});
+  await invoker.focus();
   await page.keyboard.press('Control+k');
   await expect(sidebar(page).getByRole('textbox', {name: 'Search threads'})).toBeFocused();
   await page.keyboard.press('Escape');
-  await expect(composer).toBeFocused();
+  await expect(invoker).toBeFocused();
 });
 
 test('pointer handoffs finish naturally and release the snapshot without moving the conversation', async ({page}, info) => {

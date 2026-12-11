@@ -218,7 +218,7 @@ export type StoredCaptureV1 = z.infer<typeof storedCaptureV1Schema>;
  * effect risk is never inferred harmless from page or model text (D05). */
 export type ControlActionClassification = 'CONSENTED' | 'REQUIRE_APPROVAL' | 'DENY';
 
-const CREDENTIAL_PARAMETER = /pass|secret|credential|token|pin|otp|2fa|cvv|card/i;
+export const CREDENTIAL_PARAMETER = /pass|secret|credential|token|pin|otp|2fa|cvv|card/i;
 export function classifyControlAction(action: ControlActionKind, redactedParameters: Record<string, unknown>): ControlActionClassification {
   if (action === 'CAPTURE' || action === 'CLICK' || action === 'KEYPRESS') return 'CONSENTED';
   if (action === 'TYPE') {
@@ -254,7 +254,7 @@ export type ConsentRequestV1 = z.infer<typeof consentRequestV1Schema>;
 /** G: the capability surface the UI binds to. `state` keeps disabled,
  * consent-pending and active presentations distinct; 'unavailable' means no
  * live control is active and names the current capability reason. */
-export const controlSurfaceModelV1Schema = z.strictObject({
+const controlSurfaceModelV1Schema = z.strictObject({
   state: z.enum(['unavailable', 'consent', 'active']),
   liveControlActive: z.boolean(),
   modes: z.array(z.strictObject({ mode: controlModeSchema, available: z.boolean(), reason: displayText.nullable() })).max(controlModeSchema.options.length),

@@ -28,6 +28,17 @@ it('forwards source events without inventing entry or settlement events',async()
 it('fails pending requests safely on malformed worker output',async()=>{
  const {client}=await fixture();await expect(client.request('invalid',{})).rejects.toMatchObject({code:'HERMES_PROTOCOL'});await expect(client.request('echo',{})).rejects.toMatchObject({code:'HERMES_CLOSED'});
 });
+it('includes bounded sanitized worker stderr in failure diagnostics',async()=>{
+ const {client}=await fixture(),failure=await client.request('stderr-exit',{}).then(()=>{throw new Error('Expected the worker request to fail');},(error:unknown)=>error);
+ expect(failure).toBeInstanceOf(Error);
+ expect((failure as Error&{code?:string}).code).toBe('HERMES_EXITED');
+ const message=(failure as Error).message;
+ expect(message).toContain('Worker stderr:');
+ expect(message).toContain('ModuleNotFoundError: pinned dependency missing');
+ expect(message).not.toContain('\u0007');
+ expect(message).not.toContain('\n');
+ expect(message.length).toBeLessThan(1000);
+});
 it('closes its worker and revokes unanswered requests when disposed',async()=>{
  const {client}=await fixture(),pending=client.request('never',{}).catch(error=>error);await new Promise(done=>setTimeout(done,40));await client.dispose();expect(await pending).toMatchObject({code:'HERMES_CLOSED'});await expect(client.request('echo',{})).rejects.toMatchObject({code:'HERMES_CLOSED'});
 });

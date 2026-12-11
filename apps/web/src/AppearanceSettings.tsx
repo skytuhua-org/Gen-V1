@@ -5,6 +5,7 @@ import { DEFAULT_PREFERENCES, PROJECT_PALETTE, projectColorSchema, type ProjectA
 import { Select } from '../../../packages/ui-shell/Select';
 import type { Thread } from '../../../packages/contracts';
 import { usagePercent } from './usage-presentation';
+import { APPEARANCE_FIELDS } from './settings-inventory';
 import { applyAppearance } from './useAppearance';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { projectColor, projectColorKey } from './project-colors';
@@ -25,26 +26,6 @@ export function accentContrast(color: string, background: string): number {
 function AppearanceRow({ id, label, children, description, value }: { id?: string; label: string; children: ReactNode; description?: string; value?: ReactNode }) {
   return <div className="settings-card-row" data-setting-id={id}><div><strong>{label}</strong>{description && <p>{description}</p>}</div><div className="settings-inline-controls">{value}{children}</div></div>;
 }
-// Single source for the nested appearance fields: the registry searches these ids/terms,
-// and the panel renders the matching controls (T06 — no independent child query filter).
-export const APPEARANCE_FIELDS: readonly { id: string; label: string; terms: string; description?: string }[] = [
-  { id: 'appearance-theme', label: 'Theme', terms: 'color scheme dark light system' },
-  { id: 'appearance-appearanceAccent', label: 'Accent', terms: 'color palette' },
-  { id: 'appearance-customAccent', label: 'Custom accent', terms: 'hex color', description: 'Hex color; checked against light and dark surfaces.' },
-  { id: 'appearance-density', label: 'Density', terms: 'compact comfortable touch' },
-  { id: 'appearance-interfaceFont', label: 'Interface font', terms: 'typeface' },
-  { id: 'appearance-promptFont', label: 'Composer font', terms: 'typeface prompt' },
-  { id: 'appearance-codeFont', label: 'Code font', terms: 'typeface monospace' },
-  { id: 'appearance-uiFontSize', label: 'UI size', terms: 'px pixels' },
-  { id: 'appearance-chatFontSize', label: 'Chat size', terms: 'px pixels' },
-  { id: 'appearance-codeFontSize', label: 'Code size', terms: 'px pixels' },
-  { id: 'appearance-controlRadius', label: 'Control radius', terms: 'square rounded soft corners' },
-  { id: 'chat-width', label: 'Chat width', terms: '680 760 full comfortable wide' },
-  { id: 'word-wrap', label: 'Code line wrap', terms: 'wrap lines' },
-  { id: 'appearance-contrast', label: 'Contrast', terms: 'standard high' },
-  { id: 'appearance-motion', label: 'Motion', terms: 'system reduced off animation' },
-  { id: 'appearance-motionSpeed', label: 'Motion speed', terms: '0.75 1 1.25 duration' },
-];
 export interface AppearanceLeaveGuard { dirty: () => boolean; apply: () => Promise<boolean>; discard: () => void; }
 export function AppearanceSettings({ preferences, theme, threads = [], projects: projectMetadata, busy, save, registerLeaveGuard }: { preferences: UiPreferences; theme: Theme; threads?: Pick<Thread, 'projectId' | 'projectName'>[]; projects?: {id: string; name: string}[]; busy: boolean; save: (patch: Partial<UiPreferences>, theme?: Theme, onAccepted?: () => void) => Promise<boolean>; registerLeaveGuard?: (guard: AppearanceLeaveGuard | null) => void }) {
   const [draft, setDraft] = useState(preferences), [draftTheme, setDraftTheme] = useState(theme), [preview, setPreview] = useState(false), [error, setError] = useState('');
@@ -173,15 +154,16 @@ export function AppearanceSettings({ preferences, theme, threads = [], projects:
 }
 
 export function NotificationSettings({ preferences, busy, update, desktop = true }: { preferences: UiPreferences; busy: boolean; update: (patch: Partial<UiPreferences>) => Promise<void>; desktop?: boolean }) {
+  const notificationDeliveryAvailable = desktop;
   const hours = preferences.notificationQuietHours;
   const previewSound = async () => { const Audio = window.AudioContext; if (!Audio) return; const context = new Audio(); try { const tone = context.createOscillator(), gain = context.createGain(); tone.type = 'sine'; tone.frequency.value = 660; gain.gain.setValueAtTime(0, context.currentTime); gain.gain.linearRampToValueAtTime(preferences.notificationVolume * .12, context.currentTime + .025); gain.gain.exponentialRampToValueAtTime(.0001, context.currentTime + .25); tone.connect(gain).connect(context.destination); tone.start(); tone.stop(context.currentTime + .28); tone.onended = () => { void context.close(); }; } catch { await context.close(); } };
   return <fieldset className="settings-card"><legend id="notification-options-heading">Notification preferences</legend>
-    {!desktop && <p className="panel-note">Desktop notifications and sounds only work in the Windows app.</p>}
-    <AppearanceRow label="Sound volume" value={<output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output>}><label className="settings-range"><input id="notification-volume" type="range" aria-label="Notification volume" min="0" max="1" step=".05" disabled={busy||!desktop} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" disabled={busy||!desktop} onClick={() => void previewSound()}>Preview sound</button></AppearanceRow>
-    {!desktop && <small className="settings-note">Volume applies to sounds in the Windows app.</small>}
-    <AppearanceRow label="Preview privacy"><Select aria-label="Notification preview privacy" disabled={busy} value={preferences.notificationPreview} options={[{ value: 'full', label: 'Message preview' }, { value: 'title', label: 'Title only' }, { value: 'private', label: 'Private · no content' }]} onValueChange={value => void update({ notificationPreview: value as UiPreferences['notificationPreview'] })}/></AppearanceRow>
-    <AppearanceRow label="Quiet hours" description="Keep items in Inbox without popups or sound."><button type="button" role="switch" className="settings-switch" data-setting-id="notification-quiet-hours" aria-label="Quiet hours" aria-checked={hours.enabled} disabled={busy} onClick={() => void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } })}><span/></button></AppearanceRow>
-    {hours.enabled && <div className="settings-card-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label><small>Device time</small></div>}
+    {!notificationDeliveryAvailable && <p className="panel-note">These delivery preferences apply only in the Windows app. Inbox history remains available here.</p>}
+    <AppearanceRow label="Sound volume" value={<output htmlFor="notification-volume">{usagePercent(preferences.notificationVolume * 100)}</output>}><label className="settings-range"><input id="notification-volume" type="range" aria-label="Notification volume" min="0" max="1" step=".05" disabled={busy||!notificationDeliveryAvailable} value={preferences.notificationVolume} onChange={event => void update({ notificationVolume: Number(event.target.value) })}/></label><button type="button" className="quiet" disabled={busy||!notificationDeliveryAvailable} onClick={() => void previewSound()}>Preview sound</button></AppearanceRow>
+    {!notificationDeliveryAvailable && <small className="settings-note">Volume applies to sounds in the Windows app.</small>}
+    <AppearanceRow label="Preview privacy"><Select aria-label="Notification preview privacy" disabled={busy||!notificationDeliveryAvailable} value={preferences.notificationPreview} options={[{ value: 'full', label: 'Message preview' }, { value: 'title', label: 'Title only' }, { value: 'private', label: 'Private · no content' }]} onValueChange={value => void update({ notificationPreview: value as UiPreferences['notificationPreview'] })}/></AppearanceRow>
+    <AppearanceRow label="Quiet hours" description="Keep items in Inbox without popups or sound."><button type="button" role="switch" className="settings-switch" data-setting-id="notification-quiet-hours" aria-label="Quiet hours" aria-checked={hours.enabled} disabled={busy||!notificationDeliveryAvailable} onClick={() => void update({ notificationQuietHours: { ...hours, enabled: !hours.enabled } })}><span/></button></AppearanceRow>
+    {hours.enabled && <div className="settings-card-row quiet-hours-times"><label>From<input type="time" aria-label="Quiet hours start" disabled={busy||!notificationDeliveryAvailable} value={hours.start} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, start: event.target.value } }); }}/></label><label>Until<input type="time" aria-label="Quiet hours end" disabled={busy||!notificationDeliveryAvailable} value={hours.end} onChange={event => { if (event.target.value) void update({ notificationQuietHours: { ...hours, end: event.target.value } }); }}/></label><small>Device time</small></div>}
   </fieldset>;
 }
 

@@ -1,5 +1,5 @@
 import {useState} from 'react';
-import {createRoot} from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import {SettingsTransfer} from '../../apps/web/src/SettingsTransfer';
 import {Toaster} from '../../packages/ui-shell/Toast';
 import {DEFAULT_PREFERENCES, type UiPreferences} from '../../packages/contracts/preferences';
@@ -31,4 +31,4 @@ function Fixture() {
     <Toaster/>
   </div>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture/>);
+renderFixture(Fixture);

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import { Artifact } from '../../apps/web/src/Artifact';
 import { taskFixture } from './task-interface-fixture';
 import { DEFAULT_PREFERENCES, mergePreferences } from '../../packages/contracts/preferences';
@@ -61,4 +61,4 @@ function Fixture() {
     <p data-after-artifact>Conversation continues after the working object.</p>
   </main>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

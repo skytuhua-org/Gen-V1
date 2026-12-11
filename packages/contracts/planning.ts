@@ -52,7 +52,7 @@ export const PlanUpdateSchema = z.object({
 const count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER).nullable();
 const percentage = z.number().min(0).max(100).nullable();
 export const AgentUsageSchema = z.object({
-  inputTokens: count.optional(), outputTokens: count.optional(), contextTokens: count.optional(), contextWindow: count.optional(),
+  inputTokens: count.optional(), outputTokens: count.optional(), cacheReadTokens: count.optional(), cacheWriteTokens: count.optional(), contextTokens: count.optional(), contextWindow: count.optional(),
   cost: z.number().finite().nonnegative().nullable().optional(), sessionPercent: percentage.optional(), weeklyPercent: percentage.optional(),
 }).strict();
 export const AgentJobSchema = z.object({

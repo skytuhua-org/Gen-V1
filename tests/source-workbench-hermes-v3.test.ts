@@ -293,7 +293,7 @@ it.runIf(process.platform === 'win32')('delivers prepared M05 memory and retaine
       const memoryStart = prompt.indexOf(SUPPLEMENTAL_EVIDENCE_HEADER);
       expect(memoryStart).toBeGreaterThan(prompt.indexOf(evidencePrefix));
       const memoryText = prompt.slice(memoryStart + SUPPLEMENTAL_EVIDENCE_HEADER.length);
-      expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', projectIdentity: accepted.projectIdentity, items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs}]});
+      expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs.map(({sourceKind, sourceId, sourceRevision}) => ({kind: sourceKind, id: sourceId, revision: sourceRevision}))}]});
       return {selected: prompt.slice(prompt.indexOf('\n\nSelected source evidence'), memoryStart), memoryText};
     };
     const settle = async (id: string, count: number) => {

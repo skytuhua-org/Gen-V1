@@ -47,7 +47,7 @@ function unregistered(binding: KeyboardBinding, text: string): string | null {
 
 /** Native control behavior rather than an app chord: these keys move focus or are recorded, never dispatched as a shortcut. */
 const NATIVE_KEYS: Record<string, readonly string[]> = {
-  'apps/web/src/App.tsx': ['enter', 'tab', 'arrowup', 'arrowdown'],
+  'apps/web/src/useConversationKeyboardShortcuts.ts': ['enter', 'arrowup', 'arrowdown', 'escape'],
   'apps/web/src/ShellSidebar.tsx': ['escape', 'arrowdown', 'arrowup', 'home', 'end'],
   'apps/web/src/TerminalBody.tsx': ['tab', 'enter', 'escape'],
   'apps/web/src/Settings.tsx': ['tab', ',', 'control', 'meta', 'alt', 'shift', 'backspace', 'delete', 'enter', ' '],
@@ -80,7 +80,7 @@ function unregisteredMatchers(files: Record<string, string>): string[] {
 }
 
 describe('editable-target global shortcut policy', () => {
-  const globalHandlers = ['apps/web/src/App.tsx', 'apps/web/src/WorkspaceHost.tsx'] as const;
+  const globalHandlers = ['apps/web/src/useConversationKeyboardShortcuts.ts', 'apps/web/src/WorkspaceHost.tsx'] as const;
   it('rejects every global binding inside editable targets before the registry chain runs', () => {
     for (const file of globalHandlers) {
       const text = source(file);
@@ -93,7 +93,7 @@ describe('editable-target global shortcut policy', () => {
     }
   });
   it('makes stop consumption conditional on an actually working owner in both handlers', () => {
-    expect(source('apps/web/src/App.tsx')).toContain('if (stopOwner()) event.preventDefault()');
+    expect(source('apps/web/src/useConversationKeyboardShortcuts.ts')).toContain('if (stopOwner()) event.preventDefault()');
     const host = source('apps/web/src/WorkspaceHost.tsx');
     expect(host).toContain('if (shortcuts.current.stopFocused()) event.preventDefault()');
     // stopFocused returns false unless a working agent was found and stop was initiated.

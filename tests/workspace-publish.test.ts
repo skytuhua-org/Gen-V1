@@ -230,7 +230,7 @@ it('returns CAPABILITY_DENIED on all publish routes while the flag is off',async
  ]){expect(response.statusCode).toBe(403);expect(response.json().error.code).toBe('CAPABILITY_DENIED');expect(response.headers['cache-control']).toBe('no-store');}
 });
 it('keeps publish routes beneath the real host, origin, cookie and CSRF hooks',async()=>{
- const{service}=await routeFixture(),app=await buildServer(service,{port:4481,dev:false});cleanup.push(()=>app.close());
+ const{service}=await routeFixture(),app=await buildServer(service,{port:4481,dev:true});cleanup.push(()=>app.close());
  const url='/api/projects/project/publish';
  expect((await app.inject({method:'POST',url,headers:{host:'evil.example'},payload:validRequest})).json().error.code).toBe('INVALID_HOST');
  expect((await app.inject({method:'POST',url,headers:{host:'127.0.0.1:4481',origin:'https://foreign.invalid'},payload:validRequest})).json().error.code).toBe('INVALID_ORIGIN');
