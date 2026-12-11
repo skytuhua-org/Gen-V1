@@ -13,6 +13,7 @@ import {
 import { createdPullRequestResultSchema } from '../contracts/workspace-action-outcomes.ts';
 import { registeredCapabilityFlags, type CapabilityFlagKey } from '../core/capability-flags.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import { planDataId, PlanRecordSchema } from '../contracts/planning.ts';
 import type { ProjectTools } from './tools.ts';
 import type { GitHubTools } from './github.ts';
@@ -25,20 +26,10 @@ const publishDataRecordSchema = z.looseObject({ id: z.string().min(1), threadId:
 function invalidPublishState(): never {
   throw new HarnessError('WORKSPACE_PUBLISH_STORE_INVALID', 'Durable workspace publish state is invalid.');
 }
-function publishJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidPublishState(); }
-}
-type PublishStoreRow = { id: string; threadId: string | null; value: unknown };
-function publishRows(store: Store, rowKind: string, threadId?: string): PublishStoreRow[] {
-  const rows = threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(rowKind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(rowKind, threadId);
-  return (rows as { id: string; threadId: string | null; body: string }[]).map(row => ({ id: row.id, threadId: row.threadId, value: publishJson(row.body) }));
-}
-function publishRow(store: Store, rowKind: string, id: string): PublishStoreRow | null {
-  const row = store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(rowKind, id) as { id: string; threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { id: row.id, threadId: row.threadId, value: publishJson(row.body) };
-}
+const publishRows = (store: Store, rowKind: string, threadId?: string) =>
+  durableStateRows(store, rowKind, invalidPublishState, threadId === undefined ? {} : { threadId });
+const publishRow = (store: Store, rowKind: string, id: string) =>
+  durableStateRow(store, rowKind, id, invalidPublishState);
 function checkedPublishOperation(value: unknown, id: string, custodyThreadId: string | null): PublishOperationV1 {
   const parsed = publishOperationV1Schema.safeParse(value);
   if (!parsed.success || parsed.data.id !== id || parsed.data.owner.threadId !== custodyThreadId) invalidPublishState();

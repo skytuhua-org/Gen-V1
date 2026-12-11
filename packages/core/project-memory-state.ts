@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { HarnessError } from '../contracts/index.ts';
 import { PROJECT_MEMORY_LIMITS as LIMITS, memoryItemV1Schema, memoryRevisionRefSchema, memorySourceRefV1Schema, memoryTombstoneV1Schema, type MemoryTombstoneV1 } from '../contracts/project-memory.ts';
 import { Store } from '../storage/store.ts';
+import { checkedDurableState, parseDurableStateJson } from '../storage/durable-rows.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
 
 export interface Config { id: string; revision: number; enabled: boolean; sourceThreadIds: string[]; watermark: number }
@@ -19,14 +20,9 @@ export const derivedSchema = z.looseObject({ id: z.string().min(1), projectIdent
 export function fail(message: string, code = 'INVALID_MEMORY'): never { throw new HarnessError(code, message); }
 export function invalidStoredMemory(): never { fail('Stored project memory is invalid.', 'INVALID_MEMORY'); }
 export function parseStoredMemoryJson<T>(schema: z.ZodType<T>, body: string): T {
-  try { return schema.parse(JSON.parse(body)); }
-  catch { invalidStoredMemory(); }
+  return checkedDurableState(schema, parseDurableStateJson(body, invalidStoredMemory), invalidStoredMemory);
 }
-export function checkedStoredMemory<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidStoredMemory();
-  return parsed.data;
-}
+export const checkedStoredMemory = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidStoredMemory);
 
 const memoryAuxiliaryRecoverySchema = z.looseObject({
   id: z.string().min(1), status: z.string().min(1), settled: z.boolean(),
