@@ -1,7 +1,7 @@
 import {z} from 'zod';
 import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
 import {skillCatalogQuerySchema, skillReferenceSchema, type SkillCatalogPage, type SkillCatalogQuery} from '../../../packages/contracts/skill-catalog';
-import {ApiError, authenticated, read} from './api';
+import {ApiError, getJson} from './api';
 
 const availability = z.discriminatedUnion('status', [z.strictObject({status: z.literal('available')}), z.strictObject({status: z.literal('unavailable'), reason: z.enum(['disabled', 'disconnected', 'unsupported', 'denied', 'changed', 'limit', 'invalid', 'missing'])})]);
 const identity = z.string().min(1).max(305);
@@ -25,7 +25,7 @@ function checked(value: unknown): SkillCatalogPage {
 export async function getSkillCatalog(query: SkillCatalogQuery, signal?: AbortSignal): Promise<SkillCatalogPage> {
   const input = skillCatalogQuerySchema.parse(query);
   const params = new URLSearchParams(Object.entries(input).map(([key, value]) => [key, String(value)]));
-  return checked(await authenticated(() => fetch('/api/skill-catalog?' + params, {credentials: 'same-origin', cache: 'no-store', signal})).then(read<unknown>));
+  return checked(await getJson<unknown>('/api/skill-catalog?' + params, signal));
 }
 export function mergeSkillCatalogPages(previous: SkillCatalogPage, next: SkillCatalogPage): SkillCatalogPage {
   // The host signs paging to an inventory revision; never combine stale catalogs.

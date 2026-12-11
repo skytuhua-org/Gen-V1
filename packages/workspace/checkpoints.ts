@@ -1,10 +1,9 @@
 import { createHash, randomUUID } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { z } from "zod";
-import { link, lstat, mkdir, open, readdir, rm } from "node:fs/promises";
-import { dirname, join, resolve, sep } from "node:path";
+import { lstat } from "node:fs/promises";
+import { join, resolve, sep } from "node:path";
 import { HarnessError } from "../contracts/index.ts";
-import { readBoundFile, replaceOwnedFile, withPathGuard } from "../core/file-access.ts";
+import { readBoundFile, withPathGuard } from "../core/file-access.ts";
 import type { Store } from "../storage/store.ts";
 import {
   CHECKPOINT_V1_LIMITS,
@@ -13,18 +12,32 @@ import {
   checkpointV1Schema,
   provisionManifestV1Schema,
   repositoryGroupV1Schema,
-  restorePlanV1Schema,
   type CheckpointScope,
   type CheckpointV1,
   type ProvisionManifestV1,
   type RepositoryGroupV1,
-  type RestorePlanV1,
 } from "../contracts/workspace-checkpoints.ts";
 import { sha256hex } from "./edit-journal.ts";
-import { CheckpointBlobStore, syncDirectoryAndAncestors } from "./checkpoint-blobs.ts";
+import { CheckpointBlobStore } from "./checkpoint-blobs.ts";
 import { unifiedDiff } from "./checkpoint-diff.ts";
+import { CheckpointRestoreService } from "./checkpoint-restore.ts";
+import { exclusionReason, secretPathName } from "./checkpoint-policy.ts";
+export { secretPathName } from "./checkpoint-policy.ts";
+import {
+  CHECKPOINT_KIND,
+  REPOSITORY_RECIPE_KIND,
+  checkpointEvidence,
+  checkpointEvidenceScan,
+  checkpointRow,
+  checkedCheckpointEvidence,
+  repositoryRecipeEvidenceSchema,
+  invalidCheckpointState,
+  type StoredCheckpoint,
+  type StoredRestorePlan,
+} from "./checkpoint-state.ts";
 
 export { unifiedDiff };
+export type { StoredCheckpoint, StoredRestorePlan } from "./checkpoint-state.ts";
 
 // M08 file checkpoints and restores. Checkpoints capture exact bytes of
 // approved text/code files through the path guard into a private blob store;
@@ -35,92 +48,9 @@ export { unifiedDiff };
 // rolls back only bytes that still equal the written image; anything else is
 // PARTIAL_RECOVERY_REQUIRED. No restore path ever touches Git refs or remotes.
 
-const CHECKPOINT_KIND = "workspaceCheckpoint" as const;
-const RESTORE_PLAN_KIND = "workspaceRestorePlan" as const;
-const REPOSITORY_RECIPE_KIND = "workspaceRepositoryRecipe" as const;
-
-// Own temp files left behind by a killed writeRestored; see sweepRestoreTemps.
-const RESTORE_TEMP_NAME = /^\.gen-restore-[0-9a-f-]{36}\.tmp$/;
-
-function invalidCheckpointState(): never {
-  throw new HarnessError('WORKSPACE_CHECKPOINT_STORE_INVALID', 'Durable workspace checkpoint state is invalid.');
-}
-function checkpointJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidCheckpointState(); }
-}
-function checkpointRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: checkpointJson(row.body) };
-}
-function checkpointScanRows(store: Store, kind: string): { id: string; threadId: string | null; value: unknown }[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY id').all(kind) as { id: string; threadId: string | null; body: string }[])
-    .map(row => ({ id: row.id, threadId: row.threadId, value: checkpointJson(row.body) }));
-}
-function checkedCheckpointEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidCheckpointState();
-  return parsed.data;
-}
-const durableId = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const storedCheckpointEvidenceSchema = checkpointV1Schema.extend({
-  label: z.string(),
-  provenance: z.strictObject({ kind: z.enum(['guarded_write', 'restore_backup', 'manual_edit', 'user_savepoint', 'discard_backup']), operationId: z.string() }),
-  expiresAt: z.iso.datetime().nullable(),
-});
-const restoreResultEvidenceSchema = z.strictObject({
-  path: checkpointPathSchema,
-  status: z.enum(['applied', 'conflict', 'not_applied', 'rolled_back', 'left_written', 'skipped', 'uncertain']),
-});
-const storedRestorePlanEvidenceSchema = restorePlanV1Schema.extend({
-  id: durableId,
-  conflicts: z.array(checkpointPathSchema).max(CHECKPOINT_V1_LIMITS.files),
-  root: z.string().min(1).max(4096).optional(),
-  results: z.array(restoreResultEvidenceSchema).max(CHECKPOINT_V1_LIMITS.files).optional(),
-  createdAt: z.iso.datetime(),
-});
-const repositoryRecipeEvidenceSchema = z.strictObject({ id: durableId, repositories: z.array(durableId).min(1).max(32) });
-function validCustody(rowThreadId: string | null, ownerThreadId: string | null): boolean {
-  return rowThreadId === null || rowThreadId === ownerThreadId;
-}
-function checkpointEvidence(store: Store, checkpointId: string): StoredCheckpoint | null {
-  const row = checkpointRow(store, CHECKPOINT_KIND, checkpointId);
-  if (!row) return null;
-  const entry = checkedCheckpointEvidence(storedCheckpointEvidenceSchema, row.value) as StoredCheckpoint;
-  if (entry.id !== checkpointId || !validCustody(row.threadId, entry.scope.threadId)) invalidCheckpointState();
-  return entry;
-}
-function sameCheckpointScope(candidate: CheckpointScope, owner: CheckpointScope): boolean {
-  return candidate.projectId === owner.projectId && candidate.threadId === owner.threadId && candidate.workingCopyId === owner.workingCopyId && candidate.binding === owner.binding;
-}
-function checkpointEvidenceScan(store: Store, owner?: CheckpointScope): StoredCheckpoint[] {
-  return checkpointScanRows(store, CHECKPOINT_KIND).flatMap(row => {
-    if (owner) {
-      // SQL custody is authoritative when present. Null-custody legacy rows
-      // are classified only by their safely parsed owner fields; malformed or
-      // ownerless candidates still enter full validation and fail closed.
-      if (row.threadId !== null && row.threadId !== owner.threadId) return [];
-      const ownership = z.looseObject({ scope: checkpointScopeSchema }).safeParse(row.value);
-      if (ownership.success && !sameCheckpointScope(ownership.data.scope, owner)) return [];
-    }
-    const entry = checkedCheckpointEvidence(storedCheckpointEvidenceSchema, row.value) as StoredCheckpoint;
-    if (entry.id !== row.id || !validCustody(row.threadId, entry.scope.threadId)) invalidCheckpointState();
-    return [entry];
-  });
-}
-function restorePlanEvidence(store: Store, planId: string): StoredRestorePlan | null {
-  const row = checkpointRow(store, RESTORE_PLAN_KIND, planId);
-  if (!row) return null;
-  const plan = checkedCheckpointEvidence(storedRestorePlanEvidenceSchema, row.value) as StoredRestorePlan;
-  if (plan.id !== planId || !validCustody(row.threadId, plan.scope.threadId)) invalidCheckpointState();
-  return plan;
-}
-
 // Adapter-visible cap: the frozen web contract lists at most 100 files.
 const ADAPTER_FILE_CAP = 100;
 const REVIEW_TTL_MS = 10 * 60 * 1000;
-
-const SECRET_NAME = /(^|\.)(env|secrets?|credentials?|tokens?|keys?|id_rsa|id_dsa|id_ecdsa|id_ed25519|known_hosts|authorized_keys|htpasswd|netrc|npmrc|pypirc|aws_|kube|dockerconfig|session|cookie|accounts?)($|[._-])/i;
-const SECRET_EXT = /\.(env|pem|key|p12|pfx|jks|keystore|ppk|der|crt|kdbx|asc|gpg)$/i;
 
 const now = () => new Date().toISOString();
 
@@ -132,61 +62,18 @@ async function digestGuardedFile(path: string, signal: AbortSignal): Promise<str
   return hash.digest("hex");
 }
 
-export interface StoredCheckpoint extends CheckpointV1 {
-  label: string;
-  provenance: { kind: "guarded_write" | "restore_backup" | "manual_edit" | "user_savepoint" | "discard_backup"; operationId: string };
-  expiresAt: string | null;
-}
-
-/** Per-path restore receipt: what happened to each selected path. */
-interface RestorePathResult {
-  path: string;
-  status: "applied" | "conflict" | "not_applied" | "rolled_back" | "left_written" | "skipped" | "uncertain";
-}
-
-export interface StoredRestorePlan extends RestorePlanV1 {
-  id: string;
-  conflicts: string[];
-  /** Workspace root the plan was previewed against; absent on legacy plans. */
-  root?: string;
-  /** Per-path outcome receipt, populated when the plan reaches a terminal state. */
-  results?: RestorePathResult[];
-  createdAt: string;
-}
-
-/** Shared secret-name predicate: also used by the manual editor's protected-path check (issue #1344). */
-export const secretPathName = (path: string): boolean => {
-  const name = path.split("/").at(-1) ?? path;
-  return SECRET_NAME.test(name) || SECRET_EXT.test(name);
-};
-
-const isBinary = (data: Buffer) => data.includes(0);
-const exclusionReason = (path: string, data: Buffer | null, statBytes?: number): "secret" | "binary" | "too_large" | "unsupported" | null => {
-  if (secretPathName(path)) return "secret";
-  if (!checkpointPathSchema.safeParse(path).success) return "unsupported";
-  const size = statBytes ?? data?.length ?? 0;
-  if (size > CHECKPOINT_V1_LIMITS.fileBytes) return "too_large";
-  if (data && isBinary(data)) return "binary";
-  return null;
-};
-
 export class CheckpointService {
   private readonly blobs: CheckpointBlobStore;
+  private readonly restore: CheckpointRestoreService;
 
   constructor(private readonly store: Store) {
     this.blobs = new CheckpointBlobStore(store.dataDir);
-  }
-
-  /** Read a file that may be absent, returning null instead of failing the guard. */
-  private async readOptional(absolute: string, signal: AbortSignal): Promise<Buffer | null> {
-    try {
-      const info = await lstat(absolute);
-      if (!info.isFile() || info.isSymbolicLink()) return null;
-      return await withPathGuard([{ path: absolute, leaf: true, readOnly: true }], signal, async () => readBoundFile(absolute, CHECKPOINT_V1_LIMITS.fileBytes + 1));
-    } catch (error) {
-      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
-      throw error;
-    }
+    this.restore = new CheckpointRestoreService({
+      store,
+      blobs: this.blobs,
+      checkpoint: (scope, checkpointId) => this.checkpoint(scope, checkpointId),
+      createPreRestore: input => this.create(input),
+    });
   }
 
   private checkpoints(owner: CheckpointScope): StoredCheckpoint[] {
@@ -426,7 +313,7 @@ export class CheckpointService {
       const absolute = join(input.root, ...path.split("/"));
       let current: Buffer | null = null;
       try {
-        current = await this.readOptional(absolute, signal);
+        current = await this.restore.readOptional(absolute, signal);
       } catch (error) {
         const code = error instanceof HarnessError ? error.code : null;
         if (code === "RESOURCE_LIMIT" || code === "CAPABILITY_DENIED") {
@@ -452,322 +339,15 @@ export class CheckpointService {
 
   /** PREVIEW: a plan binds checkpoint, selected paths, preimages and approval. */
   async planRestore(owner: CheckpointScope, input: { checkpointId: string; root: string; selectedPaths: string[]; approvalId: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
-    const scope = checkpointScopeSchema.parse(owner);
-    const signal = input.signal ?? new AbortController().signal;
-    const entry = this.checkpoint(scope, input.checkpointId);
-    if (entry.retention !== "AVAILABLE") throw new HarnessError("CAPABILITY_DENIED", "This checkpoint's blobs are no longer retained.");
-    const selectedPaths = restorePlanV1Schema.shape.selectedPaths.parse(input.selectedPaths);
-    const beforeDigests: { path: string; digest: string | null }[] = [];
-    const targetDigests: { path: string; digest: string | null }[] = [];
-    for (const path of selectedPaths) {
-      const file = entry.files.find((candidate) => candidate.path === path);
-      if (!file) throw new HarnessError("NOT_FOUND", `The checkpoint has no restorable file at ${path}.`);
-      const absolute = join(input.root, ...path.split("/"));
-      const current = await this.readOptional(absolute, signal);
-      beforeDigests.push({ path, digest: current ? sha256hex(current) : null });
-      targetDigests.push({ path, digest: file.digest });
-    }
-    const plan: StoredRestorePlan = {
-      ...restorePlanV1Schema.parse({
-        version: 1,
-        checkpointId: entry.id,
-        scope,
-        currentRevision: sha256hex(JSON.stringify(beforeDigests)),
-        selectedPaths,
-        beforeDigests,
-        targetDigests,
-        preRestoreCheckpointId: null,
-        approvalId: input.approvalId,
-        state: "PREVIEW",
-      }),
-      id: "rst-" + randomUUID(),
-      conflicts: [],
-      // The preview digests were taken under this root — apply must use it too.
-      root: resolve(input.root),
-      results: [],
-      createdAt: now(),
-    };
-    this.store.internal("workspace.restore.planned", scope.threadId, () => {
-      this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, plan);
-    });
-    return plan;
+    return this.restore.planRestore(owner, input);
   }
 
   async applyRestore(owner: CheckpointScope, input: { planId: string; approvalId: string; root: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
-    const scope = checkpointScopeSchema.parse(owner);
-    const signal = input.signal ?? new AbortController().signal;
-    const plan = restorePlanEvidence(this.store, input.planId);
-    if (!plan || plan.scope.projectId !== scope.projectId || plan.scope.threadId !== scope.threadId || plan.scope.workingCopyId !== scope.workingCopyId || plan.scope.binding !== scope.binding)
-      throw new HarnessError("NOT_FOUND", "Restore plan is unavailable for this owner.");
-    if (plan.approvalId !== input.approvalId) throw new HarnessError("CAPABILITY_DENIED", "Restore needs the exact approval for this plan.");
-    if (plan.state !== "PREVIEW") throw new HarnessError("REVISION_CHANGED", "This restore plan was already applied or superseded.");
-    if (plan.root && resolve(plan.root) !== resolve(input.root)) throw new HarnessError("CAPABILITY_DENIED", "This restore plan is bound to a different workspace root.");
-    const checkpoint = this.checkpoint(scope, plan.checkpointId);
-
-    // The exact pre-restore checkpoint is the recovery anchor. It must exist
-    // before the plan leaves PREVIEW — a failure here keeps the plan usable.
-    const preRestore = await this.create({
-      owner: scope,
-      root: input.root,
-      paths: plan.selectedPaths,
-      label: `Before restore of ${checkpoint.id}`,
-      provenance: { kind: "restore_backup", operationId: plan.id },
-      signal,
-    });
-    // Claim the plan: only the caller whose PREVIEW→APPLYING write won may
-    // enter the write loop; a concurrent apply that already passed the state
-    // check above must not double-apply.
-    if (!this.transition(plan, "APPLYING")) throw new HarnessError("REVISION_CHANGED", "This restore plan was already applied or superseded.");
-    this.store.internal("workspace.restore.pre-checkpoint", scope.threadId, () => {
-      const latest = restorePlanEvidence(this.store, plan.id);
-      if (latest) this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, preRestoreCheckpointId: preRestore.id });
-    });
-
-    await this.sweepRestoreTemps(input.root, plan.selectedPaths, signal);
-
-    const written: { path: string; before: Buffer | null }[] = [];
-    const conflicts: string[] = [];
-    const results = new Map<string, RestorePathResult["status"]>(plan.targetDigests.map((target) => [target.path, "skipped"]));
-    let partialRecovery = false;
-    let applyError: unknown;
-    try {
-      for (const target of plan.targetDigests) {
-        const before = plan.beforeDigests.find((entry) => entry.path === target.path)!;
-        const blob = await this.blobs.read(checkpoint.files.find((file) => file.path === target.path)!.blobRef, signal);
-        if (blob === null || sha256hex(blob) !== target.digest) {
-          conflicts.push(target.path);
-          results.set(target.path, "conflict");
-          continue;
-        }
-        const absolute = join(input.root, ...target.path.split("/"));
-        // Preimage must still match; otherwise the path conflicts.
-        const current = await this.readOptional(absolute, signal);
-        const currentDigest = current ? sha256hex(current) : null;
-        if (currentDigest !== before.digest) {
-          conflicts.push(target.path);
-          results.set(target.path, "conflict");
-          continue;
-        }
-        // The recovery checkpoint cannot hold excluded content; never
-        // overwrite bytes there is no recovery copy of.
-        if (current !== null && exclusionReason(target.path, current) !== null) {
-          conflicts.push(target.path);
-          results.set(target.path, "conflict");
-          continue;
-        }
-        try {
-          await this.writeRestored(absolute, blob, current, signal, input.root);
-        } catch (error) {
-          // The destination appeared between preview and apply.
-          if (error instanceof HarnessError && error.code === "REVISION_CHANGED") {
-            conflicts.push(target.path);
-            results.set(target.path, "conflict");
-            continue;
-          }
-          throw error;
-        }
-        written.push({ path: target.path, before: current });
-        results.set(target.path, "applied");
-        // Postimage must equal the checkpoint digest.
-        const after = await this.readOptional(absolute, signal);
-        if (after === null) {
-          partialRecovery = true;
-          results.set(target.path, "uncertain");
-          continue;
-        }
-        if (sha256hex(after) !== target.digest) {
-          partialRecovery = true;
-          results.set(target.path, "uncertain");
-        }
-      }
-    } catch (error) {
-      applyError = error;
-    }
-
-    if (conflicts.length || applyError) {
-      // Roll back only writes whose bytes still equal the written image.
-      for (const entry of written) {
-        try {
-          const absolute = join(input.root, ...entry.path.split("/"));
-          const nowBytes = await this.readOptional(absolute, signal);
-          const targetDigest = plan.targetDigests.find((item) => item.path === entry.path)!.digest;
-          if (!nowBytes || sha256hex(nowBytes) !== targetDigest) {
-            partialRecovery = true;
-            results.set(entry.path, "left_written");
-            continue;
-          }
-          if (entry.before === null) {
-            await rm(absolute, { force: true });
-            await syncDirectoryAndAncestors(dirname(absolute), input.root);
-          } else {
-            await this.writeRestored(absolute, entry.before, nowBytes, signal, input.root);
-          }
-          results.set(entry.path, "rolled_back");
-        } catch {
-          partialRecovery = true;
-          results.set(entry.path, "left_written");
-        }
-      }
-    }
-    const state = partialRecovery ? "PARTIAL_RECOVERY_REQUIRED" : conflicts.length || applyError ? "CONFLICT" : "APPLIED";
-    const pathResults = plan.targetDigests.map((target) => ({ path: target.path, status: results.get(target.path)! }));
-    this.store.internal("workspace.restore.finished", scope.threadId, () => {
-      const latest = restorePlanEvidence(this.store, plan.id);
-      if (latest) this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, state, conflicts, results: pathResults });
-    });
-    // The plan is terminal before the failure surfaces — it never stays APPLYING.
-    if (applyError) throw applyError;
-    return { ...plan, state, conflicts, results: pathResults, preRestoreCheckpointId: preRestore.id };
+    return this.restore.applyRestore(owner, input);
   }
 
-  /**
-   * Reconcile a plan left APPLYING by a killed or crashed apply. No bytes are
-   * written: each selected path is compared against the plan's before/target
-   * digests and reported in the receipt, then the plan moves to a terminal
-   * state — APPLIED when every path holds the target, CONFLICT when nothing
-   * was applied, PARTIAL_RECOVERY_REQUIRED for mixed or uncertain outcomes.
-   */
   async reconcileRestore(owner: CheckpointScope, input: { planId: string; root: string; signal?: AbortSignal }): Promise<StoredRestorePlan> {
-    const scope = checkpointScopeSchema.parse(owner);
-    const signal = input.signal ?? new AbortController().signal;
-    const plan = restorePlanEvidence(this.store, input.planId);
-    if (!plan || plan.scope.projectId !== scope.projectId || plan.scope.threadId !== scope.threadId || plan.scope.workingCopyId !== scope.workingCopyId || plan.scope.binding !== scope.binding)
-      throw new HarnessError("NOT_FOUND", "Restore plan is unavailable for this owner.");
-    if (plan.state !== "APPLYING") throw new HarnessError("REVISION_CHANGED", "Only a plan interrupted during apply can be reconciled.");
-    if (plan.root && resolve(plan.root) !== resolve(input.root)) throw new HarnessError("CAPABILITY_DENIED", "This restore plan is bound to a different workspace root.");
-
-    await this.sweepRestoreTemps(input.root, plan.selectedPaths, signal);
-
-    let anyApplied = false;
-    let anyUncertain = false;
-    const pathResults: RestorePathResult[] = [];
-    for (const target of plan.targetDigests) {
-      const before = plan.beforeDigests.find((entry) => entry.path === target.path)!;
-      const absolute = join(input.root, ...target.path.split("/"));
-      const current = await this.readOptional(absolute, signal);
-      const currentDigest = current ? sha256hex(current) : null;
-      let status: RestorePathResult["status"];
-      if (currentDigest === target.digest) {
-        // The written image is on disk — the interrupted apply landed here.
-        status = "applied";
-        anyApplied = true;
-      } else if (current === null) {
-        // Nothing on disk: with no preimage nothing was written, with a
-        // preimage the bytes are gone either way and cannot be attributed.
-        status = before.digest === null ? "not_applied" : "uncertain";
-      } else if (currentDigest === before.digest) {
-        status = "not_applied";
-      } else {
-        // Neither before nor target: another writer touched the path.
-        status = "uncertain";
-      }
-      if (status === "uncertain") anyUncertain = true;
-      pathResults.push({ path: target.path, status });
-    }
-    const state = anyUncertain || (anyApplied && pathResults.some((entry) => entry.status !== "applied"))
-      ? "PARTIAL_RECOVERY_REQUIRED"
-      : anyApplied
-        ? "APPLIED"
-        : "CONFLICT";
-    const conflicts = pathResults.filter((entry) => entry.status !== "applied").map((entry) => entry.path);
-    this.store.internal("workspace.restore.reconciled", scope.threadId, () => {
-      const latest = restorePlanEvidence(this.store, plan.id);
-      if (latest && latest.state === "APPLYING") this.store.put(RESTORE_PLAN_KIND, plan.id, scope.threadId, { ...latest, state, conflicts, results: pathResults });
-    });
-    return { ...plan, state, conflicts, results: pathResults };
-  }
-
-  /** Remove stale `.gen-restore-*.tmp` files a killed apply left behind.
-   *  Only files older than a minute are touched — a temp created this second
-   *  may belong to a concurrent restore. Best-effort, never throws. */
-  private async sweepRestoreTemps(root: string, paths: string[], signal: AbortSignal): Promise<void> {
-    const staleBeforeMs = Date.now() - 60_000;
-    const directories = new Set(paths.map((path) => dirname(join(root, ...path.split("/")))));
-    for (const directory of directories) {
-      try {
-        await withPathGuard([{ path: directory, leaf: false, allowChildWrites: true }], signal, async () => {
-          let names: string[];
-          try {
-            names = await readdir(directory);
-          } catch {
-            names = [];
-          }
-          for (const name of names) {
-            if (!RESTORE_TEMP_NAME.test(name)) continue;
-            const target = join(directory, name);
-            try {
-              const info = await lstat(target);
-              if (!info.isFile() || info.mtimeMs > staleBeforeMs) continue;
-              await rm(target, { force: true });
-            } catch {
-              /* another writer raced us — leave it */
-            }
-          }
-        });
-      } catch {
-        /* directory gone or unguarded — nothing to sweep */
-      }
-    }
-  }
-
-  private async writeRestored(absolute: string, bytes: Buffer, before: Buffer | string | null, signal: AbortSignal, syncBoundary: string): Promise<void> {
-    const directory = dirname(absolute);
-    const temp = join(directory, `.gen-restore-${randomUUID()}.tmp`);
-    await mkdir(directory, { recursive: true });
-    // Guard the directory only — pinning the destination as a leaf would hold
-    // a deny-delete handle that blocks the verified atomic rename.
-    await withPathGuard(
-      [{ path: directory, leaf: false, allowChildWrites: true }],
-      signal,
-      async () => {
-        try {
-          const file = await open(temp, "wx", 0o600);
-          let tempIdentity: { dev: bigint; ino: bigint };
-          try {
-            await file.writeFile(bytes);
-            await file.sync();
-            const info = await file.stat({ bigint: true });
-            tempIdentity = { dev: info.dev, ino: info.ino };
-          } finally {
-            await file.close();
-          }
-          if (before === null) {
-            // New file: hard-link the temp into place. EEXIST means another
-            // writer created the destination between preview and apply — those
-            // bytes have no recovery backup, so the rename must never clobber.
-            try {
-              await link(temp, absolute);
-            } catch (error) {
-              if ((error as NodeJS.ErrnoException).code === "EEXIST") throw new HarnessError("REVISION_CHANGED", `The destination ${absolute} appeared during restore.`);
-              throw error;
-            }
-            return;
-          }
-          // identity names the verified temp source; the destination preimage is
-          // re-verified against the preview digest on a single opened handle.
-          await replaceOwnedFile(temp, absolute, tempIdentity, sha256hex(bytes), signal, typeof before === "string" ? before : sha256hex(before));
-        } finally {
-          // A successful link leaves the temp name as a second hardlink, and a
-          // successful replace consumes it via rename — rm covers both plus
-          // every failure path.
-          await rm(temp, { force: true }).catch(() => {});
-        }
-      },
-    );
-    await syncDirectoryAndAncestors(directory, syncBoundary);
-  }
-
-  /** Atomically move the plan out of PREVIEW; returns whether this call won. */
-  private transition(plan: StoredRestorePlan, state: StoredRestorePlan["state"]): boolean {
-    let won = false;
-    this.store.internal("workspace.restore.transition", plan.scope.threadId, () => {
-      const latest = restorePlanEvidence(this.store, plan.id);
-      if (latest && latest.state === "PREVIEW") {
-        this.store.put(RESTORE_PLAN_KIND, plan.id, plan.scope.threadId, { ...latest, state });
-        won = true;
-      }
-    });
-    return won;
+    return this.restore.reconcileRestore(owner, input);
   }
 
   /** Remove blobs no checkpoint or receipt still references; demote broken ones. */
@@ -789,8 +369,7 @@ export class CheckpointService {
     // size and digest, so a denied or stale entry leaves zero effects.
     const staged: { path: string; destination: string; data: Buffer }[] = [];
     for (const entry of reviewed.entries) {
-      const name = entry.path.split("/").at(-1) ?? entry.path;
-      if (SECRET_NAME.test(name) || SECRET_EXT.test(name)) throw new HarnessError("CAPABILITY_DENIED", `Provisioning refuses secret material at ${entry.path}.`);
+      if (secretPathName(entry.path)) throw new HarnessError("CAPABILITY_DENIED", `Provisioning refuses secret material at ${entry.path}.`);
       const source = resolve(sourceRoot, ...entry.path.split("/"));
       const destination = resolve(targetRoot, ...entry.path.split("/"));
       if (!source.startsWith(resolve(sourceRoot) + sep) || !destination.startsWith(resolve(targetRoot) + sep))
@@ -817,7 +396,7 @@ export class CheckpointService {
         } catch (error) {
           if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
         }
-        await this.writeRestored(item.destination, item.data, before, signal, targetRoot);
+        await this.restore.writeRestored(item.destination, item.data, before, signal, targetRoot);
         copied.push(item.path);
         entries.push({ path: item.path, copied: true });
       } catch (error) {

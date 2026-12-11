@@ -38,8 +38,8 @@ describe('dependency notices version guard (issue #3787 T05)',()=>{
  });
  it('keeps mysql2 notice prose at the pinned version',()=>{
   const notices=read('THIRD_PARTY_NOTICES.md');
-  expect(notices).toContain('mysql2` 3.24.6');
+  expect(notices).toContain('mysql2` 3.26.1');
   expect(notices).not.toContain('mysql2` 3.15.3');
-  expect(directPins['mysql2']).toBe('3.24.6');
+  expect(directPins['mysql2']).toBe('3.26.1');
  });
 });

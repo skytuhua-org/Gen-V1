@@ -7,7 +7,7 @@ import {useCallback,useEffect,useRef,useState} from 'react';
 import {ExternalLink,GitPullRequest,RefreshCw} from 'lucide-react';
 import {openWebLink} from './open-web-link.ts';
 import {executePublish,inspectPublishOperation,readPublishOperation} from './publish-api.ts';
-import {authenticated,read} from './api.ts';
+import {getJson} from './api.ts';
 import {checkRows,checkSummary,type CheckRow} from './WorkspaceSurfaceBody.tsx';
 import type {PublishOperationV1} from '../../../packages/contracts/workspace-publish.ts';
 import './thread-pr-card.css';
@@ -25,9 +25,7 @@ export function ThreadPullRequestCard({projectId,threadId,active=true,onOpenPane
  useEffect(()=>{mounted.current=true;return()=>{mounted.current=false;};},[]);
 
  const loadChecks=useCallback(async(number:number,signal?:AbortSignal,fresh?:boolean)=>{
-  const response=await authenticated(()=>fetch('/api/projects/'+encodeURIComponent(projectId)+'/pull-requests/'+number+'?threadId='+encodeURIComponent(threadId)+(fresh?'&refresh=1':''),{credentials:'same-origin',cache:'no-store',signal}));
-  const details=await read<PullRequestDetails>(response);
-  return details;
+  return getJson<PullRequestDetails>('/api/projects/'+encodeURIComponent(projectId)+'/pull-requests/'+number+'?threadId='+encodeURIComponent(threadId)+(fresh?'&refresh=1':''),signal);
  },[projectId,threadId]);
 
  // Load the durable publish operation once per thread; the card reappears after

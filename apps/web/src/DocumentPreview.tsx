@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { drainBoundedBody } from './bounded-stream';
 import { useStateStore } from '@json-render/react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Focus, Minus, Plus } from 'lucide-react';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
@@ -8,6 +9,8 @@ import { documentStatePath, readVisualSignature } from './SignaturePad';
 import { signatureStrokes } from '../../../packages/ui-catalog/signature-data';
 import { fetchSignaturePng, pngDataUrl, useDocumentAssets } from './signature-assets';
 import { createPdfDraft } from './pdf-draft';
+import { loadPdfRenderer } from './pdf-renderer';
+import { resourceContentUrl } from './document-resource';
 import type { PdfDraft as Draft } from './pdf-draft-protocol';
 import { documentExportEvidence, type VerifiedExportEvidence } from '../../../packages/ui-catalog/document-export-evidence';
 import { useDocumentEvidence, type DocumentEvidence, type DocumentHandoffState } from './document-evidence';
@@ -22,20 +25,6 @@ const TASK_TIMEOUT = 15_000;
 type Loaded = { document: PDFDocumentProxy; draft: Draft; loading: PDFDocumentLoadingTask; key: string; source: Uint8Array; sourceGrantKey: string };
 type Frame = { width: number; height: number; page: number; pages: number; draft: Draft; signatureJson: string; status: string };
 type Rectangle = { left: number; top: number; width: number; height: number };
-let rendererPromise: Promise<typeof import('pdfjs-dist/legacy/build/pdf.mjs')> | undefined;
-
-/** Vite emits a local worker asset. No CDN, PDF iframe, scripting manager or annotation DOM. */
-export function loadPdfRenderer() {
-  return rendererPromise ??= Promise.all([import('pdfjs-dist/legacy/build/pdf.mjs'), import('pdfjs-dist/legacy/build/pdf.worker.min.mjs?url')]).then(([renderer, worker]) => {
-    renderer.GlobalWorkerOptions.workerSrc = worker.default; return renderer;
-  }).catch(error => { rendererPromise = undefined; throw error; });
-}
-
-function resourceContentUrl(resourceId: string, resourcePath?: string) {
-  const parsed = DOCUMENT_SCHEMAS.DocumentPreview.parse({ resourceId, ...(resourcePath === undefined ? {} : { resourcePath }) });
-  const query = parsed.resourcePath === undefined ? '' : `?${new URLSearchParams({ path: parsed.resourcePath })}`;
-  return `/api/resources/${encodeURIComponent(parsed.resourceId)}/content${query}`;
-}
 
 /** Read incrementally: an absent or dishonest Content-Length cannot bypass the byte limit. */
 async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Array> {
@@ -46,24 +35,11 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'This PDF is no longer available to this thread. Reattach it or renew its grant.' : `The PDF could not be loaded (${response.status}). Check the resource and try again.`);
   if (Number(response.headers.get('content-length')) > MAX_BYTES) { await response.body?.cancel(); throw new Error('Preview supports PDFs up to 20 MiB.'); }
   if (!response.body) throw new Error('The PDF response was empty.');
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const part = await reader.read(); if (part.done) break;
-      size += part.value.byteLength;
-      if (size > MAX_BYTES) throw new Error('Preview supports PDFs up to 20 MiB.');
-      chunks.push(part.value);
-    }
-  } catch (error) { await reader.cancel().catch(() => {}); throw error; }
-  finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size); let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = await drainBoundedBody(response.body, MAX_BYTES, () => new Error('Preview supports PDFs up to 20 MiB.'));
   if (!new TextDecoder('ascii').decode(bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('This resource is not a PDF. Choose a PDF attachment or granted file.');
   return bytes;
 }
 
-export { createPdfDraft } from './pdf-draft';
 
 const message = (error: unknown) => errorMessage(error, 'The PDF preview could not be displayed.');
 const destroy = (task: PDFDocumentLoadingTask) => { void task.destroy().catch(() => {}); };

@@ -17,7 +17,7 @@ import { verifyManifest, type Manifest } from './runner.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
 import { driverArgvDigest } from './driver-argv.ts';
-import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
+import { accountScopeDigest, hardwareDigest, persistRotatedOAuthCredential as persistRotatedShared, terraPricingVersion, type Row } from './driver-common.ts';
 
 const terminal = new Set(['completed', 'failed', 'awaiting_input', 'interrupted', 'stopped']);
 type Arm = 'baseline' | 'candidate';
@@ -139,24 +139,6 @@ async function writeOAuthCredential(dataDir: string, credential: string): Promis
   return authPath;
 }
 
-export async function persistRotatedOAuthCredential(authPath: string, sourcePath: string): Promise<void> {
-  const updated = await readFile(authPath, 'utf8').catch((error: unknown) => {
-    if ((error as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
-    throw error;
-  });
-  if (updated === undefined) return;
-  const original = await readFile(sourcePath, 'utf8');
-  if (updated === original) return;
-  validateOAuthCredentialText(updated);
-  const temporary = sourcePath + '.rotated-' + randomUUID() + '.tmp';
-  await writeFile(temporary, updated, { mode: 0o600 });
-  try {
-    await rename(temporary, sourcePath);
-  } catch (error) {
-    await rm(temporary, { force: true }).catch(() => undefined);
-    throw error;
-  }
-}
 
 type SideProcessConfig = {
   arm: Arm;
@@ -167,6 +149,7 @@ type SideProcessConfig = {
   compilerV1: boolean;
   promptModulesV1: boolean;
   deferredTools: boolean;
+  progressiveSchemaCandidate: boolean;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -182,7 +165,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     host = await launchHost({
       dataDir: config.dataDir, port, widgetPort, dev: false, captureModelAttemptUsage: true, launchToken,
       promptModules: config.promptModulesV1,
-      progressiveSchemaCandidate: false,
+      progressiveSchemaCandidate: config.progressiveSchemaCandidate,
       pluginDir: config.pluginDir,
       capabilityFlags: {
         'context.compilerV1': config.compilerV1,
@@ -196,7 +179,7 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
     if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
     const close = async () => {
       await host!.close();
-      await persistRotatedOAuthCredential(authPath, config.authFile);
+      await persistRotatedShared(authPath, config.authFile, validateOAuthCredentialText);
       await rm(authPath, { force: true });
     };
     return { arm: config.arm, dataDir: config.dataDir, authPath, origin: host.origin, close, client, rows: [], threads: new Map(), hostStartRequestedAt, hostReadyAt: new Date().toISOString(), launchToken };
@@ -234,11 +217,21 @@ async function closeSideProcess(child: ChildProcess): Promise<void> {
   }
 }
 
+export function sideProcessConfig(arm: Arm, root: string, modelId: string, authFile: string, flags: Record<string, unknown>): SideProcessConfig {
+  const dataDir = join(root, arm);
+  return { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile,
+    compilerV1: flags['context.compilerV1'] === true,
+    promptModulesV1: flags['context.promptModulesV1'] === true,
+    deferredTools: flags['tools.deferredV1'] === true,
+    progressiveSchemaCandidate: flags['context.progressiveSchemaCandidateV1'] === true,
+  };
+}
+
 async function startSide(arm: Arm, root: string, modelId: string, signal: AbortSignal, authFile: string, flags: Record<string, unknown>): Promise<HostSide> {
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
+  const config = sideProcessConfig(arm, root, modelId, authFile, flags);
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -358,7 +351,8 @@ export async function evidenceFor(task: TaskCase, dataDir: string, fixtureRoot: 
     if (check.channel === 'host' && check.key === 'operatorTransitionObserved') {
       // Match the Pi-control evidence contract: fixture delivery alone is not
       // observation. The granted scenario payload must actually have been read
-      // or exposed through bounded search before settlement.
+      // or exposed through bounded search or provenance-checked host priming
+      // before settlement.
       const kind = (task.setup as { kind?: unknown } | null)?.kind;
       const granted = snapshot.resources.some(row => row.threadId === threadId);
       const settled = terminalStatus(snapshot, threadId) !== null;
@@ -500,10 +494,20 @@ async function approveScopedOperations(side: HostSide, threadId: string, snapsho
 }
 // Host read-telemetry is reconstructed from the hermes session record keyed by
 // sha256(threadId): assistant tool_calls carry read-like invocations and tool
-// result messages carry the exact content the model was shown. A read only
-// counts when its result content exists, so failed or denied reads never
+// result messages carry the exact content the model was shown. Host-primed
+// evidence counts only when the exposed text exactly matches host-side
+// SHA-256 provenance for the same emitted evidence document. A read/exposure
+// only counts when its content exists, so failed or denied reads never
 // masquerade as observed source.
 type ReadObservation = { path: string; content: string };
+type EvidenceProvenanceSidecar = { version?: unknown; kind?: unknown; files?: unknown; excerpts?: unknown };
+async function evidenceProvenance(dataDir: string, kind: string, serialized: string): Promise<EvidenceProvenanceSidecar | null> {
+  try {
+    const digest = sha256(kind + String.fromCharCode(0) + serialized);
+    const parsed = JSON.parse(await readFile(join(dataDir, 'hermes', 'host-evidence-provenance', digest + '.json'), 'utf8')) as EvidenceProvenanceSidecar;
+    return parsed && typeof parsed === 'object' && parsed.version === 1 && parsed.kind === kind ? parsed : null;
+  } catch { return null; }
+}
 async function readObservations(dataDir: string, threadId: string): Promise<ReadObservation[]> {
   const sessionPath = join(dataDir, 'hermes', 'sessions', sha256(threadId) + '.json');
   let session: { messages?: unknown[] };
@@ -546,6 +550,47 @@ async function readObservations(dataDir: string, threadId: string): Promise<Read
     }
   }
   const reads: ReadObservation[] = [];
+  const primedMarker = 'Small-file evidence JSON (host-read exact contents): ';
+  const retrievalMarker = 'Retrieval evidence JSON (host-read exact lines): ';
+  for (const raw of session.messages ?? []) {
+    const message = raw as { role?: string; content?: unknown };
+    if (message.role !== 'user' || typeof message.content !== 'string') continue;
+    const at = message.content.indexOf(primedMarker);
+    if (at >= 0) {
+      try {
+        const serialized = message.content.slice(at + primedMarker.length).split(String.fromCharCode(10, 10) + retrievalMarker)[0].trim();
+        const parsed = JSON.parse(serialized) as { files?: unknown };
+        const provenance = await evidenceProvenance(dataDir, 'small-files', serialized);
+        const provenanceFiles = provenance?.files && typeof provenance.files === 'object' && !Array.isArray(provenance.files) ? provenance.files as Record<string, unknown> : null;
+        if (provenanceFiles && parsed && typeof parsed === 'object' && parsed.files && typeof parsed.files === 'object' && !Array.isArray(parsed.files)) {
+          for (const [path, value] of Object.entries(parsed.files)) {
+            const evidence = value as { text?: unknown };
+            const expected = (provenanceFiles[path] as { sha256?: unknown } | undefined)?.sha256;
+            if (typeof evidence.text === 'string' && expected === sha256(evidence.text))
+              reads.push({ path, content: evidence.text });
+          }
+        }
+      } catch { /* malformed or non-terminal priming JSON is not observed source */ }
+    }
+    const retrievalAt = message.content.indexOf(retrievalMarker);
+    if (retrievalAt >= 0) {
+      try {
+        const serialized = message.content.slice(retrievalAt + retrievalMarker.length).trim();
+        const parsed = JSON.parse(serialized) as { excerpts?: unknown };
+        const provenance = await evidenceProvenance(dataDir, 'retrieval-excerpts', serialized);
+        const provenanceExcerpts = Array.isArray(provenance?.excerpts) ? provenance.excerpts as { path?: unknown; line?: unknown; sha256?: unknown; fileSha256?: unknown }[] : null;
+        if (provenanceExcerpts && parsed && typeof parsed === 'object' && Array.isArray(parsed.excerpts)) {
+          for (const value of parsed.excerpts) {
+            const evidence = value as { path?: unknown; line?: unknown; text?: unknown };
+            const expected = provenanceExcerpts.find(row => row.path === evidence.path && row.line === evidence.line);
+            if (typeof evidence.path === 'string' && typeof evidence.text === 'string' && expected?.sha256 === sha256(evidence.text)
+              && typeof expected.fileSha256 === 'string' && /^[0-9a-f]{64}$/.test(expected.fileSha256))
+              reads.push({ path: evidence.path, content: evidence.text });
+          }
+        }
+      } catch { /* malformed or non-terminal retrieval JSON is not observed source */ }
+    }
+  }
   for (const [id, call] of calls) {
     const raw = results.get(id);
     if (!call.path || !raw) continue;
@@ -786,15 +831,18 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 }
 
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
-  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
-    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
+  for (const key of ['context.compilerV1', 'context.promptModulesV1', 'context.progressiveSchemaCandidateV1', 'tools.deferredV1']) if (typeof flags[key] !== 'boolean') return false;
+  if (flags['context.progressiveSchemaCandidateV1'] === true && (flags['context.compilerV1'] !== true || flags['tools.deferredV1'] !== true)) return false;
+  return isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
 }
 
 export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
   if (!validFrozenGenArmFlags(baseline) || !validFrozenGenArmFlags(candidate)) return false;
-  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false;
-  const deferredAblation = baseline['context.compilerV1'] === candidate['context.compilerV1'] && baseline['context.promptModulesV1'] === candidate['context.promptModulesV1'] && baseline['tools.deferredV1'] !== candidate['tools.deferredV1'];
-  return standardComparison || deferredAblation;
+  const same = (key: 'context.compilerV1' | 'context.promptModulesV1' | 'context.progressiveSchemaCandidateV1' | 'tools.deferredV1') => baseline[key] === candidate[key];
+  const standardComparison = baseline['context.compilerV1'] === false && baseline['context.promptModulesV1'] === false && candidate['context.compilerV1'] === true && candidate['context.promptModulesV1'] === true && baseline['tools.deferredV1'] === false && candidate['tools.deferredV1'] === false && baseline['context.progressiveSchemaCandidateV1'] === false && candidate['context.progressiveSchemaCandidateV1'] === false;
+  const deferredAblation = same('context.compilerV1') && same('context.promptModulesV1') && same('context.progressiveSchemaCandidateV1') && !same('tools.deferredV1');
+  const progressiveAblation = same('context.compilerV1') && same('context.promptModulesV1') && same('tools.deferredV1') && !same('context.progressiveSchemaCandidateV1');
+  return standardComparison || deferredAblation || progressiveAblation;
 }
 
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
@@ -823,7 +871,7 @@ function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCa
     if (arm.version !== version) throw new Error(`Frozen ${armName} harness version does not match this source`);
   }
   if (!hostArms) throw new Error('Live driver invocation has no Gen-V1 production-host arm to execute');
-  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be either the standard lane comparison or a deferred-tools-only ablation');
+  if (config.arms.baseline.harness === 'gen-v1-production-host' && config.arms.candidate.harness === 'gen-v1-production-host' && !validFrozenGenArmPair(config.arms.baseline.flags, config.arms.candidate.flags)) throw new Error('Frozen Gen-V1 arms must be the standard lane comparison, a deferred-tools-only ablation, or a progressive-schema-only ablation');
   if (config.arms.baseline.commit !== config.arms.candidate.commit) throw new Error('Paired smoke comparison requires both arms on one exact commit');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();

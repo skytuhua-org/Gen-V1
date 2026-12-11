@@ -19,7 +19,7 @@ import type {ApprovalV1, ToolEffectRecord} from '../packages/contracts/tool-effe
 import type {Operation, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
 
 const VERIFICATION_LAUNCH_TOKEN = 'c'.repeat(64);
-export const VERIFICATION_HOST_URL = 'http://127.0.0.1:5600';
+const VERIFICATION_HOST_URL = 'http://127.0.0.1:5600';
 export const VERIFICATION_HOST_PAGE_URL = VERIFICATION_HOST_URL + '/#launch=' + VERIFICATION_LAUNCH_TOKEN;
 export const VERIFICATION_FIXTURE_LABEL = 'Verification host contract fixture (no model inference)';
 export const INJECTED_LOG = 'Injected executor observation only. No native process or provider inference ran.\n<script>window.verificationLogExecuted = true</script>\n';

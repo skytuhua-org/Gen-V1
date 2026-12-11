@@ -261,6 +261,54 @@ it('injects the implicit sole project grant and compacts direct read evidence wi
  }finally{await f.runtime.dispose();}
 });
 
+it('suppresses duplicate direct read bytes only while the compact result stays unchanged',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:false,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_files','repository_search','repository_read'].map(name=>({name,description:name,parameters:{type:'object',properties:{path:{type:'string'}},additionalProperties:false}}));
+ const f=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'scenario.json'},provenance:'resource:grant/scenario.json; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ let resultValue:unknown=full;
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async()=>resultValue,onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1};
+  await expect(hostCall({id:'first',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'scenario.json'}});
+  const duplicate=await hostCall({id:'second',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(duplicate.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1,path:'scenario.json',sha256:hash});
+  expect(duplicate.value.text).toBeUndefined();
+  expect(duplicate.value.omittedBytes).toBeGreaterThan(0);
+
+  resultValue={...full,revision:2};
+  const republished=await hostCall({id:'revised',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(republished.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
+  resultValue={...full,revision:2,value:{...full.value,text:'changed text'}};
+  await expect(hostCall({id:'changed',name:'repository_read',args:{path:'scenario.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
+  const changedRepeat=await hostCall({id:'changed-repeat',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedRepeat.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:1});
+  const changedBlock=await hostCall({id:'changed-block',name:'repository_read',args:{path:'scenario.json'},ctx}) as {value:Record<string,unknown>};
+  expect(changedBlock.value).toMatchObject({duplicateOfPriorResult:true,repeatCount:2,blocked:true});
+  await expect(hostCall({id:'other-path',name:'repository_read',args:{path:'other.json'},ctx})).resolves.toEqual({value:{text:'changed text',sha256:hash,path:'scenario.json'}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
+it('clears direct read duplicate suppression when scoped coding prepares a replacement',async()=>{
+ const grant:ResourceGrant={id:'grant',kind:'project',threadId:'thread',path:'C:/repo',label:'repo',writable:true,createdAt:'2026-01-01T00:00:00Z'};
+ const laneTools=['repository_read','file_replace_prepare'].map(name=>({name,description:name,parameters:{type:'object'}}));
+ const f=await fixture({settings:()=>({systemPrompt:'scoped coding lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Fix src/solve.mjs.',answerLane:'scoped-coding'})});
+ const hash='a'.repeat(64),full={id:'data',threadId:'thread',revision:1,value:{text:'source text',sha256:hash,resourceId:'grant',path:'src/solve.mjs'},provenance:'resource:grant/src/solve.mjs; sha256:'+hash,createdAt:'2026-01-01T00:00:00Z'};
+ f.runtime.configure({onEvent:event=>f.events.push(event),onTool:async call=>call.name==='repository_read'?full:{prepared:true},onBeforeInference:()=>{}});
+ try{
+  await f.runtime.start(run({resources:[grant]}));
+  const hostCall=f.source().options.onHostCall!,ctx={threadId:'thread',runId:'run',epoch:1},args={path:'src/solve.mjs'};
+  await hostCall({id:'first',name:'repository_read',args,ctx});
+  const duplicate=await hostCall({id:'second',name:'repository_read',args,ctx}) as {value:Record<string,unknown>};
+  expect(duplicate.value.duplicateOfPriorResult).toBe(true);
+  await hostCall({id:'prepare',name:'file_replace_prepare',args:{path:'src/solve.mjs',replacement:'fixed',changeSummary:'fix'},ctx});
+  await expect(hostCall({id:'after-prepare',name:'repository_read',args,ctx})).resolves.toEqual({value:{text:'source text',sha256:hash,path:'src/solve.mjs'}});
+  await f.settle();
+ }finally{await f.runtime.dispose();}
+});
+
 it('fails closed when an implicit direct resource grant is absent and leaves full-lane results canonical',async()=>{
  const laneTools=[{name:'repository_read',description:'read',parameters:{type:'object'}}];
  const direct=await fixture({settings:()=>({systemPrompt:'direct repository lane',hostTools:laneTools,skillPolicy:{enabled:false,allowWrites:false},plainAnswerLane:true,plainAnswerPrompt:'Find evidence.',answerLane:'readonly-repository'})});
@@ -412,19 +460,24 @@ it('bounds app-owned Hermes session and input receipt recovery reads',async()=>{
  }finally{await f.runtime.dispose();}
 },30_000);
 
+async function receiptTailHarness(f:Awaited<ReturnType<typeof fixture>>){
+ await f.runtime.start(run());
+ f.event('model_request',{sequence:1,inputIds:['input']});
+ const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
+ const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
+ const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
+ await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
+ const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+ const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+ return {session,receipts,readFileBytes,response,n,valid};
+}
+
 it('repairs a torn receipt tail before the next append under the same ownership',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // Seed a torn garbage tail before the first append; the write chain must
   // truncate it so old bytes never concatenate into a false interior row.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+'{"threadId":"tornfrag');
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -444,14 +497,7 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
  for(const foreign of [JSON.stringify({threadId:'other',accountId:null,inputIds:['foreign-thread']}),JSON.stringify({threadId:'thread',accountId:'someone-else',inputIds:['foreign-account']})]){
   const f=await fixture();
   try{
-   await f.runtime.start(run());
-   f.event('model_request',{sequence:1,inputIds:['input']});
-   const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-   const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-   const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-   await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-   const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
-   const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
+   const {receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
    await writeFile(receipts,valid+foreign);
    n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
    await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));
@@ -467,16 +513,9 @@ it('truncates a schema-valid foreign-owner tail instead of reinstating it',async
 it('reinstates a complete owner-valid unterminated tail instead of truncating it',async()=>{
  const f=await fixture();
  try{
-  await f.runtime.start(run());
-  f.event('model_request',{sequence:1,inputIds:['input']});
-  const session=f.start().sessionPath as string,receipts=session+'.inputs.jsonl';
-  const readFileBytes=async()=>(await import('node:fs/promises')).readFile(receipts,'utf8');
-  const response=fetch(f.start().brokerURL as string,{method:'POST',headers:{Authorization:'Bearer '+f.start().jobKey,'content-type':'application/json'},body:JSON.stringify({sessionId:'acp',modelId:'openai/model',prompt:'transcript'})});
-  await vi.waitFor(()=>expect(f.natives).toHaveLength(1));
-  const n=f.natives[0];await vi.waitFor(()=>expect(n.input).toBeDefined());
+  const {session,receipts,readFileBytes,response,n,valid}=await receiptTailHarness(f);
   // A fully written row that lost only its terminator is complete content:
   // the repair reinstates the newline rather than discarding the receipt.
-  const valid=JSON.stringify({threadId:'thread',accountId:null,inputIds:['kept']})+String.fromCharCode(10);
   await writeFile(receipts,valid+JSON.stringify({threadId:'thread',accountId:null,inputIds:['complete-tail']}));
   n.callbacks.onEvent({...n.input,type:'input.processing',inputIds:[n.input.inputId]});
   await vi.waitFor(async()=>expect((await readFileBytes()).includes('"input"')).toBe(true));

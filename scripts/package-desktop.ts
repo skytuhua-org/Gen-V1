@@ -4,30 +4,31 @@ import {resolve,join,relative,dirname,isAbsolute} from 'node:path';
 import {spawn} from 'node:child_process';
 import {sha256Hex} from './hashing.ts';
 import {build,type Configuration} from 'electron-builder';
-import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,assertRequiredRuntimeFiles,stageLegalFiles,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
+import {runtimeSourceAllowed,validateNodeArchive,desktopBuilderConfig,desktopBuildManifest,packageManagerInvocation,runtimeInstallArguments,stageRuntimeInstall,stageRepositoryMapParser,readDesktopOutputRoot,checkDesktopReleaseAvailable,reserveDesktopRelease,reserveDesktopStage,writeControlDriverPackageTrust,assertRequiredRuntimeFiles,hashDesktopSupplyChainArtifact,assertPackagedNativeArtifacts,stageLegalFiles,NODE_ARCHIVE_EXTRACT_COMMAND,NODE_VERSION,NODE_ARCHIVE_SHA256,EXPLORER_INTEGRATION_NSH} from './desktop-assets.ts';
 import {collectHermesPayload,discoverHermesPython,stageHermesPayload,verifyHermesPayload,verifyRelocatedHermesPython} from './hermes-assets.ts';
 import {collectIntegrationPayload,stageIntegrationPayload,verifyIntegrationPayload,verifyRelocatedIntegrations} from './integration-assets.ts';
 import {collectGitTools,stageGitTools} from './git-assets.ts';
 import {buildWindowsCredentialLease} from './build-windows-credential-lease.ts';
 import {buildWindowsControlBridge} from './build-windows-control-bridge.ts';
 import {stageWindowsAppContainerPayload,verifyWindowsAppContainerPayload} from './appcontainer-assets.ts';
+import {collectSupplyChainEvidence,hashSupplyChainFiles,type SupplyChainFileDigest} from './supply-chain-assets.ts';
 
 if(process.platform!=='win32'||process.arch!=='x64')throw Error('This package target requires Windows x64');
 const root=resolve('.'),dist=readDesktopOutputRoot(process.argv.slice(2)),pkg=JSON.parse(await readFile('package.json','utf8'));
-const electronInput=assertPackagedElectronPin(resolve('package.json')),electronVersion=electronInput.version;
+const electronInput=assertPackagedElectronPin(resolve('package.json')),electronVersion=electronInput.version,hermesSourceCommit='c627ec84664d43e0b18b95d9d86d8963747d56c7';
 // Reject occupied output before expensive input checks, without reserving it yet.
 await checkDesktopReleaseAvailable(dist,pkg.version);
 const wheelDirectory=process.env.HARNESS_INTEGRATION_WHEELS;
 if(wheelDirectory!==undefined&&(!wheelDirectory||!isAbsolute(wheelDirectory)))throw Error('HARNESS_INTEGRATION_WHEELS must name an explicit absolute archive directory');
 const python=await discoverHermesPython(),hermes=await collectHermesPayload(root,python);
-const integrations=await collectIntegrationPayload(root,wheelDirectory===undefined?{}:{canonicalPython:{wheelDirectory,pythonExecutable:join(python.directory,'python.exe')}});await collectGitTools(root);
+const integrations=await collectIntegrationPayload(root,wheelDirectory===undefined?{}:{canonicalPython:{wheelDirectory,pythonExecutable:join(python.directory,'python.exe')}}),gitTools=await collectGitTools(root);
 const release=await reserveDesktopRelease(dist,pkg.version),stage=await reserveDesktopStage(dist),host=resolve(stage,'desktop-host'),cache=resolve('.harness-desktop-cache');
 if(integrations.pythonProjection)console.log('HARNESS_PYTHON_INPUT_DIAGNOSIS='+JSON.stringify(integrations.pythonInputDiagnosis));
 await mkdir(host,{recursive:true});await mkdir(cache,{recursive:true});
 const run=(file:string,args:string[],cwd:string,extraEnv:Record<string,string>={})=>new Promise<void>((accept,reject)=>{const child=spawn(file,args,{cwd,windowsHide:true,stdio:'inherit',env:{...process.env,...extraEnv}});child.on('error',reject);child.on('exit',code=>code===0?accept():reject(Error(file+' exited '+code)));});
 async function copySources(directory:string){for(const entry of await readdir(directory,{withFileTypes:true})){const path=join(directory,entry.name),part=relative(root,path).replaceAll('\\','/');if(entry.isSymbolicLink())throw Error('Runtime source link is not allowed: '+part);if(entry.isDirectory()){if(!entry.name.startsWith('.')&&!['node_modules','tests','fixtures'].includes(entry.name))await copySources(path);}else if(runtimeSourceAllowed(part)){const info=await lstat(path);if(!info.isFile()||info.size>2*1024*1024)throw Error('Invalid runtime source: '+part);const output=resolve(host,part);await mkdir(dirname(output),{recursive:true});await copyFile(path,output);}}}
 await copySources(resolve('packages'));await copySources(resolve('apps/server'));
-await buildWindowsCredentialLease(resolve(host,'packages/core'));
+const credentialAddon=await buildWindowsCredentialLease(resolve(host,'packages/core'));
 const controlAddon=await buildWindowsControlBridge(resolve(host,'packages/core'));
 const controlAddonSha256=sha256Hex(await readFile(controlAddon));
 async function copyTree(source:string,target:string){await mkdir(target,{recursive:true});for(const entry of await readdir(source,{withFileTypes:true})){if(entry.isSymbolicLink())throw Error('Asset links are unsupported');const input=join(source,entry.name),output=join(target,entry.name);if(entry.isDirectory())await copyTree(input,output);else await copyFile(input,output);}}
@@ -56,6 +57,32 @@ const extractionRoot=resolve(cache,'extract-'+Date.now());await mkdir(extraction
 await run('C:/Windows/System32/WindowsPowerShell/v1.0/powershell.exe',['-NoLogo','-NoProfile','-NonInteractive','-Command',NODE_ARCHIVE_EXTRACT_COMMAND],cache,{HARNESS_NODE_ZIP:archive,HARNESS_NODE_EXTRACT:extractionRoot});
 // Extract the verified ZIP via the inbox framework; paths remain literal environment data.
 const nodeTarget=resolve(stage,'desktop-node');await mkdir(nodeTarget,{recursive:true});await copyFile(resolve(extracted,'node.exe'),resolve(nodeTarget,'node.exe'));await copyFile(resolve(extracted,'LICENSE'),resolve(nodeTarget,'LICENSE'));
+const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};
+const digestBytes=(files:SupplyChainFileDigest[])=>files.reduce((total,file)=>total+file.bytes,0);
+const hostArtifact=(path:string)=>hashDesktopSupplyChainArtifact(host,path,'host/'+path),nodeArtifact=(path:string)=>hashDesktopSupplyChainArtifact(nodeTarget,path,'node/'+path);
+const [nodeLockfiles,electronLockfiles,gitLockfiles,hermesLockfiles,integrationLockfiles,nativeLockfiles]=await Promise.all([
+ hashSupplyChainFiles(root,['scripts/desktop-assets.ts']),
+ hashSupplyChainFiles(root,['package.json','pnpm-lock.yaml','scripts/electron-version.ts','scripts/electron-release-identity.ts']),
+ hashSupplyChainFiles(root,['third-party/git-tools/manifest.json']),
+ hashSupplyChainFiles(root,['third-party/hermes-agent/UPSTREAM_MANIFEST.json','third-party/hermes-agent/RUNTIME_DEPENDENCIES.json','third-party/hermes-agent/runtime-requirements-hashed.txt','third-party/hermes-agent/runtime-requirements.txt']),
+ hashSupplyChainFiles(root,['third-party/integrations/manifest.json','third-party/integrations/PYTHON_LOCK.json','third-party/integrations/NODE_LOCK.json']),
+ hashSupplyChainFiles(root,['packages/core/windows-credential-lease.cc','packages/core/windows-control-bridge.cc','packages/core/windows-appcontainer-launcher.cs','scripts/build-windows-credential-lease.ts','scripts/build-windows-control-bridge.ts','scripts/build-windows-appcontainer-launcher.ts','scripts/native-build-utils.ts']),
+]);
+if(resolve(credentialAddon)!==resolve(host,'packages/core/windows-credential-lease.node'))throw Error('Credential lease build returned an unexpected artifact path.');
+const [nodeExe,nodeLicense,pythonExe,pythonDll,credentialArtifact,controlArtifact,appContainerArtifact]=await Promise.all([
+ nodeArtifact('node.exe'),nodeArtifact('LICENSE'),hostArtifact('hermes-python/python.exe'),hostArtifact('hermes-python/python314.dll'),
+ hostArtifact('packages/core/windows-credential-lease.node'),
+ hostArtifact('packages/core/windows-control-bridge.node'),hostArtifact('packages/core/gen-appcontainer-launcher.exe'),
+]);
+const nodeArtifacts=[nodeExe,nodeLicense],hermesArtifacts=[pythonExe,pythonDll],nativeArtifacts=[credentialArtifact,controlArtifact,appContainerArtifact];
+const supplyChain=collectSupplyChainEvidence([
+ {id:'node',kind:'runtime',version:NODE_VERSION,required:true,lockfiles:nodeLockfiles,artifacts:nodeArtifacts,fileCount:nodeArtifacts.length,byteCount:digestBytes(nodeArtifacts)},
+ {id:'electron',kind:'runtime',version:electronVersion,required:true,lockfiles:electronLockfiles,artifacts:[],fileCount:0,byteCount:0},
+ {id:'git',kind:'toolchain',version:'git-'+gitTools.git.version+'+gh-'+gitTools.github.version,required:true,lockfiles:gitLockfiles,artifacts:[],fileCount:gitTools.files.length,byteCount:gitTools.bytes},
+ {id:'hermes',kind:'payload',version:'python-'+hermes.python.version.join('.')+'+source-'+hermesSourceCommit,required:true,lockfiles:hermesLockfiles,artifacts:hermesArtifacts,fileCount:hermes.files.length,byteCount:hermes.bytes},
+ {id:'integrations',kind:'payload',version:integrationPython.mode,required:true,lockfiles:integrationLockfiles,artifacts:[],fileCount:integrations.files.length,byteCount:integrations.bytes},
+ {id:'native',kind:'native',version:'windows-x64',required:true,lockfiles:nativeLockfiles,artifacts:nativeArtifacts,fileCount:nativeArtifacts.length,byteCount:digestBytes(nativeArtifacts)},
+]);
 // The NSIS include must resolve at packaging time; stage it explicitly next to
 // desktop-app rather than relying on the builder projectDir layout.
 const installerInclude=resolve(stage,'desktop-installer',EXPLORER_INTEGRATION_NSH);await mkdir(dirname(installerInclude),{recursive:true});await copyFile(resolve(root,'scripts/installer',EXPLORER_INTEGRATION_NSH),installerInclude);
@@ -63,10 +90,10 @@ const config=desktopBuilderConfig(stage,undefined,undefined,electronVersion);con
 const options={publish:'never' as const,projectDir:resolve(stage,'desktop-app'),config:{...config,afterPack:async(context:import('electron-builder').AfterPackContext)=>{
  const resources=resolve(context.appOutDir,'resources');
  await writeControlDriverPackageTrust(resources,controlAddonSha256);
+ await assertPackagedNativeArtifacts(resources,supplyChain);
  await assertRequiredRuntimeFiles(resources);
  const packagedHost=resolve(resources,'host');await verifyHermesPayload(packagedHost,hermes);await verifyRelocatedHermesPython(packagedHost);await verifyIntegrationPayload(packagedHost,integrations);await verifyWindowsAppContainerPayload(packagedHost,appContainer);await verifyRelocatedIntegrations(packagedHost);await collectGitTools(packagedHost);
 }} as Configuration};
 const result=await build(options);
-const integrationPython=integrations.pythonProjection?{mode:integrations.pythonProjection.mode,sourceLockSha256:integrations.pythonProjection.sourceLockSha256,wheels:integrations.pythonProjection.wheels,projectionSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_INSTALLATION_V2.json')!.sha256}:{mode:'exact-v1',sourceLockSha256:integrations.files.find(file=>file.path==='third-party/integrations/PYTHON_LOCK.json')!.sha256};
-await writeFile(resolve(release,'build-manifest.json'),JSON.stringify(desktopBuildManifest({nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion,integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:'c627ec84664d43e0b18b95d9d86d8963747d56c7'},files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))}),null,2),{flag:'wx'});
+await writeFile(resolve(release,'build-manifest.json'),JSON.stringify(desktopBuildManifest({nodeVersion:NODE_VERSION,nodeArchiveSha256:NODE_ARCHIVE_SHA256,electronVersion,integrationPython,hermes:{pythonVersion:hermes.python.version,files:hermes.files.length,bytes:hermes.bytes,sourceCommit:hermesSourceCommit},supplyChain,files:await Promise.all(result.map(async file=>({file:relative(root,file),bytes:(await lstat(file)).size,sha256:sha256Hex(await readFile(file))})))}),null,2),{flag:'wx'});
 console.log(JSON.stringify({artifacts:result}));

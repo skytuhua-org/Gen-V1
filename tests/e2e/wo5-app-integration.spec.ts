@@ -36,6 +36,7 @@ async function host(page:Page,legacyTitle?:string){
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
    if(path.endsWith('/intelligence/capability'))return shellRoute(route,snapshot,false);
    if(path.endsWith('/file/edit-capability'))return route.fulfill({json:{available:false,checkpoints:false}});
+   if(path.endsWith('/file/github-link'))return route.fulfill({json:{state:'unavailable',reason:'no-origin'}});
    if(path.endsWith('/file'))return route.fulfill({json:{text:'Synthetic integration file preview',binary:false,sha256:'a'.repeat(64),bindingId:workingCopy.id}});
   }
   if(path==='/api/terminals'){

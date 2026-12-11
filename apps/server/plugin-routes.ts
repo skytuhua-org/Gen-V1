@@ -19,7 +19,7 @@ export const FRAME_BOOTSTRAP_CAP=256;
  * opaque sandboxed frame load static presentation bytes after its trusted
  * navigation was authenticated; they never authorize RPC, bootstrap, mutable
  * API work, host files, or the frame document itself. */
-export const FRAME_ASSET_CAP=4096;
+const FRAME_ASSET_CAP=4096;
 const FRAME_ASSET_TTL=24*60*60*1000;
 const assetTokenPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 // The verified runtime resolves beside this module, never beside process.cwd().
