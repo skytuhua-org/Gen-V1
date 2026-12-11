@@ -367,6 +367,7 @@
     "apps/web/src/files/useFilesRead.ts",
     "apps/web/src/files/useGitHubFileLink.ts",
     "apps/web/src/floating-layout.ts",
+    "apps/web/src/floating-open-lifecycle.ts",
     "apps/web/src/floating-order.ts",
     "apps/web/src/floating-window.css",
     "apps/web/src/focus.ts",
