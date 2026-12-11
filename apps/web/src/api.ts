@@ -80,6 +80,9 @@ export const getSchema = <T>(schema: z.ZodType<T>, url: string, signal?: AbortSi
 export const postJson = <T>(url: string, body: unknown = {}, signal?: AbortSignal) =>
   authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
 
+export const mutateJson = <T>(method: 'PUT' | 'DELETE' | 'PATCH', url: string, body: unknown = {}, signal?: AbortSignal) =>
+  authenticated(() => fetch(url, { method, credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
+
 export type ComposerPredictionResult = z.infer<typeof composerPredictionSchema>;
 const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional() });
 const modelsResponseSchema = z.object({ models: z.array(modelInfoSchema), error: z.string().optional() });

@@ -1,6 +1,6 @@
 import {z} from 'zod';
 import { Sha256Hex } from '../../../packages/contracts/hashing.ts';
-import {read,getJson,postJson} from './api.ts';
+import {getJson,postJson} from './api.ts';
 import {RESTORE_STATES} from '../../../packages/contracts/workspace-checkpoints.ts';
 
 const encoder=new TextEncoder(),decoder=new TextDecoder('utf-8',{ignoreBOM:true});
