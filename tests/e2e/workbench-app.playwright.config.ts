@@ -1,5 +1,7 @@
-import {defineConfig} from '@playwright/test';
-import {resolve} from 'node:path';
-export default defineConfig({expect:{timeout:15000},testDir:'.',testMatch:'workbench-app.spec.ts',workers:1,timeout:30000,
- use:{baseURL:'http://127.0.0.1:5592',viewport:{width:1280,height:800},trace:'retain-on-failure'},
- webServer:{command:'pnpm exec vite --config tests/e2e/vite.config.ts --port 5592 --strictPort',cwd:resolve(import.meta.dirname,'../..'),url:'http://127.0.0.1:5592',reuseExistingServer:false}});
+import {e2ePlaywrightConfig} from './playwright-config-factory';
+export default e2ePlaywrightConfig({
+  testMatch:'workbench-app.spec.ts',timeout:30000,expectTimeout:15000,
+  output:{dir:'../../test-results'},
+  use:{baseURL:'http://127.0.0.1:5592',viewport:{width:1280,height:800},trace:'retain-on-failure'},
+  webServer:{viteConfigFile:'vite.config.ts',includeHost:false,port:5592},
+});

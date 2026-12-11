@@ -3,30 +3,23 @@ import {build} from 'esbuild';
 import {chromium,type Browser} from '@playwright/test';
 import {createServer,type Server} from 'node:http';
 import type {AddressInfo} from 'node:net';
+import {sidebarFixtureSource} from './fixtures/sidebar-fixture-source.ts';
+
+const bundle=(contents:string)=>build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
 
 let browser:Browser,server:Server,origin:string;
 beforeAll(async()=>{
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+ const fixture=await bundle(sidebarFixtureSource(`
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{pinned:true}},
   ];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[folded,setFoldedState]=useState({});
-   window.setThreadFolded=setFoldedState;
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded};
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open hoverBlocked layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
- server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(bundle.outputFiles[0]!.text);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/bundle.js"></script>');}});
+ `,`
+  const [folded,setFoldedState]=useState({});
+  window.setThreadFolded=setFoldedState;
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded};
+ `,`hoverBlocked layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
+ server=createServer((request,response)=>{if(request.url==='/bundle.js'){response.setHeader('Content-Type','text/javascript');response.end(fixture.outputFiles[0]!.text);}else{response.setHeader('Content-Type','text/html');response.end('<!doctype html><meta charset="utf-8"><div id="root"></div><script src="/bundle.js"></script>');}});
  await new Promise<void>(resolve=>server.listen(0,'127.0.0.1',resolve));origin=`http://127.0.0.1:${(server.address() as AddressInfo).port}`;
  browser=await chromium.launch({headless:true});
 });
@@ -81,28 +74,18 @@ it('wires the collapse control to the thread nav and announces the empty state',
 });
 
 it('clears the search with Escape or the clear button and announces match counts',async()=>{
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+ const fixture=await bundle(sidebarFixtureSource(`
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
   ];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[search,setSearch]=useState('');
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   const matching=threads.filter(t=>t.title.toLowerCase().includes(search.trim().toLowerCase()));
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ `,`
+  const [search,setSearch]=useState('');
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+  const matching=threads.filter(t=>t.title.toLowerCase().includes(search.trim().toLowerCase()));
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
  const page=await browser.newPage();try{
-  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
   const input=page.locator('input[aria-label="Search threads"]');
   const clear=page.locator('button.sidebar-search-clear');
@@ -134,29 +117,18 @@ it('clears the search with Escape or the clear button and announces match counts
 it('keeps invisible row actions out of hit-testing while revealed actions stay clickable',async()=>{
  const {readFileSync}=await import('node:fs');
  const css=readFileSync('apps/web/src/sidebar-context.css','utf8');
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+ const fixture=await bundle(sidebarFixtureSource(`
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
    {id:'t3',title:'Settled item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z',presentation:{settled:true}},
   ];
   window.selected=undefined;window.archived=undefined;
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false);
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={id=>{window.selected=id;}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={id=>{window.archived=id;}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ `,`
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="t1" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={id=>{window.selected=id;}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={id=>{window.archived=id;}}`));
  const page=await browser.newPage();try{
-  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
   await page.addStyleTag({content:css});
   const rows=page.locator('.sidebar-thread-row');
@@ -251,14 +223,7 @@ it('keeps row actions hit-testable under coarse-pointer media without hover',asy
 },60000);
 
 it('keeps pinned settled rows in Settled and restores focus after menu migration',async()=>{
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+ const fixture=await bundle(sidebarFixtureSource(`
   const base={projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'};
   const initial=[
    {...base,id:'pin-only',title:'Pin only',presentation:{pinned:true}},
@@ -267,17 +232,14 @@ it('keeps pinned settled rows in Settled and restores focus after menu migration
    {...base,id:'move',title:'Move me',presentation:{pinned:true}},
    {...base,id:'fail',title:'Failure row'},
   ];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[items,setItems]=useState(initial),[foldState,setFoldState]=useState({settled:false});
-   window.setSettledFolded=value=>setFoldState({settled:value});
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:foldState};
-   const presentation=async(item,patch)=>{if(item.id==='fail')return false;setItems(rows=>rows.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row));return true;};
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={items} selectedId="" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={(key,value)=>setFoldState(state=>({...state,[key]:value}))} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ `,`
+  const [items,setItems]=useState(initial),[foldState,setFoldState]=useState({settled:false});
+  window.setSettledFolded=value=>setFoldState({settled:value});
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:foldState};
+  const presentation=async(item,patch)=>{if(item.id==='fail')return false;setItems(rows=>rows.map(row=>row.id===item.id?{...row,presentation:{...row.presentation,...patch}}:row));return true;};
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={items} selectedId="" loaded creating={false} search="" setSearch={()=>{}} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={(key,value)=>setFoldState(state=>({...state,[key]:value}))} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={presentation} rename={()=>{}} archive={()=>{}}`));
  const page=await browser.newPage();try{
-  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
   const inSection=async(name:string,id:string)=>page.locator(`[data-thread-list="${name}"] [data-thread-id="${id}"]`).count();
   expect(await inSection('pinned','pin-only')).toBe(1);
@@ -320,24 +282,14 @@ it('keeps pinned settled rows in Settled and restores focus after menu migration
 it('highlights folded multi-token title matches and clears them with the query',async()=>{
  const {readFileSync}=await import('node:fs');
  const css=readFileSync('apps/web/src/sidebar-context.css','utf8');
- const bundle=await build({stdin:{resolveDir:process.cwd(),loader:'tsx',contents:`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
+ const fixture=await bundle(sidebarFixtureSource(`
   const threads=[{id:'cafe-thread',title:'Find a quiet café',projectId:'p',projectName:'UR UI review recordings',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'}];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[search,setSearch]=useState('café quiet');
-   const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark"><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `},bundle:true,write:false,platform:'browser',format:'iife',define:{'process.env.NODE_ENV':'"production"'},loader:{'.css':'empty'}});
+ `,`
+  const [search,setSearch]=useState('café quiet');
+  const layout={sidebarCollapsed:false,sidebarWidth:248,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={threads} selectedId="" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>{}} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`));
  const page=await browser.newPage();try{
-  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:bundle.outputFiles[0]!.text}));
+  await page.route('**/bundle.js',route=>route.fulfill({contentType:'text/javascript',body:fixture.outputFiles[0]!.text}));
   await page.goto(`${origin}/`);
   await page.addStyleTag({content:css});
   const row=page.locator('[data-thread-id="cafe-thread"]'),marks=row.locator('mark.thread-search-hit');

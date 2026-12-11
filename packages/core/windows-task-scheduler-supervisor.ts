@@ -16,12 +16,8 @@ export const WINDOWS_TASK_SCHEDULER_SUPERVISOR_ID = "windows-task-scheduler-v1";
 const OUTPUT_READ_BYTES = 1024 * 1024;
 const ACTIVE_STATUS_STALE_MS = 5_000;
 
-export interface ServiceJobMetadataV1 {
-  adapterId: string;
-  jobName: string;
-  specDigest: string;
-  registeredAt: string;
-}
+export type { ServiceJobMetadataV1 } from "./background-work-state.ts";
+import type { ServiceJobMetadataV1 } from "./background-work-state.ts";
 
 export interface WindowsTaskSchedulerSupervisorOptions {
   jobsRoot: string;

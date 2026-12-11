@@ -120,10 +120,17 @@ test('a four-stage linear rail responds to its content width',async({page})=>{
   const rail=page.getByRole('tablist',{name:'Pipeline stages',exact:true});
   expect(await rail.getByRole('tab').evaluateAll(nodes=>nodes.map(node=>node.getAttribute('aria-label')))).toEqual(['Lint','Types','Tests','Build']);
   await page.evaluate(()=>{document.querySelector<HTMLElement>('.software-stage-graph')!.style.width='615px';});
+  const settled=async()=>{
+    await page.waitForTimeout(240);
+    await expect.poll(()=>rail.getByRole('tab').evaluateAll(nodes=>nodes.every(node=>getComputedStyle(node).transform==='none'))).toBe(true);
+  };
   await expect(rail).toHaveAttribute('aria-orientation','vertical');
+  // Width changes replay the rail FLIP animation; visual geometry is authoritative only after it settles.
+  await settled();
   expect(new Set(await rail.getByRole('tab').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)))).size).toBe(4);
   await page.evaluate(()=>{document.querySelector<HTMLElement>('.software-stage-graph')!.style.width='616px';});
   await expect(rail).toHaveAttribute('aria-orientation','horizontal');
+  await settled();
   expect(new Set(await rail.getByRole('tab').evaluateAll(nodes=>nodes.map(node=>Math.round(node.getBoundingClientRect().top)))).size).toBe(1);
   const edge=await page.evaluate(()=>{
     const graph=document.querySelector('.software-stage-graph')!,rect=graph.getBoundingClientRect();

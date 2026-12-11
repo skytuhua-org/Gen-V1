@@ -42,7 +42,7 @@ const integrationDefinitionSchema=z.strictObject({
   if(!file||file.use!==undefined)ctx.addIssue({code:'custom',message:'Every admitted skill entry requires checksum custody'});
  }
 });
-export const integrationManifestSchema=z.strictObject({
+const integrationManifestSchema=z.strictObject({
  version:z.literal(1),createdAt:z.string().datetime(),integrations:z.array(integrationDefinitionSchema).length(integrationIds.length),bytes:z.number().int().min(0).max(256*1024*1024),
 }).superRefine((manifest,ctx)=>{
  if(new Set(manifest.integrations.map(item=>item.id)).size!==integrationIds.length||integrationIds.some(id=>!manifest.integrations.some(item=>item.id===id)))ctx.addIssue({code:'custom',message:'Bundled integration registry does not match the explicit allowlist'});

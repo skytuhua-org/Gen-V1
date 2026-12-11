@@ -30,8 +30,8 @@
 .context-categories-note { color:var(--muted); font-size:12px; line-height:1.5; margin:8px 0 0; }
 .context-meter-unknown { height:10px; border:1px dashed var(--border); border-radius:3px; }
 .context-compaction-shimmer { position:absolute; inset:0; pointer-events:none; background:linear-gradient(100deg,transparent 20%,#ffffff80 46%,#ffffff1a 58%,transparent 78%); background-size:180% 100%; animation:context-busy-sweep 1000ms linear infinite; }
-.context-inspector>footer { display:flex; justify-content:space-between; align-items:center; flex:none; flex-wrap:wrap; gap:8px; border-top:1px solid var(--border); padding-top:8px; color:var(--muted); font-size:12px; }
-.context-inspector>footer>span { min-width:0; overflow-wrap:anywhere; }
+.context-inspector>footer { display:flex; justify-content:space-between; align-items:center; flex:none; flex-wrap:nowrap; gap:8px; border-top:1px solid var(--border); padding-top:8px; color:var(--muted); font-size:12px; }
+.context-inspector>footer>span { flex:1; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 .context-inspector>footer>button { min-height:32px; padding:6px 8px; font:inherit; }
 .context-inspector-error { margin:8px 0 0; font-size:12px; line-height:1.5; color:var(--danger); overflow-wrap:anywhere; }
 .context-memory-recall {margin-top:12px;padding-top:10px;border-top:1px solid var(--border);font-size:12px;line-height:1.5;}
@@ -42,13 +42,17 @@
 .context-memory-recall article>p:not(:first-child) {color:var(--muted);}
 .context-memory-recall button {min-height:32px;margin-top:4px;padding:5px 7px;font:inherit;}
 .context-receipt-pulse { animation:context-accepted-pulse var(--ui-motion-success) var(--ui-ease-enter); }
+.context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:var(--ui-motion-receipt); }
 @keyframes context-shell-enter { from { opacity:.35; transform:translateY(4px) scale(.95); } to { opacity:1; transform:translateY(0) scale(1); } }
 @keyframes context-busy-sweep { from { background-position:180% 0; } to { background-position:-180% 0; } }
 @keyframes context-accepted-pulse { 50% { color:var(--text); } }
+@keyframes context-compaction-outcome-pulse { 50% { opacity:.35; } }
 [data-density="touch"] .context-inspector :is(button) { min-height:44px; }
-@media(prefers-reduced-motion:reduce) { .context-inspector.ui-popover { animation:none; } .context-category-chevron { transition-duration:1ms; } .context-compaction-shimmer { display:none; animation:none; } .context-measurement-accepted .context-segment { transition:none; } .context-receipt-pulse { animation:none; } }
+@media(prefers-reduced-motion:reduce) { .context-inspector.ui-popover { animation:none; } .context-category-chevron { transition-duration:1ms; } .context-compaction-shimmer { display:none; animation:none; } .context-measurement-accepted .context-segment { transition:none; } .context-receipt-pulse { animation:none; } .context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:1ms; } }
 html[data-motion="reduced"] :is(.context-inspector,.context-category-detail),html[data-motion="off"] :is(.context-inspector,.context-category-detail) { animation:none; }
 html[data-motion="reduced"] .context-compaction-shimmer,html[data-motion="off"] .context-compaction-shimmer { display:none; animation:none; }
+html[data-motion="reduced"] .context-receipt-pulse,html[data-motion="off"] .context-receipt-pulse { animation:none; }
+html[data-motion="reduced"] .context-compaction-outcome-pulse,html[data-motion="off"] .context-compaction-outcome-pulse { animation-name:context-compaction-outcome-pulse; animation-duration:1ms; }
 html[data-motion="reduced"] .context-segment,html[data-motion="off"] .context-segment { transition:none; }
 @media(prefers-reduced-transparency:reduce) { .context-inspector,.context-category-detail { background:var(--surface); } }
 @media(forced-colors:active) { .context-meter .context-segment { outline:1px solid CanvasText; outline-offset:-1px; } .context-category-row>i { border:1px solid CanvasText; } .context-category-row:focus-visible { outline:2px solid Highlight; } }

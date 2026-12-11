@@ -1,13 +1,9 @@
 import { z } from 'zod';
-import { Sha256Hex } from './hashing.ts';
+import { workspaceIdentifier as identifier, workspaceRevision as revision, workspaceOid as oid, workspaceRepo as repo, unicodeWellFormed as unicode, workspaceText as text } from './workspace-text-domains.ts';
 import type { CommandReceipt } from './index.ts';
 import type { ComparisonIdentity } from './code-review.ts';
 
 // Durable command IDs retain the same domain at admission and read-only recovery.
-const identifier = z.string().regex(/^[a-zA-Z0-9:_.-]{1,200}$/);
-const revision = Sha256Hex,
-  oid = z.string().regex(/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/);
-const repo = z.string().regex(/^[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+$/);
 export const workspaceActionTypeSchema = z.enum(['stage', 'unstage', 'discard', 'commit', 'undo', 'review-pr', 'create-pr', 'fetch', 'pull']);
 type WorkspaceActionType = z.infer<typeof workspaceActionTypeSchema>;
 export const workspaceActionEnvelopeSchema = z.strictObject({
@@ -24,13 +20,6 @@ export interface WorkspaceActionEnvelope {
 }
 const local = { revision, expectedHead: oid };
 const paths = z.array(z.string().min(1).max(1024)).min(1).max(1000);
-const unicode = (value: string) => new TextDecoder('utf-8', { ignoreBOM: true }).decode(new TextEncoder().encode(value)) === value;
-const text = (max: number) =>
-  z
-    .string()
-    .min(1)
-    .max(max)
-    .refine((value) => !value.includes('\0') && unicode(value));
 export const workspaceActionPayloadSchemas = {
   stage: z.strictObject({ ...local, paths }),
   unstage: z.strictObject({ ...local, paths }),

@@ -342,7 +342,8 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
       const action = payload.action as { actionId: string; action: string; target: Identity; redactedParameters?: Record<string, unknown> } | undefined;
       if (!action || typeof action !== 'object') fail('INVALID_INPUT', 'The control action is malformed.');
       const target = action.target as Identity;
-      const params = action.redactedParameters ?? {};
+      const supplied = payload.executionParameters;
+      const params = supplied && typeof supplied === 'object' && !Array.isArray(supplied) ? supplied as Record<string, unknown> : action.redactedParameters ?? {};
       if (target.kind === 'APPLICATION') {
         // No proven selected-target native input exists this milestone —
         // refuse rather than reach for global injection (mandate).
