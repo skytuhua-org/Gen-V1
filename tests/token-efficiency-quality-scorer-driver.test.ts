@@ -8,7 +8,6 @@ import { runQualityScorerDriver } from '../evals/token-efficiency/quality-scorer
 import type { BlindQualityScore } from '../evals/token-efficiency/quality.ts';
 import { sha256Hex } from '../packages/core/hash.ts';
 
-const hex = (value: string) => sha256Hex(value);
 const controls = { security: true, ownership: true, approval: true, provenance: true, recovery: true, artifactIntegrity: true, requiredUserConstraints: true };
 
 function fixture() {
@@ -18,7 +17,7 @@ function fixture() {
   }));
   const slots: QualityEvidenceSlot[] = cases.flatMap(task => ['baseline', 'candidate'].map(arm => ({
     id: `${task.id}-r1-${arm}`, pairId: `${task.id}-r1`, caseId: task.id, repetition: 1,
-    arm: arm as 'baseline' | 'candidate', cache: 'cold' as const, fixtureDigest: hex(task.id),
+    arm: arm as 'baseline' | 'candidate', cache: 'cold' as const, fixtureDigest: sha256Hex(task.id),
   })));
   const rows: QualityEvidenceRow[] = slots.map(slot => ({
     slotId: slot.id, fixtureDigest: slot.fixtureDigest, harnessCommit: slot.arm === 'candidate' ? 'b'.repeat(40) : 'a'.repeat(40), execution: 'COMPLETED',
@@ -27,7 +26,7 @@ function fixture() {
     usageCoverage: 'complete', elapsedMs: 100,
   }));
   const packaged = packageQualityEvidence({
-    manifestDigest: hex('manifest'), rowsManifestDigest: hex('manifest'), armCommits: { baseline: 'a'.repeat(40), candidate: 'b'.repeat(40) },
+    manifestDigest: sha256Hex('manifest'), rowsManifestDigest: sha256Hex('manifest'), armCommits: { baseline: 'a'.repeat(40), candidate: 'b'.repeat(40) },
     cases, slots, rows, blindingKey: 'test-key', largerTaskCategories: ['long-running'], taskRetries: 0,
   });
   const root = mkdtempSync(join(tmpdir(), 'quality-scorer-'));
