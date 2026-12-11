@@ -548,7 +548,10 @@ it('does not move focus for preserveFocus commands',async()=>{
 });
 
 async function detachFloatingOne(tab:import('@playwright/test').Page){
-  await detachFloatingOne(tab);
+  await tab.evaluate(()=>{(window as unknown as {enableFloat:boolean}).enableFloat=true;});
+  await issue(tab,'view.activate',{paneId:'pane-main',viewId:'one'});
+  await tab.locator('[data-split-pane="pane-main"] .split-view-grip').click();
+  await tab.getByRole('menuitem',{name:'Detach conversation',exact:true}).click();
 }
 
 it('exposes directional floating dock actions with keyboard menu behavior and exact dock arguments',async()=>{
