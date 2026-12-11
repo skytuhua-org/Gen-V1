@@ -48,6 +48,8 @@ const linuxOnlyExcluded = [
   "tests/task-memory-recovery.test.ts",
   "tests/workspace-action-outcome-routes.test.ts",
   "tests/workspace-action-outcomes.test.ts",
+  // Real-git broker fixture (ProjectTools connect/prepareWorkspace through the sandboxed file-access broker); measured Linux CAPABILITY_DENIED at importGitFamily in run 48842262549. The platform-independent lease primitive coverage stays in tests/workspace-outcomes-lease.test.ts.
+  "tests/workspace-outcomes-lease-integration.test.ts",
   "tests/workspace-patch-export.test.ts",
   // path/permission model (expects 403/200 semantics)
   "tests/resource-tree.test.ts",
