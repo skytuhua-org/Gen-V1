@@ -4,10 +4,10 @@ import {ArrowRight,Check,ChevronLeft,ChevronRight,Circle,MessageSquare,Pause,Rot
 import {INTERACTION_SCHEMAS,INTERACTION_DATA_SCHEMAS,boundedInteractionData,typedInteractionValue,type InteractionField,type InteractionScalar,type ReviewQueueData,type ParameterControlsData} from '../../../packages/ui-catalog/interactions';
 import {ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {animateTask,MotionRegion,reducedMotion} from './task-motion';
-import {object} from './artifact-shared';
 import {Select} from '../../../packages/ui-shell/Select';
 import {useSecureArtifact} from './secure-artifact-context';
 import './interaction-tools.css';
+import {object} from './artifact-shared';
 
 const own=(value:Record<string,unknown>,key:string,fallback:unknown)=>Object.hasOwn(value,key)?value[key]:fallback;
 const show=(value:unknown)=>value===null||value===undefined||value===''?'Not set':typeof value==='boolean'?value?'Yes':'No':String(value);

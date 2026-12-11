@@ -66,7 +66,14 @@ export function Modal({ open, title, onClose, children, className = '', initialF
     return event.clientX < box.left || event.clientX > box.right || event.clientY < box.top || event.clientY > box.bottom;
   };
   return <dialog ref={dialog} aria-labelledby={titleId} className={`ui-modal ${className}`} data-escape-scope inert={!open}
-    onCancel={event => { event.preventDefault(); onClose(); }}
+    onCancel={event => {
+      // Escape is normally driven from keydown below, which prevents this event
+      // from being synthesized at all. cancel can therefore only arrive when the
+      // keydown never reached the dialog — focus momentarily outside it — and
+      // then it is the only close trigger, never a duplicate.
+      event.preventDefault();
+      onClose();
+    }}
     onPointerDown={event => { pressedBackdrop.current = onBackdrop(event); }}
     onClick={event => { if (pressedBackdrop.current && onBackdrop(event)) onClose(); pressedBackdrop.current = false; }}
     onKeyDown={event => {
@@ -74,13 +81,18 @@ export function Modal({ open, title, onClose, children, className = '', initialF
         // An open modal owns Escape: do not let it bubble to ancestor
         // collapse handlers (e.g. the docked summary hosting this dialog).
         event.stopPropagation();
-        if (isComposing(event)) event.preventDefault();
+        if (isComposing(event)) { event.preventDefault(); return; }
         const target = event.target;
         // Esc inside a native picker (date/time input, open select) must close
         // the picker, not the dialog. The picker's open state is not observable,
         // so only the first Esc is consumed; the next one dismisses the dialog.
         const picker = target instanceof HTMLSelectElement || (target instanceof HTMLInputElement && ['date', 'datetime-local', 'month', 'time', 'week'].includes(target.type));
-        if (picker && armedEscape.current !== target) { armedEscape.current = target; event.preventDefault(); }
+        if (picker && armedEscape.current !== target) { armedEscape.current = target; event.preventDefault(); return; }
+        // Prevent the native cancel/close pair and drive the close from here:
+        // a native close fires the close event, whose listener would invoke
+        // onClose a second time for the same keypress.
+        event.preventDefault();
+        onClose();
       } else armedEscape.current = null;
       if (event.key === 'Tab' && !event.ctrlKey && !event.metaKey && !event.altKey && dialog.current) {
         const scope = dialog.current;

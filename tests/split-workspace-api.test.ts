@@ -39,19 +39,20 @@ function Host(){
 createRoot(document.getElementById('root')).render(<Host/>);
 `;
 
+const armQueue=(page:import('@playwright/test').Page,viewIds:string[])=>page.evaluate(ids=>{
+ (window as any).holdFirstCommand=true;(window as any).sendOutcomes=[];
+ for(const viewId of ids)(window as any).splitApi.send('view.activate',{paneId:'pane-main',viewId}).then(
+  (value:any)=>(window as any).sendOutcomes.push({status:'resolved',revision:value.revision}),
+  (cause:any)=>(window as any).sendOutcomes.push({status:'rejected',message:String(cause?.message??cause)}),
+ );
+},viewIds);
+
 describe('split workspace api command queue',()=>{
  const browserFixture=bundledBrowserFixture(fixture);
  it('serializes sends and derives omitted base revisions at execution time',async()=>{
   const page=await browserFixture.open();
   await expect.poll(()=>page.evaluate(()=>(window as any).splitApi?.layout?.revision)).toBe(0);
-  await page.evaluate(()=>{
-   (window as any).holdFirstCommand=true;
-   (window as any).sendOutcomes=[];
-   for(const viewId of ['one','two','three'])(window as any).splitApi.send('view.activate',{paneId:'pane-main',viewId}).then(
-    (value:any)=>(window as any).sendOutcomes.push({status:'resolved',revision:value.revision}),
-    (cause:any)=>(window as any).sendOutcomes.push({status:'rejected',message:String(cause?.message??cause)}),
-   );
-  });
+  await armQueue(page,['one','two','three']);
   await expect.poll(()=>page.evaluate(()=>(window as any).posts.length)).toBe(1);
   await page.evaluate(()=>(window as any).finishFirstCommand());
   await expect.poll(()=>page.evaluate(()=>(window as any).sendOutcomes.length)).toBe(3);
@@ -61,13 +62,7 @@ describe('split workspace api command queue',()=>{
  it('rejects queued and in-flight sends after a layout owner switch without posting the stale retry',async()=>{
   const page=await browserFixture.open();
   await expect.poll(()=>page.evaluate(()=>(window as any).splitApi?.layout?.revision)).toBe(0);
-  await page.evaluate(()=>{
-   (window as any).holdFirstCommand=true;(window as any).sendOutcomes=[];
-   for(const viewId of ['one','two'])(window as any).splitApi.send('view.activate',{paneId:'pane-main',viewId}).then(
-    (value:any)=>(window as any).sendOutcomes.push({status:'resolved',revision:value.revision}),
-    (cause:any)=>(window as any).sendOutcomes.push({status:'rejected',message:String(cause?.message??cause)}),
-   );
-  });
+  await armQueue(page,['one','two']);
   await expect.poll(()=>page.evaluate(()=>(window as any).posts.length)).toBe(1);
   await page.evaluate(()=>(window as any).switchWorkspace());
   await expect.poll(()=>page.getByTestId('revision').textContent()).toBe('7');
@@ -79,13 +74,7 @@ describe('split workspace api command queue',()=>{
  it('clears a queued send when the owner component unmounts before the in-flight command finishes',async()=>{
   const page=await browserFixture.open();
   await expect.poll(()=>page.evaluate(()=>(window as any).splitApi?.layout?.revision)).toBe(0);
-  await page.evaluate(()=>{
-   (window as any).holdFirstCommand=true;(window as any).sendOutcomes=[];
-   for(const viewId of ['one','two'])(window as any).splitApi.send('view.activate',{paneId:'pane-main',viewId}).then(
-    (value:any)=>(window as any).sendOutcomes.push({status:'resolved',revision:value.revision}),
-    (cause:any)=>(window as any).sendOutcomes.push({status:'rejected',message:String(cause?.message??cause)}),
-   );
-  });
+  await armQueue(page,['one','two']);
   await expect.poll(()=>page.evaluate(()=>(window as any).posts.length)).toBe(1);
   await page.evaluate(()=>(window as any).unmountProbe());
   await expect.poll(()=>page.getByText('unmounted',{exact:true}).isVisible()).toBe(true);

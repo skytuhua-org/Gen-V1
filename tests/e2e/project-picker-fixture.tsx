@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import type { ProjectSummary, WorkspaceAuthority } from '../../packages/contracts/workspace';
 import { ShellSidebar } from '../../apps/web/src/ShellSidebar';
 import { ProjectPicker } from '../../apps/web/src/ProjectPicker';
@@ -50,4 +50,4 @@ function Fixture() {
       }} />
   </>;
 }
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

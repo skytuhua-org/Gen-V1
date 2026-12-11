@@ -263,7 +263,7 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
   if((code==='SECRET_DETECTED'||code==='SECRET_SCAN_FAILED')&&details?.result&&payload.push===true){setSecretScanRefusal({scan:{scanId:details.scanId??null,result:details.result},payload});return;}
   throw cause;}};
 
- const[saved,setSaved]=useState<PRJournal>(emptyPRJournal),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[details,setDetails]=useState<PRDetails|null>(null),[detailReload,setDetailReload]=useState(0),[recovery,setRecovery]=useState(0);
+ const[saved,setSaved]=useState<PRJournal>(emptyPRJournal),[ready,setReady]=useState(false),[busy,setBusy]=useState(false),[details,setDetails]=useState<PRDetails|null>(null),[detailReload,setDetailReload]=useState(0),[recovery,setRecovery]=useState(0),[,setDraftFocusSettled]=useState(0);
  const[linkError,setLinkError]=useState(''),[linkConfirmed,setLinkConfirmed]=useState<number|null>(null);
  const latest=useRef(saved),hydrated=useRef(false),mounted=useRef(true),pendingAction=useRef(false),refreshRequested=useRef(false);
  const reasonId=useId();
@@ -311,10 +311,19 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
  // stale completions from stealing focus, and no transition may strand focus
  // on document.body.
  const draftTrigger=useRef<HTMLButtonElement|null>(null),draftTitleInput=useRef<HTMLInputElement|null>(null),draftSubmit=useRef<HTMLButtonElement|null>(null);
- const draftNonce=useRef(0),draftFocusPending=useRef<{nonce:number;triggerFocused:boolean}|null>(null);
+ const draftNonce=useRef(0),draftFocusPending=useRef<{nonce:number;triggerFocused:boolean;settled:boolean}|null>(null);
  useLayoutEffect(()=>{
   const pending=draftFocusPending.current;
-  if(!pending||pending.nonce!==draftNonce.current)return;
+  if(!pending||pending.nonce!==draftNonce.current||!pending.settled||busy)return;
+  if(!latest.current.draft){
+   draftFocusPending.current=null;
+   if(!pending.triggerFocused)return;
+   const active=document.activeElement;
+   // A user who deliberately moved focus elsewhere during preparation keeps it.
+   if(active&&active!==document.body&&active!==draftTrigger.current)return;
+   draftTrigger.current?.focus({preventScroll:true});
+   return;
+  }
   if(!saved.draft||!draftTitleInput.current)return;
   draftFocusPending.current=null;
   const active=document.activeElement;
@@ -337,7 +346,7 @@ export function PullRequestsBody({base,projectId,query,active,threadId,journalKe
  if(errorCode==='PROJECT_NOT_CONNECTED'||git.errorCode==='PROJECT_NOT_CONNECTED')return <><GitHubSignIn active={active} onAuthenticated={refresh} timeFormat={timeFormat}/><div className="surface-prerequisite"><ConnectFolderNotice onConnect={onConnect} connectable={connectable}/></div></>;
  const draftDisabled=busy||!ready||!canWrite||Boolean(saved.pending),draftReason=!canWrite?'Sign in to GitHub to draft PRs':saved.pending?'Confirm the previous request before drafting.':busy||!ready?'Pull requests are still loading.':undefined;
  const linkDisabled=busy||!ready||!saved.link||Boolean(saved.pending),linkReason=saved.pending?'Confirm the previous request before linking.':busy||!ready?'Pull requests are still loading.':!saved.link?'Enter a pull request number to link.':undefined;
- return <div className="live-pull-requests"><div className="panel-toolbar"><strong>{linked?'Linked pull requests':'Pull requests'}</strong><button disabled={busy} onClick={()=>void refresh()}>Refresh</button><button disabled={draftDisabled} title={draftDisabled?draftReason:undefined} aria-describedby={draftDisabled&&draftReason?reasonId+'-draft':undefined} onClick={event=>{const nonce=++draftNonce.current,triggerFocused=document.activeElement===event.currentTarget;draftFocusPending.current={nonce,triggerFocused};void perform(async()=>{const status=await get<GitStatus>(base+'/git?'+query);if(!mounted.current)return;if(status.gitWrite!==true)throw Error('GitHub writes require an application-managed writable working copy.');update({draft:true,basis:{head:status.head,revision:status.revision,branch:status.branch,files:status.files.length}});}).then(()=>{if(nonce!==draftNonce.current)return;if(latest.current.draft)return;draftFocusPending.current=null;if(triggerFocused)requestAnimationFrame(()=>{const now=document.activeElement;if((!now||now===document.body)&&draftTrigger.current)draftTrigger.current.focus({preventScroll:true});});});}} ref={draftTrigger}>New draft PR</button>{draftDisabled&&draftReason&&<span id={reasonId+'-draft'} className="sr-only">{draftReason}</span>}</div>
+ return <div className="live-pull-requests"><div className="panel-toolbar"><strong>{linked?'Linked pull requests':'Pull requests'}</strong><button disabled={busy} onClick={()=>void refresh()}>Refresh</button><button disabled={draftDisabled} title={draftDisabled?draftReason:undefined} aria-describedby={draftDisabled&&draftReason?reasonId+'-draft':undefined} onClick={event=>{const nonce=++draftNonce.current,triggerFocused=document.activeElement===event.currentTarget;draftFocusPending.current={nonce,triggerFocused,settled:false};void perform(async()=>{const status=await get<GitStatus>(base+'/git?'+query);if(!mounted.current)return;if(status.gitWrite!==true)throw Error('GitHub writes require an application-managed writable working copy.');update({draft:true,basis:{head:status.head,revision:status.revision,branch:status.branch,files:status.files.length}});}).then(()=>{if(nonce!==draftNonce.current)return;const pending=draftFocusPending.current;if(pending?.nonce===nonce){draftFocusPending.current={...pending,settled:true};setDraftFocusSettled(nonce);}});}} ref={draftTrigger}>New draft PR</button>{draftDisabled&&draftReason&&<span id={reasonId+'-draft'} className="sr-only">{draftReason}</span>}</div>
   {linked?<p className="panel-note">Pull requests linked to this conversation for review.</p>:<p className="panel-note">All open pull requests in this project’s repository.</p>}
   {reviewRequest&&value&&value.repo.toLowerCase()!==reviewRequest.repo.toLowerCase()&&<p role="status" className="error-text">The requested pull request belongs to a different repository.</p>}{(error||git.error)&&<p className="error-text" role="status">{error||git.error}</p>}{!ready&&<p className="panel-note">Recovering the saved pull request draft. Editing is disabled until recovery succeeds. <button onClick={()=>setRecovery(value=>value+1)}>Retry draft recovery</button></p>}{value&&<p className="panel-note">{value.repo}</p>}{git.value&&!canWrite&&<p className="panel-note">This copy is read-only. You can view and link pull requests here, but not create or review them.</p>}
   {saved.pending&&<p className="panel-note" role="status">The previous request has not been confirmed. Recover its result before sending another. <button disabled={busy||!ready} onClick={()=>void perform(async()=>{await sendPending(saved.pending!);await refresh();})}>Retry original PR action</button></p>}

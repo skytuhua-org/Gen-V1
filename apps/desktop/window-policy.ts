@@ -3,7 +3,8 @@ import {lookup} from 'node:dns/promises';
 import {DESKTOP_CHANNELS,DESKTOP_BROWSER_FIND_QUERY_LIMIT,desktopSurfaceKey,parseDesktopSurface,type DesktopSurface,type DesktopBrowserCommand,type DesktopBrowserWidthPreset,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
 import {pluginFrameSource} from '../../packages/plugins/frame-protocol.ts';
 import {pluginSurfaceSchema} from '../../packages/plugins/contracts.ts';
-export interface DesktopBounds {x:number;y:number;width:number;height:number}
+export type { DesktopBounds } from '../../packages/desktop-contract/index.ts';
+import type { DesktopBounds } from '../../packages/desktop-contract/index.ts';
 export function clampDesktopBounds(value:Partial<DesktopBounds>|undefined,areas:DesktopBounds[],size={width:1000,height:740}):DesktopBounds {
  const displays=areas.filter(area=>[area.x,area.y,area.width,area.height].every(Number.isFinite)&&area.width>0&&area.height>0);
  const fallback=displays[0]??{x:0,y:0,width:1280,height:800};
