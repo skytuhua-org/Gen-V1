@@ -43,6 +43,7 @@ import {ComposerEnhance,type EnhanceBasis,type EnhanceRequest,type EnhanceResult
 import {PlanningQuestionSchema} from '../contracts/planning-question.ts';
 import { getPreferences, mergePreferences } from "../contracts/preferences.ts";
 import {accountResolver,assertAccountAvailable,changeAccount,modelProvider,sweepStaleAccountLeases} from './accounts.ts';
+import {collectStorageGarbage} from '../workspace/storage-gc.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {ServiceResources} from './service-resources.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,setSkillFlags,skillIndex} from './skills.ts';
@@ -3005,6 +3006,22 @@ export class Service {
     // maturity gated, never deletes refs, and preserves dirty, replaced,
     // missing or unverifiable worktrees with per-worktree receipts.
     await collectWorktreeGarbage(this.store);
+    // Host-owned blob maintenance lifecycle (#3700): collect expired and
+    // orphaned checkpoint/edit-journal blob data on every recovery. The
+    // collector is maturity-gated and rechecks references after a settle
+    // window, so it cannot race writers; with no candidates it costs one
+    // directory scan and returns before the settle wait.
+    // The collection outcome is durable operator evidence: bounded counters
+    // only, never paths or content. A collector failure must not wedge host
+    // recovery — it is visible as a bounded category and the next recovery
+    // retries the pass.
+    try{
+      const gcReport=await collectStorageGarbage(this.store);
+      this.store.internal('storage.gc.completed',null,()=>({checkpointBlobs:{scanned:gcReport.checkpointBlobs.scanned,collected:gcReport.checkpointBlobs.collected,skipped:gcReport.checkpointBlobs.skipped,failed:gcReport.checkpointBlobs.failed,deferred:gcReport.checkpointBlobs.deferred},journalBlobs:{scanned:gcReport.journalBlobs.scanned,collected:gcReport.journalBlobs.collected,skipped:gcReport.journalBlobs.skipped,failed:gcReport.journalBlobs.failed,deferred:gcReport.journalBlobs.deferred}}));
+    }catch(gcFailure){
+      const gcCode=gcFailure instanceof HarnessError&&/^[A-Z0-9_]{1,64}$/.test(gcFailure.code)?gcFailure.code:'unexpected';
+      try{this.store.internal('storage.gc.error',null,()=>({code:gcCode}));}catch{/* Never let diagnostics break recovery. */}
+    }
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.
