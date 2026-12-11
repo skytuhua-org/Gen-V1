@@ -1,4 +1,5 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 import type {TerminalFixture} from './fixtures/terminal-read';
 
 declare global{interface Window{terminalFixture:TerminalFixture}}
@@ -179,6 +180,34 @@ test('real scrollback, viewport and input/fit bindings survive read Retry',async
  await page.locator('.xterm-helper-textarea').press('x');await expect.poll(()=>api.requests.some(item=>item.body?.type==='input'&&item.body.data==='x')).toBe(true);await page.setViewportSize({width:700,height:620});await expect.poll(()=>api.requests.filter(item=>item.body?.type==='resize').length).toBeGreaterThan(1);
  await page.evaluate(()=>window.terminalFixture.revoke());const count=api.requests.length;await page.locator('.xterm-helper-textarea').press('y');await page.setViewportSize({width:680,height:600});await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0)))));expect(api.requests).toHaveLength(count);
 });
+
+test('retained output review freezes exact text and browser download matches byte-for-byte',async({page})=>{
+ const api=await mount(page);await expect(phase(page)).toHaveText('Running');
+ const save=page.getByRole('button',{name:'Save output…',exact:true});await expect(save).toBeEnabled();await save.click();
+ const review=page.getByRole('dialog',{name:'Save terminal output'});const preview=review.getByLabel('Retained terminal output');
+ await expect(preview).toBeFocused();const captured=await preview.inputValue();expect(captured).toContain('before');
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('late\r\n'));await expect.poll(()=>text(page)).toContain('late');expect(await preview.inputValue()).toBe(captured);
+ const downloadPromise=page.waitForEvent('download');await review.getByRole('button',{name:'Download text',exact:true}).click();const download=await downloadPromise;
+ expect(download.suggestedFilename()).toMatch(/^terminal-output-\d{8}-\d{6}Z\.txt$/);
+ const path=await download.path();expect(path).toBeTruthy();expect(await readFile(path!,'utf8')).toBe(captured);
+ expect(api.requests.some(item=>item.path.includes('export'))).toBe(false);expect(api.errors).toEqual([]);
+});
+
+test('ended terminal output remains exportable through the mocked native chooser',async({page})=>{
+ await page.addInitScript(()=>{Object.assign(window,{terminalOutputSaves:[],harnessDesktop:{saveTerminalOutput:async(payload:{text:string;filename:string})=>{(window as unknown as {terminalOutputSaves:unknown[]}).terminalOutputSaves.push(payload);return {status:'saved',bytes:new TextEncoder().encode(payload.text).length};}}});});
+ await mount(page,{create:route=>json(route,result('terminal-a','done\r\n',{cursor:6,exited:true,exitCode:0}))});await expect(phase(page)).toHaveText('Ended');
+ let downloads=0;page.on('download',()=>downloads++);
+ await page.getByRole('button',{name:'Save output…',exact:true}).click();const review=page.getByRole('dialog',{name:'Save terminal output'});const captured=await review.getByLabel('Retained terminal output').inputValue();
+ await review.getByRole('button',{name:'Save text…',exact:true}).click();await expect(review).toHaveCount(0);
+ const saved=await page.evaluate(()=>(window as unknown as {terminalOutputSaves:{text:string;filename:string}[]}).terminalOutputSaves);expect(saved).toHaveLength(1);expect(saved[0].text).toBe(captured);expect(saved[0].filename).toMatch(/^terminal-output-/);expect(downloads).toBe(0);
+});
+
+test('alternate-buffer capture is disabled with an explicit helper until normal buffer returns',async({page})=>{
+ await mount(page);const save=page.getByRole('button',{name:'Save output…',exact:true});await expect(save).toBeEnabled();
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('\x1b[?1049h'));await expect(save).toBeDisabled();await expect(page.getByText('Leave the full-screen terminal application to save primary-buffer output.')).toBeVisible();
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('\x1b[?1049l'));await expect(save).toBeEnabled();await expect(page.getByText('Leave the full-screen terminal application to save primary-buffer output.')).toHaveCount(0);
+});
+
 
 for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery respects reduced motion`,async({page},info)=>{
  await page.setViewportSize({width:320,height:600});await page.emulateMedia({reducedMotion:'reduce'});const api=await mount(page,{read:async(route,index)=>index===1?failure(route):json(route,result('terminal-a','after\r\n',{start:8,cursor:15}))});

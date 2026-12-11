@@ -1,5 +1,6 @@
 import {randomUUID} from 'node:crypto';
 import {sha256Hex,sha256Json} from './hash.ts';
+import {retryCleanup,sameRunContext} from './run-context-utils.ts';
 import {HarnessError,type Message,type RunContext,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage} from '../contracts/index.ts';
 import {isConnectionProviderId} from '../contracts/connections.ts';
 import {bindOptionalInferencePolicy,optionalInferenceSkip,type OptionalInferenceSkip,type ReadOptionalInferencePolicy} from './optional-inference-policy.ts';
@@ -22,16 +23,6 @@ const fingerprint=(input:PredictionBasis)=>sha256Json(input);
 const empty=(input:PredictionRequest):PredictionResult=>({suggestion:null,replyId:input.replyId,modelId:input.modelId});
 // Only a settled run is closing when its deadline fires; its reported usage still reaches the caller.
 const timedOut=(owner:Owner):PredictionResult=>({...empty(owner.slot.basis),...(owner.closing&&Object.keys(owner.usage).length?{usage:{...owner.usage}}:{})});
-const same=(left:RunContext,right:RunContext)=>left.threadId===right.threadId&&left.runId===right.runId&&left.epoch===right.epoch;
-const retryDelaysMs=[25,100] as const;
-const pause=(ms:number)=>new Promise<void>(resolve=>{const timer=setTimeout(resolve,ms);timer.unref?.();});
-const retryCleanup=async(operation:()=>Promise<void>):Promise<boolean>=>{
- for(let attempt=0;;attempt++){
-  try{await operation();return true;}catch{
-   const delay=retryDelaysMs[attempt];if(delay===undefined)return false;await pause(delay);
-  }
- }
-};
 
 /** Canonical chat text only: no attachments, tools, native history or profile data. */
 export function predictionContext(messages:readonly Message[]):string {
@@ -144,7 +135,7 @@ export class ComposerPredictions {
   }catch{if(!owner.closed)await this.close(owner,false).catch(()=>{});}
  }
  private event(owner:Owner,event:RuntimeEvent):void {
-  if(owner.closed||this.owner!==owner||!same(owner.context,event))return;
+  if(owner.closed||this.owner!==owner||!sameRunContext(owner.context,event))return;
   if(event.type==='usage'&&event.usage&&typeof event.usage==='object')for(const field of ['inputTokens','outputTokens','cacheReadTokens','cacheWriteTokens','contextTokens','contextWindow','cost','sessionPercent','weeklyPercent'] as const){const value=(event.usage as Record<string,unknown>)[field];if(value===null||typeof value==='number'&&Number.isFinite(value)&&value>=0)owner.usage[field]=value;}
   if(event.type==='assistant.message'||event.type==='assistant.delta'){
    const value=event.type==='assistant.message'?event.content:event.delta;

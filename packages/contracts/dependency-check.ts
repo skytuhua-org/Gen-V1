@@ -7,7 +7,6 @@ import { z } from 'zod';
  */
 
 const dependencyScanStatuses = ['prepared', 'running', 'complete', 'partial', 'unavailable', 'cancelled', 'stale'] as const;
-export type DependencyScanStatus = typeof dependencyScanStatuses[number];
 const dependencyDirectness = ['direct', 'transitive', 'unknown'] as const;
 const dependencySeverities = ['critical', 'high', 'medium', 'low', 'unknown'] as const;
 export type DependencySeverity = typeof dependencySeverities[number];

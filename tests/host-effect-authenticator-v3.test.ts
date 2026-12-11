@@ -10,7 +10,7 @@ import {
 } from '../packages/core/host-effect-authenticator.ts';
 import { assertNotStorage } from '../packages/core/security.ts';
 import type { SecretCodec } from '../packages/core/environment-settings.ts';
-import { withPathGuard } from '../packages/core/file-access.ts';
+import { isWindowsPathGuardExecutable, withPathGuard } from '../packages/core/file-access.ts';
 
 // The native guard is a real child process, so the only way to reach it is the
 // spawn that creates it. An ESM namespace cannot be spied on, so the module is
@@ -23,7 +23,7 @@ vi.mock('node:child_process', async importOriginal => {
     spawn: ((file: string, args?: readonly string[], options?: SpawnOptions) => {
       const realSpawn = actual.spawn as (file: string, args?: readonly string[], options?: SpawnOptions) => ChildProcess;
       const child = realSpawn(file, args, options);
-      if (/windows-path-guard(?:-[0-9a-f]{64})?\.exe$/.test(String(file)) || (Array.isArray(args) && args.some(value => String(value).endsWith('windows-path-guard.ps1')))) spawned.guards.push(child);
+      if (isWindowsPathGuardExecutable(String(file)) || (Array.isArray(args) && args.some(value => String(value).endsWith('windows-path-guard.ps1')))) spawned.guards.push(child);
       return child;
     }) as typeof actual.spawn,
   };

@@ -94,7 +94,7 @@ test('repeated page-tree references are denied before expansion while the host t
   await fixtureHost(page, await createSigningPdfFixture());
   await page.goto('/'); await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
   const result = await page.evaluate(async original => {
-    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path);
     let maximumLag = 0, previous = performance.now();
     const timer = setInterval(() => { const now = performance.now(); maximumLag = Math.max(maximumLag, now - previous); previous = now; }, 25);
     const started = performance.now();
@@ -141,7 +141,7 @@ test('focused Name and Email preserve their left prefix and actual canvas ink at
 test('cyclic Kids and parent chains receive a fast explicit page-tree denial', async ({ page }) => {
   await fixtureHost(page, await createSigningPdfFixture()); await page.goto('/');
   const results = await page.evaluate(async fixtures => {
-    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path);
     return Promise.all(fixtures.map(async bytes => createPdfDraft(new Uint8Array(bytes)).then(() => 'ACCEPTED', (error: Error) => error.message)));
   }, [Array.from(pageTreePdf('cyclic')), Array.from(pageTreePdf('parent-cycle'))]);
   expect(results).toEqual([expect.stringContaining('Invalid PDF page tree'), expect.stringContaining('Invalid PDF page tree')]);
@@ -154,7 +154,7 @@ test('draft abort stays request-local and the hard deadline replaces the draft w
   await expect.poll(() => page.evaluate(() => (window as unknown as { __draftWorkers: unknown[] }).__draftWorkers.length)).toBe(1);
   const pending = page.evaluate(async original => {
     Object.assign(window, { __holdDraftRequests: true });
-    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path);
     const controller = new AbortController();
     const aborted = createPdfDraft(new Uint8Array(original), {}, null, undefined, controller.signal).then(() => 'ACCEPTED', (error: Error) => error.name);
     controller.abort();
@@ -170,7 +170,7 @@ test('draft abort stays request-local and the hard deadline replaces the draft w
   await expect(page.getByRole('dialog', { name: 'Settings' })).toBeVisible();
   const replacement = await page.evaluate(async original => {
     Object.assign(window, { __holdDraftRequests: false });
-    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path);
     const draft = await createPdfDraft(new Uint8Array(original));
     return { draftBytes: draft.bytes.length, terminated: (window as unknown as { __draftWorkers: { terminated: boolean }[] }).__draftWorkers.map(worker => worker.terminated) };
   }, Array.from(bytes));
@@ -204,7 +204,7 @@ test('worker cloning bounds source views and field state and validates response 
   const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await observeDraftWorkersBeforeLoad(page); await page.goto('/');
   await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
   const result = await page.evaluate(async original => {
-    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path);
+    const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path);
     type Record = { worker: Worker; terminated: boolean; request: { id: string; sourceBytes: number; backingBytes: number; keys: string[] }; requests: { id: string }[] };
     const records = (window as unknown as { __draftWorkers: Record[] }).__draftWorkers;
     const requestCount = () => records.reduce((count, record) => count + record.requests.length, 0);
@@ -262,7 +262,7 @@ test('real AcroForm edits reach the PDF canvas, focused field, pages, and derive
   await expect.poll(() => image(page)).not.toBe(before);
   await expect.poll(() => state.snapshot.userStates[0].values.name).toBe('Ada Lovelace');
   const derived = await page.evaluate(async ({ original }) => {
-    const modulePath = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(modulePath);
+    const modulePath = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(modulePath);
     const draft = await createPdfDraft(new Uint8Array(original), { Name: 'Ada Lovelace', Email: 'ada@example.test', Accepted: true, Delivery: 'Personal' });
     return Array.from(draft.bytes as Uint8Array);
   }, { original: Array.from(bytes) });
@@ -415,7 +415,7 @@ test('mismatched fields, invalid options and placement fail meaningfully; unsafe
   await fixtureHost(page, bytes, { snapshot: workspace({ fieldStateKeys: { MissingField: 'name' } }) });
   await page.goto('/'); await expect(preview(page).getByRole('alert')).toContainText('PDF field “MissingField” was not found');
   const results = await page.evaluate(async original => {
-    const path = '/src/DocumentPreview.tsx'; const { createPdfDraft, resourceContentUrl } = await import(path);
+    const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path); const resourcePath = '/src/document-resource.ts'; const { resourceContentUrl } = await import(resourcePath);
     const invalid: string[] = [];
     for (const values of [{ Name: true }, { Delivery: 'Unlisted' }, { Accepted: 'yes' }]) {
       try { await createPdfDraft(new Uint8Array(original), values); invalid.push('ACCEPTED'); } catch (error) { invalid.push((error as Error).message); }
@@ -453,7 +453,7 @@ test('unmount destroys the actual PDF loading task and rapid rerenders leave no 
   const errors: string[] = []; page.on('pageerror', error => errors.push(error.message));
   await page.goto('/'); await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
   await page.evaluate(async original => {
-    const path = '/src/DocumentPreview.tsx'; const { loadPdfRenderer } = await import(path);
+    const path = '/src/pdf-renderer.ts'; const { loadPdfRenderer } = await import(path);
     const renderer = await loadPdfRenderer(); const probe = renderer.getDocument({ data: new Uint8Array(original), useWorkerFetch: false, useWasm: false });
     const prototype = Object.getPrototypeOf(probe), destroy = prototype.destroy;
     (window as unknown as Record<string, unknown>).__destroyCount = 0;
@@ -523,7 +523,7 @@ test('Generate styles and PNG upload persist the identical canonical resource fo
   await expect.poll(() => state.pngs.size).toBe(before + 1);
   await expect(page.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
   const mark = state.snapshot.userStates[0].values.visualSignature as { kind: 'image'; resourceId: string };
-  const derived = await page.evaluate<number[], { original: number[]; mark: { kind: 'image'; resourceId: string }; png: number[]; box: typeof SIGNING_SIGNATURE_BOX }>(async ({ original, mark, png, box }) => { const path = '/src/DocumentPreview.tsx'; const { createPdfDraft } = await import(path); return Array.from((await createPdfDraft(new Uint8Array(original), {}, mark, box, undefined, new Uint8Array(png))).bytes); }, { original: Array.from(await createSigningPdfFixture()), mark, png: Array.from(state.pngs.get(mark.resourceId)!), box: SIGNING_SIGNATURE_BOX });
+  const derived = await page.evaluate<number[], { original: number[]; mark: { kind: 'image'; resourceId: string }; png: number[]; box: typeof SIGNING_SIGNATURE_BOX }>(async ({ original, mark, png, box }) => { const path = '/src/pdf-draft.ts'; const { createPdfDraft } = await import(path); return Array.from((await createPdfDraft(new Uint8Array(original), {}, mark, box, undefined, new Uint8Array(png))).bytes); }, { original: Array.from(await createSigningPdfFixture()), mark, png: Array.from(state.pngs.get(mark.resourceId)!), box: SIGNING_SIGNATURE_BOX });
   const doc = await PDFDocument.load(new Uint8Array(derived)); expect(doc.getPageCount()).toBe(2);
   await page.reload(); await expect(page.getByRole('button', { name: 'Generate', exact: true })).toBeVisible(); await page.getByRole('button', { name: 'Generate', exact: true }).click();
   await expect(page.getByRole('img', { name: 'Selected visual signature' })).toBeVisible();
@@ -581,7 +581,7 @@ test('a pending page change retains committed pixels, highlight and status until
   const bytes = await createSigningPdfFixture(); await fixtureHost(page, bytes); await page.goto('/'); await expect(preview(page).getByRole('status')).toContainText('Page 1 of 2');
   const before = await image(page);
   await page.evaluate(async original => {
-    const path = '/src/DocumentPreview.tsx'; const { loadPdfRenderer } = await import(path); const renderer = await loadPdfRenderer();
+    const path = '/src/pdf-renderer.ts'; const { loadPdfRenderer } = await import(path); const renderer = await loadPdfRenderer();
     const probe = renderer.getDocument({ data: new Uint8Array(original), useWorkerFetch: false, useWasm: false }); const document = await probe.promise, first = await document.getPage(1);
     const prototype = Object.getPrototypeOf(first), render = prototype.render;
     prototype.render = function (this: { pageNumber: number }, ...args: unknown[]) {

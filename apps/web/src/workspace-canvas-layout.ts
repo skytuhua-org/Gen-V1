@@ -1,4 +1,4 @@
-﻿import type {Thread} from '../../../packages/contracts/index.ts';
+﻿import type {Snapshot,Thread} from '../../../packages/contracts/index.ts';
 import type {CanvasLayout,PanelBounds,PanelPlacement} from '../../../packages/contracts/workspace.ts';
 
 export interface CanvasSize {width:number;height:number}
@@ -18,6 +18,7 @@ export function snapPanelBounds(bounds:PanelBounds):PanelBounds{return {x:Math.m
 export const threadParent=(thread:Thread)=>thread.sideParentId??thread.parentThreadId;
 export const delegatedThread=(thread:Thread)=>thread.kind==='delegate';
 export const threadProject=(thread:Thread)=>thread.projectId??'unassigned';
+export const hasPinnedAccount=(thread:Thread|undefined,snapshot:Snapshot)=>Boolean(thread&&(thread.accountId!==undefined||thread.modelId||thread.sessionPath||thread.runId||thread.epoch>0||snapshot.messages.some(message=>message.threadId===thread.id)));
 
 function rootFor(id:string,threads:Map<string,Thread>,projectId:string,roots?:Map<string,string>){
  const path:string[]=[],positions=new Map<string,number>();let current=id,root=id;
