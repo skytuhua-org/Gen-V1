@@ -108,6 +108,23 @@ it('computes deterministic memory display names without exposing UUIDs', async (
   expect(memoryDisplayName({...item, id: uuid, text: 'Use UTC for exported dates.'})).toBe('Use UTC for exported dates.');
 });
 
+
+it('exposes memory byte-count validation programmatically in valid and over-limit states', async () => {
+  const {MemoryEditor} = await import('../apps/web/src/ProjectMemoryReview');
+  const renderEditor = (text: string) => renderToStaticMarkup(createElement(MemoryEditor, {item, text, onTextChange: () => {}, disabled: false, onCancel: () => {}, onSave: async () => true}));
+  const valid = renderEditor('x'.repeat(2048));
+  expect(valid).toContain('2048 of 2048 UTF-8 bytes');
+  expect(valid).toMatch(/aria-describedby="[^"]*-byte-count"/);
+  expect(valid).not.toContain('aria-invalid');
+  expect(valid).not.toContain('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.');
+  const invalid = renderEditor('é'.repeat(2048));
+  expect(invalid).toContain('4096 of 2048 UTF-8 bytes');
+  expect(invalid).toContain('role="alert"');
+  expect(invalid).toContain('Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.');
+  expect(invalid).toContain('aria-invalid="true"');
+  expect(invalid).toMatch(/aria-describedby="[^"]*-byte-count [^"]*-byte-error"/);
+});
+
 it('extends display names until colliding memories are distinguishable', async () => {
   const {memoryDisplayNames} = await import('../apps/web/src/ProjectMemoryReview');
   const shared = 'Always export reports using the shared project template before review';

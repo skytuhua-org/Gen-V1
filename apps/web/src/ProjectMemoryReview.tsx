@@ -229,20 +229,21 @@ function MemoryRow({row, name, projectName, disabled, readOnly, onAction, onFocu
     </div>}
   </article>;
 }
-function MemoryEditor({item, text, onTextChange, disabled, onCancel, onSave}: {item: MemoryItemV1; text: string; onTextChange: (text: string) => void; disabled: boolean; onCancel: () => void; onSave: (operation: MemoryAction) => Promise<boolean>}) {
+export function MemoryEditor({item, text, onTextChange, disabled, onCancel, onSave}: {item: MemoryItemV1; text: string; onTextChange: (text: string) => void; disabled: boolean; onCancel: () => void; onSave: (operation: MemoryAction) => Promise<boolean>}) {
   const [expiry, setExpiry] = useState(item.state === 'EXPIRED' ? '' : item.expiresAt?.slice(0, 16) ?? '');
   const [preference, setPreference] = useState(false), [validationNow, setValidationNow] = useState(() => Date.now());
-  const bytes = new TextEncoder().encode(text).length;
+  const editorId = useId(), byteCountId = `${editorId}-byte-count`, byteErrorId = `${editorId}-byte-error`;
+  const bytes = new TextEncoder().encode(text).length, overLimit = bytes > PROJECT_MEMORY_LIMITS.textBytes;
   const reactivates = item.state === 'EXPIRED';
   const validExpiryAt = (date: Date | null, now: number) => (!date || Number.isFinite(date.getTime()) && date.getUTCFullYear() <= 9999) && (!reactivates || !date || date.getTime() > now);
   const expiryDate = expiry ? new Date(expiry + 'Z') : null, validExpiry = validExpiryAt(expiryDate, validationNow);
-  return <form className="project-memory-detail" aria-label="Edit memory" onSubmit={event => {event.preventDefault(); if (disabled) return; const submitNow = Date.now(); if (!validExpiryAt(expiryDate, submitNow)) {setValidationNow(submitNow); return;} if (!text.trim() || bytes > PROJECT_MEMORY_LIMITS.textBytes) return; const revision = {itemId: item.id, baseRevision: item.revision, text, expiresAt: expiryDate?.toISOString() ?? null}; void onSave(preference ? {action: 'confirm-preference', confirmation: 'PROJECT_ONLY', ...revision} : {action: 'edit', ...revision});}}>
+  return <form className="project-memory-detail" aria-label="Edit memory" onSubmit={event => {event.preventDefault(); if (disabled) return; const submitNow = Date.now(); if (!validExpiryAt(expiryDate, submitNow)) {setValidationNow(submitNow); return;} if (!text.trim() || overLimit) return; const revision = {itemId: item.id, baseRevision: item.revision, text, expiresAt: expiryDate?.toISOString() ?? null}; void onSave(preference ? {action: 'confirm-preference', confirmation: 'PROJECT_ONLY', ...revision} : {action: 'edit', ...revision});}}>
     <h3>{reactivates ? 'Edit and reactivate memory' : item.state === 'PROPOSED' ? 'Edit and accept' : 'Correct memory'} · revision {item.revision}</h3>
     {reactivates && <p className="project-memory-caption">Saving reactivates this memory for recall.</p>}
-    <label>Memory text<textarea autoFocus rows={5} value={text} maxLength={2048} disabled={disabled} required onChange={event => onTextChange(event.target.value)}/></label><p className={bytes > PROJECT_MEMORY_LIMITS.textBytes ? 'error-text' : 'project-memory-caption'}>{bytes} of 2048 UTF-8 bytes</p>
+    <label>Memory text<textarea autoFocus rows={5} value={text} maxLength={2048} disabled={disabled} required aria-describedby={overLimit ? `${byteCountId} ${byteErrorId}` : byteCountId} aria-invalid={overLimit ? true : undefined} onChange={event => onTextChange(event.target.value)}/></label><p id={byteCountId} className={overLimit ? 'error-text' : 'project-memory-caption'}>{bytes} of 2048 UTF-8 bytes</p>{overLimit && <p role="alert" id={byteErrorId} className="error-text">Memory text exceeds the 2048 UTF-8 byte limit. Shorten it to save.</p>}
     <label>Expiry (UTC)<input type="datetime-local" max="9999-12-31T23:59" value={expiry} disabled={disabled} onChange={event => setExpiry(event.target.value)}/></label>{!validExpiry && <p role="alert">{reactivates ? 'Choose a future expiry date or leave expiry blank to reactivate this memory.' : 'Choose a valid expiry date.'}</p>}
     {item.kind !== 'PREFERENCE' && <label><input type="checkbox" checked={preference} disabled={disabled} onChange={event => setPreference(event.target.checked)}/>Confirm this as a reusable preference for this project only</label>}
-    <div className="project-memory-actions"><button type="button" disabled={disabled} onClick={onCancel}>Cancel edit</button><button type="submit" disabled={disabled || !validExpiry || !text.trim() || bytes > PROJECT_MEMORY_LIMITS.textBytes}>{reactivates ? 'Save and reactivate' : item.state === 'PROPOSED' ? 'Accept edited memory' : 'Save correction'}</button></div>
+    <div className="project-memory-actions"><button type="button" disabled={disabled} onClick={onCancel}>Cancel edit</button><button type="submit" disabled={disabled || !validExpiry || !text.trim() || overLimit}>{reactivates ? 'Save and reactivate' : item.state === 'PROPOSED' ? 'Accept edited memory' : 'Save correction'}</button></div>
   </form>;
 }
 function ConflictReview({row, disabled, readOnly, onAction, onSource}: {row: Row; disabled: boolean; readOnly: boolean; onAction: (operation: MemoryAction) => Promise<boolean>; onSource: (item: MemoryItemV1, ref: MemorySourceRefV1) => void}) {
