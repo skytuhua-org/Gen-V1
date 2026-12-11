@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { drainBoundedBody } from './bounded-stream';
 import type { CommandReceipt, HostCommand, Message, ModelInfo, Snapshot, WorkspaceEvent } from '../../../packages/contracts';
 import type {AccountAuthTarget} from '../../../packages/contracts/authentication';
 import {networkProxyPublicStateSchema,type NetworkProxyDelete,type NetworkProxySave} from '../../../packages/contracts/network-proxy';
@@ -16,21 +17,7 @@ const MAX_JSON_BYTES = 64 * 1024 * 1024;
 async function readJson(response: Response): Promise<unknown> {
   const body = response.body;
   if (!body) return await response.json();
-  const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    for (;;) {
-      const {done, value} = await reader.read();
-      if (done) break;
-      size += value.byteLength;
-      if (size > MAX_JSON_BYTES) { await reader.cancel(); throw new ApiError('RESPONSE_TOO_LARGE', `Response exceeded ${MAX_JSON_BYTES} bytes.`); }
-      chunks.push(value);
-    }
-  } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size);
-  let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
+  const bytes = await drainBoundedBody(body, MAX_JSON_BYTES, () => new ApiError('RESPONSE_TOO_LARGE', `Response exceeded ${MAX_JSON_BYTES} bytes.`));
   return JSON.parse(new TextDecoder().decode(bytes));
 }
 

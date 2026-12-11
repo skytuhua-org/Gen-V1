@@ -1,4 +1,5 @@
 import { useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { drainBoundedBody } from './bounded-stream';
 import { useStateStore } from '@json-render/react';
 import { ChevronLeft, ChevronRight, Download, ExternalLink, Focus, Minus, Plus } from 'lucide-react';
 import type { PDFDocumentProxy, PDFDocumentLoadingTask, RenderTask } from 'pdfjs-dist';
@@ -34,19 +35,7 @@ async function fetchPdfBytes(url: string, signal: AbortSignal): Promise<Uint8Arr
   if (!response.ok) throw new Error(response.status === 401 || response.status === 403 ? 'This PDF is no longer available to this thread. Reattach it or renew its grant.' : `The PDF could not be loaded (${response.status}). Check the resource and try again.`);
   if (Number(response.headers.get('content-length')) > MAX_BYTES) { await response.body?.cancel(); throw new Error('Preview supports PDFs up to 20 MiB.'); }
   if (!response.body) throw new Error('The PDF response was empty.');
-  const reader = response.body.getReader(), chunks: Uint8Array[] = [];
-  let size = 0;
-  try {
-    while (true) {
-      const part = await reader.read(); if (part.done) break;
-      size += part.value.byteLength;
-      if (size > MAX_BYTES) throw new Error('Preview supports PDFs up to 20 MiB.');
-      chunks.push(part.value);
-    }
-  } catch (error) { await reader.cancel().catch(() => {}); throw error; }
-  finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size); let offset = 0;
-  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = await drainBoundedBody(response.body, MAX_BYTES, () => new Error('Preview supports PDFs up to 20 MiB.'));
   if (!new TextDecoder('ascii').decode(bytes.subarray(0, 1024)).includes('%PDF-')) throw new Error('This resource is not a PDF. Choose a PDF attachment or granted file.');
   return bytes;
 }

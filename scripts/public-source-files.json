@@ -286,6 +286,7 @@
     "apps/web/src/artifact-source.ts",
     "apps/web/src/artifact-state.ts",
     "apps/web/src/background-work.css",
+    "apps/web/src/bounded-stream.ts",
     "apps/web/src/browser-slot-bounds.ts",
     "apps/web/src/changes-viewed-state.ts",
     "apps/web/src/chat-scroll-indicator.css",
