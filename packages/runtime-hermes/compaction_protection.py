@@ -175,7 +175,7 @@ def selection(messages):
         role = message["role"]
         if role != "tool" and pending:
             raise ProtectionError("MALFORMED_TOOL_PAIRS")
-        if role in ("user", "system", "developer"):
+        if role in ("system", "developer"):
             selected.add(index)
         if role == "user":
             last_user = index
