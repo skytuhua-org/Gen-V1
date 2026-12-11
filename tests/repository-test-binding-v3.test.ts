@@ -47,7 +47,7 @@ const body = [
   "const fs = require('node:fs'), { createHash } = require('node:crypto');",
   "require('node:test')('owned effect', () => {",
   "  fs.appendFileSync('effect.log', 'x');",
-  "  fs.writeFileSync('child-receipt.json', JSON.stringify({ executable: fs.realpathSync(process.execPath), cwd: fs.realpathSync(process.cwd()), argv: process.argv.slice(1), testSha256: hash(fs.readFileSync(__filename)) }));",
+  "  fs.writeFileSync('child-receipt.json', JSON.stringify({ executable: fs.realpathSync(process.execPath), cwd: fs.realpathSync(process.cwd()), argv: process.argv.slice(1), testSha256: createHash('sha256').update(fs.readFileSync(__filename)).digest('hex') }));",
   '});', '',
 ].join('\n');
 afterEach(async () => {
