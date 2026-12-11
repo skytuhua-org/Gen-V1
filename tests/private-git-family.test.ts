@@ -57,6 +57,14 @@ it('keeps original bindings in place, reports tracked-only coverage and rejects 
  await expect(f.tools.gitAction(f.projectId,undefined,{type:'stage',paths:['one.txt'],revision:status.revision})).rejects.toMatchObject({code:'CAPABILITY_DENIED'});
  f.git('commit','-qam','external');await rm(join(f.path,'one.txt'));expect((await f.tools.gitStatus(f.projectId)).files).toContainEqual(expect.objectContaining({path:'one.txt',worktree:'D'}));
 },30000);
+it('keeps conflicted regular files readable in a legacy status view',async()=>{
+ const f=await fixture(),base=f.git('rev-parse','--abbrev-ref','HEAD');
+ f.git('checkout','-qb','side');await writeFile(join(f.path,'one.txt'),'side\n');f.git('commit','-qam','side');
+ f.git('checkout','-q',base);await writeFile(join(f.path,'one.txt'),'main\n');f.git('commit','-qam','main');
+ try{f.git('merge','side');}catch{/* The fixture intentionally leaves the merge unresolved. */}
+ const status=await f.tools.gitStatus(f.projectId);
+ expect(status.files).toContainEqual(expect.objectContaining({path:'one.txt'}));
+},30000);
 it.each(['identity','gitDirectoryIdentity','commonDirectoryIdentity']as const)('refuses stored %s substitution before managed Git starts',async(field)=>{
  const f=await fixture(),binding=await f.add('one'),saved=binding.workspace!;
  f.store.internal('fixture',null,()=>f.store.put('workspaceBinding',saved.id,'one',{...saved,[field]:{dev:'0',ino:'0'}}));
