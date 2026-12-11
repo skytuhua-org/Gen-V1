@@ -556,7 +556,7 @@ async function history(path:string,accountId?:string|null):Promise<string[]>{
    if(!receipt)throw error('HERMES_COMPACTION_UNCONFIRMED','The native protection receipt is unavailable.');
    return receipt;
   },
-  async nativeHistoryDigest(ctx,path,accountId){activeSource();const previous=retained;if(!previous||previous.source!==client||resolve(path)!==previous.path||ctx.threadId!==previous.input.threadId||(accountId??null)!==(previous.input.accountId??null))return null;const result=await maintenance<{messages?:unknown[];historySha256?:string}>(previous,ctx,'agent.history',{});return typeof result.historySha256==='string'&&Array.isArray(result.messages)?{sha256:result.historySha256,messages:result.messages}:null;},
+  async nativeHistoryDigest(ctx,path,accountId){activeSource();if(admission)try{await admission.done;}catch{/* best-effort */}if(active&&!active.foreground)try{await waitForOwner(active);}catch{/* Compaction inspection is best-effort; maintenance revalidates custody regardless. */}const previous=retained;if(!previous||previous.source!==client||resolve(path)!==previous.path||ctx.threadId!==previous.input.threadId||(accountId??null)!==(previous.input.accountId??null))return null;const result=await maintenance<{messages?:unknown[];historySha256?:string}>(previous,ctx,'agent.history',{});return typeof result.historySha256==='string'&&Array.isArray(result.messages)?{sha256:result.historySha256,messages:result.messages}:null;},
   history,
   dispose(){return disposing??=(async()=>{
    disposed=true;
