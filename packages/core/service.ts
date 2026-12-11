@@ -1144,7 +1144,7 @@ export class Service {
                   candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
                 try{
                   const result=await this.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
-                  if(!gate.accepted)throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.');
+                  if(!gate.accepted){const refusal=(result as {protection?:{reason?:unknown}}|null|undefined)?.protection?.reason;throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.'+(typeof refusal==='string'?' Native refusal: '+refusal:''));}
                   completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
                 }finally{this.compactionModelOwners.delete(ctx.runId);this.nativeCompactionAdmissions.delete(metadata.candidateId);}
                 return;
@@ -1195,7 +1195,7 @@ export class Service {
     if(verdict.status!=='APPLIED')this.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
     if(!this.closed)this.store.internal('context.compaction.observed',thread.id,()=>{
       const attempt=this.store.get<CompactionAttemptRecord>('compactionAttempt',metadata.candidateId);
-      if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.compactionRegistry.get(attempt.id)!.candidate,verdict:verdict.status});
+      if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.compactionRegistry.get(attempt.id)!.candidate,verdict:verdict.status,...(nativeError instanceof Error?{error:nativeError.message.slice(0,500)}:{})} as CompactionAttemptRecord);
       this.writeCompactionProjection(thread.id);
       if(this.store.get<Thread>('thread',thread.id)?.runId===null){const usage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)!;this.store.put('usage',thread.id,thread.id,{...usage,value:{...usage.value,activity:'idle'}});}
     });
