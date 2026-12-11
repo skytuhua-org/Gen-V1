@@ -1,4 +1,8 @@
-import { sha256Hex } from '../core/hash.ts';
+import { createHash } from 'node:crypto';
+
+// Self-contained by contract: the packaging test relocates this module alone,
+// so digests are computed inline rather than imported from core/hash.
+const hash = (value: string | Uint8Array) => createHash('sha256').update(value).digest('hex');
 import ts from 'typescript';
 
 export type RepoMappedFile = { path: string; mode: 'PARSED' | 'FILE_LIST_ONLY'; imports: string[]; exports: { name: string; line: number }[] };
@@ -131,7 +135,7 @@ export function readRepoMapSnippet(expected: RepoMapSource, current: (RepoMapSou
     || current.sha256 !== expected.sha256 || current.bytes.byteLength > MAX_SNIPPET_SOURCE_BYTES) return null;
 
   const bytes = Buffer.from(current.bytes);
-  if (sha256Hex(bytes) !== current.sha256) return null;
+  if (hash(bytes) !== current.sha256) return null;
   let source: string;
   try { source = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes); }
   catch { return null; }
@@ -144,5 +148,5 @@ export function readRepoMapSnippet(expected: RepoMapSource, current: (RepoMapSou
   const startByte = Buffer.byteLength(source.slice(0, span.start));
   const utf8Bytes = Buffer.byteLength(text);
   return { path: expected.path, sourceRevision: expected.sourceRevision, sha256: expected.sha256,
-    startLine: span.startLine, endLine: span.endLine, startByte, endByte: startByte + utf8Bytes, text, utf8Bytes, digest: sha256Hex(text) };
+    startLine: span.startLine, endLine: span.endLine, startByte, endByte: startByte + utf8Bytes, text, utf8Bytes, digest: hash(text) };
 }
