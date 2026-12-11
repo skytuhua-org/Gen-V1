@@ -695,6 +695,22 @@ function ProjectFilesReader({
 			setEditing(true);
 		}
 	};
+	const renderTextPreview = (text: string | null | undefined) => (
+		<ProjectTextPreview
+			text={text ?? ""}
+			wrap={wrap}
+			pending={preview.pending}
+			onToggleWrap={() =>
+				setWrapOverride((value) =>
+					value === null ? !wrap : !value,
+				)
+			}
+			preferences={preferences}
+			targetLine={missing ? undefined : line ?? undefined}
+			targetSeq={matchSeq}
+			attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
+		/>
+	);
 	const previewBody =
 		previewValue?.kind === "image" ? (
 			<>
@@ -758,20 +774,7 @@ function ProjectFilesReader({
 							<p className="files-message" role="status">
 								Too large to render. Showing source.
 							</p>
-							<ProjectTextPreview
-								text={file.text ?? ""}
-								wrap={wrap}
-								pending={preview.pending}
-								onToggleWrap={() =>
-									setWrapOverride((value) =>
-										value === null ? !wrap : !value,
-									)
-								}
-								preferences={preferences}
-								targetLine={missing ? undefined : line ?? undefined}
-								targetSeq={matchSeq}
-								attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
-							/>
+							{renderTextPreview(file.text)}
 						</>
 					) : (
 						<FilesMarkdownPreview
@@ -797,20 +800,7 @@ function ProjectFilesReader({
 						{file.text === "" && (
 							<p className="files-message">Empty text file</p>
 						)}
-						<ProjectTextPreview
-							text={file.text ?? ""}
-							wrap={wrap}
-							pending={preview.pending}
-							onToggleWrap={() =>
-								setWrapOverride((value) =>
-									value === null ? !wrap : !value,
-								)
-							}
-							preferences={preferences}
-							targetLine={missing ? undefined : line ?? undefined}
-							targetSeq={matchSeq}
-							attribution={{ active: attributionControl.open && attributionEligible, line: attributionLine, lineCount: attribution?.kind === "eligible" ? attribution.lineCount : 0, onPick: attributionControl.pick }}
-						/>
+						{renderTextPreview(file.text)}
 					</>
 				)}
 				<small className="files-checksum">SHA-256 {file.sha256}</small>
