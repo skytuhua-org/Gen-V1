@@ -1,7 +1,8 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 import { resolve } from 'node:path';
 import type { HostCommand } from '../../packages/contracts';
-import { getPreferences, type UiPreferences } from '../../packages/contracts/preferences';
+import { unavailableIdentity } from '../../packages/contracts/authentication';
+import { getPreferences, PROJECT_PALETTE, type UiPreferences } from '../../packages/contracts/preferences';
 import { serveTaskFixture, taskFixture } from './task-interface-fixture';
 import {mkdir} from 'node:fs/promises';
 import {readFileSync} from 'node:fs';
@@ -117,12 +118,15 @@ async function openSettings(page: Page, theme: 'dark' | 'light' = 'dark', mutate
     await route.fulfill({ json: { commandId: command.id, seq: snapshot.seq, result: {} } });
   });
   await page.route('**/api/workspace', route => route.fulfill({ json: { projects: [], state: { version: 1, revision: 0, activeCanvasId: 'workspace-default', canvases: [{ version: 1, id: 'workspace-default', name: 'Workspace', preset: 'workspace', viewport: { x: 0, y: 0, zoom: 1 }, panels: [], filter: 'active', projectIds: [] }], profiles: [], disabledKinds: [], integrations: {} } } }));
-  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false } }));
-  await page.goto('/');
+  await page.route('**/api/environment', route => route.fulfill({ json: { revision: 0, entries: [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } }));
+  await openApp(page);
+  const width = page.viewportSize()?.width ?? 1440;
+  if (width <= 700) await page.getByRole('button', { name: 'Open navigation', exact: true }).click();
+  await page.getByRole('button', { name: 'Source-bound task fixture Ready', exact: true }).click();
   const composer = page.getByRole('textbox', { name: 'Message', exact: true });
   await expect(composer).toBeEnabled();
   await composer.fill('Retain this conversation draft');
-  if ((page.viewportSize()?.width ?? 1440) < 760) await composer.press('Control+,');
+  if (width < 760) { await composer.blur(); await page.keyboard.press('Control+,'); }
   else { await page.getByRole('button',{name:'App controls',exact:true}).click();await page.getByRole('menuitem',{name:'Settings',exact:true}).click(); }
   const dialog = page.getByRole('dialog', { name: 'Settings', exact: true });
   await expect(dialog).toBeVisible();
@@ -218,8 +222,90 @@ test('font sizes accept individual keystrokes and commit only bounded values',as
   await size.fill('');await size.pressSequentially('99');await expect(size).toHaveAttribute('aria-invalid','true');await size.press('Tab');await expect(size).toHaveValue('99');expect(commands.filter(command=>command.type==='settings.update')).toHaveLength(1);
 });
 
+test('provider, accent and project pickers each have one keyboard stop and move selection',async({page})=>{
+ const host=await openSettings(page,'dark',snapshot=>{
+   snapshot.threads[0].projectId='keyboard-project';
+   snapshot.threads[0].projectName='Keyboard project';
+   snapshot.settings.preferences={projectColors:{'["local","keyboard-project"]':'#123abc'}};
+ });
+ const {dialog,nav}=host;
+ const oneStop=(group:Locator)=>expect(group.locator('button[tabindex="0"]')).toHaveCount(1);
+ await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
+ const providers=dialog.getByRole('radiogroup',{name:'Subscription providers',exact:true});
+ await oneStop(providers);
+ const firstProvider=providers.getByRole('radio').first(),lastProvider=providers.getByRole('radio').last();
+ await providers.getByRole('radio',{checked:true}).focus();
+ await page.keyboard.press('End');
+ await expect(lastProvider).toBeFocused();await expect(lastProvider).toBeChecked();
+ await page.keyboard.press('ArrowRight');
+ await expect(firstProvider).toBeFocused();await expect(firstProvider).toBeChecked();
+ await page.keyboard.press('Tab');
+ expect(await providers.evaluate(node=>node.contains(document.activeElement))).toBe(false);
+
+ await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
+ const accent=dialog.getByRole('radiogroup',{name:'Accent',exact:true});
+ await oneStop(accent);
+ const accentFirst=accent.getByRole('radio').first(),accentLast=accent.getByRole('radio').last();
+ await accent.getByRole('radio',{checked:true}).focus();
+ await page.keyboard.press('Home');
+ await expect(accentFirst).toBeFocused();await expect(accentFirst).toBeChecked();
+ await page.keyboard.press('ArrowUp');
+ await expect(accentLast).toBeFocused();await expect(accentLast).toBeChecked();
+ const swatchShadow = (swatch: Locator) => swatch.evaluate(node => getComputedStyle(node).boxShadow);
+ expect(await swatchShadow(accentLast)).not.toBe(await swatchShadow(accentFirst));
+
+ const project=dialog.getByRole('radiogroup',{name:'Keyboard project',exact:true});
+ await oneStop(project);
+ await expect(project.getByRole('radio',{checked:true})).toHaveCount(0);
+ let releaseSave!: () => void;
+ const saveGate = new Promise<void>(resolve => { releaseSave = resolve; });
+ let projectSaves = 0;
+ await page.route('**/api/commands', async route => {
+   const command = route.request().postDataJSON() as HostCommand;
+   if (command.type === 'settings.update' && (command.payload.preferences as Partial<UiPreferences>)?.projectColors) {
+     projectSaves++;
+     await saveGate;
+   }
+   await route.fallback();
+ });
+ const next=project.getByRole('radio').nth(1);
+ try {
+   await project.getByRole('radio').first().focus();
+   await page.keyboard.press('ArrowDown');
+   await expect(next).toHaveAttribute('aria-disabled', 'true');
+   await expect(next).toBeFocused();
+   await page.keyboard.press('ArrowDown');
+   await page.keyboard.press('Space');
+   await expect(next).toBeFocused();
+ } finally {
+   releaseSave();
+ }
+ await expect(next).toBeChecked();await expect(next).toBeFocused();
+ expect(projectSaves).toBe(1);
+ await expect.poll(()=>getPreferences(host.snapshot.settings).projectColors['["local","keyboard-project"]']).toBe(Object.values(PROJECT_PALETTE)[1]);
+ await oneStop(project);
+ await page.keyboard.press('Tab');
+ await expect(dialog.getByRole('textbox',{name:'Custom color for Keyboard project',exact:true})).toBeFocused();
+});
+
+test('settings search hides but does not unmount unsaved appearance edits',async({page})=>{
+  const {dialog,nav,search}=await openSettings(page);
+  await nav.getByRole('tab',{name:'Appearance',exact:true}).click();
+  const size=dialog.getByRole('spinbutton',{name:'Chat size',exact:true});
+  await size.fill('20');
+  await search.fill('chat width');
+  await expect(dialog.getByRole('button',{name:/^Chat width/})).toBeVisible();
+  await expect(size).toBeHidden();
+  await search.fill('');
+  await expect(size).toBeVisible();
+  await expect(size).toHaveValue('20');
+});
+
 test('saving a project color preserves the active appearance preview',async({page})=>{
-  const host=await openSettings(page);host.snapshot.threads[0].projectId='preview-project';host.snapshot.threads[0].projectName='Preview project';await host.publish();
+  const host=await openSettings(page,'dark',snapshot=>{
+    snapshot.threads[0].projectId='preview-project';
+    snapshot.threads[0].projectName='Preview project';
+  });
   await host.nav.getByRole('tab',{name:'Appearance',exact:true}).click();await host.dialog.getByRole('combobox',{name:'Density',exact:true}).click();await page.getByRole('option',{name:/^Touch/}).click();
   await host.dialog.getByRole('button',{name:'Preview',exact:true}).click();await expect(page.locator('html')).toHaveAttribute('data-density','touch');
   await host.dialog.getByRole('textbox',{name:'Custom color for Preview project',exact:true}).fill('#123abc');await host.dialog.getByRole('button',{name:'Save color',exact:true}).click();
@@ -261,26 +347,26 @@ test('Environments and every section stay free of stray scalars through blank, m
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
   await expect(dialog.getByText('No variables configured.', { exact: true })).toBeVisible();
   await dialog.screenshot({ path: info.outputPath('environments.png') });
-  expect(await scalarText(dialog.locator('main'))).toEqual([]);
+  expect(await scalarText(dialog.locator('.settings-content'))).toEqual([]);
   for (const label of await nav.getByRole('tab').allTextContents()) {
     await nav.getByRole('tab', { name: label, exact: true }).click();
     await expect(nav.locator('[aria-current="page"]')).toHaveCount(1);
     await expect(dialog.getByRole('heading', { level: 1, name: label, exact: true })).toBeVisible();
-    expect(await scalarText(dialog.locator('main')), `${label}: blank`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: blank`).toEqual([]);
     await search.fill('chat width');
     const chatWidthResult = dialog.getByRole('button', { name: /^Chat width/ });
     await expect(chatWidthResult).toBeVisible();
     await expect(nav.locator('[aria-current]')).toHaveCount(0);
-    expect(await scalarText(dialog.locator('main')), `${label}: matching`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: matching`).toEqual([]);
     await chatWidthResult.click();
     await expect(dialog.getByRole('combobox', { name: 'Chat width', exact: true })).toBeVisible();
     await nav.getByRole('tab', { name: label, exact: true }).click();
     await search.fill('no-match-9f8c7b6a');
     await expect(dialog.getByText('No matching settings.', { exact: true })).toBeVisible();
-    expect(await scalarText(dialog.locator('main')), `${label}: empty results`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: empty results`).toEqual([]);
     await search.fill('   ');
     await expect(nav.getByRole('tab', { name: label, exact: true })).toHaveAttribute('aria-current', 'page');
-    expect(await scalarText(dialog.locator('main')), `${label}: reset`).toEqual([]);
+    expect(await scalarText(dialog.locator('.settings-content')), `${label}: reset`).toEqual([]);
   }
   await nav.getByRole('tab', { name: 'About & Licenses', exact: true }).click();
   await expect(dialog.getByRole('region', { name: 'Gen updates' })).toBeVisible();
@@ -316,12 +402,12 @@ test('search results navigate to the real target with reveal and focus; Escape c
 
 test('provider search selects its detail and repeats without probing unrelated providers',async({page})=>{
   const {dialog,search}=await openSettings(page),reads:string[]=[];
-  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:{availability:'unavailable'},lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
+  await page.route('**/api/account-auth?*',route=>{const providerId=new URL(route.request().url()).searchParams.get('providerId')!;reads.push(providerId);return route.fulfill({json:{providerId,accountId:null,state:'unknown',identity:unavailableIdentity(),lastCheckedAt:null,localSignout:false,message:'Synthetic selected-provider status.'}});});
   for(const provider of [{id:'gemini-cli',query:'Gemini'},{id:'cursor-sdk',query:'Cursor'},{id:'gemini-cli',query:'Gemini'}]){
     await search.fill(provider.query);await dialog.getByRole('button',{name:new RegExp('^'+provider.query)}).click();
     const target=dialog.locator(`[data-setting-id="provider-${provider.id}"]`);await expect(target).toBeVisible();
     await expect(target.locator('.connection-account-auth')).toHaveAttribute('data-state','unknown');await expect(target.locator('.connection-auth-summary strong')).toHaveText('Status unknown');await expect(dialog.locator('.connection-row')).toHaveCount(1);
-    await expect(dialog.getByRole('radiogroup',{name:'Provider'}).getByRole('radio',{name:provider.query,exact:true})).toHaveAttribute('aria-checked','true');
+    await expect(dialog.getByRole('radiogroup',{name:'Subscription providers'}).getByRole('radio',{name:provider.query,exact:true})).toBeChecked();
     await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
   }
   expect(reads).toEqual(['gemini-cli','cursor-sdk','gemini-cli']);
@@ -336,7 +422,7 @@ for(const provider of [{query:'OpenCode runtime',id:'opencode',name:/^OpenCode r
 test('provider radio group supports roving keyboard selection (#2743 T01/T03)',async({page})=>{
   const {dialog,nav}=await openSettings(page);
   await nav.getByRole('tab',{name:'Models & Accounts',exact:true}).click();
-  const group=dialog.getByRole('radiogroup',{name:'Provider',exact:true}),radios=group.getByRole('radio');
+  const group=dialog.getByRole('radiogroup',{name:'Subscription providers',exact:true}),radios=group.getByRole('radio');
   await expect(radios).toHaveCount(12);
   await expect(radios.first()).toHaveAttribute('aria-checked','true');
   await expect(radios.first()).toHaveAttribute('tabindex','0');
@@ -385,17 +471,31 @@ test('nested settings search reaches collapsed disclosures and labeled controls'
   await expect.poll(()=>target.evaluate(node=>node===document.activeElement||node.contains(document.activeElement))).toBe(true);
 });
 
-test('browser task-notification controls stay disabled without permission requests and label platform delivery (T07)', async ({ page }) => {
-  const { dialog, nav } = await openSettings(page);
+test('browser notification delivery controls are disabled without permission requests or value rewrites', async ({ page }) => {
+  const { dialog, nav, commands } = await openSettings(page, 'dark', snapshot => {
+    snapshot.settings.preferences = { ...getPreferences({}), inAppNotifications: false, notificationPreview: 'private', notificationQuietHours: { enabled: true, start: '23:00', end: '07:00' } };
+  });
   await page.evaluate(() => {
     (window as unknown as { __notifRequests: number }).__notifRequests = 0;
     Object.defineProperty(window, 'Notification', { configurable: true, value: { requestPermission: async () => { (window as unknown as { __notifRequests: number }).__notifRequests++; return 'denied'; } } });
   });
   await nav.getByRole('tab', { name: 'Notifications & Usage', exact: true }).click();
-  await expect(dialog.getByText('Desktop notifications and sounds only work in the Windows app.').first()).toBeVisible();
+  await expect(dialog.getByText('Desktop notifications and sounds only work in the Windows app.')).toHaveCount(1);
+  await expect(dialog.getByText('These delivery preferences apply only in the Windows app. Inbox history remains available here.', { exact: true })).toHaveCount(1);
   await expect(dialog.getByRole('combobox', { name: 'Task notifications', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toHaveAttribute('aria-checked', 'false');
+  await expect(dialog.getByRole('slider', { name: 'Notification volume', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('button', { name: 'Preview sound', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: 'Notification preview privacy', exact: true })).toBeDisabled();
+  await expect(dialog.getByRole('combobox', { name: 'Notification preview privacy', exact: true })).toContainText('Private · no content');
+  await expect(dialog.getByRole('switch', { name: 'Quiet hours', exact: true })).toBeDisabled();
+  await expect(dialog.locator('[aria-label="Quiet hours start"]')).toBeDisabled();
+  await expect(dialog.locator('[aria-label="Quiet hours start"]')).toHaveValue('23:00');
+  await expect(dialog.locator('[aria-label="Quiet hours end"]')).toBeDisabled();
+  await expect(dialog.locator('[aria-label="Quiet hours end"]')).toHaveValue('07:00');
   expect(await page.evaluate(() => (window as unknown as { __notifRequests: number }).__notifRequests)).toBe(0);
-  await expect(dialog.getByRole('switch', { name: 'In-app notifications', exact: true })).toBeEnabled();
+  expect(commands.filter(command => command.type === 'settings.update')).toHaveLength(0);
 });
 
 test('dropdown popovers anchor to their trigger inside the settings dialog with default motion', async ({ page }) => {
@@ -449,12 +549,12 @@ test('preferences and supported environment actions remain usable after search r
   await nav.getByRole('tab', { name: 'Models & Accounts', exact: true }).click();
   await dialog.getByText('Environment variables and advanced runtime settings',{exact:true}).click();
   await expect(search).toHaveValue('');
-  const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, updatedAt: '2026-11-05T00:00:00.000Z' };
+  const entry = { scope: 'device', name: 'EXAMPLE_VALUE', secret: false, configured: true, updatedAt: '2026-11-05T00:00:00.000Z' };
   const mutations: { method: string; payload: Record<string, unknown> }[] = [];
   await page.route('**/api/environment', async route => {
     const request = route.request();
     mutations.push({ method: request.method(), payload: request.postDataJSON() });
-    await route.fulfill({ json: { revision: mutations.length, entries: request.method() === 'PUT' ? [entry] : [], secretStorageAvailable: false } });
+    await route.fulfill({ json: { revision: mutations.length, entries: request.method() === 'PUT' ? [entry] : [], secretStorageAvailable: false, appliesTo: 'new-project-terminals' } });
   });
   await dialog.getByLabel('Store as a protected secret', { exact: true }).uncheck();
   await dialog.getByLabel('Variable name', { exact: true }).fill('EXAMPLE_VALUE');
@@ -524,7 +624,7 @@ for (const theme of ['dark', 'light'] as const) for (const zoom of [1, 1.25, 1.5
     for(const label of ['Composer font','Code font','Chat width']){
       await search.fill(label);await dialog.getByRole('button',{name:new RegExp('^'+label)}).click();
       const field=dialog.getByRole('combobox',{name:label,exact:true});await expect(field).toBeFocused();
-      const bounds=await field.boundingBox(),content=await dialog.locator('main').boundingBox(),frame=await dialog.boundingBox(),title=await dialog.getByRole('heading',{name:'Settings',exact:true}).boundingBox();
+      const bounds=await field.boundingBox(),content=await dialog.locator('.settings-content').boundingBox(),frame=await dialog.boundingBox(),title=await dialog.getByRole('heading',{name:'Settings',exact:true}).boundingBox();
       expect(bounds!.y).toBeGreaterThanOrEqual(content!.y);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(content!.y+content!.height);expect(title!.y).toBeGreaterThanOrEqual(frame!.y);
     }
   });
@@ -617,7 +717,7 @@ for(const theme of ['dark','light'] as const) test(`${theme} short narrow settin
   await page.keyboard.press('Escape');await expect(density).toBeFocused();
   await expect(dialog).toBeVisible();
   expect(await dialog.evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
-  expect(await dialog.locator('main').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+  expect(await dialog.locator('.settings-content').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
   await dialog.screenshot({path:info.outputPath('appearance-short-narrow.png')});
 });
 

@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events';
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { bindBrowserNavigationFence, createControlBridge, handleRegisterReply, type BridgeBrowser, type BridgeWebContents, type WindowsWindowBridge } from '../apps/desktop/control-bridge.ts';
+import { bindBrowserNavigationFence, createControlBridge, type BridgeBrowser, type BridgeWebContents, type WindowsWindowBridge } from '../apps/desktop/control-bridge.ts';
 import { createControlSidecarChannel, createSidecarControlDriver } from '../packages/core/control-sidecar-driver.ts';
 import type { ControlTargetIdentityV1 } from '../packages/contracts/interactive-control.ts';
 
@@ -185,8 +185,8 @@ describe('M16 C3 browser adapter via sidecar driver', () => {
     const contents = fakeContents();
     const { driver, call } = harness({ browsers: [fakeBrowser({ contents })] });
     const target = targetOf((await call(driver.candidates('CONSENTED_EXISTING_TAB')))[0]!);
-    const action = { actionId: 'a1', grantId: 'g1', target, action: 'CLICK' as const, redactedParameters: { x: 50, y: 60 }, preObservationRef: null, postObservationRef: null, effectReceipt: null };
-    const result = await call(driver.dispatch(action));
+    const action = { actionId: 'a1', grantId: 'g1', target, action: 'CLICK' as const, redactedParameters: { x: 1, y: 1 }, preObservationRef: null, postObservationRef: null, effectReceipt: null };
+    const result = await call(driver.dispatch(action, { x: 50, y: 60 }));
     expect(result.receipt).toContain('gen-v1-browser:a1');
     expect(contents.inputs.map(i => i.type)).toEqual(['mouseMove', 'mouseDown', 'mouseUp']);
     expect(contents.inputs[0]).toMatchObject({ x: 50, y: 60 });
@@ -388,6 +388,73 @@ describe('M16 C4 window adapter via sidecar driver (app-owned chooser, bound-ite
 });
 
 describe('M16 D02 manifest → registration', () => {
+  function registrationBridge(send: (frame: Record<string, unknown>) => void | Promise<unknown>) {
+    return createControlBridge({
+      browsers: () => [], native: null, ownerWindowHandle: () => null, send,
+      token: TOKEN, artifactPath: import.meta.filename, adapterModulePath: null, apiVersion: 'test',
+      allowNavigateUrl: async () => false, now: () => 0,
+    });
+  }
+
+  it('forgets timed-out requests and accepts only the current registration reply', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      let sent = deferred<Record<string, unknown>>();
+      const bridge = registrationBridge(frame => sent.resolve(frame));
+      const expired: unknown[] = [];
+      for (let i = 0; i < 2; i++) {
+        const rejected = expect(bridge.register()).rejects.toThrow('did not acknowledge');
+        expired.push((await sent.promise).requestId);
+        await vi.advanceTimersByTimeAsync(15_000);
+        await rejected;
+        sent = deferred<Record<string, unknown>>();
+      }
+
+      const pending = bridge.register();
+      const { requestId } = await sent.promise;
+      const reply = { type: 'harness.control.register.result', token: TOKEN, requestId, registered: true };
+      for (const stale of expired) expect(await bridge.handleCall({ ...reply, requestId: stale })).toBe(false);
+      expect(await bridge.handleCall(reply)).toBe(true);
+      expect(await pending).toEqual({ registered: true });
+      expect(await bridge.handleCall(reply)).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it.each(['throw', 'reject', 'refuse'])('cleans up a failed registration (%s)', async mode => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const sent = deferred<Record<string, unknown>>();
+      const bridge = registrationBridge(frame => {
+        sent.resolve(frame);
+        if (mode === 'throw') throw new Error('send failed');
+        if (mode === 'reject') return Promise.reject(new Error('send failed'));
+      });
+      const rejected = expect(bridge.register()).rejects.toThrow(mode === 'refuse' ? 'refused' : 'send failed');
+      const { requestId } = await sent.promise;
+      const reply = { type: 'harness.control.register.result', token: TOKEN, requestId, error: { message: 'refused' } };
+      if (mode === 'refuse') expect(await bridge.handleCall(reply)).toBe(true);
+      await rejected;
+      expect(await bridge.handleCall(reply)).toBe(false);
+      expect(vi.getTimerCount()).toBe(0);
+    } finally { vi.useRealTimers(); }
+  });
+
+  it('rejects pending registration on disconnect and removes its timer', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    try {
+      const sent = deferred<Record<string, unknown>>();
+      const bridge = registrationBridge(sent.resolve);
+      const rejected = expect(bridge.register()).rejects.toThrow('was disconnected');
+      const { requestId } = await sent.promise;
+      await bridge.close();
+      await rejected;
+      expect(vi.getTimerCount()).toBe(0);
+      expect(await bridge.handleCall({ type: 'harness.control.register.result', token: TOKEN, requestId, registered: true })).toBe(false);
+      await expect(bridge.register()).rejects.toThrow('was disconnected');
+    } finally { vi.useRealTimers(); }
+  });
+
   it('register() ships the artifact digest computed from the real file', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'm16-bridge-'));
     try {
@@ -400,7 +467,7 @@ describe('M16 D02 manifest → registration', () => {
           sent.push(value);
           if (value.type === 'harness.control.register') {
             void Promise.resolve().then(() => {
-              handleRegisterReply({ type: 'harness.control.register.result', token: TOKEN, requestId: String(value.requestId), registered: true });
+              void bridge.handleCall({ type: 'harness.control.register.result', token: TOKEN, requestId: String(value.requestId), registered: true });
             });
           }
         },

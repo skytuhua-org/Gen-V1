@@ -1,4 +1,7 @@
 import {execFile} from 'node:child_process';
+import {scanOutgoingPushCommits,SECRET_SCAN_OUTPUT_LIMIT as SCAN_OUTPUT_LIMIT} from './secret-scan-push.ts';
+import {SecretScanHost} from './secret-scan-host.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
 import { networkProxyFetch } from '../core/network-proxy-transport.ts';
 import {lstat,mkdir,mkdtemp,open} from 'node:fs/promises';
 import {join} from 'node:path';
@@ -16,7 +19,6 @@ import {secureDirectory} from '../runtime-official/manifest.ts';
 import {readBoundFile,removeOwnedFile,withPathGuard} from '../core/file-access.ts';
 import {CODE_REVIEW_LIMITS,ComparisonFileRequestSchema,type CodeReviewComparison,type ComparisonPatch,type ComparisonRead,type PullRequestComparisonIdentity} from '../contracts/code-review.ts';
 import {CI_FAILURE_LIMITS,type CiFailedJob,type CiFailureReport} from '../contracts/ci-failures.ts';
-import {capabilityEnabled} from '../core/capability-flags.ts';
 import {ComparisonSnapshots,PullComparisonSchema,RemoteComparisonSchema,comparisonError,comparisonResult,normalizeChecks,remotePatch,reviewHash} from './code-review.ts';
 import {extractFailureExcerpt,isBlobMissing} from './ci-logs.ts';
 import type {RemoteAlertEvidence} from './dependency-normalize.ts';
@@ -227,6 +229,20 @@ export class GitHubTools{
    const token=await this.auth.token(),redactor=createSecretRedactor([token]);
    if(redactor.tracked===0)throw new HarnessError('GITHUB_CLI_TOKEN_REDACTION_UNSUPPORTED','The GitHub credential cannot be safely redacted from CLI output.');
    const helper='!'+quote(this.executable)+' auth git-credential',environment={...this.environment(),GH_TOKEN:token};
+   // §3: scan outgoing commits before any write. Outgoing = reachable from
+   // the pushed head and not on any remote ref; capped at 200 commits.
+   const scanHost=new SecretScanHost(this.projects.store);
+   if((input as {secretApprovalId?:string}).secretApprovalId!==undefined&&!capabilityEnabled('workspace.secretScanV1'))throw new HarnessError('CAPABILITY_DENIED','Secret scanning is not available on this host.');
+   if(scanHost.active()){
+    const binding={head:status.head,branch:status.branch??''};
+    try{
+     const scanResult=await scanOutgoingPushCommits(args=>this.projects.git(path,args,undefined,undefined,SCAN_OUTPUT_LIMIT),status.head,scanHost.key());
+     scanHost.enforce({projectId,threadId:threadId??'',scope:'push',binding,result:scanResult,...((input as {secretApprovalId?:string}).secretApprovalId!==undefined?{secretApprovalId:(input as {secretApprovalId?:string}).secretApprovalId!}:{})});
+    }catch(error){
+     if(error instanceof HarnessError&&(error.code==='SECRET_DETECTED'||error.code==='SECRET_APPROVAL_INVALID'||error.code==='SECRET_SCAN_FAILED'))throw error;
+     throw new HarnessError('SECRET_SCAN_FAILED','The secret check failed before anything was pushed.',{cause:String(error)});
+    }
+   }
    beforeWrite?.();
    try{redactor.redact(await this.projects.git(path,['-c','credential.https://github.com.helper='+helper,'push','--','https://github.com/'+repo+'.git',status.head+':refs/heads/'+status.branch],undefined,environment));}
    catch(error){throw redactCredentialError(error,redactor);}

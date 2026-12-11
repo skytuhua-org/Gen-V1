@@ -34,8 +34,8 @@ export type RangeEncoding = z.infer<typeof rangeEncodingSchema>;
  * encoding is recorded so consumers never assume byte offsets equal UTF-16
  * positions. */
 const codePositionSchema = z.strictObject({
-  line: z.number().int().nonnegative(),
-  character: z.number().int().nonnegative(),
+  line: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+  character: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
 });
 export type CodePosition = z.infer<typeof codePositionSchema>;
 
@@ -69,7 +69,7 @@ export const diagnosticObservationV1Schema = z.strictObject({
   language: nonEmpty,
   serverIdentity: nonEmpty,
   editInvocationId: z.string().max(256).nullable(),
-  documentVersion: z.number().int().nonnegative(),
+  documentVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   beforeDigest: sha256.nullable(),
   afterDigest: sha256,
   rangeEncoding: rangeEncodingSchema,
@@ -125,7 +125,7 @@ export const renamePlanV1Schema = z.strictObject({
   serverVersion: z.string().max(512),
   sourceVersions: z.array(z.strictObject({
     path: nonEmpty,
-    documentVersion: z.number().int().nonnegative(),
+    documentVersion: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
     digest: sha256,
   })).max(256),
   textEdits: z.array(z.strictObject({
@@ -164,7 +164,6 @@ export const codeIntelligenceCapabilitySchema = z.strictObject({
   executionBackend: z.enum(['available', 'BLOCKED_BACKEND_SELECTION', 'UNSUPPORTED_BACKEND']),
   debuggerBackend: z.boolean(),
 });
-export type CodeIntelligenceCapability = z.infer<typeof codeIntelligenceCapabilitySchema>;
 
 export const codeIntelligenceProblemRecordSchema = z.strictObject({
   id: z.string().min(1).max(256),
@@ -175,7 +174,6 @@ export const codeIntelligenceProblemRecordSchema = z.strictObject({
   introduced: z.array(codeDiagnosticSchema).max(1000),
   existing: z.array(codeDiagnosticSchema).max(1000),
 });
-export type CodeIntelligenceProblemRecord = z.infer<typeof codeIntelligenceProblemRecordSchema>;
 export const codeIntelligenceProblemsResponseSchema = z.strictObject({ problems: z.array(codeIntelligenceProblemRecordSchema).max(100) });
 export const editPreviewsResponseSchema = z.strictObject({ previews: z.array(editPreviewV1Schema).max(CODE_INTELLIGENCE_LIMITS.previewHistoryPerOwner) });
 
@@ -184,9 +182,8 @@ export const navigationResultSchema = z.strictObject({
   locations: z.array(codeLocationSchema).max(100),
   truncated: z.boolean(),
 });
-export type NavigationResult = z.infer<typeof navigationResultSchema>;
 
-export const renameReviewFileSchema = z.strictObject({
+const renameReviewFileSchema = z.strictObject({
   path: nonEmpty,
   beforeDigest: sha256,
   hunks: z.array(z.strictObject({
@@ -195,7 +192,6 @@ export const renameReviewFileSchema = z.strictObject({
     afterText: z.string().max(4 * 1024 * 1024),
   })).max(4096),
 });
-export type RenameReviewFile = z.infer<typeof renameReviewFileSchema>;
 export const renamePlanResponseSchema = z.strictObject({ plan: renamePlanV1Schema, review: z.array(renameReviewFileSchema).max(256) });
 
 /** Durable rename recovery state. The journal is positive write/recovery

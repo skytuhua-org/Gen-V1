@@ -9,6 +9,7 @@ import type { RuntimeAdapter } from '../packages/contracts/index.ts';
 import { __setCapabilityFlagForTests, capabilityEnabled } from '../packages/core/capability-flags.ts';
 import { getPreferences, mergePreferences } from '../packages/contracts/preferences.ts';
 import { SETTINGS_ROWS } from '../apps/web/src/Settings.tsx';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -16,7 +17,7 @@ afterEach(async () => {
   for (const cleanup of cleanups.splice(0)) await cleanup();
 });
 
-const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 async function fixture() {
   const dir = mkdtempSync(join(tmpdir(), 'secret-scan-settings-')), store = new Store(dir);
@@ -61,9 +62,9 @@ it('writes a secretScan.disabled audit record only on a real transition off', as
 });
 
 it('publishes the host flag on /api/shell-settings so the web can hide the row when off', async () => {
-  const x = await fixture(), app = await buildServer(x.service, { port: 4317, dev: false });
+  const x = await fixture(), app = await buildServer(x.service, { port: 4317, dev: false, launchToken: 'a'.repeat(64) });
   cleanups.push(async () => { await app.close(); });
-  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317' } });
+  const bootstrap = await app.inject({ url: '/api/bootstrap', headers: { host: '127.0.0.1:4317', 'x-harness-launch': 'a'.repeat(64) } });
   const headers = { host: '127.0.0.1:4317', cookie: String(bootstrap.headers['set-cookie']).split(';')[0] };
   const read = async () => (await app.inject({ url: '/api/shell-settings', headers })).json() as { flags?: Record<string, boolean> };
   expect((await read()).flags?.['workspace.secretScanV1']).toBe(false);

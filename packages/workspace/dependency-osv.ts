@@ -23,7 +23,7 @@ const QUERY_BATCH = OSV_ORIGIN + '/v1/querybatch';
 const VULN_DETAIL = OSV_ORIGIN + '/v1/vulns/';
 const ECOSYSTEM_MAP: Record<string, string> = {npm: 'npm', pypi: 'PyPI', 'crates.io': 'crates.io', go: 'Go'};
 
-export interface OsvTransportResponse {status: number; headers: {get(name: string): string | null}; body: ReadableStream<Uint8Array> | null}
+interface OsvTransportResponse {status: number; headers: {get(name: string): string | null}; body: ReadableStream<Uint8Array> | null}
 export type OsvTransport = (url: string, init: {method: 'GET' | 'POST'; headers: Record<string, string>; body?: string; signal: AbortSignal}) => Promise<OsvTransportResponse>;
 
 /** Production transport: global fetch with redirects refused and no credentials. */
@@ -32,8 +32,8 @@ export const osvTransport: OsvTransport = async (url, init) => {
   return {status: response.status, headers: response.headers, body: response.body};
 };
 
-export interface OsvVulnRef {id: string; modified: string}
-export interface OsvQueryOutcome {index: number; vulns: OsvVulnRef[]; indeterminate: boolean}
+interface OsvVulnRef {id: string; modified: string}
+interface OsvQueryOutcome {index: number; vulns: OsvVulnRef[]; indeterminate: boolean}
 export interface OsvScanResult {
   status: 'complete' | 'partial' | 'unavailable';
   /** Per input query index, in input order. */
@@ -160,10 +160,12 @@ const optionalStringArray = (value: unknown) => value === undefined || (Array.is
 /** Validate the provider detail fields this normalizer consumes. Unknown OSV
  * fields are allowed, but identity and nested range containers must be shaped
  * exactly enough that malformed advisory JSON cannot masquerade as clean. */
-function validOsvDetail(raw: unknown, expectedId: string): boolean {
+export function validOsvDetail(raw: unknown, expectedId: string): boolean {
   if (!isRecord(raw) || raw.id !== expectedId || typeof raw.modified !== 'string') return false;
   if (!optionalStringArray(raw.aliases) || !optionalString(raw.withdrawn)) return false;
-  if (raw.database_specific !== undefined && !isRecord(raw.database_specific)) return false;
+  if (raw.database_specific !== undefined) {
+    if (!isRecord(raw.database_specific) || !optionalString(raw.database_specific.severity)) return false;
+  }
   if (raw.severity !== undefined) {
     if (!Array.isArray(raw.severity)) return false;
     for (const entry of raw.severity) if (!isRecord(entry) || !optionalString(entry.type) || !optionalString(entry.score)) return false;

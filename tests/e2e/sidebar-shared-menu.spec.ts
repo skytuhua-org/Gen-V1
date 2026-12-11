@@ -1,6 +1,6 @@
 import {test, expect, type Page} from '@playwright/test';
 import {resolve} from 'node:path';
-import {expectTooltipEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
+import {expectOpaqueEntry, expectTooltipEntry, expectVisibleKeyboardFocus, pauseNextEntry} from './overlay-motion-assertions';
 
 const fixture = '/@fs/' + encodeURI(resolve(import.meta.dirname, 'sidebar-shared-menu-fixture.tsx').replaceAll('\\', '/'));
 const calls = (page: Page) => page.evaluate(() => (window as unknown as {sidebarMenuCalls: unknown[]}).sidebarMenuCalls);
@@ -10,15 +10,43 @@ const menu = (page: Page, title = 'Other conversation') => page.getByRole('menu'
 const openOptions = async (page: Page, title = 'Other conversation') => { await page.locator('.sidebar-thread-row', {has: options(page, title)}).hover(); await options(page, title).click(); };
 for (const width of [1024, 1440]) test(`sidebar focus and hover cards enter at tooltip timing at ${width}px`, async ({page}) => {
   await page.setViewportSize({width, height: 1000});
+  await page.emulateMedia({reducedMotion: 'no-preference'});
   const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
   const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]');
-  await row.focus(); await expectVisibleKeyboardFocus(row); await expectTooltipEntry(card);
+  await page.getByRole('textbox', {name: 'Search threads', exact: true}).focus(); await page.keyboard.press('ArrowDown'); await page.keyboard.press('ArrowDown');
+  await expectVisibleKeyboardFocus(row); await expectOpaqueEntry(card);
   await row.press('Escape'); await expect(card).toHaveCount(0);
   await page.getByRole('button', {name: 'Outside target', exact: true}).focus();
   await pauseNextEntry(page, '.thread-hover-card[data-state="open"]'); await row.hover();
   await expect(card).toBeVisible(); await expectTooltipEntry(card);
 });
+test('Escape dismisses a keyboard-opened hover card before the sidebar search fallback', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const search = page.getByRole('textbox', {name: 'Search threads', exact: true});
+  await row.focus(); await expect(card).toBeVisible(); await expect(row).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Escape');
+  await expect(card).toHaveCount(0); await expect(row).toBeFocused(); await expect(row).toHaveAttribute('aria-expanded', 'false');
+  await page.keyboard.press('Escape'); await expect(search).toBeFocused();
+});
+
+test('pointer-opened Escape keeps focus on its existing owner', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const outside = page.getByRole('button', {name: 'Outside target', exact: true});
+  await outside.focus(); await row.hover(); await expect(card).toBeVisible();
+  await page.keyboard.press('Escape'); await expect(card).toHaveCount(0); await expect(outside).toBeFocused();
+});
+
+test('modified Escape chords remain with the sidebar fallback', async ({page}) => {
+  const row = page.getByRole('button', {name: 'Other conversation Working', exact: true});
+  const card = page.getByRole('dialog', {name: 'Thread details: Other conversation', exact: true});
+  const search = page.getByRole('textbox', {name: 'Search threads', exact: true});
+  await row.focus(); await expect(card).toBeVisible();
+  await page.keyboard.press('Shift+Escape'); await expect(search).toBeFocused();
+});
+
 test.beforeEach(async ({page}) => {
   await page.route('**/api/**', route => route.fulfill({json: {}}));
   await page.route('**/api/bootstrap', route => route.fulfill({json: {csrfToken: 'synthetic'}}));
@@ -233,7 +261,7 @@ for(const settled of [false,true])for(const outcome of ['accepted','rejected'] a
    await expect(options(page,'Selected conversation')).toBeFocused();
   }else{
    await page.evaluate(()=>window.sidebarPresentation.accept!());
-   await expect(page.getByRole('status').filter({hasText:settled?'returned to your threads':'settled'})).toHaveCount(1);
+   await expect(page.locator('.sr-only[role="status"]')).toHaveText(`"Selected conversation" ${settled?'restored to working':'settled'}`);
    await expect(settledRow).toHaveCount(settled?0:1);
    await expect(page.getByRole('button',{name:'Selected conversation Ready',exact:true})).toBeFocused();
   }

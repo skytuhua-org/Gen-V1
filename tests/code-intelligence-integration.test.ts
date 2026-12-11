@@ -4,6 +4,8 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { randomUUID } from 'node:crypto';
+import { request as httpRequest } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { sha256Hex as sha } from '../packages/core/hash.ts';
 import Fastify from 'fastify';
 import { Store } from '../packages/storage/store.ts';
@@ -15,8 +17,9 @@ import type { LanguageServerAdapter, LspDiagnostic, LspDocument } from '../packa
 const runtime:RuntimeAdapter={configure:()=>{},models:vi.fn(async()=>[]),start:vi.fn(async()=>{}),followUp:vi.fn(async()=>{}),cancel:vi.fn(async()=>{}),compact:vi.fn(async()=>{}),history:vi.fn(async()=>[]),dispose:vi.fn(async()=>{})};
 class FakeAdapter implements LanguageServerAdapter{
  readonly serverIdentity='integration-fake';encoding:'UTF8'|'UTF16'|'UTF32'='UTF16';diagnostics:LspDiagnostic[]=[];locations:{uri:string;range:{start:{line:number;character:number};end:{line:number;character:number}}}[]=[];
+ pullDiagnosticsImplementation?:(signal:AbortSignal)=>Promise<LspDiagnostic[]>;
  async openDocument(_doc:LspDocument){} async changeDocument(_doc:LspDocument){} async closeDocument(){}
- async pullDiagnostics(){return this.diagnostics} async navigate(){return this.locations} async rename(){return{}} async dispose(){}
+ async pullDiagnostics(_doc:LspDocument,signal:AbortSignal){return this.pullDiagnosticsImplementation?this.pullDiagnosticsImplementation(signal):this.diagnostics} async navigate(){return this.locations} async rename(){return{}} async dispose(){}
 }
 const adapter=new FakeAdapter();
 const dirs:string[]=[];const cleanups:Array<()=>Promise<void>>=[];const originalPath=process.env.PATH;
@@ -40,7 +43,38 @@ async function fixture(){
  registerCodeIntelligenceRoutes(app,service,{env,adapterFactory:()=>adapter});
  return{app,service,root,dir,identity,env};
 }
-afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
+afterEach(async()=>{adapter.diagnostics=[];adapter.locations=[];adapter.pullDiagnosticsImplementation=undefined;while(cleanups.length)await cleanups.pop()!();while(dirs.length)await rm(dirs.pop()!,{recursive:true,force:true});process.env.PATH=originalPath});
+
+it('forwards a client disconnect to in-flight diagnostics as one abort',async()=>{
+ // Loaded one-worker CI shards can delay real socket dispatch well beyond one second; keep each network step bounded below the case timeout.
+ const f=await fixture(),path=join(f.root,'a.ts'),networkStepDeadline=10000;
+ let seen:AbortSignal|undefined,abortNotifications=0;
+ adapter.pullDiagnosticsImplementation=signal=>new Promise<LspDiagnostic[]>((_resolve,reject)=>{
+  seen=signal;signal.addEventListener('abort',()=>{abortNotifications++;},{once:true});
+  const timer=setTimeout(()=>reject(new Error('diagnostics did not finish before the fixture deadline')),5000);timer.unref?.();
+  signal.addEventListener('abort',()=>{clearTimeout(timer);reject(new Error('cancelled'));},{once:true});
+ });
+ await f.app.listen({host:'127.0.0.1',port:0});
+ const port=(f.app.server.address() as AddressInfo).port,payload=JSON.stringify({threadId:'thread-a',language:'typescript',path,text:'const alpha = 1;\n',wait:'inline'});
+ const request=httpRequest({host:'127.0.0.1',port,path:'/api/projects/project-1/intelligence/diagnostics',method:'POST',headers:{'content-type':'application/json','content-length':Buffer.byteLength(payload)}});
+ request.on('error',()=>{});
+ request.end(payload);
+ await vi.waitFor(()=>expect(seen).toBeDefined(),{timeout:networkStepDeadline,interval:25});
+ request.destroy();
+ await vi.waitFor(()=>expect(seen?.aborted).toBe(true),{timeout:networkStepDeadline,interval:25});
+ expect(abortNotifications).toBe(1);
+});
+
+it('does not abort diagnostics after a normal completed response',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts');
+ let seen:AbortSignal|undefined;
+ adapter.pullDiagnosticsImplementation=async signal=>{seen=signal;return []};
+ await f.app.listen({host:'127.0.0.1',port:0});
+ const port=(f.app.server.address() as AddressInfo).port;
+ const response=await fetch(`http://127.0.0.1:${port}/api/projects/project-1/intelligence/diagnostics`,{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({threadId:'thread-a',language:'typescript',path,text:'const alpha = 1;\n',wait:'inline'})});
+ expect(response.status).toBe(200);await response.json();
+ expect(seen?.aborted).toBe(false);
+});
 
 it('persists revision-bound diagnostics and separates introduced from baseline-existing findings',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),first='const alpha = 1;\n',second='const alpha = 1;\nconst beta = missing;\n';
@@ -56,6 +90,29 @@ it('persists revision-bound diagnostics and separates introduced from baseline-e
  expect(listed.problems[0].existing.map((d:{message:string})=>d.message)).toEqual(['existing warning']);
 });
 
+
+it('rejects malformed durable diagnostic evidence before serving Problems',async()=>{
+ const f=await fixture(),path=join(f.root,'a.ts'),text='const alpha = 1;\n';
+ adapter.diagnostics=[{range:{start:{line:0,character:6},end:{line:0,character:11}},severity:2,message:'existing warning'}];
+ const created=await f.app.inject({method:'POST',url:'/api/projects/project-1/intelligence/diagnostics',payload:{threadId:'thread-a',language:'typescript',path,text,wait:'delayed'}});
+ expect(created.statusCode).toBe(200);
+ for(let attempt=0;attempt<40&&!f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all().length;attempt++)await wait(25);
+ const rows=f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligenceObservation'").all() as {id:string}[];
+ expect(rows).toHaveLength(1);
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id}),'codeIntelligenceObservation',rows[0]!.id);
+ const listed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(listed.statusCode).toBe(400);
+ expect(listed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:1,id:rows[0]!.id,projectId:null}),'codeIntelligenceObservation',rows[0]!.id);
+ const unattributed=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(unattributed.statusCode).toBe(400);
+ expect(unattributed.json().error.code).toBe('CODE_INTELLIGENCE_STORE_INVALID');
+ f.service.store.db.prepare('UPDATE entities SET body=? WHERE kind=? AND id=?').run(JSON.stringify({version:2,id:rows[0]!.id,projectId:'project-unrelated'}),'codeIntelligenceObservation',rows[0]!.id);
+ const isolated=await f.app.inject({method:'GET',url:'/api/projects/project-1/intelligence/problems?threadId=thread-a'});
+ expect(isolated.statusCode).toBe(200);
+ expect(isolated.json().problems).toEqual([]);
+});
+
 it('a completed approved file write feeds the same Problems reader without blocking the write',async()=>{
  const f=await fixture(),path=join(f.root,'a.ts'),before='const alpha = 1;\n',after='const alpha = missing;\n';
  await writeFile(path,after);
@@ -69,6 +126,16 @@ it('a completed approved file write feeds the same Problems reader without block
  expect(rows[0].observation.afterDigest).toBe(sha(after));
  expect(rows[0].observation.editInvocationId).toBe(operation.id);
  expect(rows[0].existing.map((d:{message:string})=>d.message)).toEqual(['write error']);
+});
+
+
+it('contains malformed durable grant evidence during asynchronous preview preparation',async()=>{
+ const f=await fixture(),before='const alpha = 1;\n',after='const alpha = 2;\n';
+ const operation:Operation={id:randomUUID(),threadId:'thread-a',revision:1,kind:'file.replace',description:'replace',args:{resourceId:'grant-malformed',path:'a.ts',content:after,expectedSha256:sha(before)},resourceIds:['grant-malformed'],preconditions:{sha256:sha(before)},status:'prepared',approved:false,createdAt:new Date().toISOString()};
+ f.service.store.internal('fixture.malformed-grant','thread-a',()=>{f.service.store.put('resource','grant-malformed','thread-a',{id:'grant-malformed',threadId:'thread-a',kind:'file',path:join(f.root,'a.ts'),writable:true,createdAt:new Date().toISOString()});return operation.id});
+ (f.service as unknown as {publishPreparedOperation(operation:Operation):void}).publishPreparedOperation(operation);
+ await wait(50);
+ expect(f.service.store.db.prepare("SELECT id FROM entities WHERE kind='codeIntelligencePreviewOperation'").all()).toEqual([]);
 });
 
 it('a prepared guarded file replacement appears as an inert preview and settles only through its completed write',async()=>{

@@ -323,7 +323,7 @@ const remotePath = z
   .refine((value) => !value.includes("\0"));
 export const PullComparisonSchema = z.object({
   id: z.string().min(1).max(256),
-  number: z.number().int().positive(),
+  number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER),
   title: z.string().max(4096),
   url: z.string().max(4096),
   baseRefOid: oid,
@@ -342,8 +342,8 @@ export const RemoteComparisonSchema = z.object({
         filename: remotePath,
         previous_filename: remotePath.optional(),
         status: z.string().max(64),
-        additions: z.number().int().nonnegative(),
-        deletions: z.number().int().nonnegative(),
+        additions: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
+        deletions: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
         patch: z.string().optional(),
       }),
     )

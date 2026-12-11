@@ -5,12 +5,12 @@ import { copyFile, link, mkdir, mkdtemp, readFile, rename, rm, unlink, writeFile
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
-  createEffectAuthenticator, initializeEffectKey, openEffectKey,
+  createEffectAuthenticator, effectKeyFailureCategory, initializeEffectKey, openEffectKey,
   type EffectKeyCustody,
 } from '../packages/core/host-effect-authenticator.ts';
 import { assertNotStorage } from '../packages/core/security.ts';
 import type { SecretCodec } from '../packages/core/environment-settings.ts';
-import { withPathGuard } from '../packages/core/file-access.ts';
+import { isWindowsPathGuardExecutable, withPathGuard } from '../packages/core/file-access.ts';
 
 // The native guard is a real child process, so the only way to reach it is the
 // spawn that creates it. An ESM namespace cannot be spied on, so the module is
@@ -23,7 +23,7 @@ vi.mock('node:child_process', async importOriginal => {
     spawn: ((file: string, args?: readonly string[], options?: SpawnOptions) => {
       const realSpawn = actual.spawn as (file: string, args?: readonly string[], options?: SpawnOptions) => ChildProcess;
       const child = realSpawn(file, args, options);
-      if (/windows-path-guard(?:-[0-9a-f]{64})?\.exe$/.test(String(file)) || (Array.isArray(args) && args.some(value => String(value).endsWith('windows-path-guard.ps1')))) spawned.guards.push(child);
+      if (isWindowsPathGuardExecutable(String(file)) || (Array.isArray(args) && args.some(value => String(value).endsWith('windows-path-guard.ps1')))) spawned.guards.push(child);
       return child;
     }) as typeof actual.spawn,
   };
@@ -97,6 +97,14 @@ describe('host-only effect authenticators', () => {
     expect(() => assertNotStorage(join(root, 'ordinary-project', 'notes.txt'), root)).not.toThrow();
   });
 
+  it.runIf(process.platform !== 'win32')('classifies unsupported custody without exposing platform detail', async () => {
+    const root = await directory();
+    const error = await initializeEffectKey(root, { codec }).catch(value => value);
+    expect(error).toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    expect(effectKeyFailureCategory(error)).toBe('CUSTODY_UNSUPPORTED');
+    expect(String(error)).not.toContain(root);
+  });
+
 });
 
 describe.runIf(process.platform === 'win32')('real Windows effect-key custody', () => {
@@ -122,6 +130,17 @@ describe.runIf(process.platform === 'win32')('real Windows effect-key custody', 
     await expect(initializeEffectKey(root, { codec })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
     expect(await readFile(keyFile(root), 'utf8')).toBe(original);
     await custody.close();
+  });
+
+  it('resumes a crashed first initialization only through explicit opt-in', async () => {
+    const root = await directory();
+    await mkdir(join(root, 'effect-authority'));
+    await expect(initializeEffectKey(root, { codec, keyId })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+
+    const custody = owned(await initializeEffectKey(root, { codec, keyId, resumeExistingDirectory: true }));
+    expect(custody.authenticator.keyId).toBe(keyId);
+    await expect(initializeEffectKey(root, { codec, keyId: otherId, resumeExistingDirectory: true })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    expect(JSON.parse(await readFile(keyFile(root), 'utf8')).keyId).toBe(keyId);
   });
 
   it('holds read-only file custody until close', async () => {
@@ -158,7 +177,9 @@ describe.runIf(process.platform === 'win32')('real Windows effect-key custody', 
     const root = await directory(), other = await directory();
     const custody = owned(await initializeEffectKey(root, { codec, keyId }));
     expect(custody.authenticator.keyId).toBe(keyId);
-    await expect(openEffectKey(root, { codec, expectedKeyId: otherId })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    const mismatch = await openEffectKey(root, { codec, expectedKeyId: otherId }).catch(value => value);
+    expect(mismatch).toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
+    expect(effectKeyFailureCategory(mismatch)).toBe('KEY_MISMATCH');
     await mkdir(join(other, 'effect-authority')); await copyFile(keyFile(root), keyFile(other));
     await expect(openEffectKey(other, { codec })).rejects.toMatchObject({ code: 'EFFECT_KEY_UNAVAILABLE' });
   });

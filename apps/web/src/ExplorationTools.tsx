@@ -1,52 +1,22 @@
-import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent,type RefObject} from 'react';
+import {useContext,useEffect,useId,useLayoutEffect,useMemo,useRef,useState,type KeyboardEvent} from 'react';
 import {useStateStore,type ComponentRegistry,type ComponentRenderProps} from '@json-render/react';
 import {ArrowDown,CalendarDays,Check,ChevronRight,Filter,Plus,Search,Trash2} from 'lucide-react';
 import {EXPLORATION_SCHEMAS,EXPLORATION_DATA_SCHEMAS,boundedExplorationData,readAnnotationState,type AnnotationState,type ScheduleData} from '../../../packages/ui-catalog/exploration';
 import {imageLoadMessages} from './ArtifactImage';
-import {artifactSourceContent,openArtifactSourceLink} from './artifact-source';
 import {ArtifactInline,ArtifactTitle,inputPath,statePath,useTaskAction} from './task-context';
 import {useDocumentEvidence} from './document-evidence';
 import {animateTask} from './task-motion';
-import {readMotionPolicy,observeMotionPolicy} from './motion-policy';
+import {object,accent,useEntryOrnament} from './artifact-shared';
 import {isComposing} from '../../../packages/ui-shell/list-navigation';
 import {clamp} from '../../../packages/ui-shell/format-utils';
 import './exploration-tools.css';
 
-const object=(value:unknown):Record<string,unknown>=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:{};
-function Source({text}:{text?:string}){const source=artifactSourceContent(text);return source?<details className="exploration-source"><summary>Source</summary>{source.kind==='link'?<a href={source.text} target="_blank" rel="noopener" onClick={event=>openArtifactSourceLink(event,source.text)}>{source.text}</a>:<p>{source.text}</p>}</details>:null;}
 function Heading({title,detail}:{title?:string;detail?:string}){const outer=useContext(ArtifactTitle);return title&&title!==outer||detail?<header className="exploration-heading">{title&&title!==outer?<h3>{title}</h3>:<span/>}{detail&&<span>{detail}</span>}</header>:null;}
 
 type Activation='pointer'|'keyboard';
 /** Pointer clicks carry a positive detail; keyboard/assistive activation is immediate. */
 const activationOf=(detail:number|undefined):Activation=>typeof detail==='number'&&detail>0?'pointer':'keyboard';
-/** Exact duration, repository enter curve; animateTask owns policy/speed handling. */
-const accent=(element:Element|null|undefined,frames:Keyframe[],ms:number)=>animateTask(element??null,frames,ms,{duration:'--ui-motion-none',easing:'--ui-ease-enter'});
 
-/** One first-publication ornament per surface. Runs only while the owning artifact
- * is in its host "entering" phase under full effective motion, cancels on first
- * pointer input, policy downgrade, source swap or unmount. */
-function useEntryOrnament(ref:RefObject<HTMLElement|null>,enabled:boolean,decorate:(root:HTMLElement)=>Animation[]){
- const done=useRef(false),decorateRef=useRef(decorate);decorateRef.current=decorate;
- useLayoutEffect(()=>{
-  if(!enabled||done.current)return;
-  let animations:Animation[]=[],stopObserving=()=>{};
-  const frame=requestAnimationFrame(()=>{
-   const element=ref.current;
-   if(!element||done.current)return;
-   const artifact=element.closest('.artifact');
-   if(artifact?.getAttribute('data-entry-phase')!=='entering'||readMotionPolicy()!=='full')return;
-   done.current=true;
-   animations=decorateRef.current(element);
-   const stop=()=>animations.forEach(item=>item.cancel());
-   const stopAll=()=>{artifact.removeEventListener('pointerdown',stop);artifact.removeEventListener('focusin',stop);stopObserving();};
-   stopObserving=observeMotionPolicy(policy=>{if(policy!=='full')stop();});
-   artifact.addEventListener('pointerdown',stop,{once:true});
-   artifact.addEventListener('focusin',stop,{once:true});
-   Promise.allSettled(animations.map(item=>item.finished)).then(stopAll);
-  });
-  return()=>{cancelAnimationFrame(frame);stopObserving();animations.forEach(item=>item.cancel());};
- },[enabled,ref]);
-}
 
 type AnnotatorProps={resourceId:string;alt:string;stateKey:string;title?:string;actionId?:string;actionLabel?:string};
 function AnnotationCanvas({p,value,read,change}:{p:AnnotatorProps;value:AnnotationState;read:()=>AnnotationState;change:(value:AnnotationState)=>void}){
@@ -117,7 +87,7 @@ function slotDuration(slot:ScheduleData['slots'][number]){
  const hours=Math.floor(minutes/60),remaining=minutes-hours*60;
  return `${hours} hr${remaining?` ${durationFormat.format(remaining)} min`:''}`;
 }
-export function SchedulePicker({element:{props}}:ComponentRenderProps){
+function SchedulePicker({element:{props}}:ComponentRenderProps){
  const p=EXPLORATION_SCHEMAS.SchedulePicker.parse(props),store=useStateStore(),action=useTaskAction(),id=useId(),raw=store.get(inputPath(p.dataBinding)),[selectionError,setSelectionError]=useState(''),list=useRef<HTMLElement>(null),chooseCause=useRef<Activation|null>(null),previousSelected=useRef<string|null|undefined>(undefined);
  const parsed=useMemo(()=>boundedExplorationData('SchedulePicker',raw)?EXPLORATION_DATA_SCHEMAS.SchedulePicker.safeParse(raw):null,[raw]);
  const data=parsed?.success?parsed.data:null,saved=object(store.get(statePath(p.stateKey))),layout=useMemo(()=>scheduleLayout(data),[data]),{slots,dates,datesById,groups}=layout;
@@ -155,7 +125,7 @@ export function SchedulePicker({element:{props}}:ComponentRenderProps){
   })}</div>}
   {Boolean(saved.selectedId)&&!selected&&<p role="status" className="schedule-change-notice">The selected window is no longer supplied. Choose another.</p>}
   {selected?.availability==='unavailable'&&<p role="status" className="schedule-change-notice">This window is no longer available. Choose another.</p>}
-  {p.actionId&&<footer className="exploration-footer schedule-proposal"><span className="exploration-footer-caption">Sends this window to the agent.</span><span className="schedule-proposal-selection">{action.busy?'':selected&&selected.availability!=='unavailable'?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)}`:'No time selected yet'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||selected.availability==='unavailable'} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send this time'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  {p.actionId&&<footer className="exploration-footer schedule-proposal"><span className="exploration-footer-caption">Sends this window to the agent.</span><span className="schedule-proposal-selection">{action.busy?'':selected&&selected.availability!=='unavailable'?`${dateFormat.format(new Date(selected.start))} · ${slotTime(selected,timeFormat,rangeDateFormat)}`:'No time selected yet'}</span>{' '}<button type="button" className="primary" disabled={action.busy||!selected||selected.availability==='unavailable'} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Send this time'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}
  </section>;
 }
 
@@ -204,7 +174,7 @@ function LogExplorer({element:{props}}:ComponentRenderProps){
    </div>;
   })}</div></div>
   {hiddenId&&<p role="status" className="schedule-change-notice">{hiddenInSource?'Selected event is hidden by the current filters.':'This event is no longer supplied. Select another event.'}</p>}
-  {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}<Source text={data.source}/>
+  {p.actionId&&<footer className="exploration-footer"><button type="button" className="primary" disabled={action.busy||!selected} onClick={submit}>{action.busy?'Sending…':p.actionLabel??'Investigate event'}</button></footer>}{(selectionError||action.error)&&<p role="status" className="error-text">{selectionError||action.error}</p>}
  </section>;
 }
 export const EXPLORATION_REGISTRY:ComponentRegistry={ImageAnnotator,SchedulePicker,LogExplorer};

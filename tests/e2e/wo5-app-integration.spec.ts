@@ -29,11 +29,14 @@ async function host(page:Page,legacyTitle?:string){
   if(path.startsWith('/api/projects/capture-project/')){
    expect(url.searchParams.get('threadId')).toBe('one');
    if(path.endsWith('/checkpoints/capability'))return route.fulfill({json:{available:false,restore:false}});
+   if(path.endsWith('/dependency-check/capability'))return route.fulfill({json:{available:false}});
+   if(path.endsWith('/publish')||path.endsWith('/publish/draft'))return route.fulfill({status:403,json:{error:{code:'CAPABILITY_DENIED',message:'Workspace publishing is disabled.'}}});
    if(path.endsWith('/context'))return route.fulfill({json:{...projectContext,threadId:'one',workingCopy}});
    if(path.endsWith('/git'))return route.fulfill({json:{head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[{path:'capture.txt',added:4,removed:2,index:' ',worktree:'M',staged:false}],diff:'Live same-owner diff',stagedDiff:'',truncated:false,gitWrite:false}});
    if(path.endsWith('/files'))return route.fulfill({json:{path:'',entries:[{name:'capture.txt',path:'capture.txt',kind:'file',bytes:24}],truncated:false,bindingId:workingCopy.id}});
    if(path.endsWith('/intelligence/capability'))return shellRoute(route,snapshot,false);
    if(path.endsWith('/file/edit-capability'))return route.fulfill({json:{available:false,checkpoints:false}});
+   if(path.endsWith('/file/github-link'))return route.fulfill({json:{state:'unavailable',reason:'no-origin'}});
    if(path.endsWith('/file'))return route.fulfill({json:{text:'Synthetic integration file preview',binary:false,sha256:'a'.repeat(64),bindingId:workingCopy.id}});
   }
   if(path==='/api/terminals'){
@@ -80,12 +83,12 @@ for(const width of [1440,1024,768])test(`actual App keeps Files, find, Changes a
  await page.getByRole('textbox',{name:'Find phrase'}).fill('workspace');await expect(page.getByRole('search')).toContainText('1 of 100');
  await page.getByRole('button',{name:'Load earlier messages',exact:true}).click();await expect(page.getByRole('search')).toContainText('26 of 125');
  await page.getByRole('textbox',{name:'Find phrase',exact:true}).press('Escape');await expect(draft).toBeFocused();await expect(draft).toHaveValue('Keep my unsent integration draft');
- await panel(page,'Files');await page.getByRole('button',{name:'capture.txt',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
+ await panel(page,'Files');await page.getByRole('button',{name:'capture.txt 24 B file',exact:true}).click();await expect(page.locator('.files-preview')).toContainText('Synthetic integration file preview');
  await composerAction(page,'Inspect changes');await expect(page.locator('.live-diff')).toContainText('Live same-owner diff');
  await page.getByRole('tab',{name:'Recorded',exact:true}).click();await expect(page.locator('.workspace-diffs')).toContainText('Recorded comparison');
  await expect(page.getByRole('tab',{name:'History',exact:true})).toBeDisabled();
  await expect(page.getByRole('button',{name:'Restore selected files'})).toHaveCount(0);
- await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
+ await panel(page,'Memory');const note=page.getByRole('textbox',{name:'Note content: decision',exact:true});await expect(note).toBeEnabled();await note.fill('Retain this unsaved owner note.');
  await panel(page,'Executor output');await expect(page.getByRole('region',{name:'Thread memory'})).toHaveCount(0);
  await panel(page,'Memory');await expect(note).toHaveValue('Retain this unsaved owner note.');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);expect(h.unexpected).toEqual([]);expect(h.commands.filter(c=>c.type==='message.send')).toEqual([]);
@@ -209,8 +212,8 @@ test('production overview and compact usage retain their exact destinations unde
  await page.getByRole('button',{name:'Expand Project overview',exact:true}).click();await expect(page.locator('.project-context-card')).toContainText('Audit project');
  await expect(page.locator('.project-context-card').getByRole('button',{name:/^Changes/})).toHaveCount(0);
  await page.getByRole('button',{name:'Show live usage',exact:true}).click();
- await page.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(page.locator('.floating-usage-details dl')).toHaveCount(0);
- const open=page.getByRole('button',{name:'Open Usage',exact:true});await open.focus();await page.keyboard.press('Enter');
+ await expect(page.locator('.floating-usage-details')).toHaveCount(0);
+ const open=page.getByRole('button',{name:'Open Usage details',exact:true});await open.focus();await page.keyboard.press('Enter');
  const usage=page.getByRole('dialog',{name:'Usage',exact:true});await expect(usage).toContainText('Audit the workspace');await expect(usage).toContainText('0.012345');
  await usage.getByRole('tab',{name:'Tokens',exact:true}).click();await expect(usage).toContainText('18,321');await usage.getByRole('tab',{name:'Limits',exact:true}).click();await expect(usage).toContainText('67.9%');
  await page.keyboard.press('Escape');await expect(open).toBeFocused();expect(h.unexpected).toEqual([]);
@@ -326,6 +329,19 @@ test('fixture blocks foreign canonical workspace requests',async({page})=>{
  expect(h.unexpected).toEqual(['https://outside.invalid/api/split-workspace']);
 });
 
+test('actual Changes identifies its selected conversation and clears its recorded comparison on a switch',async({page})=>{
+ const h=await host(page);
+ await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ const current=page.getByRole('tab',{name:'Current',exact:true}),recordedTab=page.getByRole('tab',{name:'Recorded',exact:true});
+ await current.focus();await current.press('ArrowRight');await expect(recordedTab).toBeFocused();
+ const recorded=page.getByRole('tabpanel',{name:'Recorded',exact:true});
+ await expect(recorded).toContainText('Recorded comparison');
+ await expect(recorded).toContainText('Changes recorded for “'+h.snapshot.threads[0].title+'”.');
+ await page.getByRole('button',{name:'Review keyboard navigation Ready',exact:true}).click();
+ await expect(page.getByText('Nothing recorded for “Review keyboard navigation” yet.',{exact:true})).toBeVisible();
+ await expect(page.getByText('Recorded comparison',{exact:true})).toHaveCount(0);
+});
+
 test('live Current patch styles unified lines and announces the staged selection', async ({page}, info) => {
  await page.setViewportSize({width:390,height:850});
  await host(page);
@@ -333,7 +349,7 @@ test('live Current patch styles unified lines and announces the staged selection
  await page.route('**/api/projects/capture-project/git?*',route=>route.fulfill({json:{
   head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files:[],diff,stagedDiff:'',gitWrite:false,truncated:false,
  }}));
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,'Inspect changes');
  const patch=page.locator('.live-diff');
  await expect(patch.locator('[data-kind=hunk]')).toHaveText('@@ -1 +1 @@');
  await expect(patch.locator('[data-kind=remove]')).toHaveText('-Original line');
@@ -363,7 +379,7 @@ test('live Current file rows show readable status, known counts and blocked acti
  await page.route('**/api/projects/capture-project/git?*',route=>route.fulfill({json:{
   head:'a'.repeat(40),revision:'b'.repeat(64),branch:'audit',files,diff:'',stagedDiff:'',gitWrite:false,truncated:false,
  }}));
- await page.getByRole('button',{name:'Inspect changes',exact:true}).click();
+ await composerAction(page,'Inspect changes');
  const list=page.locator('.live-change-list');
  const status=list.getByText('Renamed',{exact:true});
  await expect(status).toHaveAttribute('title','RM');
@@ -379,7 +395,7 @@ test('live Current file rows show readable status, known counts and blocked acti
  await page.screenshot({path:info.outputPath('live-change-file-list.png')});
 
  files=[];
- const refresh=current.getByRole('button',{name:'Refresh',exact:true});
+ const refresh=current.locator('button[title="Refresh the changed-file list"]');
  await expect(refresh).toHaveAttribute('title','Refresh the changed-file list');
  await refresh.click();
  await expect(current.locator('.review-revision')).toContainText('no changed files');

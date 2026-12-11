@@ -1,6 +1,10 @@
 import {vi} from 'vitest';
 import type {ModelInfo, RuntimeAdapter, RuntimeCallbacks, StartRun} from '../../packages/contracts/index.ts';
 
+export function testRuntimeAdapter(overrides: Partial<RuntimeAdapter> = {}): RuntimeAdapter {
+  return {configure: () => {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}, ...overrides};
+}
+
 export function syntheticRuntime() {
   const { runtime, starts: runs, callbacks } = recordingRuntime({ modelName: 'Synthetic model', followUpsIntoStarts: true });
   return { runtime, runs, events: callbacks };
@@ -10,12 +14,12 @@ export function recordingRuntime(options: {modelName?: string; models?: ModelInf
   const starts: StartRun[] = [], followUps: StartRun[] = [];
   const models = options.models ?? [{id: 'test/model', provider: 'test', name: options.modelName ?? 'Test'}];
   let callbacks!: RuntimeCallbacks;
-  const runtime: RuntimeAdapter = {
+  const runtime = testRuntimeAdapter({
     configure: value => { callbacks = value; },
     models: async () => models,
-    start: async input => { starts.push(input); }, followUp: async input => { (options.followUpsIntoStarts ? starts : followUps).push(input); },
-    cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-  };
+    start: async input => { starts.push(input); },
+    followUp: async input => { (options.followUpsIntoStarts ? starts : followUps).push(input); },
+  });
   return {runtime, starts, followUps, callbacks: () => callbacks};
 }
 

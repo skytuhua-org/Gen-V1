@@ -4,6 +4,7 @@ import {mkdtemp, readFile, rm, writeFile} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {HostCommand, Message, ResourceGrant, RuntimeAdapter, RuntimeCallbacks, StartRun, Thread} from '../packages/contracts/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 import type {SourceRefV1} from '../packages/contracts/source-selection.ts';
 import {__setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import {Service} from '../packages/core/service.ts';
@@ -62,7 +63,7 @@ it.runIf(process.platform === 'win32')('retains first-file M15 evidence across a
   let service: Service | undefined, disposed = false, storeClosed = false;
   const native = (): RuntimeAdapter => {
     let callbacks!: RuntimeCallbacks;
-    return {
+    return testRuntimeAdapter({
       configure(value) {callbacks = value;},
       models: async () => [{id: modelId, provider: 'openai', name: 'Scripted native model transport'}],
       start: async input => {
@@ -75,8 +76,7 @@ it.runIf(process.platform === 'win32')('retains first-file M15 evidence across a
         callbacks.onEvent({...input, type: 'settled'});
       },
       followUp: async () => {throw new Error('The broker must create one model-only runtime per completion.');},
-      cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-    };
+    });
   };
   store.internal('fixture.settings', null, () => store.put('settings', 'global', null, {theme: 'dark', modelId: null, preferences: {learningEnabled: false, composerPredictions: false}}));
   const runtime = createHermesRuntime({
@@ -243,7 +243,7 @@ it.runIf(process.platform === 'win32')('delivers prepared M05 memory and retaine
     const {store, path: projectPath} = fixture, accepted = fixture.accept('SQLite project persistence preserves the reviewed source identity.');
     const native = (): RuntimeAdapter => {
       let callbacks!: RuntimeCallbacks;
-      return {
+      return testRuntimeAdapter({
         configure(value) {callbacks = value;},
         models: async () => [{id: modelId, provider: 'openai', name: 'Scripted native combined transport'}],
         start: async input => {
@@ -256,8 +256,7 @@ it.runIf(process.platform === 'win32')('delivers prepared M05 memory and retaine
           callbacks.onEvent({...input, type: 'settled'});
         },
         followUp: async () => {throw new Error('Model completions must use their own model-only runtime.');},
-        cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {},
-      };
+      });
     };
     const runtime = createHermesRuntime({dataDir: store.dataDir, nativeCatalog: native(), settings: async input => {
       const settings = await hermesSettings(store, input);
@@ -294,7 +293,7 @@ it.runIf(process.platform === 'win32')('delivers prepared M05 memory and retaine
       const memoryStart = prompt.indexOf(SUPPLEMENTAL_EVIDENCE_HEADER);
       expect(memoryStart).toBeGreaterThan(prompt.indexOf(evidencePrefix));
       const memoryText = prompt.slice(memoryStart + SUPPLEMENTAL_EVIDENCE_HEADER.length);
-      expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', projectIdentity: accepted.projectIdentity, items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs}]});
+      expect(JSON.parse(memoryText)).toEqual({kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', items: [{id: accepted.id, revision: accepted.revision, kind: accepted.kind, text: accepted.text, sourceRefs: accepted.sourceRefs.map(({sourceKind, sourceId, sourceRevision}) => ({kind: sourceKind, id: sourceId, revision: sourceRevision}))}]});
       return {selected: prompt.slice(prompt.indexOf('\n\nSelected source evidence'), memoryStart), memoryText};
     };
     const settle = async (id: string, count: number) => {

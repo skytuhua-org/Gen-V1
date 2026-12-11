@@ -171,7 +171,7 @@ function windowIdentity(nativeId: BridgeWindowIdentity, chooserSession: string):
 
 export interface ControlBridge {
   close(): Promise<void>;
-  /** Routes one 'harness.control.call' frame; returns true when handled. */
+  /** Routes a driver call or registration reply from this backend. */
   handleCall(value: Record<string, unknown>): Promise<boolean>;
   /** Pushes the built-artifact manifest to the backend and resolves when the
    * host accepted the registration. Rejects without registering otherwise. */
@@ -181,6 +181,10 @@ export interface ControlBridge {
 export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
   type Binding = { expiry: ReturnType<typeof setTimeout>; release?: Promise<void> };
   const bindings = new Map<string, Binding>();
+  const registrations = new Map<string, {
+    resolve(value: Record<string, unknown>): void;
+    reject(error: Error): void;
+  }>();
   let closed = false;
 
   function scheduleBindingRelease(bindingId: string, delay: number) {
@@ -338,7 +342,8 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
       const action = payload.action as { actionId: string; action: string; target: Identity; redactedParameters?: Record<string, unknown> } | undefined;
       if (!action || typeof action !== 'object') fail('INVALID_INPUT', 'The control action is malformed.');
       const target = action.target as Identity;
-      const params = action.redactedParameters ?? {};
+      const supplied = payload.executionParameters;
+      const params = supplied && typeof supplied === 'object' && !Array.isArray(supplied) ? supplied as Record<string, unknown> : action.redactedParameters ?? {};
       if (target.kind === 'APPLICATION') {
         // No proven selected-target native input exists this milestone —
         // refuse rather than reach for global injection (mandate).
@@ -390,10 +395,18 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
   return {
     async close() {
       closed = true;
+      for (const waiter of registrations.values()) waiter.reject(new Error('The control bridge was disconnected.'));
       await Promise.allSettled([...bindings.keys()].map(releaseBinding));
     },
     async handleCall(value) {
-      if (closed || value.type !== 'harness.control.call' || value.token !== deps.token) return false;
+      if (closed || value.token !== deps.token) return false;
+      if (value.type === 'harness.control.register.result' && typeof value.requestId === 'string') {
+        const waiter = registrations.get(value.requestId);
+        if (!waiter) return false;
+        waiter.resolve(value);
+        return true;
+      }
+      if (value.type !== 'harness.control.call') return false;
       const requestId = String(value.requestId ?? '');
       const op = String(value.op ?? '');
       const payload = (value.payload ?? {}) as Record<string, unknown>;
@@ -428,38 +441,25 @@ export function createControlBridge(deps: ControlBridgeDeps): ControlBridge {
         captureBounds: { maxWidth: 8192, maxHeight: 8192, maxBytes: 33554432 },
         stopRoute: 'HOST_CANCEL',
       };
-      // The register reply itself arrives on this same channel; the caller
-      // routes 'harness.control.register.result' before invoking us.
-      const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
-        const requestId = `control-register-${randomUUID()}`;
-        const timer = setTimeout(() => reject(new Error('The backend did not acknowledge the control driver registration.')), 15000);
-        const finish = (value: Record<string, unknown>) => {
-          clearTimeout(timer);
-          const failure = value.error as { message?: unknown } | undefined;
-          if (failure) reject(new Error(String(failure.message ?? 'The control driver registration failed.').slice(0, 500)));
-          else resolve(value);
-        };
-        registerWaiters.set(requestId, finish);
-        void Promise.resolve(deps.send({ type: 'harness.control.register', token: deps.token, requestId, manifest })).catch(error => {
-          registerWaiters.delete(requestId);
-          clearTimeout(timer);
-          reject(error instanceof Error ? error : new Error(String(error)));
+      requireConnection();
+      const requestId = `control-register-${randomUUID()}`;
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        const result = await new Promise<Record<string, unknown>>((resolve, reject) => {
+          registrations.set(requestId, { resolve, reject });
+          timer = setTimeout(() => reject(new Error('The backend did not acknowledge the control driver registration.')), 15000);
+          void Promise.resolve(deps.send({ type: 'harness.control.register', token: deps.token, requestId, manifest }))
+            .catch(error => reject(error instanceof Error ? error : new Error(String(error))));
         });
-      });
-      return { registered: result.registered === true };
+        const failure = result.error as { message?: unknown } | undefined;
+        if (failure) throw new Error(String(failure.message ?? 'The control driver registration failed.').slice(0, 500));
+        return { registered: result.registered === true };
+      } finally {
+        clearTimeout(timer);
+        registrations.delete(requestId);
+      }
     },
   };
-}
-
-/** Registration replies share the call channel's custody. */
-const registerWaiters = new Map<string, (value: Record<string, unknown>) => void>();
-export function handleRegisterReply(value: Record<string, unknown>): boolean {
-  if (value.type !== 'harness.control.register.result' || typeof value.requestId !== 'string') return false;
-  const finish = registerWaiters.get(value.requestId);
-  if (!finish) return true;
-  registerWaiters.delete(value.requestId);
-  finish(value);
-  return true;
 }
 
 function fileSha256Sync(path: string): string {

@@ -1,8 +1,8 @@
 /** Offline, bounded motion evidence. Never imported by the app or its recorder. */
 import { spawn } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdir, readFile, stat, writeFile } from 'node:fs/promises';
 import { basename, join, resolve } from 'node:path';
+import {sha256Hex} from './hashing.ts';
 
 type Rect = [number, number, number, number];
 type NodeSample = { id: string; rect: Rect };
@@ -160,7 +160,7 @@ let signingProbe: MotionProbe | undefined;
 for (const capture of manifest.captures.filter(capture => !selectedScenario || capture.scenario === selectedScenario)) {
   if (!capture.motionFile) continue;
   const probe = normalizeProbe(await readJson<MotionProbe | ChunkProbe>(join(folder, capture.motionFile)));
-  if (!inspectOnly) { const bytes = await readFile(join(folder, capture.file)); (evidence.recordings as unknown[]).push({ scenario: capture.scenario, file: basename(capture.file), sha256: createHash('sha256').update(bytes).digest('hex'), bytes: bytes.length }); }
+  if (!inspectOnly) { const bytes = await readFile(join(folder, capture.file)); (evidence.recordings as unknown[]).push({ scenario: capture.scenario, file: basename(capture.file), sha256: sha256Hex(bytes), bytes: bytes.length }); }
   const observation = describe(probe, capture);
   (evidence.observations as unknown[]).push(observation);
   if (!inspectOnly && capture.scenario === 'signing') {
@@ -225,7 +225,7 @@ for (const capture of manifest.captures.filter(capture => !selectedScenario || c
 }
 if (!inspectOnly) {
   for (const source of sources) {
-    const bytes = await readFile(source.path), actual = createHash('sha256').update(bytes).digest('hex');
+    const bytes = await readFile(source.path), actual = sha256Hex(bytes);
     if (actual !== source.sha256) throw new Error('Original hash changed: ' + source.index);
     (evidence.sources as unknown[]).push({ index: source.index, path: source.path, sha256: actual, size: (await stat(source.path)).size });
   }

@@ -80,6 +80,37 @@ it("reviews a checkpoint with bounded side-by-side diffs", async () => {
   expect(file.diff).toContain("+old");
 });
 
+it("does not let malformed foreign checkpoints block another owner's history", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const foreignOwner = checkpointScope({ projectId: "project", threadId: "foreign-thread", workingCopyId: "wc-foreign", binding: { path: project } });
+  store.internal("fixture.foreign-checkpoints", "foreign-thread", () => {
+    store.put("workspaceCheckpoint", "chk-foreign-corrupt", "foreign-thread", { ...checkpoint, id: "chk-foreign-corrupt", scope: foreignOwner, files: null });
+    store.put("workspaceCheckpoint", "chk-foreign-legacy", null, { ...checkpoint, id: "chk-foreign-legacy", scope: foreignOwner });
+  });
+  const list = await service.list(owner);
+  expect(list.items.map(item => item.id)).toEqual([checkpoint.id]);
+});
+
+it("fails closed on malformed durable checkpoint evidence before restore decisions", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  store.internal("fixture.corrupt-checkpoint", owner.threadId, () => store.put("workspaceCheckpoint", checkpoint.id, owner.threadId, { ...checkpoint, files: null }));
+  await expect(service.detail(owner, checkpoint.id)).rejects.toMatchObject({ code: "WORKSPACE_CHECKPOINT_STORE_INVALID" });
+});
+
+it("fails closed on malformed durable restore-plan evidence before any write", async () => {
+  const { project, service, owner, store } = await fixture();
+  await writeFile(join(project, "code.ts"), "old\n");
+  const checkpoint = await service.create({ owner, root: project, paths: ["code.ts"] });
+  const plan = await service.planRestore(owner, { checkpointId: checkpoint.id, root: project, selectedPaths: ["code.ts"], approvalId: "approval-corrupt" });
+  store.internal("fixture.corrupt-plan", owner.threadId, () => store.put("workspaceRestorePlan", plan.id, owner.threadId, { ...plan, selectedPaths: null }));
+  await expect(service.applyRestore(owner, { planId: plan.id, approvalId: "approval-corrupt", root: project })).rejects.toMatchObject({ code: "WORKSPACE_CHECKPOINT_STORE_INVALID" });
+  expect((await readFile(join(project, "code.ts"), "utf8"))).toBe("old\n");
+});
+
 it("restores selected paths exactly with a recorded pre-restore checkpoint", async () => {
   const { project, service, owner, store } = await fixture();
   await writeFile(join(project, "a.txt"), "a-old\n");
@@ -381,7 +412,7 @@ it("reports no change for identical files beyond the line comparison limit", () 
 
 // These exercise the real Windows guard and replacement implementation, unlike
 // the deterministic sharing/custody model in checkpoint-store-atomic-v3.
-it.runIf(process.platform === "win32")("reuses a natively pinned blob and atomically repairs corrupt prior-format bytes", async () => {
+it.runIf(process.platform === "win32")("fails closed while a blob is natively pinned, then reuses it after release and repairs corrupt bytes", async () => {
   const { project, service, owner, store } = await fixture();
   const bytes = Buffer.from("native checkpoint bytes\n");
   await writeFile(join(project, "native.txt"), bytes);
@@ -390,10 +421,13 @@ it.runIf(process.platform === "win32")("reuses a natively pinned blob and atomic
   const blob = join(store.dataDir, "checkpoint-store", "blobs", ref);
   const identity = await lstat(blob, { bigint: true });
   await withPathGuard([{ path: blob, leaf: true, readOnly: true }], new AbortController().signal, async () => {
-    const reused = await service.createFromBytes({ owner, files: [{ path: "native.txt", data: bytes }] });
-    expect(reused.files[0]!.blobRef).toBe(ref);
+    await expect(service.createFromBytes({ owner, files: [{ path: "native.txt", data: bytes }] })).rejects.toMatchObject({ code: "CAPABILITY_DENIED" });
+    expect(await readFile(blob)).toEqual(bytes);
     expect((await lstat(blob, { bigint: true })).ino).toBe(identity.ino);
   });
+  const reused = await service.createFromBytes({ owner, files: [{ path: "native.txt", data: bytes }] });
+  expect(reused.files[0]!.blobRef).toBe(ref);
+  expect((await lstat(blob, { bigint: true })).ino).toBe(identity.ino);
   await writeFile(blob, "partial");
   await service.detail(owner, first.id);
   expect(store.get<{ retention: string }>("workspaceCheckpoint", first.id)!.retention).toBe("MISSING");

@@ -6,6 +6,9 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { HarnessError, type CommandReceipt, type HostCommand, type Message, type RuntimeUsage, type Snapshot, type Thread, type WorkspaceEvent } from "../contracts/index.ts";
 import { applyMigrations, type Migration } from "./migrations.ts";
+import { dueWakeupRows as scanDueWakeupRows, ensureWakeupIndexes as ensureWakeupIndexDefinitions, expiredWakeupOccurrenceRows as scanExpiredWakeupOccurrenceRows, hasInvalidSchedulerJson as scanInvalidSchedulerJson, sqliteJson, sqliteJsonType, type SchedulerRow } from "./store-wakeup.ts";
+export { sqliteJson } from "./store-wakeup.ts";
+export type { SchedulerRow } from "./store-wakeup.ts";
 import type { CompactionCandidateV1, CompactionMetadataV1, CompactionProjectionV1 } from '../contracts/request-context.ts';
 import type { NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
 
@@ -32,8 +35,7 @@ function parseDurableJson(body: string, details: Record<string, unknown>): unkno
   try { return JSON.parse(body); }
   catch { invalidStoreJson(details); }
 }
-const sqliteJson = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_extract(${column},'${path}') END`;
-const sqliteJsonType = (column: string, path: string): string => `CASE WHEN json_valid(${column})=1 THEN json_type(${column},'${path}') END`;
+
 /** Joins an existing transaction; otherwise records one private host event atomically. */
 export function writeStoreEvent<T>(store: Store, type: string, apply: () => T): T {
   return store.inTransaction ? apply() : store.internal(type, null, apply) as T;
@@ -98,20 +100,31 @@ export class Store {
     }
   }
   private ensureWakeupIndexes(): void {
-    const existing = new Map((this.connection.prepare("SELECT name,sql FROM sqlite_master WHERE type='index' AND name IN ('wakeup_expired_claims','wakeup_backfill_turn')").all() as {name:string;sql:string}[]).map(row => [row.name, row.sql]));
-    const replace = (name: string, create: string): void => {
-      if (existing.get(name)?.toLowerCase().includes('json_valid')) return;
-      this.connection.exec(`DROP INDEX IF EXISTS ${name}`);
-      this.connection.exec(create);
-    };
-    // Scheduler queries pin these names with INDEXED BY. Narrower JSON-derived
-    // predicates would make the partial indexes unusable there, so they stay
-    // kind-local while the indexed extraction remains guarded.
-    replace('wakeup_expired_claims', `CREATE INDEX IF NOT EXISTS wakeup_expired_claims ON entities(${sqliteJson('body','$.leaseExpiresAtMs')}) WHERE kind='backgroundOccurrence'`);
-    replace('wakeup_backfill_turn', `CREATE INDEX IF NOT EXISTS wakeup_backfill_turn ON entities(${sqliteJson('body','$.turn')}) WHERE kind='backgroundOccurrenceBackfill'`);
+    ensureWakeupIndexDefinitions(this.connection);
   }
+  dueWakeupRows(stamp: number, limit: number, after: { dueAt: number; rowId: number } | null) {
+    return scanDueWakeupRows(this.db, stamp, limit, after);
+  }
+  expiredWakeupOccurrenceRows(stamp: number, limit: number, cursor: number | null): SchedulerRow[] {
+    return scanExpiredWakeupOccurrenceRows(this.db, stamp, limit, cursor);
+  }
+  hasInvalidSchedulerJson(): boolean {
+    return scanInvalidSchedulerJson(this.db);
+  }
+  private preflightSchemaVersion(): void {
+    const table = this.connection.prepare("SELECT 1 AS found FROM sqlite_master WHERE type='table' AND name='migrations'").get();
+    if (!table) return;
+    const row = this.connection.prepare("SELECT COALESCE(MAX(version), 0) AS version FROM migrations").get() as { version: unknown };
+    if (typeof row.version === "number" && row.version > 1) {
+      throw new HarnessError("STORAGE_DOWNGRADE_UNSUPPORTED", `Database schema version ${row.version} is newer than this binary supports (1).`);
+    }
+  }
+
   private initialize(migrations: readonly Migration[]): { backupPath: string | null; statements: Store['statements'] } {
-    this.connection.exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;");
+    this.connection.exec("PRAGMA busy_timeout=5000");
+    this.preflightSchemaVersion();
+    this.connection.exec("PRAGMA journal_mode=WAL");
+    this.connection.exec("PRAGMA foreign_keys=ON");
     this.connection.exec(`
       CREATE TABLE IF NOT EXISTS migrations (version INTEGER PRIMARY KEY);
       CREATE TABLE IF NOT EXISTS entities (kind TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT, body TEXT NOT NULL, PRIMARY KEY(kind,id));
@@ -214,15 +227,17 @@ export class Store {
   /** One chronological read across entity kinds for thread export. Kind values
    * are allowlisted and bound as parameters; SQL text never carries input. */
   timelineFor(threadId: string, kinds: readonly string[]): { kind: string; value: unknown }[] {
+    this.reconcileIfNeeded();
     const allowed = new Set(['message', 'dataVersion', 'operation', 'request', 'artifact', 'resource', 'toolEffect']);
     if (!kinds.length || kinds.some(kind => !allowed.has(kind))) throw new HarnessError('INVALID_INPUT', 'Unknown timeline entity kind');
-    const key = kinds.join(',');
+    const normalizedKinds = [...new Set(kinds)].sort();
+    const key = normalizedKinds.join(',');
     let statement = this.timelineStatements.get(key);
     if (!statement) {
-      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${kinds.map(() => '?').join(',')}) ORDER BY rowid`);
+      statement = this.db.prepare(`SELECT kind, body FROM entities WHERE thread_id=? AND kind IN (${normalizedKinds.map(() => '?').join(',')}) ORDER BY rowid`);
       this.timelineStatements.set(key, statement);
     }
-    const rows = statement.all(threadId, ...kinds) as { kind: string; body: string }[];
+    const rows = statement.all(threadId, ...normalizedKinds) as { kind: string; body: string }[];
     return rows.map(row => ({ kind: row.kind, value: parseDurableJson(row.body, { table: 'entities', kind: row.kind }) }));
   }
   put(kind: string, id: string, threadId: string | null, value: unknown): void {

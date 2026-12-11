@@ -7,7 +7,7 @@ import {randomUUID} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import type {ResourceGrant, RunContext, Thread} from '../packages/contracts/index.ts';
 import {AgentWorkCoordinator, type AgentWorkChild, type AgentWorkSend} from '../packages/core/agent-work.ts';
-import {agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
+import {AGENT_WORK_LIMITS, agentResultJsonSchemaFor, CodeWorktreeResultV1Schema} from '../packages/contracts/agent-work.ts';
 import {capabilityEnabled, __setCapabilityFlagForTests} from '../packages/core/capability-flags.ts';
 import type {AgentWorkAdmissionV1, AgentWorkV1} from '../packages/contracts/agent-work.ts';
 import type {AttemptUsageInputV1} from '../packages/contracts/token-efficiency.ts';
@@ -242,11 +242,12 @@ describe('AgentWorkV1 admission and role gates', () => {
     expect(admitted.state).toBe('RUNNING');
   });
   it('strips write rights on grants outside the proven worktree path', async () => {
-    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}]});
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere/sibling'}, {path: 'C:/work/../outside'}]});
     const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
     const dispatched = f.coordinator.dispatchedGrants(work.workId)!;
     expect(dispatched.find(grant => grant.id === f.grants[0].id)).toMatchObject({writable: true});
     expect(dispatched.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    expect(dispatched.find(grant => grant.id === f.grants[2].id)).toMatchObject({writable: false});
   });
 });
 
@@ -506,6 +507,32 @@ describe('output schema, repair and verification', () => {
     await f.coordinator.submitResult(work.workId, childRun, validOutput);
     expect(f.coordinator.inspect(work.workId)!.state).toBe('FAILED');
   });
+  it('serializes undefined raw output without throwing across repair and failure artifacts', async () => {
+    const {f, work, childRun} = await admittedFixture();
+    await f.coordinator.submitResult(work.workId, childRun, undefined);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'RUNNING', repairAttempts: 1});
+    expect(f.coordinator.rawOutputArtifact(work.workId)).toMatchObject({kind: 'raw-output', value: 'undefined'});
+    await f.coordinator.submitResult(work.workId, childRun, undefined);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'OUTPUT_SCHEMA_INVALID'});
+    expect(f.coordinator.rawOutputArtifact(work.workId)).toMatchObject({kind: 'raw-output', value: 'undefined'});
+  });
+
+  it('truncates oversized raw output by UTF-8 bytes without splitting scalar values', async () => {
+    const {f, work, childRun} = await admittedFixture();
+    const retainedEmoji = '😀'.repeat(10);
+    const fillerLength = AGENT_WORK_LIMITS.rawOutputBytes - Buffer.byteLength(retainedEmoji, 'utf8') - 1;
+    const oversized = retainedEmoji + 'x'.repeat(fillerLength) + '😀';
+    await f.coordinator.submitResult(work.workId, childRun, oversized);
+    await f.coordinator.submitResult(work.workId, childRun, oversized);
+    expect(f.coordinator.inspect(work.workId)).toMatchObject({state: 'FAILED', failureReason: 'OUTPUT_SCHEMA_INVALID'});
+    const artifact = f.coordinator.rawOutputArtifact(work.workId)!;
+    expect(Buffer.byteLength(artifact.value, 'utf8')).toBeLessThanOrEqual(AGENT_WORK_LIMITS.rawOutputBytes);
+    expect(artifact.value).toBe(retainedEmoji + 'x'.repeat(fillerLength));
+    expect(artifact.value).not.toContain('\uFFFD');
+    expect(artifact.value.startsWith(retainedEmoji)).toBe(true);
+    expect(artifact.value.endsWith('x')).toBe(true);
+  });
+
   it('records COMPLETED_REPORTED output and requires host evidence re-check for VERIFIED', async () => {
     const {f, work, childRun} = await admittedFixture();
     // Trusted host verification record proving requirement r1.
@@ -556,6 +583,56 @@ describe('escalation, budget and authority', () => {
     expect(resolver).toHaveBeenCalledWith(expect.objectContaining({id: f.grants[0].id, writable: false}), false, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt', resourceId: f.grants[0].id}});
     await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'repository_read', args: {grantId: f.grants[0].id, path: 'a.txt', write: true}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
     expect(resolver).toHaveBeenCalledTimes(1);
+  });
+  it('permits valid worktree read and write calls through the handler with live authority', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'worktree.read', args: {grantId: f.grants[0].id, path: 'a.txt'}})).resolves.toEqual({ok: true});
+    await expect(f.coordinator.invokeTool(work.workId, childRun, {name: 'worktree_write', args: {resourceId: f.grants[0].id, path: 'a.txt', text: 'next'}})).resolves.toEqual({ok: true});
+    expect(handler).toHaveBeenCalledTimes(2);
+    expect(handler).toHaveBeenNthCalledWith(1, {name: 'worktree.read', args: {grantId: f.grants[0].id, path: 'a.txt'}}, expect.objectContaining({workId: work.workId}));
+    expect(handler).toHaveBeenNthCalledWith(2, {name: 'worktree_write', args: {resourceId: f.grants[0].id, path: 'a.txt', text: 'next'}}, expect.objectContaining({workId: work.workId}));
+  });
+  it('denies worktree read and Git calls without an admission grant before any effect', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    for (const call of [
+      {name: 'worktree.read', args: {grantId: 'missing', path: 'a.txt'}},
+      {name: 'worktree.git', args: {grantId: 'missing', operation: 'status'}},
+      {name: 'worktree.read', args: {path: 'a.txt'}},
+    ]) await expect(f.coordinator.invokeTool(work.workId, childRun, call)).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('denies write and Git with read-only admission or revoked live parent authority', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({grants: [{}, {path: 'C:/elsewhere'}], roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    expect(f.coordinator.dispatchedGrants(work.workId)!.find(grant => grant.id === f.grants[1].id)).toMatchObject({writable: false});
+    for (const name of ['worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[1].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'AGENT_TOOL_DENIED'});
+    }
+    const current = f.store.get<ResourceGrant>('resource', f.grants[0].id)!;
+    f.store.internal('fixture.readonly-live', f.parentThread.id, () => f.store.put('resource', current.id, f.parentThread.id, {...current, writable: false}));
+    for (const name of ['worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[0].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+  it('denies every worktree call when the parent resource is missing or revoked', async () => {
+    const handler = vi.fn(async () => ({ok: true}));
+    const f = codeWorktreeFixture({roleHandlers: {codeWorktree: handler}});
+    const work = await f.coordinator.admit(f.ctx, f.admission({role: 'CODE_WORKTREE'}), new AbortController().signal);
+    const childRun = {threadId: work.childOwner.threadId, runId: work.childOwner.runId!, epoch: work.childOwner.epoch};
+    f.store.internal('fixture.remove-grant', f.parentThread.id, () => f.store.remove('resource', f.grants[0].id));
+    for (const name of ['worktree.read', 'worktree.write', 'worktree.git']) {
+      await expect(f.coordinator.invokeTool(work.workId, childRun, {name, args: {grantId: f.grants[0].id, path: 'a.txt'}})).rejects.toMatchObject({code: 'PERMISSION_REVOKED'});
+    }
+    expect(handler).not.toHaveBeenCalled();
   });
   it('rejects admission beyond the global reserved budget and counts failed and cancelled work', async () => {
     const {f, work, childRun} = await admittedFixture({globalBudget: {tokens: 150, ms: null}}, {budget: {tokens: 100, ms: null}});

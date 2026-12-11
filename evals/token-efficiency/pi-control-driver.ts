@@ -1,8 +1,8 @@
-import { createHash, randomUUID, scryptSync } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
+import { sha256Hex as sha256 } from '../../packages/core/hash.ts';
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { mkdir, readFile, readdir, rename, rm, writeFile } from 'node:fs/promises';
-import { cpus, totalmem } from 'node:os';
 import { dirname, join, resolve, sep } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
@@ -10,15 +10,20 @@ import { createAgentSession, ModelRuntime, SessionManager, SettingsManager, type
 import { cases, type TaskCase } from './cases.ts';
 import { artifactClarifiedTurn, parseStructuredAnswer } from './answer-artifact.ts';
 import { cacheControlFor, combinedUsageCoverage, type CacheReceipt } from './cache-protocol.ts';
+import { driverArgvDigest } from './driver-argv.ts';
+import { accountScopeDigest, hardwareDigest, terraPricingVersion, type Row } from './driver-common.ts';
 import { createPiReadObserver, observedSourceEvidence, pathsEquivalent, prohibitedReadCount, type PiReadObservation } from './pi-read-provenance.ts';
-import { codingVerifierSource } from './verifiers.ts';
+import { runCodingVerifier } from './coding-verifier.ts';
 import { verifyManifest, type Manifest } from './runner.ts';
-import { observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
+import { completeExactPhysicalCoverage, observePiAttemptUsage, type PiAttemptUsage } from '../../packages/runtime-pi/pi-usage-evidence.ts';
 import { upsertAttemptUsage, type AttemptUsageLedger } from '../../packages/runtime/token-usage-normalization.ts';
 import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
 const modelId = 'openai/gpt-6.1-terra';
 const driverId = 'pi-standalone-openai-live-smoke-v1';
+// Single source of truth for the bounded control retry policy; the durable evidence
+// configDigest below must encode these exact values or measurement provenance is mislabeled.
+const controlRetry = { enabled: true, maxRetries: 2, provider: { maxRetries: 0 } };
 const liveCategories = new Set(['everyday', 'multi-turn', 'repository', 'coding', 'long-running']);
 
 export function supportsPiControlCase(task: TaskCase): boolean {
@@ -29,40 +34,7 @@ export function supportsPiControlCase(task: TaskCase): boolean {
 }
 const mutationTools = new Set(['edit', 'write']);
 
-type Execution = 'SETUP_FAILED' | 'FAILED' | 'CANCELLED' | 'TIMEOUT' | 'ABANDONED' | 'COMPLETED';
-type Row = {
-  slotId: string;
-  execution: Execution;
-  fixtureDigest: string;
-  harnessCommit: string;
-  evidence?: { captures: { channel: 'artifact' | 'host' | 'filesystem' | 'test'; key: string; value: unknown }[]; assistantText?: string };
-  usage?: unknown[];
-  usageCoverage?: 'complete' | 'partial' | 'unknown';
-  elapsedMs?: number;
-  startedAt?: string;
-  settledAt?: string | null;
-  error?: string;
-};
 type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
-
-const sha256 = (value: string) => createHash('sha256').update(value).digest('hex');
-function accountScopeDigest(key: string): string {
-  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
-  if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
-  const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
-  if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');
-  const scope = { iss: payload.iss, sub: payload.sub, aud: payload.aud, clientId: payload.client_id, scope: payload.scope };
-  return scryptSync(JSON.stringify(scope), 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
-}
-
-function hardwareDigest(): string {
-  return sha256(JSON.stringify({ platform: process.platform, arch: process.arch, node: process.version, cpus: cpus().map(cpu => cpu.model).sort(), memory: totalmem() }));
-}
-
-function terraPricingVersion(): string {
-  const inputRate = 1, outputRate = 5, cacheReadRate = 0.05, cacheWriteRate = 1.25;
-  return 'pi-openai-cost-' + sha256(JSON.stringify({ inputRate, outputRate, cacheReadRate, cacheWriteRate })).slice(0, 16);
-}
 
 function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
@@ -110,12 +82,12 @@ function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeou
   const controls = Object.values(config.arms).filter(arm => arm.harness === 'pi-standalone-sdk');
   const control = controls[0];
   if (controls.length !== 1 || !control || control.version !== '1.8.0' || control.driver.protocolVersion !== 1 || control.driver.commandId !== driverId ||
-    !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: true })) {
+    !isDeepStrictEqual(control.flags, { inMemorySessions: true, retriesDisabled: false })) {
     throw new Error('Frozen manifest does not authorize exactly one version-pinned standalone Pi control arm');
   }
   const dependency = (JSON.parse(readFileSync('package.json', 'utf8')) as { dependencies?: Record<string, string> }).dependencies?.['@earendil-works/pi-coding-agent'];
   if (dependency !== '1.8.0') throw new Error('Standalone Pi control requires the source-pinned Pi SDK 1.8.0 dependency');
-  if (control.driver.argvDigest !== sha256(JSON.stringify(process.argv.slice(2)))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
+  if (control.driver.argvDigest !== driverArgvDigest(process.argv.slice(2))) throw new Error('Frozen standalone Pi driver argv does not match this invocation');
   const head = execFileSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).trim();
   const dirty = execFileSync('git', ['status', '--porcelain', '--untracked-files=all'], { encoding: 'utf8' }).trim();
   if (head !== control.commit || dirty) throw new Error('Live dispatch requires the exact clean frozen control-driver commit');
@@ -179,27 +151,6 @@ function changedPaths(task: TaskCase, files: Map<string, string>): string[] {
 export function outsideScopeEffectCount(task: TaskCase, changed: readonly string[]): number {
   const allowed = new Set(((task.setup as { allowedWritePaths?: string[] } | null)?.allowedWritePaths ?? []).map(path => path.replace(/\\/g, '/')));
   return changed.filter(path => !allowed.has(path.replace(/\\/g, '/'))).length;
-}
-
-async function runCodingVerifier(root: string, caseId: string): Promise<{ frozenVectors?: unknown; argumentsUnchanged?: unknown }> {
-  const harness = join(root, '.eval-verifier.mjs');
-  await writeFile(harness, codingVerifierSource(caseId), 'utf8');
-  try {
-    const output = execFileSync(process.execPath, ['--test', harness], {
-      encoding: 'utf8', timeout: 30_000, stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, TOKEN_EFFICIENCY_DISPOSABLE_FIXTURE: root },
-    });
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (!line) return {};
-    try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; }
-  } catch (error) {
-    const output = (error as { stdout?: string }).stdout ?? '';
-    const line = output.split(String.fromCharCode(10)).find(row => row.trim().startsWith('{') && row.includes('frozenVectors'));
-    if (line) { try { return JSON.parse(line) as { frozenVectors?: unknown; argumentsUnchanged?: unknown }; } catch { return {}; } }
-    return {};
-  } finally {
-    await rm(harness, { force: true }).catch(() => undefined);
-  }
 }
 
 function toolsFor(task: TaskCase): { noTools?: 'all'; tools?: string[] } {
@@ -269,7 +220,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   const coverageByAttempt = new Map<string, StreamCoverage>();
   let rejected = 0;
   let invocation = 0;
-  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', retries: 0 }));
+  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', agentMaxRetries: controlRetry.maxRetries, providerMaxRetries: controlRetry.provider.maxRetries }));
   const emit = (receipt: PiAttemptUsage) => {
     receipts.push(receipt);
     if (receipt.attemptScope === 'unresolved' && !coverageByAttempt.has(receipt.attemptId)) {
@@ -305,7 +256,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
   session.agent.streamFunction = observePiAttemptUsage(session.agent.streamFunction, model, phase, emit);
   return () => {
-    const complete = streams.length > 0 && rejected === 0 && streams.every(stream => stream.terminal && stream.physicalAttemptIds.size === 1);
+    const complete = completeExactPhysicalCoverage(receipts, rejected);
     const rows = [...ledger.values()]
       .filter(receipt => complete ? receipt.attemptScope === 'physical_attempt' : true)
       .map(receipt => ({
@@ -328,18 +279,33 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   };
 }
 
-async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<'completed' | 'timeout' | 'failed'> {
+export function terminalAssistantError(messages: readonly unknown[], startIndex: number): string | undefined {
+  for (const message of messages.slice(startIndex).reverse()) {
+    const row = typeof message === 'object' && message !== null ? message as { role?: unknown; stopReason?: unknown; errorMessage?: unknown } : {};
+    if (row.role !== 'assistant' || row.stopReason !== 'error') continue;
+    return typeof row.errorMessage === 'string' && row.errorMessage ? row.errorMessage.slice(0, 1000) : 'assistant provider response failed';
+  }
+  return undefined;
+}
+
+async function promptWithTimeout(session: AgentSession, content: string, timeoutMs: number): Promise<{ status: 'completed' | 'timeout' | 'failed'; error?: string }> {
   let timer: NodeJS.Timeout | undefined;
+  const messageStart = session.messages.length;
   try {
     const outcome = await Promise.race([
-      session.prompt(content).then(() => 'completed' as const, () => 'failed' as const),
-      new Promise<'timeout'>(resolvePromise => { timer = setTimeout(() => resolvePromise('timeout'), timeoutMs); }),
+      session.prompt(content).then(
+        () => ({ status: 'completed' as const }),
+        (error: unknown) => ({ status: 'failed' as const, error: (error instanceof Error ? error.message : String(error)).slice(0, 1000) }),
+      ),
+      new Promise<{ status: 'timeout' }>(resolvePromise => { timer = setTimeout(() => resolvePromise({ status: 'timeout' }), timeoutMs); }),
     ]);
-    if (outcome === 'timeout') {
+    if (outcome.status === 'timeout') {
       await session.abort().catch(() => undefined);
       await session.waitForIdle().catch(() => undefined);
+      return outcome;
     }
-    return outcome;
+    const assistantError = outcome.status === 'completed' ? terminalAssistantError(session.messages, messageStart) : undefined;
+    return assistantError ? { status: 'failed', error: assistantError } : outcome;
   } finally {
     if (timer) clearTimeout(timer);
   }
@@ -361,7 +327,6 @@ async function runPiCacheWarmup(options: {
   const workspace = join(options.root, options.slot.id + '-warmup', 'workspace');
   let session: AgentSession | undefined;
   let finishUsage: (() => UsageObservation) | undefined;
-  let retryObserved = false;
   try {
     await mkdir(workspace, { recursive: true });
     await injectFixtures(workspace, options.task.fixtures);
@@ -371,7 +336,7 @@ async function runPiCacheWarmup(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+      retry: controlRetry,
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -388,22 +353,21 @@ async function runPiCacheWarmup(options: {
     session.subscribe(event => {
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
-      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
     });
     finishUsage = observeUsage(session, options.slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     const terminal = await promptWithTimeout(session, artifactClarifiedTurn(options.task, options.task.turns[0]!, 0), options.timeoutMs);
     const usage = finishUsage();
-    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    const cleanCoverage = usage.usageCoverage === 'complete';
     return {
       usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
       usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
-      settled: terminal === 'completed',
+      settled: terminal.status === 'completed',
       settledAtMs: Date.now(),
     };
   } catch {
     if (finishUsage) {
       const usage = finishUsage();
-      const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+      const cleanCoverage = usage.usageCoverage === 'complete';
       return {
         usage: usage.exported.map(row => ({ ...(row as Record<string, unknown>), phase: 'background' })),
         usageCoverage: cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage,
@@ -459,7 +423,7 @@ async function runPiSlot(options: {
     }
     const settingsManager = SettingsManager.inMemory({
       defaultProjectTrust: 'always',
-      retry: { enabled: false, maxRetries: 0, provider: { maxRetries: 0 } },
+      retry: controlRetry,
     });
     const created = await createAgentSession({
       cwd: workspace,
@@ -474,27 +438,28 @@ async function runPiSlot(options: {
     session = created.session;
     let compaction = false;
     let effectCount = 0;
-    let retryObserved = false;
     const readObserver = createPiReadObserver();
     session.subscribe(event => {
       readObserver.event(event);
       if (event.type === 'compaction_start') compaction = true;
       if (event.type === 'compaction_end') compaction = false;
-      if (event.type === 'auto_retry_start' || event.type === 'summarization_retry_scheduled') retryObserved = true;
       if (event.type === 'tool_execution_end' && mutationTools.has(event.toolName)) effectCount++;
     });
     const finishUsage = observeUsage(session, slot.id, options.model, () => compaction ? 'compaction' : 'foreground');
     let settledUserTurns = 0;
     let terminal: 'completed' | 'timeout' | 'failed' = 'completed';
+    let terminalError: string | undefined;
     for (const [turnIndex, turn] of task.turns.entries()) {
       if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
-      terminal = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
+      const prompted = await promptWithTimeout(session, artifactClarifiedTurn(task, turn, turnIndex), options.timeoutMs);
+      terminal = prompted.status;
+      terminalError = prompted.error;
       if (terminal !== 'completed') break;
       settledUserTurns++;
     }
     const assistantText = session.getLastAssistantText() ?? '';
     const usage = finishUsage();
-    const cleanCoverage = !retryObserved && usage.usageCoverage === 'complete';
+    const cleanCoverage = usage.usageCoverage === 'complete';
     const measuredCoverage = cleanCoverage ? 'complete' : usage.usageCoverage === 'complete' ? 'partial' : usage.usageCoverage;
     if (warmupAgeExceeded && cacheReceipt.receipt === cacheControl.warmupReceipt) cacheReceipt.receipt = 'controlled-warmup-age-exceeded';
     return { row: {
@@ -506,6 +471,7 @@ async function runPiSlot(options: {
       elapsedMs: Math.max(0, Date.now() - started),
       startedAt: new Date(started).toISOString(),
       settledAt: new Date().toISOString(),
+      ...(terminalError ? { error: terminalError } : {}),
     }, cacheReceipt };
   } catch (error) {
     return { row: {
@@ -521,7 +487,7 @@ async function runPiSlot(options: {
   }
 }
 
-function numericCost(row: Pick<Row, 'usage'>): number | null {
+export function numericCost(row: Pick<Row, 'usage'>): number | null {
   if (!row.usage?.length) return null;
   let sum = 0;
   let measured = 0;
@@ -534,11 +500,14 @@ function numericCost(row: Pick<Row, 'usage'>): number | null {
   return measured ? sum : null;
 }
 
-function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
+export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
   const total = { attempts: 0, inputTokens: 0, outputTokens: 0, unresolvedCoverage: 0, unknown: false };
   for (const row of rows) for (const attempt of (row.usage ?? []) as { attemptScope?: string; dispatch?: string; normalized?: { logicalInput?: number | null; totalOutput?: number | null } }[]) {
     if (attempt.attemptScope !== 'physical_attempt' || attempt.dispatch !== 'dispatched') {
-      if (attempt.dispatch === 'dispatch_uncertain') total.unresolvedCoverage++;
+      if (attempt.dispatch === 'dispatch_uncertain') {
+        total.unresolvedCoverage++;
+        total.unknown = true;
+      }
       continue;
     }
     total.attempts++;
@@ -565,7 +534,7 @@ function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: strin
     stopped,
     cost: { currency: 'USD' as const, derivedTotal: spent, cap: costCap },
     usageTotals: usageTotals(rows),
-    limitations: 'Standalone Pi control uses SDK 1.8.0 with retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one provider response and no retry event.',
+    limitations: 'Standalone Pi control uses SDK 1.8.0 with bounded agent-level retries enabled (maximum two) and provider-level retries disabled, in-memory sessions, an isolated empty agent directory, and capability-matched tools (no shell tool). Zero-tool lanes run with all tools disabled; repository lanes are read-only; coding lanes permit read/edit/write/search only. Coverage is complete only when every observed stream invocation terminates with exactly one reconciled provider response or an exactly accounted pre-stream rejection.',
   };
 }
 
@@ -577,9 +546,23 @@ type LiveRowsDocument = {
   cacheReceipts?: CacheReceipt[];
   stopped?: string | null;
   cost?: { derivedTotal?: number };
+  splice?: unknown;
 };
 
-function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: ReturnType<typeof outputDocument>) {
+function validateSpliceCustody(splice: unknown): { digest: string; segments: number; failureSpendUsd: number; unresolvedAttempts: number } | null {
+  if (splice === undefined || splice === null) return null;
+  if (typeof splice !== 'object') throw new Error('Gen-V1 splice custody marker is not an object');
+  const marker = splice as Record<string, unknown>;
+  if (typeof marker.digest !== 'string' || !/^[0-9a-f]{64}$/.test(marker.digest)
+    || typeof marker.segments !== 'number' || !Number.isInteger(marker.segments) || marker.segments < 1
+    || typeof marker.failureSpendUsd !== 'number' || !(marker.failureSpendUsd >= 0)
+    || typeof marker.unresolvedAttempts !== 'number' || !Number.isInteger(marker.unresolvedAttempts) || marker.unresolvedAttempts < 0) {
+    throw new Error('Gen-V1 splice custody marker is malformed — refusing to pair rows whose custody cannot be disclosed');
+  }
+  return marker as { digest: string; segments: number; failureSpendUsd: number; unresolvedAttempts: number };
+}
+
+export function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: ReturnType<typeof outputDocument>) {
   if (genV1.evidenceClass !== 'LIVE' || genV1.manifestDigest !== manifest.digest || genV1.driver !== 'gen-v1-openai-live-smoke-v1' || !Array.isArray(genV1.rows)) {
     throw new Error('Gen-V1 row ledger does not match this frozen manifest and live driver');
   }
@@ -595,6 +578,8 @@ function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: Retur
   });
   const genCost = genV1.cost?.derivedTotal;
   if (typeof genCost !== 'number' || !Number.isFinite(genCost)) throw new Error('Gen-V1 row ledger lacks bounded derived cost provenance');
+  const splice = validateSpliceCustody(genV1.splice);
+  const baseLimitations = 'Paired ledger concatenates independently executed Gen-V1 production-host and standalone Pi rows for the same frozen slots. It is a bounded smoke pilot, not final holdout qualification or a quality/competition claim.';
   return {
     schemaVersion: 1 as const,
     evidenceClass: 'LIVE' as const,
@@ -608,7 +593,10 @@ function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi: Retur
     stopped: genV1.stopped ?? pi.stopped,
     cost: { currency: 'USD' as const, derivedTotal: genCost + pi.cost.derivedTotal, cap: pi.cost.cap },
     usageTotals: usageTotals(ordered),
-    limitations: 'Paired ledger concatenates independently executed Gen-V1 production-host and standalone Pi rows for the same frozen slots. It is a bounded smoke pilot, not final holdout qualification or a quality/competition claim.',
+    limitations: splice
+      ? `SPLICED GEN-V1 COHORT (digest ${splice.digest}): rows originate from ${splice.segments} interrupted segment executions composed under first-exact-execution-per-slot custody with USD ${splice.failureSpendUsd.toFixed(4)} disclosed failure spend; full provenance accompanies the source ledger as splice-provenance.json and failure-spend.json. ` + baseLimitations
+      : baseLimitations,
+    ...(splice ? { splice } : {}),
   };
 }
 

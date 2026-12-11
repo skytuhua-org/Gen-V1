@@ -11,6 +11,10 @@ test('cancel creates no thread, retains draft and restores the opener; Add proje
   const opener = page.getByRole('button', { name: 'Open project picker', exact: true });
   await opener.click();
   await expect(page.getByRole('combobox', { name: 'Search projects' })).toBeFocused();
+  await expect(page.getByRole('heading', { name: 'Switch project', exact: true })).toBeVisible();
+  await expect(page.getByRole('option', { name: 'Alpha', exact: true })).toContainText('Current');
+  await expect(page.getByRole('button', { name: 'Cancel', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Change color for Alpha', exact: true })).toContainText('Change color');
   await page.keyboard.press('Escape');
   await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(opener).toBeFocused();
@@ -86,17 +90,17 @@ test('custom and palette overrides update the actual sidebar badge, survive relo
   const badge = page.locator('.thread-project-badge').first();
   const fallback = await badge.evaluate(node => getComputedStyle(node).color);
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
-  await page.getByRole('button', { name: 'Color for Alpha' }).click();
+  await page.getByRole('button', { name: 'Change color for Alpha' }).click();
   await page.getByRole('button', { name: 'rose', exact: true }).click();
   await expect(badge).toHaveCSS('color', 'rgb(232, 72, 118)');
-  await page.getByRole('button', { name: 'Color for Alpha' }).click();
+  await page.getByRole('button', { name: 'Change color for Alpha' }).click();
   await page.getByRole('textbox', { name: 'Custom color' }).fill('#12ab34');
   await page.getByRole('button', { name: 'Save color', exact: true }).click();
   await expect(badge).toHaveCSS('color', 'rgb(18, 171, 52)');
   await page.keyboard.press('Escape'); await page.reload();
   await expect(badge).toHaveCSS('color', 'rgb(18, 171, 52)');
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
-  await page.getByRole('button', { name: 'Color for Alpha' }).click();
+  await page.getByRole('button', { name: 'Change color for Alpha' }).click();
   await page.getByRole('button', { name: 'Use automatic color' }).click();
   await expect(badge).toHaveCSS('color', fallback);
   await expect(page.getByLabel('Created threads')).toHaveText('0');
@@ -104,7 +108,7 @@ test('custom and palette overrides update the actual sidebar badge, survive relo
 
 test('the color editor distinguishes automatic from a stored override',async({page})=>{
  await page.getByRole('button',{name:'Open project picker',exact:true}).click();
- const color=page.getByRole('button',{name:'Color for Alpha',exact:true});
+ const color=page.getByRole('button',{name:'Change color for Alpha',exact:true});
  const panel=page.getByRole('group',{name:'Project color',exact:true});
  const input=panel.getByRole('textbox',{name:'Custom color'});
  const save=panel.getByRole('button',{name:'Save color',exact:true});
@@ -134,7 +138,7 @@ test('invalid custom data and host save failure retain the picker and previous b
   await page.goto('/project-picker?fail-color=1');
   const badge = page.locator('.thread-project-badge').first(), before = await badge.evaluate(node => getComputedStyle(node).color);
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
-  await page.getByRole('button', { name: 'Color for Alpha' }).click();
+  await page.getByRole('button', { name: 'Change color for Alpha' }).click();
   await page.getByRole('textbox', { name: 'Custom color' }).fill('url(bad)');
   await expect(page.getByRole('button', { name: 'Save color', exact: true })).toBeDisabled();
   await expect(page.getByRole('alert')).toContainText('six-digit');
@@ -143,12 +147,12 @@ test('invalid custom data and host save failure retain the picker and previous b
   await expect(page.getByRole('alert')).toContainText('Synthetic save failed');
   await expect(badge).toHaveCSS('color', before);
   await page.keyboard.press('Escape'); await expect(page.getByRole('dialog')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Color for Alpha' })).toBeFocused();
+  await expect(page.getByRole('button', { name: 'Change color for Alpha' })).toBeFocused();
 });
 
 test('color validation error keeps the popover actions inside the fixed bounds', async ({ page }) => {
   await page.getByRole('button', { name: 'Open project picker', exact: true }).click();
-  await page.getByRole('button', { name: 'Color for Alpha' }).click();
+  await page.getByRole('button', { name: 'Change color for Alpha' }).click();
   const popover = page.locator('.ui-control-popup.project-picker-colors');
   const grid = popover.locator('.project-picker-color-grid');
   const footer = popover.locator('.project-picker-color-footer');
@@ -176,7 +180,7 @@ for (const width of [1280, 480]) test(`color popover stays inside the dialog car
   await page.setViewportSize({ width, height: 720 });
   await page.goto('/project-picker?last=1');
   await page.getByRole('button', { name: 'Open project picker', exact: true }).press('Enter');
-  await page.getByRole('button', { name: 'Color for Project 59' }).click();
+  await page.getByRole('button', { name: 'Change color for Project 59' }).click();
   const dialog = page.locator('.ui-modal.project-picker');
   const popover = page.getByRole('group', { name: 'Project color', exact: true });
   const dialogBox = await dialog.boundingBox(), popoverBox = await popover.boundingBox();
@@ -209,7 +213,7 @@ for (const theme of ['dark', 'light']) test(`first-open selected row, scrolling 
   expect(box!.x + box!.width).toBeLessThanOrEqual(392); expect(box!.y + box!.height).toBeLessThanOrEqual(332);
   await expect(page.getByRole('button', { name: 'Add project', exact: true })).toBeInViewport();
   await page.screenshot({ path: info.outputPath(`project-picker-list-${theme}.png`) });
-  await page.getByRole('button', { name: 'Color for Project 59' }).click();
+  await page.getByRole('button', { name: 'Change color for Project 59' }).click();
   const popup = page.getByRole('group', { name: 'Project color' });
   const pop = await popup.boundingBox(); expect(pop!.x).toBeGreaterThanOrEqual(8); expect(pop!.y).toBeGreaterThanOrEqual(50);
   expect(pop!.x + pop!.width).toBeLessThanOrEqual(392); expect(pop!.y + pop!.height).toBeLessThanOrEqual(332);
@@ -228,8 +232,8 @@ test('compact rows and actions remain reachable in a 320 by 280 window', async (
   await expect(page.getByRole('button', { name: 'Add project', exact: true })).toBeInViewport();
   await search.fill('Alpha');
   await expect(page.getByRole('option', { name: 'Alpha', exact: true })).toBeInViewport();
-  const cancel = page.getByRole('button', { name: 'Cancel', exact: true });
-  const box = await cancel.boundingBox();
+  const color = page.getByRole('button', { name: 'Change color for Alpha', exact: true });
+  const box = await color.boundingBox();
   expect(box!.y + box!.height).toBeLessThanOrEqual(272);
 });
 
@@ -277,14 +281,15 @@ test('modal height fits content on short lists and caps at 520px on long lists',
   expect(empty).toBeLessThan(400);
   await expect(page.getByRole('option', { name: 'No project', exact: true })).toBeVisible();
   const two = await open(2);
-  expect(two).toBeLessThan(360);
+  expect(two).toBeLessThan(400);
   expect(two).toBeGreaterThanOrEqual(32 * 2 + 100);
+  expect(await page.getByRole('listbox', { name: 'Projects' }).evaluate(node => node.scrollHeight - node.clientHeight)).toBeLessThanOrEqual(1);
   const dialogBox = await modal().boundingBox();
   const hintBox = await page.locator('.project-picker-hint').boundingBox();
   expect(dialogBox!.y + dialogBox!.height - (hintBox!.y + hintBox!.height)).toBeLessThanOrEqual(28);
   await page.getByRole('combobox', { name: 'Search projects' }).fill('zzz-no-match');
   await expect(page.locator('.project-picker-empty')).toHaveText('No matching projects.');
-  expect(await modal().evaluate(node => node.clientHeight)).toBeLessThan(360);
+  expect(await modal().evaluate(node => node.clientHeight)).toBeLessThan(400);
   const forty = await open(40);
   expect(forty).toBeLessThanOrEqual(520);
   expect(forty).toBeGreaterThan(400);
@@ -302,7 +307,7 @@ test('local project choices exclude legacy projects without a connected root', a
   const search=dialog.getByRole('combobox',{name:'Search projects'});
   const noProject=dialog.getByRole('option',{name:'No project',exact:true});
   await expect(dialog.getByRole('option')).toHaveText(['No project']);
-  await expect(dialog.getByRole('button',{name:/^Color for/})).toHaveCount(0);
+  await expect(dialog.getByRole('button',{name:/^Change color for /})).toHaveCount(0);
   await search.press('ArrowDown');
   await expect(search).toHaveAttribute('aria-activedescendant',(await noProject.getAttribute('id'))!);
   await page.screenshot({path:info.outputPath('connected-project-picker.png')});
@@ -318,7 +323,7 @@ test('local project choices exclude legacy projects without a connected root', a
 
   await page.goto('/project-picker?legacy=1');
   await opener.press('Enter');
-  await expect(dialog.getByRole('button',{name:'Color for Alpha',exact:true})).toBeEnabled();
+  await expect(dialog.getByRole('button',{name:'Change color for Alpha',exact:true})).toBeEnabled();
   await expect(dialog.getByRole('option',{name:'Unconnected legacy project'})).toHaveCount(0);
   await dialog.getByRole('option',{name:'Alpha',exact:true}).click();
   await expect(page.getByLabel('Created threads')).toHaveText('1');

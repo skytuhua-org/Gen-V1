@@ -5,6 +5,7 @@ import {
   CONTROL_MAX_OBSERVATION_AGE_MS,
   CONTROL_MIN_DISPATCH_INTERVAL_MS,
   CONTROL_QUEUE_CAP,
+  classifyControlAction,
   type ControlDriverRegistrationV1,
   type ControlTargetIdentityV1,
   type InteractiveGrantV1,
@@ -80,6 +81,62 @@ describe('M16-S06 dispatch serialization, rate and observation freshness', () =>
     expect(codeOf(() => dispatcher.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value - CONTROL_MAX_OBSERVATION_AGE_MS - 1) }))).toBe('OBSERVATION_STALE');
     // Observation whose target identity differs from the granted target.
     expect(codeOf(() => dispatcher.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value, { target: { ...target, creationIdentity: 'recreated' } }) }))).toBe('TARGET_MISMATCH');
+  });
+
+  it('rejects future-dated observations at enqueue and before dispatch', async () => {
+    const { dispatcher, now } = harness();
+    expect(codeOf(() => dispatcher.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value + 1) }))).toBe('OBSERVATION_STALE');
+
+    const dispatched: string[] = [];
+    const driver: ControlDriverHandle = {
+      observe: async () => observation(now.value + 1),
+      dispatch: async action => { dispatched.push(action.actionId); return { receipt: 'rcpt' }; },
+      cancelInput: async () => {},
+    };
+    const preDispatch = new ControlDispatcher({ driver, registration, nowMs: () => now.value, sleepMs: async ms => { now.value += ms; } });
+    const item = preDispatch.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value) });
+    await preDispatch['draining'];
+    expect(item).toMatchObject({ outcome: 'REJECTED', reason: 'OBSERVATION_STALE' });
+    expect(dispatched).toEqual([]);
+  });
+
+  it('rejects malformed observation evidence at enqueue and driver reobservation', async () => {
+    const { dispatcher, now } = harness();
+    const mistyped = { ...observation(now.value), observedAtMs: String(now.value) as unknown as number };
+    expect(codeOf(() => dispatcher.enqueue({ grant: grant(now.value), action: click, observation: mistyped }))).toBe('INVALID_INPUT');
+
+    const dispatched: string[] = [];
+    const driver: ControlDriverHandle = {
+      observe: async () => ({ ...observation(now.value), geometry: { ...geometry, width: 'wide' as unknown as number } }),
+      dispatch: async action => { dispatched.push(action.actionId); return { receipt: 'rcpt' }; },
+      cancelInput: async () => {},
+    };
+    const malformedDriver = new ControlDispatcher({ driver, registration, nowMs: () => now.value, sleepMs: async ms => { now.value += ms; } });
+    const item = malformedDriver.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value) });
+    await malformedDriver['draining'];
+    expect(item).toMatchObject({ outcome: 'REJECTED', reason: 'INVALID_INPUT' });
+    expect(dispatched).toEqual([]);
+  });
+
+  it('records only current post-dispatch observations as post-action evidence', async () => {
+    const run = async (postTimestamp: (now: number) => number) => {
+      const now = { value: 1_000_000 };
+      let observes = 0;
+      const driver: ControlDriverHandle = {
+        observe: async () => { observes++; return observation(observes === 1 ? now.value : postTimestamp(now.value)); },
+        dispatch: async action => { now.value += 10; return { receipt: `rcpt-${action.actionId}` }; },
+        cancelInput: async () => {},
+      };
+      const dispatcher = new ControlDispatcher({ driver, registration, nowMs: () => now.value, sleepMs: async ms => { now.value += ms; } });
+      const item = dispatcher.enqueue({ grant: grant(now.value), action: click, observation: observation(now.value) });
+      await dispatcher['draining'];
+      expect(item.outcome).toBe('DISPATCHED');
+      return item;
+    };
+    expect((await run(now => now)).action.postObservationRef).not.toBeNull();
+    expect((await run(now => now - 1)).action.postObservationRef).toBeNull();
+    expect((await run(now => now + 1)).action.postObservationRef).toBeNull();
+    expect((await run(now => now - CONTROL_MAX_OBSERVATION_AGE_MS - 1)).action.postObservationRef).toBeNull();
   });
 });
 
@@ -180,6 +237,42 @@ describe('M16-D05/S07 effect classification at the input boundary', () => {
     expect(codeOf(() => dispatcher.enqueue({ grant: grantValue, action: { action: 'NAVIGATE', redactedParameters: { url: 'https://app.example' } }, observation: observation(now.value) }))).toBe('APPROVAL_REQUIRED');
     expect(calls.dispatch).toHaveLength(0);
     await dispatcher.stop();
+  });
+
+  it('accepts only strict bounded TYPE text and never dispatches malformed input', async () => {
+    const { dispatcher, calls, now } = harness();
+    const grantValue = grant(now.value);
+    const valid = dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters: { text: 'hello' } }, observation: observation(now.value) });
+    await dispatcher['draining'];
+    expect(valid.outcome).toBe('DISPATCHED');
+    const longest = dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters: { text: 'x'.repeat(2000) } }, observation: observation(now.value) });
+    await dispatcher['draining'];
+    expect(longest.outcome).toBe('DISPATCHED');
+    expect(calls.dispatch).toHaveLength(2);
+
+    const invalid: Record<string, unknown>[] = [
+      {},
+      { text: undefined },
+      { text: 5 },
+      { text: '' },
+      { text: 'x'.repeat(2001) },
+      { text: 'hello', extra: true },
+    ];
+    for (const redactedParameters of invalid) {
+      expect(codeOf(() => dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters }, observation: observation(now.value) }))).toBe('INVALID_INPUT');
+    }
+    expect(calls.dispatch).toHaveLength(2);
+    await dispatcher.stop();
+  });
+
+  it('classifies malformed TYPE input as denial and scans credential terms through the full text', () => {
+    expect(classifyControlAction('TYPE', { text: 5 })).toBe('DENY');
+    expect(classifyControlAction('TYPE', { text: 'hello', extra: true })).toBe('DENY');
+    expect(classifyControlAction('TYPE', { password: 'hunter2' })).toBe('DENY');
+    const { dispatcher, now } = harness();
+    const grantValue = grant(now.value);
+    const lateCredential = `${'x'.repeat(41)} token`;
+    expect(codeOf(() => dispatcher.enqueue({ grant: grantValue, action: { action: 'TYPE', redactedParameters: { text: lateCredential } }, observation: observation(now.value) }))).toBe('CAPABILITY_DENIED');
   });
 
   it('an action absent from the consent deny-defaults even when classified consented', async () => {

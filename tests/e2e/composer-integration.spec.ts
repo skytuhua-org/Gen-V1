@@ -37,7 +37,7 @@ test('the resume strip stays reachable above the composer while reading earlier 
 });
 test('integrated composer preserves a PR draft and displays only recorded diff counts',async({page})=>{
  const snapshot=taskFixture(spec);snapshot.threads[0].projectId='project';snapshot.data.push({id:'diff',threadId:'task-thread',revision:1,createdAt:new Date().toISOString(),provenance:'resource fixture; git diff; exact source',value:{stdout:'diff --git a/a b/a\n--- a/a\n+++ b/a\n@@ -1 +1,2 @@\n-old\n+new\n+next\n'}});
- const host=await serveTaskFixture(page,snapshot);await page.route('**/api/projects/project/context*',route=>route.fulfill({json:{project:{id:'project',name:'Fixture project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00Z'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:2,removed:1,files:1},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:true}}}));await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep my context');
+ const host=await serveTaskFixture(page,snapshot);await page.route('**/api/projects/project/publish/draft*',route=>route.fulfill({status:403,json:{error:{code:'CAPABILITY_DENIED',message:'Workspace publishing is disabled.'}}}));await page.route('**/api/projects/project/context*',route=>route.fulfill({json:{project:{id:'project',name:'Fixture project',authority:{kind:'local'},createdAt:'2026-11-04T00:00:00Z'},threadId:'task-thread',machineName:'Fixture',editor:{available:false,label:'Editor'},branch:null,head:null,changes:{added:2,removed:1,files:1},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:true}}}));await page.goto('/');const draft=page.getByRole('textbox',{name:'Message',exact:true});await draft.fill('Keep my context');
  await expect(page.getByRole('button',{name:'Inspect changes',exact:true})).toContainText('+2');await page.getByRole('button',{name:'Create PR',exact:true}).click();await expect(draft).toHaveValue('Create a pull request for the current changes.\n\nKeep my context');expect(host.commands.filter(command=>command.type==='message.send')).toHaveLength(0);
  await page.reload();await expect(draft).toHaveValue('Create a pull request for the current changes.\n\nKeep my context');await page.getByRole('button',{name:'Inspect changes',exact:true}).click();await expect(page.getByRole('tab',{name:'Diff',exact:true})).toHaveAttribute('aria-selected','true');
 });
@@ -296,7 +296,7 @@ test('project-dependent composer task actions appear only with project context',
  await expect(page.getByRole('button',{name:'Create PR',exact:true})).toHaveCount(0);
  await expect(page.locator('.composer-secondary-actions')).toHaveCount(0);
  await page.getByRole('button',{name:'Attach files',exact:true}).focus();await page.keyboard.press('Tab');
- await expect(page.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
  await page.setViewportSize({width:390,height:760});
  await page.getByRole('button',{name:'More composer actions',exact:true}).click();
  const compactMenu=page.getByRole('menu',{name:'More composer actions',exact:true});
@@ -321,6 +321,6 @@ test('project-dependent composer task actions appear only with project context',
  await createPR.focus();await expect(createPR).toBeFocused();
  delete projectless.threads[0].projectId;projectless.threads[0].projectName=null;await host.publish();
  await expect(changes).toHaveCount(0);await expect(createPR).toHaveCount(0);await expect(connectedPage.locator('.composer-secondary-actions')).toHaveCount(0);
- await expect(connectedPage.getByRole('button',{name:'Select project',exact:true})).toBeFocused();
+ await expect(connectedPage.getByRole('button',{name:/Select project$/})).toBeFocused();
  await expect(draft).toHaveValue('draft must stay');
 });

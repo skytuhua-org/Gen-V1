@@ -15,7 +15,7 @@ export interface NavigationPage extends ShellPage<ThreadNavigationRow> {
   order: 'created-desc';
   stats: {pinned: number; working: number; waiting: number; settled: number; minOrder: number; maxOrder: number};
 }
-export type ShellResourceRow = Pick<ResourceGrant, 'id' | 'threadId' | 'kind' | 'label' | 'writable' | 'path'>;
+export type ShellResourceRow = Pick<ResourceGrant, 'id' | 'threadId' | 'kind' | 'label' | 'writable' | 'path'> & {threadTitle?: string};
 export interface ShellSettingsReadModel {
   sequence: number;
   settings: Snapshot['settings'];
@@ -81,6 +81,7 @@ export const shellNavigationPageSchema = shellThreadPageSchema.extend({
 export const shellResourceRowSchema = z.strictObject({
   id: boundedId,
   threadId: boundedId,
+  threadTitle: z.string().max(1024).optional(),
   kind: z.enum(['project', 'file', 'database', 'export', 'attachment']),
   label: z.string().max(1024),
   writable: z.boolean(),
@@ -124,6 +125,7 @@ const skillProposalSummarySchema = z.strictObject({
 });
 const runtimeUsageSchema = z.strictObject({
   contextTokens: nullableCount.optional(), contextWindow: nullableCount.optional(), inputTokens: nullableCount.optional(), outputTokens: nullableCount.optional(),
+  cacheReadTokens: nullableCount.optional(), cacheWriteTokens: nullableCount.optional(),
   cost: z.number().finite().nullable().optional(), activity: z.enum(['idle', 'running', 'compacting', 'retrying', 'queued', 'starting', 'generating', 'tool', 'cleanup']).optional(),
   sessionPercent: z.number().finite().nullable().optional(), weeklyPercent: z.number().finite().nullable().optional(),
   contextBreakdown: z.array(z.strictObject({label: z.string().max(200), tokens: count})).max(64).optional(),

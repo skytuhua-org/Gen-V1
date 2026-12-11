@@ -3,28 +3,18 @@ import {
   Archive,
   ArrowDown,
   ArrowUp,
-  BarChart3,
   Check,
   ChevronDown,
   ChevronRight,
   Circle,
-  Download,
   ExternalLink,
   FileDown,
-  FolderPlus,
   GitBranch,
-  GitPullRequest,
-  ListFilter,
   MoreHorizontal,
-  PanelLeftClose,
   PanelRight,
   Pencil,
   Pin,
   BellOff,
-  Search,
-  Settings2,
-  SquarePen,
-  X,
 } from 'lucide-react';
 import {displayThreadTitle} from './thread-title';
 import {threadSearchTitleParts} from './thread-search';
@@ -33,14 +23,11 @@ import type { UiPreferences } from '../../../packages/contracts/preferences';
 import type { ShellLayout } from './shell-layout';
 import { ariaKeyShortcuts, shortcutKeys } from './keyboard-bindings';
 import { MotionRegion } from './task-motion';
-import { useUpdateControl } from './UpdateControl';
-import { useWorkspace } from './workspace-context';
 import { useDesktop } from './desktop-context';
 import './sidebar-context.css';
 import {ThreadHoverCard} from './thread-hover/ThreadHoverCard';
 import {createThreadHoverCache} from './thread-hover/data';
 import type {ThreadHoverScope} from './thread-hover/facts';
-import {GenMark} from './GenMark';
 import {loadPersonalThreadHover,type ThreadHoverPRTarget} from './thread-hover/host';
 import { projectColor, threadDragPayload } from './project-colors';
 import { ActionMenu } from '../../../packages/ui-shell/ActionMenu';
@@ -49,6 +36,8 @@ import { useThreadMove } from './sidebar-thread-move';
 import { downloadThreadMarkdown } from './thread-export-api';
 import { REORDER_PAUSED, sectionOf, useThreadReorder, type SidebarSection } from './sidebar-reorder';
 import './sidebar-thread-move.css';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
+import {ShellSidebarChrome} from './ShellSidebarChrome';
 
 const threadAge = (value: string, now: number) => {
   const date = Date.parse(value);
@@ -68,6 +57,12 @@ export const threadStatus = (thread: Thread) =>
 
 export const threadRowLabel = (thread: Thread) =>
   `${displayThreadTitle(thread)} ${threadStatus(thread)}${thread.presentation?.unread ? ' Unread' : ''}${thread.presentation?.pinned ? ' Pinned' : ''}`;
+
+/** Display title capped for one-line screen-reader transition announcements (#2201). */
+const announcementTitle = (thread: Thread) => {
+  const title = displayThreadTitle(thread);
+  return title.length > 60 ? `${title.slice(0, 57)}…` : title;
+};
 
 export type SidebarGroups = { pinned: Thread[]; working: Thread[]; settled: Thread[]; remaining: Thread[] };
 
@@ -158,6 +153,7 @@ export function ShellSidebar({
   onConnectProject,
   ensureManualOrder,
   pageControls,
+  positionalShortcuts = false,
 }: {
   elementRef: RefObject<HTMLElement | null>;
   searchRef: RefObject<HTMLInputElement | null>;
@@ -177,7 +173,7 @@ export function ShellSidebar({
   onPlaceThread?: (thread: Thread) => void;
   onConnectProject?: () => void;
   detachNavigation?: () => void;
-  detachThread?: (thread: Thread) => void;
+  detachThread?: (thread: Thread) => Promise<boolean>;
   details?: Record<string, { branch?: string; provider?: string }>;
   hoverBlocked?: boolean;
   onOpenThreadPR?: (target:ThreadHoverPRTarget,scope:ThreadHoverScope)=>void;
@@ -195,18 +191,27 @@ export function ShellSidebar({
   archive: (id: string) => void;
   /** Switch sidebar ordering to manual so a drag reorder becomes visible; resolves true when it changed. */
   ensureManualOrder?: () => Promise<boolean>;
+  /** Advertise the owner window's positional row shortcuts on each visible row. */
+  positionalShortcuts?: boolean;
 }) {
-  const workspace = useWorkspace();
   const desktop = useDesktop();
   const canExportThreads = desktop?.context.surface.kind !== 'navigation';
   const [hoverCache]=useState(createThreadHoverCache<ThreadHoverPRTarget>);
   const [menuId, setMenuId] = useState<string | null>(null);
-  const [appMenuOpen,setAppMenuOpen]=useState(false),update=useUpdateControl();
   const menuFocusInside = useRef(false);
   const [filter, setFilter] = useState<'all' | 'working' | 'waiting'>('all');
   const [filterMenuOpen, setFilterMenuOpen] = useState(false);
   const [reorderNotice, setReorderNotice] = useState<string | undefined>();
   const reorderNoticeFrame = useRef<number>(0);
+  const transitionNoticeTimer = useRef<number>(0);
+  // Announces a user-triggered thread state transition in the persistent status
+  // region; resetting the text first so identical consecutive messages re-announce.
+  const announceTransition = (text: string) => {
+    window.clearTimeout(transitionNoticeTimer.current);
+    setLiveStatus('');
+    transitionNoticeTimer.current = window.setTimeout(() => setLiveStatus(text), 30);
+  };
+  useEffect(() => () => window.clearTimeout(transitionNoticeTimer.current), []);
   useEffect(() => {
     setReorderNotice(undefined);
     return () => cancelAnimationFrame(reorderNoticeFrame.current);
@@ -266,12 +271,27 @@ export function ShellSidebar({
   const { pinned, working, settled, remaining } = sidebarThreadGroups(matching, filter, preferences.showWorkingSection);
 
   const orderedRemaining = orderSidebarProjects(remaining, preferences.projectGrouping, preferences.projectOrder);
+  // #2203: consecutive project buckets of the grouped ordering; ordering already
+  // clusters rows by project, so first-appearance order is the project order.
+  const projectSectionKey = (item: Thread) =>
+    item.projectId ? `project:id:${item.projectId}` : item.projectName ? `project:name:${item.projectName}` : 'project:personal';
+  const projectBuckets: { key: string; label: string; projectId: string | null | undefined; rows: Thread[] }[] = [];
+  if (preferences.projectGrouping) {
+    for (const item of orderedRemaining) {
+      const key = projectSectionKey(item);
+      const last = projectBuckets[projectBuckets.length - 1];
+      if (last && last.key === key) last.rows.push(item);
+      else projectBuckets.push({ key, label: item.projectName || 'Personal', projectId: item.projectId, rows: [item] });
+    }
+  }
   const settledFolded = layout.folded['settled'] ?? false;
   const visibleSettled = showAllSettled ? settled : settled.slice(0, 6);
   const navigableThreads = [
     ...(layout.folded.pinned ? [] : pinned),
     ...(layout.folded.working ? [] : working),
-    ...orderedRemaining,
+    ...(preferences.projectGrouping
+      ? projectBuckets.filter(bucket => !(layout.folded[bucket.key] ?? false)).flatMap(bucket => bucket.rows)
+      : orderedRemaining),
     ...(settledFolded ? [] : visibleSettled),
   ];
   const navigableIndexes = new Map(navigableThreads.map((item, index) => [item.id, index]));
@@ -298,6 +318,10 @@ export function ShellSidebar({
     ? (search ? (filter === 'all' ? 'No matching threads.' : `No matching ${filter} threads.`) : filter === 'working' ? 'No working threads right now.' : filter === 'waiting' ? 'No threads waiting for your input.' : 'Your threads will appear here.')
     : search.trim() ? `${visibleMatching.length} matching ${visibleMatching.length === 1 ? 'thread' : 'threads'}`
     : filter === 'all' ? 'Showing all threads' : `Showing ${filter} threads`;
+  const [liveStatus, setLiveStatus] = useState(searchStatus);
+  useEffect(() => {
+    setLiveStatus(current => current === searchStatus ? current : searchStatus);
+  }, [searchStatus]);
   const reorderPauseId = useId();
   const rowShortcuts = ariaKeyShortcuts([
     ...(onPlaceThread ? ['thread-place' as const] : []),
@@ -426,22 +450,22 @@ export function ShellSidebar({
         triggerTabIndex={focusedThreadId === item.id ? 0 : -1}
         items={[
           ...(onPlaceThread ? [{id: 'place', label: 'Place in workspace', icon: <PanelRight size={13} aria-hidden="true" />, shortcut: shortcutKeys('Alt+Enter'), onSelect: () => onPlaceThread(item)}] : []),
-          ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: () => detachThread(item)}] : []),
+          ...(detachThread ? [{id: 'detach', label: 'Detach thread', icon: <ExternalLink size={13} />, onSelect: async () => { if (await detachThread(item)) announceTransition(`"${announcementTitle(item)}" detached`); }}] : []),
           {id: 'rename', label: 'Rename thread', icon: <Pencil size={13} aria-hidden="true" />, onSelect: () => rename(item)},
           {id: 'move-up', label: 'Move up', icon: <ArrowUp size={13} aria-hidden="true" />, shortcut: 'Alt+↑', disabled: locked || reorderIndex <= 0,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, -1); }},
           {id: 'move-down', label: 'Move down', icon: <ArrowDown size={13} aria-hidden="true" />, shortcut: 'Alt+↓', disabled: locked || reorderIndex < 0 || reorderIndex === reorderRows.length - 1,
             title: locked ? reorderDisabledTitle : undefined, onSelect: () => { reorder.move(item, 1); }},
           {id: 'pin', label: item.presentation?.pinned ? 'Unpin thread' : 'Pin thread', icon: <Pin size={13} />,
-            onSelect: () => presentation(item, {pinned: !item.presentation?.pinned})},
+            onSelect: async () => { const next = !item.presentation?.pinned; if (await presentation(item, {pinned: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'pinned' : 'unpinned'}`); }},
           {id: 'mute-completions', label: 'Mute completion alerts', icon: <BellOff size={13} />, checked: item.presentation?.completionAlertsMuted === true,
             title: 'Silence future completion banners and sounds. Failures and requests still follow notification settings.',
             onSelect: async () => { const next = !(item.presentation?.completionAlertsMuted === true); try { if (await presentation(item, {completionAlertsMuted: next})) toast(next ? `Future completion alerts muted for “${displayThreadTitle(item)}”. Failures and requests still follow notification settings.` : `Completion alerts unmuted for “${displayThreadTitle(item)}”. Earlier completions will not replay.`, {durationMs: 6000}); } catch { toast('Could not save completion alert preference. Try again.', {tone: 'error'}); } }},
           {id: 'unread', label: item.presentation?.unread ? 'Mark as read' : 'Mark as unread', icon: <Circle size={13} />,
-            onSelect: () => presentation(item, {unread: !item.presentation?.unread})},
+            onSelect: async () => { const next = !item.presentation?.unread; if (await presentation(item, {unread: next})) announceTransition(`"${announcementTitle(item)}" ${next ? 'marked unread' : 'marked read'}`); }},
           ...(canExportThreads ? [{id: 'export', label: 'Export as Markdown…', icon: <FileDown size={13} />, onSelect: () => exportThread(item)}] : []),
           {id: 'settle', label: item.presentation?.settled ? 'Return to inbox' : 'Settle thread', icon: <Check size={13} />,
-            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(cause instanceof Error ? cause.message : 'Thread presentation could not save.', {tone: 'error'}); } }},
+            onSelect: async () => { const next = !item.presentation?.settled, restoreFocus = menuFocusInside.current; try { if (await presentation(item, {settled: next})) { toast(next ? `"${displayThreadTitle(item)}" settled. Find it under Settled` : `"${displayThreadTitle(item)}" returned to your threads`, {silent: true}); announceTransition(next ? `"${announcementTitle(item)}" settled` : `"${announcementTitle(item)}" restored to working`); if (restoreFocus) restoreMovedRowFocus(item, next); } } catch (cause) { toast(errorMessage(cause, 'Thread presentation could not save.'), {tone: 'error'}); } }},
           {id: 'archive', label: 'Archive thread', icon: <Archive size={13} />, disabled: Boolean(item.runId),
             title: item.runId ? 'Stop the task before archiving.' : undefined, onSelect: () => archive(item.id)},
         ]}/>
@@ -454,6 +478,9 @@ export function ShellSidebar({
     const showStatus = Boolean(item.runId) || item.status !== 'ready';
     const copy=item.kind==='side'||item.kind==='delegate'?null:item.workspaceId??null;
     const scope:ThreadHoverScope={authority:{kind:'local'},threadId:item.id,projectId:item.projectId??null,workingCopyId:copy,revision:item.threadRevision??threadNavigationRevision(item)};
+    const positionalIndex = navigableIndexes.get(item.id);
+    const positionalShortcut = positionalShortcuts && positionalIndex !== undefined && positionalIndex < 9 ? ariaKeyShortcuts([`thread-sidebar-${positionalIndex + 1}`], preferences.keybindings) : '';
+    const rowAriaShortcuts = [rowShortcuts, positionalShortcut].filter(Boolean).join(' ');
 
 
     return (
@@ -485,9 +512,10 @@ export function ShellSidebar({
             reorder.begin(item);
           }}
           onDragEnd={reorder.end}
-          aria-keyshortcuts={rowShortcuts}
+          aria-keyshortcuts={rowAriaShortcuts}
           aria-describedby={[locked ? reorderPauseId : '', compactSettled ? '' : `thread-project-${item.id}`].filter(Boolean).join(' ') || undefined}
           onKeyDown={event => {
+            let hoverKeyHandled = false;
             if (onPlaceThread && event.altKey && event.key === 'Enter') {
               event.preventDefault();
               onPlaceThread(item);
@@ -495,6 +523,9 @@ export function ShellSidebar({
             }
             if (!document.querySelector('dialog[open]')) {
               if (event.key === 'Escape') {
+                trigger.onKeyDown?.(event);
+                hoverKeyHandled = true;
+                if (event.defaultPrevented) return;
                 event.preventDefault();
                 event.stopPropagation();
                 if (!reorder.cancel()) searchRef.current?.focus();
@@ -513,7 +544,7 @@ export function ShellSidebar({
               }
             }
             if (reorder.key(item, event)) return;
-            trigger.onKeyDown?.(event);
+            if (!hoverKeyHandled) trigger.onKeyDown?.(event);
           }}
           aria-label={threadRowLabel(item)}
           aria-current={item.id === selectedId ? 'page' : undefined}
@@ -610,8 +641,23 @@ export function ShellSidebar({
     return children;
   };
 
-  const group = (key: RowSection, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode } = {}) => {
-    const children = mergedRows(items, key);
+  // Ghost splice for a project bucket: rows are a subsequence of the flat
+  // ordering, so the insertion point counts bucket rows rendered before the
+  // ghost's last flat index.
+  const mergedProjectRows = (bucket: { key: string; rows: Thread[] }) => {
+    const children: ReactNode[] = bucket.rows.map(item => row(item, false));
+    for (const id of leavingRows) {
+      const entry = renderedRows.current.get(id);
+      if (entry && entry.section === 'flat' && !present.has(id) && projectSectionKey(entry.row) === bucket.key) {
+        const at = bucket.rows.filter(item => (renderedRows.current.get(item.id)?.index ?? 0) < entry.index).length;
+        children.splice(Math.min(at, children.length), 0, row(entry.row, false, true));
+      }
+    }
+    return children;
+  };
+
+  const group = (key: string, label: string, items: Thread[], opts: { list?: SidebarSection; keepVisible?: boolean; empty?: ReactNode; project?: { name: string; projectId: string | null | undefined }; children?: ReactNode[] } = {}) => {
+    const children = opts.children ?? mergedRows(items, key as RowSection);
     if (!items.length && !children.length && !opts.keepVisible) return null;
     const folded = layout.folded[key] ?? false;
     return (
@@ -626,7 +672,12 @@ export function ShellSidebar({
             }}
           >
             <ChevronRight size={11} />
-            <span>{label}</span>
+            {opts.project && (
+              <span className="thread-project-monogram thread-group-monogram" style={{ color: projectColor({ kind: 'local' }, opts.project.projectId ?? undefined, preferences.projectColors) }} aria-hidden="true">
+                {projectMonogram(opts.project.name)}
+              </span>
+            )}
+            <span className={opts.project ? 'thread-group-project-label' : undefined}>{label}</span>
             <small>{items.length}</small>
           </button>
         </h2>
@@ -649,139 +700,37 @@ export function ShellSidebar({
       aria-label="Thread navigation"
       data-dragging={reorder.dragging ? 'true' : undefined}
     >
-      <div className="brand-row">
-        <span className="brand-mark">
-          <GenMark />
-        </span>
-        <strong>Gen V1</strong>
-        <span className="sidebar-app-actions">
-          <ActionMenu label="App controls" icon={<Settings2 size={16}/>} iconOnly open={appMenuOpen} onOpenChange={setAppMenuOpen} items={[
-            {id:'settings',label:'Settings',accessibleLabel:'Settings',shortcut:shortcutKeys(preferences.keybindings.openSettings),onSelect:settings},
-            {id:'pull-requests',label:'Pull requests',icon:<GitPullRequest size={15}/>,onSelect:onOpenPullRequests??(()=>workspace.setActiveTab('linked-pull-requests'))},
-            {id:'usage',label:'Usage',icon:<BarChart3 size={15}/>,onSelect:onOpenUsage??(()=>workspace.setActiveTab('usage'))},
-            {id:'updates',label:update.ready?'Restart to update':'Check for updates',icon:<Download size={15}/>,title:update.message,disabled:update.disabled,onSelect:()=>void update.run()},
-          ]}/>
-          {update.available&&<span className="sidebar-update-dot" role="status" aria-label="Update available"/>}
-        </span>
-        <button
-          type="button"
-          className="icon-button sidebar-close"
-          aria-label={mobile ? 'Close navigation' : 'Collapse sidebar'}
-          title={mobile ? 'Close navigation' : `Collapse sidebar (${shortcutKeys(preferences.keybindings.toggleSidebar)})`}
-          aria-keyshortcuts={ariaKeyShortcuts(['toggle-sidebar'], preferences.keybindings)}
-          aria-expanded={mobile ? open : !layout.sidebarCollapsed}
-          aria-controls="threads-nav"
-          onClick={mobile ? close : toggleCollapsed}
-        >
-          <PanelLeftClose size={16} />
-        </button>
-      </div>
-      <div className="navigation-actions">
-        <div className="search-field">
-          <Search size={13} />
-          <input
-            ref={searchRef}
-            data-escape-scope="true"
-            aria-label="Search threads"
-            title={`Search threads (${shortcutKeys(preferences.keybindings.search)})`}
-            aria-keyshortcuts={ariaKeyShortcuts(['search'], preferences.keybindings)}
-            placeholder="Search"
-            value={search}
-            onChange={event => setSearch(event.target.value)}
-            onKeyDown={event => {
-              if (document.querySelector('dialog[open]')) return;
-              if (!event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'Enter') {
-                const first = navigableThreads[0];
-                if (first) {
-                  event.preventDefault();
-                  select(first.id);
-                  setMenuId(null);
-                }
-                return;
-              }
-              if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
-                if (!navigableThreads.length) return;
-                event.preventDefault();
-                focusThreadRow(event.key === 'ArrowDown' ? 0 : navigableThreads.length - 1);
-                return;
-              }
-              if (event.key !== 'Escape') return;
-              event.stopPropagation();
-              if (search) setSearch('');
-              else if (mobile) close();
-              else event.currentTarget.blur();
-            }}
-          />
-          {search.length > 0 && (
-            <button
-              type="button"
-              className="icon-button sidebar-search-clear"
-              aria-label="Clear search"
-              onClick={() => { setSearch(''); searchRef.current?.focus(); }}
-            >
-              <X size={12} />
-            </button>
-          )}
-        </div>
-        <ActionMenu
-          label="Filter threads"
-          title={`Filter threads: currently ${filter}`}
-          icon={<ListFilter size={15} aria-hidden="true" />}
-          iconOnly
-          open={filterMenuOpen}
-          onOpenChange={setFilterMenuOpen}
-          triggerClassName={`icon-button sidebar-action-btn sidebar-filter ${filter !== 'all' ? 'selected' : ''}`}
-          menuClassName="sidebar-filter-menu"
-          menuWidth={160}
-          items={([
-            ['all', 'All threads'],
-            ['working', 'Working'],
-            ['waiting', 'Waiting for input'],
-          ] as const).map(([id, label]) => ({
-            id,
-            label,
-            radio: true,
-            checkStart: true,
-            checked: filter === id,
-            onSelect: () => setFilter(id),
-          }))}
-        />
-        {onConnectProject && (
-          <button
-            type="button"
-            className="icon-button sidebar-action-btn"
-            aria-label="Connect project"
-            title="Connect project"
-            onClick={onConnectProject}
-          >
-            <FolderPlus size={15} />
-          </button>
-        )}
-        <button
-          type="button"
-          className="icon-button sidebar-action-btn new-thread"
-          aria-label="New thread"
-          title={`New thread (${shortcutKeys(preferences.keybindings.newThread)})`}
-          aria-keyshortcuts={ariaKeyShortcuts(['new-thread'], preferences.keybindings)}
-          onClick={create}
-          disabled={!loaded || creating}
-        >
-          <SquarePen size={15} />
-        </button>
-      </div>
-      {locked && <span id={reorderPauseId} className="sr-only">{REORDER_PAUSED}</span>}
-      {/* Persistent live region: announcements must update an existing
-          element — mounting a status region is missed by some screen readers. */}
-      <div className="sr-only" role="status" aria-atomic="true">
-        {reorderNotice ?? searchStatus}
-      </div>
-      <div className="sidebar-search-meta" aria-hidden="true">{locked ? `${searchStatus} · Reordering paused` : searchStatus}</div>
-      {filter !== 'all' && (
-        <div className="sidebar-filter-chip">
-          <span>Showing {filter} threads</span>
-          <button type="button" className="icon-button" aria-label="Clear thread filter" title="Show all threads" onClick={() => setFilter('all')}><X size={12} /></button>
-        </div>
-      )}
+      <ShellSidebarChrome
+        mobile={mobile}
+        open={open}
+        layout={layout}
+        preferences={preferences}
+        searchRef={searchRef}
+        search={search}
+        setSearch={setSearch}
+        close={close}
+        toggleCollapsed={toggleCollapsed}
+        loaded={loaded}
+        creating={creating}
+        create={create}
+        settings={settings}
+        onOpenPullRequests={onOpenPullRequests}
+        onOpenUsage={onOpenUsage}
+        onConnectProject={onConnectProject}
+        filter={filter}
+        setFilter={setFilter}
+        filterMenuOpen={filterMenuOpen}
+        setFilterMenuOpen={setFilterMenuOpen}
+        locked={locked}
+        reorderPauseId={reorderPauseId}
+        reorderNotice={reorderNotice}
+        liveStatus={liveStatus}
+        searchStatus={searchStatus}
+        navigableThreads={navigableThreads}
+        focusThreadRow={focusThreadRow}
+        select={select}
+        closeThreadMenus={() => setMenuId(null)}
+      />
       <nav id="threads-nav" className="thread-list" aria-label="Threads" tabIndex={navigableThreads.length === 0 ? 0 : undefined} ref={navRef}>
         {group('pinned', 'Pinned', pinned, {
           list: 'pinned',
@@ -789,7 +738,15 @@ export function ShellSidebar({
           empty: <div className="sidebar-pinned-empty" role="note">Pin a thread from its ⋯ menu, or drag it here.</div>,
         })}
         {group('working', 'Working', working, { list: 'working' })}
-        {flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
+        {preferences.projectGrouping ? (
+          orderedRemaining.length > 0 && (
+            // Project sections nest inside the one flat drop list so drag/keyboard
+            // reorder keeps measuring the same document order across buckets.
+            <div className="thread-flat-list" data-thread-list="flat">
+              {projectBuckets.map(bucket => group(bucket.key, bucket.label, bucket.rows, { project: { name: bucket.label, projectId: bucket.projectId }, children: mergedProjectRows(bucket) }))}
+            </div>
+          )
+        ) : flatRows.length > 0 && <div className="thread-flat-list" data-thread-list="flat">{flatRows}</div>}
         {reorder.indicatorTop != null && <div className="sidebar-drop-indicator" style={{ top: reorder.indicatorTop }} aria-hidden="true" />}
         {(settled.length > 0 || settledRows.length > 0) && (
           <section className="thread-group thread-group-settled" data-thread-list="settled">

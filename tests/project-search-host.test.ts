@@ -186,10 +186,10 @@ it('stops before reading more than 32 MiB of ordinary file bytes', async () => {
   expect(vi.mocked(withPathGuard).mock.calls.filter(([paths]) => paths[0]!.leaf)).toHaveLength(32);
 });
 
-// 10k file creations plus a full scan is structurally slow on contended shared Windows runners; the timeout is calibrated accordingly.
+// 10k ordinary file creations plus a full scan are structurally slow on contended shared Windows runners; keep bounded concurrency without dropping the extra boundary file. The scan itself measured 68s on a contended Windows validation host.
 it('stops at 10,000 ordinary files, without visiting the next file', async () => {
   const f = await fixture({ now: () => 0, monotonic: () => 0 });
-  for (let batch = 0; batch < 101; batch++) await Promise.all(Array.from({ length: batch === 100 ? 1 : 100 }, (_, i) => f.write(`file-${batch * 100 + i}.txt`, '')));
+  for (let batch = 0; batch < Math.ceil(10_001 / 128); batch++) await Promise.all(Array.from({ length: Math.min(128, 10_001 - batch * 128) }, (_, i) => f.write(`file-${batch * 128 + i}.txt`, '')));
   vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
   const result = await f.search.search(f.projectId, { q: 'needle' });
   expect(result.complete).toBe(false); expect(result.issues).toContainEqual({ path: null, reason: 'file_limit' });
@@ -423,5 +423,14 @@ describe('include/exclude path filters', () => {
     expect(result.matches.every(match => match.path === 'src/needle.ts')).toBe(true);
     const unfiltered = await f.search.search(f.projectId, { q: 'needle' });
     expect(unfiltered.issues.some(issue => issue.path === 'docs/big.md' && issue.reason === 'too_large')).toBe(true);
+  });
+});
+
+describe('project search integer evidence boundaries', () => {
+  it('keeps match lines exact at the safe-integer boundary', () => {
+    const safe = Number.MAX_SAFE_INTEGER, unsafe = safe + 1;
+    const match = {path:'src/index.ts',kind:'text' as const,line:safe,column:1,preview:'hit',sha256:'a'.repeat(64)};
+    expect(searchMatchSchema.safeParse(match).success).toBe(true);
+    expect(searchMatchSchema.safeParse({...match,line:unsafe}).success).toBe(false);
   });
 });

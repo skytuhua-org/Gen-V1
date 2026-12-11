@@ -1,31 +1,22 @@
 import {expect,it} from 'vitest';
 import {useBundledBrowserServer} from './fixtures/bundled-browser-server.ts';
+import {sidebarFixtureSource} from './fixtures/sidebar-fixture-source.ts';
 import type {Page} from '@playwright/test';
 import {readFileSync} from 'node:fs';
 
-const browserFixture=useBundledBrowserServer(`
-  import React,{useRef,useState} from 'react';import {createRoot} from 'react-dom/client';
-  import {ShellSidebar} from './apps/web/src/ShellSidebar';
-  import {DesktopProvider} from './apps/web/src/desktop-context';
-  import {WorkspaceProvider} from './apps/web/src/workspace-context';
-  import {DEFAULT_PREFERENCES} from './packages/contracts/preferences';
+const browserFixture=useBundledBrowserServer(sidebarFixtureSource(`
   import {matchingThreads} from './apps/web/src/thread-search';
-  const context={windowId:'main',surface:{kind:'main'},windows:[],update:{state:'idle',message:'Up to date'}};
-  const bridge={onState:()=>()=>{},onCloseRequested:()=>()=>{},update:async()=>context.update};
   const threads=[
    {id:'t1',title:'Working item',projectId:'p',projectName:'P',status:'working',runId:'r1',createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
    {id:'t2',title:'Ready item',projectId:'p',projectName:'P',status:'ready',runId:null,createdAt:'2026-11-04T10:00:00Z',updatedAt:'2026-11-04T10:00:00Z'},
   ];
-  function Fixture(){
-   const elementRef=useRef(null),searchRef=useRef(null),[collapsed,setCollapsed]=useState(false),[search,setSearch]=useState('');
-   const layout={sidebarCollapsed:collapsed,sidebarWidth:178,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
-   const matching=matchingThreads(threads,[],search,'recent');
-   return <DesktopProvider bridge={bridge} context={context}><WorkspaceProvider value={{activeArtifactId:null,requestOpenArtifact:()=>{},closeArtifact:()=>{},rightPanelOpen:false,activeTab:'artifact',setActiveTab:()=>{}}}><div className="app-shell" data-theme="dark" data-sidebar-collapsed={collapsed}><ShellSidebar elementRef={elementRef} searchRef={searchRef} mobile={false} open layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}/></div></WorkspaceProvider></DesktopProvider>;
-  }
-  createRoot(document.getElementById('root')).render(<Fixture/>);
- `,{edgeOnWindows:true});
+ `,`
+  const [search,setSearch]=useState('');
+  const layout={sidebarCollapsed:collapsed,sidebarWidth:178,rightPanelOpen:false,rightPanelWidth:520,activeTab:'artifact',openTabs:['artifact'],activeArtifactId:null,folded:{}};
+  const matching=matchingThreads(threads,[],search,'recent');
+ `,`layout={layout} preferences={{...DEFAULT_PREFERENCES,showWorkingSection:true,panelAnimations:false}} matching={matching} selectedId="t1" loaded creating={false} search={search} setSearch={setSearch} close={()=>{}} toggleCollapsed={()=>setCollapsed(v=>!v)} setFolded={()=>{}} select={()=>{}} create={()=>{}} settings={()=>{}} presentation={async()=>true} rename={()=>{}} archive={()=>{}}`,' data-sidebar-collapsed={collapsed}'),{edgeOnWindows:true});
 async function openPage():Promise<Page>{
- const page=await browserFixture.browser.newPage();
+ const page=await browserFixture.newPage();
  await page.goto(`${browserFixture.origin}/`);
  await page.addStyleTag({content:readFileSync('apps/web/src/sidebar-context.css','utf8')});
  await page.addStyleTag({content:readFileSync('apps/web/src/styles.css','utf8')});
@@ -34,7 +25,7 @@ async function openPage():Promise<Page>{
 }
 
 it('shows visible search status and empty-state recovery for search and filter',async()=>{
- const page=await openPage();try{
+ const page=await openPage();
   const input=page.locator('input[aria-label="Search threads"]');
   await input.fill('zzzz');
   const meta=page.locator('.sidebar-search-meta');
@@ -53,11 +44,10 @@ it('shows visible search status and empty-state recovery for search and filter',
   await page.getByRole('button',{name:'Clear filter',exact:true}).click();
   expect(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Search threads');
   await expect.poll(()=>page.locator('.sidebar-filter-chip').count()).toBe(0);
- }finally{await page.close();}
 });
 
 it('uses a keyboard-operable radio filter menu with a visible selected state',async()=>{
- const page=await openPage();try{
+ const page=await openPage();
   const filter=page.getByRole('button',{name:'Filter threads',exact:true});
   expect(await filter.getAttribute('aria-haspopup')).toBe('menu');
   expect(await filter.getAttribute('aria-expanded')).toBe('false');
@@ -77,11 +67,10 @@ it('uses a keyboard-operable radio filter menu with a visible selected state',as
   await page.keyboard.press('Escape');
   await expect.poll(()=>menu.count()).toBe(0);
   expect(await page.evaluate(()=>document.activeElement?.getAttribute('aria-label'))).toBe('Filter threads');
- }finally{await page.close();}
 });
 
 it('keeps the filter chip on one line at narrow width and gates tooltip lifetime on sidebar collapse',async()=>{
- const page=await openPage();try{
+ const page=await openPage();
   const filter=page.getByRole('button',{name:'Filter threads',exact:true});
   await filter.click();
   await page.getByRole('menuitemradio',{name:'Waiting for input',exact:true}).click();
@@ -89,7 +78,6 @@ it('keeps the filter chip on one line at narrow width and gates tooltip lifetime
   await expect.poll(()=>chip.isVisible()).toBe(true);
   const metrics=await chip.evaluate(element=>{const label=element.querySelector('span')!;const box=element.getBoundingClientRect();const labelStyle=getComputedStyle(label);return {height:box.height,wrap:getComputedStyle(element).flexWrap,whiteSpace:labelStyle.whiteSpace,overflow:labelStyle.overflow};});
   expect(metrics.wrap).toBe('nowrap');expect(metrics.whiteSpace).toBe('nowrap');expect(metrics.overflow).toBe('hidden');expect(metrics.height).toBeLessThan(40);
- }finally{await page.close();}
  const app=readFileSync('apps/web/src/App.tsx','utf8');
  expect(app).toMatch(/<TooltipLayer key=\{layout\.sidebarCollapsed\?/);
 });

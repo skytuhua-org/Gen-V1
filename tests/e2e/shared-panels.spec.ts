@@ -76,23 +76,25 @@ test('directory navigation rejects a file response from the previous selection',
  await page.route('**/api/projects/project-one/files?*',route=>route.fulfill({json:{bindingId:'binding-fixture',entries:new URL(route.request().url()).searchParams.has('path')?[]:[{name:'late.txt',path:'late.txt',kind:'file'},{name:'next',path:'next',kind:'directory'}]}}));
  let pending:import('@playwright/test').Route|undefined;await page.route('**/api/projects/project-one/file?*',route=>{pending=route;});
  await page.goto('/shared-panels-check?project=1');const panel=page.getByRole('complementary',{name:'Workspace panel'});await openSurface(page,panel,'Files');
- const files=page.getByRole('navigation',{name:'Project files'});await files.getByRole('button',{name:'late.txt',exact:true}).click();await expect.poll(()=>Boolean(pending)).toBe(true);await files.getByRole('button',{name:'next',exact:true}).click();
+ const files=page.getByRole('navigation',{name:'Project files'});await files.getByRole('button',{name:'late.txt file',exact:true}).click();await expect.poll(()=>Boolean(pending)).toBe(true);await files.getByRole('button',{name:'next folder',exact:true}).click();
  await pending!.fulfill({json:{bindingId:'binding-fixture',text:'Content from the previous directory',binary:false,sha256:'a'.repeat(64)}});
  await expect(panel.locator('.live-files .panel-toolbar')).toContainText('next');await expect(panel.getByRole('region',{name:'File content'})).not.toContainText('Content from the previous directory');
 });
 
-async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean;malformedList?:boolean}={}){
+async function pullRequestFixture(page:Page,options:{gitWrite?:boolean;missingWrite?:boolean;kind?:string;dirty?:boolean;loseAcknowledgment?:boolean;gitAccessDenied?:boolean;files?:Record<string,unknown>[];runActive?:boolean;malformedList?:boolean;review?:boolean;rightPanel?:boolean}={}){
  const state={head:'a'.repeat(40),revision:'c'.repeat(64),gitWrite:options.gitWrite??true,remoteHead:'a'.repeat(40)},actions:Record<string,any>[]=[],lists:string[]=[];
  let pendingCreate:Route|undefined,pendingReview:Route|undefined,holdCreate=false,holdReview=false;
  const receipts=new Map<string,{command:Record<string,any>;receipt:unknown}>();
  const receiptFor=(command:Record<string,any>)=>({commandId:command.id,seq:1,result:command.type==='create-pr'?{url:'https://github.com/fixture/project/pull/14',repo:'fixture/project',head:command.payload.head,revision:command.payload.revision}:command.type==='review-pr'?{operationId:command.id,operation:'review-pr',state:'confirmed'}:{url:'https://github.com/fixture/project/pull/14'}});
  await page.route('**/api/bootstrap',route=>route.fulfill({json:{csrfToken:'fixture'}}));
- await page.route('**/api/projects/project-one/git?*',route=>options.gitAccessDenied?route.fulfill({status:400,json:{error:{code:'CAPABILITY_DENIED',message:'File access check failed — the folder could not be opened safely for this action'}}}):route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',...(options.missingWrite?{}:{gitWrite:state.gitWrite}),files:options.dirty?(options.files??[{path:'source.ts',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0}]):[],diff:'',stagedDiff:'',truncated:false}}));
+ await page.route('**/api/projects/project-one/git?*',route=>options.gitAccessDenied?route.fulfill({status:400,json:{error:{code:'CAPABILITY_DENIED',message:'File access check failed — the folder could not be opened safely for this action'}}}):route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',...(options.missingWrite?{}:{gitWrite:state.gitWrite}),files:options.dirty?(options.files??[{path:'source.ts',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0}]):[],diff:'',stagedDiff:'',truncated:false,...(options.review?{review:{version:1,owner:'owner-fixture'}}:{})}}));
  await page.route('**/api/projects/project-one/pull-requests?*',route=>{lists.push(route.request().url());const items=[12,13].map(number=>({number,title:'PR '+number,url:'https://github.com/fixture/project/pull/'+number,state:'OPEN'}));return route.fulfill({json:options.malformedList?{repo:'fixture/project',items:[{...items[0],foreignEvidence:true}]}:{repo:'fixture/project',items}});});
  await page.route('**/api/projects/project-one/pull-requests/*?*',route=>{const number=Number(new URL(route.request().url()).pathname.split('/').at(-1));return route.fulfill({json:{item:{number,title:'PR '+number,headRefOid:state.remoteHead,state:'OPEN',files:[],statusCheckRollup:[]},head:state.head,revision:state.revision,canReview:true}});});
  await page.route('**/api/projects/project-one/actions',async route=>{const command=route.request().postDataJSON();actions.push(command);if(command.type==='create-pr'&&holdCreate){pendingCreate=route;return;}if(command.type==='review-pr'&&holdReview){pendingReview=route;return;}if(options.loseAcknowledgment){if(!receipts.has(command.id)){receipts.set(command.id,{command,receipt:receiptFor(command)});if(receipts.size===1)return route.fulfill({status:200,contentType:'application/json',body:'{"commandId":'});}const stored=receipts.get(command.id)!;expect(command).toEqual(stored.command);return route.fulfill({json:stored.receipt});}await route.fulfill({json:receiptFor(command)});});
- await page.goto('/shared-panels-check?project=1&pr-panels='+(options.kind??'pull-request')+(options.runActive?'&run-active=1':''));
- const panel=page.getByRole('region',{name:'first PR panel',exact:true});if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeVisible();else if(options.kind!=='diff'&&!options.malformedList)await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
+ await page.goto('/shared-panels-check?project=1'+(options.rightPanel?'':'&pr-panels='+(options.kind??'pull-request'))+(options.runActive?'&run-active=1':''));
+ const panel=options.rightPanel?page.getByRole('complementary',{name:'Workspace panel',exact:true}):page.getByRole('region',{name:'first PR panel',exact:true});
+ if(options.rightPanel)await openSurface(page,panel,options.kind==='diff'?'Diff':'Pull request');
+ if(options.kind==='diff'&&!options.gitAccessDenied)await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();else if(options.kind!=='diff'&&!options.malformedList)await expect(panel.getByRole('button',{name:'#12 PR 12',exact:true})).toBeVisible();
  return{panel,state,actions,lists,get effects(){return receipts.size;},holdCreate:()=>{holdCreate=true;},holdReview:()=>{holdReview=true;},releaseCreate:async()=>{await expect.poll(()=>Boolean(pendingCreate)).toBe(true);await pendingCreate!.fulfill({json:receiptFor(pendingCreate!.request().postDataJSON())});},releaseReview:async()=>{await expect.poll(()=>Boolean(pendingReview)).toBe(true);await pendingReview!.fulfill({json:receiptFor(pendingReview!.request().postDataJSON())});}};
 }
 
@@ -216,6 +218,221 @@ test('Diff actions reject false and missing write capability while writable work
  await expect(panel.getByRole('button',{name:'Stage',exact:true})).toBeEnabled();await panel.getByRole('button',{name:'Stage',exact:true}).click();await expect.poll(()=>actions.filter(action=>action.type==='stage').length).toBe(1);expect(actions[0].payload).toMatchObject({paths:['source.ts'],expectedHead:'a'.repeat(40),revision:'c'.repeat(64)});
 });
 
+test('the All list follows staged and unstaged comparison membership',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[
+  {path:'worktree-only.ts',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('u')}}},
+  {path:'index-only.ts',index:'M',worktree:' ',staged:true,untracked:false,binary:false,added:1,removed:0,review:{staged:{fingerprint:fp('s')}}},
+  {path:'both.ts',index:'M',worktree:'M',staged:true,untracked:false,binary:false,added:2,removed:0,review:{staged:{fingerprint:fp('bs')},unstaged:{fingerprint:fp('bu')}}},
+  {path:'new.txt',index:'?',worktree:'?',staged:false,untracked:true,binary:false,added:1,removed:0},
+ ];
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ await expect(panel.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
+ await expect(panel.locator('.live-change-list')).toContainText('worktree-only.ts');
+ await expect(panel.locator('.live-change-list')).toContainText('both.ts');
+ await expect(panel.locator('.live-change-list')).toContainText('new.txt');
+ await expect(panel.locator('.live-change-list')).not.toContainText('index-only.ts');
+ await panel.getByLabel('Show staged changes',{exact:true}).check();
+ await expect(panel.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
+ await expect(panel.locator('.live-change-list')).toContainText('index-only.ts');
+ await expect(panel.locator('.live-change-list')).toContainText('both.ts');
+ await expect(panel.locator('.live-change-list')).not.toContainText('worktree-only.ts');
+ await expect(panel.locator('.live-change-list')).not.toContainText('new.txt');
+});
+
+test('tracked rows stay visible when review metadata is unavailable',async({page})=>{
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true});
+ await expect(panel.locator('.live-change-list')).toContainText('source.ts');
+ await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();
+ await expect(panel.getByRole('button',{name:'Discard changes to source.ts',exact:true})).toBeVisible();
+});
+
+test('a tracked row without per-file review metadata stays visible but cannot be marked',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[
+  {path:'tracked.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}},
+  {path:'missing-identity.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0},
+ ];
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const row=panel.locator('.live-change-list li',{hasText:'missing-identity.txt'});
+ await expect(row).toBeVisible();
+ await expect(row.getByRole('button',{name:'Stage',exact:true})).toBeVisible();
+ await expect(row.getByRole('button',{name:'Discard changes to missing-identity.txt',exact:true})).toBeVisible();
+ await expect(row.getByRole('checkbox',{name:'Mark missing-identity.txt as viewed',exact:true})).toBeDisabled();
+ await expect(row).toContainText('Review identity is unavailable.');
+});
+
+test('the right workspace panel pressed Unviewed filter uses the active treatment',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'tracked.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true,rightPanel:true});
+ const filter=panel.getByRole('button',{name:'Unviewed',exact:true});
+ await expect(filter).toBeEnabled();
+ await expect(filter).toHaveAttribute('aria-pressed','false');
+ await filter.click();
+ await expect(filter).toHaveAttribute('aria-pressed','true');
+ const pressed=await filter.evaluate(element=>{const style=getComputedStyle(element);return {backgroundColor:style.backgroundColor,color:style.color,borderColor:style.borderColor,minHeight:style.minHeight};});
+ const expected=await page.evaluate(()=>{
+  const probe=document.createElement('div');probe.style.backgroundColor='var(--selection-bg)';probe.style.color='var(--text)';probe.style.borderColor='var(--accent-fg)';document.body.append(probe);
+  const style=getComputedStyle(probe),value={backgroundColor:style.backgroundColor,color:style.color,borderColor:style.borderColor};probe.remove();return value;
+ });
+ expect(pressed.backgroundColor).toBe(expected.backgroundColor);
+ expect(pressed.color).toBe(expected.color);
+ expect(pressed.borderColor).toBe(expected.borderColor);
+ expect(pressed.minHeight).toBe('28px');
+});
+
+test('viewed marks propagate across open panels without erasing another panel’s mark',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[
+  {path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}},
+  {path:'b.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('b')}}},
+ ];
+ const{panel:first}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
+ await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(first.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+ await second.getByRole('checkbox',{name:'Mark b.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('2 of 2 viewed');
+ await expect(first.locator('.viewed-progress')).toHaveText('2 of 2 viewed');
+ await second.getByRole('checkbox',{name:'Mark a.txt as unviewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+ await expect(first.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+ await expect(first.getByRole('checkbox',{name:'Mark b.txt as unviewed',exact:true})).toBeChecked();
+});
+
+test('reopened rows fade only for a new reopening in the mounted panel',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const row=panel.locator('.live-change-list li',{hasText:'a.txt'});
+ await panel.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(panel.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await panel.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(row).toContainText('Changed since viewed');
+ await expect(row).toHaveClass(/viewed-reopened/);
+ expect(await row.evaluate(node=>getComputedStyle(node).animationName)).toBe('viewed-reopen-in');
+ state.revision='e'.repeat(64);
+ await panel.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(row).not.toHaveClass(/viewed-reopened/);
+ await page.reload();
+ await expect(panel.getByRole('button',{name:'Stage',exact:true}).first()).toBeVisible();
+ await expect(row).toContainText('Changed since viewed');
+ await expect(row).not.toHaveClass(/viewed-reopened/);
+});
+
+test('reduced motion suppresses even a newly reopened row fade',async({page})=>{
+ await page.emulateMedia({reducedMotion:'reduce'});
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const row=panel.locator('.live-change-list li',{hasText:'a.txt'});
+ await panel.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(panel.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await panel.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(row).toContainText('Changed since viewed');
+ await expect(row).toHaveClass(/viewed-reopened/);
+ expect(await row.evaluate(node=>getComputedStyle(node).animationName)).toBe('none');
+});
+
+test('a stale panel cannot reopen or erase a mark written from a refreshed panel',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await second.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await second.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(first.locator('.live-change-list')).toContainText('Changed since viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 1 viewed');
+});
+
+test('an older panel’s mark is invalidated durably and does not reappear after revert',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await second.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('a');
+ state.revision='e'.repeat(64);
+ await second.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+});
+
+test('a stale-panel mark cannot revive after the newer edit is reverted',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('b');
+ state.revision='d'.repeat(64);
+ await second.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await first.getByRole('checkbox',{name:'Mark a.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+ files[0]!.review!.unstaged!.fingerprint=fp('a');
+ state.revision='e'.repeat(64);
+ await second.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.live-change-list')).toContainText('Changed since viewed');
+});
+
+test('a failed refresh does not gain causal authority over a newer viewed mark',async({page})=>{
+ const fp=(tag:string)=>'v1:'+tag.padEnd(64,'0');
+ const files=[{path:'a.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('a')}}}];
+ const{panel:first,state}=await pullRequestFixture(page,{kind:'diff',dirty:true,files,review:true});
+ const second=page.getByRole('region',{name:'second PR panel',exact:true});
+ await expect(first.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 1 viewed');
+ let failNext=false;
+ await page.route('**/api/projects/project-one/git?*',route=>{
+  if(failNext){failNext=false;return route.fulfill({status:500,json:{error:{message:'Synthetic refresh failure'}}});}
+  return route.fulfill({json:{head:state.head,revision:state.revision,branch:'gen/review',mode:'managed',gitWrite:state.gitWrite,files,diff:'',stagedDiff:'',truncated:false,review:{version:1,owner:'owner-fixture'}}});
+ });
+ failNext=true;
+ await first.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(first.locator('.error-text[role="status"]').filter({hasText:'Synthetic refresh failure'})).toBeVisible();
+ files.push({path:'b.txt',index:' ',worktree:'M',staged:false,untracked:false,binary:false,added:1,removed:0,review:{unstaged:{fingerprint:fp('b')}}});
+ state.revision='d'.repeat(64);
+ await second.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(second.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(second.locator('.viewed-progress')).toHaveText('0 of 2 viewed');
+ await second.getByRole('checkbox',{name:'Mark b.txt as viewed',exact:true}).click();
+ await expect(second.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+ await page.waitForTimeout(100);
+ state.revision='e'.repeat(64);
+ await first.locator('button[title="Refresh the changed-file list"]').click();
+ await expect(first.locator('.review-revision')).toHaveAttribute('title',state.revision);
+ await expect(first.locator('.viewed-progress')).toHaveText('1 of 2 viewed');
+});
+
 test('PR submission rechecks the worktree before creating or reviewing',async({page})=>{
  const{panel,state,actions}=await pullRequestFixture(page);await panel.getByRole('button',{name:'New draft PR',exact:true}).click();await panel.getByRole('textbox',{name:'Title',exact:true}).fill('Stale before submit');state.revision='d'.repeat(64);await panel.getByRole('button',{name:'Create draft PR',exact:true}).click();await expect(panel.locator('.error-text[role="status"]')).toContainText('changed');expect(actions).toHaveLength(0);
  state.revision='c'.repeat(64);await panel.getByRole('button',{name:'#12 PR 12',exact:true}).click();await panel.getByRole('textbox',{name:'Review comment',exact:true}).fill('Stale review');state.gitWrite=false;await panel.getByRole('button',{name:'Approve',exact:true}).click();await expect(panel.locator('.error-text[role="status"]')).toContainText('writable');expect(actions).toHaveLength(0);await expect(panel.getByRole('textbox',{name:'Review comment',exact:true})).toHaveValue('Stale review');
@@ -240,6 +457,24 @@ test('profile sign-in works without a project and leaves the Terminal project ga
  await expect(panel.getByText('ABCD-EFGH',{exact:true})).toBeVisible();await expect(panel.getByRole('link',{name:'https://github.com/login/device',exact:true})).toHaveAttribute('href','https://github.com/login/device');await expect(panel).toContainText('Waiting for GitHub');await expect(panel).toContainText('Expires');
  await panel.getByRole('button',{name:'Copy code',exact:true}).click();expect(await page.evaluate(()=>navigator.clipboard.readText())).toBe('ABCD-EFGH');await expect(panel.getByRole('status')).toContainText('Copied');await panel.getByRole('button',{name:'Cancel sign-in',exact:true}).click();await expect.poll(()=>actions.some(item=>item.action==='cancel')).toBe(true);await expect(panel).toContainText('Sign-in cancelled');
  await openSurface(page,panel,'Terminal');await expect(panel).toContainText('Connect a project to use terminal');
+});
+test('opens the GitHub device page through the desktop bridge with no request payload',async({page,context})=>{
+ const calls:unknown[][]=[];
+ await page.exposeFunction('recordDeviceOpen',(...args:unknown[])=>{calls.push(args);});
+ await page.addInitScript(()=>{
+  const desktop=window as unknown as {harnessDesktop:{openGitHubDevice:(...args:unknown[])=>Promise<void>};recordDeviceOpen:(...args:unknown[])=>Promise<void>};
+  desktop.harnessDesktop={openGitHubDevice:(...args)=>desktop.recordDeviceOpen(...args)};
+ });
+ // Even on the pinned baseline, keep the ordinary device link click offline.
+ await context.route('https://github.com/login/device',route=>route.fulfill({body:'Synthetic device page'}));
+ const {panel}=await profileAuthFixture(page);
+ await panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();
+ const link=panel.getByRole('link',{name:'https://github.com/login/device',exact:true});
+ await expect(link).toHaveAttribute('referrerpolicy','no-referrer');
+ await link.focus();
+ await page.keyboard.press('Enter');
+ await expect.poll(()=>calls).toEqual([[]]);
+ expect(context.pages()).toHaveLength(1);
 });
 test('cancelled profile sign-in ignores an authenticated stale poll response',async({page})=>{
  const host=await profileAuthFixture(page);host.holdPoll();await host.panel.getByRole('button',{name:'Sign in to GitHub',exact:true}).click();await expect.poll(()=>host.actions.some(item=>item.action==='poll')).toBe(true);await host.panel.getByRole('button',{name:'Cancel sign-in',exact:true}).click();await host.releasePoll();await expect(host.panel).toContainText('Sign-in cancelled');await expect(host.panel).not.toContainText('stale-user');
@@ -357,7 +592,7 @@ test('Add surface distinguishes open tabs from the Usage dialog action', async (
  await expect(opened).toHaveAttribute('aria-selected','true');
  await expect(opened).toBeFocused();
  await expect(opened).toHaveAttribute('title','Terminal');
- await expect(opened).toHaveAttribute('aria-description','Terminal tab — press Delete to close');
+ await expect(opened).toHaveAttribute('aria-description','Terminal tab. Press Delete to close');
  await expect(panel.getByRole('button',{name:'Close Terminal tab',exact:true})).toHaveAttribute('title','Close Terminal tab');
  await panel.getByRole('tab',{name:'Artifact',exact:true}).click();
  await panel.getByRole('button',{name:'Add surface',exact:true}).click();

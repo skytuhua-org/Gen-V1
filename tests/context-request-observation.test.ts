@@ -61,6 +61,39 @@ it('only projects minimal, current request observations under the host flag', as
   expect(JSON.stringify(store.eventsAfter(0))).not.toContain('synthetic private text');
 });
 
+
+it('retains a background review model observation after the foreground owner settles', async () => {
+  let callbacks!: RuntimeCallbacks;
+  const runtime: RuntimeAdapter = { configure: next => { callbacks = next; }, models: async () => [],
+    start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {},
+    history: async () => [], dispose: async () => {} };
+  cleanup.push(async () => { __setCapabilityFlagForTests('models.requestMetricsV1', undefined); });
+  const source = {
+    runtime: { sourceBusy: false, reviewBusy: false, cancelBackground: async () => {}, sourceRequest: async () => { throw new Error('unused'); } },
+    library: { initialize: async () => {}, command: async () => { throw new Error('unused'); }, view: async () => { throw new Error('unused'); }, proposal: async () => { throw new Error('unused'); }, refresh: async () => {} },
+  };
+  const { store } = serviceTestFixture('m04-background-observation-', { runtime, serviceOptions: { source: source as never }, removeRoot: true, removeRootRetries: 5, cleanup });
+  const ctx = { threadId: 'thread', runId: 'run', epoch: 4 };
+  store.internal('fixture', ctx.threadId, () => store.put('thread', ctx.threadId, ctx.threadId, {
+    id: ctx.threadId, epoch: ctx.epoch, runId: ctx.runId, title: 'Fixture', status: 'working',
+  }));
+  __setCapabilityFlagForTests('models.requestMetricsV1', true);
+  callbacks.onEvent({ ...ctx, type: 'settled', aborted: false, sourceCleanupPending: true });
+  const observation: ModelRequestObservationV1 = {
+    version: 1, requestId: 'background-review-request',
+    owner: { ...ctx, sequence: 3, inputIds: [], phase: 'background' },
+    binding: { providerId: 'test', modelId: 'test/model', accountId: null },
+    timings: { queued: 1, acquired: 2, runtimeReady: 3, requestSent: 4, firstProviderDelta: 5, firstPublicDelta: null, settled: 6, teardownConfirmed: 7 },
+    usage: { inputTokens: 20, outputTokens: 3, cacheReadTokens: null, cacheWriteTokens: null, cost: null },
+    usageConvention: 'provider-reported', measurementSource: 'hermes-broker', outcome: 'completed',
+  };
+  callbacks.onEvent({ ...ctx, type: 'model.observation', observation });
+  expect(store.all('modelRequest', ctx.threadId)).toEqual([expect.objectContaining({ value: observation })]);
+  callbacks.onEvent({ ...ctx, epoch: ctx.epoch + 1, type: 'model.observation', observation });
+  callbacks.onEvent({ ...ctx, type: 'usage', usage: { inputTokens: 999 } });
+  expect(store.all('modelRequest', ctx.threadId)).toHaveLength(1);
+});
+
 it('spills only large catalog results and retrieves the exact range under the same live owner', async () => {
   const runtime: RuntimeAdapter = { configure: () => {}, models: async () => [], start: async () => {},
     followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
@@ -670,11 +703,11 @@ it('rejects a queued draft generation that changes before the native commit gate
 
 it('returns the same admitted compaction through authenticated HTTP and exposes its measured result', async () => {
   const f = await ownedCompactionFixture(), {buildServer} = await import('../apps/server/server.ts');
-  const app = await buildServer(f.service, {port: 4317, dev: false});
+  const app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)});
   try {
     const host = {host: '127.0.0.1:4317'};
     expect((await app.inject({method: 'POST', url: '/api/commands', headers: host, payload: f.command})).statusCode).toBe(401);
-    const bootstrap = await app.inject({url: '/api/bootstrap', headers: host});
+    const bootstrap = await app.inject({url: '/api/bootstrap', headers: {...host, 'x-harness-launch': 'a'.repeat(64)}});
     const headers = {...host, cookie: String(bootstrap.headers['set-cookie']).split(';')[0], 'x-harness-csrf': bootstrap.json().csrfToken};
     const first = await app.inject({method: 'POST', url: '/api/commands', headers, payload: f.command});
     expect(first.statusCode).toBe(200);
@@ -687,6 +720,11 @@ it('returns the same admitted compaction through authenticated HTTP and exposes 
   } finally {await app.close();}
 });
 
+async function expectCompactionRefused(f:Awaited<ReturnType<typeof ownedCompactionFixture>>){
+  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
+  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+}
+
 it.each(['silent', 'settled without compaction', 'failed', 'receipt without host admission'] as const)('rejects a %s native result', async result => {
   const f = await ownedCompactionFixture();
   vi.mocked(f.runtime.compactProtected!).mockImplementation(async (ctx, _path, _model, _account, envelope) => {
@@ -694,8 +732,7 @@ it.each(['silent', 'settled without compaction', 'failed', 'receipt without host
     if (result === 'failed') f.callbacks().onEvent({...ctx, type: 'error', message: 'Native compaction failed'});
     return result === 'receipt without host admission' ? nativeProof(envelope) : undefined as unknown as NativeCompactionReceiptV1;
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
   expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 1});
 });
 
@@ -726,8 +763,7 @@ it.each(['threadId', 'runId', 'epoch', 'workspaceId', 'generation', 'instruction
       expect(() => f.callbacks().onCompactionCommit!(request)).toThrow(expect.objectContaining({code: 'HERMES_COMPACTION_OWNER'}));
       return nativeProof(envelope);
     });
-    await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-    expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+    await expectCompactionRefused(f);
   });
 
 it('does not share mutable expected owner or source identity with the adapter', async () => {
@@ -738,8 +774,7 @@ it('does not share mutable expected owner or source identity with the adapter', 
     expect(() => f.callbacks().onCompactionCommit!(commitRequest(envelope))).toThrow(expect.objectContaining({code: 'HERMES_COMPACTION_OWNER'}));
     return nativeProof(envelope);
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
 });
 
 it.each(['run', 'epoch', 'workspace', 'generation', 'instruction', 'registry', 'decision', 'approval', 'work', 'flag'] as const)
@@ -794,8 +829,7 @@ it.each(['selected content', 'capture record', 'explicit choice'] as const)('ref
     });
     return f.confirm(ctx, envelope);
   });
-  await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-  expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+  await expectCompactionRefused(f);
 });
 
 it('uses an older input recovery choice only after delivery and keeps the explicitly retained source version', async () => {
@@ -821,8 +855,7 @@ it.each([{archiveRef: null}, {archiveSha256: null}, {afterBytes: 20000}, {afterB
     vi.mocked(f.runtime.compactProtected!).mockImplementation(async (_ctx, _path, _model, _account, envelope) => {
       f.callbacks().onCompactionCommit!(commitRequest(envelope)); return {...nativeProof(envelope), ...patch};
     });
-    await expect(f.service.command(f.command)).rejects.toMatchObject({code: 'COMPACTION_FAILED'});
-    expect(f.store.all('compactionUsage', f.threadId)).toEqual([]);
+    await expectCompactionRefused(f);
     expect(f.store.get('requestContextGeneration', f.threadId)).toEqual({generation: 1});
   });
 

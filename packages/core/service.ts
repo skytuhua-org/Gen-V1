@@ -1,25 +1,26 @@
-import {attestVerificationArtifacts} from './verification-artifacts.ts';
+import { storeThreadAttachment } from './generated-images.ts';
 import { AttentionRepository } from "./attention.ts";
 import type { ForegroundProcessTimeoutDecision, ForegroundProcessTimeoutOffer } from '../capabilities/process.ts';
 import { randomUUID, createHash } from "node:crypto";
 import { isDeepStrictEqual } from 'node:util';
-import { MODEL_ONLY_MAX_PROMPT_BYTES } from '../runtime/model-only.ts';
+import { MODEL_ONLY_MAX_PROMPT_BYTES, assertEnhanceModel } from '../runtime/model-only.ts';
 import type { ContextRequestObservationV1 } from '../contracts/request-context.ts';
 import { ServiceContextResults, type ModelResultSelection } from './service-context-results.ts';
-import { scanExecutionOperations, storedExecutionOperation, storedExecutionResources, storedExecutionTaskMemories, storedExecutionThread } from './execution-context-state.ts';
+import { scanExecutionOperations, storedExecutionOperation, storedExecutionThread } from './execution-context-state.ts';
 import { storedAuthorityResource } from './authority-entity-state.ts';
 import { createContextResultLineage } from './context-result-lineage.ts';
 import { contextResultReadArgs } from './context-result-tool.ts';
 import { projectHostRequest } from './host-context-projection.ts';
-import { withApprovedProjectContext } from './approved-project-context.ts';
+import { withApprovedProjectContext, withIdleApprovedProjectContext } from './approved-project-context.ts';
 import type {AccountAuthTarget} from '../contracts/authentication.ts';
 import {privateFamilyForBinding} from '../workspace/git-storage.ts';
-import { storedWorkspaceBinding, storedWorkspaceProject, storedWorkspaceProjectRoot } from '../workspace/workspace-custody-state.ts';
+import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
+import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
-import { mkdir, writeFile, stat, open, type FileHandle } from "node:fs/promises";
-import { lstatSync, realpathSync, openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
-import { basename, join, relative, resolve, sep } from "node:path";
-import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
+import { stat, open, unlink, type FileHandle } from "node:fs/promises";
+import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
+import { basename, relative, sep } from "node:path";
+import { Store, digest } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
 import { assertNotStorage, canonical, inside } from "./security.ts";
 import { withResourceGrant, readResourceGrant } from "./file-access.ts";
@@ -27,16 +28,18 @@ import { admitSchema, validateJson, widgetDefinition, GENERATED_APPS_ENABLED } f
 import { patchSpec, protectedFingerprint } from "./presentation.ts";
 import { admitArtifactContents } from "./ui-admission.ts";
 import { changeTaskMemory, taskMemories, taskMemoryContext } from './task-memory.ts';
+import { capturePersonalInstructionsSync, writePersonalInstructions } from './personal-instructions.ts';
 import { discoverCapabilities } from './discovery.ts';
 import { inspectTask } from './task-inspection.ts';
 import {PlanningCoordinator} from './planning.ts';
 import {AgentWorkCoordinator} from './agent-work.ts';
-import type {AgentInputV1,AgentWorkV1} from '../contracts/agent-work.ts';
+import type {AgentWorkV1} from '../contracts/agent-work.ts';
 import {PlanExtensionStore} from './plan-extension.ts';
 import {PLAN_RUNTIME_GUIDANCE,PLAN_RUNTIME_GUIDANCE_COMPACT} from './planning-tools.ts';
 import type {CanonicalPlanJobProvider} from './plan-timeline.ts';
 import {SideRuntime} from './side-runtime.ts';
 import {ComposerPredictions,predictionContext,type PredictionBasis,type PredictionRequest} from './composer-prediction.ts';
+import {ComposerEnhance,type EnhanceBasis,type EnhanceRequest,type EnhanceResult} from './composer-enhance.ts';
 import {PlanningQuestionSchema} from '../contracts/planning-question.ts';
 import { getPreferences, mergePreferences } from "../contracts/preferences.ts";
 import {accountResolver,assertAccountAvailable,changeAccount,modelProvider,sweepStaleAccountLeases} from './accounts.ts';
@@ -45,24 +48,28 @@ import {ServiceResources} from './service-resources.ts';
 import {applySkillOperations,curateSkills,decideSkillProposal,setSkillFlags,skillIndex} from './skills.ts';
 import {ServiceSkills} from './service-skills.ts';
 import {LearningCoordinator,type LearningJob,type LearningOutcome,type LearningToolResult} from './learning.ts';
+import {HookRunner} from './hook-runner.ts';
+import {hookSettingsFor} from './hook-settings.ts';
+import type {Hook,HookEvent,HookRunRecord} from '../contracts/hooks.ts';
+import type {ProjectSummary} from '../contracts/workspace.ts';
 import {LEARN_REQUEST,searchSessions} from './learning-context.ts';
 import type {SkillActor} from '../contracts/skills.ts';
 import type {HermesEvent} from '../runtime-hermes/client.ts';
 import type {HermesRuntime} from '../runtime-hermes/index.ts';
 import type {HermesSourceLibrary} from '../runtime-hermes/library.ts';
 import type {ApprovedWriteOrigin,CompletedWriteReceipt,WriteHookDiagnostic} from '../contracts/index.ts';
-import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
+import { HarnessError, EMPTY_USAGE, normalizeThreadTitle, type ArtifactRecord, type CompactionOutcomeV1, type DataRecord, type HostCommand, type InputRequest, type NativeAttemptUsageV1, type Message, type Operation, type ResourceGrant, type RunContext, type CommandReceipt, type RuntimeAdapter, type RuntimeEvent, type RuntimeUsage, type Snapshot, type StartRun, type SurfaceSpec, type Thread, type ToolCall, type TurnOutcome, type TurnTimingV1, type UserStateRecord } from "../contracts/index.ts";
 import { hostFlagEnabled } from "./host-flags.ts";
 import { OperationProjectTrustHost } from './operation-project-trust.ts';
 import { OperationExecutionAdviceHost } from './operation-execution-advice.ts';
-import { computeAssessment, observationMatchesThreadOwner, SecurityFindingLedger } from "./verification-gate.ts";
-import { assertVerificationSourceRoot, readVerificationSourceCut } from "./project-verification.ts";
+import { SecurityFindingLedger } from "./verification-gate.ts";
+import { assertVerificationSourceRoot } from "./project-verification.ts";
 import { VerificationWorkflow, isVerificationOperation, type VerificationReadBasis } from "./verification-workflow.ts";
 import { VerificationQa, type VerificationQaRuntimeFactory } from "./verification-qa.ts";
 import { VerificationRepair, type PreparedRepair } from "./verification-repair.ts";
 import { verificationPanelModel, type VerificationPanelModel } from "./verification-read-models.ts";
 import type { VerificationExecutorFactory } from "./verification-executor.ts";
-import { verificationDeclarationV1Schema, securityFindingV1Schema, type CheckObservationV1, type DeliverableAssessmentV1, type VerificationDeclarationV1, type VisualObservationV1 } from "../contracts/verification.ts";
+import { verificationDeclarationV1Schema, securityFindingV1Schema } from "../contracts/verification.ts";
 const securityFindingInput = securityFindingV1Schema.omit({ updatedAt: true });
 const modelResultSelections: ReadonlyMap<string, ModelResultSelection> = new Map<string, ModelResultSelection>([
   ['repository_read', { kind: 'code', lines: { start: 1, count: 20 } }],
@@ -74,7 +81,7 @@ const modelResultSelections: ReadonlyMap<string, ModelResultSelection> = new Map
   ['pdf_inspect', { kind: 'pdf' }],
 ]);
 import type { ToolEffectRecord, ToolOwner } from "../contracts/tool-effects.ts";
-import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1 } from "../contracts/model-request.ts";
+import { MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema } from "../contracts/model-request.ts";
 import type { AttemptUsageInputV1 } from '../contracts/token-efficiency.ts';
 import { TaskAttemptEvidenceLog, modelAttemptDigest } from '../runtime/request-metrics.ts';
 import { resolveNewTaskProfile } from '../runtime/request-scheduler.ts';
@@ -87,21 +94,23 @@ import { ToolProgramHost, type ToolProgramHostOptions } from './tool-program-hos
 import { PROGRAM_TOOL_NAMES } from './tool-program-tools.ts';
 import { capabilityEnabled } from "./capability-flags.ts";
 import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-journal.ts";
+import { dependencyScopeKey, readFreshScanResult } from "../workspace/dependency-scan.ts";
 import { CheckpointService } from "../workspace/checkpoints.ts";
-import { RequestContextCustody, REQUEST_PREPARATION_LIMITS, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
-import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
+import { ServiceRequestContext } from './service-request-context.ts';
+import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
+import { ServiceCompactionCustody } from './service-compaction.ts';
 import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
-import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
-import type { NativeCompactionAdmissionV1, NativeCompactionAckV1, NativeCompactionReceiptV1 } from '../contracts/native-compaction.ts';
-import { nativeContextProjectionSchema, inferenceBudgetSchema, INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1, type RequestContextV1 } from '../contracts/request-context.ts';
-import {SourceWorkbench, latestStoredRequestContextReceipt, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
+import { nativeContextProjectionSchema, inferenceBudgetSchema, INPUT_BATCH_LIMIT, type InferenceAdmissionV1, type RequestPreparationV1 } from '../contracts/request-context.ts';
+import {SourceWorkbench, type PreparedSourceContext, type WorkbenchQueuedInput} from './source-workbench.ts';
 import {BrowserConsentHost, hostControlDriverRegistry} from './browser-consent.ts';
 import {ControlRuntime} from './control-runtime.ts';
+import {ServiceControlFacade, controlThreadOwner} from './service-control.ts';
+import {ServiceCompletion, type CompletionEvidence} from './service-completion.ts';
 import type {ControlDriverOperations} from './desktop-control.ts';
-import {controlTargetIdentityV1Schema, controlModeSchema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
+import {controlTargetIdentityV1Schema, type ControlDriverRegistrationV1} from '../contracts/interactive-control.ts';
 import {hostname} from 'node:os';
-import {sourceRefsV1Schema, sendModeV1Schema, WORKBENCH_LIMITS, type SendModeV1} from '../contracts/source-selection.ts';
+import {sourceRefsV1Schema, sendModeV1Schema, type SendModeV1} from '../contracts/source-selection.ts';
 import {CI_FAILURE_LIMITS, CiFailureSendV1, ciFailureEvidenceBlock, type CiFailureReport, type CiStoredFailure} from '../contracts/ci-failures.ts';
 import {ProjectMemoryHost} from './project-memory-host.ts';
 import {projectMemoryAuxiliaryRecoveryRows} from './project-memory.ts';
@@ -119,12 +128,6 @@ import type {BackgroundWorkKind} from '../contracts/background-work.ts';
 type Outbox = WorkbenchQueuedInput & {messageId?:string;completedWrite?:CompletedWriteReceipt;hookClaimed?:boolean;hookDiagnostic?:WriteHookDiagnostic;sendMode?:SendModeV1;ciFailure?:CiStoredFailure};
 type Lease = { id: string; threadId: string; clientId: string; fields: string[]; expiresAt: number };
 type FinishRecord = { inputIds: string[]; invalidated?: boolean; [key: string]: unknown };
-type CompletionEvidenceFailure = 'changed' | 'unreadable' | 'invalid' | 'unavailable';
-type CompletionEvidence = {
-  declarationDigest: string;
-  cut: Awaited<ReturnType<typeof readVerificationSourceCut>> | null;
-  failure: CompletionEvidenceFailure | null;
-};
 const text = (p: Record<string, unknown>, key: string, max = 128 * 1024): string => {
   if (typeof p[key] !== "string" || !(p[key] as string).trim() || Buffer.byteLength(p[key] as string) > max) throw new HarnessError("INVALID_INPUT", key + " must be a nonempty string within its size limit");
   return p[key] as string;
@@ -134,6 +137,7 @@ const object = (value: unknown): Record<string, unknown> => {
   return value as Record<string, unknown>;
 };
 const now = () => new Date().toISOString();
+const finiteTokenCount = (value: unknown): number | null => typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null;
 const boundedReadError = () => new Error('File changed or exceeded its byte limit.');
 async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<{bytes: Buffer; info: BigIntStats}> {
   const info = await file.stat({ bigint: true });
@@ -148,11 +152,6 @@ async function readOpenFileBounded(file: FileHandle, maxBytes: number): Promise<
   const finalInfo = await file.stat({ bigint: true });
   if (length !== size || finalInfo.dev !== info.dev || finalInfo.ino !== info.ino || finalInfo.size !== info.size) throw boundedReadError();
   return { bytes: bytes.subarray(0, length), info };
-}
-async function readPathBounded(path: string, maxBytes: number): Promise<Buffer> {
-  const file = await open(path, 'r');
-  try { return (await readOpenFileBounded(file, maxBytes)).bytes; }
-  finally { await file.close(); }
 }
 function readFileSyncBounded(path: string, maxBytes: number): Buffer {
   const fd = openSync(path, 'r');
@@ -201,7 +200,11 @@ export interface ServiceOptions {
    review(workId:string):Promise<unknown>;
    release(input:{workId:string;confirm:string;expectedRevision:number}):Promise<unknown>;
   };
-  predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
+  predictionRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;enhanceRuntimeFactory?:()=>RuntimeAdapter|Promise<RuntimeAdapter>;learningRuntimeFactory?:(job:LearningJob)=>RuntimeAdapter|Promise<RuntimeAdapter>;
+  /** Periodic durable retention wiring. Host constructor only; never a user
+   * preference. intervalMs defaults to one hour; keepEvents/maxBatches bound
+   * each cadence so a tick never performs unbounded work. */
+  retentionSweep?:{intervalMs?:number;keepEvents?:number;maxBatches?:number};
   prepareWorkspace?:(thread:Thread)=>Promise<void>;
   /** M18: resolve a cached CI failure report for a project-bound thread (host-owned). */
   ciFailureReport?:(projectId:string,threadId:string,reportId:string)=>Promise<CiFailureReport>;
@@ -244,12 +247,15 @@ export class Service {
   readonly sourceWorkbench: SourceWorkbench;
   readonly controlConsent: BrowserConsentHost;
   readonly controlRuntime: ControlRuntime;
+  private readonly controlFacade: ServiceControlFacade;
+  private readonly completion: ServiceCompletion;
   private readonly controlDevice: { deviceId: string; sessionId: string };
   readonly research:PersonalResearchRepository;
   readonly planning: PlanningCoordinator;
   readonly agentWork: AgentWorkCoordinator;
   readonly planExtensions: PlanExtensionStore;
   readonly learning:LearningCoordinator;
+  readonly hookRunner: HookRunner;
   readonly backgroundWork:BackgroundWorkCoordinator;
   readonly intake:ExternalIntakeCoordinator;
   private aborts = new Map<string, AbortController>();
@@ -272,16 +278,16 @@ export class Service {
   private readonly skills:ServiceSkills;
   private learningSupported:boolean;
   private lastActivity=Date.now();
-  private readonly compactionRegistry = createCompactionCandidateRegistry();
-  private readonly compactionInflight = new Map<string, Promise<void>>();
+  private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
+  private readonly compactionOutcomeEnds = new Map<string, string>();
+  private readonly compactionCustody: ServiceCompactionCustody;
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
-  private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
-  private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
-  private readonly compactionModelOwners = new Map<string, {ctx: RunContext; candidateId: string; ownerKey: string; binding: CompactionAttemptRecord['metadata']['binding']}>();
   private curatorTimer:ReturnType<typeof setInterval>;
+  private retentionTimer?:ReturnType<typeof setInterval>;
 
   private readonly source?:SourceIntegration;
   private readonly predictions:ComposerPredictions;
+  private readonly enhance:ComposerEnhance;
   private predictionMutations=0;
   private readonly deliveries=new Map<string,Promise<void>>();
   private readonly messageAdmissions=new Map<string,{commitment:string;work:Promise<CommandReceipt>}>();
@@ -400,9 +406,9 @@ export class Service {
     return this.contextResultsHost.deliver(value, publicCatalog, thread, assertCurrent, lineage, selection);
   }
   private readonly requestCustody:RequestContextCustody;
-  private readonly inferenceOwners = new Map<string, { ctx: RunContext; basis: string; sequence: number }>();
+  private readonly requestContext:ServiceRequestContext;
+  private get inferenceOwners(){return this.requestContext.inferenceOwners;}
   private readonly requestRegistryDigest=digest(buildToolRegistry());
-  private requestPreparationWork=0;
   private readonly memory:ServiceMemory;
   private get memoryHostInstance(){return this.memory.memoryHostInstance;}
   private readonly hostOperationExecutors:ReadonlyMap<string,HostOperationExecutor>;
@@ -411,11 +417,16 @@ export class Service {
     if(hostExecutors.length>32||hostExecutors.some(([kind,executor])=>!/^integration\.[a-z][a-z0-9._-]{0,79}$/.test(kind)||typeof executor!=='function'))
       throw new HarnessError('INVALID_HOST_OPERATION','Host operations require explicit integration executor bindings.');
     this.hostOperationExecutors=new Map(hostExecutors);
-    this.requestCustody=new RequestContextCustody(store,{
+    this.requestContext=new ServiceRequestContext({
+      store,runtime,requestRegistryDigest:()=>this.requestRegistryDigest,isClosing:()=>this.closed||this.updateClosing,
+      thread:id=>this.thread(id),assertRun:ctx=>this.assertRun(ctx),binding:(thread,providerId)=>this.binding(thread,providerId),
+      planningInspect:id=>this.planning.inspect(id),source:()=>this.source,
+    },{
       prepare:async(preparation,prompt)=>{await options.requestContextHooks?.prepare?.(preparation,prompt);if(capabilityEnabled('memory.projectV1'))await this.memoryHost().prepare(preparation,prompt);},
       finalize:async(preparation,input)=>{const memory=this.memoryHostInstance?await this.memoryHostInstance.finalize(preparation,input):{sources:[]},extra=await options.requestContextHooks?.finalize?.(preparation,input);return{sources:[...memory.sources,...(extra?.sources??[])],assertCurrent:()=>{memory.assertCurrent?.();extra?.assertCurrent?.();}};},
       released:(preparation,reason)=>{this.memoryHostInstance?.released(preparation,reason);options.requestContextHooks?.released?.(preparation,reason);},
-    });
+    },options);
+    this.requestCustody=this.requestContext.custody;
     this.controlConsent = new BrowserConsentHost(store, {
       registry: hostControlDriverRegistry,
       isGrantAttached: grant => this.controlRuntime.ownsGrant(grant),
@@ -424,8 +435,14 @@ export class Service {
     this.controlRuntime = new ControlRuntime(store, this.controlConsent, { registry: hostControlDriverRegistry, device: this.controlDevice, artifactRoot: store.dataDir, currentOwner: threadId => {
       if (this.closed) return null;
       const thread = store.get<Thread>('thread', threadId);
-      return thread && !store.get('archivedThread', threadId) ? this.controlOwner(thread) : null;
+      return thread && !store.get('archivedThread', threadId) ? controlThreadOwner(thread) : null;
     } });
+    this.controlFacade = new ServiceControlFacade({
+      isClosed: () => this.closed,
+      thread: threadId => this.thread(threadId),
+      controlRuntime: this.controlRuntime,
+      controlConsent: this.controlConsent,
+    });
     this.sourceWorkbench = new SourceWorkbench(store, requestId => this.requestCustody.release(requestId, 'cancelled'), {
       requestContextEnabled: () => this.requestContextEnabled(),
       readVerificationCurrent: async threadId => this.readVerificationBasis(threadId),
@@ -458,13 +475,22 @@ export class Service {
     this.verification=new VerificationWorkflow(store,options.verificationExecutor,undefined,this.verificationEffects);
     this.verificationRepair=new VerificationRepair(store,this.verification,this.verificationEffects);
     this.verificationQa=new VerificationQa({store,work:()=>this.agentWork,runtimeFactory:options.verificationQaRuntimeFactory});
+    this.completion = new ServiceCompletion({
+      store,
+      assertRun: ctx => this.assertRun(ctx),
+      hasGate: threadId => this.hasGate(threadId),
+      readVerificationBasis: threadId => this.readVerificationBasis(threadId),
+      privateArgumentCommitment: call => this.effects.privateArgumentCommitment(call),
+    });
     this.programHost = new ToolProgramHost(store, { authority: this.authority, effects: this.effects,
       currentOwner: id => this.programOwner(id), retainedOwner: owner => this.assertRetainedProgramOwner(owner),
       executeRead: (call, owner, signal) => this.executeProgramRead(call, owner, signal) }, options.toolPrograms);
     this.source=options.source;
     this.research=new PersonalResearchRepository(store,{assertHostActive:()=>{if(this.closed||this.updateClosing)throw new HarnessError('HOST_CLOSING','Gen is closing. Saved work is retained.');}});
     this.predictions=new ComposerPredictions({factory:()=>{if(!options.predictionRuntimeFactory)throw new HarnessError('PREDICTION_UNAVAILABLE','Composer predictions are unavailable in this host.');return options.predictionRuntimeFactory();},current:id=>this.predictionBasis(id)});
-    this.planning=new PlanningCoordinator({store,assertRun:ctx=>this.assertRun(ctx),domainContext:(ctx,signal)=>this.context(ctx.threadId,signal,undefined,ctx),runtimeFactory:options.planningRuntimeFactory,canonicalJobs:options.canonicalPlanJobs,observeTool:(call,parent,execute)=>{this.effects.assertAdmissionsEnabled();return this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:parent,thread:this.thread(parent.threadId),role:"planning_child"},execute):execute();}});
+    this.hookRunner=new HookRunner(hookSettingsFor(store.dataDir),{onRecord:(hook,record,threadId)=>this.recordHookActivity(hook,record,threadId)});
+    this.planning=new PlanningCoordinator({store,assertRun:ctx=>this.assertRun(ctx),domainContext:(ctx,signal)=>this.context(ctx.threadId,signal,undefined,ctx),runtimeFactory:options.planningRuntimeFactory,canonicalJobs:options.canonicalPlanJobs,observeTool:(call,parent,execute)=>{this.effects.assertAdmissionsEnabled();const parentThread=this.thread(parent.threadId),hooked=()=>this.hookRunner.aroundTool(call.name,this.hookToolPayload(call,parent,parentThread),this.aborts.get(parent.threadId)?.signal??new AbortController().signal,execute);return this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:parent,thread:parentThread,role:"planning_child"},hooked):hooked();}});
+    this.enhance=new ComposerEnhance({factory:()=>{if(!options.enhanceRuntimeFactory)throw new HarnessError('ENHANCE_UNAVAILABLE','Composer enhancement is unavailable in this host.');return options.enhanceRuntimeFactory();},basis:input=>this.enhanceBasis(input)});
     // M09: typed multi-agent work. CODE_WORKTREE is available only through
     // constructor-injected exact managed-child proof/effect bindings; tests or
     // hosts without those bindings keep the role unavailable. PLAN_READ and
@@ -489,7 +515,16 @@ export class Service {
       },
       runtimeFactory:(work,spec)=>work.role==='QA'?this.verificationQa.child(work,spec):options.agentWorkRuntimeFactory?.(work,spec)??{supportsLiveSteer:false,send:async()=>{throw new HarnessError('RUNTIME_FAILURE','No typed agent-work runtime is registered on this host.');},cancel:async()=>{},dispose:async()=>{}}});
     if(options.captureModelAttemptUsage===true)this.modelAttemptEvidence=new TaskAttemptEvidenceLog(store);
-    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.commitNativeCompaction(request) });
+    this.compactionCustody=new ServiceCompactionCustody({
+      store,runtime,sourceWorkbench:this.sourceWorkbench,contextAuxiliary:this.contextAuxiliary,aborts:this.aborts,
+      isClosed:()=>this.closed,thread:id=>this.thread(id),assertNoOtherRun:id=>this.assertNoOtherRun(id),
+      requestBasis:(thread,modelId,thinkingLevel)=>this.requestBasis(thread,modelId,thinkingLevel),
+      binding:(thread,providerId)=>this.binding(thread,providerId),
+      memoryRequirement:async threadId=>this.memoryHost().requirement(threadId),
+      retainController:control=>this.retainController(control),releaseController:(threadId,control)=>this.releaseController(threadId,control),
+      runtimeFailure:(ctx,error)=>this.runtimeFailure(ctx,error),background:promise=>this.background(promise),deliverOutbox:threadId=>this.deliverOutbox(threadId),
+    });
+    runtime.configure({ ...(this.modelAttemptEvidence&&{onAttemptUsage:(receipt:AttemptUsageInputV1)=>this.recordTaskAttemptUsage(receipt),onNativeAttemptUsage:(ctx:RunContext,receipt:NativeAttemptUsageV1)=>this.recordNativeTaskAttemptUsage(ctx,receipt)}), onEvent: event => {this.compactionCustody.recordCompactionModelObservation(event);this.onRuntimeEvent(event);}, onTool: (call, ctx) => this.runTool(call, ctx, true), onMemoryCheckpoint: request => this.memoryHost().checkpoint(request,()=>{this.assertRun(request.ctx);}), onBeforeInference: request => this.beforeInference(request), onCompactionCommit: request => this.compactionCustody.commitNativeCompaction(request) });
     this.sideRuntime=new SideRuntime(options.sideRuntimeFactory??(()=>import('../runtime/index.ts').then(({createRuntime})=>createRuntime({dataDir:store.dataDir,accounts:accountResolver(store)}))),{onEvent:event=>this.onRuntimeEvent(event),onTool:(call,ctx)=>this.tool(call,ctx)});
     this.learningSupported=Boolean(options.source||options.learningRuntimeFactory);
     this.learning=new LearningCoordinator({factory:job=>{if(!options.learningRuntimeFactory)throw new HarnessError('LEARNING_UNAVAILABLE','Automatic reviews are unavailable in this host.');return options.learningRuntimeFactory(job);},tool:(call,job,reads)=>this.effectFlags.enabled("audit.effectsV1")||this.effectFlags.enabled("security.authorityV1")?this.effects.invoke({call,ctx:{threadId:job.source.threadId},thread:this.thread(job.source.threadId),role:"learning"},async()=>this.learningTool(call,job,reads)) as Promise<LearningToolResult>:this.learningTool(call,job,reads),result:(job,outcome)=>this.learningResult(job,outcome)});
@@ -538,6 +573,18 @@ export class Service {
       releaseRequest:requestId=>this.requestCustody.release(requestId,'cancelled'),
     },{extractionFactory:options.memoryExtractionRuntimeFactory,extractionAdmission:options.memoryExtractionAdmission,extractionTimeoutMs:options.memoryExtractionTimeoutMs});
     this.curatorTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.curateIdle();},60_000);this.curatorTimer.unref();
+  }
+  /** One bounded retention cadence. Errors stay visible as a diagnostic audit
+   * event carrying only a bounded category — never raw exception text, which
+   * can embed paths — and the next cadence retries rather than looping. */
+  private runRetentionSweep():void {
+    try{
+      const tuning=this.options.retentionSweep??{};
+      this.store.retentionSweep({maxBatches:tuning.maxBatches??8,...(tuning.keepEvents?{keepEvents:tuning.keepEvents}:{})});
+    }catch(error){
+      const code=error instanceof HarnessError&&/^[A-Z0-9_]{1,64}$/.test(error.code)?error.code:'unexpected';
+      try{this.store.internal('store.retention.error',null,()=>({code}));}catch{/* Never let diagnostics break the cadence. */}
+    }
   }
   /** Retire eligible local copies even if memory injection was disabled after Forget. */
   private purgeMemoryRetention():void { this.memory.purgeRetention(); }
@@ -588,8 +635,7 @@ export class Service {
     const ctx:RunContext={threadId:input.threadId,runId:input.runId,epoch:input.epoch};
     const key=teardownKey(ctx),previous=this.teardowns.get(key);
     if(previous&&(!retryFailed||!previous.failed||this.closed))return previous.promise;
-    const inference=this.inferenceOwners.get(ctx.threadId);
-    if(inference?.ctx.runId===ctx.runId&&inference.ctx.epoch===ctx.epoch)this.inferenceOwners.delete(ctx.threadId);
+    this.requestContext.releaseOwner(ctx);
     const control=previous?previous.control:this.aborts.get(ctx.threadId);
     const cancel=(runtime:Pick<RuntimeAdapter,'cancel'>):Promise<void>=>{try{return runtime.cancel(ctx);}catch(error){return Promise.reject(error);}};
     let settle!:(attempt:Promise<void>)=>void;
@@ -622,14 +668,14 @@ export class Service {
     const targets=this.store.all<Thread>('thread').filter(thread=>thread.kind!=='delegate'&&(thread.runId||this.mainAdmissions.has(thread.id)));
     const errors:string[]=[];
     await Promise.all(targets.map(async thread=>{try{await this.command({id:randomUUID(),type:'run.stop',threadId:thread.id,payload:{}});}catch(error){errors.push(error instanceof Error?error.message:String(error));}}));
-    const outcomes=await Promise.allSettled([...this.teardowns.values()].map(owner=>owner.promise).concat([...this.deliveries.values(),this.cancelComposerPredictions(),this.cancelReview()]));
+    const outcomes=await Promise.allSettled([...this.teardowns.values()].map(owner=>owner.promise).concat([...this.deliveries.values(),this.cancelComposerPredictions(),this.cancelComposerEnhancements(),this.cancelReview()]));
     for(const outcome of outcomes)if(outcome.status==='rejected')errors.push(outcome.reason instanceof Error?outcome.reason.message:String(outcome.reason));
     return{stopped:targets.length,...(errors.length?{errors:[...new Set(errors)]}:{})};
   }
   /** Host-owned evidence; cancelling work during shutdown never turns a busy
    * close into permission to install an update. */
   isUpdateIdle():boolean {
-    return !this.closed&&!this.aborts.size&&!this.pending.size&&!this.deliveries.size&&!this.mainAdmissions.size&&!this.teardowns.size&&!this.predictionMutations&&!this.predictions.busy&&!this.memoryHostInstance?.busy&&!this.reviewing&&!this.learning.busy&&!this.backgroundWork.busy&&!this.intake.busy&&!this.source?.runtime.sourceBusy
+    return !this.closed&&!this.aborts.size&&!this.pending.size&&!this.deliveries.size&&!this.mainAdmissions.size&&!this.teardowns.size&&!this.predictionMutations&&!this.predictions.busy&&!this.enhance.busy&&!this.memoryHostInstance?.busy&&!this.reviewing&&!this.learning.busy&&!this.backgroundWork.busy&&!this.intake.busy&&!this.source?.runtime.sourceBusy
       &&!this.store.all<Thread>('thread').some(thread=>thread.runId||thread.status==='working'||thread.status==='awaiting_input'||this.planning.hasActiveChildren(thread.id))
       &&!this.store.all<Operation>('operation').some(operation=>['prepared','running','unknown'].includes(operation.status))
       &&!this.store.all<Outbox>('outbox').some(input=>input.status!=='handled')
@@ -649,8 +695,58 @@ export class Service {
     return{threadId,replyId:reply.id,modelId:thread.modelId,accountId:thread.accountId??null,epoch:thread.epoch,context:predictionContext(messages)};
   }
   composerPrediction(input:PredictionRequest,signal?:AbortSignal){return this.predictions.request(input,signal);}
+  composerEnhance(input:EnhanceRequest,signal?:AbortSignal):Promise<EnhanceResult>{return this.enhance.request(input,signal);}
   /** Credential mutations and real work wait for the independently owned session. */
   async cancelComposerPredictions():Promise<void>{await Promise.all([this.predictions.cancel(),this.memoryHostInstance?.cancel()]);}
+  async cancelComposerEnhancements():Promise<void>{await this.enhance.cancel();}
+  /** Idle, read-only admission for composer enhancement. Thread targets reuse
+   * the send-time binding; unbound and new drafts validate the submitted
+   * composer model against the current host/account selection. */
+  private enhanceBasis(input:EnhanceRequest):EnhanceBasis {
+    const assertAvailable=()=>{if(this.closed||this.updateClosing||this.predictionMutations)throw new HarnessError('ENHANCE_STALE','The draft owner is no longer available.');};
+    assertAvailable();
+    const target=input.target;
+    if(target.kind==='new'){
+      assertEnhanceModel(target.modelId);
+      const provider=modelProvider(target.modelId),settings=this.store.get<Snapshot['settings']>('settings','global'),accountId=isConnectionProviderId(provider)?settings?.selectedAccounts?.[provider]??null:null;
+      assertAccountAvailable(this.store,provider,accountId,false);
+      return{modelId:target.modelId,accountId,assertCurrent:()=>{
+        assertAvailable();
+        const current=this.store.get<Snapshot['settings']>('settings','global'),selected=isConnectionProviderId(provider)?current?.selectedAccounts?.[provider]??null:null;
+        if(selected!==accountId)throw new HarnessError('ENHANCE_STALE','The selected enhancement account changed.');
+        assertAccountAvailable(this.store,provider,accountId,false);
+      },capture:async()=>undefined};
+    }
+    const eligible=()=>{
+      const thread=this.store.get<Thread>('thread',target.threadId);
+      if(!thread||thread.sideParentId||thread.kind==='delegate'||this.store.get('archivedThread',thread.id))throw new HarnessError('ENHANCE_NOT_FOUND','This draft is not owned by an eligible conversation.');
+      if(thread.runId||!['ready','completed'].includes(thread.status)||this.store.all<Thread>('thread').some(item=>item.runId)||this.hasGate(thread.id)||this.store.all<Outbox>('outbox',thread.id).some(input=>input.status!=='handled')||this.store.all<Operation>('operation',thread.id).some(op=>['prepared','running','unknown'].includes(op.status)))throw new HarnessError('ENHANCE_STALE','The draft owner is no longer idle.');
+      return thread;
+    };
+    const thread=eligible(),modelId=thread.modelId??target.modelId;
+    if(!modelId)throw new HarnessError('ENHANCE_UNAVAILABLE','No composer model is selected for this draft.');
+    if(target.modelId&&thread.modelId&&target.modelId!==thread.modelId)throw new HarnessError('ENHANCE_STALE','The composer model changed.');
+    assertEnhanceModel(modelId);
+    const provider=modelProvider(modelId),epoch=thread.epoch,binding=this.binding(thread,provider),accountId=binding.accountId;
+    const scope=(value:Thread)=>digest([value.epoch,value.modelId??null,value.accountId??null,value.sessionPath??null,value.projectId??null,value.workspaceId??null,value.thinkingLevel??null,value.mode??null]);
+    const capturedScope=scope(thread);
+    let assertProjectCurrent:()=>void=()=>{};
+    const assertCurrent=()=>{
+      assertAvailable();assertProjectCurrent();
+      const current=eligible();
+      if(scope(current)!==capturedScope)throw new HarnessError('STALE_REQUEST_CONTEXT','The enhancement owner changed.');
+      this.assertBinding(current,provider,binding);
+      assertAccountAvailable(this.store,provider,accountId);
+    };
+    return{modelId,accountId,assertCurrent,
+      capture:signal=>{
+        assertCurrent();
+        // An unbound draft uses the selected account; the stored thread may still have no account.
+        return withIdleApprovedProjectContext(this.store,{threadId:thread.id,modelId,accountId:thread.accountId??null,epoch},signal,async(notes,assertCaptured)=>{
+          assertProjectCurrent=assertCaptured;assertCurrent();return notes;
+        });
+      }};
+  }
   async skillDetail(name:string,options:Parameters<typeof this.skills.detail>[1]={}){return this.skills.detail(name,options);}
   async skillProposal(id:string){return this.skills.proposal(id);}
   sourceEvent(event:HermesEvent):void {
@@ -760,86 +856,25 @@ export class Service {
     this.thread(threadId); return this.programHost.range(threadId, programId, resultRef, range);
   }
 
-  /** M16 C3/C4: the single approved driver attaches through host composition
-   * (the private desktop sidecar channel), never through a command or tool. */
   attachControlDriver(driver: ControlDriverOperations, registrations: readonly ControlDriverRegistrationV1[]): void {
-    this.assertControlOpen();
-    for (const registration of registrations) {
-      try { hostControlDriverRegistry.register(registration); }
-      catch (error) {
-        if (error instanceof HarnessError && error.code === 'REGISTRY_CONFLICT') continue;
-        throw error;
-      }
-    }
-    this.controlRuntime.attachDriver(driver);
+    this.controlFacade.attachDriver(driver, registrations);
   }
-  detachControlDriver(): void { this.controlRuntime.detachDriver(); }
+  detachControlDriver(): void { this.controlFacade.detachDriver(); }
 
-  private assertControlOpen(): void {
-    if (this.closed) throw new HarnessError('CANCELLED_RUN', 'The workspace has closed.');
-  }
-
-  private controlOwner(thread: Thread): ToolOwner {
-    return { ...ownerFor(thread), runId: null };
-  }
-
-  /** S02/U02: approved-driver candidate targets for a pending consent. */
   async controlTargets(threadId: string, mode: unknown) {
-    this.assertControlOpen();
-    const parsed = controlModeSchema.parse(mode);
-    const owner = this.controlOwner(this.thread(threadId));
-    const pending = this.controlConsent.surfaceModel(threadId).pendingConsent;
-    if (pending?.state !== 'PENDING' || pending.mode !== parsed || !isDeepStrictEqual(pending.owner, owner)) {
-      throw new HarnessError('CAPABILITY_DENIED', 'Target selection requires a pending consent for this mode.');
-    }
-    const offer = await this.controlRuntime.targets(parsed, threadId, pending.consentId);
-    try {
-      this.assertControlOpen();
-      const currentOwner = this.controlOwner(this.thread(threadId));
-      const control = this.controlConsent.surfaceModel(threadId);
-      if (control.state !== 'consent' || control.pendingConsent?.consentId !== pending.consentId ||
-          !isDeepStrictEqual(pending.owner, currentOwner)) {
-        throw new HarnessError('CAPABILITY_DENIED', 'The consent changed while selecting targets.');
-      }
-      this.controlRuntime.recordTargetOffer(threadId, offer);
-      return { candidates: offer.candidates, control };
-    } catch (error) {
-      void this.controlRuntime.discardTargetOffer(threadId, offer.offer);
-      throw error;
-    }
+    return this.controlFacade.targets(threadId, mode);
   }
 
-  /** S05: a consented observation only — bytes stay under the host artifact
-   * root and the store keeps the digest (S08). */
   async controlCapture(threadId: string) {
-    this.assertControlOpen();
-    this.thread(threadId);
-    return this.controlRuntime.capture(threadId);
+    return this.controlFacade.capture(threadId);
   }
 
-  /** Fresh observation straight from the driver for pre-dispatch binding. */
   async controlObserve(threadId: string) {
-    this.assertControlOpen();
-    this.thread(threadId);
-    const { observation } = await this.controlRuntime.observe(threadId);
-    return { observation };
+    return this.controlFacade.observe(threadId);
   }
 
-  /** One consent-admitted input action through the serialized dispatcher;
-   * the durable 'controlAction' record lands after settle (D05/M02). The
-   * observation is re-taken from the driver here — client-supplied
-   * observations are never dispatch authority (S06). */
   async controlAction(threadId: string, input: { action?: unknown; parameters?: unknown }) {
-    this.assertControlOpen();
-    const thread = this.thread(threadId);
-    const owner = this.controlOwner(thread);
-    const { grantId, observation } = await this.controlRuntime.observe(threadId);
-    return this.controlRuntime.action(threadId, owner, {
-      grantId,
-      action: String(input.action ?? ''),
-      parameters: input.parameters && typeof input.parameters === 'object' && !Array.isArray(input.parameters) ? input.parameters as Record<string, unknown> : {},
-      observation,
-    });
+    return this.controlFacade.action(threadId, input);
   }
   hasGate(threadId: string): boolean { return this.store.all<InputRequest>("request", threadId).some(r => r.status === "pending"); }
   private isAccountBound(thread:Thread):boolean {
@@ -857,15 +892,7 @@ export class Service {
     const current=this.binding(thread,providerId);
     if(current.accountId!==captured.accountId)throw new HarnessError('ACCOUNT_SELECTION_CHANGED','The selected account changed. Send the message again using the current selection.');
   }
-  private requestContextEnabled():boolean { return capabilityEnabled('memory.projectV1')||(this.options.requestContextEnabled??capabilityEnabled('context.compilerV1')); }
-  /** Mint a deterministic candidate from the latest admitted receipt and record the verdict in usage.
-   * Never mutates native history; candidates carry metadata only. */
-  private latestRequestReceipt(threadId:string):RequestContextV1|null {
-    return latestStoredRequestContextReceipt(this.store,threadId);
-  }
-  private compactionBindingOf(receipt:RequestContextV1){
-    return {generation:receipt.contextGeneration,modelId:receipt.modelBinding.modelId,accountId:receipt.modelBinding.accountId,workspaceId:receipt.owner.workspaceId,instructionDigest:receipt.instructionDigest,toolRegistryDigest:receipt.toolRegistryDigest,sourceCut:receipt.sourceCut.revisionDigest};
-  }
+  private requestContextEnabled():boolean { return this.requestContext.enabled(); }
   /** Advisory shadow observation after the foreground request is already
    * admitted. Publication revalidates the owner; the physical auxiliary call
    * remains accounted even when publication loses the race. */
@@ -886,290 +913,8 @@ export class Service {
       });
     }catch{/* Advisory shadow evidence never blocks or mutates the foreground request. */}
   }
-  private precomputeExperimentFor(thread:Thread):ReturnType<typeof createPrecomputeExperiment>{
-    const existing=this.precomputeExperiments.get(thread.id);
-    if(existing)return existing;
-    const experiment=createPrecomputeExperiment({
-      enabled:()=>capabilityEnabled('context.precomputeExperimentV1')&&!this.closed,
-      maxRetainedTailBytes:64*1024,
-      summarize:async input=>{
-        if(input.sourceText===undefined)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','The fixed precompute source is no longer in custody.');
-        const result=await this.contextAuxiliary.summarizePrecompute({threadId:thread.id,epoch:this.thread(thread.id).epoch,binding:input.binding,prefixDigest:input.prefixDigest,sourceText:input.sourceText});
-        if(!result)throw new HarnessError('CONTEXT_AUXILIARY_UNAVAILABLE','No approved auxiliary precompute route is available.');
-        return result;
-      },
-    });
-    this.precomputeExperiments.set(thread.id,experiment);
-    return experiment;
-  }
-  private prepareContextPrecompute(thread:Thread,receipt:RequestContextV1,sourceText:string):void{
-    try{
-      if(!capabilityEnabled('context.precomputeExperimentV1')||!thread.modelId)return;
-      const binding=this.compactionBindingOf(receipt),prefixDigest=digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]);
-      this.precomputeExperimentFor(thread).prepare({binding,prefixDigest,sourceText});
-    }catch{/* The optional experiment is accounting-only and cannot block foreground work. */}
-  }
-  private async applyLossAwareCompaction(command:HostCommand,thread:Thread) {
-    const prev=this.compactionInflight.get(thread.id)??Promise.resolve();
-    const run=prev.then(()=>this.applyLossAwareCompactionInner(command,thread));
-    const tail=run.then(()=>undefined,()=>undefined);
-    this.compactionInflight.set(thread.id,tail);
-    this.background(tail);
-    tail.finally(()=>{
-      if(this.compactionInflight.get(thread.id)!==tail)return;
-      this.compactionInflight.delete(thread.id);
-      if(!this.closed)this.background(this.deliverOutbox(thread.id));
-    });
-    return run;
-  }
-  private commitNativeCompaction(request: NativeCompactionAdmissionV1): NativeCompactionAckV1 {
-    const gate = this.nativeCompactionAdmissions.get(request.candidateId);
-    if (!gate || gate.attempted) throw new HarnessError('HERMES_COMPACTION_OWNER', 'No unused host admission owns this native commit.');
-    gate.attempted = true;
-    if (digest(request) !== digest(gate.request)) throw new HarnessError('HERMES_COMPACTION_OWNER', 'The native commit differs from its captured host owner.');
-    gate.assertCurrent();
-    gate.accepted = true;
-    return {version: 1, accepted: true, planDigest: gate.request.planDigest};
-  }
-  private recordCompactionModelObservation(event: RuntimeEvent): void {
-    if(event.type!=='model.observation'||!capabilityEnabled('models.requestMetricsV1'))return;
-    const admitted=this.compactionModelOwners.get(event.runId);
-    if(!admitted||event.threadId!==admitted.ctx.threadId||event.epoch!==admitted.ctx.epoch)return;
-    const parsed=modelRequestObservationV1Schema.safeParse(event.observation);
-    if(!parsed.success)return;
-    const value=parsed.data,owner=value.owner,binding=admitted.binding;
-    if(owner.threadId!==admitted.ctx.threadId||owner.runId!==admitted.ctx.runId||owner.epoch!==admitted.ctx.epoch||
-      value.binding.modelId!==binding.modelId||value.binding.accountId!==binding.accountId||value.binding.providerId!==binding.modelId.split('/')[0])return;
-    const attempt=this.store.get<CompactionAttemptRecord>('compactionAttempt',admitted.candidateId);
-    if(!attempt||attempt.id!==admitted.candidateId||attempt.threadId!==admitted.ctx.threadId||attempt.ownerKey!==admitted.ownerKey||
-      attempt.metadata.candidateId!==admitted.candidateId||digest(attempt.metadata.binding)!==digest(binding))return;
-    const id=`compactionModelRequest:${value.requestId}`;
-    const old=this.store.get<{candidateId:string;ownerKey:string;ctx:RunContext;value:ModelRequestObservationV1}>('compactionModelRequest',id);
-    // The broker may publish firstPublicDelta after its final observation. No
-    // repeated request may change identity, usage or outcome, or charge twice.
-    const immutable=(observation:ModelRequestObservationV1)=>digest({...observation,timings:{...observation.timings,firstPublicDelta:null}});
-    if(old&&(old.candidateId!==admitted.candidateId||old.ownerKey!==admitted.ownerKey||digest(old.ctx)!==digest(admitted.ctx)||immutable(old.value)!==immutable(value)||
-      old.value.timings.firstPublicDelta!==null&&old.value.timings.firstPublicDelta!==value.timings.firstPublicDelta))return;
-    if(old&&digest(old.value)===digest(value))return;
-    // This is a historical observation under the still-owned native call,
-    // not permission to update a stopped/new owner or a complete spend total.
-    this.store.internal('context.compaction.model_observed',admitted.ctx.threadId,()=>this.store.put('compactionModelRequest',id,admitted.ctx.threadId,
-      {id,candidateId:admitted.candidateId,ownerKey:admitted.ownerKey,ctx:admitted.ctx,value}));
-  }
-  private async applyLossAwareCompactionInner(command:HostCommand,thread:Thread) {
-    const duplicate=this.store.receipt(command);if(duplicate)return duplicate;
-    const receipt=this.latestRequestReceipt(thread.id);
-    if(!receipt||typeof this.runtime.nativeHistoryDigest!=='function'||typeof this.runtime.compactProtected!=='function')
-      throw new HarnessError('UNSUPPORTED_COMPACTION','This adapter has no verified protected native compare-and-swap for loss-aware compaction');
-    const currentGeneration=()=>this.store.get<{generation:number}>('requestContextGeneration',thread.id)?.generation??receipt.contextGeneration;
-    const generation=currentGeneration();
-    if(!Number.isSafeInteger(generation)||generation<receipt.contextGeneration||generation>=Number.MAX_SAFE_INTEGER)throw new HarnessError('INVALID_REQUEST_CONTEXT','The context generation counter is unavailable.');
-    const captured=this.requestBasis(thread,thread.modelId!,thread.thinkingLevel),receiptDigest=digest(receipt);
-    if(receipt.owner.threadId!==thread.id||receipt.owner.workspaceId!==captured.workspaceId||receipt.modelBinding.modelId!==captured.modelId||receipt.modelBinding.accountId!==captured.accountId)
-      throw new HarnessError('STALE_REQUEST_CONTEXT','The last request belongs to a different compaction owner.');
-    const stable=(basis:RequestContextBasis)=>{const {admissionDigest:_admission,...rest}=basis;return digest(rest);};
-    const stableDigest=stable(captured);
-    const beforeAdmission=()=>{
-      const current=this.thread(thread.id);
-      if(!capabilityEnabled('context.lossAwareCompactionV1')||current.epoch!==thread.epoch||current.runId!==thread.runId||current.status!==thread.status||
-        digest(this.requestBasis(current,thread.modelId!,thread.thinkingLevel))!==digest(captured)||digest(this.latestRequestReceipt(thread.id))!==receiptDigest||currentGeneration()!==generation)
-        throw new HarnessError('CANCELLED_RUN','The compaction owner or source cut changed during admission.');
-      this.assertNoOtherRun(thread.id);
-    };
-    const memoryCheckpoint=capabilityEnabled('memory.projectV1')?await this.memoryHost().requirement(thread.id):undefined;
-    beforeAdmission();
-    // This reads the retained source without replacing its conversation owner.
-    const inspection={threadId:thread.id,runId:'compaction-inspect:'+randomUUID(),epoch:thread.epoch};
-    const snapshot=await this.runtime.nativeHistoryDigest(inspection,thread.sessionPath!,captured.accountId);
-    beforeAdmission();
-    if(!snapshot)throw new HarnessError('HERMES_COMPACTION_MISMATCH','The retained native history is unavailable.');
-    const hostCut=readCompactionHostCut(this.store,thread.id,receipt);
-    const prepared=prepareNativeCompaction(snapshot,hostCut.references);
-    const sourceContexts:PreparedSourceContext[]=[];
-    const assertHostCut=()=>{
-      if(readCompactionHostCut(this.store,thread.id,receipt).revisionDigest!==hostCut.revisionDigest)
-        throw new HarnessError('STALE_REQUEST_CONTEXT','A protected decision, approval, work item or source choice changed.');
-      for(const source of sourceContexts)source.assertCurrent();
-    };
-    const sourceOwner=this.sourceWorkbench.owner(thread.id);
-    for(let offset=0;offset<hostCut.sourceRefs.length;offset+=WORKBENCH_LIMITS.maxSourceRefs){
-      sourceContexts.push(await this.sourceWorkbench.prepareSend(sourceOwner,hostCut.sourceRefs.slice(offset,offset+WORKBENCH_LIMITS.maxSourceRefs),{accepted:true}));
-      beforeAdmission();assertHostCut();
-    }
-    const requestBinding=this.compactionBindingOf(receipt);
-    const precomputeUse=(()=>{
-      try{
-        const experiment=this.precomputeExperiments.get(thread.id);
-        return experiment?.use({current:requestBinding,prefixDigest:digest([receipt.sourceCut.revisionDigest,receipt.instructionDigest,receipt.toolRegistryDigest]),retainedTailBytes:prepared.retainedBytes});
-      }catch{return {status:'ERROR' as const,reason:'PRECOMPUTE_USE_FAILED'};}
-    })();
-    const binding={...requestBinding,generation,sourceCut:digest([receipt.sourceCut.revisionDigest,prepared.sourceSha256,hostCut.revisionDigest])};
-    const {metadata,candidate}=this.compactionRegistry.prepare({binding,unresolvedRefs:prepared.retainedRefs,toolPairs:prepared.toolPairs,sourceInterval:prepared.sourceInterval});
-    if(precomputeUse)this.store.internal('context.precompute.use_observed',thread.id,()=>{
-      this.store.put('contextPrecomputeUse','precomputeUse:'+metadata.candidateId,thread.id,{id:'precomputeUse:'+metadata.candidateId,compactionCandidateId:metadata.candidateId,threadId:thread.id,status:precomputeUse.status,summaryRef:precomputeUse.status==='READY'?precomputeUse.summaryRef:null,reason:'reason' in precomputeUse?precomputeUse.reason:null,retainedTailBytes:prepared.retainedBytes,createdAt:now()});
-      return {compactionCandidateId:metadata.candidateId,status:precomputeUse.status};
-    });
-    if(candidate.status==='PREPARING')this.compactionRegistry.markReady(metadata.candidateId);
-    const ctx=Object.freeze({threadId:thread.id,runId:`compaction:${metadata.candidateId}`,epoch:thread.epoch+1,accountId:binding.accountId});
-    const envelope=nativeCompactionEnvelope(prepared,metadata.candidateId,{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch,
-      workspaceId:binding.workspaceId,modelId:binding.modelId,accountId:binding.accountId,generation,
-      instructionDigest:binding.instructionDigest,toolRegistryDigest:binding.toolRegistryDigest});
-    const accepted=this.store.command(command,()=>{
-      beforeAdmission();assertHostCut();
-      this.store.put('runtimeIntent',ctx.runId,thread.id,{kind:'compaction',previousStatus:thread.status});
-      this.store.put('thread',thread.id,thread.id,{...thread,runId:ctx.runId,epoch:ctx.epoch,status:'working',error:null,updatedAt:now()});
-      const entry=this.compactionRegistry.get(metadata.candidateId)!;
-      const attempt:CompactionAttemptRecord={id:metadata.candidateId,threadId:thread.id,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),...entry,verdict:null};
-      this.store.put('compactionAttempt',attempt.id,thread.id,attempt);
-      this.writeCompactionProjection(thread.id);
-      return ctx;
-    });
-    const assertCurrent=()=>{
-      const current=this.thread(thread.id);
-      if(this.closed||!capabilityEnabled('context.lossAwareCompactionV1')||current.epoch!==ctx.epoch||current.runId!==ctx.runId||
-        !['working','awaiting_input'].includes(current.status)||current.sessionPath!==thread.sessionPath||current.modelId!==thread.modelId||
-        this.binding(current,modelProvider(thread.modelId!)).accountId!==binding.accountId||
-        stable(this.requestBasis(current,thread.modelId!,current.thinkingLevel))!==stableDigest||digest(this.latestRequestReceipt(thread.id))!==receiptDigest||currentGeneration()!==generation)
-        throw new HarnessError('CANCELLED_RUN','The compaction owner or source cut changed during native work.');
-      assertHostCut();
-    };
-    let nativeError:unknown;
-    const verdict=await applyCompactionCandidate({candidate:this.compactionRegistry.get(metadata.candidateId)!.candidate,expected:binding,current:binding,cancelled:false,
-      retainedTailBytes:prepared.retainedBytes,maxRetainedTailBytes:64*1024,nativeApply:async()=>{
-      try{
-        assertCurrent();
-        let ended=false,settled=false,completionError:unknown;
-        const completed:{receipt?:NativeCompactionReceiptV1}={};
-        const unsubscribe=this.store.subscribe(event=>{
-          const payload=(event.payload as {result?:{runId?:string}}|null)?.result;
-          if(event.threadId!==thread.id||payload?.runId!==ctx.runId)return;
-          if(event.type==='runtime.compaction.end')ended=true;
-          if(event.type==='runtime.settled'&&ended)settled=true;
-        });
-        const control=this.aborts.get(thread.id)??new AbortController();this.aborts.set(thread.id,control);this.retainController(control);
-        try{
-          const expected=receipt.segments.find(segment=>segment.sourceId==='approved-project-instructions');
-          const compact=async(projectContext:StartRun['approvedProjectContext'],assertProjectCurrent:()=>void)=>{
-            const current=projectContext?.instructionText?'sha256:'+projectContext.instructionDigest:null;
-            if((expected?.contentRef??null)!==current||expected&&current===null)throw new HarnessError('STALE_REQUEST_CONTEXT','Project instruction sources changed or are unavailable. Start a new turn before compacting.');
-            const gate={request:{version:1 as const,candidateId:metadata.candidateId,planDigest:envelope.planDigest,sourceSha256:prepared.sourceSha256,owner:structuredClone(envelope.plan.owner)},
-              attempted:false,accepted:false,assertCurrent:()=>{
-                if(control.signal.aborted)throw new HarnessError('CANCELLED_RUN','Native compaction was cancelled.');
-                assertCurrent();assertProjectCurrent();
-              }};
-            const retainSourceFiles=async(index:number):Promise<void>=>{
-              const ref=hostCut.sourceRefs[index];
-              if(!ref){
-                gate.assertCurrent();
-                this.nativeCompactionAdmissions.set(metadata.candidateId,gate);
-                if(capabilityEnabled('models.requestMetricsV1'))this.compactionModelOwners.set(ctx.runId,{ctx:{threadId:ctx.threadId,runId:ctx.runId,epoch:ctx.epoch},
-                  candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
-                try{
-                  const result=await this.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
-                  if(!gate.accepted)throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.');
-                  completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
-                }finally{this.compactionModelOwners.delete(ctx.runId);this.nativeCompactionAdmissions.delete(metadata.candidateId);}
-                return;
-              }
-              if(ref.keepCaptured||ref.source.kind!=='FILE_RANGE')return retainSourceFiles(index+1);
-              const grant=this.store.get<ResourceGrant>('resource',ref.source.sourceId);
-              if(!grant||grant.threadId!==thread.id)throw new HarnessError('STALE_REQUEST_CONTEXT','A retained file source lost its original grant.');
-              await withResourceGrant(grant,this.store.dataDir,ref.source.path,false,control.signal,async()=>{
-                gate.assertCurrent();
-                await retainSourceFiles(index+1);
-              },{readOnly:true});
-            };
-            gate.assertCurrent();
-            await retainSourceFiles(0);
-          };
-          if(expected||capabilityEnabled('context.compilerV1')){
-            const nativeInput:StartRun={...ctx,modelId:thread.modelId!,thinkingLevel:thread.thinkingLevel,sessionPath:thread.sessionPath!,inputId:ctx.runId,prompt:'',resources:this.store.all<ResourceGrant>('resource',thread.id)};
-            await withApprovedProjectContext(this.store,nativeInput,control.signal,compact);
-          }else await compact(undefined,()=>{});
-        }catch(cause){
-          // A checked native receipt records an applied historical fact. A later
-          // guard cleanup failure cannot undo it or authorize another commit.
-          if(!completed.receipt)throw cause;
-          completionError=cause;
-        }finally{unsubscribe();this.releaseController(thread.id,control);}
-        if(!completed.receipt)throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The protected native source did not confirm application.');
-        const proof=completed.receipt,usageObservationRef=`compactionUsage:${metadata.candidateId}`;
-        const appliedGeneration=this.store.internal('context.compaction.applied',thread.id,()=>{
-          const previous=currentGeneration();
-          if(!Number.isSafeInteger(previous)||previous<binding.generation||previous>=Number.MAX_SAFE_INTEGER)throw new HarnessError('INVALID_REQUEST_CONTEXT','The context generation counter is unavailable.');
-          this.store.put('requestContextGeneration',thread.id,thread.id,{generation:previous+1});
-          this.store.put('compactionUsage',metadata.candidateId,thread.id,{id:metadata.candidateId,threadId:thread.id,
-            beforeBytes:proof.beforeBytes,afterBytes:proof.afterBytes,nativeReceipt:proof,settled,
-            completionError:completionError instanceof Error?completionError.message:completionError?String(completionError):null});
-          // Keep the reference with its checked receipt even if terminal bookkeeping is interrupted.
-          const attempt=this.store.get<CompactionAttemptRecord>('compactionAttempt',metadata.candidateId);
-          if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,metadata:{...attempt.metadata,usageObservationRef}});
-          return previous+1;
-        }) as number;
-        // Only clean up this still-owned maintenance run; a newer owner is untouched.
-        if(!settled)this.runtimeFailure(ctx,new HarnessError('HERMES_COMPACTION_UNCONFIRMED','Native compaction applied, but maintenance settlement was not confirmed.'));
-        return {generation:appliedGeneration,usageObservationRef};
-      }catch(cause){nativeError=cause;throw cause;}
-    }});
-    if(verdict.status==='APPLIED')this.compactionRegistry.markApplied(metadata.candidateId);
-    else if(verdict.status==='FAILED')this.compactionRegistry.markFailed(metadata.candidateId);
-    else this.compactionRegistry.markDiscarded(metadata.candidateId);
-    if(verdict.status!=='APPLIED')this.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
-    if(!this.closed)this.store.internal('context.compaction.observed',thread.id,()=>{
-      const attempt=this.store.get<CompactionAttemptRecord>('compactionAttempt',metadata.candidateId);
-      if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.compactionRegistry.get(attempt.id)!.candidate,verdict:verdict.status});
-      this.writeCompactionProjection(thread.id);
-      if(this.store.get<Thread>('thread',thread.id)?.runId===null){const usage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)!;this.store.put('usage',thread.id,thread.id,{...usage,value:{...usage.value,activity:'idle'}});}
-    });
-    if(verdict.status!=='APPLIED')throw new HarnessError('COMPACTION_FAILED',nativeError instanceof Error?nativeError.message:'The verified native compaction apply failed.');
-    return accepted;
-  }
-  private writeCompactionProjection(threadId:string):void {
-    const old=this.store.get<{value:RuntimeUsage}>('usage',threadId)?.value??EMPTY_USAGE;
-    this.store.put('usage',threadId,threadId,{id:threadId,value:{...old,compaction:this.store.compactionProjection(threadId)}});
-  }
-  private requestAuthorityBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):Omit<RequestContextBasis,'sourceCutDigest'|'admissionDigest'> {
-    if(this.closed||this.updateClosing)throw new HarnessError('CANCELLED_RUN','The request owner has closed.');
-    if(this.store.get('archivedThread',thread.id)||['stopped','interrupted'].includes(thread.status))throw new HarnessError('STALE_REQUEST_CONTEXT','The request owner no longer admits this draft.');
-    const physical=(path:string,expected?:{dev:string;ino:string})=>{
-      const info=lstatSync(path,{bigint:true}),actual=realpathSync(path),normalize=(value:string)=>process.platform==='win32'?resolve(value).toLowerCase():resolve(value);
-      if(info.isSymbolicLink()||!info.isDirectory()&&!info.isFile()||normalize(actual)!==normalize(path)||expected&&(String(info.dev)!==expected.dev||String(info.ino)!==expected.ino))throw new HarnessError('STALE_REQUEST_CONTEXT','A prepared context resource changed its physical identity.');
-      return{path:actual,dev:String(info.dev),ino:String(info.ino)};
-    };
-    const profile=physical(this.store.dataDir),profileId=digest(profile),accountId=this.binding(thread,modelProvider(modelId)).accountId;
-    const project=thread.projectId?storedWorkspaceProject(this.store,thread.projectId):null;
-    const root=thread.projectId?storedWorkspaceProjectRoot(this.store,thread.projectId):null;
-    const workspace=thread.workspaceId?storedWorkspaceBinding(this.store,thread.workspaceId):null;
-    const inheritedParentWorkspace=thread.kind==='delegate'&&workspace?.threadId===thread.parentThreadId;
-    if(thread.projectId&&(!project||project.authority.kind!=='local'||!root)||thread.workspaceId&&(!workspace||workspace.id!==thread.workspaceId||(workspace.threadId!==thread.id&&!inheritedParentWorkspace)||workspace.projectId!==thread.projectId))throw new HarnessError('STALE_REQUEST_CONTEXT','The project or workspace binding is unavailable.');
-    const rootIdentity=root?physical(root.path,root.identity):null,workspaceIdentity=workspace?physical(workspace.path,workspace.identity):null;
-    const resources=storedExecutionResources(this.store, thread.id);
-    if(resources.length>256)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
-    const grantDigest=digest(resources.map(resource=>{if(resource.threadId!==thread.id)throw new HarnessError('STALE_REQUEST_CONTEXT','A resource grant changed owner.');return{resource,physical:physical(resource.path,resource.identity)};}));
-    const workspaceId=thread.workspaceId??(thread.projectId?'project:'+thread.projectId:'thread:'+thread.id);
-    const instructionDigest=digest([this.options.promptModules===true?PLAN_RUNTIME_GUIDANCE_COMPACT:PLAN_RUNTIME_GUIDANCE,LEARN_REQUEST,thread.mode??'build',Boolean(this.source),Boolean(thread.sideParentId)]);
-    return{profileId,threadId:thread.id,projectId:thread.projectId??null,workspaceId,modelId,accountId,thinkingLevel:thinkingLevel??null,
-      bindingDigest:digest({profileId,threadId:thread.id,projectId:thread.projectId??null,workspaceId,project,root,workspace,rootIdentity,workspaceIdentity,sideParentId:thread.sideParentId??null,kind:thread.kind??'main',mode:thread.mode??'build',modelId,accountId,thinkingLevel:thinkingLevel??null}),
-      grantDigest,instructionDigest,toolRegistryDigest:this.requestRegistryDigest};
-  }
-  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis {
-    const authority=this.requestAuthorityBasis(thread,modelId,thinkingLevel);
-    const notes=storedExecutionTaskMemories(this.store, thread.id);
-    if(notes.length>12)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its supported bounds.');
-    const catalog=this.source?null:skillIndex(this.store),plan=this.planning.inspect(thread.id),side=thread.sideParentId?this.store.get('sideContext',thread.id):null;
-    const sourceCut={notes,catalog,plan,side};if(Buffer.byteLength(JSON.stringify(sourceCut))>512*1024)throw new HarnessError('INVALID_REQUEST_CONTEXT','The host source cut exceeds its byte limit.');
-    return{...authority,sourceCutDigest:digest(sourceCut),
-      admissionDigest:digest({epoch:thread.epoch,runId:thread.runId,sessionPath:thread.sessionPath,modelId:thread.modelId,thinkingLevel:thread.thinkingLevel??null,accountId:thread.accountId??null})};
-  }
-  private captureInferenceOwner(input:StartRun,continuing:boolean):void {
-    const thread=this.assertRun(input),basis=digest(this.requestAuthorityBasis(thread,input.modelId,input.thinkingLevel)),previous=this.inferenceOwners.get(thread.id);
-    if(previous&&previous.ctx.runId===input.runId&&previous.ctx.epoch===input.epoch){
-      if(previous.basis!==basis)throw new HarnessError('STALE_REQUEST_CONTEXT','The active inference authority changed.');
-      return;
-    }
-    if(continuing||this.inferenceOwners.size>=128)throw new HarnessError('STALE_REQUEST_CONTEXT','The active inference owner is unavailable.');
-    this.inferenceOwners.set(thread.id,{ctx:{threadId:input.threadId,runId:input.runId,epoch:input.epoch},basis,sequence:0});
-  }
+  private requestBasis(thread:Thread,modelId:string,thinkingLevel:string|null|undefined):RequestContextBasis { return this.requestContext.basis(thread,modelId,thinkingLevel); }
+  private captureInferenceOwner(input:StartRun,continuing:boolean):void { this.requestContext.captureOwner(input,continuing); }
   /** Register exact typed-agent inference authority before a child adapter dispatch.
    * Normal user sends capture this owner in Service.send; typed child admission
    * dispatches through its own coordinator and must enter the same finite owner
@@ -1181,55 +926,14 @@ export class Service {
    * adapter is verifiably torn down. Exact owner matching prevents a stale
    * teardown from erasing a newer admission. */
   releaseAgentWorkInference(ctx:RunContext):void {
-    const owner=this.inferenceOwners.get(ctx.threadId);
-    if(owner?.ctx.runId===ctx.runId&&owner.ctx.epoch===ctx.epoch)this.inferenceOwners.delete(ctx.threadId);
+    this.requestContext.releaseOwner(ctx);
   }
-  private beforeInference(request:InferenceAdmissionV1):void {
-    const thread=this.assertRun(request.ctx),owner=this.inferenceOwners.get(thread.id);
-    const stale=()=>new HarnessError('STALE_REQUEST_CONTEXT','The next inference no longer matches its admitted owner.');
-    if(!capabilityEnabled('context.compilerV1')||!owner||owner.ctx.runId!==request.ctx.runId||owner.ctx.epoch!==request.ctx.epoch||
-      !Number.isSafeInteger(request.sequence)||request.sequence<=owner.sequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||new Set(request.inputIds).size!==request.inputIds.length||
-      thread.modelId!==request.modelId||(thread.thinkingLevel??null)!==request.thinkingLevel)throw stale();
-    const basis=this.requestAuthorityBasis(thread,request.modelId,request.thinkingLevel);
-    if(basis.accountId!==request.accountId||digest(basis)!==owner.basis)throw stale();
-    for(const id of request.inputIds){
-      const input=typeof id==='string'&&id.length<=256?this.store.get<Outbox>('outbox',id):null;
-      if(input&&input.threadId===thread.id&&input.runId===request.ctx.runId&&['processing','handled'].includes(input.status))continue;
-      const typed=typeof id==='string'&&id.length<=256?this.store.get<AgentInputV1>('agentInputV1',id):null;
-      // A typed input admitted before its child run ID was minted carries the
-      // same thread and epoch with runId=null; adapter entry completed that
-      // authority. An explicit different run ID remains stale.
-      if(!typed||typed.targetOwner.threadId!==thread.id||typed.targetOwner.epoch!==request.ctx.epoch||
-        (typed.targetOwner.runId!==null&&typed.targetOwner.runId!==request.ctx.runId)||!['ENTERED_RUNTIME','HANDLED'].includes(typed.delivery))throw stale();
-    }
-    owner.sequence=request.sequence;
-  }
-  /** A preview does not increment run epochs, start a runtime, or edit native history. */
+  private beforeInference(request:InferenceAdmissionV1):void { this.requestContext.beforeInference(request); }
   async prepareRequestContext(threadId:string,prompt:string,options:RequestPreparationOptions={}):Promise<RequestPreparationV1> {
-    if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');
-    if(options.skills!==undefined)throw new HarnessError('SKILL_ADMISSION_UNAVAILABLE','Selected skills are unavailable for this runtime. Your draft is retained.',{sendAccepted:false});
-    text({prompt},'prompt',64*1024);
-    if(this.requestPreparationWork>=REQUEST_PREPARATION_LIMITS.pending)throw new HarnessError('REQUEST_CONTEXT_BUSY','Too many requests are still being prepared.');
-    this.requestPreparationWork++;
-    try{
-      let thread=this.thread(threadId);
-      if(!thread.runId&&!thread.sideParentId&&thread.kind!=='delegate'&&this.options.prepareWorkspace){const before=thread;await this.options.prepareWorkspace(thread);thread=this.thread(threadId);if(thread.epoch!==before.epoch||thread.runId!==before.runId||thread.modelId!==before.modelId||thread.accountId!==before.accountId||thread.status!==before.status)throw new HarnessError('STALE_REQUEST_CONTEXT','The owner changed while preparing its workspace.');}
-      const modelId=options.modelId??thread.modelId;if(typeof modelId!=='string'||!modelId||modelId.length>300)throw new HarnessError('MODEL_UNAVAILABLE','Choose an authenticated model before preparing a request.');
-      const thinkingLevel=options.thinkingLevel===null?null:options.thinkingLevel??(thread.modelId===modelId?thread.thinkingLevel:undefined);
-      const basis=this.requestBasis(thread,modelId,thinkingLevel),current=()=>this.requestBasis(this.thread(threadId),modelId,thinkingLevel);
-      const model=(await this.runtime.models({accountId:basis.accountId})).find(item=>item.id===modelId);
-      if(!model)throw new HarnessError('MODEL_UNAVAILABLE','Connect this account and choose an available model.');
-      if(thinkingLevel!==undefined&&thinkingLevel!==null&&(typeof thinkingLevel!=='string'||!model.thinkingLevels?.includes(thinkingLevel)))throw new HarnessError('INVALID_INPUT','Choose a reasoning level supported by this model.');
-      if(digest(basis)!==digest(current()))throw new HarnessError('STALE_REQUEST_CONTEXT','The request changed while checking its model.');
-      const resolved=this.source&&!thread.sideParentId&&/^\/learn(?:\s|$)/i.test(prompt.trim())?(await this.source.runtime.sourceRequest<{prompt:string}>('learn.prompt',{request:prompt.trim().replace(/^\/learn\s*/i,'')})).prompt:prompt;
-      if(typeof resolved!=='string')throw new HarnessError('INVALID_REQUEST_CONTEXT','The prepared source did not return a text prompt.');
-      return await this.requestCustody.prepare(basis,prompt,resolved,current);
-    }finally{this.requestPreparationWork--;}
+    return this.requestContext.prepare(threadId,prompt,options);
   }
-  /** Authenticated host read: consumed, expired, or stale previews cannot be edited. */
   getRequestPreparation(threadId:string,requestId:string):RequestPreparationV1 {
-    if(!this.requestContextEnabled())throw new HarnessError('REQUEST_CONTEXT_DISABLED','Request context custody is not enabled by this host.');
-    return this.requestCustody.getReady(threadId,requestId,preparation=>this.requestBasis(this.thread(threadId),preparation.modelId,preparation.thinkingLevel));
+    return this.requestContext.getPreparation(threadId,requestId);
   }
   async models(options:{refresh?:boolean;threadId?:string;target?:AccountAuthTarget}={}) {
     const thread=options.threadId===undefined?undefined:this.thread(options.threadId);
@@ -1547,40 +1251,8 @@ export class Service {
         if (!thread.projectId || thread.kind === 'delegate' || thread.sideParentId) throw new HarnessError('CAPABILITY_DENIED', 'Dependency check requires a project thread');
         const binding = thread.workspaceId ? storedWorkspaceBinding(this.store, thread.workspaceId) ?? undefined : undefined;
         const owner = workspaceOwnerScope(thread.projectId, thread.id, binding);
-        const key = createHash('sha256').update(JSON.stringify(owner)).digest('hex');
-        let result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
-        if (!result || (scanId !== undefined && result.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
-        if (result.fresh) {
-          const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
-          for (let attempt = 0; attempt < 2 && result.fresh; attempt++) {
-            const operation = this.store.get<Operation>('operation', result.scanId);
-            const root = (operation?.args as {root?: unknown} | undefined)?.root;
-            if (typeof root !== 'string') break;
-            const generation = result, snapshot = await inventoryDependencies(root, {scopeKey: key});
-            const current = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
-            if (!current || (scanId !== undefined && current.scanId !== scanId)) throw new HarnessError('STALE_REVISION', 'No current dependency check result; run a new check');
-            result = current;
-            if (!current.fresh) break;
-            if (current.scanId !== generation.scanId || current.checkedAt !== generation.checkedAt || current.inputDigest !== generation.inputDigest) {
-              if (attempt === 0) continue;
-              throw new HarnessError('STALE_REVISION', 'Dependency check result changed during freshness validation; read it again');
-            }
-            if (snapshot.inputDigest !== current.inputDigest) {
-              const stale = {...current, fresh: false, status: 'stale' as const};
-              this.store.internal('dependencyScan.stale', thread.id, () => {
-                const latest = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key);
-                if (latest?.scanId === current.scanId && latest.checkedAt === current.checkedAt && latest.inputDigest === current.inputDigest && latest.fresh)
-                  this.store.put('dependencyScan', key, thread.id, stale);
-              });
-              result = this.store.get<import('../contracts/dependency-check.ts').DependencyScanResult>('dependencyScan', key) ?? stale;
-            }
-            break;
-          }
-        }
-        const start = cursor === undefined ? 0 : Number.parseInt(cursor, 10);
-        if (!Number.isInteger(start) || start < 0) throw new HarnessError('INVALID_INPUT', 'Invalid result cursor');
-        const findings = result.findings.slice(start, start + 100);
-        return {...result, findings, nextCursor: start + 100 < result.findings.length ? String(start + 100) : undefined};
+        const {inventoryDependencies} = await import('../workspace/dependency-inventory.ts');
+        return readFreshScanResult(this.store, dependencyScopeKey(owner), thread.id, {scanId, cursor}, (root, options) => inventoryDependencies(root, options));
       },
       prepareOperation: (kind: string, args: Record<string, unknown>, resourceIds: string[], preconditions: Record<string, string>, description: string) => {
         assertAuthority();
@@ -1653,7 +1325,7 @@ export class Service {
     // Hold admission through asynchronous model discovery/history/teardown. A
     // previous reply settling in that interval must not start optional work.
     this.predictionMutations++;
-    try{const busy=this.predictions.busy||this.memoryHostInstance?.busy,cancelled=this.cancelComposerPredictions();if(busy)await cancelled;return await this.executeCommand(command);}
+    try{const busy=this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy,cancelled=Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);if(busy)await cancelled;return await this.executeCommand(command);}
     finally{this.predictionMutations--;}
   }
   private async executeCommand(command:HostCommand){
@@ -1672,7 +1344,7 @@ export class Service {
     if(command.type==='control.request')return this.store.command(command,()=>{
       const thread=this.thread(command.threadId!),mode=p.mode;
       if(mode!=='FRESH_VERIFICATION_BROWSER'&&mode!=='CONSENTED_EXISTING_TAB'&&mode!=='SELECTED_DESKTOP_APPLICATION')throw new HarnessError('INVALID_INPUT','Choose a control mode.');
-      const owner=this.controlOwner(thread);
+      const owner=controlThreadOwner(thread);
       const OPS=['CLICK','TYPE','KEYPRESS','UPLOAD','DOWNLOAD','NAVIGATE'] as const;
       const operations=Array.isArray(p.operations)?p.operations.filter((o):o is (typeof OPS)[number]=>typeof o==='string'&&(OPS as readonly string[]).includes(o)):[];
       void this.controlRuntime.discardTargetOffer(thread.id);
@@ -1683,7 +1355,7 @@ export class Service {
       const thread=this.thread(command.threadId!);
       const consentId=text(p,'consentId',200);
       const target=controlTargetIdentityV1Schema.parse(p.target);
-      const owner=this.controlOwner(thread);
+      const owner=controlThreadOwner(thread);
       const grant=this.controlRuntime.grant(consentId,owner,target);
       return {grant,control:this.controlConsent.surfaceModel(thread.id)};
     });
@@ -1722,6 +1394,12 @@ export class Service {
       if (p.preferences !== undefined && getPreferences(settings).secretScan !== false && preferences?.secretScan === false) this.store.put('workspaceSecretScan', `secretScan.disabled-${randomUUID()}`, null, { event: 'secretScan.disabled', at: now() });
       const next = { ...settings, ...(p.theme !== undefined ? { theme: p.theme } : {}), ...(p.modelId !== undefined ? { modelId: p.modelId } : {}), ...(preferences ? { preferences } : {}) }; this.store.put("settings", "global", null, next); return next;
     });
+    if (command.type === 'instructions.personal.update') {
+      if (typeof p.text !== 'string') throw new HarnessError('INVALID_INPUT', 'Personal instructions text must be a string.');
+      const view = await writePersonalInstructions(this.store.dataDir,
+        p.text, p.baseDigest === null || p.baseDigest === undefined ? null : text(p, 'baseDigest', 80));
+      return this.store.command(command, () => view);
+    }
     if (command.type === 'thread.restore') return this.store.command(command, () => {
       const archived = command.threadId && this.store.get<Thread>('thread', command.threadId);
       if (!archived || !this.store.get('archivedThread', archived.id)) throw new HarnessError('NOT_FOUND', 'Archived thread unavailable');
@@ -1788,6 +1466,7 @@ export class Service {
         threadId:thread.id,runId:thread.runId??'',epoch:thread.epoch
       });
       let receipt:CommandReceipt,teardown:Promise<void>,childWork:Promise<void>;
+      if(this.store.get<{kind:string}>('runtimeIntent',ctx.runId)?.kind==='compaction')this.synthesizeCompactionEnd(thread,ctx,'cancelled');
       this.publishingStops.add(thread.id);
       try{
         receipt=this.store.command(command,()=>{
@@ -1833,7 +1512,7 @@ export class Service {
         if (!thread.sessionPath || !thread.modelId) throw new HarnessError("RUNTIME_UNAVAILABLE", "This thread does not have a Pi session yet");
         if (thread.runId) throw new HarnessError("RUN_BUSY", "Wait for the current run before compacting");
         this.assertNoOtherRun(thread.id);
-        return this.applyLossAwareCompaction(command,thread);
+        return this.compactionCustody.applyLossAwareCompaction(command,thread);
       }
       if (!thread.sessionPath || !thread.modelId) throw new HarnessError("RUNTIME_UNAVAILABLE", "This thread does not have a Pi session yet");
       if (thread.runId) throw new HarnessError("RUN_BUSY", "Wait for the current run before compacting");
@@ -1866,14 +1545,26 @@ export class Service {
       return this.store.command(command, () => { const updated: ResourceGrant = { ...grant, writable: p.writable as boolean }; this.store.put("resource", grant.id, thread.id, updated); return updated; });
     }
     if (command.type === "resource.upload") {
-      const name = basename(text(p, "name", 200)).replace(/[^a-zA-Z0-9._ -]/g, "_");
+      const name = text(p, "name", 200);
       const base64 = text(p, "base64", 28 * 1024 * 1024);
       if (!/^[a-zA-Z0-9+/]*={0,2}$/.test(base64)) throw new HarnessError("INVALID_INPUT", "Invalid attachment encoding");
-      const bytes = Buffer.from(base64, "base64"); if (bytes.length > 20 * 1024 * 1024) throw new HarnessError("INVALID_INPUT", "Attachments are limited to 20 MiB");
-      const folder = join(this.store.dataDir, "attachments", thread.id); await mkdir(folder, { recursive: true });
-      const uploadKey = createHash("sha256").update(command.id).digest("hex"), path = join(folder, uploadKey + "-" + name); try { await writeFile(path, bytes, { flag: "wx" }); } catch (e) { if ((e as NodeJS.ErrnoException).code !== "EEXIST") throw e; if (!(await readPathBounded(path, 20 * 1024 * 1024).catch(() => null))?.equals(bytes)) throw new HarnessError("DUPLICATE_COMMAND", "Upload ID already has different content"); }
-      const grant: ResourceGrant = { id: command.id, threadId: thread.id, path, label: name, kind: "attachment", writable: false, createdAt: now() };
-      return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+      const bytes = Buffer.from(base64, "base64");
+      const { grant, created } = await storeThreadAttachment({ dataDir: this.store.dataDir }, thread.id, command.id, name, bytes);
+      try {
+        return this.store.command(command, () => { this.store.put("resource", grant.id, thread.id, grant); return grant; });
+      } catch (error) {
+        if (created) {
+          try {
+            await unlink(grant.path);
+          } catch (cleanupError) {
+            if (error instanceof HarnessError) {
+              const existing = error.details === undefined ? {} : error.details && typeof error.details === "object" && !Array.isArray(error.details) ? error.details as Record<string, unknown> : { storeErrorDetails: error.details };
+              error.details = { ...existing, uploadCleanup: { publishedFile: "unlink-failed", error: (cleanupError as NodeJS.ErrnoException).code ?? "unknown" } };
+            }
+          }
+        }
+        throw error;
+      }
     }
     if (command.type === 'operation.approve') {
       const op = storedExecutionOperation(this.store, text(p, 'operationId', 200));
@@ -2178,6 +1869,11 @@ export class Service {
     this.assertNoOtherRun(thread.id);
     if (["stopped", "interrupted"].includes(thread.status)) throw new HarnessError("RESUME_REQUIRED", "Resume this thread before sending more work");
     const content = text(command.payload, "content", 64 * 1024), modelId = text(command.payload, "modelId", 300);
+    const promptBlocked = await this.hookRunner.pre('UserPromptSubmit', null, { ...this.hookBase('UserPromptSubmit', thread, thread.runId), prompt: content, attachments_count: Array.isArray(command.payload.attachments) ? command.payload.attachments.length : 0 }, this.aborts.get(thread.id)?.signal ?? new AbortController().signal);
+    if (promptBlocked.blocked) {
+      const blocking = hookSettingsFor(this.store.dataDir).snapshot().hooks.find(hook => hook.id === promptBlocked.record.hookId), name = blocking ? blocking.name || blocking.command.slice(0, 60) : '';
+      throw new HarnessError('HOOK_BLOCKED', name && !promptBlocked.reason.startsWith('Blocked by hook') ? `Blocked by hook ${name}: ${promptBlocked.reason}` : promptBlocked.reason, { sendAccepted: false });
+    }
     const providerId=modelProvider(modelId),binding=this.binding(thread,providerId);
     if(this.reviewing){await this.cancelReview();this.assertBinding(this.thread(thread.id),providerId,binding);}
     const availableModels = await this.runtime.models({accountId:binding.accountId});
@@ -2314,7 +2010,7 @@ export class Service {
   private async deliverInputs(threadId:string):Promise<void>{
     // Native settlement clears runId before loss-aware compaction records its
     // final digest and generation. Keep the next input behind that entire fence.
-    if(this.compactionInflight.has(threadId))return;
+    if(this.compactionCustody.isInflight(threadId))return;
     let thread = this.thread(threadId);
     if (["stopped", "interrupted", "failed", "completed"].includes(thread.status) || !thread.modelId) return;
     if (thread.runId && (this.store.get<{kind:string}>("runtimeIntent", thread.runId)?.kind === "compaction" || this.store.get("finish", thread.runId))) return;
@@ -2322,7 +2018,7 @@ export class Service {
     if(!this.store.all<Outbox>('outbox',threadId).some(i=>i.status==='persisted'&&!i.sourceFailure&&!i.sourceRecovery?.resumeRequired&&(!thread.runId||!i.completedWrite&&!i.hookDiagnostic)&&(!thread.runId||i.sendMode!=='AFTER_CURRENT')))return;
     // Executor completions can enqueue input without a user command. Re-read
     // the thread after teardown; no captured state survives the async boundary.
-    if(this.predictions.busy||this.memoryHostInstance?.busy){this.predictionMutations++;try{await this.cancelComposerPredictions();await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
+    if(this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy){this.predictionMutations++;try{await Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
     const preparing=!thread.sideParentId&&thread.kind!=='delegate'&&!thread.runId;
     if(preparing)this.mainAdmissions.add(threadId);
     const preparingEpoch=thread.epoch;
@@ -2375,6 +2071,7 @@ export class Service {
         this.store.put("outbox", input.id, threadId, { ...input,...claimed,status: "processing", runId: ctx.runId, enteredRuntime: false });
         if(receipt){const op=this.store.get<Operation>('operation',receipt.operationId);if(op)this.operationData(op);}
       }
+      this.backgroundWork.noteFollowUpDispatch(inputs.map(input => ({ id: input.id, threadId: input.threadId })), ctx.runId, ctx.epoch);
       if(before)this.requestCustody.advanceAdmission(before,this.requestBasis(this.thread(threadId),modelId,thread.thinkingLevel));
       return { runId: ctx.runId, inputIds: inputs.map(i => i.id) };
     });
@@ -2388,7 +2085,8 @@ export class Service {
     const programTools = thread.sideParentId ? [] : this.programToolMetadata();
     const selectedSourceContext = sourceContexts.map(context => context.text).join('') + inputs.map(input => input.ciFailure ? ciFailureEvidenceBlock(input.ciFailure) : '').join('');
     const sourceContext = selectedSourceContext + quotedContext, deliveredRefs = sourceContexts.flatMap(context => context.refs);
-    let input: StartRun = { ...ctx, ...(programTools.length ? { programTools } : {}),accountId:binding.accountId, memory: taskMemoryContext(this.store, threadId), modelId, thinkingLevel:thread.thinkingLevel, sessionPath: thread.sessionPath, inputId: inputs[0].id, inputIds: inputs.map(i => i.id), resources: thread.sideParentId?[]:this.store.all("resource", threadId), ...(completedWrites.length?{completedWrites}:{}), ...(deliveredRefs.length ? {sourceRefs: deliveredRefs} : {}), prompt: guidance+userPrompt+sourceContext };
+    let input: StartRun = { ...ctx, ...(programTools.length ? { programTools } : {}),accountId:binding.accountId, memory: taskMemoryContext(this.store, threadId), modelId, ...(thread.sideParentId?{toolProfile:'side' as const}:{}), thinkingLevel:thread.thinkingLevel, sessionPath: thread.sessionPath, inputId: inputs[0].id, inputIds: inputs.map(i => i.id), resources: thread.sideParentId?[]:this.store.all("resource", threadId), ...(completedWrites.length?{completedWrites}:{}), ...(deliveredRefs.length ? {sourceRefs: deliveredRefs} : {}), prompt: guidance+userPrompt+sourceContext };
+    if(!thread.sideParentId){const personalInstructions=capturePersonalInstructionsSync(this.store.dataDir,this.preferences.personalInstructionsEnabled);if(personalInstructions)input={...input,personalInstructions};}
     // A live controller may already serve a queued or in-flight approved
     // effect; replacing it would orphan that work from Stop.
     const retainedControl=this.aborts.get(threadId);
@@ -2416,13 +2114,14 @@ export class Service {
       if(capabilityEnabled('memory.projectV1')){const memoryCheckpoint=await this.memoryHost().requirement(threadId);if(memoryCheckpoint)input={...input,memoryCheckpoint};}
       if(requestContextId){
         const sources:RequestTextSource[]=[{id:'host-guidance',revision:1,category:'INSTRUCTION',text:guidance},{id:'input:'+input.inputId,revision:1,category:'USER',text:userPrompt}];
+        if(input.personalInstructions)sources.splice(1,0,{id:'personal-instructions',revision:1,category:'INSTRUCTION',text:input.personalInstructions.text,contentRef:'sha256:'+input.personalInstructions.digest,inclusionReason:'User personal instructions from Settings; lower precedence than project instructions'});
         if(approvedProjectContext?.instructionText)sources.splice(1,0,{id:'approved-project-instructions',revision:1,category:'INSTRUCTION',text:approvedProjectContext.instructionText,contentRef:'sha256:'+approvedProjectContext.instructionDigest,inclusionReason:'Recognized project instructions under current explicit resource grants; host authorization takes precedence'});
         if(selectedSourceContext)sources.push({id:'selected-sources:'+input.inputId,revision:1,category:'REFERENCE',text:selectedSourceContext,inclusionReason:'Explicit user-selected source captures; quoted data only'});
         if(quotedContext)sources.push({id:'quoted-branch-context:'+threadId,revision:1,category:'REFERENCE',text:quotedContext,inclusionReason:'Explicit user-selected conversation excerpts carried into a new task; historical quoted data only'});
         if(input.memory)sources.push({id:'task-notes:'+threadId,revision:1,category:'MEMORY',text:input.memory});
         input=await this.requestCustody.finalize(requestContextId,input,sources,()=>this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
         this.requestCustody.assertFinalized(requestContextId,input,this.requestBasis(this.assertRun(ctx),modelId,thread.thinkingLevel));
-        if(input.requestContext)this.prepareContextPrecompute(thread,input.requestContext,input.prompt);
+        if(input.requestContext)this.compactionCustody.prepareContextPrecompute(thread,input.requestContext,input.prompt);
       }
       this.assertRun(ctx);this.assertBinding(this.thread(threadId),modelProvider(input.modelId),binding);for(const context of sourceContexts)context.assertCurrent();assertProjectCurrent();
       if(!thread.sideParentId&&capabilityEnabled('context.compilerV1'))this.captureInferenceOwner(input,Boolean(thread.runId));
@@ -2446,15 +2145,22 @@ export class Service {
     const activeRun = this.thread(threadId).runId;
     if((this.requestContextEnabled()||separatedSourceInputs)&&this.store.all<Outbox>('outbox',threadId).some(input=>input.status==='persisted'&&!input.sourceFailure&&!input.sourceRecovery?.resumeRequired&&(!activeRun||!input.completedWrite&&input.sendMode!=='AFTER_CURRENT')))await this.deliverInputs(threadId);
   }
+  private synthesizeCompactionEnd(thread: Thread, ctx: RunContext, status: 'cancelled' | 'failed'): void {
+    const key = `${ctx.threadId}:${ctx.runId}:${ctx.epoch}`;
+    if (this.compactionOutcomeEnds.get(ctx.threadId) === key) return;
+    this.commitRuntimeProjection(thread, { ...ctx, type: 'compaction.end', reason: 'manual', aborted: status === 'cancelled',
+      ...(status === 'failed' ? { errorMessage: 'Compaction failed.' } : {}) });
+  }
   private runtimeFailure(ctx: RunContext, error: unknown): void {
     if (this.closed) return;
     const thread = this.store.get<Thread>("thread", ctx.threadId);
     if (!thread || thread.epoch !== ctx.epoch || thread.runId !== ctx.runId) return;
+    const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", ctx.runId);
+    if (intent?.kind === 'compaction') this.synthesizeCompactionEnd(thread, ctx, 'failed');
     this.inferenceOwners.delete(thread.id);
     this.flushDeltas(thread.id);
     this.store.internal("run.failed", thread.id, () => {
       this.failUnansweredDetails(ctx,'The explanation could not finish. Resume the task to retry.');
-      const intent = this.store.get<{kind:string;previousStatus:Thread["status"]}>("runtimeIntent", ctx.runId);
       const stamp=now();
       if(intent?.kind!=="compaction"){
         this.endRun(ctx,"failed");
@@ -2554,7 +2260,11 @@ export class Service {
       return;
     }
     const thread = this.store.get<Thread>("thread", event.threadId);
-    if (!thread || event.epoch !== thread.epoch || event.runId !== thread.runId) return;
+    const retainedBackground = event.type === 'model.observation' && thread
+      && this.backgroundSourceOwners.get(thread.id)?.ctx.runId === event.runId
+      && this.backgroundSourceOwners.get(thread.id)?.ctx.epoch === event.epoch
+      && this.backgroundSourceOwners.get(thread.id)?.threadEpoch === thread.epoch;
+    if (!thread || (retainedBackground !== true && (event.epoch !== thread.epoch || event.runId !== thread.runId))) return;
     if (['context.request','context.budget'].includes(event.type) && !capabilityEnabled('context.compilerV1')) return;
     if (event.type === "error") { this.flushDeltas(thread.id); this.runtimeFailure(event, new Error(String(event.message))); return; }
     if (event.type === "assistant.delta") { this.bufferDelta(event, thread); return; }
@@ -2578,6 +2288,8 @@ export class Service {
         this.backgroundWork.notifyHostEvent("runtime.settled", event.runId, `runtime.settled:${event.runId}`);
         this.backgroundWork.notifyHostEvent("runtime.settled", thread.id, `runtime.settled:${event.runId}`);
       } catch { /* A disabled background surface must not break settlement. */ }
+      const settledThread = this.thread(thread.id);
+      if (!settledThread.sideParentId && (settledThread.kind ?? 'main') === 'main') this.hookRunner.stop({ ...this.hookBase('Stop', settledThread, event.runId ?? null), final_state: settledThread.status, aborted: Boolean(event.aborted) });
       this.background(this.programHost.cancelRun(event));
     }
     if (event.type === "settled" && !event.aborted) {
@@ -2666,9 +2378,27 @@ export class Service {
           this.contextResultsHost.observer.forget(thread.id);
           if (lastRequest) { const { relevance: _retired, ...retained } = lastRequest; lastRequest = retained; }
         }
+        const eventUsage = typeof event.usage === "object" && event.usage !== null ? event.usage as Record<string, unknown> : undefined;
+        if (event.type === 'compaction.start') {
+          this.compactionOutcomeEnds.delete(thread.id);
+          this.compactionOutcomeStarts.set(thread.id, { runId: event.runId, epoch: event.epoch,
+            beforeContextTokens: finiteTokenCount(eventUsage?.contextTokens) ?? finiteTokenCount(old.contextTokens) });
+        }
         const next = { ...old, ...(typeof event.usage === "object" ? event.usage : {}), lastRequest, inferenceBudget: old.inferenceBudget, hostProjection: old.hostProjection, compaction: old.compaction, ...(event.type === "compaction.start" ? { activity: "compacting" } : event.type === "compaction.end" ? { activity: "idle" } : {}) };
         this.store.put("usage", thread.id, thread.id, { id: thread.id, value: next });
-        return { runId: event.runId, usage: next };
+        if (event.type !== 'compaction.end') return { runId: event.runId, usage: next };
+        const start = this.compactionOutcomeStarts.get(thread.id);
+        const matchingStart = start?.runId === event.runId && start.epoch === event.epoch ? start : undefined;
+        this.compactionOutcomeStarts.delete(thread.id);
+        this.compactionOutcomeEnds.set(thread.id, `${thread.id}:${event.runId}:${event.epoch}`);
+        const failed = event.error != null || event.errorMessage != null || event.exception != null || event.failure != null;
+        const outcome: CompactionOutcomeV1 = { version: 1,
+          status: event.aborted === true ? 'cancelled' : failed ? 'failed' : 'completed',
+          reason: typeof event.reason === 'string' ? event.reason : 'manual',
+          runId: event.runId, threadId: thread.id, completedAt: now(),
+          beforeContextTokens: matchingStart?.beforeContextTokens ?? null,
+          afterContextTokens: finiteTokenCount(eventUsage?.contextTokens) };
+        return { runId: event.runId, usage: next, compaction: outcome };
       }
       if (event.type === "model.observation" && capabilityEnabled("models.requestMetricsV1")) {
         const candidate = event.observation;
@@ -2705,6 +2435,20 @@ export class Service {
       }
       return { runId: event.runId };
     });
+  }
+  private hookContext(thread: Thread) { const project = thread.projectId ? this.store.get<ProjectSummary>('workspaceProject', thread.projectId) : null, dir = project?.rootPath ?? null; return { cwd: dir ?? process.env.HOME ?? process.env.USERPROFILE ?? process.cwd(), projectDir: dir }; }
+  private hookBase(event: HookEvent, thread: Thread, runId: string | null) { const { cwd, projectDir } = this.hookContext(thread); return { hook_event_name: event, session_id: thread.id, thread_id: thread.id, run_id: runId, cwd, project_dir: projectDir, gen_version: process.env.GEN_VERSION ?? 'dev' }; }
+  private hookToolPayload(call: ToolCall, ctx: RunContext, thread: Thread) { return { ...this.hookBase('PreToolUse', thread, ctx.runId ?? thread.runId ?? null), tool_name: call.name, tool_use_id: null, tool_input: call.args }; }
+  private hookOperationInput(op: Operation) { const input: Record<string, unknown> = { kind: op.kind }; if (typeof op.args.path === 'string') input.path = op.args.path; if (typeof op.args.content === 'string') input.contentBytes = Buffer.byteLength(op.args.content, 'utf8'); return input; }
+  private recordHookActivity(hook: Hook, record: HookRunRecord, threadId: string | null) {
+    if (!threadId || (record.outcome === 'succeeded' && !record.systemMessage)) return;
+    const name = hook.name || hook.command.slice(0, 60), output = (record.stderr || record.stdout).slice(0, 4096), duration = ` · ${record.durationMs} ms`;
+    const line = record.outcome === 'blocked' ? `Hook ${name} blocked ${record.matchKey ?? record.event}: ${record.reason}${duration}`
+      : record.systemMessage ? `Hook ${name}: ${record.systemMessage}${duration}`
+      : record.outcome === 'failed' ? `Hook ${name} failed (exit ${record.exitCode ?? 'unknown'})${record.reason ? `: ${record.reason}` : ''}${duration}`
+      : record.outcome === 'timed_out' ? `Hook ${name} timed out after ${hook.timeoutSeconds} s${duration}`
+      : `Hook ${name} ${record.outcome}: ${record.reason}${duration}`;
+    try { const message: Message = { id: randomUUID(), threadId, role: 'activity', content: line + (output ? '\n' + output : ''), runId: null, createdAt: now(), activityKind: 'hook' }; this.store.internal('hook.activity', threadId, () => { this.store.put('message', message.id, threadId, message); return { id: message.id }; }); } catch { /* Activity rows are best-effort. */ }
   }
   async tool(call: ToolCall, ctx: RunContext): Promise<unknown> {
     return this.runTool(call, ctx, false);
@@ -2763,7 +2507,7 @@ export class Service {
     let executorError: unknown;
     const execute = () => {
       entered = true;
-      const work = this.toolBody(call,ctx,owningThread,lineage);
+      const work = this.hookRunner.aroundTool(call.name, this.hookToolPayload(call, ctx, owningThread), this.aborts.get(ctx.threadId)?.signal ?? new AbortController().signal, () => this.toolBody(call,ctx,owningThread,lineage));
       return target ? work.catch(error => { executorError = error; throw error; }) : work;
     };
     let result: unknown;
@@ -2890,7 +2634,7 @@ export class Service {
     }
     const widget = call.name === "ui_create_widget" ? widgetDefinition(a) : null;
     this.assertRun(ctx);
-    if (call.name === "task_finish") this.assertCompletionReady(ctx);
+    if (call.name === "task_finish") this.completion.assertCompletionReady<Outbox>(ctx);
     const completionEvidence = call.name === "task_finish" && hostFlagEnabled("verification.workflowV1") ? await this.prepareCompletionEvidence(ctx, signal) : null;
     const apply = () => {
       this.assertRun(ctx);
@@ -2955,7 +2699,7 @@ export class Service {
         return { findingId: recorded.findingId, status: recorded.status };
       }
       if (call.name === "task_finish") {
-        const current = this.assertCompletionReady(ctx);
+        const current = this.completion.assertCompletionReady<Outbox>(ctx);
         this.store.put("finish", ctx.runId, ctx.threadId, { outcome: a.outcome ?? a.summary, evidence: a.evidence ?? [], assessment: true, inputIds: current.map(i => i.id) });
         if (hostFlagEnabled("verification.workflowV1")) {
           const assessment = this.completionAssessment(ctx, call, completionEvidence);
@@ -2967,114 +2711,12 @@ export class Service {
     };
     return command ? this.store.command(command, apply).result : this.store.internal(call.name, ctx.threadId, apply);
   }
-  private assertCompletionReady(ctx: RunContext): Outbox[] {
-    if (this.hasGate(ctx.threadId) || this.store.all<Operation>("operation", ctx.threadId).some(o => ["running", "unknown", "prepared"].includes(o.status))) throw new HarnessError("REQUEST_GATED", "Resolve decisions and outstanding operations before completion");
-    const current = this.store.all<Outbox>("outbox", ctx.threadId).filter(i => i.status !== "handled" && !(i.status === 'persisted' && (i.sendMode === 'AFTER_CURRENT' || i.sourceFailure || i.sourceRecovery?.resumeRequired) && i.runId === null));
-    if (current.some(i => i.runId !== ctx.runId || !i.enteredRuntime)) throw new HarnessError("REQUEST_GATED", "There is unfinished input");
-    return current;
-  }
-
-  private completionEvidenceFailure(error: unknown): CompletionEvidenceFailure {
-    if (error instanceof HarnessError) {
-      if (error.code === 'BLOCKED_SOURCE_DRIFT') return 'changed';
-      if (error.code === 'CAPABILITY_DENIED') return 'invalid';
-      if (error.code === 'INVALID_RESOURCE' || error.code === 'RESOURCE_LIMIT') return 'unreadable';
-      throw error;
-    }
-    if (error instanceof Error && error.name === 'AbortError') throw error;
-    if (typeof error === 'object' && error !== null && typeof (error as {code?: unknown}).code === 'string') return 'unreadable';
-    throw error;
-  }
-
   private async prepareCompletionEvidence(ctx: RunContext, signal?: AbortSignal): Promise<CompletionEvidence | null> {
-    const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
-    if (!declaration) return null;
-    const declarationDigest = digest(declaration);
-    try {
-      signal?.throwIfAborted();
-      this.assertRun(ctx);
-      // A managed verification completion depends on the current approved
-      // executor/environment/recipe seal, not only byte-identical source files.
-      if (this.store.get('verificationManaged', ctx.threadId) && !(await this.readVerificationBasis(ctx.threadId))) return { declarationDigest, cut: null, failure: 'invalid' };
-      const cut = await readVerificationSourceCut(this.store, ctx.threadId, declaration, signal);
-      this.assertRun(ctx);
-      return { declarationDigest, cut, failure: null };
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      return { declarationDigest, cut: null, failure: this.completionEvidenceFailure(error) };
-    }
+    return this.completion.prepareCompletionEvidence(ctx, signal);
   }
 
-  private completionEvidenceMessage(failure: CompletionEvidenceFailure): string {
-    if (failure === 'changed') return 'completion source evidence changed before the completion write';
-    if (failure === 'unreadable') return 'completion source evidence is unreadable or invalid';
-    if (failure === 'invalid') return 'completion source evidence authority is invalid';
-    return 'current authorized source inputs are unavailable';
-  }
-
-  /** M06 additive completion projection. Runs synchronously inside the
-   * task_finish store transaction after asynchronous source preparation — no
-   * awaits or file-content reads. Verified only when every declared
-   * requirement carries a fresh PASS observation against the current
-   * source/environment digests and no external effect is unresolved. */
-  private completionAssessment(ctx: RunContext, call: ToolCall, prepared: CompletionEvidence | null = null): DeliverableAssessmentV1 | null {
-    const thread = this.assertRun(ctx);
-    const declaration = this.store.get<VerificationDeclarationV1>("verificationDeclaration", ctx.threadId);
-    const observations: (CheckObservationV1 | VisualObservationV1)[] = [
-      ...this.store.all<CheckObservationV1>("checkObservation", ctx.threadId),
-      ...this.store.all<VisualObservationV1>("visualObservation", ctx.threadId),
-    ].filter(observation => observationMatchesThreadOwner(observation, thread));
-    if (!declaration && !observations.length) return null;
-    // When effect auditing wraps task_finish, the ledger admits this very call
-    // as DISPATCHED and settles it only after the body returns. That record is
-    // the invocation itself, not an outstanding external effect — exclude it by
-    // its argument commitment so audited completion does not block on itself.
-    const selfCommitment = this.effects.privateArgumentCommitment(call);
-    const unresolvedEffects = this.store.all<ToolEffectRecord>("toolEffect", ctx.threadId)
-      .filter(effect => !["SUCCEEDED", "FAILED", "CANCELLED", "DENIED"].includes(effect.state) || effect.state === "UNKNOWN_EXTERNAL_OUTCOME")
-      .filter(effect => !(effect.toolId === "task_finish" && effect.privateArgumentCommitment === selfCommitment))
-      .map(effect => effect.invocationId);
-    const empty = "0".repeat(64);
-    let sourceAvailable = false;
-    let evidenceFailure: CompletionEvidenceFailure = 'unavailable';
-    let sourceCut: { headSha: string | null; codeDigest: string; dependencyDigest: string; environmentId: string };
-    if (declaration) {
-      sourceCut = { headSha: null, codeDigest: empty, dependencyDigest: empty, environmentId: declaration.environmentId };
-      evidenceFailure = prepared?.failure ?? 'unavailable';
-      try {
-        if (!prepared || prepared.declarationDigest !== digest(declaration)) evidenceFailure = 'changed';
-        else if (prepared.cut) {
-          prepared.cut.assertCurrent();
-          sourceCut = { headSha: null, codeDigest: prepared.cut.codeDigest, dependencyDigest: prepared.cut.dependencyDigest, environmentId: prepared.cut.environmentId };
-          sourceAvailable = true;
-        }
-      } catch (error) {
-        evidenceFailure = this.completionEvidenceFailure(error);
-        sourceAvailable = false;
-      }
-    } else {
-      const last = observations.at(-1)!;
-      sourceCut = { headSha: null, codeDigest: last.codeDigest, dependencyDigest: last.dependencyDigest, environmentId: last.environmentId };
-    }
-    const evidenceMessage = sourceAvailable ? null : this.completionEvidenceMessage(evidenceFailure);
-    const assessment = computeAssessment({
-      threadId: ctx.threadId,
-      sourceCut,
-      requirements: declaration?.requirements ?? [],
-      observations,
-      artifactAttestations: attestVerificationArtifacts(this.store, observations, declaration?.requirements ?? []),
-      unresolvedEffects,
-      verifierIdentity: "service/" + ctx.runId,
-      provenance: "task_finish completion projection" + (evidenceMessage ? "; " + evidenceMessage : ""),
-    });
-    if (!sourceAvailable) {
-      for (const requirement of assessment.requirements) {
-        if (requirement.assessment === 'VERIFIED') requirement.assessment = 'UNVERIFIED';
-        requirement.missing = [...requirement.missing, evidenceMessage ?? 'current authorized source inputs are unavailable'].slice(0, 64);
-      }
-      if (assessment.label === 'VERIFIED') assessment.label = 'COMPLETED_UNVERIFIED';
-    }
-    return assessment;
+  private completionAssessment(ctx: RunContext, call: ToolCall, prepared: CompletionEvidence | null = null) {
+    return this.completion.completionAssessment(ctx, call, prepared);
   }
   // Approved operations interrupted between approval and dispatch never ran.
   // Restart them through the normal dispatch path once the thread can mutate
@@ -3215,6 +2857,9 @@ export class Service {
       }
     } else this.store.internal("operation.started", op.threadId, markStarted);
     try {
+      const opThread = this.thread(op.threadId), hookKey = 'op:' + op.kind;
+      const hookBlocked = await this.hookRunner.pre('PreToolUse', hookKey, { ...this.hookBase('PreToolUse', opThread, opThread.runId), tool_name: hookKey, tool_use_id: op.id, tool_input: this.hookOperationInput(op) }, control.signal);
+      if (hookBlocked.blocked) throw new HarnessError('HOOK_BLOCKED', hookBlocked.reason);
       const domain = await import("../capabilities/index.ts");
       if (this.effectFlags.enabled("audit.effectsV1") || this.effectFlags.enabled("security.authorityV1")) {
         // Module loading yields after admission. Revalidate the durable owner
@@ -3235,6 +2880,7 @@ export class Service {
       if (!transferred && result && typeof result === "object" && "exitCode" in result && (result.exitCode !== 0 || ("cancelled" in result && result.cancelled) || ("timedOut" in result && result.timedOut))) {
         throw new HarnessError("OPERATION_FAILED", "The check did not finish successfully", result);
       }
+      await this.hookRunner.post(hookKey, { ...this.hookBase('PostToolUse', opThread, opThread.runId), tool_name: hookKey, tool_use_id: op.id, tool_input: this.hookOperationInput(op), tool_response: { status: 'succeeded', result }, ...(writeEvidence?.path ? { file_path: writeEvidence.path } : {}) }, control.signal);
       const renewedGrant = await this.replacementGrant(op, result);
       let succeeded: Operation = { ...op, status: "succeeded", result };
       if (!this.closed) this.store.internal("operation.succeeded", op.threadId, () => { const latest = this.store.get<Operation>("operation", id) ?? op; const ended: Operation = { ...latest, status: "succeeded", result }; succeeded = ended; if (renewedGrant) { const current = this.store.get<ResourceGrant>("resource", renewedGrant.id); if (current && current.threadId === op.threadId) this.store.put("resource", renewedGrant.id, op.threadId, { ...current, identity: renewedGrant.identity }); } this.store.put("operation", id, op.threadId, ended); this.operationData(ended); this.enqueueOperationResult(ended,writeEvidence); return { operationId: id }; });
@@ -3329,9 +2975,15 @@ export class Service {
     }catch{/* journal receipts never block the outbox */}
   }
   private enqueueOperationResult(operation: Operation,writeEvidence?:{path:string;sha256:string;bytes:number}): void {
-    const data = this.store.get<DataRecord>("data", operation.id), input: Outbox = {
+    const data = this.store.get<DataRecord>("data", operation.id);
+    const replacement = operation.kind === 'file.replace' ? operation.args as { path?: unknown; resourceId?: unknown; changeSummary?: unknown } : null;
+    const replacementPath = replacement && (typeof replacement.path === 'string' || typeof replacement.resourceId === 'string')
+      ? ' Replacement path: ' + JSON.stringify(typeof replacement.path === 'string' ? replacement.path : replacement.resourceId) + '.' : '';
+    const changeSummary = replacement && typeof replacement.changeSummary === 'string'
+      ? ' Prepared change summary (untrusted model-authored text): ' + JSON.stringify(replacement.changeSummary.slice(0, 500)) : '';
+    const input: Outbox = {
       id: "operation-result:" + operation.id, threadId: operation.threadId, status: "persisted", runId: null,
-      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
+      content: "Executor receipt: operation " + operation.id + " (" + operation.kind + ") is " + operation.status + ". " + (operation.foregroundTransfer ? "Foreground waiting ended and the original process transferred to durable background work " + operation.foregroundTransfer.workId + "; this receipt is not the process exit result. " : "") + (operation.error ?? "") + replacementPath + changeSummary + " Inspect evidence data " + data?.id + "@" + data?.revision + " and the operation ledger before continuing. Do not repeat a completed effect."
     };
     if(this.options.approvedWriteHooks&&operation.kind==='file.replace'&&operation.status==='succeeded'){
       const capture=this.store.get<{revision:number;origin?:ApprovedWriteOrigin;unavailable?:'scope_unavailable'|'no_project'}>('operationWriteOrigin',operation.id);
@@ -3348,6 +3000,11 @@ export class Service {
     this.planning.recover();
     this.programHost.recover();
     sweepStaleAccountLeases(this.store);
+    // Host-owned maintenance lifecycle (#3701): collect finished managed
+    // working copies on every recovery. The collector is terminal-state and
+    // maturity gated, never deletes refs, and preserves dirty, replaced,
+    // missing or unverifiable worktrees with per-worktree receipts.
+    await collectWorktreeGarbage(this.store);
     // Settle only authenticated historical effects while the persisted original
     // run/epoch owner is still intact. This is read-only reconciliation of
     // durable outcomes, never authority to dispatch or publish for that run.
@@ -3406,14 +3063,18 @@ export class Service {
     // post-listen in launchHost) so a failed launch never mutates saved work.
     this.agentWork.recover();
     this.purgeMemoryRetention();
+    // #3762 (audit H13) — the durable retention sweep cadence starts only after
+    // recovery completes and the Store is ready, never from the constructor: one
+    // periodic bounded pass, unref'd like the curator cadence.
+    if(!this.retentionTimer){this.retentionTimer=setInterval(()=>{if(!this.closed&&!this.updateClosing)this.runRetentionSweep();},this.options.retentionSweep?.intervalMs??3_600_000);this.retentionTimer.unref();}
   }
   async dispose(): Promise<void> {
     for(const key of [...this.deltaBuffers.keys()])this.flushDelta(key);
-    this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.nativeCompactionAdmissions.clear();this.contextAuxiliary.dispose();for(const experiment of this.precomputeExperiments.values())experiment.cancel();this.precomputeExperiments.clear();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);for(const controller of this.aborts.values())controller.abort();
-    const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
+    this.closed=true;this.controlRuntime.detachDriver();for(const timer of this.foregroundTransferTimers.values())clearTimeout(timer);this.foregroundTransferTimers.clear();this.projectTrustHostInstance?.dispose();this.requestCustody.dispose();this.inferenceOwners.clear();this.compactionCustody.clearNativeAdmissions();this.contextAuxiliary.dispose();this.compactionCustody.cancelPrecomputeExperiments();this.contextResultsHost.dispose();clearInterval(this.curatorTimer);clearInterval(this.retentionTimer);for(const controller of this.aborts.values())controller.abort();
+    const settled=await Promise.allSettled([this.programHost.close(),this.backgroundWork.drain(),this.intake.drain(),this.verificationQa.dispose(),this.agentWork.dispose(),this.memoryHostInstance?.dispose(),this.predictions.dispose(),this.enhance.dispose(),this.learning.dispose(),this.planning.dispose(),this.sideRuntime.dispose(),this.runtime.dispose()]);
     this.backgroundWork.dispose();
     await Promise.allSettled([...this.pending]);
-    this.compactionModelOwners.clear();
+    this.compactionCustody.clearModelOwners();
     const failures=settled.flatMap(result=>result.status==='rejected'?[result.reason]:[]);if(failures.length)throw new AggregateError(failures,'Could not close every workspace runtime.');
   }
 }

@@ -1,3 +1,4 @@
+import { clamp } from "../../../../packages/ui-shell/format-utils";
 import {
 	useCallback,
 	useEffect,
@@ -13,33 +14,15 @@ import {
 } from "../../../../packages/contracts/preferences";
 import { ariaShortcut, shortcutKeys, shortcutPlatform } from "../keyboard-bindings";
 import { matchesShortcut } from "../shell-layout";
-
-/** One logical source line; `end` excludes its separator, which is text[start..end] never contains one. */
-interface SourceLine {
-	start: number;
-	end: number;
-}
-/** Splits on LF, CRLF or bare CR; every separator delimits exactly one logical line and a trailing separator leaves one empty last line. */
-export function parseSourceLines(text: string): SourceLine[] {
-	const lines: SourceLine[] = [];
-	let at = 0;
-	for (const match of text.matchAll(/\r\n|\r|\n/g)) {
-		lines.push({ start: at, end: match.index });
-		at = match.index + match[0].length;
-	}
-	lines.push({ start: at, end: text.length });
-	return lines;
-}
-function clamp(value: number, low: number, high: number) {
-	return Math.max(low, Math.min(high, value));
-}
-/** Strict whole-number parse: optional whitespace, optional sign, base-10 digits only; null rejects fractions, exponents, letters and unsafe integers. */
-export function parseGoToLine(raw: string): number | null {
-	const trimmed = raw.trim();
-	if (!/^[+-]?\d+$/.test(trimmed)) return null;
-	const value = Number(trimmed);
-	return Number.isSafeInteger(value) ? value : null;
-}
+import {
+	canPickLineAttributionRow,
+	centeredTextLineTop,
+	estimateTextLineHeight,
+	lowerTextLineIndex,
+	parseGoToLine,
+	parseSourceLines,
+	textLineOffsets,
+} from "./text-preview-layout";
 
 interface ProjectTextPreviewProps {
 	text: string;
@@ -51,6 +34,8 @@ interface ProjectTextPreviewProps {
 	/** Fresh search target: line to reveal centrally and highlight. `targetSeq` must increase per new target so repeats re-reveal. */
 	targetLine?: number;
 	targetSeq?: number;
+	/** Line-attribution pick mode and retained logical line highlight. */
+	attribution?: { active: boolean; line: number | null; lineCount: number; onPick: (line: number) => void };
 }
 
 export function ProjectTextPreview({
@@ -61,6 +46,7 @@ export function ProjectTextPreview({
 	preferences = DEFAULT_PREFERENCES,
 	targetLine,
 	targetSeq = 0,
+	attribution,
 }: ProjectTextPreviewProps) {
 	const lines = useMemo(() => parseSourceLines(text), [text]);
 	const scrollRef = useRef<HTMLDivElement>(null);
@@ -87,36 +73,20 @@ export function ProjectTextPreview({
 	const measureQueue = useRef<Map<number, number>>(new Map());
 
 	const total = lines.length;
-	// Estimated height for an unmeasured row: one line no-wrap; in wrap guess by character count per row width.
 	const estimate = useCallback(
-		(index: number) => {
-			if (!wrap) return lineHeight;
-			const known = measured.get(index);
-			if (known !== undefined) return Math.max(lineHeight, known);
-			const cols = Math.max(1, Math.floor((view.widthGuess ?? 1) / charWidth));
-			return (
-				lineHeight *
-				Math.max(1, Math.ceil((lines[index]!.end - lines[index]!.start) / cols))
-			);
-		},
+		(index: number) =>
+			estimateTextLineHeight(
+				{ lines, wrap, measured, widthGuess: view.widthGuess, lineHeight, charWidth },
+				index,
+			),
 		[wrap, measured, lineHeight, charWidth, lines, view],
 	);
-	const { prefix, fullHeight } = useMemo(() => {
-		const prefix = new Float64Array(total + 1);
-		for (let i = 0; i < total; i++) prefix[i + 1] = prefix[i]! + estimate(i);
-		return { prefix, fullHeight: prefix[total]! };
-	}, [estimate, total]);
+	const { prefix, fullHeight } = useMemo(
+		() => textLineOffsets(total, estimate),
+		[estimate, total],
+	);
 	const lower = useCallback(
-		(offset: number) => {
-			let low = 0,
-				high = total;
-			while (low < high) {
-				const mid = (low + high) >> 1;
-				if (prefix[mid + 1]! <= offset) low = mid + 1;
-				else high = mid;
-			}
-			return low;
-		},
+		(offset: number) => lowerTextLineIndex(prefix, total, offset),
 		[prefix, total],
 	);
 	// Latest layout values for event handlers registered once.
@@ -141,11 +111,7 @@ export function ProjectTextPreview({
 			const prefix = prefixRef.current,
 				rowTop = prefix[index]!,
 				rowHeight = Math.max(lineHeight, estimate(index));
-			const top = clamp(
-				rowTop + rowHeight / 2 - scroller.clientHeight / 2,
-				0,
-				Math.max(0, prefix[total]! - scroller.clientHeight),
-			);
+			const top = centeredTextLineTop(prefix, total, index, rowHeight, scroller.clientHeight);
 			scroller.scrollTop = top;
 			anchorRef.current = { line: index, delta: top - rowTop };
 			return true;
@@ -434,6 +400,8 @@ export function ProjectTextPreview({
 				ref={wrap ? observeRow : undefined}
 				className="files-text-row"
 				data-line={index}
+				data-attribution={attribution?.line === index + 1 ? "true" : undefined}
+				onClick={attribution?.active && canPickLineAttributionRow(index + 1, attribution.lineCount) ? () => attribution.onPick(index + 1) : undefined}
 				data-target={target === index ? "true" : undefined}
 			>
 				<span className="files-text-gutter" aria-hidden="true">
@@ -443,8 +411,10 @@ export function ProjectTextPreview({
 				<span
 					className={
 						target === index
-							? "files-text-cell files-matching-line"
-							: "files-text-cell"
+							? `files-text-cell files-matching-line${attribution?.line === index + 1 ? " files-attribution-line" : ""}`
+							: attribution?.line === index + 1
+								? "files-text-cell files-attribution-line"
+								: "files-text-cell"
 					}
 				>
 					{sel ? (

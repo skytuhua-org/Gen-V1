@@ -1,8 +1,61 @@
 import { test, expect } from '@playwright/test';
-import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture } from './task-interface-fixture';
+import { branchGraphData, branchGraphSpec, growingQaSpec, linkedMapData, linkedMapSpec, migrationTableSpec, serveTaskFixture, taskFixture, type TaskSpec } from './task-interface-fixture';
 import { validateSurface } from '../../packages/ui-catalog';
 import { mkdir, writeFile } from 'node:fs/promises';
-import { openApp } from './app-ready';
+import { BOOT_TIMEOUT, openApp } from './app-ready';
+
+test('a hidden artifact status announces directly in its header and clears only on reveal or expiry',async({page})=>{
+ test.setTimeout(3 * BOOT_TIMEOUT);
+ const spec:TaskSpec={root:'views',elements:{
+  views:{type:'Tabs',props:{labels:['Content','Controls','Details'],stateKey:'statusView'},children:['status','save','details']},
+  status:{type:'Status',props:{dataBinding:'result'}},
+  save:{type:'Button',props:{label:'Save choice',actionId:'ask'}},
+  details:{type:'Text',props:{text:'Other details'}},
+ }};
+ const snapshot=taskFixture(spec,{result:{status:'neutral',label:'Waiting for a choice'}});
+ let saved=0;
+ const fixture=await serveTaskFixture(page,snapshot,async command=>{
+  if(command.payload.actionId==='ask')fixture.setInput('result',{status:'success',label:'Choice saved locally '+(++saved)});
+ });
+ const errors:string[]=[];page.on('pageerror',error=>errors.push(error.message));
+ await page.emulateMedia({reducedMotion:'reduce'});
+ await openApp(page);
+ await page.getByRole('button',{name:'Source-bound task fixture Ready',exact:true}).click();
+ const artifact=page.getByRole('region',{name:'Task surface',exact:true});
+ await expect(artifact).toBeVisible({timeout:2 * BOOT_TIMEOUT});
+ await page.setViewportSize({width:560,height:800});
+ await expect(artifact.getByText('Waiting for a choice',{exact:true})).toBeVisible();
+ const chip=artifact.locator('.artifact-header').getByRole('status');
+ await expect(artifact.locator('.artifact-header .artifact-flash')).toHaveCount(0);
+ await artifact.getByRole('tab',{name:'Controls',exact:true}).click();
+ await page.clock.install();
+ await page.clock.pauseAt(new Date(Date.now()+1000));
+ const save=artifact.getByRole('button',{name:'Save choice',exact:true});
+ await save.click();
+ await expect(chip).toHaveText('Choice saved locally 1');
+ expect(await chip.locator('.artifact-flash').evaluate(node=>parseFloat(getComputedStyle(node).animationDuration))).toBeLessThanOrEqual(.001);
+ expect(await artifact.locator('.artifact-header').evaluate(node=>node.scrollWidth<=node.clientWidth)).toBe(true);
+ await page.clock.runFor(2500);
+ await save.click();
+ await expect(chip).toHaveText('Choice saved locally 2');
+ await page.clock.runFor(2000);
+ await expect(chip).toHaveText('Choice saved locally 2');
+ await artifact.getByRole('tab',{name:'Details',exact:true}).click();
+ await expect(chip).toHaveText('Choice saved locally 2');
+ await artifact.getByRole('tab',{name:'Content',exact:true}).click();
+ await expect(chip).toHaveText('');
+ await expect(artifact.getByText('Choice saved locally 2',{exact:true})).toBeVisible();
+ fixture.setInput('result',{status:'error',label:'Choice needs another attempt'});
+ await fixture.publish();
+ await expect(artifact.getByText('Choice needs another attempt',{exact:true})).toBeVisible();
+ await expect(chip).toHaveText('');
+ await artifact.getByRole('tab',{name:'Controls',exact:true}).click();
+ await save.click();
+ await expect(chip).toHaveText('Choice saved locally 3');
+ await page.clock.runFor(4100);
+ await expect(chip).toHaveText('');
+ expect(errors).toEqual([]);
+});
 
 test('settings writes broadcast a named workspace event and refresh the app', async ({ page }) => {
   const snapshot = taskFixture(branchGraphSpec('vertical'), { graph: branchGraphData });
@@ -123,7 +176,9 @@ test('progressive Q&A keeps branches, edit identity and focus while deduplicatin
   fixture.setInput('answer', { status: 'pending', answer: 'Yes. Choose a destination' }); await fixture.publish();
   await expect(page.getByText('Yes. Choose a destination', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Destination note' })).toBeFocused();
-  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.' }); await fixture.publish(); release();
+  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.' }); await fixture.publish();
+  await expect(page.locator('.disclosure-pending')).toHaveCount(0);
+  release();
   await expect(page.getByText('Yes. Choose a destination for each package before confirming.', { exact: true })).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Destination note' })).toHaveAttribute('data-identity', identity!);
   await expect(page.getByRole('textbox', { name: 'Destination note' })).toHaveValue('Keep the labels separate');
@@ -151,6 +206,51 @@ test('progressive Q&A keeps branches, edit identity and focus while deduplicatin
   await expect(page.getByRole('button', { name: 'Could the package wait until Friday?' })).toBeVisible();
   await expect(page.getByText('Choose Friday while reviewing the destination, before confirming.')).toBeVisible();
   await expect(page.getByRole('textbox', { name: 'Destination note' })).toHaveValue('Keep the labels separate');
+  // a pending follow-up branch resolves into exactly one new interactive row
+  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.', followupsPending: true }); await fixture.publish();
+  await expect(page.locator('.disclosure-followups-pending[data-phase="pending"]')).toBeVisible();
+  const grown = structuredClone(snapshot.artifacts[0].spec!);
+  grown.elements.delivery.children!.push('insurance');
+  grown.elements.insurance = { type: 'Disclosure', props: { title: 'Is insurance included?', stateKey: 'insuranceOpen', text: 'Insurance is listed per destination.' } };
+  snapshot.artifacts[0].spec = grown; snapshot.artifacts[0].revision++;
+  await page.evaluate(() => {
+    const w = window as unknown as { branchAnimations: number; originalAnimate?: typeof Element.prototype.animate };
+    w.branchAnimations = 0;
+    if (!w.originalAnimate) {
+      w.originalAnimate = Element.prototype.animate;
+      const original = w.originalAnimate;
+      Element.prototype.animate = function (...args) {
+        if ((this as HTMLElement).classList?.contains('disclosure-node')) w.branchAnimations++;
+        return original.apply(this, args);
+      };
+    }
+  });
+  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.', followupsPending: false }); await fixture.publish();
+  const newBranch = page.getByRole('button', { name: 'Is insurance included?', exact: true });
+  await expect.poll(() => page.evaluate(() => (window as unknown as { branchAnimations: number }).branchAnimations)).toBe(1);
+  await expect(newBranch).toBeVisible(); await expect(newBranch).toBeEnabled();
+  await expect.poll(() => page.locator('.disclosure-followups-pending').count()).toBe(0);
+  expect(fixture.commands.filter(command => command.type === 'action.submit' && command.payload.actionId === 'ask')).toHaveLength(1);
+  await expect(page.getByRole('textbox', { name: 'Destination note' })).toHaveAttribute('data-identity', identity!);
+  await expect(page.getByRole('textbox', { name: 'Destination note' })).toHaveValue('Keep the labels separate');
+  // a repeat publication of the same data never replays the child
+  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.', followupsPending: false }); await fixture.publish();
+  expect(await page.evaluate(() => (window as unknown as { branchAnimations: number }).branchAnimations)).toBe(1);
+  // close while a placeholder exits, reopen with keyboard, and tab into the real answer
+  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.', followupsPending: true }); await fixture.publish();
+  await expect(page.locator('.disclosure-followups-pending[data-phase="pending"]')).toBeVisible();
+  const trigger = page.getByRole('button', { name: 'Can delivery be split?', exact: true });
+  fixture.setInput('answer', { status: 'ready', answer: 'Yes. Choose a destination for each package before confirming.', followupsPending: false }); await fixture.publish();
+  await expect(page.locator('.disclosure-followups-pending[data-phase="resolving"]')).toHaveCount(1);
+  await trigger.dispatchEvent('click');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
+  await trigger.focus(); await page.keyboard.press('Enter');
+  await expect(trigger).toHaveAttribute('aria-expanded', 'true');
+  await page.keyboard.press('Tab');
+  const tabbed = await page.evaluate(() => { const el = document.activeElement as HTMLElement; return { tag: el.tagName, visible: el.offsetParent !== null, inert: el.closest('[inert]') !== null }; });
+  expect(tabbed.inert).toBe(false); expect(tabbed.visible).toBe(true);
+  await expect.poll(() => page.locator('.disclosure-followups-pending').count()).toBe(0);
+  await expect(page.locator('[role="status"]').filter({ hasText: 'Preparing related questions' })).toHaveCount(0);
 });
 
 test('a pending question cannot duplicate or erase a newer draft and source errors can retry', async ({ page }) => {
@@ -392,7 +492,7 @@ test('a required custom choice uses native text validity without weakening optio
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   expect(fixture.commands.filter(command => command.type === 'action.submit')).toHaveLength(0);
   await expect(page.getByText('Pick an option first.', { exact: true })).toBeVisible();
-  await page.getByRole('textbox', { name: 'Another arrangement — custom answer' }).fill('Pick up in person');
+  await page.getByRole('textbox', { name: 'Another arrangement, custom answer' }).fill('Pick up in person');
   await expect(page.getByText('Pick an option first.', { exact: true })).toHaveCount(0);
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
@@ -428,4 +528,161 @@ test('a standalone button validates only its keyed associated choice', async ({ 
   await page.getByRole('radio', { name: 'Prepare a local export' }).click();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
   await expect.poll(() => fixture.commands.filter(command => command.type === 'action.submit').length).toBe(1);
+});
+
+test('Artifact secondary tools transfer help without dispatching commands',async({page})=>{
+  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Synthetic tooltip pilot'}}}});
+  const artifact=snapshot.artifacts[0];
+  const host=await serveTaskFixture(page,snapshot);
+  await page.route('**/api/commands',route=>{
+    const command=route.request().postDataJSON();
+    if(command.type==='artifact.pin'&&command.threadId===artifact.threadId&&command.payload.artifactId===artifact.id){
+      artifact.pinned=command.payload.pinned;
+    }
+    return route.fallback();
+  });
+  await openApp(page);
+  await expect(page.getByText('Synthetic tooltip pilot',{exact:true})).toBeVisible();
+  const toolbar=page.locator('.artifact-secondary-tools:visible');
+  const source=toolbar.getByRole('button',{name:/^(View|Hide) artifact source$/}),pin=toolbar.getByRole('button',{name:'Pin artifact'});
+  const archive=toolbar.getByRole('button',{name:'Archive artifact'}),tooltip=page.getByRole('tooltip');
+  await expect(source).toBeVisible();
+  await expect(toolbar).not.toHaveAttribute('inert','');
+  await page.mouse.move(20,20);
+  await expect(toolbar).toHaveCSS('opacity','0');
+  const commandCount=host.commands.length;
+  await source.hover();
+  await expect(tooltip).toHaveText('View artifact source');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-cold');
+  await pin.hover();
+  await expect(tooltip).toHaveText('Pin artifact');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-warm');
+  await archive.hover();
+  await expect(tooltip).toHaveText('Archive artifact');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-warm');
+  expect(await tooltip.evaluate(node=>node.getAnimations().length)).toBe(0);
+  expect(host.commands).toHaveLength(commandCount);
+  await source.click();
+  await expect(source).toHaveAttribute('aria-expanded','true');
+  await expect(page.locator('.artifact-source')).toContainText('Immutable source · revision 1');
+  expect(host.commands).toHaveLength(commandCount);
+  await page.keyboard.press('Tab');
+  const closeSource=page.getByRole('button',{name:'Close source'});
+  await expect(closeSource).toBeFocused();
+  await closeSource.press('Space');
+  await expect(source).toBeFocused();
+  await page.keyboard.press('Tab');
+  await expect(pin).toBeFocused();
+  await page.keyboard.press('Space');
+  await expect(toolbar.getByRole('button',{name:'Unpin artifact'})).toHaveAttribute('aria-pressed','true');
+  expect(host.commands.slice(commandCount)).toEqual([expect.objectContaining({
+    type:'artifact.pin',threadId:artifact.threadId,payload:{artifactId:artifact.id,pinned:true},
+  })]);
+});
+
+test('Artifact tooltip group stays with the rendered revision until a held draft saves',async({page})=>{
+  const spec={root:'draft',elements:{draft:{type:'Input',props:{label:'Pilot draft',stateKey:'draft'}}}};
+  const snapshot=taskFixture(spec,{}, {draft:''});
+  const host=await serveTaskFixture(page,snapshot);
+  let release!:()=>void,started!:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const saving=new Promise<void>(resolve=>{started=resolve;});
+  await page.route('**/api/commands',async route=>{
+    if(route.request().postDataJSON().type==='state.save'){started();await held;}
+    return route.fallback();
+  });
+  try{
+    await openApp(page);
+    const toolbar=page.locator('.artifact-secondary-tools:visible');
+    await expect(toolbar).toHaveAttribute('data-tooltip-group',JSON.stringify(['task-thread','task-surface',1]));
+    await page.getByRole('textbox',{name:'Pilot draft'}).fill('Hold the rendered owner');
+    await saving;
+    snapshot.artifacts[0]={...snapshot.artifacts[0],revision:2,title:'Updated tooltip owner'};
+    await host.publish();
+    await expect(page.getByText('An updated interface is ready. Save your edits to load it; this version remains open.')).toBeVisible();
+    await expect(toolbar).toHaveAttribute('data-tooltip-group',JSON.stringify(['task-thread','task-surface',1]));
+    const pin=toolbar.getByRole('button',{name:'Pin artifact'});
+    await pin.hover();
+    const tooltip=page.getByRole('tooltip');
+    await expect(tooltip).toHaveText('Pin artifact');
+    release();
+    await expect(toolbar).toHaveAttribute('data-tooltip-group',JSON.stringify(['task-thread','task-surface',2]));
+    await expect(tooltip).toHaveCount(0);
+    await expect(page.getByText('Updated tooltip owner',{exact:true})).toBeVisible();
+  }finally{
+    release();
+  }
+});
+
+test('Artifact toolbar keeps its owner across expanded and workspace placements',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Placement fixture'}}}});
+  const artifact=snapshot.artifacts[0],host=await serveTaskFixture(page,snapshot);
+  await page.route('**/api/commands',route=>{
+    const command=route.request().postDataJSON();
+    if(command.type==='artifact.expand'&&command.threadId===artifact.threadId&&command.payload.artifactId===artifact.id){
+      artifact.placement=command.payload.expanded?'expanded':'inline';
+    }
+    return route.fallback();
+  });
+  await openApp(page);
+  const inline=page.locator('.artifact:visible');
+  const marker=JSON.stringify([artifact.threadId,artifact.id,artifact.revision]);
+  const tools=inline.locator('.artifact-secondary-tools');
+  await expect(tools).toHaveAttribute('data-tooltip-group',marker);
+  await inline.getByRole('button',{name:'Expand artifact',exact:true}).click();
+  const expanded=page.locator('.artifact-expanded[aria-modal="true"]');
+  await expect(expanded).toBeVisible();
+  const modalTools=expanded.locator('.artifact-secondary-tools');
+  await expect(modalTools).toHaveAttribute('data-tooltip-group',marker);
+  const afterExpand=host.commands.length;
+  const tooltip=page.getByRole('tooltip');
+  const hoverSettled=async(target:ReturnType<typeof modalTools.getByRole>)=>{
+    await target.scrollIntoViewIfNeeded();
+    await page.evaluate(()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));
+    const box=await target.boundingBox();
+    expect(box).not.toBeNull();
+    await page.mouse.move(box!.x+box!.width/2,box!.y+box!.height/2);
+  };
+  await hoverSettled(modalTools.getByRole('button',{name:'View artifact source'}));
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-cold');
+  await hoverSettled(modalTools.getByRole('button',{name:'Pin artifact'}));
+  await expect(tooltip).toHaveText('Pin artifact');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-warm');
+  expect(host.commands).toHaveLength(afterExpand);
+  await expanded.getByRole('button',{name:'Collapse artifact',exact:true}).click();
+  await expect(expanded).toHaveCount(0);
+  await inline.getByRole('button',{name:'Open artifact in workspace',exact:true}).click();
+  const panel=page.locator('.artifact-in-workspace:visible .artifact-secondary-tools');
+  await expect(panel).toHaveAttribute('data-tooltip-group',marker);
+  await hoverSettled(panel.getByRole('button',{name:'Archive artifact'}));
+  await expect(tooltip).toHaveText('Archive artifact');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-cold');
+  expect(host.commands.filter(command=>command.type==='artifact.archive')).toHaveLength(0);
+});
+
+test('a second Artifact owns an independent tooltip group',async({page})=>{
+  await page.setViewportSize({width:1440,height:960});
+  const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Two artifact groups'}}}});
+  const first=snapshot.artifacts[0];
+  snapshot.messages.push({...snapshot.messages[0],id:'second-reply',content:'Second owner message',createdAt:'2026-10-29T23:01:00.000Z'});
+  snapshot.artifacts.push({...first,id:'second-surface',messageId:'second-reply',title:'Second surface',stateId:'second-state'});
+  snapshot.userStates.push({...snapshot.userStates[0],id:'second-state'});
+  const host=await serveTaskFixture(page,snapshot);
+  await openApp(page);
+  const alpha=page.locator('[data-artifact-id="task-surface"] .artifact-secondary-tools');
+  const beta=page.locator('[data-artifact-id="second-surface"] .artifact-secondary-tools');
+  await expect(alpha).toHaveAttribute('data-tooltip-group',JSON.stringify(['task-thread','task-surface',1]));
+  await expect(beta).toHaveAttribute('data-tooltip-group',JSON.stringify(['task-thread','second-surface',1]));
+  const tooltip=page.getByRole('tooltip');
+  const count=host.commands.length;
+  await alpha.getByRole('button',{name:'Pin artifact'}).hover();
+  await expect(tooltip).toHaveText('Pin artifact');
+  await beta.getByRole('button',{name:'View artifact source'}).hover();
+  await expect(tooltip).toHaveText('View artifact source');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-cold');
+  await beta.getByRole('button',{name:'Archive artifact'}).hover();
+  await expect(tooltip).toHaveText('Archive artifact');
+  await expect(tooltip).toHaveAttribute('data-opening','pointer-warm');
+  expect(host.commands).toHaveLength(count);
 });

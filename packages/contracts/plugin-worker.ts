@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { sha256HexSchema } from './execution-profile.ts';
+import { isPlainJsonValue } from './json-evidence.ts';
 
 // M13 isolated extension lane contracts: PluginManifestV2, PluginLeaseV1 and
 // WorkerFrameV1. These records carry identities, digests, declared scopes and
@@ -22,6 +23,14 @@ export const WORKER_HANDSHAKE_DEADLINE_MS = 10_000;
 export const WORKER_SHUTDOWN_GRACE_MS = 5_000;
 /** Bounded settlement window while a draining generation finishes active calls. */
 export const WORKER_DRAIN_SETTLE_MS = 5_000;
+/** Per-request deadline: an operation that never settles is retired, cancelled
+ * best-effort and rejected instead of holding its in-flight slot forever. */
+export const WORKER_REQUEST_DEADLINE_MS = 5 * 60_000;
+/** Bounded count of locally retired request ids remembered per generation, so
+ * a late reply to a cancelled or timed-out request is dropped instead of
+ * ending unrelated requests as an unknown-id protocol violation. At 32
+ * in-flight requests, 128 covers four full replacement waves. */
+export const WORKER_RETIRED_REQUEST_BOUND = 128;
 
 const boundedText = (max: number) => z.string().min(1).max(max);
 const isoTimestamp = z.string().datetime();
@@ -30,9 +39,10 @@ const isoTimestamp = z.string().datetime();
 // so this contract module stays inside the contracts layer.
 const workerPluginIdSchema = z.string().min(1).max(80).regex(/^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/).refine(value => !['data', 'host', 'frontend', 'constructor', 'prototype'].includes(value));
 const workerPluginVersionSchema = z.string().max(100).regex(/^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/);
-const workerOperationNameSchema = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/).refine(value => !['constructor', 'prototype'].includes(value));
+export const workerOperationNameSchema = z.string().regex(/^[a-z][a-zA-Z0-9_.-]{0,79}$/).refine(value => !['constructor', 'prototype'].includes(value));
 const workerRequestIdSchema = z.number().int().min(0).max(0xffffffff);
 const workerGenerationSchema = z.number().int().min(0).max(0xffffffff);
+const exactJson = z.unknown().refine(isPlainJsonValue, 'Worker evidence must be exact JSON data');
 
 /* ------------------------------------------------------------------ */
 /* WorkerFrameV1 — one frame on the private host-created pipe pair.    */
@@ -48,7 +58,7 @@ export const workerFrameV1Schema = z.strictObject({
   requestId: workerRequestIdSchema,
   generation: workerGenerationSchema,
   kind: workerFrameKindSchema,
-  payload: z.unknown(),
+  payload: exactJson,
 });
 export type WorkerFrameV1 = z.infer<typeof workerFrameV1Schema>;
 
@@ -74,14 +84,14 @@ export type WorkerReadyPayload = z.infer<typeof workerReadyPayloadSchema>;
 
 export const workerRequestPayloadSchema = z.strictObject({
   operation: workerOperationNameSchema,
-  input: z.unknown(),
+  input: exactJson,
 });
 
 /** Sanitized outcome only — a worker error never carries host paths, stack
  * text or secrets back into the host. */
 export const workerResponsePayloadSchema = z.strictObject({
   ok: z.boolean(),
-  value: z.unknown(),
+  value: exactJson,
   error: boundedText(300).optional(),
 });
 
@@ -104,7 +114,7 @@ const pluginToolSchemaV1Schema = z.strictObject({
   name: workerOperationNameSchema,
   title: boundedText(100).optional(),
   description: boundedText(500).optional(),
-  parameters: z.record(z.string(), z.unknown()),
+  parameters: z.record(z.string(), z.unknown()).refine(isPlainJsonValue, 'Tool parameters must be exact JSON data'),
 });
 
 /** Lifecycle hook operation names the worker may invoke on transitions. */

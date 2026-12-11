@@ -1,13 +1,13 @@
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
-import {pluginIdSchema,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
-import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validatePluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
+import {pluginIdSchema,isPluginOperationName,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
+import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validateVerifiedPluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
 export {installPluginPackage,removePlugin} from './installation.ts';
 
 interface LoadedPlugin {record:ActivePlugin;verified:VerifiedPackage;instance?:PluginHostInstance;pending:Set<AbortController>;closeConfirmed?:boolean}
 /** The live registry of installed plug-ins returned by `loadInstalledPlugins`.
- * Every read re-checks the index and package digest, so a tampered or replaced
- * package fails closed rather than serving stale trust. Incompatible plug-ins
+ * Every read re-checks the index and byte-exact package contents, so a tampered
+ * or replaced package fails closed rather than serving stale trust. Incompatible plug-ins
  * stay listed but never activate; their errors surface via `failures`. */
 export interface PluginRegistry {
  list():PluginManifest[];
@@ -32,15 +32,23 @@ function jsonCopy(value:unknown,maxBytes:number):unknown{
   if(++nodes>20000||depth>32)throw Error('The plug-in request is too large.');
   if(item===null||typeof item==='string'||typeof item==='boolean'||typeof item==='number'&&Number.isFinite(item))return;
   if(typeof item!=='object'||visited.has(item))throw Error('The plug-in request must contain JSON values.');
-  if(!Array.isArray(item)&&Object.getPrototypeOf(item)!==Object.prototype&&Object.getPrototypeOf(item)!==null)throw Error('The plug-in request must contain JSON values.');
-  visited.add(item);for(const [key,entry]of Object.entries(Object.getOwnPropertyDescriptors(item))){if(Array.isArray(item)&&key==='length')continue;if(!('value'in entry)||['__proto__','prototype','constructor'].includes(key))throw Error('The plug-in request must contain plain JSON values.');inspect(entry.value,depth+1);}visited.delete(item);
+  const array=Array.isArray(item),prototype=Object.getPrototypeOf(item);
+  if(array?prototype!==Array.prototype&&prototype!==null:prototype!==Object.prototype&&prototype!==null)throw Error('The plug-in request must contain JSON values.');
+  if(Object.getOwnPropertySymbols(item).length)throw Error('The plug-in request must contain plain JSON values.');
+  const descriptors=Object.getOwnPropertyDescriptors(item),names=Object.getOwnPropertyNames(item);
+  if(array){
+   const keys=names.filter(key=>key!=='length');
+   if(keys.length!==item.length)throw Error('The plug-in request must contain plain JSON values.');
+   for(const key of keys)if(!/^(0|[1-9]\d*)$/.test(key)||Number(key)>=item.length)throw Error('The plug-in request must contain plain JSON values.');
+  }
+  visited.add(item);for(const [key,entry]of Object.entries(descriptors)){if(array&&key==='length')continue;if(!('value'in entry)||!array&&!entry.enumerable||['__proto__','prototype','constructor'].includes(key))throw Error('The plug-in request must contain plain JSON values.');inspect(entry.value,depth+1);}visited.delete(item);
  }
  inspect(value,0);const text=JSON.stringify(value);if(Buffer.byteLength(text)>maxBytes)throw Error('The plug-in request is too large.');return JSON.parse(text);
 }
 function hostInstance(value:unknown):PluginHostInstance{
  if(!value||typeof value!=='object'||Array.isArray(value))throw unavailable();const host=value as PluginHostInstance;
  if(!host.operations||typeof host.operations!=='object'||Array.isArray(host.operations)||typeof host.close!=='function'||host.validateSurface!==undefined&&typeof host.validateSurface!=='function'||host.isBusy!==undefined&&typeof host.isBusy!=='function')throw unavailable();
- if(Object.entries(host.operations).some(([name,operation])=>!/^[a-z][a-zA-Z0-9_.-]{0,79}$/.test(name)||['constructor','prototype'].includes(name)||typeof operation!=='function'))throw unavailable();return host;
+ if(Object.entries(host.operations).some(([name,operation])=>!isPluginOperationName(name)||typeof operation!=='function'))throw unavailable();return host;
 }
 const contentTypes:Record<string,string>={html:'text/html; charset=utf-8',js:'text/javascript; charset=utf-8',mjs:'text/javascript; charset=utf-8',css:'text/css; charset=utf-8',json:'application/json',png:'image/png',jpg:'image/jpeg',jpeg:'image/jpeg',gif:'image/gif',svg:'image/svg+xml',webp:'image/webp',woff:'font/woff',woff2:'font/woff2',ico:'image/x-icon'};
 
@@ -75,7 +83,7 @@ export async function loadInstalledPlugins(root:string,genVersion:string):Promis
  const current=async(id:string,requireHost=false)=>{
   if(closed||!pluginIdSchema.safeParse(id).success)throw unavailable();const entry=loaded.get(id),active=(await readPluginIndex(root)).find(row=>row.id===id);
   if(!entry||!active||active.version!==entry.record.version||active.digest!==entry.record.digest||requireHost&&!entry.instance){if(entry)for(const request of entry.pending)request.abort();throw unavailable();}
-  await validatePluginPackage(entry.verified.directory,entry.record.digest);
+  await validateVerifiedPluginPackage(entry.verified);
   const latest=(await readPluginIndex(root)).find(row=>row.id===id);if(closed||!latest||latest.version!==entry.record.version||latest.digest!==entry.record.digest){for(const request of entry.pending)request.abort();throw unavailable();}return entry;
  };
  return {

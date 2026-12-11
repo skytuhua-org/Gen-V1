@@ -3,6 +3,7 @@ import { storageKeyFor, readString, writeString, remove } from './local-store';
 import {displayThreadTitle} from './thread-title';
 import {ArrowUp,CircleStop,LoaderCircle,Plus} from 'lucide-react';
 import type {Snapshot,Thread} from '../../../packages/contracts';
+import {getPreferences} from '../../../packages/contracts/preferences';
 import {command} from './api';
 import {FloatingWindow} from './FloatingWindow';
 import {Markdown} from './Markdown';
@@ -37,12 +38,19 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
  useLayoutEffect(()=>{if(tail.current&&scroll.current)scroll.current.scrollTop=scroll.current.scrollHeight;},[messages.map(message=>message.id+message.content).join('\n'),open]);
  const updateDraft=(value:string)=>{setDraft(value);const target=draftTarget.current,epoch=draftEpoch.current;void journalWrite(target,value).catch(cause=>{if(draftTarget.current===target&&draftEpoch.current===epoch)setError(errorMessage(cause,sideChatErrorFallback));});};
  const select=(id:string|null)=>{if(sending.current)return;if(id!==selectedId)draftEpoch.current++;setSelectedId(id);setError('');tail.current=true;};
- const send=async(content=draft)=>{
+ const assertSendable=(content:string)=>{
   if(sending.current||working)throw new Error('Wait for this side response, or stop it before asking another question.');
   if(!ready)throw new Error('Your saved side draft is still opening.');
   if(!content.trim())return;
   if(!modelId)throw new Error('Choose an available model before sending a side question.');
-  sending.current=true;setBusy(true);setError('');const generation=journalGeneration(draftKey);
+ };
+ const send=async(content=draft)=>{
+  assertSendable(content);
+  if(!content.trim())return;
+  sending.current=true;setBusy(true);setError('');
+  // The caller captures the generation before async work; the CAS primitive
+  // flushes pending same-key writes before comparing durable state.
+  const generation=journalGeneration(draftKey);
   try{
    let id=side?.id,newGeneration:string|undefined,copiedGeneration:string|undefined;
    if(!id){
@@ -62,7 +70,7 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
   }catch(cause){setError(errorMessage(cause,sideChatErrorFallback));throw cause;}
   finally{sending.current=false;setBusy(false);}
  };
- useImperativeHandle(ref,()=>({async ask(content){if(!content.trim())return;if(draft.trim()&&draft!==content)throw new Error('Finish or clear the saved side draft before sending another question.');updateDraft(content);await send(content);}}));
+ useImperativeHandle(ref,()=>({async ask(content){if(!content.trim())return;assertSendable(content);if(draft.trim()&&draft!==content)throw new Error('Finish or clear the saved side draft before sending another question.');updateDraft(content);await send(content);}}));
  const execute=async(type:string)=>{if(!side)return;setError('');setBusy(true);try{await command(type,type==='run.resume'?{modelId}:{},side.id);await refresh();}catch(cause){setError(errorMessage(cause,sideChatErrorFallback));}finally{setBusy(false);}};
  const localNow=useLocalNow(),rowBreaks=new Map(dayBreaks(messages,message=>message.createdAt).map(item=>[item.beforeIndex,item.dayKey]));
  return <FloatingWindow id={'side-chat-'+parent.id} title="Side conversation" open={open} onClose={onClose} defaultSize={{width:440,height:540}} minSize={{width:300,height:280}} resetPosition className="side-chat-window">
@@ -77,7 +85,7 @@ export function SideChat({parent,snapshot,modelId,open,onClose,refresh,timeForma
    </div>
    {error&&<p className="side-chat-error error-text" role="status">{error}</p>}
    {side&&['stopped','interrupted','failed'].includes(side.status)?<div className="side-chat-resume"><span>{side.status==='stopped'?'Side response stopped.':'Side response interrupted.'}</span><button className="secondary" disabled={busy||!modelId} onClick={()=>void execute('run.resume')}>Resume side response</button></div>:<form className="side-chat-composer" onSubmit={event=>{event.preventDefault();void send().catch(()=>{});}}>
-    <textarea ref={input} aria-label="Side question" placeholder="Ask a side question…" rows={2} value={draft} disabled={!ready} onChange={event=>updateDraft(event.target.value)} onKeyDown={event=>{if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return;if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send().catch(()=>{});}}}/>
+    <textarea ref={input} aria-label="Side question" spellCheck={getPreferences(snapshot.settings).composerSpellcheck} placeholder="Ask a side question…" rows={2} value={draft} disabled={!ready} onChange={event=>updateDraft(event.target.value)} onKeyDown={event=>{if(event.nativeEvent.isComposing||event.nativeEvent.keyCode===229)return;if(event.key==='Enter'&&!event.shiftKey){event.preventDefault();void send().catch(()=>{});}}}/>
     {working?<button type="button" className="icon-button" aria-label="Stop side response" disabled={busy} onClick={()=>void execute('run.stop')}><CircleStop size={19}/></button>:<button className="send-button" aria-label="Send side question" disabled={busy||!ready||!draft.trim()||!modelId}>{busy?<LoaderCircle size={16} className="spinning"/>:<ArrowUp size={17}/>}</button>}
    </form>}
   </div>

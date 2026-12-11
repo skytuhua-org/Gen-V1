@@ -13,6 +13,7 @@ import { withPathGuard } from '../packages/core/file-access.ts';
 import type { DataRecord, ResourceGrant, RuntimeAdapter, StartRun, Thread } from '../packages/contracts/index.ts';
 import type { Service } from '../packages/core/service.ts';
 import { serviceTestFixture } from './fixtures/server-test-app.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 vi.mock('../packages/core/file-access.ts', async original => ({
 	...await original<typeof import('../packages/core/file-access.ts')>(),
@@ -23,7 +24,7 @@ beforeEach(() => { vi.mocked(withPathGuard).mockImplementation(async (_paths, si
 const cleanup: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const close of cleanup.splice(0)) await close(); });
 
-const runtime: RuntimeAdapter = { configure() {}, models: async () => [], start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+const runtime: RuntimeAdapter = testRuntimeAdapter();
 
 async function fixture() {
 	const { root, store, service } = serviceTestFixture('harness-file-policy-', { runtime, storePath: root => join(root, 'data'), removeRoot: true, cleanup });

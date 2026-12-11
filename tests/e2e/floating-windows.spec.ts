@@ -4,7 +4,7 @@ import {PLANNING_PROVENANCE,planDataId} from '../../packages/contracts/planning'
 import {clampFloatingLayout} from '../../apps/web/src/floating-layout';
 import {serveTaskFixture,taskFixture} from './task-interface-fixture';
 const now='2026-10-30T05:00:00.000Z';
-function fixture(){const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Investigating the checkout boundary.'}}}});snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:now,value:{version:1,title:'Repair checkout failures',steps:[{id:'investigate',title:'Find the failing boundary',status:'working',requirements:[{id:'reproduce',label:'Reproduce the failure',completed:true},{id:'locate',label:'Locate the assertion',completed:false}],agentIds:[]}],agents:[]}});snapshot.usage['task-thread']={...EMPTY_USAGE,inputTokens:12640,outputTokens:820,contextTokens:35000,contextWindow:200000};return snapshot;}
+function fixture(){const snapshot=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'Investigating the checkout boundary.'}}}});snapshot.threads[0].projectId='overview-project';snapshot.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:now,value:{version:1,title:'Repair checkout failures',steps:[{id:'investigate',title:'Find the failing boundary',status:'working',requirements:[{id:'reproduce',label:'Reproduce the failure',completed:true},{id:'locate',label:'Locate the assertion',completed:false}],agentIds:[]}],agents:[]}});snapshot.usage['task-thread']={...EMPTY_USAGE,inputTokens:12640,outputTokens:820,contextTokens:35000,contextWindow:200000};return snapshot;}
 async function settledWindow(panel:ReturnType<Page['getByRole']>){await expect.poll(()=>panel.evaluate(node=>node.getAnimations().filter(animation=>animation.playState==='running').length)).toBe(0);}
 async function openPlan(page:Page){await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeEnabled({timeout:15000});const trigger=page.locator('.workspace-overview-trigger'),panel=page.getByRole('region',{name:'Project overview window',exact:true});await expect(trigger).toBeVisible();await trigger.evaluate(node=>{if(node.getAttribute('aria-expanded')!=='true')(node as HTMLElement).click();});await expect(trigger).toHaveAttribute('aria-expanded','true');await expect(panel).toBeVisible();await settledWindow(panel);return panel;}
 async function openUsage(page:Page){const usage=page.getByRole('region',{name:'Live usage',exact:true}),launcher=page.getByRole('button',{name:'Show live usage',exact:true});await expect(page.getByRole('textbox',{name:'Message',exact:true}).first()).toBeEnabled({timeout:15000});
@@ -34,17 +34,17 @@ test('closing and Escape retain the same task content without a delete control',
  await trigger.focus();await page.keyboard.press('Escape');await expect(trigger).toHaveAttribute('aria-expanded','false');await expect(popover).toHaveCount(0);await trigger.click();await expect(trigger).toHaveAttribute('aria-expanded','true');await expect(body.getByText('Repair checkout failures',{exact:true})).toBeVisible();
 });
 
-test('live usage stays available and remembers its minimized state without close or resize controls',async({page})=>{
- await page.setViewportSize({width:1440,height:1000});await serveTaskFixture(page,fixture());await page.goto('/');const usage=await openUsage(page);await expect(usage).toHaveAttribute('data-collapsed','true');
- await expect(usage.getByRole('button',{name:/^Move |^Resize |^Close Live usage$|^Detach |^Reset /})).toHaveCount(0);
- await usage.getByRole('button',{name:'Inspect live usage',exact:true}).click();await expect(usage).toHaveAttribute('data-collapsed','false');
- await page.keyboard.press('Escape');await expect(usage).toHaveAttribute('data-collapsed','true');await expect(usage.getByRole('button',{name:'Inspect live usage',exact:true})).toBeFocused();
- await page.reload();await expect(usage).toBeVisible();await expect(usage).toHaveAttribute('data-collapsed','true');
+test('live usage stays available as a direct details launcher without close or resize controls',async({page})=>{
+ await page.setViewportSize({width:1440,height:1000});await serveTaskFixture(page,fixture());await page.goto('/');const usage=await openUsage(page),open=usage.getByRole('button',{name:'Open Usage details',exact:true});
+ await expect(usage).toBeVisible();expect(await usage.getAttribute('data-collapsed')).toBeNull();await expect(open).toBeVisible();await expect(open).toContainText('12,640 input tokens');expect(await open.getAttribute('aria-expanded')).toBeNull();
+ await expect(usage.getByRole('button',{name:/^Move |^Resize |^Close Live usage$|^Detach |^Reset |^Inspect live usage$/})).toHaveCount(0);
+ await open.click();await expect(page.getByRole('dialog',{name:'Usage',exact:true})).toBeVisible();await page.keyboard.press('Escape');await expect(open).toBeFocused();
+ await page.reload();await expect(open).toBeVisible();expect(await usage.getAttribute('data-collapsed')).toBeNull();
 });
 
 test('both summaries fit a narrow viewport, retain keyboard access and leave Stop available',async({page})=>{
  await page.setViewportSize({width:390,height:844});await page.emulateMedia({reducedMotion:'reduce'});const snapshot=fixture();snapshot.threads[0].status='working';snapshot.threads[0].runId='fixture-run';await serveTaskFixture(page,snapshot);await page.goto('/');await openPlan(page);
- const usage=await openUsage(page);await usage.getByRole('button',{name:'Inspect live usage',exact:true}).click();
+ const usage=await openUsage(page);await expect(usage.getByRole('button',{name:'Open Usage details',exact:true})).toBeVisible();
  for(const name of ['Project overview window','Live usage']){const bounds=await page.getByRole('region',{name,exact:true}).boundingBox();expect(bounds!.x).toBeGreaterThanOrEqual(0);expect(bounds!.x+bounds!.width).toBeLessThanOrEqual(390);expect(bounds!.y).toBeGreaterThanOrEqual(0);expect(bounds!.y+bounds!.height).toBeLessThanOrEqual(844);}
  const stop=page.getByRole('button',{name:'Stop agent',exact:true});expect(await stop.evaluate(node=>{const r=node.getBoundingClientRect();return node.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));})).toBe(true);await expect(stop).toBeEnabled();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth)).toBe(false);

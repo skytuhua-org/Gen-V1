@@ -6,7 +6,7 @@ import { HarnessError, type Message, type TaskMemory, type Thread } from '../pac
 import { Store } from '../packages/storage/store.ts';
 import { MEMORY_LIMITS, changeTaskMemory, taskMemories, taskMemoryContext } from '../packages/core/task-memory.ts';
 import { EffectAdmissionPolicy } from '../packages/core/effect-admission-policy.ts';
-import { SKILL_LEARNING_POLICY, learningReviewPrompt, searchSessions } from '../packages/core/learning-context.ts';
+import { learningReviewPrompt, searchSessions } from '../packages/core/learning-context.ts';
 import { memoryContainsSecret } from '../packages/core/memory-publication.ts';
 
 const cleanups: (() => void)[] = [];
@@ -233,10 +233,15 @@ describe('searchSessions', () => {
     write('t', () => {
       store.put('message', 'm1', 'thread-a', message('m1', 'valid fox evidence', 'user'));
       store.put('message', 'bad-shape', 'thread-a', { threadId: 'thread-a', role: 'user', content: 'fox with missing id', createdAt: 't', runId: null });
+      store.put('message', 'wrong-id', 'thread-a', message('other-id', 'fox with wrong body identity', 'user'));
+      store.put('message', 'wrong-owner', 'thread-a', message('wrong-owner', 'fox with wrong body owner', 'user', 'foreign-thread'));
+      store.put('message', 'foreign-custody', 'thread-a', message('foreign-custody', 'fox with foreign SQL custody', 'user'));
       store.put('message', 'bad-json', 'thread-a', message('bad-json', 'placeholder', 'user'));
     });
+    store.db.prepare("UPDATE entities SET thread_id='foreign-thread' WHERE kind='message' AND id='foreign-custody'").run();
     store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-json'").run();
     expect(searchSessions(store, { query: 'fox' }).matches.map(row => row.messageId)).toEqual(['m1']);
+    expect(searchSessions(store, { query: 'fox', limit: 1 }).matches.map(row => row.messageId)).toEqual(['m1']);
     expect(store.get<Message>('message', 'm1')?.content).toBe('valid fox evidence');
   });
 
@@ -256,10 +261,9 @@ describe('learningReviewPrompt', () => {
       store.put('message', 'm1', 'thread-a', message('m1', 'first question', 'user'));
       store.put('message', 'm2', 'thread-a', message('m2', 'an answer with sk-' + 'b'.repeat(25), 'assistant'));
       store.put('message', 'm3', 'thread-a', message('m3', 'heartbeat', 'activity'));
-      store.put('operation', 'o1', 'thread-a', { id: 'o1', kind: 'write', status: 'succeeded', description: 'wrote a file' });
+      store.put('operation', 'o1', 'thread-a', { id: 'o1', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'wrote a file' });
     });
     const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, 'INDEX-TEXT');
-    expect(prompt).toContain(SKILL_LEARNING_POLICY);
     expect(prompt).toContain('INDEX-TEXT');
     expect(prompt).toContain('first question');
     expect(prompt).toContain('wrote a file');
@@ -267,22 +271,49 @@ describe('learningReviewPrompt', () => {
     expect(prompt).not.toContain('sk-' + 'b'.repeat(25));
     expect(prompt).toContain('[redacted credential]');
   });
+  it('uses compact evidence without model-visible custody identifiers', () => {
+    const { store, write } = fixture();
+    const messageId = '7f5f6243-8d08-4b24-a4a2-dca24a4938aa', operationId = 'afde7d2d-60e7-4c6f-a495-d62b5ffcd8e8', runId = '0e4f68d1-0ba7-4c95-a3f5-c4f6b36d98f1';
+    write('t', () => {
+      store.put('message', messageId, 'thread-a', { ...message(messageId, 'compact transcript evidence', 'user'), runId });
+      store.put('operation', operationId, 'thread-a', { id: operationId, threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'compact operation evidence' });
+    });
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
+    expect(prompt).toContain('compact transcript evidence');
+    expect(prompt).toContain('compact operation evidence');
+    expect(prompt).not.toContain(messageId);
+    expect(prompt).not.toContain(operationId);
+    expect(prompt).not.toContain(runId);
+    expect(prompt).not.toContain('"source"');
+  });
   it('excludes malformed and nonconforming stored rows from review evidence', () => {
     const { store, write } = fixture();
     write('t', () => {
       store.put('message', 'm1', 'thread-a', message('m1', 'valid review evidence', 'user'));
       store.put('message', 'bad-message-shape', 'thread-a', { id: 'bad-message-shape', threadId: 'thread-a', role: 'user', content: 42, createdAt: 't', runId: null });
+      store.put('message', 'wrong-message-owner', 'thread-a', message('wrong-message-owner', 'wrong owner review evidence', 'user', 'foreign-thread'));
+      store.put('message', 'wrong-message-id', 'thread-a', message('other-message-id', 'wrong identity review evidence', 'user'));
       store.put('message', 'bad-message-json', 'thread-a', message('bad-message-json', 'placeholder', 'user'));
-      store.put('operation', 'o1', 'thread-a', { id: 'o1', kind: 'write', status: 'succeeded', description: 'valid operation evidence' });
+      store.put('operation', 'o1', 'thread-a', { id: 'o1', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'valid operation evidence' });
+      for (let i = 0; i < 20; i++) store.put('message', 'crowd-message-' + i, 'thread-a', message('crowd-message-' + i, 'crowd out review evidence', 'user', 'foreign-thread'));
+      for (let i = 0; i < 12; i++) store.put('operation', 'crowd-operation-' + i, 'thread-a', { id: 'crowd-operation-' + i, threadId: 'foreign-thread', kind: 'write', status: 'succeeded', description: 'crowd out operation evidence' });
+      store.put('operation', 'wrong-operation-owner', 'thread-a', { id: 'wrong-operation-owner', threadId: 'foreign-thread', kind: 'write', status: 'succeeded', description: 'wrong owner operation evidence' });
+      store.put('operation', 'wrong-operation-id', 'thread-a', { id: 'other-operation-id', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'wrong identity operation evidence' });
       store.put('operation', 'bad-operation-shape', 'thread-a', { id: 'bad-operation-shape', kind: 'write', description: 'nonconforming operation evidence' });
-      store.put('operation', 'bad-operation-json', 'thread-a', { id: 'bad-operation-json', kind: 'write', status: 'succeeded', description: 'placeholder' });
+      store.put('operation', 'bad-operation-json', 'thread-a', { id: 'bad-operation-json', threadId: 'thread-a', kind: 'write', status: 'succeeded', description: 'placeholder' });
     });
     store.db.prepare("UPDATE entities SET body='not json' WHERE kind='message' AND id='bad-message-json'").run();
     store.db.prepare("UPDATE entities SET body='not json' WHERE kind='operation' AND id='bad-operation-json'").run();
-    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, '');
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
     expect(prompt).toContain('valid review evidence');
     expect(prompt).toContain('valid operation evidence');
     expect(prompt).not.toContain('nonconforming operation evidence');
+    expect(prompt).not.toContain('wrong owner review evidence');
+    expect(prompt).not.toContain('wrong identity review evidence');
+    expect(prompt).not.toContain('wrong owner operation evidence');
+    expect(prompt).not.toContain('wrong identity operation evidence');
+    expect(prompt).not.toContain('crowd out review evidence');
+    expect(prompt).not.toContain('crowd out operation evidence');
     expect(store.get<Message>('message', 'm1')?.content).toBe('valid review evidence');
   });
   it('drops oldest messages until the packet fits the byte budget', () => {
@@ -290,7 +321,7 @@ describe('learningReviewPrompt', () => {
     write('t', () => {
       for (let i = 0; i < 20; i++) store.put('message', 'm' + i, 'thread-a', message('m' + i, 'x'.repeat(3900) + i, i % 2 ? 'assistant' : 'user'));
     });
-    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, '');
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, '');
     expect(Buffer.byteLength(prompt)).toBeLessThan(50 * 1024);
     // The most recent messages survive truncation; the oldest were dropped.
     expect(prompt).toContain('x'.repeat(3900) + '19');
@@ -298,7 +329,7 @@ describe('learningReviewPrompt', () => {
   });
   it('handles a thread with no messages', () => {
     const { store } = fixture();
-    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'r', epoch: 1 }, 'idx');
+    const prompt = learningReviewPrompt(store, thread(), { threadId: 'thread-a', runId: 'run-a', epoch: 1 }, 'idx');
     expect(prompt).toContain('idx');
     expect(prompt).toContain('"messages":[]');
   });

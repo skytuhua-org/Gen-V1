@@ -1,4 +1,5 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
+import {readFile} from 'node:fs/promises';
 import type {TerminalFixture} from './fixtures/terminal-read';
 
 declare global{interface Window{terminalFixture:TerminalFixture}}
@@ -56,6 +57,52 @@ test('Stop stays disabled until the matching creation acknowledgment',async({pag
  const stop=page.getByRole('button',{name:'Stop',exact:true});await expect(stop).toBeDisabled();await expect(phase(page)).toHaveText('Starting');
  await stop.dispatchEvent('click');expect(api.stops()).toEqual([]);gate.resolve();await expect(stop).toBeEnabled();await stop.click();await expect(phase(page)).toHaveText('Ended');expect(api.stops()).toHaveLength(1);
  expect(api.stops()[0]).toMatchObject({path:'/api/terminals/terminal-a/commands',csrf:'synthetic-csrf',body:{projectId:'project-a',threadId:'thread-a',type:'stop'}});
+});
+
+for(const width of [1024,380])test(`terminal lifecycle keyboard focus moves from Stop to New terminal to input at ${width}px`,async({page})=>{
+ await page.setViewportSize({width,height:700});
+ const api=await mount(page,{unbound:true});
+ await expect(phase(page)).toHaveText('Running');
+ const stop=page.getByRole('button',{name:'Stop',exact:true});
+ const key=width===1024?'Enter':'Space';
+ await stop.focus();await stop.press(key);await expect(phase(page)).toHaveText('Ended');
+ const replacement=page.getByRole('button',{name:'New terminal',exact:true});
+ await expect(replacement).toBeFocused();expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+ await replacement.press(key);await expect.poll(()=>api.creates().length).toBe(2);await expect(phase(page)).toHaveText('Running');
+ const input=page.getByRole('textbox',{name:'Terminal input',exact:true});
+ await expect(input).toBeFocused();expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+ await page.keyboard.type('echo focus-ok');await expect.poll(()=>api.requests.filter(item=>item.body?.type==='input').map(item=>String(item.body?.data)).join('')).toContain('echo focus-ok');
+});
+
+test('terminal lifecycle mouse activation moves focus to the same destinations',async({page})=>{
+ const api=await mount(page,{unbound:true});
+ await expect(phase(page)).toHaveText('Running');
+ await page.getByRole('button',{name:'Stop',exact:true}).click();await expect(phase(page)).toHaveText('Ended');
+ const replacement=page.getByRole('button',{name:'New terminal',exact:true});await expect(replacement).toBeFocused();
+ await replacement.click();await expect.poll(()=>api.creates().length).toBe(2);await expect(page.getByRole('textbox',{name:'Terminal input',exact:true})).toBeFocused();
+});
+
+test('a passive terminal exit does not move existing outside focus',async({page})=>{
+ await mount(page,{unbound:true,read:route=>{const url=new URL(route.request().url());return json(route,result(url.pathname.split('/').at(-1),'done\r\n',{start:8,cursor:14,exited:true,exitCode:0}));}});
+ const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();await expect(toggle).toBeFocused();
+ await expect(phase(page)).toHaveText('Ended');await expect(toggle).toBeFocused();
+});
+
+test('unmounting cancels a pending lifecycle focus movement',async({page})=>{
+ const gate=deferred();
+ await mount(page,{unbound:true,command:async(route,body)=>{if(body.type==='stop'){await gate.promise;const id=new URL(route.request().url()).pathname.split('/').at(-2);await json(route,result(id,'before\r\ndone\r\n',{cursor:14,exited:true}));return;}await json(route,result());}});
+ const stop=page.getByRole('button',{name:'Stop',exact:true});await stop.focus();await stop.press('Enter');
+ await page.evaluate(()=>window.terminalFixture.show(false));await expect(page.locator('.xterm')).toHaveCount(0);gate.resolve();await page.evaluate(()=>window.terminalFixture.show(true));
+ await expect(phase(page)).toHaveText('Running');const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();await tick(page);await expect(toggle).toBeFocused();
+ await expect(page.getByRole('button',{name:'New terminal',exact:true})).toHaveCount(0);await expect(page.getByRole('textbox',{name:'Terminal input',exact:true})).not.toBeFocused();
+});
+
+test('moving focus outside before Stop settles cancels the lifecycle focus movement',async({page})=>{
+ const gate=deferred();
+ await mount(page,{unbound:true,command:async(route,body)=>{if(body.type==='stop'){await gate.promise;const id=new URL(route.request().url()).pathname.split('/').at(-2);await json(route,result(id,'before\r\ndone\r\n',{cursor:14,exited:true}));return;}await json(route,result());}});
+ const stop=page.getByRole('button',{name:'Stop',exact:true});await stop.focus();await stop.press('Enter');
+ const toggle=page.getByRole('button',{name:'Toggle view',exact:true});await toggle.focus();gate.resolve();
+ await expect(phase(page)).toHaveText('Ended');await expect(toggle).toBeFocused();await expect(page.getByRole('button',{name:'New terminal',exact:true})).not.toBeFocused();
 });
 
 for(const mismatch of [{id:'terminal-other'},{projectId:'project-other'},{threadId:'thread-other'}])test(`creation acknowledgment rejects the wrong ${Object.keys(mismatch)[0]}`,async({page})=>{
@@ -134,11 +181,39 @@ test('real scrollback, viewport and input/fit bindings survive read Retry',async
  await page.evaluate(()=>window.terminalFixture.revoke());const count=api.requests.length;await page.locator('.xterm-helper-textarea').press('y');await page.setViewportSize({width:680,height:600});await page.evaluate(()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(done,0)))));expect(api.requests).toHaveLength(count);
 });
 
+test('retained output review freezes exact text and browser download matches byte-for-byte',async({page})=>{
+ const api=await mount(page);await expect(phase(page)).toHaveText('Running');
+ const save=page.getByRole('button',{name:'Save output…',exact:true});await expect(save).toBeEnabled();await save.click();
+ const review=page.getByRole('dialog',{name:'Save terminal output'});const preview=review.getByLabel('Retained terminal output');
+ await expect(preview).toBeFocused();const captured=await preview.inputValue();expect(captured).toContain('before');
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('late\r\n'));await expect.poll(()=>text(page)).toContain('late');expect(await preview.inputValue()).toBe(captured);
+ const downloadPromise=page.waitForEvent('download');await review.getByRole('button',{name:'Download text',exact:true}).click();const download=await downloadPromise;
+ expect(download.suggestedFilename()).toMatch(/^terminal-output-\d{8}-\d{6}Z\.txt$/);
+ const path=await download.path();expect(path).toBeTruthy();expect(await readFile(path!,'utf8')).toBe(captured);
+ expect(api.requests.some(item=>item.path.includes('export'))).toBe(false);expect(api.errors).toEqual([]);
+});
+
+test('ended terminal output remains exportable through the mocked native chooser',async({page})=>{
+ await page.addInitScript(()=>{Object.assign(window,{terminalOutputSaves:[],harnessDesktop:{saveTerminalOutput:async(payload:{text:string;filename:string})=>{(window as unknown as {terminalOutputSaves:unknown[]}).terminalOutputSaves.push(payload);return {status:'saved',bytes:new TextEncoder().encode(payload.text).length};}}});});
+ await mount(page,{create:route=>json(route,result('terminal-a','done\r\n',{cursor:6,exited:true,exitCode:0}))});await expect(phase(page)).toHaveText('Ended');
+ let downloads=0;page.on('download',()=>downloads++);
+ await page.getByRole('button',{name:'Save output…',exact:true}).click();const review=page.getByRole('dialog',{name:'Save terminal output'});const captured=await review.getByLabel('Retained terminal output').inputValue();
+ await review.getByRole('button',{name:'Save text…',exact:true}).click();await expect(review).toHaveCount(0);
+ const saved=await page.evaluate(()=>(window as unknown as {terminalOutputSaves:{text:string;filename:string}[]}).terminalOutputSaves);expect(saved).toHaveLength(1);expect(saved[0].text).toBe(captured);expect(saved[0].filename).toMatch(/^terminal-output-/);expect(downloads).toBe(0);
+});
+
+test('alternate-buffer capture is disabled with an explicit helper until normal buffer returns',async({page})=>{
+ await mount(page);const save=page.getByRole('button',{name:'Save output…',exact:true});await expect(save).toBeEnabled();
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('\x1b[?1049h'));await expect(save).toBeDisabled();await expect(page.getByText('Leave the full-screen terminal application to save primary-buffer output.')).toBeVisible();
+ await page.evaluate(()=>window.terminalFixture.instances[0].write('\x1b[?1049l'));await expect(save).toBeEnabled();await expect(page.getByText('Leave the full-screen terminal application to save primary-buffer output.')).toHaveCount(0);
+});
+
+
 for(const theme of ['dark','light'])test(`${theme} narrow keyboard recovery respects reduced motion`,async({page},info)=>{
  await page.setViewportSize({width:320,height:600});await page.emulateMedia({reducedMotion:'reduce'});const api=await mount(page,{read:async(route,index)=>index===1?failure(route):json(route,result('terminal-a','after\r\n',{start:8,cursor:15}))});
  await page.evaluate(theme=>{document.documentElement.dataset.theme=theme;},theme);const retry=page.getByRole('button',{name:'Retry',exact:true});await expect(retry).toBeVisible();await retry.focus();await expect(retry).toBeFocused();
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
- expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);await page.screenshot({path:info.outputPath(`03-${theme}-narrow-interrupted.png`)});await retry.press('Enter');await expect(phase(page)).toHaveText('Running');expect(api.creates()).toHaveLength(1);expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
+ await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);await page.screenshot({path:info.outputPath(`03-${theme}-narrow-interrupted.png`)});await retry.press('Enter');await expect(phase(page)).toHaveText('Running');expect(api.creates()).toHaveLength(1);expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
 });
 
 test('unconfirmed unbound creation retains its caller ID across a view remount',async({page})=>{
@@ -343,6 +418,31 @@ for(const modifier of ['Control','Meta'])test(`${modifier}+F opens and refocuses
  expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
 });
 
+test('adding a Find match to the prompt stays available after search refresh and requires a click',async({page})=>{
+ const api=await mount(page);
+ const excerpts=await page.evaluateHandle(()=>{
+  const recorded:string[]=[];
+  window.terminalFixture.update({excerptComposer:{projectId:'project-a',threadId:'thread-a',addExcerpt:async excerpt=>{recorded.push(excerpt.text);}}});
+  return recorded;
+ });
+ await page.getByRole('button',{name:'Find in terminal',exact:true}).click();
+ await page.locator('.terminal-find input').fill('before');
+ await expect(page.locator('.terminal-find-counter')).toHaveText('1 of 1');
+ // A write refreshes the active match even when its range does not move.
+ await page.evaluate(()=>new Promise<void>(resolve=>{
+  const terminal=window.terminalFixture.instances[0];
+  const listener=terminal.onSelectionChange(()=>{listener.dispose();resolve();});
+  terminal.write('unrelated output\r\n');
+ }));
+ expect(await page.evaluate(()=>window.terminalFixture.instances[0].getSelection())).toBe('before');
+ expect(await excerpts.jsonValue()).toEqual([]);
+ const add=page.getByRole('button',{name:'Add selection to prompt'});
+ await expect(add).toBeEnabled();
+ await add.click();
+ await expect.poll(()=>excerpts.jsonValue()).toEqual(['before']);
+ expect(api.requests.filter(item=>item.body?.type==='input')).toEqual([]);
+});
+
 test('terminal find leaves composing and extra-modifier find keys unhandled',async({page})=>{
  const api=await mount(page);
  await page.getByRole('button',{name:'Find in terminal',exact:true}).click();
@@ -442,7 +542,7 @@ for(const theme of ['dark','light'])test(`${theme} narrow find row stays inside 
  const toggle=page.getByRole('button',{name:'Find in terminal',exact:true});await expect(toggle).toBeVisible();await toggle.click();
  const input=page.locator('.terminal-find input');await input.fill('before');await page.waitForTimeout(200);
  for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
- expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
+ await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  await page.screenshot({path:info.outputPath(`04-${theme}-narrow-find.png`)});
  await page.setViewportSize({width:1000,height:760});await page.screenshot({path:info.outputPath(`05-${theme}-find.png`)});
@@ -457,8 +557,8 @@ test('find highlight colors keep 4.5:1 contrast on the dark terminal',()=>{
 });
 
 // --- #1536 clickable terminal links (Ctrl/⌘+click http(s) URLs) ---
-async function linkCell(page:Page,needle:string,{col=0,rowSkip=0}:{col?:number;rowSkip?:number}={}){
- const handle=await page.waitForFunction(({needle,col,rowSkip})=>{
+async function linkCell(page:Page,needle:string,{col=0,rowSkip=0,offset=0}:{col?:number;rowSkip?:number;offset?:number}={}){
+ const handle=await page.waitForFunction(({needle,col,rowSkip,offset})=>{
   const rows=[...document.querySelectorAll<HTMLElement>('.xterm-rows > div')];
   let matched=-1;
   for(let index=0;index<rows.length;index++)if((rows[index]!.textContent??'').includes(needle)){matched=index;break;}
@@ -467,10 +567,10 @@ async function linkCell(page:Page,needle:string,{col=0,rowSkip=0}:{col?:number;r
   const screen=document.querySelector<HTMLElement>('.xterm-screen')!.getBoundingClientRect();
   const cw=screen.width/window.terminalFixture.instances[0]!.cols;
   const text=row.textContent??'';
-  const at=col>0?col:Math.max(0,(matched+rowSkip===matched?text.indexOf(needle):Math.floor(window.terminalFixture.instances[0]!.cols/2)));
+  const at=col>0?col:Math.max(0,(matched+rowSkip===matched?text.indexOf(needle)+offset:Math.floor(window.terminalFixture.instances[0]!.cols/2)));
   const box=row.getBoundingClientRect();
   return {x:screen.x+(at+0.5)*cw,y:box.y+box.height/2};
- },{needle,col,rowSkip});
+ },{needle,col,rowSkip,offset});
  const point=await handle.jsonValue();
  return point as {x:number;y:number};
 }
@@ -605,12 +705,18 @@ for(const theme of ['dark','light'])test(`${theme} link hint fits narrow and wid
  const point=await linkCell(page,'https://example.com/docs?a=1');
  await page.mouse.move(point.x,point.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  await page.screenshot({path:info.outputPath(`06-${theme}-link-hint.png`)});
- await page.setViewportSize({width:320,height:600});await page.waitForTimeout(250);
- const point2=await linkCell(page,'example.com');
- await page.mouse.move(point2.x,point2.y);await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
+ const wideCols=await page.evaluate(()=>window.terminalFixture.instances[0]!.cols),rowLayout=()=>page.evaluate(()=>[...document.querySelectorAll<HTMLElement>('.xterm-rows > div')].map(row=>row.textContent??'').join('\n'));
+ const wideLayout=await rowLayout();
+ await page.setViewportSize({width:320,height:600});
+ await expect.poll(async()=>page.evaluate(()=>window.terminalFixture.instances[0]!.cols)).not.toBe(wideCols);
+ await expect.poll(rowLayout).not.toBe(wideLayout);
+ await expect.poll(async()=>{const before=await rowLayout();await page.evaluate(()=>new Promise(requestAnimationFrame));return (await rowLayout())===before;}).toBe(true);
+ await page.mouse.move(8,8);
+ const point2=await linkCell(page,'example.com',{offset:5});
+ await page.mouse.move(point2.x,point2.y,{steps:3});await expect(page.locator('.terminal-link-hint')).toHaveText('Ctrl+click to open');
  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
  for(const button of await page.locator('.live-terminal button').all()){const box=(await button.boundingBox())!;expect(box.x).toBeGreaterThanOrEqual(0);expect(box.x+box.width).toBeLessThanOrEqual(320);}
- expect(await page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
+ await expect.poll(async()=>page.locator('.live-terminal').evaluate(element=>element.getAnimations({subtree:true}).filter(animation=>animation.playState==='running').length)).toBe(0);
  await page.screenshot({path:info.outputPath(`05-${theme}-narrow-link-hint.png`)});
  expect(api.blocked).toEqual([]);expect(api.errors).toEqual([]);
 });

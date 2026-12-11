@@ -3,6 +3,7 @@ import {lstat,mkdir,mkdtemp,rm,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
 import {tmpdir} from 'node:os';
 import {fileURLToPath} from 'node:url';
+import { sha256Hex as sha256 } from '../core/hash.ts';
 import {HarnessError,type RunContext,type Thread,type ToolCall} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import {digest} from '../storage/store.ts';
@@ -21,32 +22,95 @@ function fail(message){console.error('GEN_ERROR '+JSON.stringify({message}));pro
 function result(value){console.log('GEN_RESULT '+JSON.stringify(value));setTimeout(()=>{},500);}
 function readBoundedFile(file,maxBytes){
  const fd=fs.openSync(file,'r');
+ try{return readBoundedDescriptor(fd,maxBytes);}finally{fs.closeSync(fd);}
+}
+function readBoundedDescriptor(fd,maxBytes){
+ const info=fs.fstatSync(fd);
+ if(!info.isFile()||info.size>maxBytes)throw new Error('bounded file input exceeds its limit');
+ const bytes=Buffer.alloc(Math.min(info.size+1,maxBytes+1));let length=0;
+ while(length<bytes.length){const count=fs.readSync(fd,bytes,length,bytes.length-length,length);if(!count)break;length+=count;}
+ if(length!==info.size||fs.fstatSync(fd).size!==info.size)throw new Error('bounded file input changed while reading');
+ return bytes.subarray(0,length);
+}
+function windowsReservedDeviceName(part){
+ const base=part.split('.')[0].toUpperCase();
+ return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/.test(base);
+}
+function validRelativePath(value){
+ if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
+ if(/^[a-zA-Z]:/.test(value)||/^[\\/]/.test(value))return false;
+ const parts=value.split(/[\\/]/);
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')||part.includes(':')||windowsReservedDeviceName(part)))return false;
+ return !parts.some(part=>{const lower=part.toLowerCase();return lower==='.git'||lower==='.harness-directory-guard';});
+}
+function verifyParentChain(root,parts){
+ const rootInfo=fs.lstatSync(root);
+ if(rootInfo.isSymbolicLink()||!rootInfo.isDirectory())throw new Error('worktree root is not a regular directory');
+ let current=root;
+ for(let index=0;index<parts.length-1;index++){
+  current=path.join(current,parts[index]);
+  let info;
+  try{info=fs.lstatSync(current);}catch(error){if(error&&error.code==='ENOENT')return;throw error;}
+  if(info.isSymbolicLink()||!info.isDirectory())throw new Error('worktree parent is a link or non-directory');
+ }
+}
+function sameIdentity(left,right){return left.dev===right.dev&&left.ino===right.ino;}
+function openVerifiedRegular(file,write){
+ let before=null;
+ try{before=fs.lstatSync(file);}catch(error){if(!error||error.code!=='ENOENT')throw error;}
+ let fd;
+ if(write){
+  if(before){
+   if(before.isSymbolicLink()||!before.isFile())throw new Error('worktree target is not a regular file');
+   fd=fs.openSync(file,'r+');
+  }else fd=fs.openSync(file,'wx+');
+ }else{
+  if(!before||before.isSymbolicLink()||!before.isFile())throw new Error('worktree target is not a regular file');
+  fd=fs.openSync(file,'r');
+ }
  try{
-  const info=fs.fstatSync(fd);
-  if(!info.isFile()||info.size>maxBytes)throw new Error('bounded file input exceeds its limit');
-  const bytes=Buffer.alloc(Math.min(info.size+1,maxBytes+1));let length=0;
-  while(length<bytes.length){const count=fs.readSync(fd,bytes,length,bytes.length-length,length);if(!count)break;length+=count;}
-  if(length!==info.size||fs.fstatSync(fd).size!==info.size)throw new Error('bounded file input changed while reading');
-  return bytes.subarray(0,length);
- }finally{fs.closeSync(fd);}
+  const opened=fs.fstatSync(fd);
+  if(!opened.isFile()||(before&&!sameIdentity(before,opened)))throw new Error('worktree target identity changed');
+  const current=fs.lstatSync(file);
+  if(current.isSymbolicLink()||!current.isFile()||!sameIdentity(current,opened))throw new Error('worktree target identity changed');
+  return fd;
+ }catch(error){
+  try{fs.closeSync(fd);}catch(_error){}
+  throw error;
+ }
+}
+function writeAll(fd,bytes){
+ let offset=0;
+ while(offset<bytes.length)offset+=fs.writeSync(fd,bytes,offset,bytes.length-offset,offset);
+ fs.ftruncateSync(fd,bytes.length);
 }
 const jobFile=process.argv[2];
 if(!jobFile)fail('missing job file');
 let job;try{job=JSON.parse(readBoundedFile(jobFile,8*1024*1024).toString('utf8'));}catch(error){fail('invalid job file');}
 const root=path.resolve('C:\\m03\\write0');
-if(typeof job.path!=='string'||job.path.length>1024||job.path.includes('\0')||/^[a-zA-Z]:[\\/]|^[\\/]/.test(job.path))fail('invalid path');
+if(!validRelativePath(job.path))fail('invalid path');
 const target=path.resolve(root,job.path);
 if(target!==root&&!target.toLowerCase().startsWith((root+path.sep).toLowerCase()))fail('path escape');
 try{
+ const parts=job.path.split(/[\\/]/);
+ verifyParentChain(root,parts);
  if(job.operation==='write'){
   if(typeof job.text!=='string'||Buffer.byteLength(job.text,'utf8')>1024*1024)fail('invalid write payload');
   fs.mkdirSync(path.dirname(target),{recursive:true});
-  fs.writeFileSync(target,job.text,'utf8');
-  const bytes=readBoundedFile(target,1024*1024);
-  result({ok:true,sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
+  verifyParentChain(root,parts);
+  const fd=openVerifiedRegular(target,true);
+  try{
+   const bytes=Buffer.from(job.text,'utf8');
+   writeAll(fd,bytes);
+   const readBack=readBoundedDescriptor(fd,1024*1024);
+   result({ok:true,sha256:crypto.createHash('sha256').update(readBack).digest('hex'),bytes:readBack.length});
+  }finally{fs.closeSync(fd);}
  }else if(job.operation==='read'){
-  const bytes=readBoundedFile(target,1024*1024);
-  result({ok:true,text:bytes.toString('utf8'),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
+  const fd=openVerifiedRegular(target,false);
+  try{
+   const bytes=readBoundedDescriptor(fd,1024*1024);
+   result({ok:true,text:bytes.toString('utf8'),sha256:crypto.createHash('sha256').update(bytes).digest('hex'),bytes:bytes.length});
+  }finally{fs.closeSync(fd);}
  }else fail('unsupported operation');
 }catch(error){fail(error&&error.message?String(error.message):'operation failed');}
 `;
@@ -54,7 +118,6 @@ try{
 function gitBlobSha(bytes:Buffer):string{
  return createHash('sha1').update(Buffer.concat([Buffer.from(`blob ${bytes.length}\0`),bytes])).digest('hex');
 }
-function sha256(bytes:Buffer|string):string{return createHash('sha256').update(bytes).digest('hex');}
 const SHA256=/^[a-f0-9]{64}$/i;
 const GIT_OBJECT_SHA=/^(?:[a-f0-9]{40}|[a-f0-9]{64})$/i;
 const asRecord=(value:unknown):Record<string,unknown>|null=>value&&typeof value==='object'&&!Array.isArray(value)?value as Record<string,unknown>:null;
@@ -128,7 +191,19 @@ export interface ManagedChildWorkspaceHooksOptions{
  proofScriptPath?:string;
  nodeExecutable?:string;
  stagingRoot?:string;
+ /** Test/qualification injection only. Production composition must omit this
+  * loader; the default path is the only artifact/probe-bound native proof. */
+ provenBackendLoader?:ManagedChildProvenBackendLoader;
 }
+interface ManagedChildProvenBackend{
+ backend:ObservedVerificationBackend;
+ nodeExecutable:string;
+ nodeSha256:string;
+ profileDigest:string;
+ backendProofRef:string;
+ assertBackendCurrent:()=>void;
+}
+export type ManagedChildProvenBackendLoader=(options:ManagedChildWorkspaceHooksOptions)=>Promise<ManagedChildProvenBackend|null>;
 export interface ProvenWindowsContainerBackendOptions{
  proofPath?:string;
  backendSourcePath?:string;
@@ -174,6 +249,13 @@ export function selectManagedChildBackend(options:Pick<ManagedChildWorkspaceHook
  return backend as ObservedVerificationBackend;
 }
 async function loadProvenBackend(options:ManagedChildWorkspaceHooksOptions){
+ if(options.provenBackendLoader){
+  const approved=selectManagedChildBackend(options);
+  if(!approved)return null;
+  const proven=await options.provenBackendLoader(options);
+  if(!proven||proven.backend!==approved||typeof proven.nodeExecutable!=='string'||!proven.nodeExecutable||!SHA256.test(proven.nodeSha256)||!SHA256.test(proven.profileDigest)||typeof proven.backendProofRef!=='string'||!proven.backendProofRef||typeof proven.assertBackendCurrent!=='function')return null;
+  return proven;
+ }
  if(process.platform!=='win32')return null;
  const approved=selectManagedChildBackend(options);
  if(!approved)return null;
@@ -209,6 +291,19 @@ export async function managedChildExecutionProfile(options:ManagedChildWorkspace
  const proven=await loadProvenBackend(options);
  return proven?{profileDigest:proven.profileDigest,backendProofRef:proven.backendProofRef}:null;
 }
+/** Lexical managed-child target validation enforced before launch. The embedded
+ * worker repeats the same check inside the confined execution environment. */
+function windowsReservedDeviceName(part:string):boolean{
+ const base=part.split('.')[0].toUpperCase();
+ return /^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³]|CONIN\$|CONOUT\$)$/.test(base);
+}
+export function validManagedChildRelativePath(value:string):boolean{
+ if(typeof value!=='string'||!value||value.length>1024||value.includes('\0'))return false;
+ if(/^[a-zA-Z]:/.test(value)||/^[\\/]/.test(value))return false;
+ const parts=value.split(/[\\/]/);
+ if(parts.some(part=>!part||part==='.'||part==='..'||part.endsWith(' ')||part.endsWith('.')||part.includes(':')||windowsReservedDeviceName(part)))return false;
+ return !parts.some(part=>{const lower=part.toLowerCase();return lower==='.git'||lower==='.harness-directory-guard';});
+}
 /** Production M08 managed-child seam. The proof hook allocates/validates the
  * distinct worktree only through ProjectTools and exact M02 approval; the role
  * handler mediates each file effect through the proven Windows container
@@ -235,7 +330,7 @@ export function createManagedChildWorkspaceHooks(options:ManagedChildWorkspaceHo
    const allocation=allocationFor(options.store,work),proven=await loadProvenBackend(options);
    if(!proven||proven.profileDigest!==allocation.profileDigest||proven.backendProofRef!==allocation.backendProofRef)throw new HarnessError('PLATFORM_PROOF_REQUIRED','The managed child platform proof is stale or unavailable.');
    const pathValue=call.args.path;
-   if(typeof pathValue!=='string'||!pathValue||pathValue.length>1024)throw new HarnessError('INVALID_INPUT','A bounded worktree-relative path is required.');
+   if(typeof pathValue!=='string'||!validManagedChildRelativePath(pathValue))throw new HarnessError('INVALID_INPUT','A safe bounded worktree-relative path is required.');
    const stagingRoot=options.stagingRoot??join(tmpdir(),'gen-m03-managed-child');
    await mkdir(stagingRoot,{recursive:true});
    const staging=await mkdtemp(join(stagingRoot,'job-'));

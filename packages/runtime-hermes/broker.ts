@@ -1,10 +1,10 @@
 import {createServer,type ServerResponse} from 'node:http';
-import {randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
+import {createHash,randomBytes,randomUUID,timingSafeEqual} from 'node:crypto';
 import {EMPTY_USAGE,HarnessError,type RuntimeAdapter,type RuntimeEvent,type RuntimeUsage,type StartRun,type NativeAttemptUsageV1,type RunContext} from '../contracts/index.ts';
 import type {ModelRequestObservationV1,ModelRequestUsageV1} from '../contracts/model-request.ts';
 import {MODEL_ONLY_MAX_PROMPT_BYTES,MODEL_ONLY_MAX_WIRE_BYTES} from '../runtime/model-only.ts';
 import type {ModelCapacity} from '../runtime/model-capacity.ts';
-import {hermesRequestScheduler,requestClassFor,type RequestBudget,type RequestScheduler} from '../runtime/request-scheduler.ts';
+import {hermesRequestScheduler,requestClassFor,type RequestBudget,type RequestScheduler,type TeardownHold} from '../runtime/request-scheduler.ts';
 import type {ModelRequestStage} from '../runtime/request-metrics.ts';
 import {modelAttemptDigest,RequestMetrics} from '../runtime/request-metrics.ts';
 import {attemptUsageInputV1Schema,type AttemptUsageInputV1} from '../contracts/token-efficiency.ts';
@@ -39,6 +39,9 @@ export interface HermesBroker {
  close():Promise<void>;
 }
 const invalid=()=>new HarnessError('HERMES_BROKER_PROTOCOL','The owned model request is invalid.');
+const STREAM_ERROR_RESERVE_BYTES=256;
+const SAFE_ERROR_CODE=/^[A-Z0-9_]{1,100}$/;
+const terminalErrorFrame=(cause:unknown)=>JSON.stringify({type:'error',code:cause instanceof HarnessError&&SAFE_ERROR_CODE.test(cause.code)?cause.code:'HERMES_BROKER_PROTOCOL',error:'The owned model request could not finish.'})+'\n';
 const record=(value:unknown):value is Record<string,unknown>=>!!value&&typeof value==='object'&&!Array.isArray(value);
 function measured(value:unknown):RuntimeUsage {
  const usage={...EMPTY_USAGE};if(!record(value))return usage;
@@ -51,7 +54,8 @@ function deferred<T>(){let resolve!:(value:T)=>void,reject!:(error:unknown)=>voi
 /** Each URL/key owns one source run; the body can never select another account or context. */
 export async function createHermesBroker(options:HermesBrokerOptions):Promise<HermesBroker>{
  const input=structuredClone(options.input),key=randomBytes(32).toString('base64url'),authorization=Buffer.from('Bearer '+key);
- let closed=false,pending:ModelRequest|undefined,lastSequence=0,closing:Promise<void>|undefined,cleanupError:unknown;
+ let closed=false,pending:ModelRequest|undefined,lastSequence=0,closing:Promise<void>|undefined,cleanupError:unknown,shutdown:Promise<void>|undefined;
+ let unconfirmedTeardown:{runtime:RuntimeAdapter;error:unknown;hold?:TeardownHold}|undefined;
  let active:{runtime?:RuntimeAdapter;ctx:StartRun;controller:AbortController;cancelled:boolean;completion:ReturnType<typeof deferred<void>>;operation:Promise<unknown>;cancel?:Promise<void>}|undefined;
  const usages=new Map<number,RuntimeUsage>(),observations=new Map<number,ModelRequestObservationV1>();
  const contextBudget=options.contextBudget?createInferenceBudgetLedger(options.contextBudget.scope,options.contextBudget.previous):undefined;
@@ -63,7 +67,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
  const server=createServer((request,response)=>{
   const supplied=Buffer.from(typeof request.headers.authorization==='string'?request.headers.authorization:'');
   if(closed||request.method!=='POST'||request.url!=='/model'||supplied.length!==authorization.length||!timingSafeEqual(supplied,authorization)){request.resume();response.writeHead(403).end();return;}
-  let owner:typeof active;response.once('close',()=>{if(!response.writableEnded&&owner&&active===owner)void cancel().catch(()=>{});});
+  let owner:typeof active,streamBytes=0;response.once('close',()=>{if(!response.writableEnded&&owner&&active===owner)void cancel().catch(()=>{});});
   void(async()=>{
    const chunks:Buffer[]=[];let size=0;
    for await(const chunk of request){size+=Buffer.byteLength(chunk);if(size>MODEL_ONLY_MAX_WIRE_BYTES){response.writeHead(413).end();return;}chunks.push(Buffer.from(chunk));}
@@ -71,22 +75,30 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    if(!record(body)||Object.keys(body).some(name=>!['sessionId','modelId','prompt','stream'].includes(name))||typeof body.sessionId!=='string'||!/^[A-Za-z0-9_-]{1,200}$/.test(body.sessionId)||body.modelId!==input.modelId||typeof body.prompt!=='string'||body.stream!==undefined&&body.stream!==true)throw invalid();
    if(closed||response.destroyed||active||!pending)throw invalid();
    const metadata=pending,streaming=body.stream===true;pending=undefined;
-   if(streaming)response.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store'});
-   const id=randomUUID(),nativeInput:StartRun={threadId:'hermes-model-'+id,runId:id,epoch:1,inputId:id,modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel,sessionPath:null,prompt:body.prompt,resources:[]};
+   const ensureStreamHeaders=()=>{if(streaming&&!response.headersSent&&!response.destroyed)response.writeHead(200,{'content-type':'application/x-ndjson','cache-control':'no-store'});};
+   // ACP model sessions are short-lived per inference; the broker-owned outer thread is the stable cache namespace.
+   const id=randomUUID(),transportDigest=createHash('sha256').update(input.threadId,'utf8').digest('hex'),nativeInput:StartRun={threadId:'hermes-model-'+transportDigest,runId:id,epoch:1,inputId:id,modelId:input.modelId,accountId:input.accountId??null,thinkingLevel:input.thinkingLevel,sessionPath:null,prompt:body.prompt,resources:[],transportSessionId:'hermes-'+transportDigest.slice(0,56)};
    const providerId=input.modelId.split('/')[0];
    const metrics=new RequestMetrics({version:1,requestId:id,owner:{threadId:input.threadId,runId:input.runId,epoch:input.epoch,sequence:metadata.sequence,inputIds:[...metadata.inputIds],phase:metadata.phase==='foreground'?'foreground':'background'},binding:{providerId,modelId:input.modelId,accountId:input.accountId??null},measurementSource:'hermes-broker'});
    const stage=(name:ModelRequestStage,observedAt?:number)=>{if(metrics.mark(name,observedAt)!==null){try{options.onStage?.(name,metadata);}catch{/* Stage observers cannot release a live request. */}}};
-   const completion=deferred<void>();void completion.promise.catch(()=>{});let content='',usage:RuntimeUsage|null=null,failure:unknown,entered=false,writes=Promise.resolve(),streamBytes=0,deltaSequence=0;
+   const completion=deferred<void>();void completion.promise.catch(()=>{});let content='',streamedContent='',usage:RuntimeUsage|null=null,failure:unknown,entered=false,writes=Promise.resolve(),deltaSequence=0;
    const emitStream=(frame:Record<string,unknown>)=>{
-    if(!streaming||response.destroyed||response.writableEnded)return;
-    const text=JSON.stringify(frame)+'\n';streamBytes+=Buffer.byteLength(text);
-    if(streamBytes>MODEL_ONLY_MAX_WIRE_BYTES){failure??=invalid();completion.reject(failure);return;}
+    if(!streaming||response.destroyed||response.writableEnded)return true;
+    const text=JSON.stringify(frame)+'\n',bytes=Buffer.byteLength(text);
+    if(streamBytes+bytes>MODEL_ONLY_MAX_WIRE_BYTES-STREAM_ERROR_RESERVE_BYTES){
+     failure??=new HarnessError('HERMES_WIRE_BYTE_LIMIT','The model response exceeded its bounded wire limit.');
+     completion.reject(failure);
+     return false;
+    }
+    streamBytes+=bytes;
+    ensureStreamHeaders();
     response.write(text);
+    return true;
    };
    owner=active={ctx:nativeInput,controller:new AbortController(),cancelled:false,completion,operation:Promise.resolve()};
    const owned=owner;
-   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'background');
-   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false;
+   const requestPhase=options.attemptPhase??(metadata.phase==='foreground'?'foreground':'learning');
+   let attemptLedger:AttemptUsageLedger=new Map(), unknownCoverage=false, exactCoverage=false;
    const appendAttempt=(receipt:NativeAttemptUsageV1)=>{
     if(!attemptSink||configDigest===null)return;
     const candidate=attemptUsageInputV1Schema.safeParse({
@@ -101,6 +113,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     if(update.status!=='inserted'&&update.status!=='updated')return;
     attemptLedger=update.ledger;
     if(receipt.attemptScope==='unresolved')unknownCoverage=true;
+    if(receipt.measurementCoverage==='exact')exactCoverage=true;
     try{attemptSink(candidate.data);}catch{/* Evidence cannot prevent delivery or teardown. */}
    };
    const capture=(ctx:RunContext,receipt:NativeAttemptUsageV1)=>{
@@ -109,7 +122,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     appendAttempt(receipt);
    };
    owned.operation=(async()=>{
-    let release:(()=>void)|undefined,enteredStart=false,dispatched=false,failed=false,firstDeltaAt:number|undefined;
+    let release:(()=>void)|undefined,releaseUnconfirmedTeardown:(()=>TeardownHold)|undefined,enteredStart=false,dispatched=false,failed=false,firstDeltaAt:number|undefined;
     const firstDelta=()=>{
      if(firstDeltaAt!==undefined)return;
      firstDeltaAt=performance.now();
@@ -118,7 +131,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
     try{
      try{options.onStage?.('queued',metadata);}catch{/* Stage observers cannot release a live request. */}
      options.budget?.admit();
-     if(scheduler){const permit=await scheduler.acquire(providerId,input.accountId??null,owned.controller.signal,{requestClass:requestClassFor(metadata.phase==='foreground'?'foreground':'background')});release=permit.release;}
+     if(scheduler){const permit=await scheduler.acquire(providerId,input.accountId??null,owned.controller.signal,{requestClass:requestClassFor(metadata.phase==='foreground'?'foreground':'background')});release=permit.release;releaseUnconfirmedTeardown=permit.releaseUnconfirmedTeardown;}
      else release=await options.capacity!.acquire(providerId,input.accountId??null,owned.controller.signal);
      stage('acquired');
      if(closed||owned.cancelled)throw new HarnessError('HERMES_MODEL_CANCELLED','The owned model request was cancelled.');
@@ -127,12 +140,17 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      const promptBytes=Buffer.byteLength(nativeInput.prompt);
      if(metadata.phase==='foreground'&&contextBudget){const budget=contextBudget.preview(metadata,promptBytes);try{options.onContextBudget?.(budget);}catch{/* Budget projection cannot change the independently enforced byte bound. */}}
      if(promptBytes>MODEL_ONLY_MAX_PROMPT_BYTES)throw new HarnessError('HERMES_CONTEXT_BYTE_LIMIT','The next inference exceeds the admitted prompt byte limit.');
+     ensureStreamHeaders();
      const runtime=owned.runtime=options.createRuntime();
      runtime.configure({...attemptSink&&{onNativeAttemptUsage:capture},onTool:async()=>{throw new HarnessError('MODEL_ONLY_TOOL_DENIED','The model transport cannot execute host tools.');},onEvent(event:RuntimeEvent){
     if(active!==owned||owned.cancelled||event.threadId!==nativeInput.threadId||event.runId!==nativeInput.runId||event.epoch!==nativeInput.epoch)return;
     if(event.type==='input.processing'&&!entered&&Array.isArray(event.inputIds)&&event.inputIds.includes(id)){entered=true;if(metadata.phase==='foreground')writes=writes.then(()=>options.onInput?.([...metadata.inputIds]));}
-    if(event.type==='assistant.delta'){firstDelta();if(typeof event.delta==='string'&&event.delta)emitStream({type:'delta',sequence:++deltaSequence,text:event.delta});}
-    if(event.type==='assistant.message'&&typeof event.content==='string'&&!failure){firstDelta();if(Buffer.byteLength(event.content)>MODEL_ONLY_MAX_WIRE_BYTES-Buffer.byteLength(content))failure=invalid();else content+=event.content;}
+    if(event.type==='assistant.delta'&&typeof event.delta==='string'&&event.delta&&!failure){
+     firstDelta();
+     if(Buffer.byteLength(streamedContent)+Buffer.byteLength(event.delta)>MODEL_ONLY_MAX_WIRE_BYTES-STREAM_ERROR_RESERVE_BYTES){failure=new HarnessError('HERMES_WIRE_BYTE_LIMIT','The model response exceeded its bounded wire limit.');completion.reject(failure);}
+     else{streamedContent+=event.delta;emitStream({type:'delta',sequence:++deltaSequence,text:event.delta});}
+    }
+    if(event.type==='assistant.message'&&typeof event.content==='string'&&!failure){firstDelta();if(Buffer.byteLength(event.content)>MODEL_ONLY_MAX_WIRE_BYTES){failure=new HarnessError('HERMES_WIRE_BYTE_LIMIT','The model response exceeded its bounded wire limit.');completion.reject(failure);}else content=event.content;}
     if(event.type==='usage')usage=measured(event.usage);
     if(event.type==='error')failure=new HarnessError('HERMES_NATIVE_FAILED','The selected native model could not complete its request.');
     if(event.type==='settled'){if(event.aborted===true)failure=new HarnessError('HERMES_MODEL_CANCELLED','The selected native model was cancelled.');completion.resolve();}
@@ -143,13 +161,32 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
      // Confirm dispatch on resolution, retaining the actual event timestamps.
      const sentAt=performance.now();enteredStart=true;await runtime.start(nativeInput);dispatched=true;stage('requestSent',sentAt);
      if(firstDeltaAt!==undefined)stage('firstProviderDelta',firstDeltaAt);
-     await completion.promise;stage('settled');await writes;if(owned.cancelled||failure)throw failure??invalid();return{content,usage:usage??{...EMPTY_USAGE}};
+     await completion.promise;stage('settled');await writes;if(owned.cancelled||failure)throw failure??invalid();
+     if(streaming){
+      // The final native message is authoritative. Public streamed bytes must be
+      // an exact prefix; any missing suffix is transported once as another delta,
+      // so the terminal frame can carry metadata instead of duplicating content.
+      if(!content.startsWith(streamedContent))throw invalid();
+      const remainder=content.slice(streamedContent.length);
+      if(remainder&&!emitStream({type:'delta',sequence:++deltaSequence,text:remainder}))throw failure??invalid();
+     }
+     return{content,usage:usage??{...EMPTY_USAGE}};
     }catch(error){
      failed=true;
      throw error;
     }finally{
      if(owned.runtime){const actual=usage??{...EMPTY_USAGE};usages.set(metadata.sequence,actual);if(usages.size>256)usages.delete(usages.keys().next().value!);try{options.onUsage?.(actual,metadata);}catch{/* Usage projection cannot prevent native teardown. */}}
-     try{await owned.runtime?.dispose();release?.();if(owned.runtime)stage('teardownConfirmed');}catch(error){cleanupError=error;failed=true;throw error;}finally{
+     let disposeFailure:unknown,releaseFailure:unknown,disposeFailed=false,releaseFailed=false;
+     try{await owned.runtime?.dispose();if(owned.runtime)stage('teardownConfirmed');}catch(error){disposeFailed=true;disposeFailure=error;}
+     if(disposeFailed&&owned.runtime&&releaseUnconfirmedTeardown){
+      try{unconfirmedTeardown={runtime:owned.runtime,error:disposeFailure,hold:releaseUnconfirmedTeardown()};}catch(error){releaseFailed=true;releaseFailure=error;}
+     }else{
+      try{release?.();}catch(error){releaseFailed=true;releaseFailure=error;}
+     }
+     const cleanupFailure=disposeFailed&&releaseFailed?new AggregateError([disposeFailure,releaseFailure],'The owned model request could not confirm native cleanup and capacity release.'):disposeFailed?disposeFailure:releaseFailure;
+     if(disposeFailed||releaseFailed){cleanupError=cleanupFailure;failed=true;}
+     await Promise.allSettled([writes]);
+     {
       const outcome=owned.cancelled?'cancelled':failed?'failed':'completed';
       if(contextBudget){contextBudget.record(metadata,id,usage,outcome);try{options.onBudgetAnchor?.(contextBudget.anchor());}catch{/* Future measurement reuse cannot prevent teardown. */}}
       // Adapter errors can contain source text or credentials. This telemetry
@@ -161,7 +198,7 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
       // Every dispatched request spends a call, usage report or not; missing
       // usage never means zero spend. A request cancelled before dispatch
       // consumed no model call.
-      if(attemptSink&&(!enteredStart||!unknownCoverage)){
+      if(attemptSink&&(!enteredStart||(!unknownCoverage&&!exactCoverage))){
        // A broker call never proves how many physical attempts an SDK made.
        // A failure inside start can be post-dispatch, even without an ack.
        appendAttempt({
@@ -177,13 +214,18 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
        else if(dispatched)options.budget?.reconcile(usage);
       }catch{/* Budget conflicts surface through the next admission. */}
       if(active===owned)active=undefined;
+      if(disposeFailed||releaseFailed)throw cleanupFailure;
      }
     }
    })();
    // The native router emits settled only after its owned SDK/account teardown.
    const result=await owned.operation;
    if(!owned.cancelled){
-    if(streaming){emitStream({type:'final',content,usage:(result as {usage:RuntimeUsage}).usage});response.end();}
+    if(streaming){
+     const finalFrame={type:'final',contentBytes:Buffer.byteLength(content),contentSha256:createHash('sha256').update(content,'utf8').digest('hex'),usage:(result as {usage:RuntimeUsage}).usage};
+     if(!emitStream(finalFrame))throw failure??invalid();
+     response.end();
+    }
     else{
      // The buffered transport's first public output is the completed response
      // committing to the wire — after teardown, never earlier.
@@ -193,7 +235,11 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
    }
   })().catch(cause=>{
    if(!response.headersSent)send(response,cause instanceof HarnessError&&cause.code==='HERMES_CONTEXT_BYTE_LIMIT'?413:400,{error:'The owned model request could not finish.',...(cause instanceof HarnessError&&cause.code==='HERMES_CONTEXT_BYTE_LIMIT'?{code:'HERMES_CONTEXT_BYTE_LIMIT'}:{})});
-   else if(!response.writableEnded)response.end(JSON.stringify({type:'error',error:'The owned model request could not finish.'})+'\n');
+   else if(!response.writableEnded){
+    const frame=terminalErrorFrame(cause),bytes=Buffer.byteLength(frame);
+    if(streamBytes+bytes<=MODEL_ONLY_MAX_WIRE_BYTES){streamBytes+=bytes;response.end(frame);}
+    else response.end();
+   }
    else response.destroy();
   });
  });
@@ -204,6 +250,18 @@ export async function createHermesBroker(options:HermesBrokerOptions):Promise<He
   expect(request){if(closed||active||pending||!Number.isSafeInteger(request.sequence)||request.sequence<=lastSequence||!Array.isArray(request.inputIds)||request.inputIds.length>INPUT_BATCH_LIMIT||request.inputIds.some(id=>typeof id!=='string'||!id)||!['foreground','background_review'].includes(request.phase))throw invalid();lastSequence=request.sequence;pending=structuredClone(request);},
   usage(sequence){const value=usages.get(sequence);return value?structuredClone(value):null;},
   observation(sequence){const value=observations.get(sequence);return value?structuredClone(value):null;},
-  close(){return closing??=(async()=>{closed=true;pending=undefined;const operation=active?.operation;await cancel().catch(()=>{});await Promise.allSettled(operation?[operation]:[]);await new Promise<void>(done=>{server.close(()=>done());server.closeAllConnections();});if(cleanupError)throw cleanupError;})();},
+  close(){
+   if(!closing)closing=(async()=>{
+    shutdown??=(async()=>{closed=true;pending=undefined;const operation=active?.operation;await cancel().catch(()=>{});await Promise.allSettled(operation?[operation]:[]);await new Promise<void>(done=>{server.close(()=>done());server.closeAllConnections();});})();
+    await shutdown;
+    if(unconfirmedTeardown){
+     const held=unconfirmedTeardown;
+     try{await held.runtime.dispose();held.hold?.confirm();unconfirmedTeardown=undefined;if(cleanupError===held.error)cleanupError=undefined;}
+     catch(error){held.error=error;cleanupError=error;throw error;}
+    }
+    if(cleanupError)throw cleanupError;
+   })().catch(error=>{closing=undefined;throw error;});
+   return closing;
+  },
  };
 }

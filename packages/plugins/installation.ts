@@ -1,4 +1,5 @@
 import {createHash,randomUUID} from 'node:crypto';
+import {sha256Hex as hash} from '../core/hash.ts';
 import {lstat,mkdir,open,readdir,rename,rm,unlink,writeFile} from 'node:fs/promises';
 import {createRequire} from 'node:module';
 import {existsSync} from 'node:fs';
@@ -15,7 +16,7 @@ import type {PackageScreeningV1} from '../contracts/execution-profile.ts';
 const resources=(process as NodeJS.Process&{resourcesPath?:string}).resourcesPath;
 const packagedManifest=resources?join(resources,'host','package.json'):undefined;
 const dependencyManifest=process.versions.electron?(process.env.HARNESS_DESKTOP_HOST_ROOT?join(process.env.HARNESS_DESKTOP_HOST_ROOT,'package.json'):packagedManifest&&existsSync(packagedManifest)?packagedManifest:resolve('package.json')):import.meta.url;
-const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
+const semver=createRequire(dependencyManifest)('semver') as {valid:(version:string)=>string|null;parse:(version:string)=>{raw:string;version:string;build:string[]}|null;validRange:(range:string)=>string|null;satisfies:(version:string,range:string)=>boolean};
 const MAX_FILE_BYTES=16*1024*1024,VERIFY_CHUNK_BYTES=64*1024;
 const digestSchema=Sha256Hex;
 const inventorySchema=z.strictObject({version:z.literal(1),files:z.array(z.strictObject({path:pluginPathSchema,bytes:z.number().int().min(0).max(MAX_FILE_BYTES),sha256:digestSchema})).min(3).max(4096)});
@@ -27,7 +28,6 @@ export type ActivePlugin=z.infer<typeof indexSchema>['plugins'][number];
  * verified: the parsed manifest, its digest, directory and every declared
  * file's bytes, plus `plugin-files.json` itself. */
 export interface VerifiedPackage {manifest:PluginManifest;digest:string;directory:string;files:Map<string,Buffer>}
-const hash=(bytes:Uint8Array)=>createHash('sha256').update(bytes).digest('hex');
 const missing=(error:unknown)=>(error as NodeJS.ErrnoException).code==='ENOENT';
 const inside=(root:string,path:string)=>{const part=relative(root,path);return part!==''&&!isAbsolute(part)&&part!=='..'&&!part.startsWith('..'+sep);};
 const denied=()=>Error('Plug-in integrity verification failed.');
@@ -37,6 +37,12 @@ const denied=()=>Error('Plug-in integrity verification failed.');
  * range. Anything malformed is incompatible. */
 export function versionCompatible(manifest:PluginManifest,genVersion:string){return Boolean(semver.valid(genVersion)&&semver.valid(manifest.version)&&semver.validRange(manifest.compatibleGenVersions)&&semver.satisfies(genVersion,manifest.compatibleGenVersions));}
 /** True when the string is a valid semantic version. */
+export function canonicalGenVersion(version:string):string|null{
+ const parsed=semver.parse(version);
+ if(!parsed||parsed.raw!==version)return null;
+ const canonical=parsed.version+(parsed.build.length?'+'+parsed.build.join('.'):'');
+ return canonical===version?version:null;
+}
 export function validGenVersion(version:string){return Boolean(semver.valid(version));}
 
 /** Reject junctions/symlinks in every existing ancestor before creating children. */
@@ -76,13 +82,36 @@ async function verifyPayloadFile(path:string,file:{bytes:number;sha256:string},b
    digest.update(buffer.subarray(0,bytesRead));remaining-=bytesRead;
   }
   // Confirm EOF on the same handle in case the file grew during the read.
-  if((await handle.read(buffer,0,1,null)).bytesRead!==0||digest.digest('hex')!==file.sha256)throw denied();
+  if((await handle.read(buffer,0,1,null)).bytesRead!==0||(await handle.stat()).size!==info.size||digest.digest('hex')!==file.sha256)throw denied();
  }finally{await handle.close();}
 }
 
-async function verifyPackage(directory:string,expectedDigest:string,files?:Map<string,Buffer>):Promise<PluginManifest>{
+/** Verify one payload file byte-for-byte against trusted verified bytes. This is
+ * stronger evidence than comparing hashes and removes repeated digest work after
+ * activation without trusting mutable file metadata. */
+async function verifyPayloadFileBytes(path:string,expected:Buffer,buffer:Buffer):Promise<void>{
+ if(await boundedFileSize(path,MAX_FILE_BYTES)!==expected.length)throw denied();
+ const handle=await open(path,'r');
+ try{
+  const info=await handle.stat();if(!info.isFile()||info.size!==expected.length)throw denied();
+  let remaining=expected.length,offset=0;
+  while(remaining>0){
+   const {bytesRead}=await handle.read(buffer,0,Math.min(buffer.length,remaining),null);
+   if(bytesRead===0||!buffer.subarray(0,bytesRead).equals(expected.subarray(offset,offset+bytesRead)))throw denied();
+   remaining-=bytesRead;offset+=bytesRead;
+  }
+  // Confirm EOF on the same handle in case the file grew during the read.
+  if((await handle.read(buffer,0,1,null)).bytesRead!==0||(await handle.stat()).size!==info.size)throw denied();
+ }finally{await handle.close();}
+}
+
+async function verifyPackage(directory:string,expectedDigest:string,files?:Map<string,Buffer>,verified?:VerifiedPackage):Promise<PluginManifest>{
  digestSchema.parse(expectedDigest);await safeDirectory(directory);
- const raw=await boundedFile(join(directory,'plugin-files.json'),1024*1024);if(hash(raw)!==expectedDigest)throw Error('The trusted plug-in inventory digest does not match.');
+ const raw=await boundedFile(join(directory,'plugin-files.json'),1024*1024);
+ if(verified){
+  const trustedRaw=verified.files.get('plugin-files.json');
+  if(verified.digest!==expectedDigest||resolve(verified.directory)!==resolve(directory)||!trustedRaw||!raw.equals(trustedRaw))throw Error('The trusted plug-in inventory digest does not match.');
+ }else if(hash(raw)!==expectedDigest)throw Error('The trusted plug-in inventory digest does not match.');
  const inventory=inventorySchema.parse(JSON.parse(raw.toString('utf8'))),names=new Set<string>(),folded=new Set<string>();let total=0,largestPayload=1;
  for(const file of inventory.files){
   if(file.path==='plugin-files.json'||names.has(file.path)||folded.has(file.path.toLowerCase()))throw denied();
@@ -101,7 +130,13 @@ async function verifyPackage(directory:string,expectedDigest:string,files?:Map<s
  const scratch=files?undefined:Buffer.allocUnsafe(Math.min(largestPayload,VERIFY_CHUNK_BYTES));
  let manifestBytes:Buffer|undefined;
  for(const file of inventory.files){
-  const path=join(directory,file.path);
+  const path=join(directory,file.path),trustedBytes=verified?.files.get(file.path);
+  if(trustedBytes){
+   if(!scratch)throw denied();
+   await verifyPayloadFileBytes(path,trustedBytes,scratch);
+   if(file.path==='plugin.json')manifestBytes=trustedBytes;
+   continue;
+  }
   if(scratch&&file.path!=='plugin.json'){await verifyPayloadFile(path,file,scratch);continue;}
   const bytes=await boundedFile(path,MAX_FILE_BYTES);if(bytes.length!==file.bytes||hash(bytes)!==file.sha256)throw denied();
   if(file.path==='plugin.json')manifestBytes=bytes;
@@ -126,6 +161,15 @@ export async function verifyPluginPackage(directory:string,expectedDigest:string
 /** Verify the package without retaining its payload bytes. */
 export function validatePluginPackage(directory:string,expectedDigest:string):Promise<PluginManifest>{
  return verifyPackage(directory,expectedDigest);
+}
+
+/** Reverify current disk bytes byte-for-byte against an already trusted package
+ * snapshot. This removes repeated whole-package SHA-256 work after activation
+ * without relying on mutable metadata or weakening tamper evidence: every payload
+ * is still opened, size/EOF checked, compared exactly, and the directory/index
+ * scan remains fail closed. The remaining I/O is deliberate revocation evidence. */
+export function validateVerifiedPluginPackage(verified:VerifiedPackage):Promise<PluginManifest>{
+ return verifyPackage(verified.directory,verified.digest,undefined,verified);
 }
 
 /** Read the `active.json` index: up to 100 unique plug-in rows, an empty list

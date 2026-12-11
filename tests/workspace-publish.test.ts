@@ -185,6 +185,31 @@ it('records a failed link step without hiding the confirmed pull request',async(
  expect(operation.result?.url).toBe(createdPull.url);
 });
 
+it('fails closed when durable publish evidence contradicts SQL custody',async()=>{
+ const{publish,store}=await runFixture();
+ const operation=await publish.execute('project',validRequest);
+ store.internal('fixture.foreign-publish-custody','foreign',()=>store.put('workspacePublish',operation.id,'foreign',operation));
+ await expect(publish.execute('project',validRequest)).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
+});
+it('fails closed when malformed publish evidence participates in a thread read',async()=>{
+ const{publish,store}=await serviceFixture();
+ store.internal('fixture.malformed-publish','thread',()=>store.put('workspacePublish','broken','thread',{id:'broken'}));
+ await expect(publish.read('project','thread')).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
+});
+it('accepts canonical plan evidence without a legacy timestamp',async()=>{
+ const{publish,store}=await serviceFixture();
+ const id=planDataId('thread');
+ store.internal('fixture.legacy-plan',null,()=>store.put('data',id,'thread',{id,threadId:'thread',revision:1,provenance:'plan',value:{version:1,title:'Plan',agents:[],steps:[{id:'s1',title:'Legacy step',status:'completed',requirements:[]}]}}));
+ const draft=await publish.draft('project','thread');
+ expect(draft.body).toContain('completed: Legacy step');
+});
+it('does not incorporate foreign-custody plan evidence into the publish body',async()=>{
+ const{publish,store}=await serviceFixture();
+ const id=planDataId('thread'),record={id,threadId:'thread',revision:1,provenance:'plan',createdAt:'2026-01-01T00:00:00.000Z',value:{version:1,title:'Plan',agents:[],steps:[{id:'s1',title:'Foreign step',status:'completed',requirements:[]}]}};
+ store.internal('fixture.foreign-plan','foreign',()=>store.put('data',id,'foreign',record));
+ await expect(publish.draft('project','thread')).rejects.toMatchObject({code:'WORKSPACE_PUBLISH_STORE_INVALID'});
+});
+
 // T05 route plumbing
 async function routeFixture(){
  const root=await mkdtemp(join(tmpdir(),'gen-publish-route-')),store=new Store(join(root,'data')),service={store} as Service,app=Fastify();
@@ -205,7 +230,7 @@ it('returns CAPABILITY_DENIED on all publish routes while the flag is off',async
  ]){expect(response.statusCode).toBe(403);expect(response.json().error.code).toBe('CAPABILITY_DENIED');expect(response.headers['cache-control']).toBe('no-store');}
 });
 it('keeps publish routes beneath the real host, origin, cookie and CSRF hooks',async()=>{
- const{service}=await routeFixture(),app=await buildServer(service,{port:4481,dev:false});cleanup.push(()=>app.close());
+ const{service}=await routeFixture(),app=await buildServer(service,{port:4481,dev:true});cleanup.push(()=>app.close());
  const url='/api/projects/project/publish';
  expect((await app.inject({method:'POST',url,headers:{host:'evil.example'},payload:validRequest})).json().error.code).toBe('INVALID_HOST');
  expect((await app.inject({method:'POST',url,headers:{host:'127.0.0.1:4481',origin:'https://foreign.invalid'},payload:validRequest})).json().error.code).toBe('INVALID_ORIGIN');

@@ -6,6 +6,7 @@ const search = (page: Page) =>
 const hits = (page: Page) => page.locator(".project-search-hit");
 const preview = (page: Page) =>
 	page.getByRole("region", { name: "File content" });
+const previewContent = (page: Page) => page.locator(".files-preview-content");
 async function fixture(page: Page, query = "") {
 	await page.route("**/api/**", (route) =>
 		route.fulfill({
@@ -106,10 +107,10 @@ test("production keeps the fast folder filter and exposes Project unavailable", 
 		.getByRole("searchbox", { name: "Filter this folder" })
 		.fill("README");
 	await expect(
-		page.getByRole("button", { name: "README.md", exact: true }),
+		page.getByRole("button", { name: /^README\.md(?:\s|$)/ }),
 	).toBeVisible();
 	await expect(
-		page.getByRole("button", { name: "workspace.test.ts", exact: true }),
+		page.getByRole("button", { name: /^workspace\.test\.ts(?:\s|$)/ }),
 	).toHaveCount(0);
 	await page.getByRole("combobox", { name: "Search scope" }).click();
 	await expect(
@@ -125,7 +126,7 @@ test("folder/project scopes keep path and text hits distinct and open a matching
 	page,
 }) => {
 	await fixture(page);
-	await page.getByRole("button", { name: "src", exact: true }).click();
+	await page.getByRole("button", { name: /^src(?:\s|$)/ }).click();
 	await expect(page.getByText("Folder is empty.")).toBeVisible();
 	await projectScope(page);
 	await expect(hits(page)).toHaveCount(3);
@@ -184,7 +185,7 @@ test("keyboard-only scope selection, result navigation, line preview and Escape 
 	await expect(search(page)).toBeFocused();
 	await page.keyboard.press("ArrowDown");
 	await page.keyboard.press("Enter");
-	await expect(preview(page)).toBeFocused();
+	await expect(previewContent(page)).toBeFocused();
 	await expect(page.locator(".files-matching-line")).toBeVisible();
 });
 
@@ -545,7 +546,7 @@ test("GrantedFiles retains its filter, grant owner and preview without Project s
 	await page
 		.getByRole("searchbox", { name: "Filter this folder" })
 		.fill("granted");
-	await page.getByRole("button", { name: "granted.txt", exact: true }).click();
+	await page.getByRole("button", { name: /^granted\.txt(?:\s|$)/ }).click();
 	await expect(preview(page)).toContainText("Granted content");
 	expect(
 		await page.evaluate(() => window.projectSearchFixture.requests.length),
@@ -622,14 +623,14 @@ for (const motion of ["system", "reduced", "off"])
 		await expect(hits(page).first()).toBeVisible();
 		await search(page).press("ArrowDown");
 		await page.keyboard.press("Enter");
-		await expect(preview(page)).toBeFocused();
+		await expect(previewContent(page)).toBeFocused();
 		await expect(page.locator(".files-matching-line")).toBeVisible();
 		expect(
 			await page
 				.locator(".files-surface")
 				.evaluate((element) => element.getAnimations({ subtree: true }).length),
 		).toBe(0);
-		const toggle = page.getByRole("button", { name: "Toggle file list" });
+		const toggle = page.getByRole("button", { name: "Files", exact: true });
 		await toggle.focus();
 		await page.keyboard.press("Enter");
 		await expect(search(page)).toBeVisible();
@@ -1460,7 +1461,7 @@ test("markdown preview renders headings, lists, code, tables and a mode control"
 		},
 	});
 	const imageUrls = imageRequests(page);
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	await expect(article(page).getByRole("heading", { name: "Title" })).toBeVisible();
 	await expect(article(page).locator("h2")).toHaveText("Setup");
 	await expect(article(page).locator("ul li")).toHaveCount(2);
@@ -1510,7 +1511,7 @@ test("local links navigate through the file selection and carry heading fragment
 		"notes.txt": { text: "plain text body" },
 		"secret.md": { status: 403 },
 	});
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	// Same-document heading link focuses the heading without re-reading.
 	await article(page).getByRole("button", { name: "same" }).click();
 	await expect
@@ -1534,7 +1535,7 @@ test("local links navigate through the file selection and carry heading fragment
 			page.evaluate(() => document.activeElement?.id ?? ""),
 		)
 		.toMatch(/-intro$/);
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	await article(page).getByRole("button", { name: "notes" }).click();
 	await expect(preview(page).locator("header strong")).toHaveText("notes.txt");
 	// Link navigation hands keyboard focus into the preview instead of dropping it.
@@ -1551,7 +1552,7 @@ test("local links navigate through the file selection and carry heading fragment
 	await expect(preview(page).locator(".files-text-preview")).toContainText("plain text body");
 	await expect(modeButtons(page)).toHaveCount(0);
 	// A denied target surfaces the read error inside the preview.
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	await article(page).getByRole("button", { name: "secret" }).click();
 	await expect(page.locator(".files-error[role=status]")).toContainText(
 		"Access denied",
@@ -1579,7 +1580,7 @@ test("external links keep reply semantics and denied references stay literal", a
 			].join("\n"),
 		},
 	});
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	const anchor = article(page).getByRole("link", { name: "site" });
 	await expect(anchor).toHaveAttribute("target", "_blank");
 	await expect(anchor).toHaveAttribute("rel", "noreferrer");
@@ -1641,7 +1642,7 @@ test("images read only through the bound route: dedupe, notes and the eight-imag
 		return route.fulfill({ contentType: "image/png", body: png1x1 });
 	});
 	const urls = imageRequests(page);
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	// Eight distinct paths are admitted (two share one read); i5/i6 overflow.
 	await expect(article(page).locator("img.files-md-image")).toHaveCount(7);
 	// Duplicate document references share one bound read; percent paths decode once.
@@ -1657,13 +1658,13 @@ test("images read only through the bound route: dedupe, notes and the eight-imag
 	for (const img of await article(page).locator("img.files-md-image").all())
 		expect(await img.getAttribute("src")).toMatch(/^blob:/);
 	for (const note of [
-		"[image: lost — unavailable]",
-		"[image: fake — unavailable]",
-		"[image: remote — external images are not fetched]",
-		"[image: vector — unsupported image type]",
-		"[image: os — not allowed]",
-		"[image: n5 — too many images]",
-		"[image: n6 — too many images]",
+		"[image: lost, unavailable]",
+		"[image: fake, unavailable]",
+		"[image: remote, external images are not fetched]",
+		"[image: vector, unsupported image type]",
+		"[image: os, not allowed]",
+		"[image: n5, too many images]",
+		"[image: n6, too many images]",
 	])
 		await expect(article(page)).toContainText(note);
 	// Source mode performs zero image reads for the same document.
@@ -1686,11 +1687,11 @@ test("a selection or owner change discards an in-flight image read", async ({
 			.fulfill({ contentType: "image/png", body: png1x1 })
 			.catch(() => {});
 	});
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	await expect(article(page)).toContainText("loading");
 	// Selecting another file discards the pending read before it can paint.
 	await page
-		.getByRole("button", { name: "workspace.test.ts", exact: true })
+		.getByRole("button", { name: /^workspace\.test\.ts(?:\s|$)/ })
 		.click();
 	await expect(preview(page).locator("header strong")).toHaveText(
 		"workspace.test.ts",
@@ -1700,7 +1701,7 @@ test("a selection or owner change discards an in-flight image read", async ({
 	await expect(article(page)).toHaveCount(0);
 	await expect(article(page).locator("img")).toHaveCount(0);
 	// An owner switch remounts the reader and fences the second held read.
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	await expect(article(page)).toContainText("loading");
 	await page.getByRole("button", { name: "Switch project" }).click();
 	held.shift()!();
@@ -1753,7 +1754,7 @@ test("mixed-case extensions and CRLF bodies still open in Preview", async ({
 		"Notes.MD": { text: "# Mixed\r\n\r\nbody **bold**\r\n\r\n- item\r\n" },
 	});
 	await page.getByRole("button", { name: "Refresh", exact: true }).click();
-	await page.getByRole("button", { name: "Notes.MD", exact: true }).click();
+	await page.getByRole("button", { name: /^Notes\.MD(?:\s|$)/ }).click();
 	await expect(article(page).locator("h1")).toHaveText("Mixed");
 	await expect(article(page).locator("strong")).toHaveText("bold");
 	await expect(article(page).locator("ul li")).toHaveText("item");
@@ -1766,7 +1767,7 @@ test("markdown over the render bound stays in source with a status note", async 
 	await markdownFiles(page, {
 		"README.md": { text: "# Big\n" + "x".repeat(300 * 1024) },
 	});
-	await page.getByRole("button", { name: "README.md", exact: true }).click();
+	await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 	await expect(preview(page)).toContainText("Too large to render");
 	await expect(preview(page).locator(".files-text-preview")).toContainText("# Big");
 	await expect(article(page)).toHaveCount(0);
@@ -1783,7 +1784,7 @@ for (const theme of ["dark", "light"])
 				text: "# Narrow\r\n\r\na very long unbroken paragraph abcdefghijklmnopqrstuvwxyz0123456789 and [self](#narrow)",
 			},
 		});
-		await page.getByRole("button", { name: "README.md", exact: true }).click();
+		await page.getByRole("button", { name: /^README\.md(?:\s|$)/ }).click();
 		await expect(article(page).locator("h1")).toHaveText("Narrow");
 		await expect(modeButtons(page)).toHaveCount(2);
 		expect(

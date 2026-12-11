@@ -1,6 +1,7 @@
 import {lstat,readFile} from 'node:fs/promises';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
 import {join} from 'node:path';
+import {sha256Hex} from './hashing.ts';
 
 /** M16 C3/C4 installed browser-tab proof — scenario module.
  *
@@ -57,7 +58,7 @@ async function bounded<T>(promise:Promise<T>,ms:number,label:string){let timer:R
 function assertArtifactPng(bytes:Buffer,capture:{sha256:string;frameDimensions:{width:number;height:number}}){
  if(bytes.byteLength===0||bytes.byteLength>ARTIFACT_BOUND_BYTES)throw Error('Capture artifact size is outside the bounded window.');
  if(bytes.byteLength<33||bytes.readUInt32BE(0)!==0x89504e47||bytes.readUInt32BE(4)!==0x0d0a1a0a)throw Error('Capture artifact is not a PNG file.');
- if(createHash('sha256').update(bytes).digest('hex')!==capture.sha256)throw Error('Capture artifact digest differs from the stored record.');
+ if(sha256Hex(bytes)!==capture.sha256)throw Error('Capture artifact digest differs from the stored record.');
  if(bytes.readUInt32BE(16)!==capture.frameDimensions.width||bytes.readUInt32BE(20)!==capture.frameDimensions.height)throw Error('Capture artifact dimensions differ from the stored record.');
 }
 

@@ -3,7 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { lstat } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { HarnessError, type ModelInfo } from '../contracts/index.ts';
-import { hostSystemPrompt } from '../runtime-pi/tool-definitions.ts';
+import { profileSystemPrompt, withPersonalInstructions } from '../runtime-pi/tool-definitions.ts';
 import { terminateProcessTree } from '../runtime-pi/process-tree.ts';
 import { officialRuntimeCommand, officialRuntimeEnvironment, officialRuntimeHome } from './environment.ts';
 import { bounded, finite, type DriverContext, type HistoryReceipt, type OfficialDriver, type WireInput } from './internal.ts';
@@ -64,9 +64,11 @@ function startWorker(dataDir: string, cwd: string, spawnChild: typeof spawn, own
 export async function openCursor(context: DriverContext, spawnChild: typeof spawn, modelId?: string, maintenance = false, onAttemptUsage?: CursorUsageObserver): Promise<OfficialDriver> {
   const purpose=context.purpose;
   if(purpose==='memory-extraction')throw new HarnessError('MEMORY_EXTRACTION_UNSUPPORTED','This external adapter cannot provide an ephemeral memory extraction session.');
+  if(purpose==='composer-enhance')throw new HarnessError('ENHANCE_UNSUPPORTED','This external adapter cannot provide an ephemeral enhancement session.');
   if(purpose==='context-auxiliary')throw new HarnessError('CONTEXT_AUXILIARY_UNSUPPORTED','This external adapter cannot provide an ephemeral context auxiliary session.');
   if (maintenance) throw new HarnessError('OFFICIAL_COMPACTION_UNSUPPORTED', 'The pinned Cursor SDK does not advertise a verifiable native compaction operation.');
   if (!context.current()) throw aborted();
+  const hostSystemPrompt = (memory: DriverContext['memory']) => withPersonalInstructions(profileSystemPrompt(context.toolProfile,memory), context.personalInstructions);
   const worker = startWorker(context.dataDir, context.taskDir, spawnChild, child => context.own(child));
   const startup = deferred<void>(); let closed = false; let settled = false; let initialized = false;
   let closeWork: Promise<void> | undefined;

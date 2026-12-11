@@ -65,7 +65,7 @@ async function setup(page: Page, candidate = false, burstHistory = false, delaye
   return route.fulfill({status: 500, json: {error: {code: 'UNEXPECTED', message: url.pathname}}});
  });
  await page.route('**/agents-workspace-check*', route => route.fulfill({contentType: 'text/html', body: `<html data-theme="${theme}"${motion ? ` data-motion="${motion}"` : ''}><head><meta name="viewport" content="width=device-width, initial-scale=1"></head><body><div id="root"></div><script type="module">import RefreshRuntime from '/@react-refresh';RefreshRuntime.injectIntoGlobalHook(window);window.$RefreshReg$=()=>{};window.$RefreshSig$=()=>type=>type;window.__vite_plugin_react_preamble_installed__=true;await import('${encodeURI(fixture)}');</script></body></html>`}));
- await page.goto('/agents-workspace-check?' + [['candidate', candidate ? '1' : ''], ['motion', motion], ['theme', theme !== 'dark' ? theme : '']].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&'));
+ await page.goto('/agents-workspace-check?' + [['candidate', candidate ? '1' : ''], ['motion', motion], ['theme', theme !== 'dark' ? theme : '']].filter(([, v]) => v).map(([k, v]) => `${k}=${v}`).join('&'), {waitUntil: 'domcontentloaded'});
  // The App candidate is intentionally imported only by its integration case.
  // Start its API assertions after that cold module graph mounts the fixture;
  // requests made during startup remain in the same history for the assertions.
@@ -113,6 +113,46 @@ test('missing history remains reachable after offscreen bursts without moving th
  await log.getByRole('button', {name: 'Load missing messages', exact: true}).evaluate((node: HTMLButtonElement) => node.click());
  await expect(log.locator('article')).toHaveCount(140);
  expect(await log.locator('article').evaluateAll(nodes => nodes.map(node => Number(node.textContent!.match(/Transcript message (\d+)/)![1])))).toEqual(Array.from({length: 140}, (_, i) => i + 1));
+});
+
+test('agent work unavailable hides dead admission controls without adding a keyboard stop', async ({page}) => {
+ await page.emulateMedia({reducedMotion: 'reduce'});
+ const fixtureHost = await setup(page, false, false, true);
+ await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {
+  enabled: true,
+  roles: {
+   PLAN_READ: {available: false, reason: 'no plan capability proof'},
+   RESEARCH_READ: {available: false},
+   CODE_WORKTREE: {available: false, reason: 'no managed-worktree capability proof'},
+   QA: {available: false, reason: 'no verification capability proof'},
+  },
+  budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}},
+  resources: [], works: [],
+ }}));
+ await page.route('**/api/agent-work/plan?*', route => route.fulfill({json: {extension: false, planId: 'demo-plan'}}));
+ await page.route('**/api/agent-work/messages?*', route => route.fulfill({json: {messages: []}}));
+ fixtureHost.release();
+ await page.getByRole('button', {name: 'Agent work · 0', exact: true}).click();
+ const panel = page.locator('.agents-work-unavailable');
+ await expect(panel).toBeVisible({timeout: 15_000});
+ await expect(panel.locator('h3')).toHaveText('Agent work unavailable');
+ await expect(panel).toContainText('No work can be admitted because every role is unavailable.');
+ await expect(panel.locator('li')).toHaveText([
+  'Plan read — unavailable: no plan capability proof',
+  'Research read — unavailable',
+  'Code worktree — unavailable: no managed-worktree capability proof',
+  'QA — unavailable: no verification capability proof',
+ ]);
+ await expect(panel).toContainText('Global budget: 0 tokens / 0 ms reserved · 0 tokens / 0 ms charged · remaining uncapped');
+ await expect(page.getByText('Admit agent work', {exact: true})).toHaveCount(0);
+ await expect(page.getByLabel('Role')).toHaveCount(0);
+ await expect(panel.locator('a,button,input,select,textarea,summary,[tabindex]')).toHaveCount(0);
+ const style = await panel.evaluate(element => {
+  const computed = getComputedStyle(element), heading = getComputedStyle(element.querySelector('h3')!);
+  return {marginTop: computed.marginTop, padding: computed.padding, display: computed.display, flexDirection: computed.flexDirection, gap: computed.gap, borderRadius: computed.borderRadius, transitionDuration: computed.transitionDuration, headingFontSize: heading.fontSize, headingLineHeight: heading.lineHeight};
+ });
+ expect(style).toMatchObject({marginTop: '8px', padding: '8px', display: 'flex', flexDirection: 'column', gap: '6px', borderRadius: '6px', transitionDuration: '0s', headingFontSize: '12px', headingLineHeight: '16px'});
+ expect((await new AxeBuilder({page}).include('.agents-work-unavailable').analyze()).violations).toEqual([]);
 });
 
 test('a slower evidence request cannot replace the latest selected child', async ({page}) => {
@@ -260,7 +300,7 @@ test('agent evidence separates reported outcome from verification and explains u
   await panel.getByRole('button', {name: 'Open evidence for evidence-work', exact: true}).click();
   await request;
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
-  await expect(evidence).toContainText('Reported blocked — not verified.');
+  await expect(evidence).toContainText('Reported blocked (not verified).');
   await expect(evidence.getByRole('list', {name: 'Evidence references', exact: true})).toContainText('ev-current');
   await expect(evidence).toContainText('durable revision is 2, not claimed revision 1');
   await expect(evidence).toContainText('no durable evidence record exists at the claimed reference');
@@ -272,7 +312,7 @@ test('agent evidence separates reported outcome from verification and explains u
 for (const fixture of [
  {status: 'missing', label: 'reported output missing (not verified)', detail: 'Reported output missing (not verified).'},
  {status: 'changed', label: 'reported output changed (not verified)', detail: 'Reported output changed (not verified).'},
- {status: 'current', label: 'reported outcome unavailable — not verified', detail: 'Reported outcome unavailable — not verified.'},
+ {status: 'current', label: 'reported outcome unavailable (not verified)', detail: 'Reported outcome unavailable (not verified).'},
 ] as const) test(`an unreliable ${fixture.status} reported output cannot be described as a completed report`, async ({page}) => {
  const fixtureHost = await setup(page, false, false, true);
  await page.route('**/api/agent-work?taskId=parent-00', route => route.fulfill({json: {enabled: true, roles: {}, budget: {reservedTokens: 0, reservedMs: 0, spentTokens: 0, spentMs: 0, admitted: 0, completed: 0, failed: 0, cancelled: 0, interrupted: 0, limits: {tokens: null, ms: null}}, resources: [], works: [agentWorkRow({
@@ -293,7 +333,7 @@ for (const fixture of [
   await panel.getByRole('button', {name: `Open evidence for ${fixture.status}-output`, exact: true}).click();
   const evidence = page.getByRole('region', {name: 'Work output evidence', exact: true});
   await expect(evidence).toContainText(fixture.detail);
-  await expect(evidence).not.toContainText('Reported complete — not verified.');
+  await expect(evidence).not.toContainText('Reported complete (not verified).');
  } finally {fixtureHost.release();}
 });
 
@@ -469,6 +509,31 @@ test('a filter with zero matches shows the compact state and Clear filters resto
  await empty.getByRole('button', {name: 'Clear filters', exact: true}).click();
  await expect(page.locator('.agents-agent').first()).toBeVisible();
  await expect(page.getByRole('region', {name: 'No matching agents', exact: true})).toHaveCount(0);
+});
+
+test('clear filters restores focus to Project filter for mouse and keyboard activation', async ({page}) => {
+ await setup(page);
+ const projectFilter = page.getByRole('combobox', {name: 'Project filter', exact: true});
+ const statusFilter = page.getByRole('combobox', {name: 'Status filter', exact: true});
+ for (const activation of ['click', 'Enter', 'Space'] as const) {
+  await page.getByRole('button', {name: 'Search agents', exact: true}).click();
+  await page.getByRole('searchbox', {name: 'Filter agents', exact: true}).fill('zz-no-match');
+  const empty = page.getByRole('region', {name: 'No matching agents', exact: true});
+  await expect(empty).toBeVisible();
+  const scrollBefore = await page.locator('.agents-projects').evaluate(node => node.scrollTop);
+  const clear = empty.getByRole('button', {name: 'Clear filters', exact: true});
+  if (activation === 'click') await clear.click();
+  else {
+   await clear.focus();
+   await page.keyboard.press(activation);
+  }
+  await expect(projectFilter).toBeFocused();
+  await expect(page.getByRole('searchbox', {name: 'Filter agents', exact: true})).toHaveValue('');
+  expect(await page.locator('.agents-projects').evaluate(node => node.scrollTop)).toBe(scrollBefore);
+  await page.keyboard.press('Tab');
+  await expect(statusFilter).toBeFocused();
+  if (activation !== 'Space') await page.reload();
+ }
 });
 
 test('empty-state entrance honors the motion gates', async ({page}) => {

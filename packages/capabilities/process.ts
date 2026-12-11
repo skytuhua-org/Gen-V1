@@ -23,11 +23,13 @@ export function processEnvironment(): NodeJS.ProcessEnv {
   for (const name of ["PATH", "Path", "SystemRoot", "WINDIR", "TEMP", "TMP", "HOME", "USERPROFILE", "APPDATA", "LOCALAPPDATA"]) if (process.env[name]) env[name] = process.env[name];
   return { ...env, GIT_CONFIG_NOSYSTEM: "1", GIT_CONFIG_GLOBAL: process.platform === "win32" ? "NUL" : "/dev/null", GIT_OPTIONAL_LOCKS: "0", GIT_TERMINAL_PROMPT: "0", GIT_NO_LAZY_FETCH: "1" };
 }
-export async function runProcess(command: string, args: string[], cwd: string, signal: AbortSignal, progress: (message: string) => void, timeoutMs = 120_000, environment:NodeJS.ProcessEnv={},outputLimit=256*1024, input?:string, foregroundTimeout?:(offer: ForegroundProcessTimeoutOffer)=>Promise<ForegroundProcessTimeoutDecision>, options: {rawStdout?: boolean}={}): Promise<ProcessResult> {
+export async function runProcess(command: string, args: string[], cwd: string, signal: AbortSignal, progress: (message: string) => void, timeoutMs = 120_000, environment:NodeJS.ProcessEnv={},outputLimit=256*1024, input?:string, foregroundTimeout?:(offer: ForegroundProcessTimeoutOffer)=>Promise<ForegroundProcessTimeoutDecision>, rawStdout=false, windowsVerbatimArguments=false): Promise<ProcessResult> {
   if (input!==undefined&&Buffer.byteLength(input)>4*1024*1024) throw new HarnessError("RESOURCE_LIMIT", "Process input exceeds its byte limit");
   if (signal.aborted) throw new HarnessError("CANCELLED", "Operation cancelled before process start");
   return new Promise((resolve, reject) => {
-    const child = spawn(command, args, { cwd, env: {...processEnvironment(),...environment}, shell: false, windowsHide: true, detached: process.platform !== "win32", stdio: [input===undefined?"ignore":"pipe", "pipe", "pipe"] });
+    // codeql[js/command-line-injection] runProcess is the host's intentional general-purpose process launcher: callers pass exact commands by design. For hooks, the command is the operator's own device-level configuration stored in PROTECTED_STORAGE unreachable by agent file tools; executing it is the product feature, not injected input. shell:false, so no shell interpretation occurs.
+    // codeql[js/shell-command-injection-from-environment] Same boundary: the executable path is operator-controlled configuration by design, launched without a shell.
+    const child = spawn(command, args, { cwd, env: {...processEnvironment(),...environment}, shell: false, windowsHide: true, windowsVerbatimArguments, detached: process.platform !== "win32", stdio: [input===undefined?"ignore":"pipe", "pipe", "pipe"] });
     const startedAtMs = Date.now();
     let truncated = false, cancelled = false, timedOut = false, explicitTermination = false, settled = false, transferred = false, transferWorkId: string | undefined;
     // Observability cannot interrupt process cleanup or replace its outcome.
@@ -95,7 +97,20 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       });
       return { current: () => text, final: () => text + (full ? "" : decoder.end()), bytes: () => Buffer.concat(chunks) };
     };
-    const stdout = capture(child.stdout!, 0, options.rawStdout === true), stderr = capture(child.stderr!, 1);
+    const captureRaw = (stream: NodeJS.ReadableStream) => {
+      const chunks: Buffer[] = [];
+      let bytes = 0, full = false;
+      stream.on('data', (chunk: Buffer) => {
+        pushOutputEvent(0, chunk);
+        if (full) return;
+        const remaining = outputLimit - bytes;
+        const data = chunk.length > remaining ? chunk.subarray(0, remaining) : chunk;
+        if (chunk.length > remaining) { truncated = true; full = true; }
+        chunks.push(data); bytes += data.length;
+      });
+      return () => Buffer.concat(chunks);
+    };
+    const stdout = rawStdout ? captureRaw(child.stdout!) : capture(child.stdout!, 0), stderr = capture(child.stderr!, 1);
     if (input!==undefined) {
       child.stdin!.on("error", () => { /* Process exit supplies the command result. */ });
       child.stdin!.end(input);
@@ -134,7 +149,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
       tree: async () => child.pid ? [child.pid] : [],
       wait: () => exitWait,
       terminate: async () => { explicitTermination = true; stop(); await treeKill; },
-      log: async () => ({ text: stdout.current() + stderr.current(), truncated }),
+      log: async () => ({ text: (rawStdout ? '' : (stdout as {current():string}).current()) + stderr.current(), truncated }),
       stdioClosed: closed,
       outputEvents: async () => ({ start: outputEventsStart[0] + outputEventsStart[1], streamStart: [...outputEventsStart] as [number, number], events: outputEvents }),
     };
@@ -148,7 +163,7 @@ export async function runProcess(command: string, args: string[], cwd: string, s
           if (settled) return;
           if (decision.action === 'continue' && !offer.settled() && child.pid) {
             transferred = true; transferWorkId = decision.workId; clearTimeout(timer); signal.removeEventListener('abort', onAbort);
-            resolve({ status: 'succeeded', exitCode: null, signal: null, cancelled: false, timedOut: true, stdout: stdout.final(), stderr: stderr.final(), stdoutBytes: options.rawStdout === true ? stdout.bytes() : undefined, truncated, pid: child.pid, transferred: true, ...(transferWorkId ? { transferWorkId } : {}) });
+            resolve({ status: 'succeeded', exitCode: null, signal: null, cancelled: false, timedOut: true, stdout: rawStdout ? '' : (stdout as {final():string}).final(), stdoutBytes: rawStdout ? (stdout as () => Buffer)() : undefined, stderr: stderr.final(), truncated, pid: child.pid, transferred: true, ...(transferWorkId ? { transferWorkId } : {}) });
           } else { timedOut = true; stop(); }
         })
         .catch(() => { if (!settled) { timedOut = true; stop(); } });
@@ -159,7 +174,12 @@ export async function runProcess(command: string, args: string[], cwd: string, s
     child.once("close", async (exitCode, terminationSignal) => {
       if (transferred) return;
       cleanup(); await treeKill; settled = true; report(`Process exited: ${exitCode ?? terminationSignal ?? "unknown"}`);
-      resolve({ status: cancelled ? "cancelled" : !timedOut && exitCode === 0 ? "succeeded" : "failed", exitCode, signal: terminationSignal, cancelled, timedOut, stdout: stdout.final(), stderr: stderr.final(), stdoutBytes: options.rawStdout === true ? stdout.bytes() : undefined, truncated, pid: child.pid });
+      resolve({ status: cancelled ? "cancelled" : !timedOut && exitCode === 0 ? "succeeded" : "failed", exitCode, signal: terminationSignal, cancelled, timedOut, stdout: rawStdout ? '' : (stdout as {final():string}).final(), stdoutBytes: rawStdout ? (stdout as () => Buffer)() : undefined, stderr: stderr.final(), truncated, pid: child.pid });
     });
   });
+}
+
+/** Opt-in raw stdout collection for callers that must compare exact bytes. */
+export async function runProcessRaw(command: string, args: string[], cwd: string, signal: AbortSignal, progress: (message: string) => void, timeoutMs = 120_000, environment:NodeJS.ProcessEnv={},outputLimit=256*1024): Promise<ProcessResult> {
+  return runProcess(command, args, cwd, signal, progress, timeoutMs, environment, outputLimit, undefined, undefined, true);
 }

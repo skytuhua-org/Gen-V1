@@ -7,11 +7,12 @@ import { Store } from '../../packages/storage/store.ts';
 import { Service, type ServiceOptions } from '../../packages/core/service.ts';
 import type { RuntimeAdapter } from '../../packages/contracts/index.ts';
 import { buildServer, type ServerOptions } from '../../apps/server/server.ts';
+import {testRuntimeAdapter} from './synthetic-runtime.ts';
 
 const close: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const action of close.splice(0)) await action(); });
 
-const emptyRuntime = (): RuntimeAdapter => ({ configure: () => {}, models: async () => [], invalidateModels: vi.fn(async () => {}), start: async () => {}, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, dispose: async () => {}, history: async () => [] });
+const emptyRuntime = (): RuntimeAdapter => testRuntimeAdapter({invalidateModels: vi.fn(async () => {})});
 
 type ServerTestAppBase = {
   root: string;
@@ -62,7 +63,7 @@ export async function serverTestApp(prefix: string, options: ServerTestAppOption
   const service = options.service ? await options.service({ root, store, runtime }) : new Service(store, runtime, serviceOptions);
   if (options.recover) await service.recover();
   await options.beforeBuild?.({ root, store, runtime, service });
-  const port = options.port ?? 4317, app = await buildServer(service, { port, dev: false, ...serverOptions });
+  const port = options.port ?? 4317, app = await buildServer(service, { port, dev: true, ...serverOptions });
   const context = { root, store, runtime, service, app };
   close.push(async () => {
     try {
@@ -80,7 +81,8 @@ export async function serverTestApp(prefix: string, options: ServerTestAppOption
   });
   const host = { host: '127.0.0.1:' + port };
   if (options.authenticate === false) return { ...context, host };
-  const response = await app.inject({ url: '/api/bootstrap', headers: host }), bootstrap = response.json();
+  const launchToken = serverOptions?.launchToken, bootstrapHeaders = launchToken ? { ...host, 'x-harness-launch': launchToken } : host;
+  const response = await app.inject({ url: '/api/bootstrap', headers: bootstrapHeaders }), bootstrap = response.json();
   const csrfToken = String(bootstrap.csrfToken);
   const headers = { ...host, cookie: String(response.headers['set-cookie']).split(';')[0], ...(options.csrf === false ? {} : { 'x-harness-csrf': csrfToken }) };
   return { ...context, host, headers, csrfToken };

@@ -14,7 +14,7 @@ const signingSpec = (fit?: 'width' | 'page'): TaskSpec => ({ root: 'pair', eleme
 test('generated mount preview stays local until explicitly used',async({page})=>{
  const fixture=await signingFixture(page,undefined,{step:'signature'});await page.goto('/');
  const signature=page.getByRole('region',{name:'Add your signature',exact:true}),use=signature.getByRole('button',{name:'Use this signature',exact:true});
- await expect(signature.getByText('Preview — choose "Use this signature" to save',{exact:true})).toBeVisible();
+ await expect(signature.getByText('Preview. Choose "Use this signature" to save',{exact:true})).toBeVisible();
  await expect(use).toBeVisible();
  await page.evaluate(()=>new Promise<void>(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>resolve()))));
  expect(fixture.images.size).toBe(0);
@@ -168,10 +168,10 @@ test('page fit reveals the entire PDF and changes fit without remounting or down
 
 test('custom choice appears on demand and restores the same saved non-option value after reload', async ({ page }) => {
   const fixture = await signingFixture(page); await page.goto('/');
-  await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Something else, custom answer', exact: true })).toHaveCount(0);
   const choiceHeight = (await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height;
   await page.getByRole('radio', { name: 'Something else', exact: true }).check();
-  const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
+  const custom = page.getByRole('textbox', { name: 'Something else, custom answer', exact: true });
   await expect(custom).toBeFocused(); await custom.fill('other@example.test');
   const grownHeight = (await page.getByRole('group', { name: 'Where should notices go?' }).boundingBox())!.height;
   expect(grownHeight - choiceHeight).toBeGreaterThanOrEqual(30); expect(grownHeight - choiceHeight).toBeLessThanOrEqual(60);
@@ -189,7 +189,7 @@ test('custom choice keeps its label, validates email input, and Escape clears th
   await expect(radio).toBeChecked();
   const copy = page.locator('.task-choice-custom .task-choice-copy');
   await expect(copy).toHaveText('Something else');
-  const custom = page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true });
+  const custom = page.getByRole('textbox', { name: 'Something else, custom answer', exact: true });
   await expect(custom).toBeFocused();
   await custom.blur();
   await expect(custom).toHaveCount(0);
@@ -210,7 +210,7 @@ test('custom choice keeps its label, validates email input, and Escape clears th
   await expect(radio).toBeChecked();
   await custom.fill('not-an-email');
   await custom.press('Escape');
-  await expect(page.getByRole('textbox', { name: 'Something else \u2014 custom answer', exact: true })).toHaveCount(0);
+  await expect(page.getByRole('textbox', { name: 'Something else, custom answer', exact: true })).toHaveCount(0);
   await expect(copy).toHaveText('Something else');
   await expect(radio).not.toBeChecked();
 });

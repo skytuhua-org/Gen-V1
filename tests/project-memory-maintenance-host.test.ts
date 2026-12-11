@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import { launchHost, type RunningHost } from '../apps/server/host.ts';
 import type { RuntimeAdapter } from '../packages/contracts/index.ts';
+import { testRuntimeAdapter } from './fixtures/synthetic-runtime.ts';
 import { PROJECT_MEMORY_LIMITS, projectMemoryViewSchema } from '../packages/contracts/project-memory.ts';
 import { Service } from '../packages/core/service.ts';
 import { digest } from '../packages/storage/store.ts';
@@ -18,11 +19,11 @@ async function freePort() {
   const address = server.address(); if (!address || typeof address === 'string') throw Error('Missing local test port');
   await new Promise<void>((done, reject) => server.close(error => error ? reject(error) : done())); return address.port;
 }
-const runtime = (): RuntimeAdapter => ({ configure() {}, models: async () => [],
+const runtime = (): RuntimeAdapter => testRuntimeAdapter({
   start: async () => { throw Error('Purge host verification performs no model inference'); },
   followUp: async () => { throw Error('Purge host verification performs no model inference'); },
-  cancel: async () => {}, compact: async () => { throw Error('Purge host verification does not replace native compaction'); },
-  history: async () => [], dispose: async () => {} });
+  compact: async () => { throw Error('Purge host verification does not replace native compaction'); },
+});
 
 it.each([true, false])('schedules one bounded purge per host tick and preserves WAL/restart custody (memory enabled: %s)', async memoryEnabled => {
   // Only the settled source/item precondition and maintenance clock are
@@ -35,11 +36,12 @@ it.each([true, false])('schedules one bounded purge per host tick and preserves 
   // freePort() closes its probe before the host binds the port, so a parallel worker can steal it in the gap; re-pick and retry on EADDRINUSE.
   let hostPort = await freePort(), widgetPort = await freePort(); while (widgetPort === hostPort) widgetPort = await freePort();
   let host: RunningHost | undefined, service!: Service, cookie = '', csrf = '';
+  const launchToken = 'e'.repeat(64);
   const addressInUse = (error: unknown) => error instanceof Error && ((error as NodeJS.ErrnoException).code === 'EADDRINUSE' || /EADDRINUSE|address already in use/i.test(error.message));
   const start = async () => {
     for (let attempt = 0;; attempt++) {
       try {
-        host = await launchHost({ dataDir, port: hostPort, widgetPort, dev: false, pluginDir: join(seed.root, 'plugins'), capabilityFlags: { 'memory.projectV1': memoryEnabled } }, {
+        host = await launchHost({ dataDir, port: hostPort, widgetPort, dev: false, launchToken, pluginDir: join(seed.root, 'plugins'), capabilityFlags: { 'memory.projectV1': memoryEnabled } }, {
           createRuntime: runtime, createService: (store, adapter) => service = new Service(store, adapter),
         });
         return;
@@ -51,7 +53,7 @@ it.each([true, false])('schedules one bounded purge per host tick and preserves 
   };
   cleanup.push(async () => { await host?.close(); });
   const authenticate = async () => {
-    const response = await fetch(host!.origin + '/api/bootstrap'); expect(response.status).toBe(200);
+    const response = await fetch(host!.origin + '/api/bootstrap', { headers: { 'x-harness-launch': launchToken } }); expect(response.status).toBe(200);
     cookie = response.headers.get('set-cookie')!.split(';')[0]!; csrf = (await response.json()).csrfToken;
   };
   const request = (suffix: string, body?: unknown) => fetch(host!.origin + '/api/projects/project/memory' + suffix, {

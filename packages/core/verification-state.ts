@@ -7,6 +7,8 @@ import {
 } from '../contracts/verification.ts';
 import {verificationIntentSchema, type VerificationIntent} from '../contracts/verification-workflow.ts';
 import type {Store} from '../storage/store.ts';
+import {checkedDurableState,durableStateRow,durableStateRows} from '../storage/durable-rows.ts';
+import type {ProjectSummary} from '../contracts/workspace.ts';
 
 /** Durable verification rows decide owner fencing, recipe custody, approval
  * consumption, declaration drift and evidence authority. Validate interpreted
@@ -15,22 +17,48 @@ export function invalidVerificationState(): never {
   throw new HarnessError('VERIFICATION_STORE_INVALID', 'Durable verification state is invalid.');
 }
 export function checkedVerificationState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidVerificationState();
-  return parsed.data;
-}
-function verificationStateJson(body: string): unknown {
-  try {return JSON.parse(body);} catch {invalidVerificationState();}
+  return checkedDurableState(schema, value, invalidVerificationState);
 }
 export function verificationStateRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: verificationStateJson(row.body)};
+  return durableStateRow(store, kind, id, invalidVerificationState);
 }
 export function verificationStateRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = (threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationStateJson(row.body)}));
+  return durableStateRows(store, kind, invalidVerificationState, {threadId});
+}
+
+const verificationProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
+const verificationIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
+const verificationRootSchema = z.looseObject({path: z.string().min(1), identity: verificationIdentitySchema});
+const verificationWorkspaceSchema = z.looseObject({
+  id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string().min(1), identity: verificationIdentitySchema,
+});
+export function storedVerificationProject(store: Store, projectId: string): ProjectSummary | null {
+  const row = verificationStateRow(store, 'workspaceProject', projectId);
+  if (!row) return null;
+  const project = checkedVerificationState(verificationProjectSchema, row.value) as unknown as ProjectSummary;
+  if (project.id !== projectId || row.threadId !== null) invalidVerificationState();
+  return project;
+}
+export function storedVerificationRoot(store: Store, projectId: string): {path: string; identity: {dev: string; ino: string}} | null {
+  const row = verificationStateRow(store, 'workspaceProjectRoot', projectId);
+  if (!row) return null;
+  const root = checkedVerificationState(verificationRootSchema, row.value) as {path: string; identity: {dev: string; ino: string}};
+  if (row.threadId !== null) invalidVerificationState();
+  return root;
+}
+export function storedVerificationWorkspace(store: Store, workspaceId: string): {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}} | null {
+  const row = verificationStateRow(store, 'workspaceBinding', workspaceId);
+  if (!row) return null;
+  const workspace = checkedVerificationState(verificationWorkspaceSchema, row.value) as {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}};
+  if (workspace.id !== workspaceId || row.threadId !== workspace.threadId) invalidVerificationState();
+  return workspace;
+}
+export function storedCheckObservations(store: Store, threadId?: string): CheckObservationV1[] {
+  return verificationStateRows(store, 'checkObservation', threadId).map(row => {
+    const observation = checkedVerificationState(checkObservationV1Schema, row.value);
+    if (observation.checkId !== row.id || row.threadId !== observation.owner.threadId) invalidVerificationState();
+    return observation;
+  });
 }
 
 const verificationThreadSchema = z.looseObject({

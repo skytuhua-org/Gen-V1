@@ -1,17 +1,9 @@
 import { authenticated, command, csrfToken, read } from './api';
 import type { Operation } from '../../../packages/contracts/index.ts';
+import type { DependencyScanResult } from '../../../packages/contracts/dependency-check.ts';
 
 export interface DependencyCapability { available: boolean; sources?: { osv: boolean; github: boolean } }
-export interface DependencyCoverageItem { relativePath: string; format: string; status: string; reason?: string }
-export interface DependencyOccurrence { occurrenceId: string; ecosystem: string; name: string; installedVersion: string; directness: string; lockPath: string; importerPath?: string }
-export interface DependencyFinding { occurrence: DependencyOccurrence; advisoryIds: string[]; severity: string; severitySource?: string; fixedVersions: string[]; upgradeCandidate: string | null; candidateEligible: boolean }
-export interface DependencyRemoteAlert { package: string; manifestPath?: string; advisoryIds: string[]; severity: string; firstPatched: string | null; matchedOccurrence: boolean }
-export interface DependencyScanResult {
-  scanId: string; status: 'prepared' | 'running' | 'complete' | 'partial' | 'unavailable' | 'cancelled' | 'stale';
-  checkedAt: string; scopeKey: string; inputDigest: string; fresh: boolean;
-  coverage: DependencyCoverageItem[]; queriedCount: number;
-  findings: DependencyFinding[]; remoteAlerts: DependencyRemoteAlert[]; remoteAlertState: string; nextCursor?: string;
-}
+export type { DependencyFinding, DependencyScanResult } from '../../../packages/contracts/dependency-check.ts';
 
 const api = (projectId: string) => `/api/projects/${encodeURIComponent(projectId)}/dependency-check`;
 const post = async <T>(url: string, body: unknown): Promise<T> => read<T>(await authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', cache: 'no-store', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })));

@@ -1,6 +1,8 @@
 import {expect,it,vi} from 'vitest';
 import type {RuntimeAdapter,RuntimeCallbacks,StartRun} from '../packages/contracts/index.ts';
 import {createHermesBroker} from '../packages/runtime-hermes/broker.ts';
+import {ModelCapacity} from '../packages/runtime/model-capacity.ts';
+import {RequestScheduler} from '../packages/runtime/request-scheduler.ts';
 import type {ContextInferenceBudgetV1} from '../packages/contracts/request-context.ts';
 
 const input:StartRun={threadId:'outer',runId:'run',epoch:3,inputId:'input',inputIds:['input'],modelId:'openai/model',accountId:'selected-account',prompt:'user',sessionPath:null,resources:[]};
@@ -13,6 +15,13 @@ it.each([false,true])('blocks the actual next prompt byte limit before native di
   expect(response.status).toBe(413);expect(await response.json()).toMatchObject({code:'HERMES_CONTEXT_BYTE_LIMIT'});
   expect(factory).not.toHaveBeenCalled();expect(onContextRequest).not.toHaveBeenCalled();expect(b.usage(1)).toBeNull();
   expect(budgets).toHaveLength(enabled?1:0);if(enabled)expect(budgets[0]).toMatchObject({byteAdmission:'BLOCKED',promptBytes:16*1024*1024+1,tokenAdmission:'UNAVAILABLE',reservedOutputTokens:null,requiredTokens:null});
+ }finally{await b.close();}
+});
+it('returns a structured 413 before streaming headers for an oversized prompt',async()=>{
+ const factory=vi.fn(()=>native().runtime),b=await createHermesBroker({input,createRuntime:factory});
+ try{b.expect({sequence:1,inputIds:['input'],phase:'foreground'});const response=await post(b,{sessionId:'acp',modelId:input.modelId,prompt:'x'.repeat(16*1024*1024+1),stream:true});
+  expect(response.status).toBe(413);expect(response.headers.get('content-type')).toContain('application/json');expect(await response.json()).toMatchObject({code:'HERMES_CONTEXT_BYTE_LIMIT'});
+  expect(factory).not.toHaveBeenCalled();
  }finally{await b.close();}
 });
 it('records measured prior usage only for the next inference and does not budget a completed turn',async()=>{
@@ -112,5 +121,65 @@ it.each([undefined,null,false])('records a failed native start with an empty rej
   expect((await post(b,{sessionId:'acp',modelId:input.modelId,prompt:'fixture'})).status).toBe(400);
   expect(b.observation(1)).toMatchObject({outcome:'failed',error:'The owned model request failed.'});
   expect(n.runtime.dispose).toHaveBeenCalledOnce();
+ }finally{await b.close();}
+});
+
+it('settles rejected teardown custody without wedging or re-admitting the account',async()=>{
+ const scheduler=new RequestScheduler(1),first=native(),queued=native(),other=native();
+ first.runtime.dispose=vi.fn().mockRejectedValueOnce(new Error('teardown rejected')).mockRejectedValueOnce(new Error('teardown still rejected')).mockResolvedValue(undefined);
+ const one=await createHermesBroker({input,createRuntime:()=>first.runtime,scheduler});
+ const two=await createHermesBroker({input:{...input,threadId:'queued-same'},createRuntime:()=>queued.runtime,scheduler});
+ const unrelated=await createHermesBroker({input:{...input,threadId:'other-account',accountId:'other-account'},createRuntime:()=>other.runtime,scheduler});
+ try{
+  one.expect({sequence:1,inputIds:['input'],phase:'foreground'});const firstResponse=post(one,{sessionId:'acp',modelId:input.modelId,prompt:'first'});
+  await vi.waitFor(()=>expect(first.runtime.start).toHaveBeenCalledTimes(1));
+  two.expect({sequence:1,inputIds:['input'],phase:'foreground'});let queuedSettled=false;const queuedResponse=post(two,{sessionId:'acp',modelId:input.modelId,prompt:'queued'}).then(value=>{queuedSettled=true;return value;});
+  unrelated.expect({sequence:1,inputIds:['input'],phase:'foreground'});const otherResponse=post(unrelated,{sessionId:'acp',modelId:input.modelId,prompt:'other'});
+  first.event('settled');
+  await vi.waitFor(()=>expect(first.runtime.dispose).toHaveBeenCalledTimes(1));
+  expect((await firstResponse).status).toBe(400);
+  await vi.waitFor(()=>expect(other.runtime.start).toHaveBeenCalledTimes(1));
+  other.event('settled');expect((await otherResponse).status).toBe(200);
+  await vi.waitFor(()=>expect(queuedSettled).toBe(true));
+  expect((await queuedResponse).status).toBe(400);
+  expect(queued.runtime.start).not.toHaveBeenCalled();
+  await expect(one.close()).rejects.toThrow('teardown still rejected');
+  await expect(one.close()).resolves.toBeUndefined();
+  expect(first.runtime.dispose).toHaveBeenCalledTimes(3);
+  two.expect({sequence:2,inputIds:['input'],phase:'foreground'});const recoveredResponse=post(two,{sessionId:'acp',modelId:input.modelId,prompt:'recovered'});
+  await vi.waitFor(()=>expect(queued.runtime.start).toHaveBeenCalledTimes(1));
+  queued.event('settled');expect((await recoveredResponse).status).toBe(200);
+ }finally{await Promise.allSettled([one.close(),two.close(),unrelated.close()]);}
+});
+
+it('aggregates native disposal and capacity release failures',async()=>{
+ const n=native();n.runtime.dispose=vi.fn(async()=>{throw Error('dispose rejected');});
+ const capacity=new ModelCapacity(1),acquire=capacity.acquire.bind(capacity);
+ capacity.acquire=vi.fn(async(provider,account,signal)=>{
+  await acquire(provider,account,signal);
+  return()=>{throw Error('release rejected');};
+ });
+ const b=await createHermesBroker({input,createRuntime:()=>n.runtime,capacity});
+ try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});const response=post(b,{sessionId:'acp',modelId:input.modelId,prompt:'fixture'});
+  await vi.waitFor(()=>expect(n.runtime.start).toHaveBeenCalled());n.event('settled');expect((await response).status).toBe(400);
+  expect(n.runtime.dispose).toHaveBeenCalledOnce();
+  const closeError=await b.close().then(()=>null,(cause:unknown)=>cause);
+  expect(closeError).toBeInstanceOf(AggregateError);
+  expect((closeError as AggregateError).errors.map(error=>error instanceof Error?error.message:String(error))).toEqual(expect.arrayContaining(['dispose rejected','release rejected']));
+ }finally{await b.close().catch(()=>{});}
+});
+
+it('settles rejected input bookkeeping when native start fails after input entry',async()=>{
+ const n=native(),start=n.runtime.start;
+ n.runtime.start=vi.fn(async value=>{
+  await start(value);n.event('input.processing',{inputIds:[value.inputId]});throw Error('start rejected');
+ });
+ const onInput=vi.fn(async()=>{throw Error('input bookkeeping rejected');});
+ const b=await createHermesBroker({input,createRuntime:()=>n.runtime,onInput});
+ try{
+  b.expect({sequence:1,inputIds:['input'],phase:'foreground'});
+  expect((await post(b,{sessionId:'acp',modelId:input.modelId,prompt:'fixture'})).status).toBe(400);
+  expect(onInput).toHaveBeenCalledOnce();expect(n.runtime.dispose).toHaveBeenCalledOnce();
  }finally{await b.close();}
 });

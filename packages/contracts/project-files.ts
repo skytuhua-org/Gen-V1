@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { Sha256Hex } from './hashing.ts';
 import { manualEditFileStateV1 } from './manual-edit.ts';
+import { lineAttributionPreviewSchema } from './file-line-attribution.ts';
 
 const identifier = z.string().regex(/^[A-Za-z0-9_.:-]{1,200}$/);
 const PROJECT_FOLDER_PATH_MAX = 1024;
@@ -13,7 +14,7 @@ const projectEntryPath = z.string().min(1).max(PROJECT_ENTRY_PATH_MAX);
 
 /** Directory-entry identity is intentionally sparse: file names may contain
  * invisible Unicode/control characters, which the browser renders explicitly. */
-export const projectFileEntrySchema = z.strictObject({
+const projectFileEntrySchema = z.strictObject({
   name: fileName,
   path: projectEntryPath,
   kind: z.enum(['file', 'directory']),
@@ -35,7 +36,6 @@ export const projectFileResponseSchema = z.strictObject({
   sha256: Sha256Hex,
   bindingId: identifier.optional(),
   edit: manualEditFileStateV1.optional(),
+  lineAttribution: lineAttributionPreviewSchema.optional(),
 });
-export type ProjectFileEntryResponse = z.infer<typeof projectFileEntrySchema>;
-export type ProjectFolderResponse = z.infer<typeof projectFolderResponseSchema>;
 export type ProjectFileResponse = z.infer<typeof projectFileResponseSchema>;

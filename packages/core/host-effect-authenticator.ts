@@ -20,6 +20,20 @@ export interface EffectKeyCustody { readonly authenticator: EffectAuthenticator;
 interface KeyOptions { codec?: SecretCodec; expectedKeyId?: string }
 
 const unavailable = () => new HarnessError('EFFECT_KEY_UNAVAILABLE', 'Protected effect authority is unavailable.');
+type EffectKeyFailureCategory = 'CUSTODY_UNSUPPORTED' | 'KEY_MISMATCH';
+export const effectKeyFailureCategory = (error: unknown): EffectKeyFailureCategory | undefined => {
+  const category = (error as { effectKeyFailureCategory?: unknown })?.effectKeyFailureCategory;
+  return category === 'CUSTODY_UNSUPPORTED' || category === 'KEY_MISMATCH' ? category : undefined;
+};
+const keyFailure = (category: EffectKeyFailureCategory): HarnessError => {
+  const error = unavailable();
+  Object.defineProperty(error, 'effectKeyFailureCategory', { value: category });
+  return error;
+};
+const classifiedUnavailable = (error: unknown): HarnessError => {
+  const category = effectKeyFailureCategory(error);
+  return category === undefined ? unavailable() : keyFailure(category);
+};
 const keyIdentity = z.string().uuid();
 const envelope = z.strictObject({ version: z.literal(1), keyId: keyIdentity, protectedKey: z.string().min(1).max(32_768) });
 const payload = z.strictObject({ version: z.literal(1), keyId: keyIdentity, profile: z.string().min(1).max(4096), key: Sha256Hex });
@@ -52,9 +66,14 @@ export function createEffectAuthenticator(bytes: Uint8Array, keyId: string): Rev
 }
 
 async function canonicalProfile(dataDir: string): Promise<string> {
-  // The existing Linux guard does not implement read-only leaf custody. Do not
-  // turn a codec injection or an ordinary filesystem check into a fallback.
-  if (process.platform !== 'win32' || !dataDir.trim()) throw unavailable();
+  // Effect-key custody is intentionally Windows-only because the protected key
+  // envelope is bound to current-user DPAPI and the owned-path guards. Linux and
+  // macOS therefore fail closed with EFFECT_KEY_UNAVAILABLE rather than falling
+  // back to plaintext or a weaker filesystem-only key. The existing Linux guard
+  // does not implement read-only leaf custody. Do not turn a codec injection or
+  // an ordinary filesystem check into a fallback.
+  if (process.platform !== 'win32') throw keyFailure('CUSTODY_UNSUPPORTED');
+  if (!dataDir.trim()) throw unavailable();
   const path = resolve(dataDir), info = await lstat(path), actual = await realpath(path);
   if (!info.isDirectory() || info.isSymbolicLink() || path.toLowerCase() !== actual.toLowerCase()) throw unavailable();
   return actual;
@@ -62,8 +81,10 @@ async function canonicalProfile(dataDir: string): Promise<string> {
 const profileBinding = (profile: string) => profile.toLowerCase();
 
 /** Explicit first creation. Existing or partially initialized custody is never
- * overwritten. Ordinary reopen must use openEffectKey instead. */
-export async function initializeEffectKey(dataDir: string, options: Pick<KeyOptions, 'codec'> & { keyId?: string } = {}): Promise<EffectKeyCustody> {
+ * overwritten; the resume option only tolerates the already-created directory
+ * left by a crashed first initialization, while exclusive file creation still
+ * refuses any existing key. Ordinary reopen must use openEffectKey instead. */
+export async function initializeEffectKey(dataDir: string, options: Pick<KeyOptions, 'codec'> & { keyId?: string; resumeExistingDirectory?: boolean } = {}): Promise<EffectKeyCustody> {
   let key: Buffer | undefined;
   try {
     const profile = await canonicalProfile(dataDir), keyId = keyIdentity.parse(options.keyId ?? randomUUID());
@@ -72,7 +93,7 @@ export async function initializeEffectKey(dataDir: string, options: Pick<KeyOpti
     const protectedKey = await (options.codec ?? windowsSecretCodec()).protect(JSON.stringify({ version: 1, keyId, profile: profileBinding(profile), key: key.toString('hex') }));
     const serialized = JSON.stringify(envelope.parse({ version: 1, keyId, protectedKey }));
     await withPathGuard([{ path: profile, leaf: false, allowChildWrites: true }], new AbortController().signal, async () => {
-      await mkdir(directory, { mode: 0o700 });
+      await mkdir(directory, { mode: 0o700, recursive: options.resumeExistingDirectory === true });
       await withPathGuard([{ path: directory, leaf: false, allowChildWrites: true, childWriteRoot: profile }], new AbortController().signal, async () => {
         const file = await open(path, 'wx', 0o600);
         try { await file.writeFile(serialized, 'utf8'); await file.sync(); }
@@ -80,7 +101,7 @@ export async function initializeEffectKey(dataDir: string, options: Pick<KeyOpti
       });
     }, undefined, { startupAcquisition: true });
     return await openEffectKey(profile, { codec: options.codec, expectedKeyId: keyId });
-  } catch { throw unavailable(); }
+  } catch (error) { throw classifiedUnavailable(error); }
   finally { key?.fill(0); }
 }
 
@@ -104,7 +125,7 @@ export async function openEffectKey(dataDir: string, options: KeyOptions = {}): 
       let bytes: Buffer | undefined;
       try {
         const stored = envelope.parse(JSON.parse((await readBoundFile(path, MAX_KEY_FILE_BYTES, identity)).toString('utf8')));
-        if (options.expectedKeyId !== undefined && stored.keyId !== options.expectedKeyId) throw unavailable();
+        if (options.expectedKeyId !== undefined && stored.keyId !== options.expectedKeyId) throw keyFailure('KEY_MISMATCH');
         const plaintext = await (options.codec ?? windowsSecretCodec()).unprotect(stored.protectedKey);
         if (Buffer.byteLength(plaintext, 'utf8') > 16_384) throw unavailable();
         const decoded = payload.parse(JSON.parse(plaintext));
@@ -113,10 +134,10 @@ export async function openEffectKey(dataDir: string, options: KeyOptions = {}): 
         accept(Object.freeze({ authenticator: signer, close() { revoke(); return lifetime; } }));
         await released;
       } finally { bytes?.fill(0); signer?.revoke(); }
-    }, revoke, { startupAcquisition: true }).catch(() => { revoke(); const error = unavailable(); reject(error); throw error; });
+    }, revoke, { startupAcquisition: true }).catch(error => { revoke(); const failure = classifiedUnavailable(error); reject(failure); throw failure; });
     // A post-open loss is retained for close(); it is not an unhandled detached
     // rejection. An opening failure rejects ready only after native teardown.
     void lifetime.catch(() => {});
     return await ready;
-  } catch { throw unavailable(); }
+  } catch (error) { throw classifiedUnavailable(error); }
 }

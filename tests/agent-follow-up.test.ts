@@ -5,13 +5,14 @@ import {Service} from '../packages/core/service.ts';
 import type {RuntimeAdapter, RuntimeCallbacks, StartRun, Thread, Message} from '../packages/contracts/index.ts';
 import {buildServer} from '../apps/server/server.ts';
 import {AgentProjection} from '../packages/agent-projection/index.ts';
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {for (const close of cleanups.splice(0).reverse()) await close();});
 async function fixture(onFollow?: (input: StartRun, store: Store) => Promise<void>) {
   let parent!: StartRun, child!: StartRun, childEvents!: RuntimeCallbacks, settled!: Promise<void>;
   const follows: StartRun[] = [], starts: StartRun[] = [];
-  const runtime: RuntimeAdapter = {configure() {}, models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {parent = input;}, followUp: async input => {parent = input;}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const runtime: RuntimeAdapter = testRuntimeAdapter({models: async () => [{id: 'test/model', provider: 'test', name: 'Test'}], start: async input => {parent = input;}, followUp: async input => {parent = input;}});
   const {store, service} = serviceTestFixture('agent-input-', { runtime, serviceOptions: {planningRuntimeFactory: () => ({...runtime, configure(value) {childEvents = value;}, async start(input) {child = input; starts.push(input);}, async followUp(input) {follows.push(input); await onFollow?.(input, store);}})}, removeRoot: true, guardRoot: true, afterServiceDispose: () => settled, cleanup: cleanups });
   const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id: string = crypto.randomUUID()) => service.command({id, type, payload, threadId});
   const thread = (await send('thread.create')).result as Thread;
@@ -145,9 +146,9 @@ it('invalidates only the owning visible child transcript when the follow-up mess
 });
 
 it('exposes exact active target and ticket metadata through authenticated no-store reads without a global snapshot', async () => {
-  const f = await fixture(), app = await buildServer(f.service, {port: 4317, dev: false});
+  const f = await fixture(), app = await buildServer(f.service, {port: 4317, dev: false, launchToken: 'a'.repeat(64)});
   cleanups.push(async () => {await app.close();});
-  const boot = (await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317'}}));
+  const boot = (await app.inject({url: '/api/bootstrap', headers: {host: '127.0.0.1:4317', 'x-harness-launch': 'a'.repeat(64)}}));
   const headers = {host: '127.0.0.1:4317', cookie: String(boot.headers['set-cookie']).split(';')[0], 'x-harness-csrf': boot.json().csrfToken};
   const snapshot = vi.spyOn(f.store, 'snapshot').mockImplementation(() => {throw Error('No snapshot');});
   const url = '/api/agents/follow-up-target?' + new URLSearchParams({parentThreadId: f.id, jobId: f.job.id});
@@ -191,7 +192,7 @@ it('recovers persisted queued and processing tickets without resending or losing
   await f.send('run.stop', {}, f.id);
   // Restore the actual pre-crash durable records, without creating a runtime owner.
   f.store.internal('crash.fixture', f.id, () => {f.store.put('agentInput', 'recover-queued', f.id, queued); f.store.put('agentInput', 'recover-processing', f.id, processing);});
-  const runtime: RuntimeAdapter = {configure() {}, models: async () => [], start: async () => {throw Error('Must not restart');}, followUp: async () => {throw Error('Must not resend');}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {}};
+  const runtime: RuntimeAdapter = testRuntimeAdapter({start: async () => {throw Error('Must not restart');}, followUp: async () => {throw Error('Must not resend');}});
   const recovered = new Service(f.store, runtime);
   cleanups.push(async () => recovered.dispose());
   await recovered.recover();

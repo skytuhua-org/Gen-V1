@@ -1,6 +1,5 @@
-import {z} from 'zod';
 import {Store} from '../storage/store.ts';
-import {HarnessError, type Thread} from '../contracts/index.ts';
+import {HarnessError} from '../contracts/index.ts';
 import {
   AGENT_WORK_LIMITS,
   AgentInputV1Schema,
@@ -10,6 +9,21 @@ import {
   type AgentMessageV1,
   type AgentWorkOwner,
 } from '../contracts/agent-work.ts';
+import {
+  INPUT_KIND,
+  MESSAGE_KIND,
+  TEXT_KIND,
+  invalidInboxState,
+  recoveryInputs,
+  storedInboxThread,
+  storedInput,
+  storedInputRecord,
+  storedInputText,
+  storedInputs,
+  storedMessage,
+  storedMessages,
+  utf8,
+} from './agent-inbox-state.ts';
 
 export interface AgentInputSpec {
   inputId: string;
@@ -30,108 +44,6 @@ export interface AgentMessageSpec {
   artifactRef?: {id: string; revision: number};
   replyTo?: string;
   expiresAt?: string;
-}
-
-const utf8 = (value: string) => new TextEncoder().encode(value).byteLength;
-const INPUT_KIND = 'agentInputV1';
-const TEXT_KIND = 'agentInputText';
-const MESSAGE_KIND = 'agentMessageV1';
-const inputTextSchema = z.strictObject({id: z.string().min(1), text: z.string().refine(value => utf8(value) <= AGENT_WORK_LIMITS.inputTextBytes)});
-function invalidInboxState(): never { throw new HarnessError('AGENT_INBOX_STORE_INVALID', 'Durable agent inbox state is invalid.'); }
-function checkedInboxState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidInboxState();
-  return parsed.data;
-}
-function parseInboxJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidInboxState(); }
-}
-function inboxRows(store: Store, kind: string): {id: string; threadId: string | null; value: unknown}[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; threadId: string | null; body: string}[])
-    .map(row => ({id: row.id, threadId: row.threadId, value: parseInboxJson(row.body)}));
-}
-function inboxValue(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: parseInboxJson(row.body)};
-}
-function checkedInput(value: unknown, inputId: string, threadId: string | null): AgentInputV1 {
-  const input = checkedInboxState(AgentInputV1Schema, value);
-  if (input.inputId !== inputId || input.textRef.id !== inputId || input.taskId !== threadId) invalidInboxState();
-  return input;
-}
-function checkedMessage(value: unknown, messageId: string, threadId: string | null): AgentMessageV1 {
-  const message = checkedInboxState(AgentMessageV1Schema, value);
-  if (message.messageId !== messageId || message.taskId !== threadId) invalidInboxState();
-  return message;
-}
-function checkedInputTextPresent(store: Store, input: AgentInputV1): void {
-  if (input.delivery !== 'REJECTED' && storedInputText(store, input.inputId, input.taskId) === null) invalidInboxState();
-}
-function storedInputRecord(store: Store, inputId: string): AgentInputV1 | null {
-  const row = inboxValue(store, INPUT_KIND, inputId);
-  if (row === null) return null;
-  return checkedInput(row.value, inputId, row.threadId);
-}
-function storedInput(store: Store, inputId: string): AgentInputV1 | null {
-  const input = storedInputRecord(store, inputId);
-  if (input) checkedInputTextPresent(store, input);
-  return input;
-}
-function storedInputs(store: Store): AgentInputV1[] {
-  return inboxRows(store, INPUT_KIND).map(({id, threadId, value}) => {
-    const input = checkedInput(value, id, threadId);
-    checkedInputTextPresent(store, input);
-    return input;
-  });
-}
-function storedInputText(store: Store, inputId: string, taskId?: string): {id: string; text: string} | null {
-  const row = inboxValue(store, TEXT_KIND, inputId);
-  if (row === null) return null;
-  const text = checkedInboxState(inputTextSchema, row.value);
-  if (text.id !== inputId || (taskId !== undefined && row.threadId !== taskId)) invalidInboxState();
-  return text;
-}
-function storedMessage(store: Store, messageId: string): AgentMessageV1 | null {
-  const row = inboxValue(store, MESSAGE_KIND, messageId);
-  return row === null ? null : checkedMessage(row.value, messageId, row.threadId);
-}
-function storedMessages(store: Store, taskId: string, now: string): AgentMessageV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(MESSAGE_KIND) as {id: string; threadId: string | null; body: string}[]).flatMap(row => {
-    let value: unknown;
-    try { value = JSON.parse(row.body); }
-    catch {
-      if (row.threadId === taskId) invalidInboxState();
-      return [];
-    }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) {
-      if (row.threadId === taskId) invalidInboxState();
-      return [];
-    }
-    const candidate = value as {taskId?: unknown; expiresAt?: unknown; receipt?: unknown};
-    // SQL custody is the first narrowing boundary, but a valid body claiming
-    // this mailbox under foreign/missing custody is contradictory evidence and
-    // must still enter strict validation rather than disappearing.
-    if (row.threadId !== taskId && candidate.taskId !== taskId) return [];
-    if (candidate.taskId === taskId && candidate.expiresAt !== null && typeof candidate.expiresAt === 'string' && candidate.expiresAt <= now) return [];
-    const receipt = candidate.receipt;
-    if (candidate.taskId === taskId && receipt && typeof receipt === 'object' && !Array.isArray(receipt)) {
-      const status = (receipt as {status?: unknown}).status;
-      if (status === 'EXPIRED' || status === 'REJECTED') return [];
-    }
-    return [checkedMessage(value, row.id, row.threadId)];
-  });
-}
-function recoveryInputs(store: Store): AgentInputV1[] {
-  return (store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(INPUT_KIND) as {id: string; threadId: string | null; body: string}[]).flatMap(row => {
-    let value: unknown;
-    try { value = JSON.parse(row.body); }
-    catch { return []; }
-    if (!value || typeof value !== 'object' || Array.isArray(value)) return [];
-    const delivery = (value as {delivery?: unknown}).delivery;
-    if (delivery !== 'ACCEPTED' && delivery !== 'ENTERED_RUNTIME') return [];
-    return [checkedInput(value, row.id, row.threadId)];
-  });
 }
 
 /** Ordered, durable agent input. Acceptance is a queue position, never a
@@ -314,7 +226,7 @@ export class AgentInbox {
   /* ---------------- bounded task message board ---------------- */
 
   private ownerRegistered(taskId: string, owner: AgentWorkOwner): boolean {
-    const thread = this.hooks.store.get<Thread>('thread', owner.threadId);
+    const thread = storedInboxThread(this.hooks.store, owner.threadId);
     if (!thread) return false;
     if (owner.threadId === taskId) return true;
     return thread.kind === 'delegate' && thread.parentThreadId === taskId;

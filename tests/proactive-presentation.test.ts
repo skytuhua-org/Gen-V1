@@ -2,14 +2,14 @@ import { describe, expect, it } from 'vitest';
 import { createHostResourceLoader, createHostTools, UI_TOOLS } from '../packages/runtime-pi/tool-definitions';
 import { PRESENTATION_POLICY } from '../packages/runtime-pi/presentation-policy';
 import { catalogSpec } from '../scripts/review-fixtures';
-import { validateSurface } from '../packages/ui-catalog';
+import { CAPABILITIES, validateSurface } from '../packages/ui-catalog';
 
 describe('agent-initiated useful presentation', () => {
   it('gives every session proactive guidance without a phrase requirement', () => {
     const loader = createHostResourceLoader({ createExtensionRuntime: () => ({}) } as never);
     expect(loader.getSystemPrompt()).toContain(PRESENTATION_POLICY);
     expect(PRESENTATION_POLICY).toContain('Do not wait for the user to ask for UI');
-    expect(PRESENTATION_POLICY).toContain('vertical');
+    expect(CAPABILITIES.find(item => item.name === 'RelationshipGraph')!.description).toContain('vertical');
     const tools = createHostTools([], async () => null);
     expect(tools.map(tool => tool.name)).toContain('ui_present');
     expect(UI_TOOLS.find(tool => tool.name === 'ui_present')!.description).toContain('proactively');

@@ -1,4 +1,5 @@
 import {test,expect,type Page,type Route} from '@playwright/test';
+import {AxeBuilder} from '@axe-core/playwright';
 import {projectContext} from '../../scripts/capture-ui/browser-data';
 import {taskFixture,serveTaskFixture,serveTaskSplitLayout} from './task-interface-fixture.ts';
 
@@ -55,6 +56,54 @@ async function openDialog(page:Page){
   return page.getByRole('dialog',{name:'Connect project',exact:true});
 }
 
+test('Project overview keyboard traversal enters, exits, and restores without a focus loop',async({page})=>{
+  await host(page);
+  const trigger=page.locator('.workspace-overview-trigger');
+  await trigger.focus();await page.keyboard.press('Enter');
+  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+  await expect(overview).toBeVisible();await expect(connect).toBeFocused();
+  expect(await overview.evaluate(node=>node.hasAttribute('tabindex'))).toBe(false);
+  expect(await trigger.evaluate(node=>node.hasAttribute('aria-haspopup'))).toBe(false);
+  expect((await new AxeBuilder({page}).include('.project-overview-popover').analyze()).violations).toEqual([]);
+  await expect(overview.locator('button:not([disabled])')).toHaveCount(1);
+  await page.keyboard.press('Tab');
+  await expect(overview).toHaveCount(0);await expect(page.locator('.workspace-panel-toggle')).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+  const collapsed=page.locator('.workspace-overview-trigger');
+  await collapsed.focus();await page.keyboard.press('Enter');
+  await expect(connect).toBeFocused();await page.keyboard.press('Shift+Tab');
+  await expect(overview).toHaveCount(0);await expect(collapsed).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+  await page.evaluate(()=>{const trigger=document.querySelector('.workspace-overview-trigger');const next=document.createElement('button');next.id='overview-next-focus-test';next.type='button';next.textContent='Temporary next control';trigger?.insertAdjacentElement('afterend',next);});
+  await collapsed.focus();await page.keyboard.press('Enter');await expect(connect).toBeFocused();
+  await page.keyboard.press('Tab');await expect(overview).toHaveCount(0);await expect(page.locator('#overview-next-focus-test')).toBeFocused();
+});
+
+test('Project overview pointer opening keeps trigger focus and Tab enters the first action',async({page})=>{
+  await host(page);
+  const trigger=page.locator('.workspace-overview-trigger');
+  await trigger.click();
+  const overview=page.locator('.project-overview-popover'),connect=overview.getByRole('button',{name:'Connect this project to a local folder',exact:true});
+  await expect(trigger).toBeFocused();await expect(connect).not.toBeFocused();
+  await page.keyboard.press('Tab');await expect(connect).toBeFocused();
+  await page.keyboard.press('Escape');
+  await expect(overview).toHaveCount(0);await expect(trigger).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+for(const [width,motion] of [[500,'reduce'],[360,'reduce'],[280,'off']] as const)test(`Project overview keyboard escape remains bounded at ${width}px with ${motion} motion`,async({page})=>{
+  await page.setViewportSize({width,height:800});
+  if(motion==='reduce')await page.emulateMedia({reducedMotion:'reduce'});
+  await host(page);
+  if(motion==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
+  const trigger=page.locator('.workspace-overview-trigger');
+  await trigger.focus();await page.keyboard.press('Enter');
+  const overview=page.locator('.project-overview-popover');
+  await expect(overview).toBeVisible();expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+  await page.keyboard.press('Escape');await expect(overview).toHaveCount(0);await expect(trigger).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
 test('Connect project opens from Project overview with Linux placeholder and name hint',async({page})=>{
   await host(page);
   const dialog=await openDialog(page);
@@ -64,6 +113,58 @@ test('Connect project opens from Project overview with Linux placeholder and nam
   const name=dialog.getByLabel('Project name',{exact:true});
   await expect(name).toHaveAttribute('aria-describedby','connect-project-name-hint');
   await expect(dialog.locator('#connect-project-name-hint')).toHaveText('Shown in the project picker · up to 100 characters');
+});
+
+for(const dismissal of ['cancel','escape','close','backdrop'] as const)test(`Connect project ${dismissal} dismissal from Project overview restores overview focus`,async({page})=>{
+  await host(page);
+  const dialog=await openDialog(page);
+  const overview=page.getByRole('button',{name:'Expand Project overview',exact:true});
+  await expect(dialog).toBeVisible();
+  if(dismissal==='cancel')await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  else if(dismissal==='escape')await page.keyboard.press('Escape');
+  else if(dismissal==='close')await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();
+  else await page.mouse.click(20,20);
+  await expect(dialog).toHaveCount(0);
+  await expect(overview).toBeFocused();
+  await expect(page.locator('.project-overview-popover')).toHaveCount(0);
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+for(const [width,motion] of [[1600,null],[900,null],[500,'reduce'],[280,'off']] as const)test(`Connect project escape dismissal restores overview focus at ${width}px with ${motion??'default'} motion`,async({page})=>{
+  await page.setViewportSize({width,height:width===1600?900:800});
+  if(motion==='reduce')await page.emulateMedia({reducedMotion:'reduce'});
+  await host(page);
+  if(motion==='off')await page.evaluate(()=>{document.documentElement.dataset.motion='off';});
+  const dialog=await openDialog(page);
+  await page.keyboard.press('Escape');
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByRole('button',{name:'Expand Project overview',exact:true})).toBeFocused();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth)).toBe(true);
+});
+
+for(const fallback of [
+  {name:'Layouts',hide:['.workspace-overview-trigger'],target:'.workspace-layouts-trigger'},
+  {name:'the workspace panel toggle',hide:['.workspace-overview-trigger','.workspace-layouts-trigger'],target:'.workspace-panel-toggle'},
+  {name:'thread search',hide:['.workspace-overview-trigger','.workspace-layouts-trigger','.workspace-panel-toggle'],target:'input[aria-label="Search threads"]'},
+] as const)test(`Connect project overview dismissal falls back to ${fallback.name}`,async({page})=>{
+  await host(page);
+  const dialog=await openDialog(page);
+  await page.evaluate(selectors=>{for(const selector of selectors)document.querySelector(selector)?.remove();},fallback.hide);
+  await dialog.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.locator(fallback.target)).toBeFocused();
+  expect(await page.evaluate(()=>document.activeElement===document.body)).toBe(false);
+});
+
+test('Connect project cancellation from Project picker restores the picker',async({page})=>{
+  await host(page,{mode:'empty'});
+  await page.getByRole('button',{name:/Select project$/}).click();
+  const picker=page.getByRole('dialog',{name:'Select project',exact:true});
+  await picker.getByRole('button',{name:'Add project'}).click();
+  const connect=page.getByRole('dialog',{name:'Connect project',exact:true});
+  await connect.getByRole('button',{name:'Cancel',exact:true}).click();
+  await expect(connect).toHaveCount(0);
+  await expect(picker).toBeVisible();
 });
 
 test('Connect project focuses and selects the retained name on reopen',async({page})=>{
@@ -128,7 +229,7 @@ test('Connect project validates an absolute folder before submit',async({page})=
   await folder.fill('foo');
   await name.click();
   const error=dialog.locator('#connect-project-path-error');
-  await expect(error).toHaveText('Enter an absolute folder path — it must start with / (or a drive letter on Windows).');
+  await expect(error).toHaveText('Enter an absolute folder path. It must start with / (or a drive letter on Windows).');
   await expect(folder).toHaveAttribute('aria-invalid','true');
   await expect(folder).toHaveAttribute('aria-describedby','connect-project-path-hint connect-project-path-error');
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
@@ -215,7 +316,7 @@ for(const [width,motion] of [[1280,'reduce'],[420,'off']] as const)test(`Connect
   expect(await dialog.evaluate(element=>element.contains(document.activeElement))).toBe(true);
   finish();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Select project',exact:true})).toHaveText(connected.name);
+  await expect(page.getByRole('button',{name:/Select project$/})).toHaveText(connected.name);
   await expect(page.getByRole('textbox',{name:'Message',exact:true})).toBeFocused();
   const overview=page.getByRole('button',{name:'Expand Project overview',exact:true});
   if(await overview.count())await overview.click();
@@ -229,13 +330,13 @@ test('Connect project from the picker continues its empty draft into the new pro
   const h=await host(page,{mode:'empty'});
   const message=page.getByRole('textbox',{name:'Message',exact:true});
   await message.fill('My unsubmitted draft');
-  await page.getByRole('button',{name:'Select project',exact:true}).click();
+  await page.getByRole('button',{name:/Select project$/}).click();
   await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('button',{name:'Add project'}).click();
   const connect=page.getByRole('dialog',{name:'Connect project',exact:true});
   await enterProject(connect);
   await connect.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(connect).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Select project',exact:true})).toHaveText(connected.name);
+  await expect(page.getByRole('button',{name:/Select project$/})).toHaveText(connected.name);
   await expect(message).toHaveValue('My unsubmitted draft');
   await expect(message).toBeFocused();
   expect(await message.evaluate((element:HTMLTextAreaElement)=>element.selectionStart)).toBe('My unsubmitted draft'.length);
@@ -251,7 +352,7 @@ test('Connect project attaches the overview owner without creating a second conv
   await enterProject(dialog);
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.getByRole('button',{name:'Select project',exact:true})).toHaveText(connected.name);
+  await expect(page.getByRole('button',{name:/Select project$/})).toHaveText(connected.name);
   await expect(message).toHaveValue('Keep this draft');
   await expect(message).toBeFocused();
   expect(h.commands.find(command=>command.type==='workspace.project.connect')?.payload.threadId).toBe('task-thread');
@@ -265,10 +366,10 @@ test('global Connect project keeps an already bound owner and offers the new pro
   await enterProject(dialog);
   await dialog.getByRole('button',{name:'Connect project',exact:true}).click();
   await expect(dialog).toHaveCount(0);
-  await expect(page.locator('.composer').getByRole('button',{name:'Select project',exact:true})).toHaveText(p.name);
+  await expect(page.locator('.composer').getByRole('button',{name:/Select project$/})).toHaveText(p.name);
   const notice=page.getByRole('region',{name:'Notifications'}).getByRole('status').filter({hasText:'Project connected'});
   await expect(notice).toContainText('Project connected');
-  const select=notice.getByRole('button',{name:'Select project',exact:true});
+  const select=notice.getByRole('button',{name:/Select project$/});
   await expect(select).toBeFocused();
   await select.press('Enter');
   await expect(page.getByRole('option',{name:connected.name,exact:true})).toHaveAttribute('data-active','true');

@@ -12,5 +12,5 @@ export function toolPlacementCommand(layout:SplitWorkspaceLayout,view:SurfaceRef
   const retained=minimumSplitSize(layout),incoming=minimumViewSize(view),horizontal=viewport.width>=retained.width+incoming.width+6,vertical=viewport.height>=retained.height+incoming.height+6;
   if(horizontal||vertical){const span=(horizontal?viewport.width:viewport.height)-6,minimum=horizontal?retained.width:retained.height,added=horizontal?incoming.width:incoming.height,ratio=Math.max(.05,minimum/span,Math.min(.72,1-added/span,.95));return{type:'pane.split',payload:{...basis,paneId,newPaneId:crypto.randomUUID(),splitId:crypto.randomUUID(),axis:horizontal?'horizontal':'vertical',outer:true,ratio,view}};}
  }
- return{type:'view.open',payload:{...basis,paneId,view,placement:beside?'tab':'replace'}};
+ return{type:'view.open',payload:{...basis,paneId,view,placement:'tab'}};
 }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { createRoot } from 'react-dom/client';
+import { renderFixture } from './fixture-render';
 import { ToolProgramPanel } from '../../apps/web/src/ToolProgramPanel';
 import '@fontsource-variable/inter';
 import '../../apps/web/src/styles.css';
@@ -18,4 +18,4 @@ function Fixture() {
   </main>;
 }
 
-createRoot(document.getElementById('root')!).render(<Fixture />);
+renderFixture(Fixture);

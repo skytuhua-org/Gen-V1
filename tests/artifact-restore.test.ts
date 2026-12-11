@@ -2,11 +2,12 @@ import { describe, expect, it } from "vitest";
 import { join } from "node:path";
 import { serviceTestFixture } from "./fixtures/server-test-app.ts";
 import type { ArtifactRecord, RuntimeAdapter, RuntimeCallbacks, RunContext, StartRun, Thread } from "../packages/contracts/index.ts";
+import {testRuntimeAdapter} from './fixtures/synthetic-runtime.ts';
 
 
 async function setup() {
  let callbacks: RuntimeCallbacks; let run: StartRun;
- const runtime: RuntimeAdapter = { configure: c => { callbacks = c; }, models: async () => [{ id: "test/model", provider: "test", name: "Test model" }], start: async r => { run = r; }, followUp: async () => {}, cancel: async () => {}, compact: async () => {}, history: async () => [], dispose: async () => {} };
+ const runtime: RuntimeAdapter = testRuntimeAdapter({configure: c => { callbacks = c; }, models: async () => [{ id: "test/model", provider: "test", name: "Test model" }], start: async r => { run = r; }});
  const { store, service } = serviceTestFixture("harness-artifact-restore-", { runtime, storePath: path => join(path, "state"), removeRoot: true }); await service.recover();
  const send = (type: string, payload: Record<string, unknown> = {}, threadId?: string, id = crypto.randomUUID()) => service.command({ id, type, payload, threadId });
  const first = await send("thread.create", { title: "A" }); const threadId = (first.result as Thread).id;

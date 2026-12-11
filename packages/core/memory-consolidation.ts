@@ -9,12 +9,12 @@ import {
 import { digest, type Store } from '../storage/store.ts';
 import { memoryContainsSecret } from './memory-publication.ts';
 import { storedMemoryDerivedIndex, storedMemoryLease } from './memory-state.ts';
-import { bindOptionalInferencePolicy, optionalInferenceSkip, type OptionalInferenceSkip, type OptionalInferenceSource, type ReadOptionalInferencePolicy } from './optional-inference-policy.ts';
+import { bindOptionalInferencePolicy, type OptionalInferenceSkip, type ReadOptionalInferencePolicy } from './optional-inference-policy.ts';
 
 const identity = z.string().min(1).max(200).regex(/^[a-zA-Z0-9:_.-]+$/);
 const accessSchema = z.strictObject({ profileId: identity, ...memoryScopeSchema.shape });
 const sourceLimit = PROJECT_MEMORY_LIMITS.sourceBytes;
-const tokenUsageSchema = z.strictObject({ inputTokens: z.number().int().nonnegative().nullable().optional(), outputTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().finite().nullable().optional() });
+const tokenUsageSchema = z.strictObject({ inputTokens: z.number().int().nonnegative().nullable().optional(), outputTokens: z.number().int().nonnegative().nullable().optional(), cacheReadTokens: z.number().int().nonnegative().nullable().optional(), cacheWriteTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().finite().nullable().optional() });
 const providerOutputSchema = z.strictObject({ refs: z.array(memoryRevisionRefSchema).max(PROJECT_MEMORY_LIMITS.items), usage: tokenUsageSchema.optional() });
 const fail = (message: string, code = 'INVALID_MEMORY_CONSOLIDATION'): never => { throw new HarnessError(code, message); };
 const order = (a: string, b: string) => a < b ? -1 : a > b ? 1 : 0;
@@ -34,7 +34,7 @@ export interface MemoryConsolidationSnapshot {
   watermark: number;
   tombstones: readonly MemoryTombstoneV1[];
 }
-export interface MemoryDerivedIndex {
+interface MemoryDerivedIndex {
   id: string;
   projectIdentity: string;
   profileId: string;
@@ -52,6 +52,8 @@ export interface MemoryAuxiliaryUsage {
   outputBytes: number;
   inputTokens: number | null;
   outputTokens: number | null;
+  cacheReadTokens: number | null;
+  cacheWriteTokens: number | null;
   cost: number | null;
 }
 export interface MemoryAuxiliaryRecord {
@@ -99,9 +101,9 @@ export interface MemoryConsolidationResult {
   optionalInferenceSkip?: OptionalInferenceSkip;
 }
 interface Lease { id: string; token: string; expiresAt: number; inputDigest: string; watermark: number }
-interface Pending { token: string; cancelled: boolean; dispatched?: boolean; stopReason?: 'CANCELLED' | 'TIMEOUT'; controller: AbortController }
+interface Pending { token: string; cancelled: boolean; stopReason?: 'CANCELLED' | 'TIMEOUT'; controller: AbortController }
 const pendingByStore = new WeakMap<Store, Map<string, Pending>>();
-const emptyUsage = (): MemoryAuxiliaryUsage => ({ modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cost: null });
+const emptyUsage = (): MemoryAuxiliaryUsage => ({ modelCalls: 0, inputBytes: 0, outputBytes: 0, inputTokens: null, outputTokens: null, cacheReadTokens: null, cacheWriteTokens: null, cost: null });
 const scope = ({ profileId, projectId, projectIdentity, accountId }: Pick<MemoryAccess, 'profileId' | 'projectId' | 'projectIdentity' | 'accountId'>) => ({ profileId, projectId, projectIdentity, accountId });
 
 function checkedSnapshot(raw: MemoryConsolidationSnapshot, wanted: MemoryAccess, now: number) {
@@ -174,19 +176,11 @@ export class MemoryConsolidator {
     if (!reserved) return { status: 'BUSY', usage };
     const owner: Pending = { token: lease.token, cancelled: false, controller: new AbortController() };
     pending.set(key, owner);
-    const oldRefs = new Set((old?.refs ?? []).map(ref => `${ref.itemId}@${ref.revision}`));
-    const input: MemoryConsolidationInput = { access: structuredClone(access), inputDigest: captured.inputDigest, watermark: captured.watermark, acceptedRefs: structuredClone(captured.refs), changedItems: captured.items.filter(value => !oldRefs.has(`${value.id}@${value.revision}`)), authority: 'QUOTED_EVIDENCE_ONLY' };
-    const candidate: OptionalInferenceSource = { phase: 'consolidation', ownerDigest: digest(access),
-      sourceDigest: captured.inputDigest, sourceRevision: captured.watermark, hasNewEvidence: input.changedItems.length > 0 };
-    let skipped: OptionalInferenceSkip | undefined;
-    let optionalProviderId: string | null = null;
-    const skipReceipt = () => skipped ? { optionalInferenceSkip: skipped } : {};
     const startedAt = new Date(this.now()).toISOString();
     const usageRecord = (status: MemoryAuxiliaryRecord['status'], settled: boolean): MemoryAuxiliaryRecord => ({
-      id: lease.token, phase: 'CONSOLIDATION', ...scope(access), providerId: readPolicy ? optionalProviderId : this.hooks.provider?.id ?? null,
+      id: lease.token, phase: 'CONSOLIDATION', ...scope(access), providerId: this.hooks.provider?.id ?? null,
       status: owner.stopReason ?? status, settled, startedAt, finishedAt: settled ? new Date(this.now()).toISOString() : null, usage: { ...usage },
-      ...(readPolicy ? { optionalProviderInvocation: owner.dispatched ? 'INVOKED' : status === 'PENDING' ? 'UNCERTAIN' : 'NOT_INVOKED' } : {}),
-      ...skipReceipt(),
+      ...(this.hooks.provider ? { optionalProviderInvocation: status === 'PENDING' ? 'UNCERTAIN' : 'NOT_INVOKED' } : {}),
     });
     let timer: ReturnType<typeof setTimeout> | undefined, removeAbort = () => {};
     const detach = () => { if (timer) { clearTimeout(timer); timer = undefined; } removeAbort(); removeAbort = () => {}; };
@@ -199,72 +193,16 @@ export class MemoryConsolidator {
         if (storedMemoryLease(this.store, leaseId)?.token === lease.token) this.store.remove('projectMemoryLease', leaseId);
       });
     };
-    const dispatchCurrent = () => {
-      if (owner.cancelled || options.signal?.aborted || !this.store.db.isOpen) return false;
-      let current: ReturnType<typeof checkedSnapshot>;
-      try { current = checkedSnapshot(this.hooks.snapshot(access), access, this.now()); }
-      catch (error) { if (error instanceof HarnessError) return false; throw error; }
-      // Snapshot admission can itself revoke the owner. Read the lease after it
-      // and repeat cancellation checks before entering any provider code.
-      const currentLease = storedMemoryLease(this.store, leaseId);
-      return !owner.cancelled && !options.signal?.aborted && currentLease?.token === lease.token && currentLease.expiresAt > this.now()
-        && currentLease.inputDigest === captured.inputDigest && currentLease.watermark === captured.watermark
-        && current.watermark === captured.watermark && current.inputDigest === captured.inputDigest;
-    };
     const work = Promise.resolve().then(async (): Promise<MemoryConsolidationResult> => {
       if (owner.cancelled) return { status: 'CANCELLED', usage: { ...usage } };
-      const provider = this.hooks.provider, providerRun = provider?.run;
-      if (readPolicy) optionalProviderId = provider?.id ?? null;
-      let raw: unknown;
-      if (provider) {
-        if (!dispatchCurrent()) return { status: owner.stopReason ?? 'STALE', usage: { ...usage } };
-        if (readPolicy) skipped = optionalInferenceSkip(candidate, readPolicy, owner.controller.signal);
-      }
-      if (provider && !skipped) {
-        const inputBytes = within(input, sourceLimit, 'Consolidation input');
-        // The opt-in pending row preserves an interrupted invocation as
-        // uncertain. Its known subtotal cannot include a future invocation.
-        if (!readPolicy) { usage.inputBytes = inputBytes; usage.modelCalls = 1; }
-        try {
-          // The committed row survives a process failure after dispatch. It
-          // contains only scope, timing and unknown-cost attempt metadata.
-          this.store.internal('memory.consolidation.dispatch.pending', null, () => {
-            this.store.put('projectMemoryAuxiliaryUsage', lease.token, null, usageRecord('PENDING', false));
-            return { id: lease.token, phase: 'CONSOLIDATION', status: 'PENDING' };
-          });
-          // Store observers run synchronously after commit and may Forget,
-          // revoke consent, steal the lease or cancel. No source leaves before
-          // this final fence, and no async work runs in the Store callback.
-          if (!dispatchCurrent()) {
-            usage.inputBytes = 0; usage.modelCalls = 0;
-            return { status: owner.stopReason ?? 'STALE', usage: { ...usage } };
-          }
-          if (policy) {
-            skipped = optionalInferenceSkip(candidate, policy.read, owner.controller.signal);
-            if (!dispatchCurrent()) {
-              usage.inputBytes = 0; usage.modelCalls = 0;
-              return { status: owner.stopReason ?? 'STALE', usage: { ...usage }, ...skipReceipt() };
-            }
-            if (!skipped && !policy.isCurrent()) skipped = { phase: 'consolidation', reason: 'POLICY_UNAVAILABLE', dispatched: false };
-            if (!skipped && (this.hooks.provider !== provider || provider.id !== optionalProviderId || provider.run !== providerRun)) {
-              skipped = { phase: 'consolidation', reason: 'STALE_PROVIDER', dispatched: false };
-            }
-          }
-        } catch (error) { usage.inputBytes = 0; usage.modelCalls = 0; throw error; }
-        if (skipped) { usage.inputBytes = 0; usage.modelCalls = 0; }
-        else {
-          if (readPolicy) { usage.inputBytes = inputBytes; usage.modelCalls = 1; }
-          owner.dispatched = true;
-          raw = await (readPolicy ? providerRun!.call(provider, structuredClone(input), owner.controller.signal)
-            : this.hooks.provider!.run(structuredClone(input), owner.controller.signal));
-          const recorded = tokenUsageSchema.safeParse(raw && typeof raw === 'object' ? (raw as { usage?: unknown }).usage ?? {} : {});
-          if (recorded.success) { usage.inputTokens = recorded.data.inputTokens ?? null; usage.outputTokens = recorded.data.outputTokens ?? null; usage.cost = recorded.data.cost ?? null; }
-          usage.outputBytes = within(raw, sourceLimit, 'Consolidation output');
-        }
-      }
-      if (!provider || skipped) { raw = { refs: captured.refs }; usage.inputBytes = bytes(captured.refs); usage.outputBytes = bytes(raw); }
+      // The provider contract can only echo the exact accepted reference set.
+      // While that identity-only contract remains, deterministic host reference
+      // maintenance must never enter provider code or create model spend.
+      const raw = { refs: captured.refs };
+      usage.inputBytes = within(captured.refs, sourceLimit, 'Consolidation input');
+      usage.outputBytes = within(raw, sourceLimit, 'Consolidation output');
       const output = verifiedOutput(raw, captured.refs);
-      usage.inputTokens = output.usage?.inputTokens ?? null; usage.outputTokens = output.usage?.outputTokens ?? null; usage.cost = output.usage?.cost ?? null;
+      usage.inputTokens = output.usage?.inputTokens ?? null; usage.outputTokens = output.usage?.outputTokens ?? null; usage.cacheReadTokens = output.usage?.cacheReadTokens ?? null; usage.cacheWriteTokens = output.usage?.cacheWriteTokens ?? null; usage.cost = output.usage?.cost ?? null;
       if (owner.cancelled) return { status: 'CANCELLED', usage: { ...usage } };
       const index: MemoryDerivedIndex = { id: indexId, ...scope(access), refs: output.refs, inputDigest: captured.inputDigest, outputDigest: digest(output.refs), watermark: captured.watermark, valid: true };
       let published = false;
@@ -278,8 +216,8 @@ export class MemoryConsolidator {
           return true;
         }) === true;
       } catch (error) { if (!(error instanceof HarnessError) || error.code !== 'MEMORY_SCOPE_CHANGED') throw error; }
-      return published ? { status: 'UPDATED', index, usage: { ...usage }, ...skipReceipt() }
-        : { status: 'STALE', usage: { ...usage }, ...skipReceipt() };
+      return published ? { status: 'UPDATED', index, usage: { ...usage } }
+        : { status: 'STALE', usage: { ...usage } };
     });
     // A deadline revokes publication, not the underlying provider. Occupancy and
     // its lease stay held until the actual call settles, even across instances.
@@ -288,7 +226,6 @@ export class MemoryConsolidator {
       const stop = (status: 'CANCELLED' | 'TIMEOUT') => {
         if (owner.cancelled) return;
         owner.cancelled = true; owner.stopReason = status; owner.controller.abort(); detach();
-        if (!owner.dispatched) { usage.modelCalls = 0; usage.inputBytes = 0; }
         if (this.store.db.isOpen) this.store.internal('memory.consolidation.pending_cleanup', null, () => this.store.put('projectMemoryAuxiliaryUsage', lease.token, null, usageRecord(status, false)));
         resolve({ status, usage: { ...usage } });
       };
@@ -318,7 +255,7 @@ export interface MemoryExtractionOptions {
   assertedBy: string;
   observedAt: string;
   /** Known upstream spend only. This validator itself never calls a model. */
-  usage?: { modelCalls: number; inputTokens?: number | null; outputTokens?: number | null; cost?: number | null };
+  usage?: { modelCalls: number; inputTokens?: number | null; outputTokens?: number | null; cacheReadTokens?: number | null; cacheWriteTokens?: number | null; cost?: number | null };
 }
 export interface MemoryExtractionResult {
   sourceRunId: string;
@@ -367,7 +304,7 @@ export function validateMemoryExtraction(rawCut: MemoryExtractionCut, candidates
   if ([...explicit].some(key => !sources.has(key))) return fail('Reusable preference evidence must belong to the approved cut.', 'INVALID_MEMORY_SOURCE');
   const result: MemoryExtractionResult = {
     sourceRunId: cut.sourceRunId, watermark: cut.watermark, items: [], unresolvedWork: [],
-    usage: { modelCalls: spend?.modelCalls ?? 0, inputBytes, outputBytes, inputTokens: spend?.inputTokens ?? null, outputTokens: spend?.outputTokens ?? null, cost: spend?.cost ?? null },
+    usage: { modelCalls: spend?.modelCalls ?? 0, inputBytes, outputBytes, inputTokens: spend?.inputTokens ?? null, outputTokens: spend?.outputTokens ?? null, cacheReadTokens: spend?.cacheReadTokens ?? null, cacheWriteTokens: spend?.cacheWriteTokens ?? null, cost: spend?.cost ?? null },
   };
   for (const value of parsed.data) {
     const keys = value.sourceRefs.map(ref => digest(ref));

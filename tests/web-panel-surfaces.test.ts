@@ -1,6 +1,5 @@
-import {afterAll, beforeAll, describe, expect, it} from 'vitest';
-import {build} from 'esbuild';
-import {chromium, type Browser} from '@playwright/test';
+import {describe, expect, it} from 'vitest';
+import {bundledBrowserFixture} from './fixtures/bundled-browser.ts';
 
 const fixture = `
 import React from 'react';
@@ -36,20 +35,15 @@ const model = (overrides: Record<string, unknown>) => ({seq: 1, control: surface
 const respond = (value: unknown) => `window.__respond = () => new Response(${JSON.stringify(JSON.stringify(value))}, {status: 200, headers: {'Content-Type': 'application/json'}})`;
 
 describe('web panel surfaces (#1360)', () => {
-  let browser: Browser, script: string;
-  beforeAll(async () => {
-    script = (await build({stdin: {contents: fixture, resolveDir: process.cwd(), loader: 'tsx'}, bundle: true, write: false, format: 'iife', platform: 'browser', jsx: 'automatic', loader: {'.css': 'empty'}, define: {'process.env.NODE_ENV': '"production"'}})).outputFiles[0]!.text;
-    browser = await chromium.launch({headless: true, ...(process.platform === 'win32' ? {channel: 'msedge'} : {})});
-  });
-  afterAll(async () => { await browser?.close(); });
+  const browserFixture = bundledBrowserFixture(fixture);
 
   const page = async () => {
-    const target = await browser.newPage();
+    const target = await browserFixture.browser.newPage();
     // Serve at http://localhost/ so secure-context APIs (crypto.randomUUID in
     // api.command) exist; /api/* fetches still hit the fixture's stub.
     await target.route('http://localhost/', route => route.fulfill({contentType: 'text/html', body: '<div id="root"></div>'}));
     await target.goto('http://localhost/');
-    await target.addScriptTag({content: script});
+    await target.addScriptTag({content: browserFixture.script});
     return target;
   };
 

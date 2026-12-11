@@ -255,6 +255,15 @@ it.each(['args', 'resourceIds', 'kind', 'run', 'epoch', 'account', 'project', 'w
   expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
 });
 
+it.each(['operation', 'thread'] as const)('quarantines recorded success when the %s row has foreign SQL custody', async kind => {
+  const { store, ledger } = await fixture();
+  commitAdmittedOperation(store, ledger);
+  store.db.prepare('UPDATE entities SET thread_id=? WHERE kind=? AND id=?').run('foreign-thread', kind, kind === 'operation' ? 'op-crash' : 'thread-1');
+  const outcome = recoverEffects(store, ledger);
+  expect(outcome.uncertain).toEqual(['operation:op-crash@1']);
+  expect(ledger.get('operation:op-crash@1')?.state).toBe('UNKNOWN_EXTERNAL_OUTCOME');
+});
+
 it('quarantines malformed persisted recovery intent without terminating startup', async () => {
   const { store, ledger } = await fixture();
   commitAdmittedOperation(store, ledger);

@@ -71,6 +71,53 @@ async function fixture(page:Page,panels:PanelPlacement[],beforeCommand?:(type:st
  return {...host,envelope};
 }
 
+test('Project overview is inside the composer project picker',async({page})=>{
+ await fixture(page,[],undefined,'workspace',snapshot=>{snapshot.threads[0].projectId='selected-project';});
+ const trigger=page.getByRole('button',{name:/Select project$/}),dialog=page.getByRole('dialog',{name:'Select project',exact:true});
+ await expect(page.locator('.summary-overview')).toHaveCount(0);await expect(dialog).toBeHidden();
+ await expect(page.getByRole('button',{name:'Project overview',exact:true})).toHaveCount(0);
+ await trigger.press('Enter');await expect(dialog).toBeVisible();await expect(dialog.getByRole('combobox',{name:'Search projects'})).toBeFocused();
+ const overview=dialog.getByRole('region',{name:'Project overview',exact:true});await expect(overview).toBeVisible();
+ expect((await overview.boundingBox())!.y).toBeLessThan((await dialog.getByRole('listbox',{name:'Projects',exact:true}).boundingBox())!.y);
+ await page.keyboard.press('Escape');await expect(dialog).toBeHidden();await expect(trigger).toBeFocused();
+ await trigger.click();await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(dialog).toBeHidden();await expect(trigger).toBeFocused();
+});
+test('picker remains unchanged without a project',async({page})=>{
+ await fixture(page,[],undefined,'workspace');
+ await page.getByRole('button',{name:/Select project$/}).click();
+ const picker=page.getByRole('dialog',{name:'Select project',exact:true});
+ await expect(picker.getByRole('region',{name:'Project overview',exact:true})).toHaveCount(0);
+ await expect(picker.getByRole('option',{name:'No project',exact:true})).toBeVisible();await expect(picker.getByRole('button',{name:'Add project',exact:true})).toBeEnabled();
+});
+test('overview exposes context read errors for its bound project',async({page})=>{
+ await fixture(page,[],undefined,'workspace',snapshot=>{
+  snapshot.threads[0].projectId='unreachable-project';
+  snapshot.threads[0].sessionPath=null;
+ });
+ await page.route('**/api/projects/*/context*',route=>route.fulfill({status:500,json:{error:{code:'INTERNAL',message:'Synthetic context read failed'}}}));
+ await page.reload();
+ await page.getByRole('button',{name:/Select project$/}).click();
+ await expect(page.getByRole('region',{name:'Project overview',exact:true})).toContainText('Synthetic context read failed');
+ await expect(page.getByRole('combobox',{name:'Search projects'})).toBeFocused();await expect(page.getByRole('option',{name:'No project',exact:true})).toBeEnabled();
+ await page.getByRole('region',{name:'Project overview',exact:true}).getByRole('button',{name:'Connect this project to a local folder',exact:true}).click();
+ await page.getByRole('dialog',{name:'Connect project',exact:true}).getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeVisible();await expect(page.getByRole('combobox',{name:'Search projects'})).toBeFocused();
+ await page.keyboard.press('Escape');await expect(page.getByRole('button',{name:/Select project$/})).toBeFocused();
+});
+
+test('picker context follows the composer owner rather than the selected main thread',async({page})=>{
+ const host=await fixture(page,[panel('main-panel','task-thread',24),panel('side-panel','side',528)],undefined,'custom',snapshot=>{snapshot.threads.forEach(thread=>{thread.projectId='shared-project';});});
+ delete host.snapshot.threads.find(value=>value.id==='side')!.sideParentId;
+ host.snapshot.data.push({...host.snapshot.data[0],id:planDataId('side'),threadId:'side',value:{version:1,title:'Other owner plan',steps:[],agents:[]}});await page.reload();
+ let requested='';await page.route('**/api/projects/*/context*',async route=>{requested=new URL(route.request().url()).searchParams.get('threadId')??'';await route.fulfill({json:{project:{id:'shared-project',name:'Shared project',rootPath:'C:/fixture',authority:{kind:'local'},createdAt:'2026-11-02T00:00:00Z'},threadId:requested,machineName:'Context for '+requested,editor:{available:false,label:'Editor'},branch:'side-branch',head:null,revision:'one',changes:{added:0,removed:0,files:0},lineage:[],scripts:[],capabilities:{git:true,terminal:false,pullRequests:false}}});});
+ await page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:/Select project$/}).click();
+ const overview=page.getByRole('region',{name:'Project overview',exact:true});await expect(overview.getByRole('button',{name:'side-branch',exact:true})).toBeEnabled();expect(requested).toBe('side');
+ await expect(overview.getByText('Project tools',{exact:true})).toHaveCount(0);await expect(overview).toContainText('Context for side');
+ await page.keyboard.press('Escape');await expect(page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:/Select project$/})).toBeFocused();
+ await page.locator('[data-panel-id="side-panel"]').getByRole('button',{name:/Select project$/}).click();
+ await overview.getByRole('button',{name:'Open full plan',exact:true}).click();await expect(page.getByRole('dialog',{name:'Select project',exact:true})).toBeHidden();
+ await expect.poll(()=>host.envelope.state.canvases[0].panels.filter(value=>value.kind==='plan').map(value=>value.binding.threadId)).toEqual(['side']);
+});
 test('workspace controls live in the brand menu instead of a footer',async({page})=>{
  await fixture(page,[],undefined,'workspace');
  await expect(page.locator('.sidebar-footer')).toHaveCount(0);
@@ -347,10 +394,10 @@ test('canvas project selection targets its owner and cancellation restores indep
  const main=panel('selected-main','task-thread',24),other=panel('other-main','other-main',560),host=await fixture(page,[main,other]);
  host.snapshot.threads.push({...host.snapshot.threads[0],id:'other-main',title:'Other main',sessionPath:null});
  host.envelope.projects.push({id:'chosen-local',name:'Other local project',rootPath:'C:/Fixture/Owner',authority:{kind:'local'},createdAt:stamp});await page.reload();
- const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),owner=page.locator('[data-panel-id="other-main"]'),second=owner.getByRole('textbox',{name:'Message',exact:true}),opener=owner.getByRole('button',{name:'Select project',exact:true});
+ const first=page.locator('[data-panel-id="selected-main"]').getByRole('textbox',{name:'Message',exact:true}),owner=page.locator('[data-panel-id="other-main"]'),second=owner.getByRole('textbox',{name:'Message',exact:true}),opener=owner.getByRole('button',{name:/Select project$/});
  await first.fill('Selected draft');await second.fill('Other owner draft');await opener.click();
  const dialog=page.getByRole('dialog',{name:'Select project',exact:true});await expect(dialog).toBeVisible();
- await dialog.getByRole('button',{name:'Cancel',exact:true}).click();await expect(opener).toBeFocused();
+ await dialog.getByRole('button',{name:'Close dialog',exact:true}).click();await expect(opener).toBeFocused();
  let submitted:Record<string,any>|undefined;
  await page.route('**/api/workspace/commands',async route=>{const input=route.request().postDataJSON();if(input.type!=='workspace.project.connect')return route.fallback();submitted=input;return route.fulfill({json:{commandId:input.id,eventSeq:host.snapshot.seq,result:host.envelope}});});
  await opener.click();await dialog.getByRole('option',{name:'Other local project',exact:true}).click();await expect(dialog).toHaveCount(0);

@@ -1,4 +1,5 @@
 import { createContext, createElement, useContext, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 export const ArtifactTitle = createContext('');
 export const ArtifactInline = createContext(false);
@@ -93,7 +94,7 @@ export function useTaskAction(ownerIdentity?: string | null) {
     pending.current = true; setBusy(true); setError('');
     if (!guarded) {
       try { await action(actionId, payload); return true; }
-      catch (error) { setError(error instanceof Error ? error.message : 'The request failed. Try again.'); return false; }
+      catch (error) { setError(errorMessage(error, 'The request failed. Try again.')); return false; }
       finally { pending.current = false; setBusy(false); }
     }
     const token = {}, generationAtStart = generation.current;
@@ -103,7 +104,7 @@ export function useTaskAction(ownerIdentity?: string | null) {
       await action(actionId, payload);
       return current();
     } catch (error) {
-      if (current()) setError(error instanceof Error ? error.message : 'The request failed. Try again.');
+      if (current()) setError(errorMessage(error, 'The request failed. Try again.'));
       return false;
     } finally {
       if (current()) { pending.current = false; setBusy(false); }

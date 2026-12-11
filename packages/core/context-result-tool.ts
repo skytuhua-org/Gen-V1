@@ -2,7 +2,7 @@ import { z } from 'zod';
 
 export const contextResultReadArgs = z.strictObject({
   handle: z.uuid(),
-  offset: z.number().int().nonnegative(),
+  offset: z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER),
   length: z.number().int().min(1).max(1024 * 1024),
 });
 export const CONTEXT_RESULT_READ = {

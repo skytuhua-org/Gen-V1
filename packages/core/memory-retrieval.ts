@@ -47,9 +47,10 @@ function boundedInteger(value: number, minimum: number, maximum: number, message
   if (!Number.isSafeInteger(value) || value < minimum || value > maximum) invalid(message);
   return value;
 }
+const LOW_SIGNAL_TERMS = new Set(['a', 'an', 'and', 'are', 'as', 'at', 'be', 'been', 'by', 'can', 'could', 'did', 'do', 'does', 'for', 'from', 'how', 'if', 'in', 'into', 'is', 'it', 'its', 'may', 'might', 'must', 'no', 'not', 'of', 'on', 'or', 'should', 'than', 'that', 'the', 'then', 'this', 'to', 'what', 'when', 'where', 'which', 'who', 'whom', 'will', 'with', 'without', 'would']);
 function terms(value: string, cap = MAX_TERMS): string[] {
   return [...new Set(value.normalize('NFKC').toLowerCase().match(/[\p{L}\p{N}_$]+(?:[.:/\-][\p{L}\p{N}_$]+)*/gu) ?? [])]
-    .filter(term => term.length <= 200).slice(0, cap);
+    .filter(term => term.length <= 200 && !LOW_SIGNAL_TERMS.has(term)).slice(0, cap);
 }
 function sourceFence(tombstones: MemoryTombstoneV1[], projectIdentity: string): { items: Set<string>; sources: Set<string> } {
   if (!Array.isArray(tombstones) || tombstones.length > PROJECT_MEMORY_LIMITS.items) invalid('The tombstone input exceeds its bounded item limit.');
@@ -67,10 +68,14 @@ function sourceFence(tombstones: MemoryTombstoneV1[], projectIdentity: string): 
   }
   return { items, sources };
 }
-function injection(items: MemoryItemV1[], projectIdentity: string): string {
+function injection(items: MemoryItemV1[]): string {
   if (!items.length) return '';
-  return JSON.stringify({ kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY', projectIdentity,
-    items: items.map(({ id, revision, kind, text, sourceRefs }) => ({ id, revision, kind, text, sourceRefs })) });
+  // Host custody validates the complete references and owner scope before
+  // admission. The model-visible projection keeps exact source identity and
+  // revision without repeating local custody fields that it cannot act on.
+  return JSON.stringify({ kind: 'project-memory-evidence', authority: 'CONTEXT_ONLY',
+    items: items.map(({ id, revision, kind, text, sourceRefs }) => ({ id, revision, kind, text,
+      sourceRefs: sourceRefs.map(({ sourceKind, sourceId, sourceRevision }) => ({ kind: sourceKind, id: sourceId, revision: sourceRevision })) })) });
 }
 function frozenCopy<T>(value: T): T {
   const copy = structuredClone(value);
@@ -103,7 +108,7 @@ export function lexicalRecall(input: LexicalRecallInput): MemoryRecallResult {
     queryDigest: sha256Hex(input.query), candidateIds: [], selectedRevisions: [], scores: [], exclusions, budgetBytes, producedAt: new Date(observedNow).toISOString(), status: 'COMPLETE' };
   const result = (items: MemoryItemV1[], status: MemoryRecallV1['status'] = 'COMPLETE'): MemoryRecallResult => {
     recall.status = status; recall.candidateIds = [...candidateIds]; recall.selectedRevisions = items.map(({ id, revision }) => ({ itemId: id, revision }));
-    return frozenCopy({ recall: memoryRecallV1Schema.parse(recall), items, injection: injection(items, access.projectIdentity) });
+    return frozenCopy({ recall: memoryRecallV1Schema.parse(recall), items, injection: injection(items) });
   };
   const timedOut = () => performance.now() - started >= deadline;
   if (timedOut()) return result([], 'TIMEOUT');
@@ -146,15 +151,15 @@ export function lexicalRecall(input: LexicalRecallInput): MemoryRecallResult {
     } catch { return result([], 'UNAVAILABLE'); }
     if (timedOut()) return result([], 'TIMEOUT');
     const itemTerms = new Set(terms(item.text, PROJECT_MEMORY_LIMITS.textBytes)), projectMatches = projectTerms.filter(term => itemTerms.has(term)), symbolMatches = queryTerms.filter(term => itemTerms.has(term));
-    if (!projectMatches.length && !symbolMatches.length) { exclude(item.id, 'NO_MATCH'); continue; }
+    if (!symbolMatches.length) { exclude(item.id, 'NO_MATCH'); continue; }
     ranked.push({ item, score: { itemId: item.id, revision: item.revision, projectOverlap: projectMatches.length, symbolOverlap: symbolMatches.length, matchedTerms: [...new Set([...projectMatches, ...symbolMatches])].slice(0, MAX_TERMS) } });
   }
-  ranked.sort((a, b) => b.score.projectOverlap - a.score.projectOverlap || b.score.symbolOverlap - a.score.symbolOverlap || Date.parse(b.item.observedAt) - Date.parse(a.item.observedAt) || compare(a.item.id, b.item.id));
+  ranked.sort((a, b) => b.score.symbolOverlap - a.score.symbolOverlap || b.score.projectOverlap - a.score.projectOverlap || Date.parse(b.item.observedAt) - Date.parse(a.item.observedAt) || compare(a.item.id, b.item.id));
   recall.scores = ranked.map(entry => entry.score);
   const selected: MemoryItemV1[] = [];
   for (const { item } of ranked) {
     if (selected.length === PROJECT_MEMORY_LIMITS.recallItems) { exclude(item.id, 'ITEM_LIMIT'); continue; }
-    if (Buffer.byteLength(injection([...selected, item], access.projectIdentity), 'utf8') > budgetBytes) { exclude(item.id, 'BYTE_BUDGET'); continue; }
+    if (Buffer.byteLength(injection([...selected, item]), 'utf8') > budgetBytes) { exclude(item.id, 'BYTE_BUDGET'); continue; }
     selected.push(item);
   }
   return timedOut() ? result([], 'TIMEOUT') : result(selected);
@@ -215,7 +220,7 @@ export class MemoryRequestSnapshots {
       updated.items = updated.items.filter(item => item.id !== itemId);
       updated.recall.selectedRevisions = updated.items.map(({ id, revision }) => ({ itemId: id, revision }));
       updated.recall.exclusions.push({ itemId, reason: 'REQUEST_EXCLUDED' });
-      updated.injection = injection(updated.items, access.projectIdentity);
+      updated.injection = injection(updated.items);
     }
     found.result = frozenCopy(updated);
     return frozenCopy(found.result);

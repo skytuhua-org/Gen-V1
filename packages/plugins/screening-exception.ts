@@ -68,13 +68,30 @@ const auditSchema = z.strictObject({
 
 export type PluginScreeningExceptionGrant = z.infer<typeof exceptionGrantSchema>;
 export type PluginScreeningExceptionAudit = z.infer<typeof auditSchema>;
-export type ScreeningExceptionBinding = z.infer<typeof exceptionBindingSchema>;
+type ScreeningExceptionBinding = z.infer<typeof exceptionBindingSchema>;
 
 const GRANT_KIND = 'pluginScreeningExceptionGrant';
 const AUDIT_KIND = 'pluginScreeningExceptionAudit';
 const MAX_TTL_MS = 15 * 60_000;
 const isoAt = (ms: number) => new Date(ms).toISOString();
 const denied = (message: string) => new HarnessError('APPROVAL_REQUIRED', message);
+
+/** Screening exception grants and audit rows are global authority evidence.
+ * Read raw SQL custody because Store.get/all omit it; a row rewritten into
+ * thread-scoped custody can no longer masquerade as global exception proof. */
+function globalEvidenceRow(store: Store, kind: string, id: string): unknown | null {
+  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
+  if (!row) return null;
+  if (row.threadId !== null) throw denied('The screening exception evidence custody is invalid.');
+  try { return JSON.parse(row.body); } catch { throw denied('The screening exception evidence is invalid.'); }
+}
+function globalEvidenceRows(store: Store, kind: string): unknown[] {
+  const rows = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as { threadId: string | null; body: string }[];
+  return rows.map(row => {
+    if (row.threadId !== null) throw denied('The screening exception evidence custody is invalid.');
+    try { return JSON.parse(row.body); } catch { throw denied('The screening exception evidence is invalid.'); }
+  });
+}
 
 function binding(grant: PluginScreeningExceptionGrant): ScreeningExceptionBinding {
   return exceptionBindingSchema.parse({
@@ -113,7 +130,7 @@ export class PluginScreeningExceptionAuthority {
   }
 
   private read(grantId: string): PluginScreeningExceptionGrant {
-    const value = this.store.get<PluginScreeningExceptionGrant>(GRANT_KIND, grantId);
+    const value = globalEvidenceRow(this.store, GRANT_KIND, grantId);
     if (!value) throw denied('The screening exception grant is unavailable.');
     const grant = exceptionGrantSchema.parse(value);
     const signed = binding(grant);
@@ -240,6 +257,6 @@ export class PluginScreeningExceptionAuthority {
   }
 
   audits(): PluginScreeningExceptionAudit[] {
-    return this.store.all<PluginScreeningExceptionAudit>(AUDIT_KIND).map(row => auditSchema.parse(row));
+    return globalEvidenceRows(this.store, AUDIT_KIND).map(row => auditSchema.parse(row));
   }
 }

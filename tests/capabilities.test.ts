@@ -83,6 +83,16 @@ describe("trusted surface admission", () => {
     expect(() => validateSurface({ root: "a", elements: { a: { type: "Text", props: { text: "x".repeat(128 * 1024) } } } })).toThrow();
     expect(() => validateSurface({ root: "a", elements: { a: { type: "Stack", props: {} }, orphan: { type: "Stack", props: {}, children: ["orphan"] } } })).toThrow();
   });
+  it("rejects repeated, shared, fan-out and root-owned child references", () => {
+    const text = (id: string) => ({ type: "Text", props: { text: id } });
+    expect(() => validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children: Array.from({ length: 200 }, () => "leaf") }, leaf: text("leaf") } })).toThrow(expect.objectContaining({ code: "INVALID_SURFACE" }));
+    const fanout: Record<string, { type: string; props: Record<string, unknown>; children?: string[] }> = { root: { type: "Stack", props: {}, children: ["n1", "n1"] } };
+    for (let index = 1; index <= 11; index++) fanout[`n${index}`] = index === 11 ? text("leaf") : { type: "Stack", props: {}, children: [`n${index + 1}`, `n${index + 1}`] };
+    expect(Object.keys(fanout)).toHaveLength(12);
+    expect(() => validateSurface({ root: "root", elements: fanout })).toThrow(/Shared child/);
+    expect(() => validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children: ["a", "b"] }, a: { type: "Stack", props: {}, children: ["shared"] }, b: { type: "Stack", props: {}, children: ["shared"] }, shared: text("shared") } })).toThrow(/Shared child/);
+    expect(() => validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children: ["leaf"] }, leaf: { type: "Stack", props: {}, children: ["root"] } } })).toThrow(/root cannot be a child|cycle/);
+  });
   it("accepts exact graph bounds and rejects UTF-8 byte overflow across valid props", () => {
     const children = Array.from({ length: 199 }, (_, i) => `n${i}`);
     validateSurface({ root: "root", elements: { root: { type: "Stack", props: {}, children }, ...Object.fromEntries(children.map(id => [id, { type: "Text", props: { text: id } }])) } });
@@ -154,7 +164,8 @@ describe("domain permission wrapper and file operations", () => {
   });
   it("prepares without writing and rejects absent approval and changed source bytes", async () => {
     const s = await sandbox(); await writeFile(join(s.root, "file.txt"), "original");
-    const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original") }, s.ctx) as Operation;
+    const op = await handleDomainTool("file_replace_prepare", { resourceId: "file", content: "replacement", expectedSha256: hash("original"), changeSummary: "Replace original with replacement" }, s.ctx) as Operation;
+    expect((op.args as { changeSummary?: unknown }).changeSummary).toBe("Replace original with replacement");
     expect(await readFile(join(s.root, "file.txt"), "utf8")).toBe("original");
     await expect(executeDomainOperation(op, s.ctx)).rejects.toThrow();
     await writeFile(join(s.root, "file.txt"), "concurrent edit");

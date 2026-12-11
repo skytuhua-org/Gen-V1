@@ -2,6 +2,7 @@ import { z } from 'zod';
 import { HarnessError, type Thread } from '../contracts/index.ts';
 import { memoryItemV1Schema, memoryRecallV1Schema, memoryRevisionRefSchema, type StoredMemory } from '../contracts/project-memory.ts';
 import type { Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, parseDurableStateJson } from '../storage/durable-rows.ts';
 
 /** Durable auxiliary memory rows control extraction ownership, consolidation
  * leases, derived evidence reuse and request accounting. Validate interpreted
@@ -10,20 +11,17 @@ function invalidMemoryAuxiliaryState(): never {
   throw new HarnessError('MEMORY_AUXILIARY_STORE_INVALID', 'Durable project-memory auxiliary state is invalid.');
 }
 function memoryAuxiliaryJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidMemoryAuxiliaryState(); }
+  return parseDurableStateJson(body, invalidMemoryAuxiliaryState);
 }
 function memoryAuxiliaryRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: memoryAuxiliaryJson(row.body) };
+  return durableStateRow(store, kind, id, invalidMemoryAuxiliaryState);
 }
 export function assertMemoryAuxiliaryJsonRows(store: Store, kind: string, threadId: string): void {
   const malformed = store.db.prepare("SELECT 1 AS found FROM entities WHERE kind=? AND thread_id=? AND CASE WHEN json_valid(body)<>1 THEN 1 WHEN json_type(body)<>'object' THEN 1 ELSE 0 END = 1 LIMIT 1").get(kind, threadId);
   if (malformed) invalidMemoryAuxiliaryState();
 }
 function checkedMemoryAuxiliaryState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidMemoryAuxiliaryState();
-  return parsed.data;
+  return checkedDurableState(schema, value, invalidMemoryAuxiliaryState);
 }
 
 const memoryThreadSchema = z.looseObject({
@@ -62,7 +60,7 @@ export function storedMemoryOutboxes(store: Store, threadId: string): { status: 
 
 const memoryUsageNumbersSchema = z.strictObject({
   modelCalls: z.number().int().nonnegative(), inputBytes: z.number().nonnegative(), outputBytes: z.number().nonnegative(),
-  inputTokens: z.number().nonnegative().nullable(), outputTokens: z.number().nonnegative().nullable(), cost: z.number().nonnegative().nullable(),
+  inputTokens: z.number().nonnegative().nullable(), outputTokens: z.number().nonnegative().nullable(), cacheReadTokens: z.number().int().nonnegative().nullable().optional(), cacheWriteTokens: z.number().int().nonnegative().nullable().optional(), cost: z.number().nonnegative().nullable(),
 });
 const memoryAuxiliaryUsageSchema = z.looseObject({
   id: z.string().min(1), phase: z.enum(['EXTRACTION', 'CONSOLIDATION']), profileId: z.string().min(1), projectId: z.string().min(1), projectIdentity: z.string().min(1),

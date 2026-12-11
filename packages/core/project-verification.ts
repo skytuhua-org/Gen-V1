@@ -1,10 +1,8 @@
-import { createHash, randomUUID } from 'node:crypto';
-import { z } from 'zod';
-import { closeSync, constants, fstatSync, lstatSync, openSync, readSync, realpathSync, type BigIntStats } from 'node:fs';
-import { lstat, open, stat } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { lstatSync } from 'node:fs';
+import { stat } from 'node:fs/promises';
 import { join, resolve } from 'node:path';
 import { HarnessError } from '../contracts/index.ts';
-import type { ProjectSummary } from '../contracts/workspace.ts';
 import type { ToolOwner } from '../contracts/tool-effects.ts';
 import {
   checkObservationV1Schema, verificationRecipeV1Schema, type CheckObservationV1, type RecipePhase,
@@ -16,7 +14,10 @@ import { digest, type Store } from '../storage/store.ts';
 import { VerificationArtifactStore } from './verification-artifacts.ts';
 import { runBrowserChecklist, type BrowserDriver } from './browser-verification.ts';
 import { observationMatchesThreadOwner } from './verification-gate.ts';
-import {checkedVerificationState, invalidVerificationState, storedVerificationApproval, storedVerificationRecipe, storedVerificationRecipes, storedVerificationThread, verificationStateRow, verificationStateRows} from './verification-state.ts';
+import {storedExecutionArchiveMarker} from './execution-context-state.ts';
+import {storedCheckObservations, storedVerificationApproval, storedVerificationProject, storedVerificationRecipe, storedVerificationRecipes, storedVerificationRoot, storedVerificationThread, storedVerificationWorkspace} from './verification-state.ts';
+import {assertSameDigestInput, canonicalSync, digestInputChanged, digestSourceFiles, sourceDigest, type DigestInputVersion} from './verification-source-digest.ts';
+export {sourceDigest, sourceDigestSync} from './verification-source-digest.ts';
 
 /** M06 project verification: approved recipes run through a fixed phase order
  * against an explicit, previously approved workspace identity. Every check
@@ -27,49 +28,6 @@ import {checkedVerificationState, invalidVerificationState, storedVerificationAp
 
 const now = () => new Date().toISOString();
 
-/* Durable verification rows decide source authority, recipe custody, approval
- * consumption and observation evidence. Validate interpreted fields plus exact
- * storage key/custody before those decisions. */
-const verificationProjectSchema = z.looseObject({id: z.string().min(1), authority: z.looseObject({kind: z.string().min(1)})});
-const verificationIdentitySchema = z.strictObject({dev: z.string().min(1), ino: z.string().min(1)});
-const verificationRootSchema = z.looseObject({path: z.string().min(1), identity: verificationIdentitySchema});
-const verificationWorkspaceSchema = z.looseObject({
-  id: z.string().min(1), threadId: z.string().min(1), projectId: z.string().min(1), path: z.string().min(1), identity: verificationIdentitySchema,
-});
-function storedVerificationProject(store: Store, projectId: string): ProjectSummary | null {
-  const row = verificationStateRow(store, 'workspaceProject', projectId);
-  if (!row) return null;
-  const project = checkedVerificationState(verificationProjectSchema, row.value) as unknown as ProjectSummary;
-  if (project.id !== projectId || row.threadId !== null) invalidVerificationState();
-  return project;
-}
-function storedVerificationRoot(store: Store, projectId: string): {path: string; identity: {dev: string; ino: string}} | null {
-  const row = verificationStateRow(store, 'workspaceProjectRoot', projectId);
-  if (!row) return null;
-  const root = checkedVerificationState(verificationRootSchema, row.value) as {path: string; identity: {dev: string; ino: string}};
-  if (row.threadId !== null) invalidVerificationState();
-  return root;
-}
-function storedVerificationWorkspace(store: Store, workspaceId: string): {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}} | null {
-  const row = verificationStateRow(store, 'workspaceBinding', workspaceId);
-  if (!row) return null;
-  const workspace = checkedVerificationState(verificationWorkspaceSchema, row.value) as {id: string; threadId: string; projectId: string; path: string; identity: {dev: string; ino: string}};
-  if (workspace.id !== workspaceId || row.threadId !== workspace.threadId) invalidVerificationState();
-  return workspace;
-}
-function storedCheckObservations(store: Store, threadId?: string): CheckObservationV1[] {
-  return verificationStateRows(store, 'checkObservation', threadId).map(row => {
-    const observation = checkedVerificationState(checkObservationV1Schema, row.value);
-    if (observation.checkId !== row.id || row.threadId !== observation.owner.threadId) invalidVerificationState();
-    return observation;
-  });
-}
-const MAX_DIGEST_FILE_BYTES = 64 * 1024 * 1024;
-// Shared host limits, including synchronous completion reads inside Store.
-const MAX_DIGEST_TOTAL_BYTES = 128 * 1024 * 1024;
-const DIGEST_CHUNK_BYTES = 64 * 1024;
-const DIGEST_OPEN_FLAGS = constants.O_RDONLY | (constants.O_NONBLOCK ?? 0) | (constants.O_NOFOLLOW ?? 0);
-const MAX_DIGEST_FILES = 2048;
 const MAX_LOG_BYTES = 64 * 1024;
 /** A START server must stay alive past this bounded settle window; the
  * READINESS phase then proves it actually serves the approved endpoint. */
@@ -125,119 +83,6 @@ export interface ListenerProbe {
   probe(endpoint: { host: string; port: number; path: string }): Promise<{ reachable: boolean; ownerPid: number | null }>;
 }
 
-/** Digest capture over source/config/lockfile inputs a recipe declares. A
- * changed file during a check makes the observation stale for current code
- * even when the process exited 0; a bare HEAD SHA is never sufficient for a
- * dirty worktree. */
-export async function sourceDigest(root: string, files: readonly string[]): Promise<string> {
-  return digestSourceFiles(await canonical(root), files);
-}
-
-interface DigestInputVersion {
-  declaredPath: string;
-  canonicalPath: string;
-  info: BigIntStats;
-}
-
-const digestInputChanged = () => new HarnessError('BLOCKED_SOURCE_DRIFT', 'A verification digest input changed during the read.');
-
-function assertSameDigestInput(before: BigIntStats, after: BigIntStats): void {
-  const fields = ['dev', 'ino', 'size', 'mtimeNs', 'ctimeNs', 'birthtimeNs', 'nlink'] as const;
-  if (!after.isFile() || fields.some(field => before[field] !== after[field])) throw digestInputChanged();
-}
-
-async function digestSourceFiles(base: string, files: readonly string[], signal?: AbortSignal, versions?: DigestInputVersion[]): Promise<string> {
-  signal?.throwIfAborted();
-  if (files.length > MAX_DIGEST_FILES) throw new HarnessError('RESOURCE_LIMIT', 'Digest input exceeds the file limit');
-  const items: { path: string; sha256: string }[] = [];
-  let totalBytes = 0;
-  const chunk = Buffer.allocUnsafe(DIGEST_CHUNK_BYTES);
-  for (const relative of files.slice().sort()) {
-    const declaredPath = join(base, ...relative.split('/'));
-    const candidate = await canonical(declaredPath);
-    signal?.throwIfAborted();
-    if (!inside(base, candidate)) throw new HarnessError('CAPABILITY_DENIED', 'A digest input leaves the workspace root');
-    const pathInfo = versions ? await lstat(candidate, { bigint: true }) : await stat(candidate, { bigint: true });
-    signal?.throwIfAborted();
-    if (!pathInfo.isFile()) throw new HarnessError('INVALID_RESOURCE', 'Digest inputs must be regular files');
-    assertDigestSize(pathInfo.size, totalBytes);
-    const file = await open(candidate, DIGEST_OPEN_FLAGS);
-    try {
-      signal?.throwIfAborted();
-      const info = await file.stat({ bigint: true });
-      signal?.throwIfAborted();
-      if (!info.isFile()) throw new HarnessError('INVALID_RESOURCE', 'Digest inputs must be regular files');
-      assertDigestSize(info.size, totalBytes);
-      if (versions) assertSameDigestInput(pathInfo, info);
-      const hash = createHash('sha256');
-      let bytes = 0;
-      for (;;) {
-        const { bytesRead } = await file.read(chunk, 0, chunk.length, null);
-        signal?.throwIfAborted();
-        if (bytesRead === 0) break;
-        bytes += bytesRead;
-        totalBytes += bytesRead;
-        assertDigestRead(bytes, totalBytes);
-        hash.update(chunk.subarray(0, bytesRead));
-      }
-      if (versions) {
-        const after = await file.stat({ bigint: true });
-        signal?.throwIfAborted();
-        assertSameDigestInput(info, after);
-        if (BigInt(bytes) !== after.size) throw digestInputChanged();
-        versions.push({declaredPath, canonicalPath: candidate, info: after});
-      }
-      items.push({ path: relative, sha256: hash.digest('hex') });
-    } finally { await file.close(); }
-    signal?.throwIfAborted();
-  }
-  return digest(items);
-}
-
-/** Synchronous variant for contexts that may not await (completion projection
- * inside Store callbacks). Same hashing semantics and the same bounds. */
-export function sourceDigestSync(root: string, files: readonly string[]): string {
-  if (files.length > MAX_DIGEST_FILES) throw new HarnessError('RESOURCE_LIMIT', 'Digest input exceeds the file limit');
-  const base = canonicalSync(root);
-  const items: { path: string; sha256: string }[] = [];
-  let totalBytes = 0;
-  const chunk = Buffer.allocUnsafe(DIGEST_CHUNK_BYTES);
-  for (const relative of files.slice().sort()) {
-    const candidate = canonicalSync(join(base, ...relative.split('/')));
-    if (!inside(base, candidate)) throw new HarnessError('CAPABILITY_DENIED', 'A digest input leaves the workspace root');
-    const fd = openSync(candidate, DIGEST_OPEN_FLAGS);
-    try {
-      const info = fstatSync(fd, { bigint: true });
-      if (!info.isFile()) throw new HarnessError('INVALID_RESOURCE', 'Digest inputs must be regular files');
-      assertDigestSize(info.size, totalBytes);
-      const hash = createHash('sha256');
-      let bytes = 0, count: number;
-      while ((count = readSync(fd, chunk, 0, chunk.length, null)) !== 0) {
-        bytes += count; totalBytes += count;
-        assertDigestRead(bytes, totalBytes);
-        hash.update(chunk.subarray(0, count));
-      }
-      items.push({ path: relative, sha256: hash.digest('hex') });
-    } finally { closeSync(fd); }
-  }
-  return digest(items);
-}
-
-function assertDigestSize(bytes: bigint, priorBytes: number): void {
-  if (bytes > BigInt(MAX_DIGEST_FILE_BYTES)) throw new HarnessError('RESOURCE_LIMIT', 'Digest input exceeds the per-file size limit');
-  if (bytes > BigInt(MAX_DIGEST_TOTAL_BYTES - priorBytes)) throw new HarnessError('RESOURCE_LIMIT', 'Digest inputs exceed the combined size limit');
-}
-
-function assertDigestRead(fileBytes: number, totalBytes: number): void {
-  if (fileBytes > MAX_DIGEST_FILE_BYTES) throw new HarnessError('RESOURCE_LIMIT', 'Digest input exceeds the per-file size limit');
-  if (totalBytes > MAX_DIGEST_TOTAL_BYTES) throw new HarnessError('RESOURCE_LIMIT', 'Digest inputs exceed the combined size limit');
-}
-
-function canonicalSync(path: string): string {
-  // Resolves symlinks/junctions to the real path; inside() still guards the root boundary.
-  return realpathSync.native(path);
-}
-
 /** A model-supplied declaration is not a filesystem grant. Validate the
  * current main-thread project and physical working copy before hashing it. */
 export function assertVerificationSourceRoot(store: Store, threadId: string, rootPath: string): string {
@@ -247,7 +92,7 @@ export function assertVerificationSourceRoot(store: Store, threadId: string, roo
     const project = thread?.projectId ? storedVerificationProject(store, thread.projectId) : null;
     type PhysicalRoot = {path: string; identity: {dev: string; ino: string}};
     const root = project ? storedVerificationRoot(store, project.id) : null;
-    if (!thread || !project || project.authority.kind !== 'local' || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || store.get('archivedThread', threadId) || !root) throw denied();
+    if (!thread || !project || project.authority.kind !== 'local' || thread.sideParentId || thread.kind === 'side' || thread.kind === 'delegate' || storedExecutionArchiveMarker(store, threadId) || !root) throw denied();
     const attest = (value: PhysicalRoot) => {
       const info = lstatSync(value.path, {bigint: true});
       if (!info.isDirectory() || info.isSymbolicLink() || resolve(canonicalSync(value.path)) !== resolve(value.path) || String(info.dev) !== value.identity.dev || String(info.ino) !== value.identity.ino) throw denied();
@@ -259,7 +104,7 @@ export function assertVerificationSourceRoot(store: Store, threadId: string, roo
     if (resolve(rootPath) !== resolve((workspace ?? root).path)) throw denied();
     return JSON.stringify([project.id, root.path, root.identity, workspace?.id, workspace?.path, workspace?.identity]);
   } catch (error) {
-    if (error instanceof HarnessError && error.code === 'VERIFICATION_STORE_INVALID') throw error;
+    if (error instanceof HarnessError && ['VERIFICATION_STORE_INVALID', 'EXECUTION_CONTEXT_STORE_INVALID'].includes(error.code)) throw error;
     throw denied();
   }
 }
@@ -424,7 +269,7 @@ export class ProjectVerificationService {
       throw new HarnessError('BLOCKED_SOURCE_DRIFT', 'BLOCKED_SOURCE_DRIFT: the workspace identity no longer matches the approved recipe');
     const assertCurrent = () => {
       const thread = storedVerificationThread(this.store, owner.threadId);
-      if (control.signal?.aborted || !observationMatchesThreadOwner({owner}, thread) || thread?.runId !== owner.runId || thread?.epoch !== owner.epoch || this.store.get('archivedThread', owner.threadId))
+      if (control.signal?.aborted || !observationMatchesThreadOwner({owner}, thread) || thread?.runId !== owner.runId || thread?.epoch !== owner.epoch || storedExecutionArchiveMarker(this.store, owner.threadId))
         throw new HarnessError('CANCELLED_RUN', 'Verification execution owner was cancelled or changed');
       control.assertCurrent?.();
       const current = lstatSync(root, {bigint: true});

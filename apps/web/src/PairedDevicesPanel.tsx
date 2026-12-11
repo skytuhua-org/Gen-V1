@@ -1,9 +1,10 @@
-import { useCallback, useState } from 'react';
-import { authenticated, csrfToken, read } from './api';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { authenticated, postJson, read } from './api';
 import { checkedResponse } from './response-validation';
 import { devicePairingChallengeResponseSchema, deviceSurfaceSchema, type DeviceSurface, type DeviceSurfacePending, type DeviceSurfaceRow } from '../../../packages/contracts/paired-device.ts';
 import { settingsOperation } from './settings-operations';
 import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
+import { nextRequest } from './request-sequence';
 
 /** M17 paired devices management surface (U01/G). The approval screen names
  * the claimed device fingerprint, the exact requested project scopes and the
@@ -17,8 +18,6 @@ import { useDisposal, usePolling, type PollingTaskState } from './usePolling';
 type DeviceRow = DeviceSurfaceRow;
 type PendingRow = DeviceSurfacePending;
 
-const post = (url: string, body: unknown = {}) =>
-  authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body) })).then(read<unknown>);
 const SCOPE_LABEL: Record<string, string> = {
   VIEW_TASKS: 'Read tasks',
   VIEW_EVIDENCE: 'Read evidence (separate consent)',
@@ -31,24 +30,49 @@ export function PairedDevicesPanel() {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [challenge, setChallenge] = useState<{ pairingId: string; challenge: string; expiresAt: string } | null>(null);
-  const [evidenceConsent, setEvidenceConsent] = useState(false);
+  const [evidenceConsents, setEvidenceConsents] = useState<Record<string, boolean>>({});
   const lifecycle = useDisposal();
-  const load = useCallback((polling: PollingTaskState) => authenticated(() => fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store' }))
-    .then(read<unknown>).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.')).then(value => { if (!polling.disposed && !lifecycle.disposed) { setSurface(value); setError(''); } }), [lifecycle]);
+  const surfaceSeq = useRef(0);
+  const surfaceAbort = useRef<AbortController | null>(null);
+  const mutationSeq = useRef(0);
+  const mutationAbort = useRef<AbortController | null>(null);
+  const busyRef = useRef(false);
+  useEffect(() => () => {
+    surfaceSeq.current += 1; mutationSeq.current += 1;
+    surfaceAbort.current?.abort(); mutationAbort.current?.abort();
+  }, []);
+  const load = useCallback((polling: PollingTaskState) => {
+    const { request, signal } = nextRequest(surfaceSeq, surfaceAbort);
+    return authenticated(() => fetch('/api/devices', { credentials: 'same-origin', cache: 'no-store', signal }))
+      .then(read<unknown>).then(value=>checkedResponse(deviceSurfaceSchema,value,'The paired devices response is invalid.'))
+      .then(value => { if (!polling.disposed && !lifecycle.disposed && request === surfaceSeq.current) { setSurface(value); setError(''); } })
+      .catch(cause => { if (!lifecycle.disposed && request === surfaceSeq.current) throw cause; });
+  }, [lifecycle]);
   const report = useCallback((cause: unknown) => setError(cause instanceof Error ? cause.message : String(cause)), []);
   usePolling(load, 5000, report);
-  const run = (action: () => Promise<unknown>) => { setBusy(true); void action().then(() => load(lifecycle)).catch(cause => setError(cause instanceof Error ? cause.message : String(cause))).finally(() => setBusy(false)); };
+  const run = (action: (signal: AbortSignal, active: () => boolean) => Promise<unknown>) => {
+    if (busyRef.current) return;
+    surfaceSeq.current += 1; surfaceAbort.current?.abort();
+    const { request, signal } = nextRequest(mutationSeq, mutationAbort);
+    const active = () => !lifecycle.disposed && request === mutationSeq.current;
+    busyRef.current = true; setBusy(true);
+    void action(signal, active).then(() => { if (active()) return load(lifecycle); }).catch(cause => { if (!lifecycle.disposed) setError(cause instanceof Error ? cause.message : String(cause)); }).finally(() => { busyRef.current = false; if (!lifecycle.disposed) setBusy(false); });
+  };
 
-  const issue = () => run(async () => { setChallenge(await settingsOperation(() => post('/api/device-pairing/challenges').then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')))); });
-  const confirm = (pending: PendingRow) => run(async () => {
-    await settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/confirm`, {
-      scopes: pending.requestedScopes, projects: pending.requestedProjects,
-      ...(pending.requestedScopes.includes('VIEW_EVIDENCE') ? { evidenceConsent } : {}),
-    }));
-    setChallenge(null); setEvidenceConsent(false);
+  const issue = () => run(async (signal, active) => {
+    const next = await settingsOperation(() => postJson('/api/device-pairing/challenges', {}, signal).then(value=>checkedResponse(devicePairingChallengeResponseSchema,value,'The pairing challenge response is invalid.')));
+    if (active()) setChallenge(next);
   });
-  const deny = (pending: PendingRow) => run(() => settingsOperation(() => post(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`)));
-  const revoke = (device: DeviceRow) => run(() => settingsOperation(() => post(`/api/devices/${encodeURIComponent(device.grantId)}/revoke`)));
+  const confirm = (pending: PendingRow) => run(async (signal, active) => {
+    await settingsOperation(() => postJson(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/confirm`, {
+      scopes: pending.requestedScopes, projects: pending.requestedProjects,
+      ...(pending.requestedScopes.includes('VIEW_EVIDENCE') ? { evidenceConsent: evidenceConsents[pending.pairingId] === true } : {}),
+    }, signal));
+    if (!active()) return;
+    setChallenge(null); setEvidenceConsents(current => { const next = { ...current }; delete next[pending.pairingId]; return next; });
+  });
+  const deny = (pending: PendingRow) => run(signal => settingsOperation(() => postJson(`/api/device-pairing/${encodeURIComponent(pending.pairingId)}/deny`, {}, signal)));
+  const revoke = (device: DeviceRow) => run(signal => settingsOperation(() => postJson(`/api/devices/${encodeURIComponent(device.grantId)}/revoke`, {}, signal)));
 
   return (
     <section className="settings-card paired-devices" data-setting-id="paired-devices-panel">
@@ -76,11 +100,11 @@ export function PairedDevicesPanel() {
                 : 'Read only (no remote control)'}
             </p>
             {pending.requestedScopes.includes('VIEW_EVIDENCE') && (
-              <label className="field"><input type="checkbox" checked={evidenceConsent} onChange={event => setEvidenceConsent(event.target.checked)} /> Explicitly consent to evidence read access</label>
+              <label className="field"><input type="checkbox" checked={evidenceConsents[pending.pairingId] === true} onChange={event => setEvidenceConsents(current => ({ ...current, [pending.pairingId]: event.target.checked }))} /> Explicitly consent to evidence read access</label>
             )}
           </div>
           <div className="settings-row-control">
-            <button type="button" className="secondary" disabled={busy || (pending.requestedScopes.includes('VIEW_EVIDENCE') && !evidenceConsent) || (pending.requestedScopes.includes('SUBMIT_INPUT') && !surface?.submitInputAvailable)} onClick={() => confirm(pending)}>{pending.requestedScopes.includes('SUBMIT_INPUT') ? 'Approve requested access' : 'Approve read-only access'}</button>
+            <button type="button" className="secondary" disabled={busy || (pending.requestedScopes.includes('VIEW_EVIDENCE') && evidenceConsents[pending.pairingId] !== true) || (pending.requestedScopes.includes('SUBMIT_INPUT') && !surface?.submitInputAvailable)} onClick={() => confirm(pending)}>{pending.requestedScopes.includes('SUBMIT_INPUT') ? 'Approve requested access' : 'Approve read-only access'}</button>
             <button type="button" className="quiet" disabled={busy} onClick={() => deny(pending)}>Deny</button>
           </div>
         </section>

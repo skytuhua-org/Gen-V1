@@ -43,18 +43,7 @@ export interface PullRequestComparisonIdentity {
   semantics: "merge-base";
 }
 export type ComparisonIdentity = LocalComparisonIdentity | PullRequestComparisonIdentity;
-export interface ComparisonFile {
-  path: string;
-  oldPath?: string;
-  status: string;
-  index?: string;
-  worktree?: string;
-  untracked: boolean;
-  additions: number | null;
-  deletions: number | null;
-  blobOid?: string;
-  patchUnavailable?: "unsupported-file" | "unsupported-path";
-}
+export type ComparisonFile = z.infer<typeof ComparisonFileSchema>;
 export interface ComparisonCheck {
   name: string;
   status: "pending" | "passed" | "failed" | "neutral" | "unknown";
@@ -108,42 +97,15 @@ export const GitHistoryFileQuerySchema = z.strictObject({
     .max(4096)
     .refine((value) => !value.includes("\0")),
 });
-export interface GitHistoryCommit {
-  oid: string;
-  subject: string;
-  author: string;
-  authoredAt: string;
-  filesChanged: number | null;
-  pushState: "unpushed" | "notMarked" | "unknown";
-}
-export interface GitHistoryPage {
-  /** Null when the working copy has no commits yet. */
-  snapshotId: string | null;
-  branch: string | null;
-  headOid: string | null;
-  upstreamRef: string | null;
-  commits: GitHistoryCommit[];
-  nextCursor: string | null;
-}
-export interface GitHistoryCommitDetail {
-  comparisonId: string;
-  oid: string;
-  parentOid: string | null;
-  basis: "first-parent" | "root";
-  files: ComparisonFile[];
-  filesTruncated: boolean;
-}
-export interface GitHistoryPatch {
-  comparisonId: string;
-  file: ComparisonFile;
-  state: ComparisonPatch["state"];
-  /** Never contains a partial patch. Treat repository content as inert text. */
-  text: string | null;
-  reason?: ComparisonPatch["reason"];
-}
+export type GitHistoryCommit = z.infer<typeof GitHistoryCommitSchema>;
+/** `snapshotId` is null when the working copy has no commits yet. */
+export type GitHistoryPage = z.infer<typeof GitHistoryPageSchema>;
+export type GitHistoryCommitDetail = z.infer<typeof GitHistoryCommitDetailSchema>;
+/** Never contains a partial patch. Treat repository content as inert text. */
+export type GitHistoryPatch = z.infer<typeof GitHistoryPatchSchema>;
 
 const comparisonPath = z.string().min(1).max(4096).refine((value) => !value.includes("\0"));
-export const ComparisonFileSchema = z.strictObject({
+const ComparisonFileSchema = z.strictObject({
   path: comparisonPath,
   oldPath: comparisonPath.optional(),
   status: z.string().min(1).max(32),
@@ -155,7 +117,7 @@ export const ComparisonFileSchema = z.strictObject({
   blobOid: gitHistoryOid.optional(),
   patchUnavailable: z.enum(["unsupported-file", "unsupported-path"]).optional(),
 });
-export const GitHistoryCommitSchema = z.strictObject({
+const GitHistoryCommitSchema = z.strictObject({
   oid: gitHistoryOid,
   subject: z.string().max(1024),
   author: z.string().max(512),

@@ -4,7 +4,7 @@ import { readFile, stat, writeFile } from 'node:fs/promises';
 import { performance } from 'node:perf_hooks';
 import { join } from 'node:path';
 import type { Frame, Page, TestInfo } from '@playwright/test';
-import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
+import { AFTER, BEFORE, browserCommand, documentSpec, evidence, FIXTURE_LABEL, grantFixtureFile, HOST_LAUNCH_TOKEN, HOST_URL, openHost, sendFixture, test, expect } from '../host-fixture.ts';
 import { GENERATED_APPS_ENABLED } from '../../packages/core/widgets.ts';
 import type { AgentWorkV1 } from '../../packages/contracts/agent-work.ts';
 import type { DataRecord } from '../../packages/contracts/index.ts';
@@ -106,7 +106,7 @@ test('agent work evidence reaches the supported all-agents UI through the real h
   await panel.getByRole('button', { name: `Open evidence for ${workId}`, exact: true }).click();
   await outputRequest;
   const detail = page.getByRole('region', { name: 'Work output evidence', exact: true });
-  await expect(detail).toContainText('Reported blocked — not verified.');
+  await expect(detail).toContainText('Reported blocked (not verified).');
   await expect(detail).toContainText('durable revision is 2, not claimed revision 1');
   await expect(detail).toContainText('no durable evidence record exists at the claimed reference');
   await expect(detail).toContainText('Verification remains a separate host decision.');
@@ -184,7 +184,7 @@ test.describe('scripted typed agent work', () => {
     expect(host.service.agentWork.budgetLedger()).toMatchObject({
       admitted: 1, completed: 1, reservedTokens: 0, reservedMs: 0, spentTokens: 100, spentMs: 60_000,
     });
-    const bootstrap = await page.request.get(HOST_URL + '/api/bootstrap');
+    const bootstrap = await page.request.get(HOST_URL + '/api/bootstrap', { headers: { 'x-harness-launch': HOST_LAUNCH_TOKEN } });
     expect(bootstrap.ok()).toBe(true);
     const reopened = await page.request.get(`${HOST_URL}/api/agent-work/output?taskId=${parent.threadId}&workId=${workId}`);
     expect(reopened.ok()).toBe(true);
@@ -372,7 +372,7 @@ test('stale structured action shows rejection and retains its local review UI', 
 });
 
 test('generated app validates mount tickets, source/channel/current nonce/state; acknowledges checkpoint and preserves same iframe', async ({ page, host }, info) => {
-  test.skip(!GENERATED_APPS_ENABLED, 'Positive isolation scenario retained for future enablement; generated apps are disabled in the current host.');
+  test.skip(!GENERATED_APPS_ENABLED, 'Requires generated-app execution.');
   await openHost(page); await sendFixture(page, 'widget');
   const frame = await widgetFrame(page);
   const artifact = host.artifact('widget');
@@ -507,7 +507,7 @@ for (const replacementEditing of [false, true]) test(`real widget replacement du
 });
 
 test('cross-site infinite-loop widget leaves Settings, Stop and host navigation responsive', async ({ page, host }, info) => {
-  test.skip(!GENERATED_APPS_ENABLED, 'Positive execution scenario retained for future enablement; generated apps are disabled in the current host.');
+  test.skip(!GENERATED_APPS_ENABLED, 'Requires generated-app execution.');
   test.setTimeout(30_000);
   await openHost(page); await sendFixture(page, 'loop');
   const frame = await widgetFrame(page);
@@ -568,15 +568,17 @@ test('generated program startup failure preserves host controls and durable arti
   await page.getByRole('button',{name:'New thread',exact:false}).click({timeout:3000});await page.getByRole('dialog',{name:'Select project',exact:true}).getByRole('option',{name:'No project',exact:true}).click({timeout:3000});await expect.poll(()=>host.snapshot().threads.length).toBe(2);
 });
 
-test('the real host rejects generated apps while preserving its trusted interface', async ({ page, host }) => {
-  test.skip(GENERATED_APPS_ENABLED, 'Exercises the current disabled-feature boundary.');
+test('a rejected widget leaves the trusted interface editable', async ({ page, host }) => {
   await openHost(page); await sendFixture(page, 'document');
   await expect(notes(page)).toBeVisible();
   const artifact = host.artifact('structured');
-  await expect(host.runtime.tool({ name: 'ui_create_widget', args: {} })).rejects.toMatchObject({ code: 'CAPABILITY_UNAVAILABLE' });
+  const expectedCode = GENERATED_APPS_ENABLED ? 'INVALID_SPEC' : 'CAPABILITY_UNAVAILABLE';
+  await expect(host.service.tool({ name: 'ui_create_widget', args: {} }, host.runtime.activeRunContext!))
+    .rejects.toMatchObject({ code: expectedCode });
   expect(host.snapshot().artifacts).toHaveLength(1);
   expect(host.snapshot().artifacts[0]?.id).toBe(artifact.id);
   await expect(page.locator('iframe')).toHaveCount(0);
   await notes(page).fill('The trusted interface remains usable.');
+  await expect(notes(page)).toBeFocused();
   await expect.poll(() => host.snapshot().userStates.find(state => state.id === artifact.stateId)?.values.note).toBe('The trusted interface remains usable.');
 });

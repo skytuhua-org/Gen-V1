@@ -1,9 +1,11 @@
 import { randomUUID } from "node:crypto";
-import { z } from "zod";
 import { HarnessError, type HostCommand } from "../contracts/index.ts";
-import { Store, digest } from "../storage/store.ts";
+import { Store } from "../storage/store.ts";
 import { capabilityEnabled } from "./capability-flags.ts";
-import { BACKGROUND_SCHEDULER_LIMITS, intakeV1Schema, type IntakeV1 } from "../contracts/background-work.ts";
+import { BACKGROUND_SCHEDULER_LIMITS } from "../contracts/background-work.ts";
+import { ingestPolledIntakeRecords } from "./external-intake-ingest.ts";
+import { storedIntakeApprovalClaim, storedIntakeConfig, storedIntakeRecord, storedIntakeRecords, type IntakeApprovalClaim, type IntakeConfig, type IntakeRecord } from "./external-intake-state.ts";
+export type { IntakeConfig, IntakeRecord } from "./external-intake-state.ts";
 
 /** M10 S09/S10 external intake: authenticated read-only polling through the
  * existing configured GitHub connection only. No webhook listener exists in
@@ -11,19 +13,7 @@ import { BACKGROUND_SCHEDULER_LIMITS, intakeV1Schema, type IntakeV1 } from "../c
  * execution. Approval routes through the same gates as a manual task. */
 
 export interface IntakeAuth { token(): Promise<string>; login?: string | null }
-export interface IntakeRecord extends IntakeV1 {
-  issueUpdatedAt: string;
-  updatedAt: string;
-  rejectionReason: string | null;
-  decision: { commandId: string; at: string; threadId: string | null } | null;
-}
-export interface IntakeConfig { repositoryId: number; enabled: boolean; projectId: string | null; sourceInstallation: string | null; updatedAt: string }
 interface IntakeTaskRequest { intakeId: string; title: string; sourceUrl: string; projectId: string | null; modelId: string; content: string; threadCommandId: string; messageCommandId: string }
-
-/** Durable approval intent: bound to one proposal before any side effect so a
- * crash or a second host replays the exact same thread/message commands
- * instead of minting a second task. */
-interface IntakeApprovalClaim { intakeId: string; modelId: string; projectId: string | null; threadCommandId: string; messageCommandId: string; createdAt: string }
 
 export interface ExternalIntakeOptions {
   store: Store;
@@ -35,68 +25,6 @@ export interface ExternalIntakeOptions {
   createTask?: (request: IntakeTaskRequest) => Promise<{ threadId: string }>;
   sleep?: (ms: number) => Promise<void>;
   pollMs?: number;
-}
-
-const intakeDecisionSchema = z.strictObject({ commandId: z.string().min(1), at: z.string().min(1), threadId: z.string().min(1).nullable() });
-const intakeRecordSchema = intakeV1Schema.extend({
-  issueUpdatedAt: z.string().min(1),
-  updatedAt: z.string().min(1),
-  rejectionReason: z.string().max(200).nullable(),
-  decision: intakeDecisionSchema.nullable(),
-});
-const intakeConfigSchema = z.strictObject({ repositoryId: z.number().int().positive(), enabled: z.boolean(), projectId: z.string().min(1).nullable(), sourceInstallation: z.string().min(1).nullable(), updatedAt: z.string().min(1) });
-const intakeApprovalClaimSchema = z.strictObject({ intakeId: z.string().min(1), modelId: z.string().min(1), projectId: z.string().min(1).nullable(), threadCommandId: z.string().min(1), messageCommandId: z.string().min(1), createdAt: z.string().min(1) });
-const intakeDeliverySchema = z.strictObject({ repositoryId: z.number().int().positive(), eventId: z.string().min(1), updatedAt: z.string().min(1), capturedAt: z.string().min(1) });
-function invalidIntakeState(): never { throw new HarnessError('INTAKE_STORE_INVALID', 'Durable external intake state is invalid.'); }
-function checkedIntakeState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidIntakeState();
-  return parsed.data;
-}
-function intakeValue(store: Store, kind: string, id: string): unknown | null {
-  const row = store.db.prepare('SELECT body FROM entities WHERE kind=? AND id=?').get(kind, id) as {body: string} | undefined;
-  if (row === undefined) return null;
-  try { return JSON.parse(row.body); }
-  catch { invalidIntakeState(); }
-}
-function intakeRows(store: Store, kind: string): {id: string; value: unknown}[] {
-  return (store.db.prepare('SELECT id, body FROM entities WHERE kind=? ORDER BY rowid').all(kind) as {id: string; body: string}[])
-    .map(row => {
-      try { return {id: row.id, value: JSON.parse(row.body) as unknown}; }
-      catch { return invalidIntakeState(); }
-    });
-}
-function storedIntakeConfig(store: Store): IntakeConfig | null {
-  const value = intakeValue(store, 'intakeConfig', 'global');
-  return value === null ? null : checkedIntakeState(intakeConfigSchema, value);
-}
-function storedIntakeRecord(store: Store, intakeId: string): IntakeRecord | null {
-  const value = intakeValue(store, 'intakeRecord', intakeId);
-  if (value === null) return null;
-  const record = checkedIntakeState(intakeRecordSchema, value);
-  if (record.intakeId !== intakeId) invalidIntakeState();
-  return record;
-}
-function storedIntakeRecords(store: Store): IntakeRecord[] {
-  return intakeRows(store, 'intakeRecord').map(({id, value}) => {
-    const record = checkedIntakeState(intakeRecordSchema, value);
-    if (record.intakeId !== id) invalidIntakeState();
-    return record;
-  });
-}
-function storedIntakeApprovalClaim(store: Store, claimKey: string): IntakeApprovalClaim | null {
-  const value = intakeValue(store, 'intakeApprovalClaim', claimKey);
-  if (value === null) return null;
-  const claim = checkedIntakeState(intakeApprovalClaimSchema, value);
-  if (claimKey !== `approve:${claim.intakeId}`) invalidIntakeState();
-  return claim;
-}
-function storedIntakeDelivery(store: Store, deliveryKey: string): z.infer<typeof intakeDeliverySchema> | null {
-  const value = intakeValue(store, 'intakeDelivery', deliveryKey);
-  if (value === null) return null;
-  const delivery = checkedIntakeState(intakeDeliverySchema, value);
-  if (deliveryKey !== JSON.stringify([delivery.repositoryId, delivery.eventId, delivery.updatedAt])) invalidIntakeState();
-  return delivery;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -315,53 +243,9 @@ export class ExternalIntakeCoordinator {
     // A pause can arrive while the final response body is being read.
     if (this.stopped) return cancelled(attempts);
     const stamp = this.now();
-    const result = this.store.internal("intake.polled", null, () => {
-      let proposals = 0, duplicates = 0, rejected = 0;
-      for (const entry of records) {
-        if (entry === null || typeof entry !== "object" || Array.isArray(entry)) { rejected++; continue; }
-        const record = entry as { node_id?: unknown; number?: unknown; title?: unknown; html_url?: unknown; updated_at?: unknown; repository_url?: unknown; pull_request?: unknown };
-        if (typeof record.node_id !== "string" || typeof record.number !== "number" || typeof record.title !== "string" || typeof record.html_url !== "string" || typeof record.updated_at !== "string" || typeof record.repository_url !== "string") {
-          rejected++;
-          continue;
-        }
-        if (record.pull_request) continue; // issue records only
-        const deliveryKey = JSON.stringify([config.repositoryId, record.node_id, record.updated_at]);
-        if (storedIntakeDelivery(this.store, deliveryKey)) { duplicates++; continue; }
-        // Indeterminate provenance defers the record to a later poll without
-        // a dedup key or a rejection record — it is neither seen nor decided.
-        if (indeterminateRepositories.has(record.repository_url)) continue;
-        this.store.put("intakeDelivery", deliveryKey, null, { repositoryId: config.repositoryId, eventId: record.node_id, updatedAt: record.updated_at, capturedAt: iso(stamp) });
-        // Wrong repository: captured and rejected, never proposed or executed.
-        if (record.repository_url !== expectedRepositoryUrl && !verifiedRepositories.has(record.repository_url)) {
-          rejected++;
-          const intakeId = randomUUID();
-          const rejectedRecord: IntakeRecord = {
-            ...intakeV1Schema.parse({
-              intakeId, sourceInstallation: installation, repositoryId: config.repositoryId,
-              eventId: record.node_id, deliveryId: deliveryKey, payloadDigest: digest(record), receivedAt: iso(stamp),
-              proposedTask: { title: record.title.slice(0, 300) || "Untitled", sourceUrl: record.html_url.slice(0, 2048), issueNumber: record.number },
-              disposition: "REJECTED",
-            }),
-            issueUpdatedAt: record.updated_at, updatedAt: iso(stamp), rejectionReason: "WRONG_REPOSITORY", decision: null,
-          };
-          this.store.put("intakeRecord", intakeId, null, rejectedRecord);
-          continue;
-        }
-        const intakeId = randomUUID();
-        const proposed: IntakeRecord = {
-          ...intakeV1Schema.parse({
-            intakeId, sourceInstallation: installation, repositoryId: config.repositoryId,
-            eventId: record.node_id, deliveryId: deliveryKey, payloadDigest: digest(record), receivedAt: iso(stamp),
-            proposedTask: { title: record.title.slice(0, 300) || "Untitled", sourceUrl: record.html_url.slice(0, 2048), issueNumber: record.number },
-            disposition: "PROPOSED",
-          }),
-          issueUpdatedAt: record.updated_at, updatedAt: iso(stamp), rejectionReason: null, decision: null,
-        };
-        this.store.put("intakeRecord", intakeId, null, proposed);
-        proposals++;
-      }
-      return { proposals, duplicates, rejected };
-    }) as { proposals: number; duplicates: number; rejected: number };
+    const result = ingestPolledIntakeRecords({
+      store: this.store, config, installation, records, expectedRepositoryUrl, verifiedRepositories, indeterminateRepositories, capturedAt: iso(stamp),
+    });
     this.lastPollAt = iso(stamp);
     this.lastError = null;
     return { status: "OK", ...result, attempts };

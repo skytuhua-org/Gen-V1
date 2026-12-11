@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Check, Folder, FolderPlus, Palette, Search } from 'lucide-react';
 import type { ProjectSummary, WorkspaceAuthority } from '../../../packages/contracts/workspace';
 import { projectColorSchema } from '../../../packages/contracts/preferences';
@@ -16,6 +16,7 @@ export interface ProjectPickerProps {
   authority: WorkspaceAuthority;
   projects: readonly ProjectSummary[];
   selectedProjectId?: string;
+  overview?: ReactNode;
   initialActiveProjectId?: string;
   recentProjectIds?: readonly string[];
   colors: Record<string, string>;
@@ -32,7 +33,7 @@ export function ProjectPicker(props: ProjectPickerProps) {
   return props.open ? <ProjectPickerDialog {...props} /> : null;
 }
 
-function ProjectPickerDialog({ authority, projects, selectedProjectId, initialActiveProjectId = selectedProjectId, recentProjectIds = [], colors, busy = false, error,
+function ProjectPickerDialog({ authority, projects, selectedProjectId, overview, initialActiveProjectId = selectedProjectId, recentProjectIds = [], colors, busy = false, error,
   title = 'Select project', onClose, onSelect, onAddProject, onColorChange }: ProjectPickerProps) {
   const id = useId(), search = useRef<HTMLInputElement>(null), list = useRef<HTMLDivElement>(null);
   const colorAnchor = useRef<HTMLButtonElement>(null), colorInput = useRef<HTMLInputElement>(null), dialogRef = useRef<HTMLElement | null>(null);
@@ -94,7 +95,9 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, initialAc
     void run(async () => { await onColorChange(editing, value); if (close) { restoreColorFocus.current = true; setColorKey(null); } }, true);
   };
 
-  return <Modal open title={title} className="project-picker" onClose={() => { if (!busy && !pending.current) onClose(); }}>
+  return <Modal open title={title} className={`project-picker${selectedProjectId && overview ? ' project-picker-with-overview' : ''}`} onClose={() => { if (!busy && !pending.current) onClose(); }}>
+    {Boolean(selectedProjectId && overview) && <section className="project-picker-overview" aria-label="Project overview"><h3>Current project</h3>{overview}</section>}
+    <section className="project-picker-switch" aria-label="Switch project"><h3>Switch project</h3>
     <div className="project-picker-search"><Search size={16} aria-hidden="true" /><input ref={search} type="text" role="combobox" aria-label="Search projects"
       aria-autocomplete="list" aria-expanded="true" aria-controls={`${id}-list`} aria-activedescendant={choices.length ? optionId(activeIndex) : undefined}
       placeholder="Search projects" value={query} onChange={event => setQuery(event.target.value)} onKeyDown={event => {
@@ -126,23 +129,22 @@ function ProjectPickerDialog({ authority, projects, selectedProjectId, initialAc
           onClick={() => { setActiveKey(key); void run(() => onSelect(project)); }}>
           {project ? <span className="project-picker-dot" role="img" aria-label="connected" /> : <Folder size={14} aria-hidden="true" />}
           <span className="project-picker-label"><span>{project?.name ?? 'No project'}</span>{project && <small>{project.rootPath ?? project.repository}</small>}</span>
-          {project && recentProjectIds.includes(project.id) && <small className="project-picker-recent">Recent</small>}
-          {selected && <Check size={14} className="project-picker-check" aria-hidden="true" />}
+          {selected ? <small className="project-picker-recent">Current</small> : project && recentProjectIds.includes(project.id) && <small className="project-picker-recent">Recent</small>}
         </button>;
       })}
     </div>
     {!choices.length && <p className="project-picker-empty">{query ? 'No matching projects.' : 'No connected projects.'}</p>}
     {(failure || error) && <ErrorState className="project-picker-error" message={failure || error || ''}/>}
+    </section>
     <footer className="project-picker-footer">
       <button type="button" disabled={locked} onClick={() => void run(onAddProject)}><FolderPlus size={15} />Add project</button>
-      <button type="button" ref={colorAnchor} disabled={locked || !active} aria-label={active ? `Color for ${active.name}` : 'Project color'} aria-expanded={Boolean(editing)} onClick={() => { if (!active) return;
+      <button type="button" ref={colorAnchor} disabled={locked || !active} aria-label={active ? `Change color for ${active.name}` : 'Change color'} aria-expanded={Boolean(editing)} onClick={() => { if (!active) return;
         setColorKey(keyOf(active)); setCustom(colors[keyOf(active)] ?? ''); setColorError('');
-      }}><Palette size={15} /><span>Color</span></button>
-      <button type="button" disabled={locked} onClick={onClose}>Cancel</button>
+      }}><Palette size={15} /><span>Change color</span></button>
     </footer>
-    <p className="project-picker-hint">↑↓ navigate · Enter select · Esc cancel</p>
+    <p className="project-picker-hint">↑↓ navigate · Enter select · Esc close</p>
     <Popover anchor={colorAnchor} open={Boolean(editing)} width={296} height={248} initialFocus={colorInput} onDismiss={closeColor} getBoundary={() => dialogRef.current?.getBoundingClientRect() ?? null}
-      role="group" aria-label="Project color" tabIndex={-1} className="ui-control-popup project-picker-colors" onKeyDown={event => {
+      role="group" aria-label="Project color" tabIndex={-1} className="ui-control-popup project-picker-colors" data-popover-motion onKeyDown={event => {
         if (isComposing(event) && event.key === 'Escape') { event.preventDefault(); return; }
         if (event.key === 'Escape' && locked) { event.preventDefault(); event.stopPropagation(); }
       }}>

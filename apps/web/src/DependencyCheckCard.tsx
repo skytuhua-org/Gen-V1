@@ -6,7 +6,7 @@ import type { Operation } from '../../../packages/contracts/index.ts';
 import type { DependencyCapability, DependencyFinding, DependencyScanResult } from './dependency-check-api';
 import { dependencyApprove, dependencyCapability, dependencyDecline, dependencyResult, dependencyScanCancel, dependencyScanPrepare, dependencyScanRun, dependencyScanStatus } from './dependency-check-api';
 import { journalCompareAndSwap, journalReadRecord } from './journal';
-const messageOf = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 type Phase = 'loading' | 'idle' | 'prepared' | 'running' | 'done';
 const SEVERITY_ORDER = ['critical', 'high', 'medium', 'low', 'unknown'];
@@ -194,13 +194,13 @@ export function DependencyCheckCard({ threadId, projectId }: { threadId: string;
     {running && (skeleton
       ? <div className="dep-check-skeleton" aria-hidden="true"><div /><div /><div /></div>
       : <p className="muted" role="status">Checking dependencies…</p>)}
-    {running && result && <p className="muted">Checking again — previous results stay until the new check completes.</p>}
+    {running && result && <p className="muted">Checking again. Previous results stay until the new check completes.</p>}
 
     {phase === 'done' && result && <>
       <p className="dep-check-meta muted">
-        {result.status === 'stale' && <span className="dep-check-stale"><AlertTriangle size={13} aria-hidden="true" /> Out of date — lockfiles changed since this check. Run a new check before acting on it.</span>}
-        {result.status === 'partial' && <span className="dep-check-stale"><AlertTriangle size={13} aria-hidden="true" /> Partial — some advisory lookups did not answer; findings below may be incomplete.</span>}
-        {result.status === 'unavailable' && <span className="dep-check-stale"><AlertTriangle size={13} aria-hidden="true" /> Unavailable — the advisory service did not answer.</span>}
+        {result.status === 'stale' && <span className="dep-check-stale"><AlertTriangle size={13} aria-hidden="true" /> Out of date. Lockfiles changed since this check. Run a new check before acting on it.</span>}
+        {result.status === 'partial' && <span className="dep-check-stale"><AlertTriangle size={13} aria-hidden="true" /> Partial results. Some advisory lookups did not answer; findings below may be incomplete.</span>}
+        {result.status === 'unavailable' && <span className="dep-check-stale"><AlertTriangle size={13} aria-hidden="true" /> Unavailable. The advisory service did not answer.</span>}
         <span>Checked {new Date(result.checkedAt).toLocaleString()} · {result.queriedCount} packages queried · source OSV{result.remoteAlertState !== 'not_requested' ? ' + GitHub' : ''}</span>
       </p>
       {result.status !== 'unavailable' && <>
@@ -216,15 +216,15 @@ export function DependencyCheckCard({ threadId, projectId }: { threadId: string;
         </ul>
         {result.nextCursor && <button type="button" className="quiet" onClick={() => void loadResult(result.scanId).then(() => dependencyResult(projectId, threadId, result.scanId, result.nextCursor).then(page => page && setResult({ ...result, findings: [...result.findings, ...page.findings], nextCursor: page.nextCursor })))}>Show next 100 findings</button>}
         {result.coverage.length > 0 && <details className="dep-check-coverage" open={showCoverage} onToggle={e => setShowCoverage((e.target as HTMLDetailsElement).open)}>
-          <summary>Coverage — {result.coverage.length} lockfiles considered, {skipped.length} skipped</summary>
-          <ul>{result.coverage.map((c, i) => <li key={i}><code>{c.relativePath}</code> <span className="muted">{c.format} · {c.status.replace(/_/g, ' ')}{c.reason ? ` — ${c.reason}` : ''}</span></li>)}</ul>
+          <summary>Coverage: {result.coverage.length} lockfiles considered, {skipped.length} skipped</summary>
+          <ul>{result.coverage.map((c, i) => <li key={i}><code>{c.relativePath}</code> <span className="muted">{c.format} · {c.status.replace(/_/g, ' ')}{c.reason ? ` · ${c.reason}` : ''}</span></li>)}</ul>
         </details>}
         {result.remoteAlertState !== 'not_requested' && <details className="dep-check-remote" open={showRemote} onToggle={e => setShowRemote((e.target as HTMLDetailsElement).open)}>
           <summary>GitHub repository alerts ({result.remoteAlertState === 'available' ? result.remoteAlerts.length : result.remoteAlertState})</summary>
           {result.remoteAlertState === 'available' ? (result.remoteAlerts.length
             ? <ul>{result.remoteAlerts.map((a, i) => <li key={i}>{a.package} · {SEVERITY_LABELS[a.severity] ?? a.severity} · {a.advisoryIds.join(', ')}{a.matchedOccurrence ? '' : ' (no matching installed package)'}</li>)}</ul>
             : <p className="muted">No open repository alerts.</p>)
-            : <p className="muted">GitHub alerts unavailable — kept as a separate source; local results above are unaffected.</p>}
+            : <p className="muted">GitHub alerts are unavailable. Local results above are unaffected.</p>}
         </details>}
       </>}
     </>}

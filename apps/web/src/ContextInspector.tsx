@@ -1,7 +1,7 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from 'react';
-import type { CompactionProjectionV1, ContextRequestObservationV1, HostRequestProjectionV1, Thread } from '../../../packages/contracts';
+import type { CompactionOutcomeV1, CompactionProjectionV1, ContextRequestObservationV1, HostRequestProjectionV1, Thread } from '../../../packages/contracts';
 import type { ContextInferenceBudgetV1 } from '../../../packages/contracts/request-context';
-import { Popover } from '../../../packages/ui-shell/Popover';
+import { Popover, markPopoverFocusRestored } from '../../../packages/ui-shell/Popover';
 import { authenticated, command, read } from './api';
 import { ContextMeter, contextNumber, contextSegments, contextTokenCount, type ContextUsage } from './ContextMeter';
 import { unavailableCompaction } from './runtime-presentation';
@@ -12,6 +12,7 @@ import {toast} from '../../../packages/ui-shell/Toast';
 import {memoryItemV1Schema, memoryRecallV1Schema, type MemoryItemV1, type MemoryRecallV1, type MemoryRevisionRef} from '../../../packages/contracts/project-memory';
 import {MODEL_REQUEST_OBSERVATION_LIMIT, modelRequestObservationV1Schema, type ModelRequestObservationV1} from '../../../packages/contracts/model-request';
 import {ModelRequestDetails} from './UsageDialog';
+import {errorMessage} from '../../../packages/ui-shell/format-utils';
 
 /** Only the owner of a real host-prepared request may supply this adapter. */
 interface MemoryRequestExclusionAdapter {
@@ -61,6 +62,32 @@ export function acceptedCompaction(thread: Thread | undefined, report: ContextCo
     receipt.contextWindow === measured.total && receipt.afterTokens === measured.used ? receipt.beforeTokens - receipt.afterTokens : undefined;
   return { receipt, freed };
 }
+
+export function ownedCompactionOutcome(thread: Thread | undefined, outcome: CompactionOutcomeV1 | undefined): CompactionOutcomeV1 | undefined {
+  if (!thread?.sessionPath || !outcome || outcome.version !== 1 || outcome.threadId !== thread.id || !outcome.runId) return;
+  if (!['completed', 'cancelled', 'failed'].includes(outcome.status) || typeof outcome.reason !== 'string' || !outcome.reason || typeof outcome.completedAt !== 'string' || !outcome.completedAt) return;
+  if (![outcome.beforeContextTokens, outcome.afterContextTokens].every(value => value === null || contextTokenCount(value))) return;
+  return outcome;
+}
+export function compactionOutcomeText(outcome: CompactionOutcomeV1): string {
+  if (outcome.status === 'cancelled') return 'Context compaction cancelled';
+  if (outcome.status === 'failed') return 'Context compaction failed';
+  const before = outcome.beforeContextTokens, after = outcome.afterContextTokens;
+  return contextTokenCount(before) && contextTokenCount(after) && after < before ? `Context compacted — freed ${contextNumber(before - after)} tokens` : 'Context compacted';
+}
+
+/** A synchronous command rejection owns the error surface; stale outcome copy must not contradict it. */
+export function visibleCompactionOutcomeText(error: string, outcome: CompactionOutcomeV1 | undefined): string | undefined {
+  return error ? undefined : outcome ? compactionOutcomeText(outcome) : undefined;
+}
+
+export function compactionErrorAfterOutcome(error: string, outcomeKey: string | undefined, previousOutcomeKey: string | undefined): string {
+  return outcomeKey && outcomeKey !== previousOutcomeKey ? '' : error;
+}
+
+export function compactionRejectionIsSynchronous(startOutcomeKey: string | undefined, latestOutcomeKey: string | undefined): boolean {
+  return startOutcomeKey === latestOutcomeKey;
+}
 export interface ContextInspectorProps {
   usage: ContextUsage | undefined; thread: Thread | undefined;
   /** Key used by the caller to select this row from the current host snapshot. */
@@ -69,7 +96,7 @@ export interface ContextInspectorProps {
   hasTranscript?: boolean;
   open?: boolean;
   close: () => void; refresh: () => Promise<void>; onError?: (message: string) => void;
-  anchor?: RefObject<HTMLElement | null>; compaction?: ContextCompactionReport; memoryRecall?: ContextMemoryRecall;
+  anchor?: RefObject<HTMLElement | null>; compaction?: ContextCompactionReport; compactionOutcome?: CompactionOutcomeV1; memoryRecall?: ContextMemoryRecall;
   memoryPreparation?: {pending: boolean; error: string; refresh: () => void; disabled?: boolean};
 }
 export function ContextInspector(props: ContextInspectorProps) {
@@ -82,9 +109,8 @@ export function ContextInspector(props: ContextInspectorProps) {
   if (compactionHistory?.candidates.some(entry => candidateOwners.current.has(entry.metadata.candidateId) && candidateOwners.current.get(entry.metadata.candidateId) !== owner)) compactionHistory = undefined;
   for (const entry of compactionHistory?.candidates ?? []) candidateOwners.current.set(entry.metadata.candidateId, owner);
   if (props.open === false) return null;
-  const identity = JSON.stringify([owner, props.thread?.epoch]);
   return <><span hidden ref={node => { fallback.current = node?.parentElement?.querySelector('button') ?? null; }} />
-    <ContextSession key={identity} {...props} compactionHistory={compactionHistory} anchor={props.anchor ?? fallback} />
+    <ContextSession key={owner} {...props} compactionHistory={compactionHistory} anchor={props.anchor ?? fallback} />
   </>;
 }
 function currentCompactionHistory(thread: Thread | undefined, usage: ContextUsage | undefined, usageThreadId: string | undefined): CompactionProjectionV1 | undefined {
@@ -95,12 +121,27 @@ function currentCompactionHistory(thread: Thread | undefined, usage: ContextUsag
   if (usage.compaction.candidates.some(({metadata: {binding}}) => binding.workspaceId !== workspaceId || binding.modelId !== thread.modelId || binding.accountId !== (thread.accountId ?? null))) return;
   return usage.compaction;
 }
-function ContextSession({ usage, thread, hasTranscript, close, refresh, onError, anchor, compaction, compactionHistory, memoryRecall, memoryPreparation }: ContextInspectorProps & { anchor: RefObject<HTMLElement | null>; compactionHistory?: CompactionProjectionV1 }) {
+function ContextSession({ usage, thread, hasTranscript, close, refresh, onError, anchor, compaction, compactionOutcome, compactionHistory, memoryRecall, memoryPreparation }: ContextInspectorProps & { anchor: RefObject<HTMLElement | null>; compactionHistory?: CompactionProjectionV1 }) {
   const workbench=useSourceWorkbench();
   const [error, setError] = useState(''), [submitting, setSubmitting] = useState(false), [requested, setRequested] = useState(false);
-  const [animateReceipt, setAnimateReceipt] = useState(false);
-  const panel = useRef<HTMLDivElement>(null), action = useRef<HTMLButtonElement>(null), restoreActionFocus = useRef(false);
-  const active = useRef(true), locked = useRef(false);
+  const [animateReceipt, setAnimateReceipt] = useState(false), [animateOutcome, setAnimateOutcome] = useState(false);
+  const panel = useRef<HTMLDivElement>(null), action = useRef<HTMLButtonElement>(null), restoreActionFocus = useRef(false), suppressCloseFocus = useRef(false), focusInside = useRef(false), intentionalClose = useRef(false);
+  const active = useRef(true), locked = useRef(false), panelId = useId();
+  useLayoutEffect(() => {
+    const trigger = anchor.current;
+    if (!trigger) return;
+    trigger.setAttribute('aria-controls', panelId);
+    return () => {
+      if (trigger.isConnected) trigger.removeAttribute('aria-controls');
+      const document = panel.current?.ownerDocument ?? trigger.ownerDocument;
+      const restoreFocus = !suppressCloseFocus.current && (focusInside.current || Boolean(panel.current && panel.current.contains(document.activeElement))) && trigger.isConnected;
+      if (restoreFocus) {
+        trigger.focus({ preventScroll: true });
+        if (!intentionalClose.current) markPopoverFocusRestored(trigger);
+      }
+      focusInside.current = false;
+    };
+  }, [anchor, panelId]);
   useLayoutEffect(() => { active.current = true; return () => { active.current = false; }; }, []);
   const measured = contextSegments(usage), unavailable = unavailableCompaction(thread);
   const request = usage?.lastRequest;
@@ -114,8 +155,25 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     (!thread?.runId || budgetObservation?.runId === thread.runId) ? budgetObservation?.budget : undefined;
   const contextData = measured || lastRequest || hostSources || hasTranscript;
   const reported = ownedCompaction(thread, compaction), accepted = acceptedCompaction(thread, compaction, usage);
+  const outcome = ownedCompactionOutcome(thread, compactionOutcome);
+  const outcomeKey = outcome ? `${outcome.threadId}:${outcome.runId}:${outcome.completedAt}` : undefined;
+  const lastOutcome = useRef(outcomeKey);
+  const previousOutcomeKey = useRef(outcomeKey);
+  const latestOutcomeKey = useRef(outcomeKey);
+  useEffect(() => {
+    setError(current => compactionErrorAfterOutcome(current, outcomeKey, previousOutcomeKey.current));
+    previousOutcomeKey.current = outcomeKey;
+    latestOutcomeKey.current = outcomeKey;
+  }, [outcomeKey]);
+  useEffect(() => {
+    if (!outcomeKey || outcome?.status !== 'completed') { setAnimateOutcome(false); return; }
+    if (lastOutcome.current === outcomeKey) return;
+    lastOutcome.current = outcomeKey; setAnimateOutcome(true);
+    const timer = setTimeout(() => setAnimateOutcome(false), 600); return () => clearTimeout(timer);
+  }, [outcomeKey, outcome?.status]);
+  const playingOutcome = Boolean(outcome?.status === 'completed' && animateOutcome);
   const lastReceipt = useRef(accepted?.receipt.id);
-  const playingReceipt = Boolean(accepted && (animateReceipt || lastReceipt.current !== accepted.receipt.id));
+  const playingReceipt = Boolean(!outcome && accepted && (animateReceipt || lastReceipt.current !== accepted.receipt.id));
   useEffect(() => {
     if (!accepted) { setAnimateReceipt(false); return; }
     if (lastReceipt.current === accepted.receipt.id) return;
@@ -125,12 +183,20 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
   }, [accepted?.receipt.id]);
   const compacting = submitting || reported?.status === 'pending' || usage?.activity === 'compacting';
   useLayoutEffect(() => {
-    if (!restoreActionFocus.current || compacting || action.current?.disabled) return;
-    if (panel.current?.ownerDocument.activeElement === panel.current?.ownerDocument.body) action.current?.focus();
+    const button = action.current;
+    if (!restoreActionFocus.current || compacting || !button?.isConnected || button.disabled) return;
+    const focused = panel.current?.ownerDocument.activeElement;
+    if (focused !== panel.current && focused !== panel.current?.ownerDocument.body) return;
+    button.focus();
     restoreActionFocus.current = false;
   }, [compacting, thread?.runId]);
-  // Disabling the focused action (a run starting) drops focus to body; keep it inside so Escape still dismisses.
+  // Disabling the focused action (a run starting) drops focus outside the inspector; keep it inside so Escape still dismisses.
+  // The browser can move focus only after the layout-effect commit, so repeat the recovery in a passive effect.
   useLayoutEffect(() => {
+    const document = panel.current?.ownerDocument;
+    if (document && action.current?.disabled && document.activeElement === document.body) panel.current?.focus();
+  }, [compacting, thread?.runId]);
+  useEffect(() => {
     const document = panel.current?.ownerDocument;
     if (document && action.current?.disabled && document.activeElement === document.body) panel.current?.focus();
   }, [compacting, thread?.runId]);
@@ -138,24 +204,38 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
     if (!thread?.sessionPath || thread.runId || locked.current || compacting || unavailable || !contextData) return;
     restoreActionFocus.current = action.current?.ownerDocument.activeElement === action.current;
     locked.current = true; setSubmitting(true); setError(''); setRequested(false);
+    const startOutcomeKey = outcomeKey;
     try {
       await command('run.compact', {}, thread.id);
       if (!active.current) return;
       await refresh(); setRequested(true);
     } catch (cause) {
       if (!active.current) return;
-      const message = cause instanceof Error ? cause.message : 'Context could not be compacted. Try again.';
+      if (!compactionRejectionIsSynchronous(startOutcomeKey, latestOutcomeKey.current)) { setError(''); return; }
+      const message = errorMessage(cause, 'Context could not be compacted. Try again.');
       setError(message); toast("Couldn't compact. Try again", { tone: 'error' }); onError?.(message);
     } finally { if (active.current) { locked.current = false; setSubmitting(false); } }
   };
-  const activity = compacting ? 'Compacting context…' : reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :
+  const visibleOutcomeText = visibleCompactionOutcomeText(error, outcome);
+  const activity = compacting ? 'Compacting' : visibleOutcomeText ?? (reported?.status === 'failed' ? 'Compaction failed' : reported?.status === 'cancelled' ? 'Compaction stopped' :
     accepted ? accepted.freed === undefined ? 'Context compacted' : `Freed ${contextNumber(accepted.freed)} tokens` :
-    requested ? 'Result not reported' : usage?.activity === 'running' ? 'Agent working' : usage?.activity === 'retrying' ? 'Retrying' : unavailable?.status ?? 'Context';
+    requested ? 'Result not reported' : usage?.activity === 'running' ? 'Agent working' : usage?.activity === 'retrying' ? 'Retrying' : unavailable?.status ?? 'Context');
   const failure = error || (reported?.status === 'failed' ? reported.error || 'Context could not be compacted. Try again.' : '');
   const recalled = ownedMemoryRecall(thread, memoryRecall);
-  return <Popover anchor={anchor} contentRef={panel} initialFocus={panel} open width={328} height={(measured?.categories.length ? 282 : 200) + (failure ? 48 : 0) + (lastRequest || compactionHistory ? 84 : 0) + (budget ? 120 : 0) + (recalled ? 180 : 0) + (workbench?.enabled?48:0)}
-    role="dialog" aria-label="Context inspector" tabIndex={-1} className="context-inspector" onDismiss={close}>
-    {workbench?.enabled&&<nav aria-label="Context views"><button type="button" onClick={()=>{close();workbench.show('request');}}>Last request</button><button type="button" onClick={()=>{close();workbench.show('sources');}}>Sources</button><button type="button" onClick={()=>{close();workbench.show('tools');}}>Tools</button><span aria-current="page">Compaction</span></nav>}
+  const closeInspector=()=>{intentionalClose.current=true;close();};
+  const showWorkbench=(view:'request'|'sources'|'tools')=>{suppressCloseFocus.current=true;close();workbench?.show(view);};
+  return <Popover anchor={anchor} contentRef={panel} initialFocus={panel} focusMode="nonmodal" open width={328} height={(measured?.categories.length ? 282 : 200) + (failure ? 48 : 0) + (lastRequest || compactionHistory ? 84 : 0) + (budget ? 120 : 0) + (recalled ? 180 : 0) + (workbench?.enabled?48:0)}
+    role="dialog" aria-label="Context inspector" id={panelId} tabIndex={-1} className="context-inspector" onDismiss={closeInspector}
+    onFocusCapture={() => { focusInside.current = true; }}
+    onBlurCapture={event => {
+      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget as Node)) focusInside.current = false;
+      const document = event.currentTarget.ownerDocument;
+      document.defaultView?.requestAnimationFrame(() => {
+        const node = panel.current;
+        if (node?.isConnected && document.activeElement === document.body) node.focus({ preventScroll: true });
+      });
+    }}>
+    {workbench?.enabled&&<nav aria-label="Context views"><button type="button" onClick={()=>showWorkbench('request')}>Last request</button><button type="button" onClick={()=>showWorkbench('sources')}>Sources</button><button type="button" onClick={()=>showWorkbench('tools')}>Tools</button><span aria-current="page">Compaction</span></nav>}
     <header><strong>Context <span>{measured ? `${Math.round(measured.ratio)}%` : 'Not reported'}</span></strong>
       {measured && <span className="context-inspector-total">{contextNumber(measured.used)} of {contextNumber(measured.total)} tokens</span>}</header>
     <div className="context-inspector-body">{measured ? <ContextMeter usage={usage} busy={compacting} accepted={playingReceipt} /> : <p className="context-inspector-unreported">Context use isn't reported for this session yet.</p>}
@@ -167,7 +247,7 @@ function ContextSession({ usage, thread, hasTranscript, close, refresh, onError,
       {memoryPreparation && (recalled || memoryPreparation.error) && <button type="button" disabled={memoryPreparation.pending || memoryPreparation.disabled} onClick={memoryPreparation.refresh}>Refresh prepared context</button>}
       {recalled && <MemoryRecallDetails key={JSON.stringify([recalled.requestId, recalled.contextGeneration])} value={recalled}/>}
     </div>
-    <footer><span role="status" aria-live="polite" className={playingReceipt ? 'context-receipt-pulse' : undefined}>{activity}</span>
+    <footer><span role="status" aria-live="polite" className={playingOutcome || playingReceipt ? `context-receipt-pulse${playingOutcome ? ' context-compaction-outcome-pulse' : ''}` : undefined}>{activity}</span>
       <button ref={action} type="button" disabled={!thread?.sessionPath || Boolean(thread.runId) || compacting || Boolean(unavailable) || !contextData}
         title={unavailable?.reason ?? (!thread?.sessionPath ? 'Start a session before compacting context.' : !contextData ? 'Nothing to compact' : undefined)} aria-description={unavailable?.reason}
         aria-disabled={!thread?.sessionPath || Boolean(thread.runId) || Boolean(unavailable) || !contextData || undefined} aria-busy={compacting || undefined}
@@ -191,6 +271,7 @@ function InferenceBudget({ value }: { value: ContextInferenceBudgetV1 }) {
   </section>;
 }
 
+const kbText = (bytes: number) => `${(bytes / 1024).toFixed(1)} KB`;
 function RequestEvidence({ request, sources, compaction, thread }: { request?: ContextRequestObservationV1; sources?: HostRequestProjectionV1; compaction?: CompactionProjectionV1; thread?: Thread }) {
   const id = useId();
   const [selected, select] = useState(request ? 0 : 3);
@@ -225,6 +306,9 @@ function RequestEvidence({ request, sources, compaction, thread }: { request?: C
           {Boolean(request.nativeSources.omittedSources) && <p className="context-categories-note">{request.nativeSources.omittedSources} source records omitted from this bounded view.</p>}
         </section>}
         {request.nativeSourcesUnavailable && <p className="context-categories-note">Native source capture unavailable: {request.nativeSourcesUnavailable.toLowerCase().replaceAll('_', ' ')}.</p>}
+        {sources?.personalInstructions && <section aria-label="Personal instructions">
+          <p className="context-categories-note">Personal instructions · {kbText(sources.personalInstructions.utf8Bytes)} · sha256 {sources.personalInstructions.digest.slice(0, 4)}…{sources.personalInstructions.digest.slice(-4)}</p>
+        </section>}
         {sources?.projectInstructions && <section aria-label="Approved project instructions">
           <p className="context-categories-note">{sources.projectInstructions.precedence}</p>
           <ul>{sources.projectInstructions.entries.map(entry => <li key={entry.resourceId + ':' + entry.filename}>
@@ -322,7 +406,7 @@ function CompactionModelRequests({thread, entry}: {thread: Thread; entry: Compac
       }
       setState({owner, requests: [...retained, ...parsed.data], older: parsed.data.length === MODEL_REQUEST_OBSERVATION_LIMIT, loading: false, error: ''});
     } catch (cause) {
-      if (current()) setState({owner, older: false, loading: false, error: cause instanceof Error ? cause.message : 'Compaction model costs are unavailable.'});
+      if (current()) setState({owner, older: false, loading: false, error: errorMessage(cause, 'Compaction model costs are unavailable.')});
     } finally {if (pending.current === control) pending.current = null;}
   };
   return <section aria-label="Compaction model costs">
@@ -347,7 +431,7 @@ function MemoryRecallDetails({value}: {value: ContextMemoryRecall}) {
     if (!canExclude || !adapter || locked.current) return;
     locked.current = true; setPending(item.id); setError('');
     try {await adapter.exclude({itemId: item.id, revision: item.revision}); if (active.current) setRequested(values => [...values, item.id]);}
-    catch (cause) {if (active.current) setError(cause instanceof Error ? cause.message : 'This request could not be updated.');}
+    catch (cause) {if (active.current) setError(errorMessage(cause, 'This request could not be updated.'));}
     finally {if (active.current) {locked.current = false; setPending(undefined);}}
   }
   return <section className="context-memory-recall" aria-label="Recalled project memory"><h3>Why recalled</h3>{adapter && <p>{adapter.phase === 'CAPTURED' ? 'Captured for the last sent request.' : 'Prepared for the current draft.'}</p>}<p>{value.recall.status} · {value.injectedBytes} of {value.recall.budgetBytes} memory bytes</p><p>Request {value.requestId} · generation {value.contextGeneration}</p>

@@ -206,7 +206,7 @@ export function SessionBranchMenu({ thread, messages, onOpenThread, onOpenFileCh
       onSelect: () => run(inspectPoint(thread.id)),
     },
     {
-      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages — not a replay. Files don\'t change.',
+      id: 'quote', label: 'Start new task with quoted context', description: 'A new task quoting selected messages without replaying them. Files don\'t change.',
       icon: <GitBranch size={14} />, disabled: !branchEnabled || !messages.some(message => message.role !== 'activity'),
       onSelect: () => setQuoteOpen(true),
     },

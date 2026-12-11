@@ -1,12 +1,12 @@
 import type { ChildProcess } from 'node:child_process';
-import type { ModelInfo } from '../contracts/index.ts';
+import type { ModelInfo, StartRun } from '../contracts/index.ts';
 import type { ManifestState } from './manifest.ts';
 import type { HostMcp } from './mcp.ts';
 import type {ModelPurpose} from '../runtime/model-only.ts';
 
 export interface WireInput { uuid: string; text: string; inputIds: string[]; memory?: string }
 export interface DriverContext {
-  dataDir: string; taskDir: string; manifest: ManifestState; mcp: HostMcp; memory?: string; thinkingLevel?:string|null;modelOnly?:boolean;purpose?:ModelPurpose;
+  dataDir: string; taskDir: string; manifest: ManifestState; mcp: HostMcp; memory?: string; personalInstructions?: {text:string;digest:string}; thinkingLevel?:string|null;modelOnly?:boolean;purpose?:ModelPurpose;toolProfile?:StartRun['toolProfile'];
   current(): boolean;
   event(type: string, value?: Record<string, unknown>): void;
   observed(uuid: string): Promise<string[]>;
