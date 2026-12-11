@@ -3,7 +3,8 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync,
 import { tmpdir } from "node:os";
 import { dirname, join, sep } from "node:path";
 import { drainFixtureCleanups } from "./fixtures/store-fixture-cleanup.ts";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
+import { sha256Hex } from '../packages/core/hash.ts';
 import * as childProcess from "node:child_process";
 import { Store } from "../packages/storage/store.ts";
 import { Service } from "../packages/core/service.ts";
@@ -138,7 +139,7 @@ function fixture(options: { idleExecutor?: ConstructorParameters<typeof Backgrou
   const publishOutput = options.publishOutput ?? (async (input: BackgroundOutputPublicationV1) => {
     const custody = await openContextResultCustody(store.dataDir);
     const record: ToolResultHandleV1 = { handle: randomUUID(), owner: { threadId: input.owner.threadId, workspaceId: JSON.stringify([input.owner.workspaceId ?? null, input.owner.projectId ?? null]), accountId: input.owner.accountBinding },
-      sourceInvocationId: input.effectId ?? input.workId, digest: createHash("sha256").update(input.bytes).digest("hex"), bytes: input.bytes.length,
+      sourceInvocationId: input.effectId ?? input.workId, digest: sha256Hex(input.bytes), bytes: input.bytes.length,
       mediaType: "text/plain", expiresAtMs: now() + BACKGROUND_SCHEDULER_LIMITS.outputHandleTtlMs, operation: "read-result-range" };
     await custody.put(record.handle, input.bytes, record);
     return record;
@@ -898,7 +899,7 @@ describe("M10-S07/G01 fork and service gates", () => {
   it.skipIf(process.platform !== "win32")("refuses a pre-existing service job directory without overwriting it", async () => {
     const probe = mkdtempSync(join(realpathSync(tmpdir()), "m10-service-duplicate-"));
     const workId = randomUUID();
-    const jobName = `GenV1-M10-${createHash("sha256").update(workId).digest("hex").slice(0, 32)}`;
+    const jobName = `GenV1-M10-${sha256Hex(workId).slice(0, 32)}`;
     try {
       const occupied = join(probe, "jobs", jobName);
       mkdirSync(occupied, { recursive: true });
@@ -3079,7 +3080,7 @@ describe("M10-T01 canonical output custody reproduction (#2014)", () => {
     expect(handle).toMatch(HANDLE);
     const custody = await openContextResultCustody(f.store.dataDir);
     const record = await custody.getRecord!(handle);
-    expect(record?.digest).toBe(createHash("sha256").update("head\ntail-after-exit").digest("hex"));
+    expect(record?.digest).toBe(sha256Hex("head\ntail-after-exit"));
   });
 
   it("denies output reads once the owner binding drifts (run, epoch, account)", async () => {
@@ -3115,7 +3116,7 @@ describe("M10-T01 canonical output custody reproduction (#2014)", () => {
     // Canonical M04 shape: UUID handle accepted by context_result_read and
     // resolvable through the private custody vault, digest over retained bytes.
     expect(record?.handle).toMatch(HANDLE);
-    expect(record?.digest).toBe(createHash("sha256").update(bytes).digest("hex"));
+    expect(record?.digest).toBe(sha256Hex(bytes));
     expect(record?.owner).toMatchObject({ workspaceId: JSON.stringify(["ws-1", "proj-1"]), accountId: "acct-1" });
     expect(contextResultReadArgs.safeParse({ handle: record!.handle, offset: 0, length: 1 }).success).toBe(true);
     const custody = await openContextResultCustody(f.store.dataDir);
