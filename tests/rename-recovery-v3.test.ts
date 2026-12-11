@@ -3,7 +3,6 @@ import {it,expect,afterEach,vi} from 'vitest';
 import {writeFileSync,readFileSync,readdirSync,existsSync,mkdirSync,renameSync,symlinkSync,unlinkSync,watch} from 'node:fs';
 
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {sha256Hex as sha} from '../packages/core/hash.ts';
 import {pathToFileURL} from 'node:url';
 import {CodeIntelligence,type LanguageServerAdapter,type LspWorkspaceEdit} from '../packages/core/code-intelligence.ts';
@@ -506,7 +505,7 @@ it('recovery reconciles durable dispositions without rewriting unchanged files',
  const planId=randomUUID();
  const dir=join(journal,'code-intelligence','rename',planId);
  mkdirSync(dir,{recursive:true});
- const preimage=createHash('sha256').update(aText).digest('hex');
+ const preimage=sha(aText);
  // A journal whose apply never reached a write: every path still holds its preimage.
  writeFileSync(join(dir,'journal.json'),JSON.stringify({planId,workspaceIdentity:'w-test',resolved:false,
   entries:[{path:a,preimage,postimage:null,backup:join(dir,'backup-none'),disposition:'Unchanged'}]}));

@@ -2,7 +2,7 @@ import {useCallback,useEffect,useLayoutEffect,useRef,useState} from 'react';
 import { storageKeyFor, readJson, writeJson } from './local-store';
 import {pluginCatalogResponseSchema,pluginFrameBootstrapResponseSchema,type PluginCatalogResponse,pluginSurfaceSchema,type PluginManifest,type PluginSurface,type PluginWorkspaceContribution} from '../../../packages/plugins/contracts';
 import {parsePluginFrameRequest,pluginFrameReply,pluginFrameSource,pluginWindowOperation} from '../../../packages/plugins/frame-protocol';
-import {authenticated,csrfToken,read} from './api';
+import {authenticated,csrfToken,read,getJson} from './api';
 import {checkedResponse} from './response-validation';
 import {DesktopWindowActions,useDesktop,useDesktopCloseGuard} from './desktop-context';
 import {toast} from '../../../packages/ui-shell/Toast';
@@ -136,7 +136,7 @@ function PluginFrameBody({plugin,theme,active=true,surface,workspace,projectColo
   const recovery=error||(bootstrapStalled?'This plug-in view is taking longer to connect. Reload the plug-in if it does not recover. Saved work is retained.':'');
   return <section className="plugin-workspace" aria-label={workspace?.title??plugin.name} hidden={!active}>{!surface&&!workspace&&<header className="workspace-header plugin-native-header"><strong>{plugin.name}</strong><DesktopWindowActions/></header>}{recovery&&<p className="notice" role="alert">{recovery}{revoked.current||bootstrapStalled?<button className="quiet" onClick={reload}>Reload plug-in</button>:<><button className="quiet" onClick={()=>bridge.current?.postMessage({type:'gen.plugin.retry-saves',session})}>Retry saving drafts</button><button className="quiet" onClick={()=>setError('')}>Dismiss</button></>}</p>}{listenerReady&&<iframe ref={(element)=>{frame.current=element;if(element&&disconnect.current)disconnect.current.frame=element;}} src={source} title={workspace?.title??plugin.name} sandbox="allow-scripts" referrerPolicy="no-referrer" onLoad={frameLoad}/>}</section>;
 }
-export function usePluginCatalog(enabled=true){const [catalog,setCatalog]=useState<PluginCatalogResponse>({plugins:[]});const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0);useEffect(()=>{if(!enabled)return;let active=true;void authenticated(()=>fetch('/api/plugins',{credentials:'same-origin',cache:'no-store'})).then(read<unknown>).then(value=>checkedResponse(pluginCatalogResponseSchema,value,'Invalid plug-in catalog')).then(value=>{if(active){setCatalog(value);setLoaded(true);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[enabled,attempt]);const retry=useCallback(()=>{setLoaded(false);setFailed(false);setAttempt(value=>value+1);},[]);return {...catalog,loaded,failed,retry};}
+export function usePluginCatalog(enabled=true){const [catalog,setCatalog]=useState<PluginCatalogResponse>({plugins:[]});const [loaded,setLoaded]=useState(false),[failed,setFailed]=useState(false),[attempt,setAttempt]=useState(0);useEffect(()=>{if(!enabled)return;let active=true;void getJson<unknown>('/api/plugins').then(value=>checkedResponse(pluginCatalogResponseSchema,value,'Invalid plug-in catalog')).then(value=>{if(active){setCatalog(value);setLoaded(true);setFailed(false);}}).catch(()=>{if(active)setFailed(true);});return()=>{active=false;};},[enabled,attempt]);const retry=useCallback(()=>{setLoaded(false);setFailed(false);setAttempt(value=>value+1);},[]);return {...catalog,loaded,failed,retry};}
 
 const announcedCatalogErrors = new Set<string>();
 

@@ -2,7 +2,7 @@ import {mkdir,readdir,lstat,writeFile} from 'node:fs/promises';
 import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
-import {sha256Json as sha256} from '../core/hash.ts';
+import {sha256Hex,sha256Json as sha256} from '../core/hash.ts';
 import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
@@ -187,7 +187,7 @@ async function scopedCodingTargetEvidence(store:Store,grant:ResourceGrant,thread
  if(agentFilePolicyMatchers(store,projectId).denies(path))return undefined;
  try{
   const {bytes}=await readResourceGrant(grant,store.dataDir,path,64*1024,new AbortController().signal);
-  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),fileSha256=createHash('sha256').update(bytes).digest('hex');
+  const text=new TextDecoder('utf-8',{fatal:true}).decode(bytes),fileSha256=sha256Hex(bytes);
   const serialized=JSON.stringify({path,sha256:fileSha256,text});
   if(Buffer.byteLength(serialized)>72*1024)return undefined;
   await writeEvidenceProvenance(store,'scoped-coding-target',serialized,{path,sha256:fileSha256});

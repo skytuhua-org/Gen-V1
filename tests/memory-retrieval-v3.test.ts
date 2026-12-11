@@ -1,12 +1,12 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { existsSync } from 'node:fs';
-import { createHash } from 'node:crypto';
 import { memoryRecallV1Schema, type MemoryAccess, type MemoryItemV1, type MemorySourceRefV1, type MemoryTombstoneV1, type StoredMemory } from '../packages/contracts/project-memory.ts';
 import type { LexicalRecallInput, MemoryProviderRequest, ProviderRecallInput } from '../packages/core/memory-retrieval.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const access: MemoryAccess = { profileId: 'profile-1', projectId: 'project-1', projectIdentity: 'a'.repeat(64), threadId: 'thread-1', accountId: 'account-1', bindingDigest: 'b'.repeat(64) };
 const now = Date.parse('2026-11-15T10:00:00.000Z');
-const ref = (id: string): MemorySourceRefV1 => ({ ownerThreadId: access.threadId, sourceKind: 'MESSAGE', sourceId: id, sourceRevision: 'revision-1', capturedSeq: 1, digest: createHash('sha256').update(id).digest('hex'), observedStatus: 'REPORTED' });
+const ref = (id: string): MemorySourceRefV1 => ({ ownerThreadId: access.threadId, sourceKind: 'MESSAGE', sourceId: id, sourceRevision: 'revision-1', capturedSeq: 1, digest: sha256Hex(id), observedStatus: 'REPORTED' });
 function memory(id: string, text = 'Parser.parse preserves project constraints.', patch: Partial<MemoryItemV1> = {}, owner: Partial<StoredMemory> = {}): StoredMemory {
   return { profileId: access.profileId, projectId: access.projectId, accountId: access.accountId, lastUsedAt: null,
     item: { id, projectIdentity: access.projectIdentity, scope: 'PROJECT', kind: 'FACT', text, revision: 1, state: 'ACCEPTED', sourceRefs: [ref(id)], assertedBy: { kind: 'AGENT', id: 'agent-1' }, observedAt: '2026-11-14T10:00:00.000Z', expiresAt: null, supersedes: [], sensitivity: 'NORMAL', reviewDecision: { action: 'ACCEPT', userId: 'user-1', at: '2026-11-14T10:00:00.000Z' }, ...patch }, ...owner };

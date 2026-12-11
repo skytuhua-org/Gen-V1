@@ -1,8 +1,8 @@
-import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { canonicalJson, packageQualityEvidence, type QualityEvidenceCase, type QualityEvidenceRow, type QualityEvidenceSlot } from '../evals/token-efficiency/quality-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const hex = (value: string) => sha256Hex(value);
 
 function task(id = 'case-one'): QualityEvidenceCase {
   return {
@@ -222,6 +222,6 @@ describe('blind quality evidence packaging', () => {
     expect(Object.keys(left.blindPackages)).toEqual([...Object.keys(left.blindPackages)].sort());
     expect(right.blindPackages).toEqual(left.blindPackages);
     const artifact = Object.values(left.blindPackages)[0] as { artifact: unknown; artifactDigest: string };
-    expect(artifact.artifactDigest).toBe(createHash('sha256').update(canonicalJson(artifact.artifact)).digest('hex'));
+    expect(artifact.artifactDigest).toBe(sha256Hex(canonicalJson(artifact.artifact)));
   });
 });

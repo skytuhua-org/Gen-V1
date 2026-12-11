@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { HarnessError } from "../contracts/index.ts";
 import { Store } from "../storage/store.ts";
+import { checkedDurableState, parseDurableStateJson } from "../storage/durable-rows.ts";
 import {
   occurrenceKeyForEvent,
   occurrenceKeyForTime,
@@ -52,15 +53,8 @@ export type WakeupAdmission = z.infer<typeof admissionSchema>;
 export function invalidSchedulerState(): never {
   throw new HarnessError("BACKGROUND_STORE_INVALID", "Durable background scheduler state is invalid.");
 }
-export function parseSchedulerState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidSchedulerState();
-  return parsed.data;
-}
-export function parseSchedulerJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidSchedulerState(); }
-}
+export const parseSchedulerState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidSchedulerState);
+export const parseSchedulerJson = (body: string): unknown => parseDurableStateJson(body, invalidSchedulerState);
 export function checkedOccurrence(value: unknown): BackgroundOccurrenceV1 {
   const occurrence = parseSchedulerState(backgroundOccurrenceV1Schema, value);
   const canonicalKey = occurrence.hostEventId !== null && occurrence.scheduledDueAtMs === null

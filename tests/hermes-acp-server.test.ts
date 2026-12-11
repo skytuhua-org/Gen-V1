@@ -1,11 +1,11 @@
 import {afterEach,expect,it,vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import {PassThrough} from 'node:stream';
 import {createServer,type IncomingMessage,type Server,type ServerResponse} from 'node:http';
 import {createHermesAcpServer} from '../packages/runtime-hermes/acp-server.ts';
 import {MODEL_ONLY_MAX_WIRE_BYTES} from '../packages/runtime/model-only.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const finalFrame=(content:string,extra:Record<string,unknown>={})=>({type:'final',contentBytes:Buffer.byteLength(content),contentSha256:createHash('sha256').update(content,'utf8').digest('hex'),...extra});
+const finalFrame=(content:string,extra:Record<string,unknown>={})=>({type:'final',contentBytes:Buffer.byteLength(content),contentSha256:sha256Hex(content),...extra});
 const owned:Server[]=[];afterEach(async()=>{for(const server of owned.splice(0)){server.closeAllConnections();await new Promise<void>(done=>server.close(()=>done()));}});
 async function broker(handle:(request:IncomingMessage,response:ServerResponse)=>void){const server=createServer(handle);owned.push(server);await new Promise<void>(done=>server.listen(0,'127.0.0.1',done));return`http://127.0.0.1:${(server.address() as {port:number}).port}/model`;}
 function client(url:string){const input=new PassThrough(),output=new PassThrough(),messages:{id?:unknown;method?:string;params:{update?:unknown};result:Record<string,unknown>;error:{code?:number;data?:unknown}}[]=[];let pending='';output.setEncoding('utf8');output.on('data',chunk=>{pending+=chunk;let newline:number;while((newline=pending.indexOf('\n'))>=0){messages.push(JSON.parse(pending.slice(0,newline)));pending=pending.slice(newline+1);}});const server=createHermesAcpServer({input,output,brokerUrl:url,jobKey:'owned-job-key-1234567890',modelId:'openai/model'});let id=0;return{input,messages,server,async request(method:string,params:unknown){const current=++id;input.write(JSON.stringify({jsonrpc:'2.0',id:current,method,params})+'\n');await vi.waitFor(()=>expect(messages.some(message=>message.id===current)).toBe(true));return messages.find(message=>message.id===current)!;}};}

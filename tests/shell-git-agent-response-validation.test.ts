@@ -4,11 +4,16 @@ import {AgentInputTicketSchema} from '../packages/contracts/agent-input.ts';
 import {GitHistoryCommitDetailSchema,GitHistoryPageSchema,GitHistoryPatchSchema} from '../packages/contracts/code-review.ts';
 import {gitSyncResultSchema} from '../packages/contracts/workspace-sync.ts';
 
-vi.mock('../apps/web/src/api',()=>({
- authenticated:(action:()=>unknown)=>action(),
- command:vi.fn(),
- read:async(response:Response)=>response.json(),
-}));
+vi.mock('../apps/web/src/api',()=>{
+ const read=async(response:Response)=>response.json();
+ return {
+  authenticated:(action:()=>unknown)=>action(),
+  command:vi.fn(),
+  read,
+  getJson:(url:string,signal?:AbortSignal)=>fetch(url,{credentials:'same-origin',cache:'no-store',...(signal?{signal}:{})}).then(read),
+  postJson:(url:string,body:unknown={},signal?:AbortSignal)=>fetch(url,{method:'POST',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':'csrf'},body:JSON.stringify(body),...(signal?{signal}:{})}).then(read),
+ };
+});
 
 afterEach(()=>vi.unstubAllGlobals());
 

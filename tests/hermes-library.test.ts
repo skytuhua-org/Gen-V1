@@ -2,13 +2,13 @@ import {afterEach,expect,it,vi} from 'vitest';
 import {mkdtemp,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {Store} from '../packages/storage/store.ts';
 import {applySkillOperations} from '../packages/core/skills.ts';
 import {HermesSourceLibrary,type HermesLibrarySource} from '../packages/runtime-hermes/library.ts';
 import {HarnessError} from '../packages/contracts/index.ts';
 import {harnessCatalog} from '../packages/skill-catalog/adapters.ts';
 import {SkillCatalogRepository} from '../packages/skill-catalog/repository.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 type SkillVersion = { id: string; skill?: string; action?: unknown; actor?: string; ts?: string; before?: unknown[]; after?: unknown[] };
 type SkillRecord = { name: string; description: string; category?: string; document: string; content?: string | null; frontmatter?: { name?: string }; files: string[]; fileHashes: Record<string, string>; usage: Record<string, unknown>; versions: SkillVersion[]; support?: string };
@@ -143,7 +143,7 @@ it('does not acknowledge a pending command when its source record is missing',as
 });
 
 // The source boundary returns detached DTOs, as JSONL does, with actual raw hashes.
-const sha=(value:string)=>createHash('sha256').update(value).digest('hex');
+const sha=(value:string)=>sha256Hex(value);
 const packageRecord=(label:string,name='procedure')=>{
  const document=`---\nname: ${name}\ndescription: Description ${label}\n---\n\nBody ${label}\n`,support=`Support ${label}\n`;
  return{name,description:`Description ${label}`,category:'general',document,content:`Body ${label}\n`,files:['SKILL.md','references/help.md'],fileHashes:{'SKILL.md':sha(document),'references/help.md':sha(support)},usage:{state:'active'},versions:[{id:`tip-${label}`,ts:'2026-11-01T00:00:00Z',actor:'user',action:'patch',skill:name}],support};

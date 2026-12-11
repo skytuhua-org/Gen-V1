@@ -1,4 +1,5 @@
 import { createContext, useContext, useEffect, useMemo, useSyncExternalStore, type ReactNode } from 'react';
+import { drainBoundedBody } from './bounded-stream';
 import { storageKeys, readString, writeString, writeJson, remove, keysWithPrefix } from './local-store';
 import { useStateStore } from '@json-render/react';
 import type { ResourceGrant } from '../../../packages/contracts';
@@ -57,10 +58,7 @@ export async function fetchSignaturePng(resourceId: string, signal?: AbortSignal
   const response = await getResourceContent(resourceId, '', boundedSignal);
   if (!response.ok || !response.body) throw new Error('The signature PNG is no longer available. Upload it again.');
   if (Number(response.headers.get('content-length')) > MAX_SIGNATURE_PNG_BYTES) { await response.body.cancel(); throw new Error('The signature PNG exceeds 512 KiB.'); }
-  const reader = response.body.getReader(), chunks: Uint8Array[] = []; let size = 0;
-  try { while (true) { const part = await reader.read(); if (part.done) break; size += part.value.length; if (size > MAX_SIGNATURE_PNG_BYTES) throw new Error('The signature PNG exceeds 512 KiB.'); chunks.push(part.value); } }
-  catch (error) { await reader.cancel().catch(() => {}); throw error; } finally { reader.releaseLock(); }
-  const bytes = new Uint8Array(size); let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length; }
+  const bytes = await drainBoundedBody(response.body, MAX_SIGNATURE_PNG_BYTES, () => new Error('The signature PNG exceeds 512 KiB.'));
   validateSignaturePng(bytes); return bytes;
   } finally { clearTimeout(timer); }
 }

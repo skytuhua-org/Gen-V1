@@ -1,7 +1,7 @@
 import {test,expect,type Page} from '@playwright/test';
-import {createHash} from 'node:crypto';
 import {readFile,writeFile} from 'node:fs/promises';
 import {cpus,platform,release,totalmem} from 'node:os';
+import { sha256Hex } from '../../packages/core/hash.ts';
 // A trace snapshots every mounted row. Keep both renderer conditions free of
 // that measurement overhead; assertion failures still retain logs and context.
 test.use({trace:'off'});
@@ -377,7 +377,7 @@ test('M15 measures paired controlled renderer latency with 100,000 retained line
     hardware:{platform:platform(),release:release(),cpu:cpus()[0]?.model,logicalCpus:cpus().length,totalMemoryBytes:totalmem()},
     runtime:{node:process.version,browser:page.context().browser()?.version(),viewport:page.viewportSize(),headless:true,build:'Vite development fixture with React development runtime'},
     fixture:{messageMetadata:10_000,tasks:500,retainedOutputLines:100_000},
-    sourceDigests:Object.fromEntries(await Promise.all(files.map(async path => [path,createHash('sha256').update(await readFile(path)).digest('hex')]))),
+    sourceDigests:Object.fromEntries(await Promise.all(files.map(async path => [path,sha256Hex(await readFile(path))]))),
     measurements, acceptance:{candidateP95Under100ms:measurements.windowed.p95Ms<100,candidateMountedRowsAtMost300:measurements.windowed.mountedRows<=300},
   };
   const body = JSON.stringify(report,null,2)+'\n';

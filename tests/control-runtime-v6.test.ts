@@ -4,7 +4,6 @@ import { existsSync } from 'node:fs';
 import { mkdir } from 'node:fs/promises';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { createHash } from 'node:crypto';
 import { Store } from '../packages/storage/store.ts';
 import { BrowserConsentHost, ControlDriverRegistry } from '../packages/core/browser-consent.ts';
 import { ControlRuntime } from '../packages/core/control-runtime.ts';
@@ -14,6 +13,7 @@ import { HarnessError } from '../packages/contracts/index.ts';
 import type { ControlDriverOperations } from '../packages/core/desktop-control.ts';
 import { CONTROL_GRANT_TTL_MS, type ControlDriverRegistrationV1, type ControlTargetIdentityV1 } from '../packages/contracts/interactive-control.ts';
 import type { ToolOwner } from '../packages/contracts/tool-effects.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 vi.mock('node:fs/promises', async (importOriginal) => {
   const fs = await importOriginal<typeof import('node:fs/promises')>();
@@ -102,7 +102,7 @@ describe('M16 ControlRuntime host ownership', () => {
     const { capture, artifactRef } = await runtime.capture(owner.threadId);
     const absolute = join(dir, artifactRef);
     expect(existsSync(absolute)).toBe(true);
-    expect(createHash('sha256').update(readFileSync(absolute)).digest('hex')).toBe(capture.sha256);
+    expect(sha256Hex(readFileSync(absolute))).toBe(capture.sha256);
     expect(store.get('controlCapture', capture.artifactId)).toMatchObject({ artifactRef, sha256: capture.sha256 });
     expect(grant.target).toEqual(target);
   });
