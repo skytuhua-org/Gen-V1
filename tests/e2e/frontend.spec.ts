@@ -273,8 +273,9 @@ test('settings inventory is searchable across all sections and unavailable capab
   }
   await expect(settings.getByRole('tab', { name: 'Browser', exact: true })).toHaveCount(0);
   await settings.getByRole('searchbox', { name: 'Search all settings' }).fill('shortcut');
-  await expect(settings.getByText('Send shortcut', { exact: true })).toBeVisible();
-  await settings.getByRole('button', { name: /^Send shortcut/ }).click();
+  const sendShortcutResult = settings.getByRole('button', { name: /^Send shortcut/ });
+  await expect(sendShortcutResult).toBeVisible();
+  await sendShortcutResult.click();
   await expect(settings.getByRole('searchbox', { name: 'Search all settings' })).toHaveValue('');
   await expect(settings.locator('[data-setting-id="send-shortcut"]')).toBeVisible();
   await expect(settings.getByRole('combobox', { name: 'Send shortcut', exact: true })).toBeFocused();
@@ -1243,7 +1244,7 @@ test('long conversations restore reading positions and follow the tail only near
   const position = await scroller.evaluate(el => el.scrollTop);
   state.snapshot.messages.push({ id: 'new-tail', threadId: 'one', role: 'assistant', content: 'New assistant update', createdAt: timestamp, runId: null }); state.snapshot.seq += 10; await emit(page, state.snapshot.seq);
   await expect(page.getByRole('button', { name: 'Jump to latest' })).toBeVisible(); expect(await scroller.evaluate(el => el.scrollTop)).toBeCloseTo(position, -1);
-  await expect(page.locator('div[aria-live="polite"]')).toContainText('New');
+  await expect(page.getByText('New conversation updates available.',{exact:true})).toHaveText('New conversation updates available.');
   await page.getByRole('button', { name: 'Second task Ready' }).click(); await page.getByRole('button', { name: 'First task Ready' }).click();
   expect(await scroller.evaluate(el => el.scrollTop)).toBeCloseTo(position, -1);
   await page.getByRole('button', { name: 'Jump to latest' }).click();
@@ -1263,9 +1264,14 @@ test('empty workspace, unavailable models, system theme, recovery and navigation
   await page.locator('.empty-workspace-setup li').filter({ hasText: 'Connect a model' }).getByRole('button', { name: 'Connect', exact: true }).click();
   await page.getByRole('dialog', {name:'Settings',exact:true}).getByText('Connect from a terminal',{exact:true}).click();
   await expect(page.getByText('pnpm agent:login --provider openai', { exact: true })).toBeVisible();
-  await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await page.getByRole('dialog', { name: 'Settings', exact: true }).getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light'); await page.keyboard.press('Escape');
-  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+  const settings = page.getByRole('dialog', { name: 'Settings', exact: true });
+  await settings.getByRole('tab', { name: 'Appearance', exact: true }).click(); await page.getByRole('combobox', { name: 'Color scheme', exact: true }).click(); await page.getByRole('option', { name: 'Light', exact: true }).click(); await settings.getByRole('button', { name: 'Apply', exact: true }).click(); await expect.poll(() => state.snapshot.settings.theme).toBe('light');
+  // Apply is asynchronous. Waiting for the accepted disabled state keeps the
+  // first Escape from racing the intentional unsaved-appearance leave guard.
+  await expect(settings.getByRole('button', { name: 'Apply', exact: true })).toBeDisabled();
   await page.keyboard.press('Escape');
+  await expect(settings).toBeHidden();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
   await page.getByRole('button', { name: 'New thread', exact: false }).click();
   await page.getByRole('dialog', { name: 'Select project', exact: true }).getByRole('option', { name: 'No project', exact: true }).click();
   await page.locator('.sidebar-thread-row', {has: page.getByRole('button', {name: 'Options for New thread', exact: true})}).hover();
@@ -1655,7 +1661,7 @@ test('sidebar thread search completes a keyboard loop without leaking Escape', a
   const second = page.getByRole('button', { name: 'Second task Ready' });
 
   await input.fill('quiet');
-  await page.getByRole('textbox', { name: 'Message', exact: true }).click();
+  await page.getByRole('button', { name: 'New thread', exact: true }).focus();
   await page.keyboard.press('Control+k');
   await expect(input).toBeFocused();
   await page.keyboard.type('x');
@@ -1682,6 +1688,11 @@ test('sidebar thread search completes a keyboard loop without leaking Escape', a
   await page.keyboard.press('Enter');
   await expect(second).toHaveAttribute('aria-current', 'page');
 
+  const details = page.getByRole('dialog', { name: 'Thread details: Second task', exact: true });
+  await expect(details).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(details).toHaveCount(0);
+  await expect(second).toBeFocused();
   await page.keyboard.press('Escape');
   await expect(input).toBeFocused();
   await input.fill('task');

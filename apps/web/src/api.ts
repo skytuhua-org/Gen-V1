@@ -67,7 +67,15 @@ const widgetMountSchema = z.object({
   token: nonEmpty, mountId: nonEmpty, revision: z.number().int().nonnegative(),
 });
 const credentialMetadataSchema = z.object({ present: z.boolean(), version: z.number().int().nonnegative(), expiresAt: z.number().nullable() });
-const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty });
+const nullableFinite = z.number().finite().nullable();
+const composerPredictionUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerPredictionSchema = z.object({ suggestion: z.string().nullable(), replyId: nonEmpty, modelId: nonEmpty, usage: composerPredictionUsageSchema.optional() });
+export const postJson = <T>(url: string, body: unknown = {}, signal?: AbortSignal) =>
+  authenticated(() => fetch(url, { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(body), ...(signal ? { signal } : {}) })).then(read<T>);
+
+export type ComposerPredictionResult = z.infer<typeof composerPredictionSchema>;
 const modelInfoSchema = z.object({ id: nonEmpty, provider: nonEmpty, name: nonEmpty, thinkingLevels: z.array(z.string()).optional() });
 const modelsResponseSchema = z.object({ models: z.array(modelInfoSchema), error: z.string().optional() });
 const resourceTreeSchema = z.object({
@@ -75,13 +83,12 @@ const resourceTreeSchema = z.object({
   entries: z.array(z.object({ name: z.string(), path: z.string(), kind: z.enum(['file', 'directory']), bytes: z.number() })),
   truncated: z.boolean(),
 });
-const messageSchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable() });
+const messageSchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty, role: z.enum(['user', 'assistant', 'activity']), content: z.string(), createdAt: z.string(), runId: z.string().nullable(), activityKind: z.string().optional() });
 const threadMessagesSchema = z.object({ messages: z.array(messageSchema), truncated: z.number() });
 const threadSearchSchema = z.object({ threadIds: z.array(nonEmpty) });
 const shellSettingsSchema = z.object({ theme: z.enum(['light', 'dark', 'system']), preferences: z.record(z.string(), z.unknown()).optional(), flags: z.record(z.string(), z.boolean()).optional() });
 const snapshotEntitySchema = z.looseObject({ id: nonEmpty });
 const snapshotThreadEntitySchema = z.looseObject({ id: nonEmpty, threadId: nonEmpty });
-const nullableFinite = z.number().finite().nullable();
 const snapshotUsageSchema = z.looseObject({
   // Durable pre-ledger usage rows may carry only the counters they originally
   // recorded. Validate every field that is present without requiring fields
@@ -168,12 +175,16 @@ export function commandIdentity() {
 
 export const getSnapshot = () => authenticated(() => fetch('/api/snapshot', { credentials: 'same-origin', cache: 'no-store' })).then(async response => parseResponse(snapshotSchema, await read<unknown>(response)) as unknown as Snapshot);
 export const getShellSettings = () => authenticated(() => fetch('/api/shell-settings', { credentials: 'same-origin', cache: 'no-store' })).then(readSchema(shellSettingsSchema)) as Promise<Pick<Snapshot['settings'],'theme'|'preferences'> & { flags?: Record<string, boolean> }>;
-export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal) {
+export function getComposerPrediction(input: { threadId: string; replyId: string; modelId: string }, signal: AbortSignal): Promise<ComposerPredictionResult> {
   return authenticated(() => fetch('/api/composer-prediction', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerPredictionSchema));
 }
-const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: z.boolean() });
+const composerEnhanceUsageSchema = z.object({
+  inputTokens: nullableFinite.optional(), outputTokens: nullableFinite.optional(), cacheReadTokens: nullableFinite.optional(), cacheWriteTokens: nullableFinite.optional(), cost: nullableFinite.optional(),
+});
+const composerEnhanceSchema = z.object({ draft: z.string(), usedProjectContext: z.boolean(), usage: composerEnhanceUsageSchema.optional() });
+export type ComposerEnhanceResult = z.infer<typeof composerEnhanceSchema>;
 export interface ComposerEnhanceInput { draft: string; target: { kind: 'thread'; threadId: string; modelId?: string } | { kind: 'new'; modelId: string } }
-export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<{ draft: string; usedProjectContext: boolean }> {
+export function postComposerEnhance(input: ComposerEnhanceInput, signal: AbortSignal): Promise<ComposerEnhanceResult> {
   return authenticated(() => fetch('/api/composer-enhance', { method: 'POST', credentials: 'same-origin', signal, headers: { 'Content-Type': 'application/json', 'x-harness-csrf': csrfToken }, body: JSON.stringify(input) })).then(readSchema(composerEnhanceSchema));
 }
 export const getSkill=(name:string,options:{path?:string;revision?:number;versionOffset?:number;includeInactive?:boolean}={})=>{const query=new URLSearchParams(Object.entries(options).filter(([,value])=>value!==undefined).map(([key,value])=>[key,String(value)])).toString();return authenticated(()=>fetch(`/api/skills/${encodeURIComponent(name)}${query?'?'+query:''}`,{credentials:'same-origin',cache:'no-store'})).then(readSchema(skillDetailResponseSchema)).then(value=>value as SkillDetail);};

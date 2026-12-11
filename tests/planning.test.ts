@@ -123,6 +123,11 @@ it('pins auxiliary readers to the parent account before asynchronous runtime cre
  try{expect(x.children[0].input).toMatchObject({accountId,modelId:'openai/model'});}finally{x.event(0,'settled');await pending;}
 });
 
+it('marks auxiliary reader inputs with the planning-child tool profile',async()=>{
+ const x=setup(),pending=x.coordinator.delegate(x.ctx,{commandId:'child-tool-profile',tasks:x.tasks()},x.controller.signal);await x.waitStarted();
+ try{expect(x.children[0].input).toMatchObject({toolProfile:'planning_child'});}finally{x.event(0,'settled');await pending;}
+});
+
 it('retains auxiliary account use after parent revocation until native cancellation completes',async()=>{
  const x=setup(),parent=x.store.get<Thread>('thread',x.ctx.threadId)!,factory=x.hooks.runtimeFactory!;let release!:()=>void;const gate=new Promise<void>(done=>{release=done;});
  x.store.internal('fixture.provider',parent.id,()=>x.store.put('thread',parent.id,parent.id,{...parent,modelId:'openai/model'}));
@@ -255,8 +260,8 @@ describe('durable plan and real auxiliary jobs', () => {
 
   it('streams bounded usage and does not complete the parent task', async () => {
     const x = setup(); const promise = x.coordinator.delegate(x.ctx, { commandId: 'usage', tasks: x.tasks() }, x.controller.signal); await x.waitStarted();
-    x.event(0, 'usage', { usage: { inputTokens: 12, outputTokens: 3, cost: null, sessionPercent: null } });
-    expect(x.coordinator.inspect(x.ctx.threadId)!.value.agents[0].usage).toMatchObject({ inputTokens: 12, outputTokens: 3, cost: null });
+    x.event(0, 'usage', { usage: { inputTokens: 12, outputTokens: 3, cacheReadTokens: 7, cacheWriteTokens: 2, cost: null, sessionPercent: null } });
+    expect(x.coordinator.inspect(x.ctx.threadId)!.value.agents[0].usage).toMatchObject({ inputTokens: 12, outputTokens: 3, cacheReadTokens: 7, cacheWriteTokens: 2, cost: null });
     x.event(0, 'settled'); await promise;
     expect(x.store.get<Thread>('thread', x.ctx.threadId)!.status).toBe('working');
     expect(x.store.get('finish', x.ctx.runId)).toBe(null);
@@ -293,9 +298,9 @@ describe('durable plan and real auxiliary jobs', () => {
 
   it('retains the final usage measurement even when intermediate events are coalesced', async () => {
     const x = setup(); const pending = x.coordinator.delegate(x.ctx, { commandId: 'final-usage', tasks: x.tasks() }, x.controller.signal); await x.waitStarted();
-    x.event(0, 'usage', { usage: { inputTokens: 10, outputTokens: 2 } });
-    x.event(0, 'usage', { usage: { inputTokens: 20, outputTokens: 8 } }); x.event(0, 'settled');
-    expect((await pending).jobs[0].usage).toMatchObject({ inputTokens: 20, outputTokens: 8 });
+    x.event(0, 'usage', { usage: { inputTokens: 10, outputTokens: 2, cacheReadTokens: 4, cacheWriteTokens: 1 } });
+    x.event(0, 'usage', { usage: { inputTokens: 20, outputTokens: 8, cacheReadTokens: 12, cacheWriteTokens: 3 } }); x.event(0, 'settled');
+    expect((await pending).jobs[0].usage).toMatchObject({ inputTokens: 20, outputTokens: 8, cacheReadTokens: 12, cacheWriteTokens: 3 });
   });
 
   it('cancels and disposes the exact child context after runtime failure', async () => {

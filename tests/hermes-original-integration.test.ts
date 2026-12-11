@@ -101,7 +101,7 @@ async function protectedOriginalCompaction(revokeDuringSummary:boolean) {
   }}),
  });
  const service=new Service(store,runtime,{requestContextEnabled:true});
- const {buildServer}=await import('../apps/server/server.ts'),app=await buildServer(service,{port:4317,dev:false});
+ const {buildServer}=await import('../apps/server/server.ts'),app=await buildServer(service,{port:4317,dev:true});
  let pending:Promise<unknown>|undefined;
  try{
   await service.recover();

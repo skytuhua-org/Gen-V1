@@ -6,16 +6,16 @@ Gen is a Windows x64 preview. Source features, published downloads and acceptanc
 
 ## What you can download
 
-The [v0.6.1 prerelease](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1) is the current published preview. It includes an unsigned Windows x64 installer and a SHA-256 checksum file. It is not a stable release.
+The [v0.6.5 prerelease](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.5) is the current published preview, published 2026-12-05. It includes an unsigned Windows x64 installer. It is not a stable release.
 
-The 0.6.4 and 0.6.5 source previews are not published stable installers. Use the source setup instructions to try changes made after the v0.6.1 prerelease. Release availability can change; check the [release list](https://github.com/skytuhua-org/Gen-V1/releases) before choosing an installer.
+The [v0.6.1 prerelease](https://github.com/skytuhua-org/Gen-V1/releases/tag/v0.6.1) is the earlier published preview. Use the source setup instructions to try changes made after the v0.6.5 prerelease. Release availability can change; check the [release list](https://github.com/skytuhua-org/Gen-V1/releases) before choosing an installer.
 
-<a id="unreleased-065-source"></a>
+<a id="065--2026-12-05"></a>
 
-## 0.6.5 — YYYY-MM-DD
+## 0.6.5 — 2026-12-05
 
-This source preview covers all changes since v0.6.1, including the 0.6.4 source
-preview. See the [grouped changelog](../../CHANGELOG.md#065--yyyy-mm-dd) and
+This published unsigned prerelease covers all changes since v0.6.1, including the 0.6.4 source
+preview. See the [grouped changelog](../../CHANGELOG.md#065--2026-12-05) and
 [visual workspace guide](../visual-workspace.md). Highlights include:
 
 Interim scope: see [Pending 0.6.5 freeze gates (not yet merged)](#pending-065-freeze-gates-not-yet-merged)

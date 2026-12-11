@@ -144,15 +144,15 @@ type DataFlagKey = (typeof DATA_FLAG_KEYS)[number];
 
 // Media flag set: subscription image generation in threads. Off until the
 // provider call path is proven on a real signed-in account (#1311 T01).
-export const MEDIA_FLAG_KEYS = ["media.imageGenerationV1"] as const;
-export type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
+const MEDIA_FLAG_KEYS = ["media.imageGenerationV1"] as const;
+type MediaFlagKey = (typeof MEDIA_FLAG_KEYS)[number];
 
 // Secret-scan flag set: pre-write scanning of every Gen-performed commit and
 // push for likely secrets, with user-bound approvals. Off until the scanner,
 // enforcement call sites and review sheet each land their own proof; no
 // milestone claims this key yet.
-export const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
-export type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
+const SECRET_SCAN_FLAG_KEYS = ["workspace.secretScanV1"] as const;
+type SecretScanFlagKey = (typeof SECRET_SCAN_FLAG_KEYS)[number];
 
 export type CapabilityFlagKey = M02FlagKey | M08FlagKey | M04FlagKey | M04CoreFlagKey | M05FlagKey | M09FlagKey | M11FlagKey | M14FlagKey | M15FlagKey | M10FlagKey | M16FlagKey | M13FlagKey | M17FlagKey | M12FlagKey | M18FlagKey | SecretScanFlagKey | PublishFlagKey | DataFlagKey | MediaFlagKey;
 

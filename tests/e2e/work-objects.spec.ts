@@ -416,11 +416,67 @@ test('failed submission keeps unsent copy, placements and exact failure status (
  await expect(card).toContainText('Moved (not sent)');
  await expect(page.getByRole('button',{name:'Send 1 card',exact:true})).toBeEnabled();
  await expect(page.getByText('fixture rejection',{exact:false})).toBeVisible();
+test('filtered-out trace selection hides detail, disables the action, and restores on clear',async({page})=>{
+ await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
+ await page.getByRole('treeitem',{name:'Parse document worker 170 ms status error',exact:true}).click();
+ await expect(page.locator('.trace-detail')).toBeVisible();
+ const action=page.getByRole('button',{name:'Ask about this step',exact:true});
+ await expect(action).toBeEnabled();
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('zzzz-no-match');
+ await expect(page.locator('.trace-detail')).toHaveCount(0);
+ await expect(page.getByRole('status').filter({hasText:'The selected step is hidden by the current filters. Clear the filters to inspect it.'})).toBeVisible();
+ await expect(action).toBeDisabled();
+ await expect(page.locator('.trace-waterfall .work-object-footer')).toContainText('Selected step hidden by filters.');
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');
+ await expect(page.locator('.trace-detail')).toBeVisible();
+ await expect(action).toBeEnabled();
+});
+
+test('filter and clear transitions of the trace detail region are instant, never animated',async({page})=>{
+ await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
+ await page.getByRole('treeitem',{name:'Parse document worker 170 ms status error',exact:true}).click();
+ await expect(page.locator('.trace-detail')).toBeVisible();
+ const shell=page.locator('.trace-waterfall .task-motion-region');
+ // settle into the fully open state before measuring
+ await expect.poll(()=>shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}))).toMatchObject({phase:'open'});
+ const openHeight=(await shell.evaluate(el=>el.getBoundingClientRect().height));
+ expect(openHeight).toBeGreaterThan(20);
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('zzzz-no-match');
+ const duringClose=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(duringClose.phase).toBe('closed');
+ expect(duringClose.height).toBe(0);
+ await page.waitForTimeout(60);
+ const afterClose=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(afterClose.phase).toBe('closed');
+ expect(afterClose.height).toBe(0);
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('');
+ const duringOpen=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(duringOpen.phase).toBe('open');
+ expect(duringOpen.height).toBeCloseTo(openHeight,0);
+ await page.waitForTimeout(60);
+ const afterOpen=await shell.evaluate(el=>({phase:el.getAttribute('data-motion-phase'),height:el.getBoundingClientRect().height}));
+ expect(afterOpen.phase).toBe('open');
+ expect(afterOpen.height).toBeCloseTo(openHeight,0);
+});
+
+test('trace selection hidden by non-empty filter results keeps footer precedence truthful',async({page})=>{
+ await fixture(page,'TraceWaterfall',suppliedTrace);await page.goto('/');
+ const footer=page.locator('.trace-waterfall .work-object-footer');
+ await expect(footer).toContainText('Select a step to inspect its timing.');
+ await page.getByRole('treeitem',{name:'Parse document worker 170 ms status error',exact:true}).click();
+ await expect(footer).toContainText('Times come from the trace record.');
+ await page.getByRole('searchbox',{name:'Filter spans',exact:true}).fill('legacy');
+ await expect(page.locator('.trace-filtered-selection')).toBeVisible();
+ await expect(page.getByRole('button',{name:'Ask about this step',exact:true})).toBeDisabled();
+ await expect(footer).toContainText('Selected step hidden by filters.');
+ await expect(footer).not.toContainText('Times come from the trace record.');
 });
 
 test('workflow cards expose exact speech-compatible accessible names (issue #4145 R1-R4)',async({page})=>{
  await fixture(page,'WorkflowBoard',suppliedBoard);await page.goto('/');
  for(const name of ['Runtime Keep retries ordered Mira','Security Bound document grants Jules','Docs Prepare migration notes Sam'])await expect(page.getByRole('button',{name,exact:true})).toBeVisible();
+ const initialAxe=await new AxeBuilder({page}).include('.workflow-board').analyze();
+ expect(initialAxe.violations.filter(violation=>violation.id==='label-content-name-mismatch')).toEqual([]);
  // Move without sending: exact moved name with visible punctuation form.
  const card=page.getByRole('button',{name:'Runtime Keep retries ordered Mira',exact:true});await card.click();await card.press('Alt+ArrowRight');
  await expect(page.getByRole('button',{name:'Runtime Keep retries ordered Mira Moved (not sent)',exact:true})).toBeFocused();
@@ -449,7 +505,7 @@ test('architecture nodes expose exact kind-label speech-compatible names (issue 
 });
 
 test('two identical trace artifacts produce zero duplicate ids and resolvable references (issue #4145 R8)',async({page})=>{
- const snapshot=taskFixture({root:'view',elements:{view:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
+ const snapshot=taskFixture({root:'view',elements:{view:{type:'Stack',props:{gap:'md'},children:['first','second']},first:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'view'}},second:{type:'TraceWaterfall',props:{dataBinding:'data',stateKey:'second'}}} } as TaskSpec,{data:suppliedTrace},{});
  await serveTaskFixture(page,snapshot);await page.goto('/');
  const result=await page.evaluate(()=>{
   const ids=[...document.querySelectorAll('[id]')].map(node=>node.id);

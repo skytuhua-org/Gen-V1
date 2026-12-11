@@ -9,7 +9,7 @@ import { ReplyContents } from './ReplyContents';
 import { Modal } from '../../../packages/ui-shell/Modal';
 import { ErrorState } from '../../../packages/ui-shell/Feedback';
 
-export const messageOf = (error: unknown) => error instanceof Error ? error.message : 'The request could not be completed.';
+export { messageOf } from '../../../packages/ui-shell/format-utils';
 
 type SettingsComponent = typeof import('./Settings').Settings;
 let loadedSettings: SettingsComponent | undefined;

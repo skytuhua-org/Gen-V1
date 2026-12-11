@@ -8,6 +8,7 @@ import {ENHANCE_LIMITS} from '../packages/core/composer-enhance.ts';
 import {Store} from '../packages/storage/store.ts';
 import {buildServer} from '../apps/server/server.ts';
 import type {ResourceGrant,RuntimeAdapter,RuntimeCallbacks,StartRun,Thread} from '../packages/contracts/index.ts';
+import {modelOnlyTransportSessionId} from '../packages/runtime/model-only.ts';
 
 const custody=vi.hoisted(()=>({active:0,readOnly:0,readOnlyCalls:0}));
 // Portable custody stand-in: real native guards have dedicated win32 cases.
@@ -39,9 +40,10 @@ it('rewrites a draft for a bound thread without touching store, outbox or native
  const x=await fixture(),run=await x.start(),threadId=x.settle(run),sequence=x.store.sequence;
  const result=x.service.composerEnhance({draft:'make it formal',target:{kind:'thread',threadId}});
  await vi.waitFor(()=>expect(x.enhancements[0]?.starts).toHaveLength(1));
- const request=x.enhancements[0].starts[0];expect(request.sessionPath).toBeNull();expect(request.resources).toEqual([]);expect(request.modelId).toBe('openai/prediction-test');expect(request.prompt).toContain('make it formal');
+ const request=x.enhancements[0].starts[0];expect(request.sessionPath).toBeNull();expect(request.resources).toEqual([]);expect(request.modelId).toBe('openai/prediction-test');expect(request.transportSessionId).toBe(modelOnlyTransportSessionId('composer-enhance',['thread',threadId,'openai/prediction-test',null]));expect(request.transportSessionId).not.toBe(request.inputId);expect(request.prompt).toContain('make it formal');
+ x.enhancements[0].callbacks.onEvent({...request,type:'usage',usage:{inputTokens:9,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:1,cost:0.002,sessionPercent:NaN,activity:'running'}});
  enhance(x,request,'{"draft":"Please formally review the release."}');
- expect(await result).toEqual({draft:'Please formally review the release.',usedProjectContext:false});
+ expect(await result).toEqual({draft:'Please formally review the release.',usedProjectContext:false,usage:{inputTokens:9,outputTokens:4,cacheReadTokens:6,cacheWriteTokens:1,cost:0.002}});
  expect(x.store.sequence).toBe(sequence);expect(x.store.snapshot().messages).toHaveLength(2);
  await x.reopen();expect(x.enhancements).toHaveLength(1);
 });
@@ -110,10 +112,10 @@ it('admits approved idle project notes read-only and reports their use',async()=
 });
 
 it('enforces auth, CSRF, the 64 KiB body cap and the documented error envelope statuses',async()=>{
- const x=await fixture(),run=await x.start(),threadId=x.settle(run),app=await buildServer(x.service,{port:4317,dev:false});cleanups.push(()=>app.close());
+ const x=await fixture(),run=await x.start(),threadId=x.settle(run),app=await buildServer(x.service,{port:4317,dev:false,launchToken:'a'.repeat(64)});cleanups.push(()=>app.close());
  const path='/api/composer-enhance',host={host:'127.0.0.1:4317'},input={draft:'make it formal',target:{kind:'thread',threadId}};
  expect((await app.inject({method:'POST',url:path,headers:host,payload:input})).statusCode).toBe(401);
- const boot=await app.inject({url:'/api/bootstrap',headers:host}),cookie=String(boot.headers['set-cookie']).split(';')[0],headers={...host,cookie,'x-harness-csrf':boot.json().csrfToken};
+ const boot=await app.inject({url:'/api/bootstrap',headers:{...host,'x-harness-launch':'a'.repeat(64)}}),cookie=String(boot.headers['set-cookie']).split(';')[0],headers={...host,cookie,'x-harness-csrf':boot.json().csrfToken};
  expect((await app.inject({method:'POST',url:path,headers:{...host,cookie},payload:input})).statusCode).toBe(403);
  for(const bad of [{...input,extra:true},{draft:'  ',target:input.target},{draft:'x'.repeat(8193),target:input.target},{draft:'x',target:{kind:'thread',threadId:'missing'}}])expect((await app.inject({method:'POST',url:path,headers,payload:bad})).statusCode).toBeOneOf([400,404]);
  const pending=app.inject({method:'POST',url:path,headers,payload:input});

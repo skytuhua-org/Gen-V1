@@ -68,7 +68,7 @@ vi.mock('electron',()=>{
   screen:{getAllDisplays:()=>[display],getPrimaryDisplay:()=>display,on:vi.fn()},
   Menu:{setApplicationMenu:vi.fn(),buildFromTemplate:vi.fn()},
   nativeImage:{createFromBitmap:vi.fn(),createFromDataURL:()=>({addRepresentation:vi.fn()})},
-  Tray:class {on(){} setToolTip(){} setContextMenu(){} destroy(){}},shell:{openExternal:runtime.openExternal},dialog:{},session:{},WebContentsView:class {},
+  Tray:class {on(){} setToolTip(){} setContextMenu(){} destroy(){}},shell:{openExternal:runtime.openExternal},dialog:{},session:{fromPartition:()=>({setSpellCheckerEnabled:vi.fn(),setSpellCheckerLanguages:vi.fn(),availableSpellCheckerLanguages:['en-US']})},WebContentsView:class {},
  };
 });
 
