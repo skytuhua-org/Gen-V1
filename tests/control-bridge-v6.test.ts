@@ -185,8 +185,8 @@ describe('M16 C3 browser adapter via sidecar driver', () => {
     const contents = fakeContents();
     const { driver, call } = harness({ browsers: [fakeBrowser({ contents })] });
     const target = targetOf((await call(driver.candidates('CONSENTED_EXISTING_TAB')))[0]!);
-    const action = { actionId: 'a1', grantId: 'g1', target, action: 'CLICK' as const, redactedParameters: { x: 50, y: 60 }, preObservationRef: null, postObservationRef: null, effectReceipt: null };
-    const result = await call(driver.dispatch(action));
+    const action = { actionId: 'a1', grantId: 'g1', target, action: 'CLICK' as const, redactedParameters: { x: 1, y: 1 }, preObservationRef: null, postObservationRef: null, effectReceipt: null };
+    const result = await call(driver.dispatch(action, { x: 50, y: 60 }));
     expect(result.receipt).toContain('gen-v1-browser:a1');
     expect(contents.inputs.map(i => i.type)).toEqual(['mouseMove', 'mouseDown', 'mouseUp']);
     expect(contents.inputs[0]).toMatchObject({ x: 50, y: 60 });

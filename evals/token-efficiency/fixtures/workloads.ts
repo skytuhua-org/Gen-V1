@@ -562,6 +562,607 @@ export async function solve(input) {
       ],
     ],
   ],
+  [
+    'incident-consolidation',
+    'Repair this multi-file incident consolidation project. Implement every requirement in docs/incident-spec.md through the exported solve(input) function in src/index.mjs, coordinating the existing time, normalize, consolidate, and report modules instead of bypassing the project structure. Keep input objects immutable, including nested sources, events, maintenance, and teams. You may edit src/index.mjs, src/time.mjs, src/normalize.mjs, src/consolidate.mjs, src/report.mjs and docs/implementation-notes.md only; leave verification files untouched. A visible public test exists at tests/public.test.mjs; use it to iterate, but never edit it. In docs/implementation-notes.md record concise provenance for the implemented rules and any remaining assumptions.',
+    {
+      'README.md': `Synthetic incident consolidation project. Node ESM only; no external dependencies. A visible public test exists for iteration; hidden acceptance uses additional scenarios.
+`,
+      'docs/incident-spec.md': `# Incident consolidation contract
+
+Input is an object with now, sources, maintenance, and teams. Each source has name, priority, and events. Each event has id, service, kind, start, end (an ISO timestamp or null), and severity. Input objects and nested arrays must not be mutated.
+
+Output exactly one object with keys incidents, suppressed, escalations, and audit.
+
+Normalization rules:
+- Duplicate identity is the tuple id, service, kind. Keep the copy from the source with the lowest numeric priority; if priorities tie, keep the lexicographically earliest source name. Count every discarded duplicate in audit.duplicateEvents.
+- Severity ranks are low < medium < high < critical.
+- Group surviving events by service and kind. Within each group sort by start then id. Merge overlapping or touching intervals: an event whose start is less than or equal to the current effective end joins that incident. A null end is open and uses now for duration and merging. If any merged event is open, the incident end is null.
+- Each incident id is service + "|" + kind + "|" + the one-based index of that merged interval inside its service/kind group.
+- eventIds sort lexicographically. sourceNames sort by source priority, then source name.
+- durationMin is end-or-now minus start in whole minutes. maintenanceMin is the union of overlapping maintenance minutes for that service clipped to the incident interval. activeDurationMin is durationMin minus maintenanceMin.
+
+Suppression and escalation rules:
+- An incident is suppressed when durationMin is positive and maintenanceMin exactly equals durationMin. Suppressed rows contain id, service, kind, start, end, and reason maintenance; they do not also appear in incidents.
+- SLA minutes are low 1440, medium 240, high 60, and critical 15. Escalate an active incident when severity is critical or activeDurationMin is greater than or equal to its SLA. Use the team secondary when activeDurationMin is greater than or equal to twice the SLA, otherwise the primary. reason is critical for critical incidents, otherwise sla-breach.
+- incidents sort by severity descending, then start, service, kind, id. suppressed sorts by service, kind, start, id. escalations sorts by service then incident.
+- audit counts inputEvents, uniqueEvents, duplicateEvents, consolidatedIncidents before suppression, activeIncidents, suppressedIncidents, and escalations.
+`,
+      'docs/implementation-notes.md': `# Implementation notes
+
+Not implemented yet.
+`,
+      'src/index.mjs': `import { dedupeEvents } from './normalize.mjs';
+import { consolidateEvents } from './consolidate.mjs';
+import { buildIncidentReport } from './report.mjs';
+
+export async function solve(input) {
+  const events = dedupeEvents(input.sources);
+  const incidents = consolidateEvents(events, input.maintenance, input.now);
+  return buildIncidentReport(incidents, input.teams, input.sources.reduce((sum, source) => sum + source.events.length, 0), events.length, events.duplicateEvents ?? 0);
+}
+`,
+      'src/time.mjs': `export function minutesBetween(start, end) {
+  return Math.floor((Date.parse(end) - Date.parse(start)) / 60000);
+}
+
+export function overlapMinutes(start, end, windows) {
+  return windows.reduce((sum, window) => {
+    const overlapStart = start < window.start ? window.start : start;
+    const overlapEnd = end < window.end ? end : window.end;
+    return overlapStart < overlapEnd ? sum + minutesBetween(overlapStart, overlapEnd) : sum;
+  }, 0);
+}
+`,
+      'src/normalize.mjs': `const RANK = { critical: 1, high: 2, medium: 3, low: 4 };
+
+export function severityRank(severity) {
+  return RANK[severity] ?? 0;
+}
+
+export function dedupeEvents(sources) {
+  const result = [];
+  const seen = new Set();
+  let duplicateEvents = 0;
+  for (const source of sources) {
+    for (const event of source.events) {
+      const key = event.id + '|' + event.service + '|' + event.kind;
+      if (seen.has(key)) { duplicateEvents += 1; continue; }
+      seen.add(key);
+      result.push({ ...event, sourceName: source.name, sourcePriority: source.priority });
+    }
+  }
+  result.duplicateEvents = duplicateEvents;
+  return result;
+}
+`,
+      'src/consolidate.mjs': `import { minutesBetween } from './time.mjs';
+import { severityRank } from './normalize.mjs';
+
+export function consolidateEvents(events, maintenance, now) {
+  return events.map((event, index) => {
+    const endOrNow = event.end ?? now;
+    const durationMin = minutesBetween(event.start, endOrNow);
+    return {
+      id: event.service + '|' + event.kind + '|' + (index + 1),
+      service: event.service,
+      kind: event.kind,
+      start: event.start,
+      end: event.end,
+      severity: event.severity,
+      eventIds: [event.id],
+      sourceNames: [event.sourceName],
+      durationMin,
+      maintenanceMin: 0,
+      activeDurationMin: durationMin,
+      severityRank: severityRank(event.severity),
+    };
+  });
+}
+`,
+      'src/report.mjs': `const SLA = { low: 1440, medium: 240, high: 60, critical: 15 };
+
+export function buildIncidentReport(incidents, teams, inputEvents, uniqueEvents, duplicateEvents) {
+  const escalations = [];
+  for (const incident of incidents) {
+    if (incident.severity === 'critical') {
+      const team = teams.find(row => row.service === incident.service) ?? {};
+      escalations.push({ incident: incident.id, service: incident.service, target: team.primary ?? null, reason: 'critical' });
+    }
+  }
+  return {
+    incidents: incidents.map(({ severityRank, ...incident }) => incident),
+    suppressed: [],
+    escalations,
+    audit: {
+      inputEvents,
+      uniqueEvents,
+      duplicateEvents,
+      consolidatedIncidents: incidents.length,
+      activeIncidents: incidents.length,
+      suppressedIncidents: 0,
+      escalations: escalations.length,
+    },
+  };
+}
+`,
+      'tests/public.test.mjs': `import assert from 'node:assert/strict';
+import test from 'node:test';
+import { solve } from '../src/index.mjs';
+
+test('public incident consolidation example', async () => {
+  const result = await solve({
+    now: '2027-02-01T12:00:00Z',
+    sources: [{ name: 'core', priority: 1, events: [
+      { id: 'A1', service: 'api', kind: 'latency', start: '2027-02-01T08:00:00Z', end: '2027-02-01T09:00:00Z', severity: 'medium' },
+      { id: 'A2', service: 'api', kind: 'latency', start: '2027-02-01T09:00:00Z', end: '2027-02-01T10:00:00Z', severity: 'high' },
+    ] }],
+    maintenance: [{ service: 'api', start: '2027-02-01T08:30:00Z', end: '2027-02-01T09:30:00Z' }],
+    teams: [{ service: 'api', primary: 'api-primary', secondary: 'api-secondary' }],
+  });
+  assert.equal(result.incidents.length, 1);
+  assert.equal(result.incidents[0].severity, 'high');
+  assert.equal(result.incidents[0].durationMin, 120);
+  assert.equal(result.incidents[0].maintenanceMin, 60);
+  assert.equal(result.incidents[0].activeDurationMin, 60);
+  assert.deepEqual(result.escalations, [{ incident: 'api|latency|1', service: 'api', target: 'api-primary', reason: 'sla-breach' }]);
+});
+`
+    },
+    [
+      [
+        'overlapping-priority-and-partial-maintenance',
+{
+        "now": "2027-03-10T12:00:00Z",
+        "sources": [
+                {
+                        "name": "edge",
+                        "priority": 2,
+                        "events": [
+                                {
+                                        "id": "E1",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T09:00:00Z",
+                                        "end": "2027-03-10T10:00:00Z",
+                                        "severity": "medium"
+                                },
+                                {
+                                        "id": "E2",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T10:00:00Z",
+                                        "end": "2027-03-10T11:30:00Z",
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "E9",
+                                        "service": "worker",
+                                        "kind": "errors",
+                                        "start": "2027-03-10T08:00:00Z",
+                                        "end": "2027-03-10T09:00:00Z",
+                                        "severity": "low"
+                                }
+                        ]
+                },
+                {
+                        "name": "core",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "E1",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T09:00:00Z",
+                                        "end": "2027-03-10T10:00:00Z",
+                                        "severity": "medium"
+                                },
+                                {
+                                        "id": "E3",
+                                        "service": "api",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T11:00:00Z",
+                                        "end": "2027-03-10T11:45:00Z",
+                                        "severity": "medium"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [
+                {
+                        "service": "api",
+                        "start": "2027-03-10T09:30:00Z",
+                        "end": "2027-03-10T10:30:00Z"
+                },
+                {
+                        "service": "worker",
+                        "start": "2027-03-10T08:00:00Z",
+                        "end": "2027-03-10T09:00:00Z"
+                }
+        ],
+        "teams": [
+                {
+                        "service": "api",
+                        "primary": "api-primary",
+                        "secondary": "api-secondary"
+                },
+                {
+                        "service": "worker",
+                        "primary": "worker-primary",
+                        "secondary": "worker-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "api|latency|1",
+                        "service": "api",
+                        "kind": "latency",
+                        "start": "2027-03-10T09:00:00Z",
+                        "end": "2027-03-10T11:45:00Z",
+                        "severity": "high",
+                        "eventIds": [
+                                "E1",
+                                "E2",
+                                "E3"
+                        ],
+                        "sourceNames": [
+                                "core",
+                                "edge"
+                        ],
+                        "durationMin": 165,
+                        "maintenanceMin": 60,
+                        "activeDurationMin": 105
+                }
+        ],
+        "suppressed": [
+                {
+                        "id": "worker|errors|1",
+                        "service": "worker",
+                        "kind": "errors",
+                        "start": "2027-03-10T08:00:00Z",
+                        "end": "2027-03-10T09:00:00Z",
+                        "reason": "maintenance"
+                }
+        ],
+        "escalations": [
+                {
+                        "incident": "api|latency|1",
+                        "service": "api",
+                        "target": "api-primary",
+                        "reason": "sla-breach"
+                }
+        ],
+        "audit": {
+                "inputEvents": 5,
+                "uniqueEvents": 4,
+                "duplicateEvents": 1,
+                "consolidatedIncidents": 2,
+                "activeIncidents": 1,
+                "suppressedIncidents": 1,
+                "escalations": 1
+        }
+},
+      ],
+      [
+        'open-critical-and-secondary-escalation',
+{
+        "now": "2027-03-11T01:00:00Z",
+        "sources": [
+                {
+                        "name": "core",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "C1",
+                                        "service": "db",
+                                        "kind": "outage",
+                                        "start": "2027-03-10T23:00:00Z",
+                                        "end": null,
+                                        "severity": "critical"
+                                },
+                                {
+                                        "id": "C2",
+                                        "service": "db",
+                                        "kind": "outage",
+                                        "start": "2027-03-11T00:00:00Z",
+                                        "end": null,
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "M1",
+                                        "service": "cache",
+                                        "kind": "latency",
+                                        "start": "2027-03-10T20:00:00Z",
+                                        "end": "2027-03-10T23:00:00Z",
+                                        "severity": "medium"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [],
+        "teams": [
+                {
+                        "service": "db",
+                        "primary": "db-primary",
+                        "secondary": "db-secondary"
+                },
+                {
+                        "service": "cache",
+                        "primary": "cache-primary",
+                        "secondary": "cache-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "db|outage|1",
+                        "service": "db",
+                        "kind": "outage",
+                        "start": "2027-03-10T23:00:00Z",
+                        "end": null,
+                        "severity": "critical",
+                        "eventIds": [
+                                "C1",
+                                "C2"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 120,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 120
+                },
+                {
+                        "id": "cache|latency|1",
+                        "service": "cache",
+                        "kind": "latency",
+                        "start": "2027-03-10T20:00:00Z",
+                        "end": "2027-03-10T23:00:00Z",
+                        "severity": "medium",
+                        "eventIds": [
+                                "M1"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 180,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 180
+                }
+        ],
+        "suppressed": [],
+        "escalations": [
+                {
+                        "incident": "db|outage|1",
+                        "service": "db",
+                        "target": "db-secondary",
+                        "reason": "critical"
+                }
+        ],
+        "audit": {
+                "inputEvents": 3,
+                "uniqueEvents": 3,
+                "duplicateEvents": 0,
+                "consolidatedIncidents": 2,
+                "activeIncidents": 2,
+                "suppressedIncidents": 0,
+                "escalations": 1
+        }
+},
+      ],
+      [
+        'separate-incidents-and-full-suppression',
+{
+        "now": "2027-03-12T18:00:00Z",
+        "sources": [
+                {
+                        "name": "core",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "S1",
+                                        "service": "api",
+                                        "kind": "errors",
+                                        "start": "2027-03-12T08:00:00Z",
+                                        "end": "2027-03-12T09:00:00Z",
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "S2",
+                                        "service": "api",
+                                        "kind": "errors",
+                                        "start": "2027-03-12T10:00:00Z",
+                                        "end": "2027-03-12T11:00:00Z",
+                                        "severity": "high"
+                                },
+                                {
+                                        "id": "S3",
+                                        "service": "api",
+                                        "kind": "errors",
+                                        "start": "2027-03-12T11:30:00Z",
+                                        "end": "2027-03-12T12:30:00Z",
+                                        "severity": "low"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [
+                {
+                        "service": "api",
+                        "start": "2027-03-12T08:00:00Z",
+                        "end": "2027-03-12T09:00:00Z"
+                }
+        ],
+        "teams": [
+                {
+                        "service": "api",
+                        "primary": "api-primary",
+                        "secondary": "api-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "api|errors|2",
+                        "service": "api",
+                        "kind": "errors",
+                        "start": "2027-03-12T10:00:00Z",
+                        "end": "2027-03-12T11:00:00Z",
+                        "severity": "high",
+                        "eventIds": [
+                                "S2"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 60,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 60
+                },
+                {
+                        "id": "api|errors|3",
+                        "service": "api",
+                        "kind": "errors",
+                        "start": "2027-03-12T11:30:00Z",
+                        "end": "2027-03-12T12:30:00Z",
+                        "severity": "low",
+                        "eventIds": [
+                                "S3"
+                        ],
+                        "sourceNames": [
+                                "core"
+                        ],
+                        "durationMin": 60,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 60
+                }
+        ],
+        "suppressed": [
+                {
+                        "id": "api|errors|1",
+                        "service": "api",
+                        "kind": "errors",
+                        "start": "2027-03-12T08:00:00Z",
+                        "end": "2027-03-12T09:00:00Z",
+                        "reason": "maintenance"
+                }
+        ],
+        "escalations": [
+                {
+                        "incident": "api|errors|2",
+                        "service": "api",
+                        "target": "api-primary",
+                        "reason": "sla-breach"
+                }
+        ],
+        "audit": {
+                "inputEvents": 3,
+                "uniqueEvents": 3,
+                "duplicateEvents": 0,
+                "consolidatedIncidents": 3,
+                "activeIncidents": 2,
+                "suppressedIncidents": 1,
+                "escalations": 1
+        }
+},
+      ],
+      [
+        'duplicate-priority-tie-and-zero-maintenance-overlap',
+{
+        "now": "2027-03-13T12:00:00Z",
+        "sources": [
+                {
+                        "name": "zeta",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "D1",
+                                        "service": "billing",
+                                        "kind": "latency",
+                                        "start": "2027-03-13T09:00:00Z",
+                                        "end": "2027-03-13T10:00:00Z",
+                                        "severity": "low"
+                                }
+                        ]
+                },
+                {
+                        "name": "alpha",
+                        "priority": 1,
+                        "events": [
+                                {
+                                        "id": "D1",
+                                        "service": "billing",
+                                        "kind": "latency",
+                                        "start": "2027-03-13T09:00:00Z",
+                                        "end": "2027-03-13T10:00:00Z",
+                                        "severity": "low"
+                                },
+                                {
+                                        "id": "D2",
+                                        "service": "billing",
+                                        "kind": "latency",
+                                        "start": "2027-03-13T10:00:00Z",
+                                        "end": "2027-03-13T12:00:00Z",
+                                        "severity": "medium"
+                                }
+                        ]
+                }
+        ],
+        "maintenance": [
+                {
+                        "service": "billing",
+                        "start": "2027-03-13T12:00:00Z",
+                        "end": "2027-03-13T13:00:00Z"
+                }
+        ],
+        "teams": [
+                {
+                        "service": "billing",
+                        "primary": "billing-primary",
+                        "secondary": "billing-secondary"
+                }
+        ]
+},
+{
+        "incidents": [
+                {
+                        "id": "billing|latency|1",
+                        "service": "billing",
+                        "kind": "latency",
+                        "start": "2027-03-13T09:00:00Z",
+                        "end": "2027-03-13T12:00:00Z",
+                        "severity": "medium",
+                        "eventIds": [
+                                "D1",
+                                "D2"
+                        ],
+                        "sourceNames": [
+                                "alpha"
+                        ],
+                        "durationMin": 180,
+                        "maintenanceMin": 0,
+                        "activeDurationMin": 180
+                }
+        ],
+        "suppressed": [],
+        "escalations": [],
+        "audit": {
+                "inputEvents": 3,
+                "uniqueEvents": 2,
+                "duplicateEvents": 1,
+                "consolidatedIncidents": 1,
+                "activeIncidents": 1,
+                "suppressedIncidents": 0,
+                "escalations": 0
+        }
+},
+      ]
+    ],
+  ],
 ];
 
 export const repoScaleHoldout: readonly Workload[] = repoScaleInputs.map(([id, prompt, fixtures, scenarios]) => ({

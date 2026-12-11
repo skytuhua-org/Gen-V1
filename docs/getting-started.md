@@ -61,7 +61,7 @@ pnpm build
 pnpm start
 ```
 
-Open `http://127.0.0.1:4317`. The host binds to loopback; remote/multi-user hosting is not an accepted deployment mode.
+Open the `Harness browser URL` printed by `pnpm start`; it carries this boot's local launch token in the URL fragment. The host binds to loopback; remote/multi-user hosting is not an accepted deployment mode.
 
 ## Connect a provider
 

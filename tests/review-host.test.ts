@@ -25,9 +25,9 @@ it('closes the fixture store when initialization fails after allocating the serv
 });
 
 describe('isolated actual-host recording fixtures', () => {
-  // Windows actual-host fixtures can exceed the 30s test deadline while waiting
-  // for real host settlement under full-suite load; keep other platforms strict.
-  vi.setConfig({ testTimeout: process.platform === 'win32' ? 90_000 : 30_000 });
+  // Actual-host cases measured below 8s on the Windows shard; 30s keeps
+  // settlement margin under load, with the tighter inherited budget elsewhere.
+  vi.setConfig({ testTimeout: process.platform === 'win32' ? 30_000 : 20_000 });
   let folder: string;
   let host: Awaited<ReturnType<typeof openReviewHost>>;
   beforeAll(async () => { folder = await mkdtemp(join(tmpdir(), 'harness-review-fixtures-')); host = await openReviewHost(folder, 4367); });
@@ -53,7 +53,7 @@ describe('isolated actual-host recording fixtures', () => {
     return command(scenario, 'action.submit', { artifactId: current.id, revision: current.revision, actionId, payload, dataRevisions, baseStateRevision: state.revision, submittedState: { ...state.values, ...patch } });
   }
   it('serves the actual local HTTP host with nine fixture threads and an honest model label', async () => {
-    const response = await fetch('http://127.0.0.1:4367/api/bootstrap');
+    const response = await fetch('http://127.0.0.1:4367/api/bootstrap', { headers: { 'x-harness-launch': host.launchToken } });
     expect(response.status).toBe(200);
     const cookie = response.headers.getSetCookie()[0]!.split(';')[0]!;
     const snapshot = await fetch('http://127.0.0.1:4367/api/snapshot', { headers: { cookie } });
@@ -79,7 +79,7 @@ describe('isolated actual-host recording fixtures', () => {
   });
   it('answers first and subsequent messages in a new conversation with no fixture grants', async () => {
     const base = 'http://127.0.0.1:4367';
-    const bootstrap = await fetch(base+'/api/bootstrap');
+    const bootstrap = await fetch(base+'/api/bootstrap', { headers: { 'x-harness-launch': host.launchToken } });
     const cookie = bootstrap.headers.getSetCookie()[0]!.split(';')[0]!;
     const {csrfToken} = await bootstrap.json() as {csrfToken:string};
     const sendCommand = async (type:string,payload:Record<string,unknown>,threadId?:string) => {

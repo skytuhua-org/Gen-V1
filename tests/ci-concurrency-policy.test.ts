@@ -30,6 +30,19 @@ it('keeps two landed main revisions in different groups without changing same-PR
  expect(key(pr)).not.toBe(key({...pr,ref:'refs/pull/43/merge'}));
 });
 
+it('records Linux per-test durations for timeout calibration',()=>{
+ expect(workflow).toContain('vitest run --config vitest.linux.config.ts --reporter=default --reporter=json --outputFile=test-results/durations/linux.json');
+ expect(workflow).toContain('name: test-durations-${{ github.run_id }}-${{ github.run_attempt }}-linux');
+ expect(workflow).toContain('path: test-results/durations/**');
+});
+
+it('keeps inherited Vitest deadlines below the former one-minute mask',()=>{
+ const config=readFileSync(new URL('../vitest.config.ts',import.meta.url),'utf8');
+ expect(config).toContain('testTimeout: 20000');
+ expect(config).toContain('hookTimeout: 30000');
+ expect(config).not.toContain('testTimeout: 60000');
+});
+
 const issueLabelWorkflow=readFileSync(new URL('../.github/workflows/issue-labeler.yml',import.meta.url),'utf8').replaceAll('\r\n','\n');
 const issueLabelScript=issueLabelWorkflow.split(/\n +script: \|\n/)[1]!;
 function executeLabeler(get:()=>Promise<{data:{labels:{name:string}[]}}>,addLabels:(request:{labels:string[]})=>Promise<void>){
