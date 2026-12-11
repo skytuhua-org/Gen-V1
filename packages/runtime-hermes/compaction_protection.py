@@ -310,7 +310,7 @@ class ProtectedCompaction:
         # for exactly this case and is a no-op elsewhere.
         fs_path = str(path)
         if os.name == "nt" and os.path.isabs(fs_path) and not fs_path.startswith("\\\\?\\"):
-            fs_path = "\\\\?\\" + fs_path
+            fs_path = "\\\\?\\" + fs_path.replace("/", "\\")
         flags = getattr(os, "O_BINARY", 0) | getattr(os, "O_NOFOLLOW", 0)
         try:
             try:
@@ -336,7 +336,12 @@ class ProtectedCompaction:
             self.archived = True
         except OSError as failure:
             self.archived = False
-            self.fail("ARCHIVE_FAILED:" + type(failure).__name__ + ":" + str(getattr(failure, "errno", "?")))
+            try:
+                import logging
+                logging.getLogger("compaction_protection").warning("archive failed: %r", failure)
+            except Exception:
+                pass
+            self.fail("ARCHIVE_FAILED")
         finally:
             if descriptor is not None:
                 os.close(descriptor)
