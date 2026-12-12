@@ -1,4 +1,4 @@
-import {app,BrowserWindow,WebContentsView,globalShortcut,ipcMain,session,screen,dialog,Menu,Tray,nativeImage,powerMonitor,shell,type IpcMainInvokeEvent,type Session} from 'electron';
+import {app,BrowserWindow,WebContentsView,globalShortcut,ipcMain,session,screen,dialog,Menu,Tray,nativeImage,powerMonitor,powerSaveBlocker,shell,type IpcMainInvokeEvent,type Session} from 'electron';
 import {spawn,type ChildProcess} from 'node:child_process';
 import {createHash,randomBytes,randomUUID} from 'node:crypto';
 import {readFile,writeFile,mkdir,rename,stat,lstat,unlink} from 'node:fs/promises';
@@ -11,7 +11,7 @@ import {bindBrowserNavigationFence,createControlBridge,loadWindowsWindowBridge,t
 import {resolve,join,dirname} from 'node:path';
 import {resolveDataDir,resolvePluginDir} from '../../packages/host-environment/index.ts';
 import {fileURLToPath} from 'node:url';
-import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,parseDesktopSettingsExportRequest,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopSpellcheckState,type QuickAskConfig,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
+import {DESKTOP_CHANNELS as channels,desktopId,desktopSurfaceKey,parseDesktopSurface,parseDesktopLayout,parseDesktopProjectPathRequest,parseDesktopLoginItemChange,parseDesktopWindowControl,parseDesktopSettingsExportRequest,type DesktopLayout,type DesktopLayoutEntry,type DesktopSurface,type DesktopWindowInfo,type DesktopContext,type DesktopState,type DesktopBrowserState,type DesktopPowerState,type DesktopSpellcheckState,type QuickAskConfig,type DesktopBrowserBookmark} from '../../packages/desktop-contract/index.ts';
 
 import {createLoginItem,LOGIN_ITEM_ARG} from './login-item.ts';
 import {runProjectPath} from './project-path.ts';
@@ -31,6 +31,7 @@ import {isConnectionProviderId,type ConnectionProviderId} from '../../packages/c
 import {PERSONAL_INSTRUCTIONS_CHANNEL} from '../../packages/desktop-contract/index.ts';
 import {createAccountLoginFlows} from './account-login.ts';
 import {workspaceEvents} from './workspace-events.ts';
+import {createPowerKeeper} from './power-keeper.ts';
 import {applyNativeLayout,requestNativeClose,type NativeCloseOwner} from './layout-transaction.ts';
 import {createPersistenceQueue,reconcileSavedWindows} from './persistence.ts';
 import {createTerminalOutputSaver} from './terminal-output-save.ts';
@@ -122,6 +123,8 @@ let attentionPopups:ReturnType<typeof createAttentionPopups>|undefined,attention
 const invalidHostLayoutMessage='The saved host workspace layout is invalid. The local backup is retained.';
 let tray:Tray|undefined,hostLayout:DesktopLayout|undefined,layoutError:string|undefined,restoringLayout=true,layoutWriteError:string|undefined,hostLayoutInvalid=false,layoutRestoreFailed=false;
 let startHiddenAtLogin=false,hiddenLaunch=false;
+let powerKeeper:ReturnType<typeof createPowerKeeper>|undefined,powerState:DesktopPowerState={state:'off'};
+function trayTooltip(){return 'Gen V1 — '+(powerState.state==='holding'?'keeping the PC awake':'tasks keep running when windows are hidden');}
 const loginItem=createLoginItem({isPackaged:app.isPackaged,platform:process.platform,execPath:process.execPath,getLoginItemSettings:options=>app.getLoginItemSettings(options),setLoginItemSettings:settings=>app.setLoginItemSettings(settings),openExternal:url=>shell.openExternal(url)},{available:process.platform==='win32'&&app.isPackaged&&!testData,readHidden:()=>startHiddenAtLogin,writeHidden:value=>{startHiddenAtLogin=value;persist();}});
 function handoff<T>(action:()=>Promise<T>):Promise<T>{const next=handoffQueue.catch(()=>{}).then(action);handoffQueue=next;return next;}
 const root=resolve(process.env.HARNESS_DESKTOP_HOST_ROOT??(app.isPackaged?join(process.resourcesPath,'host'):join(dirname(fileURLToPath(import.meta.url)),'../..')));
@@ -139,7 +142,7 @@ function displays():DesktopDisplay[]{const primary=screen.getPrimaryDisplay(),al
 function info(record:WindowRecord):DesktopWindowInfo{return {id:record.id,surface:record.surface,ready:record.ready,minimized:record.window.isMinimized(),visible:record.visible,alwaysOnTop:record.window.isAlwaysOnTop(),bounds:record.window.getNormalBounds(),displayId:record.placement?.displayId};}
 function persistedVisible(record:WindowRecord){return record.launchHidden?saved.find(entry=>desktopSurfaceKey(entry.surface)===desktopSurfaceKey(record.surface))?.visible!==false:record.visible;}
 function captureLayout():DesktopLayout{return {version:1,windows:[...windows.values()].filter(record=>!record.window.isDestroyed()&&record.surface.kind!=='quick-ask').map(record=>({surface:record.surface,bounds:record.normalBounds.read(),visible:persistedVisible(record),alwaysOnTop:record.window.isAlwaysOnTop(),...(record.dockedBrowser?{dockedBrowserId:record.dockedBrowser.id}:{}),...(record.placement?{displayId:record.placement.displayId,placement:record.placement}:{})}))};}
-function snapshot(record:WindowRecord):DesktopState{return {windows:[...windows.values()].filter(entry=>entry.surface.kind!=='quick-ask').map(info),...(record.browser?{browser:record.browser.state}:{}),...(record.dockedBrowser?{dockedBrowser:{browserId:record.dockedBrowser.id,state:record.dockedBrowser.state}}:{}),...(record.surface.kind==='main'||record.surface.kind==='browser'?{browserBookmarks:{revision:bookmarkRevision,items:bookmarks,limit:BOOKMARK_LIMIT,...(bookmarkNotice?{notice:bookmarkNotice}:{})}}:{}),...(backendError?{backendError}:{}),...(layoutError?{layoutError}:{}),update:updateStatus,nativeTitleBar:process.platform==='win32',appZoom:{factor:appZoom,sequence:zoomSequence}};}
+function snapshot(record:WindowRecord):DesktopState{return {windows:[...windows.values()].filter(entry=>entry.surface.kind!=='quick-ask').map(info),...(record.browser?{browser:record.browser.state}:{}),...(record.dockedBrowser?{dockedBrowser:{browserId:record.dockedBrowser.id,state:record.dockedBrowser.state}}:{}),...(record.surface.kind==='main'||record.surface.kind==='browser'?{browserBookmarks:{revision:bookmarkRevision,items:bookmarks,limit:BOOKMARK_LIMIT,...(bookmarkNotice?{notice:bookmarkNotice}:{})}}:{}),...(backendError?{backendError}:{}),...(layoutError?{layoutError}:{}),update:updateStatus,nativeTitleBar:process.platform==='win32',appZoom:{factor:appZoom,sequence:zoomSequence},power:powerState};}
 function broadcast(focusSurface?:DesktopSurface,zoomOrigin?:string){
  for(const record of windows.values()){
   if(record.window.isDestroyed())continue;
@@ -396,7 +399,7 @@ function requestClose(record:WindowRecord):Promise<boolean>{
 }
 function destroyWindow(record:WindowRecord){if(record.window.isDestroyed())return;remember(record,quitting);loseBrowserOwner(record);record.window.destroy();}
 async function mainWindow(){const existing=[...windows.values()].find(record=>record.surface.kind==='main');if(existing){delete existing.launchHidden;existing.visible=true;if(existing.window.isMinimized())existing.window.restore();existing.window.show();existing.window.focus();remember(existing);broadcast();await existing.readyPromise;return existing;}const result=await openSurface({kind:'main'});return windows.get(result.id)!;}
-function backendRequest(type:'harness.stopAll'|'harness.layout.save'|'harness.plugin.validate'|'harness.update.readiness'|'harness.update.prepare'|'harness.attention.read'|'harness.attention.open'|'harness.attention.dismiss'|'harness.project.path',extra:Record<string,unknown>={}):Promise<Record<string,unknown>>{
+function backendRequest(type:'harness.stopAll'|'harness.layout.save'|'harness.plugin.validate'|'harness.update.readiness'|'harness.update.prepare'|'harness.attention.read'|'harness.attention.open'|'harness.attention.dismiss'|'harness.project.path'|'harness.power.read',extra:Record<string,unknown>={}):Promise<Record<string,unknown>>{
  const child=backend,token=launchToken,requestId=randomUUID(),reply=type==='harness.stopAll'?'harness.stoppedAll':type==='harness.layout.save'?'harness.layout.saved':type==='harness.plugin.validate'?'harness.plugin.validated':type+'.result';
  if(!child?.connected||child.exitCode!==null||child.signalCode)return Promise.reject(Error('The local backend is unavailable. Restore the workspace and retry.'));
  return new Promise((resolve,reject)=>{const finish=(error?:Error,value?:Record<string,unknown>)=>{clearTimeout(timer);child.removeListener('message',receive);child.removeListener('exit',exited);child.removeListener('disconnect',exited);if(error)reject(error);else resolve(value!);};const receive=(raw:unknown)=>{if(!raw||typeof raw!=='object'||Array.isArray(raw))return;const value=raw as Record<string,unknown>;if(value.type===reply&&value.token===token&&value.requestId===requestId){if(value.error)finish(Error(String(value.error).slice(0,500)));else finish(undefined,value);}};const exited=()=>finish(Error('The local backend disconnected before acknowledging the action.'));const timer=setTimeout(()=>finish(Error('The local backend did not acknowledge the action. Restore the workspace and retry.')),15000);child.on('message',receive);child.once('exit',exited);child.once('disconnect',exited);try{child.send({type,token,requestId,...extra},error=>{if(error)finish(error);});}catch(error){finish(error instanceof Error?error:Error(String(error)));}});
@@ -422,7 +425,7 @@ async function restoreWorkspaceFromTray(){
 }
 function installTray(){
  const icon=nativeImage.createFromDataURL(trayMark16);icon.addRepresentation({scaleFactor:2,dataURL:trayMark32});
- tray=new Tray(icon);tray.setToolTip('Gen V1 — tasks keep running when windows are hidden');
+ tray=new Tray(icon);tray.setToolTip(trayTooltip());
  const report=(cause:unknown)=>{layoutError=String(cause instanceof Error?cause.message:cause).slice(0,500);broadcast();if(!testData)void dialog.showMessageBox({type:'error',title:'Gen V1',message:layoutError,buttons:['Close']});};
  tray.on('double-click',()=>void mainWindow().catch(report));tray.setContextMenu(Menu.buildFromTemplate([{label:'Restore Workspace',click:()=>{void restoreWorkspaceFromTray().catch(report);}},{label:'Stop running tasks',enabled:true,click:()=>{void backendRequest('harness.stopAll').then(value=>{if(Array.isArray(value.errors)&&value.errors.length)throw Error(value.errors.map(String).join('\n'));}).catch(report);}},{type:'separator'},{label:'Quit Gen V1',click:()=>app.quit()}]));
 }
@@ -615,6 +618,7 @@ const backendRestarts=createBackendRestartSupervisor({
 });
 function scheduleBackendRestart(child:ChildProcess){
  if(quitting||backend!==child)return;
+ powerKeeper?.release();
  backendRestarts.childStopped();
 }
 async function startBackend():Promise<void>{
@@ -641,8 +645,10 @@ async function startBackend():Promise<void>{
   if(quitting||backend!==child)return;
   backendOrigin=value.origin as string;
   if(value.nativeLayout!==undefined)try{hostLayout=parseDesktopLayout(value.nativeLayout);hostLayoutInvalid=false;if(layoutError===invalidHostLayoutMessage)layoutError=undefined;}catch{hostLayoutInvalid=true;layoutError=invalidHostLayoutMessage;}
-  workspaceRelay=workspaceEvents(backendOrigin,change=>{for(const record of windows.values())if(!record.window.isDestroyed())record.window.webContents.send(channels.workspaceChanged,change);},token);
+  workspaceRelay=workspaceEvents(backendOrigin,change=>{powerKeeper?.schedule();for(const record of windows.values())if(!record.window.isDestroyed())record.window.webContents.send(channels.workspaceChanged,change);},token);
+  powerKeeper?.schedule();
   child.once('exit',()=>scheduleBackendRestart(child));
+  child.once('disconnect',()=>{if(backend===child)powerKeeper?.release();});
   void attachControlBridge(child,token).catch(error=>{
    console.warn('Control driver registration failed:',String(error instanceof Error?error.message:error).slice(0,300));
   });
@@ -746,6 +752,7 @@ async function attachControlBridge(child:ChildProcess,token:string){
  catch(error) { close(); throw error; }
 }
 async function stopBackend():Promise<boolean>{
+ powerKeeper?.release();
  let clean=true;
  try{await workspaceRelay?.close();}catch{clean=false;}workspaceRelay=undefined;
  try{await signInFlows.close();}catch{clean=false;}
@@ -786,7 +793,7 @@ async function closeApplication(){
  savedStateFlushed=!layoutError;
  try{await backendRequest('harness.layout.save',{layout:captureLayout()});}catch{savedStateFlushed=false;}
  if(!activeWorkAtClose&&savedStateFlushed&&updater){try{if((await backendRequest('harness.update.prepare')).idle!==true)activeWorkAtClose=true;}catch{activeWorkAtClose=true;}}
- quitting=true;backendRestarts.shutdown();attentionPopups?.stop();attentionPopups=undefined;quickAsk?.stop();for(const record of [...windows.values()])destroyWindow(record);clearTimeout(saveTimer);
+ quitting=true;powerKeeper?.dispose();powerKeeper=undefined;powerState={state:'off'};backendRestarts.shutdown();attentionPopups?.stop();attentionPopups=undefined;quickAsk?.stop();for(const record of [...windows.values()])destroyWindow(record);clearTimeout(saveTimer);
  try{await persistence.enqueue(async()=>{await mkdir(dirname(stateFile),{recursive:true});await writeFile(stateFile,JSON.stringify({version:1,startHiddenAtLogin,appZoom,windows:saved.slice(-24)}),{encoding:'utf8',mode:0o600});});}catch{savedStateFlushed=false;}
  const backendStoppedCleanly=await stopBackend();
  for(const browser of browsers.values())if(!browser.view.webContents.isDestroyed())browser.view.webContents.close({waitForBeforeUnload:false});
@@ -806,10 +813,11 @@ if(!app.requestSingleInstanceLock()){app.exit(0);}else{
   await loadSaved();await restoreSignInHold();await loadBookmarks();startupDiagnostic('layout-ready');registerIpc();
   session.fromPartition('persist:harness').setSpellCheckerEnabled(false);
   powerMonitor.on('shutdown',()=>{osSessionEnding=true;});
+  powerMonitor.on('resume',()=>powerKeeper?.schedule());
   installApplicationMenu();installTray();startupDiagnostic('shell-ready');
   hiddenLaunch=process.argv.includes(LOGIN_ITEM_ARG)&&startHiddenAtLogin&&tray!==undefined;if(hiddenLaunch)startupDiagnostic('hidden-start');
   if(!hiddenLaunch)startupTimer=setTimeout(()=>{if(quitting||quitPending)return;startup=new BrowserWindow({width:420,height:190,...nativeTitlebarOptions(process.platform),resizable:false,maximizable:false,minimizable:false,title:'Opening Gen V1',autoHideMenuBar:true,backgroundColor:'#0f0f0f',icon:join(dirname(fileURLToPath(import.meta.url)),'icon.png'),webPreferences:{sandbox:true,contextIsolation:true,nodeIntegration:false}});startup.webContents.setWindowOpenHandler(()=>({action:'deny'}));startup.webContents.on('will-navigate',event=>event.preventDefault());void startup.loadFile(join(dirname(fileURLToPath(import.meta.url)),'startup.html')).catch(()=>{});},1200);
-  await startBackend();if(quitting)return;void quickAskHost().start().catch(error=>console.warn('Quick ask startup failed:',String(error instanceof Error?error.message:error).slice(0,200)));if(hostLayout)saved=reconcileSavedWindows(saved,hostLayout.windows.map(entry=>({...entry,open:true})));const initial=structuredClone(saved.filter(entry=>entry.open&&entry.surface.kind!=='main')),savedDocked=saved.find(entry=>entry.surface.kind==='main')?.dockedBrowserId;startupDiagnostic('main-opening');const main=await mainWindow();startupDiagnostic('main-ready');clearTimeout(startupTimer);startup?.destroy();startup=undefined;if(savedDocked)moveBrowser(browserRecord(savedDocked),main,true);
+  await startBackend();if(quitting)return;powerKeeper=createPowerKeeper({api:powerSaveBlocker,read:async()=>await backendRequest('harness.power.read') as unknown as {tasks:number;schedules:number;keepAwakeTasks:boolean;keepAwakeSchedules:boolean},onChange:state=>{powerState=state;tray?.setToolTip(trayTooltip());broadcast();}});void quickAskHost().start().catch(error=>console.warn('Quick ask startup failed:',String(error instanceof Error?error.message:error).slice(0,200)));if(hostLayout)saved=reconcileSavedWindows(saved,hostLayout.windows.map(entry=>({...entry,open:true})));const initial=structuredClone(saved.filter(entry=>entry.open&&entry.surface.kind!=='main')),savedDocked=saved.find(entry=>entry.surface.kind==='main')?.dockedBrowserId;startupDiagnostic('main-opening');const main=await mainWindow();startupDiagnostic('main-ready');clearTimeout(startupTimer);startup?.destroy();startup=undefined;if(savedDocked)moveBrowser(browserRecord(savedDocked),main,true);
   const failures:string[]=[];for(const entry of initial)try{await openSurface(entry.surface);}catch(error){failures.push(displayTitle(entry.surface)+': '+String(error instanceof Error?error.message:error));}
   restoringLayout=false;if(failures.length){layoutRestoreFailed=true;layoutError='Some saved windows could not restore. Their layout is retained: '+failures.join('; ').slice(0,800);broadcast();}else if(!layoutError)persist();
   startUpdater();startAttention();

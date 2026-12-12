@@ -38,6 +38,7 @@ const row = (id: string, title: string, section: string, terms = ''): SettingsIn
 const nestedRow = (id: string, title: string, section: string, terms: string, targetId: string, focusLabel = title): SettingsInventoryRow => ({ id, title, section, terms, targetId, searchOnly: true, focusLabel });
 export const SETTINGS_ROWS: SettingsInventoryRow[] = [
   row('start-at-sign-in', 'Start at sign-in', 'general', 'windows startup tray login boot launch automatic hidden signin'),
+  row('keep-awake-tasks', 'Keep the PC awake for tasks', 'general', 'power sleep battery charge suspend windows'), row('keep-awake-schedules', 'Keep the PC awake for schedules', 'general', 'power sleep wake scheduled runs'),
   row('time-format', 'Time format', 'general'), row('archive-confirmation', 'Archive confirmation', 'general'), row('unpin-confirmation', 'Unpin confirmation', 'general'), row('explorer-integration', EXPLORER_INTEGRATION_TITLE, 'general', 'windows file explorer right click context menu folder open project shell verb registry'),
   row('harness-personalization', 'Appearance', 'appearance', 'theme dark light system accent custom contrast density compact comfortable touch fonts interface prompt code size radius motion speed reduced preview reset'),
   row('chat-width', 'Chat width', 'appearance', '680 760 full comfortable wide message composer'), row('word-wrap', 'Code line wrap', 'appearance'), row('harness-project-colors', 'Project colors', 'appearance', 'palette custom hex'),

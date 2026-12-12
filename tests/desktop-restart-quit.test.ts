@@ -10,6 +10,7 @@ import { deferred } from './fixtures/deferred.ts';
 
 const desktop = vi.hoisted(() => ({
   shortcut: vi.fn(), appOn: vi.fn(), appExit: vi.fn(), handle: vi.fn(), loaded: vi.fn(),
+  blockers: new Set<number>(), powerStarts: 0,
   spawn: vi.fn(), events: vi.fn(), proxy: vi.fn(), attentionStop: vi.fn(), signInLaunch: vi.fn(), signInTeardown: vi.fn(),
 }));
 vi.mock('node:child_process', async original => ({
@@ -105,6 +106,10 @@ vi.mock('electron', () => {
       on: desktop.appOn, whenReady: async () => {}, exit: desktop.appExit,
     },
     BrowserWindow: FixtureWindow, ipcMain: { handle: desktop.handle }, powerMonitor: { on() {} },
+    powerSaveBlocker: {
+      start: (type: string) => { expect(type).toBe('prevent-app-suspension'); const id = ++desktop.powerStarts; desktop.blockers.add(id); return id; },
+      isStarted: (id: number) => desktop.blockers.has(id), stop: (id: number) => { desktop.blockers.delete(id); },
+    },
     globalShortcut: { register: desktop.shortcut, unregister() {} },
     screen: { getDisplayNearestPoint: () => display, getCursorScreenPoint: () => ({x: 0, y: 0}), getAllDisplays: () => [display], getPrimaryDisplay: () => display, on() {} },
     Menu: { setApplicationMenu() {}, buildFromTemplate() {} },
@@ -138,7 +143,7 @@ class Sidecar extends EventEmitter {
       queueMicrotask(() => this.emit('message', { ...message, type: 'harness.layout.saved', ...(fail ? { error: 'injected host layout save failure' } : { idle: true }) }));
       return;
     }
-    queueMicrotask(() => this.emit('message', { ...message, type: message.type + '.result', idle: true }));
+    queueMicrotask(() => this.emit('message', { ...message, type: message.type + '.result', idle: true, ...(message.type === 'harness.power.read' ? { tasks: 1, schedules: 0, keepAwakeTasks: true, keepAwakeSchedules: false } : {}) }));
   }
   finishShutdown() {
     this.emit('message', { type: 'harness.stopped', token: this.token });
@@ -149,6 +154,7 @@ class Sidecar extends EventEmitter {
 
 let directory: string | undefined;
 afterEach(async () => {
+  desktop.blockers.clear(); desktop.powerStarts = 0;
   vi.useRealTimers(); vi.unstubAllEnvs(); vi.resetModules(); vi.resetAllMocks();
   if (directory) await rm(directory, { recursive: true, force: true, maxRetries: 5, retryDelay: 50 });
   directory = undefined;
@@ -421,8 +427,11 @@ it('does not overwrite invalid saved host layout silently', async () => {
 it('does not leave a scheduled replacement running after desktop quit', async () => {
   const fixture = await launch();
   await fixture.openBrowser();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(desktop.blockers.size).toBe(1);
   fixture.closeRelay();
   fixture.sidecars[0]!.stop(1);
+  expect(desktop.blockers.size).toBe(0);
   await fixture.beginQuit();
   // Proxy cleanup runs after sidecar shutdown has selected and settled its child.
   await fixture.proxyClosing;
@@ -436,6 +445,10 @@ it('does not leave a scheduled replacement running after desktop quit', async ()
 
 it('stops an in-flight replacement without activating its relay during quit', async () => {
   const fixture = await launch();
+  await vi.advanceTimersByTimeAsync(500);
+  expect(desktop.blockers.size).toBe(1);
+  fixture.sidecars[0]!.emit('disconnect');
+  expect(desktop.blockers.size).toBe(0);
   fixture.sidecars[0]!.stop(1);
   await vi.advanceTimersByTimeAsync(700);
   await fixture.relayClosing;

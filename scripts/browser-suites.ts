@@ -65,7 +65,7 @@ export const browserSuites:BrowserSuite[] = [
   suite('hook-settings'),
   suite('hook-activity'),
   suite('prompt-history'),
-  suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts', 'settings-search-targeting.spec.ts']),
+  suite('settings-leaf-selects', ['appearance-theme.spec.ts', 'settings-controls.spec.ts', 'settings-leaf-selects.spec.ts', 'settings-loading.spec.ts', 'settings-power.spec.ts', 'settings-search-targeting.spec.ts']),
   suite('settings-appearance-guard'),
   suite('settings-fontsize'),
   suite('settings-transfer'),
