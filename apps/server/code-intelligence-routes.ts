@@ -294,18 +294,28 @@ export function registerCodeIntelligenceRoutes(app: FastifyInstance, service: Se
             const sealedAt = await realpath(resolve(boundRoot, target.path)).catch(() => null);
             for (const id of receipts) {
               const operation = storedExecutionOperation(service.store, id);
-              const args = operation?.args as { resourceId?: unknown; path?: unknown; expectedSha256?: unknown; content?: unknown } | undefined;
+              const args = operation?.args as { resourceId?: unknown; path?: unknown; expectedSha256?: unknown; content?: unknown; edits?: unknown } | undefined;
               if (!operation || operation.kind !== 'file.replace' || operation.status !== 'succeeded' || !operation.approved
-                || operation.threadId !== input.threadId || args?.path !== target.path
-                || args.expectedSha256 !== target.beforeDigest
-                || typeof args.content !== 'string' || sha(args.content) !== target.proposedDigest
+                || operation.threadId !== input.threadId
+                || args?.expectedSha256 !== target.beforeDigest
                 || typeof args.resourceId !== 'string') continue;
+              const matchesProposed = typeof args.content === 'string'
+                ? sha(args.content) === target.proposedDigest
+                : Array.isArray(args.edits) && args.edits.length > 0 && operation.preconditions?.outputSha256 === target.proposedDigest;
+              if (!matchesProposed) continue;
               const grant = readResourceGrantAuthority(service.store, args.resourceId);
               if (!grant || grant.threadId !== input.threadId) continue;
               // `executeDomainOperation` resolves args.path against the
               // operation's grant, not the preview's workspace: the receipt
               // only covers this target when both resolve to the same file.
-              const wrote = await realpath(resolve(grant.path, args.path as string)).catch(() => null);
+              let wrote: string | null = null;
+              if (grant.kind === 'file') {
+                if (args.path !== undefined && args.path !== target.path) continue;
+                wrote = await realpath(grant.path).catch(() => null);
+              } else if (grant.kind === 'project') {
+                if (args.path !== target.path) continue;
+                wrote = await realpath(resolve(grant.path, args.path as string)).catch(() => null);
+              }
               if (wrote !== null && wrote === sealedAt) return true;
             }
             return false;

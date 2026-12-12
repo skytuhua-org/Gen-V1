@@ -4,9 +4,9 @@ import {createBundledBrowser,openBundledPage} from './fixtures/bundled-browser.t
 
 const fixture=`import React,{useState} from 'react';import {createRoot} from 'react-dom/client';import {CodeIntelligencePanel} from './apps/web/src/CodeIntelligencePanel';
 const json=(value,status=200)=>new Response(JSON.stringify(value),{status,headers:{'Content-Type':'application/json'}});
-window.fetchLog=[];window.fetchMeta=[];window.capabilityResolvers=[];window.failNextCapability=false;
+window.fetchLog=[];window.fetchMeta=[];window.capabilityResolvers=[];window.failNextCapability=false;window.previewRows=window.previewRows||[];
 window.resolveCapability=(index,value)=>window.capabilityResolvers[index](json(value));
-window.fetch=(input,init)=>{const url=String(input);window.fetchLog.push(url);window.fetchMeta.push({url,hadSignal:!!(init&&init.signal)});if(url.includes('/api/bootstrap'))return Promise.resolve(json({csrfToken:'fixture'}));if(url.includes('/intelligence/capability')){if(window.failNextCapability){window.failNextCapability=false;return Promise.reject(new Error('synthetic refresh failure'));}return new Promise(resolve=>window.capabilityResolvers.push(resolve));}if(url.includes('/intelligence/rename'))return Promise.resolve(json({error:{code:'SYNTHETIC',message:'synthetic action failure'}},500));if(url.includes('/intelligence/problems'))return Promise.resolve(json({problems:[]}));if(url.includes('/previews'))return Promise.resolve(json({previews:[]}));return Promise.resolve(json({},404));};
+window.fetch=(input,init)=>{const url=String(input);window.fetchLog.push(url);window.fetchMeta.push({url,hadSignal:!!(init&&init.signal)});if(url.includes('/api/bootstrap'))return Promise.resolve(json({csrfToken:'fixture'}));if(url.includes('/intelligence/capability')){if(window.failNextCapability){window.failNextCapability=false;return Promise.reject(new Error('synthetic refresh failure'));}return new Promise(resolve=>window.capabilityResolvers.push(resolve));}if(url.includes('/intelligence/rename'))return Promise.resolve(json({error:{code:'SYNTHETIC',message:'synthetic action failure'}},500));if(url.includes('/intelligence/problems'))return Promise.resolve(json({problems:[]}));if(url.includes('/previews'))return Promise.resolve(json({previews:window.previewRows}));return Promise.resolve(json({},404));};
 function Harness(){const [thread,setThread]=useState('thread-a');window.setPanelThread=setThread;return <CodeIntelligencePanel base="/api" query={new URLSearchParams('threadId='+thread)} active={true}/>}
 createRoot(document.getElementById('root')).render(<Harness/>);`;
 const capability=(intelligence=false)=>({intelligence,rename:true,debugger:false,languageServers:{typescript:true,javascript:true,python:true},executionBackend:'available',debuggerBackend:false});
@@ -78,6 +78,30 @@ describe('code intelligence panel async ownership',()=>{
    await expect.poll(()=>page.getByText('synthetic refresh failure',{exact:true}).count()).toBe(1);
    await expect.poll(()=>page.getByRole('heading',{name:'Problems',exact:true}).count()).toBe(1);
    await expect.poll(()=>page.getByRole('button',{name:'Refresh',exact:true}).count()).toBe(1);
+  }finally{await page.close();}
+ });
+ it('shows persistent Not applied labels, target digests only after streaming, and state-specific guidance',async()=>{
+  const hex=(ch:string)=>ch.repeat(64);
+  const page=await openBundledPage(browser,script,{beforeScript:async page=>{
+   await page.evaluate(rows=>{(window as unknown as {previewRows:unknown[]}).previewRows=rows;},[
+    {version:1,previewId:'p-stream',owner:'o',schemaDigest:hex('1'),finalArgumentsDigest:null,targetFiles:[],state:'STREAMING_UNAPPLIED'},
+    {version:1,previewId:'p-ready',owner:'o',schemaDigest:hex('1'),finalArgumentsDigest:hex('2'),targetFiles:[{path:'src/a.ts',identity:null,beforeDigest:hex('a'),proposedDigest:hex('b')}],state:'READY_UNAPPLIED'},
+    {version:1,previewId:'p-conflict',owner:'o',schemaDigest:hex('1'),finalArgumentsDigest:hex('3'),targetFiles:[{path:'src/b.ts',identity:null,beforeDigest:null,proposedDigest:hex('c')}],state:'CONFLICT'},
+   ]);
+  }});
+  try{
+   await expect.poll(()=>page.evaluate(()=>(window as unknown as {capabilityResolvers:unknown[]}).capabilityResolvers.length)).toBe(1);
+   await page.evaluate(value=>(window as unknown as {resolveCapability(index:number,value:unknown):void}).resolveCapability(0,value),capability(true));
+   const section=page.getByRole('region',{name:'Edit previews',exact:true});
+   await expect.poll(()=>section.locator('[data-preview-state="STREAMING_UNAPPLIED"]').count()).toBe(1);
+   expect(await section.locator('[data-preview-state="STREAMING_UNAPPLIED"]').textContent()).toContain('Not applied');
+   expect(await section.locator('[data-preview-state="STREAMING_UNAPPLIED"] ul').count()).toBe(0);
+   expect(await section.locator('[data-preview-state="READY_UNAPPLIED"]').textContent()).toContain('Not applied');
+   expect(await section.locator('[data-preview-state="READY_UNAPPLIED"]').textContent()).toContain('src/a.ts');
+   expect(await section.locator('[data-preview-state="READY_UNAPPLIED"]').textContent()).toContain('before aaaaaaaaaaaa');
+   expect(await section.locator('[data-preview-state="CONFLICT"]').textContent()).toContain('Target file changed after preview');
+   expect(await section.locator('[data-preview-state="CONFLICT"]').textContent()).toContain('preimage unavailable');
+   expect(await section.locator('[data-preview-state="CONFLICT"]').textContent()).not.toContain('Not applied');
   }finally{await page.close();}
  });
 
