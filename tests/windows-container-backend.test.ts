@@ -1,10 +1,10 @@
 import {link,readFile,writeFile} from 'node:fs/promises';
 import {join} from 'node:path';
-import {createHash} from 'node:crypto';
 import {describe,expect,it} from 'vitest';
 import {createWindowsContainerBackend,windowsContainerConfigurationSha256} from '../packages/core/windows-container-backend.ts';
 import {hasCurrentPlatformProof} from '../packages/core/execution-policy.ts';
 import {approvedConfiguration,backendFixture as fixture,backendOptions,baseOptions,fakeDocker,IMAGE_ID,ok,PROOF_REF,PROOF_SHA,request,SERVER_VERSION,SOURCE_SHA} from './fixtures/windows-container-backend.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 describe('Windows Docker container backend',()=>{
  it('rejects mutable image references before any Docker call',()=>{
    expect(()=>createWindowsContainerBackend({...baseOptions,stagingRoot:'C:/staging',imageReference:'mcr.microsoft.com/windows/servercore:ltsc2022'})).toThrow(/pinned by digest/i);
@@ -75,7 +75,7 @@ describe('Windows Docker container backend',()=>{
  });
  it.skipIf(process.platform!=='win32')('cleans an interactive container when post-start custody validation fails',async()=>{
    const f=await fixture(),calls:string[][]=[],base=fakeDocker(calls);let versionCalls=0;
-   const dockerPath=process.execPath,dockerSha256=createHash('sha256').update(await readFile(dockerPath)).digest('hex');
+   const dockerPath=process.execPath,dockerSha256=sha256Hex(await readFile(dockerPath));
    const configuration=approvedConfiguration(dockerPath,dockerSha256);
    const backend=createWindowsContainerBackend({...backendOptions(f,{approvedConfiguration:configuration}),dockerPath,stagingRoot:f.staging,runner:async(file:string,args:readonly string[],options?:{limitBytes?:number;timeoutMs?:number})=>{
      if(args[2]==='version'&&++versionCalls===3)return ok(JSON.stringify({Version:'replacement-server',Os:'windows'})+'\n');

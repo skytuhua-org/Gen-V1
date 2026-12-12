@@ -10,6 +10,7 @@ import {
   type ContentQuery, type MessageSlice, type UpdatesQuery, type InventoryUpdates, type PersonalAgentInventory,
 } from '../contracts/agent-inventory.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { parseDurableStateJson, checkedDurableState, durableStateRow } from '../storage/durable-rows.ts';
 import { messageSql, nextMessageOffset, sqlJson } from '../storage/message-projection.ts';
 
 type Scope = ReturnType<typeof agentScopeSchema.parse>;
@@ -41,19 +42,9 @@ export function parseAgentCursorPayload(value:unknown):Cursor|null{
 const invalidCursor = () => new HarnessError('INVALID_CURSOR', 'The cursor is invalid for this read scope');
 const resync = () => new HarnessError('RESYNC_REQUIRED', 'The read scope changed; resync from its first page');
 const invalidProjectionState = (): never => { throw new HarnessError('AGENT_PROJECTION_STORE_INVALID', 'Durable agent projection state is invalid.'); };
-function parseProjectionJson(body: string): unknown {
-  try { return JSON.parse(body); }
-  catch { invalidProjectionState(); }
-}
-function projectionRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: parseProjectionJson(row.body)};
-}
-function checkedProjectionState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidProjectionState();
-  return parsed.data as T;
-}
+const parseProjectionJson = (body: string) => parseDurableStateJson(body, invalidProjectionState);
+const projectionRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidProjectionState);
+const checkedProjectionState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidProjectionState);
 const projectionThreadSchema = z.looseObject({
   id: z.string().min(1), title: z.string(), projectName: z.string().nullable().optional(), createdAt: z.string(), updatedAt: z.string(),
   status: z.enum(['ready', 'working', 'awaiting_input', 'stopped', 'interrupted', 'completed', 'failed']), epoch: z.number().int().nonnegative().optional(),

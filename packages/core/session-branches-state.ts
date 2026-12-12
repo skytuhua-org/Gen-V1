@@ -10,6 +10,7 @@ import {
   type SessionCaptureV1,
 } from '../contracts/session-branch.ts';
 import { digest, type Store } from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 
 const error = (code: string, message: string, details?: unknown) => new HarnessError(code, message, details);
 
@@ -90,24 +91,9 @@ export function storedImportedConversations(store: Store, threadId: string): Imp
 /* Durable rows are authority for immutable history and owner fencing. Validate
  * the fields these reads interpret plus exact row key/custody before use. */
 const invalidState = (): never => { throw error('SESSION_BRANCH_STORE_INVALID', 'Durable session branch state is invalid.'); };
-function checkedState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidState();
-  return parsed.data as T;
-}
-function parseState(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidState(); }
-}
-function stateRow(store: Store, kind: string, id: string): { threadId: string | null; value: unknown } | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as { threadId: string | null; body: string } | undefined;
-  return row === undefined ? null : { threadId: row.threadId, value: parseState(row.body) };
-}
-function stateRows(store: Store, kind: string, threadId?: string): { id: string; threadId: string | null; value: unknown }[] {
-  const rows = threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId);
-  return (rows as { id: string; threadId: string | null; body: string }[]).map(row => ({ id: row.id, threadId: row.threadId, value: parseState(row.body) }));
-}
+const checkedState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidState);
+const stateRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidState);
+const stateRows = (store: Store, kind: string, threadId?: string) => durableStateRows(store, kind, invalidState, threadId === undefined ? {} : { threadId });
 const durableThreadSchema = z.looseObject({
   id: z.string().min(1), kind: z.enum(['main', 'side', 'delegate']).optional(),
   projectId: z.string().nullable().optional(), accountId: z.string().nullable().optional(), sideParentId: z.string().nullable().optional(),

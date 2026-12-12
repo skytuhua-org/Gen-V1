@@ -1,11 +1,11 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { chmod, link, lstat, mkdir, mkdtemp, realpath, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, dirname, join } from 'node:path';
 import type { ResourceGrant } from '../packages/contracts/index.ts';
 import * as security from '../packages/core/security.ts';
 import { withResourceGrant } from '../packages/core/file-access.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const guard = vi.hoisted(() => ({ paths: [] as { path: string; leaf: boolean }[] }));
 // This fixture verifies that the application asks for the namespace pin. It is
@@ -45,7 +45,7 @@ it('derives the sibling fence from the canonical profile instead of a restored i
   const f = await fixture(), alias = join(f.root, 'profile-alias');
   await symlink(f.profile, alias, process.platform === 'win32' ? 'junction' : 'dir');
   const canonical = await realpath(f.profile), key = process.platform === 'win32' ? canonical.toLowerCase() : canonical;
-  const expected = join(dirname(canonical), '.gen-memory-deletions-' + createHash('sha256').update(key, 'utf8').digest('hex') + '.jsonl');
+  const expected = join(dirname(canonical), '.gen-memory-deletions-' + sha256Hex(key) + '.jsonl');
   expect(ledgerPath(f.profile)).toBe(expected);
   expect(ledgerPath(alias)).toBe(expected);
   expect(dirname(expected)).not.toBe(canonical);

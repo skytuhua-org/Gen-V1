@@ -21,6 +21,8 @@ import type {ManualEditFileStateV1} from '../contracts/manual-edit.ts';
 import {directoryIdentity,importGitFamily,nativeGit,privateFamilyForBinding,readLegacyGitConfig,sameIdentity,statusBranch,withLegacyGitView,withPrivateGitFamily} from './git-storage.ts';
 import type {GitSyncBlocker,GitSyncResult} from '../contracts/workspace-sync.ts';
 import {ComparisonFileRequestSchema,ComparisonScopeSchema,type ComparisonRead,type GitHistoryCommitDetail,type GitHistoryPage,type GitHistoryPatch} from '../contracts/code-review.ts';
+import {buildWorkspacePatch} from './patch-export.ts';
+import {workspacePatchQuerySchema} from '../contracts/workspace-patch.ts';
 import {undoneCommitResultSchema} from '../contracts/workspace-action-outcomes.ts';
 import {type LineAttributionPreview,type LineAttributionRequest,type LineAttributionResult} from '../contracts/file-line-attribution.ts';
 import {moveToRecycleBin} from './recycle-bin.ts';
@@ -274,6 +276,22 @@ export class ProjectTools{
   try{return await this.status(metadata,path,signal,managed,owner,true);}
   catch(error){if(error instanceof HarnessError&&error.code==='GIT_STATUS_CHANGED')return this.status(metadata,path,signal,managed,owner,false);throw error;}
  }));}
+ /** Copy/save patch export (#1604): byte-exact git diff output keyed by the same revision hash as gitStatus. */
+ async gitPatch(projectId:string,query:unknown){
+  const input=workspacePatchQuerySchema.parse(query);
+  if(input.path&&!pathName.safeParse(input.path).success)throw new HarnessError('UNSUPPORTED_PATH','Choose a file inside the project.');
+  if(input.path&&gitSegment(input.path))throw new HarnessError('UNSUPPORTED_PATH','Git metadata is not project content.');
+  return this.exclusive(projectId,()=>this.withGitOperation(projectId,input.threadId,false,async(metadata,path,signal,managed)=>{
+   const status=await this.status(metadata,path,signal,managed);
+   if(input.revision!==status.revision)throw new HarnessError('STALE_REVISION','The changes list is stale. Refresh, then copy again.');
+   if(input.path){
+    const file=status.files.find(file=>file.path===input.path);
+    const changed=file&&(input.scope==='staged'?file.staged:file.worktree!==' '||file.untracked);
+    if(!changed)throw new HarnessError('UNSUPPORTED_PATH','The file has no changes in this view.');
+   }
+   return buildWorkspacePatch(this.gitExecutable(),metadata,path,{scope:input.scope,purpose:input.purpose,path:input.path,managed,head:status.head,branch:status.branch,revision:status.revision,files:status.files.map(file=>({path:file.path,oldPath:file.oldPath,untracked:file.untracked,binary:file.binary}))},signal);
+  }));
+ }
  /** Lazy guarded read of the working copy's package.json for the scripts picker; never throws for content problems. */
  async scriptSuggestions(projectId:string,threadId?:string):Promise<ProjectScriptSuggestions>{
   const bound=await this.binding(projectId,threadId),path=bound.path,target=join(path,'package.json'),signal=new AbortController().signal;

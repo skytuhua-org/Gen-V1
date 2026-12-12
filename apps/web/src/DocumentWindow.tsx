@@ -1,4 +1,5 @@
 import {useEffect,useId,useLayoutEffect,useRef,useState,type CSSProperties,type PointerEvent} from 'react';
+import { drainBoundedBody } from './bounded-stream';
 import { storageKeyFor, readJson, writeJson } from './local-store';
 import {createPortal} from 'react-dom';
 import {useStateStore} from '@json-render/react';
@@ -23,9 +24,8 @@ async function readText(response:Response){
  if(!response.ok)throw new Error(`The document could not be read (${response.status}).`);
  if(!/^(?:text\/|application\/(?:json|xml|x-yaml|yaml)(?:;|$))/i.test(response.headers.get('content-type')??''))throw new Error('This file has no editable text preview. Open its source document instead.');
  if(!response.body)throw new Error('The document response is empty.');
- const reader=response.body.getReader(),chunks:Uint8Array[]=[];let size=0;
- try{while(true){const item=await reader.read();if(item.done)break;size+=item.value.byteLength;if(size>MAX_BYTES){await reader.cancel();throw new Error('This document exceeds the editable preview limit.');}chunks.push(item.value);}}finally{reader.releaseLock();}
- const bytes=new Uint8Array(size);let offset=0;for(const chunk of chunks){bytes.set(chunk,offset);offset+=chunk.byteLength;}return bounded(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
+ const bytes=await drainBoundedBody(response.body,MAX_BYTES,()=>new Error('This document exceeds the editable preview limit.'));
+ return bounded(new TextDecoder('utf-8',{fatal:true}).decode(bytes));
 }
 
 /** A presentation of the owning artifact's text and draft, never a separate editor session. */

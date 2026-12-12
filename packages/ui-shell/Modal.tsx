@@ -1,4 +1,5 @@
-import { useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useId, useLayoutEffect, useRef, type ReactNode, type RefObject } from 'react';
+import { useExitLifecycle } from './use-exit-lifecycle';
 import { X } from 'lucide-react';
 import { isComposing } from './list-navigation';
 import { retainFocus } from './focus-retention';
@@ -24,9 +25,7 @@ export function Modal({ open, title, onClose, children, className = '', initialF
   // The closed dialog stays mounted, showing its last open content, until the CSS exit finishes.
   const shown = useRef({ title, children });
   if (open) shown.current = { title, children };
-  const [exit, setExit] = useState({ open, leaving: false });
-  if (exit.open !== open) setExit({ open, leaving: !open });
-  const leaving = exit.leaving && !open;
+  const leaving = useExitLifecycle(open, dialog);
   useLayoutEffect(() => {
     const element = dialog.current;
     if (!open || !element) return;
@@ -50,15 +49,6 @@ export function Modal({ open, title, onClose, children, className = '', initialF
       if (previous?.isConnected) previous.focus();
     };
   }, [open]);
-  useLayoutEffect(() => {
-    if (!leaving) return;
-    const running = dialog.current?.getAnimations?.() ?? [];
-    const done = () => setExit(current => current.leaving ? { ...current, leaving: false } : current);
-    if (!running.length) { done(); return; }
-    let cancelled = false;
-    void Promise.allSettled(running.map(animation => animation.finished)).then(() => { if (!cancelled) done(); });
-    return () => { cancelled = true; };
-  }, [leaving]);
   if (!open && !leaving) return null;
   const onBackdrop = (event: { target: EventTarget; currentTarget: HTMLDialogElement; clientX: number; clientY: number }) => {
     if (event.target !== event.currentTarget) return false;

@@ -1,6 +1,7 @@
 import {spawn,type ChildProcess} from 'node:child_process';
 import {copyFile,lstat,mkdir,readdir,rm,stat,writeFile} from 'node:fs/promises';
-import {createHash,randomUUID} from 'node:crypto';
+import {randomUUID} from 'node:crypto';
+import {sha256Hex} from './hash.ts';
 import {z} from 'zod';
 import {basename,join,resolve,win32} from 'node:path';
 import {HarnessError} from '../contracts/index.ts';
@@ -69,7 +70,6 @@ const MAX_MOUNT_SCAN_DIRECTORIES=30_000;
 function backendError(code:string,message:string):never{throw new HarnessError(code,message);}
 function text(value:Buffer):string{return value.toString('utf8').trim();}
 function pause(ms:number):Promise<void>{return new Promise(resolve=>setTimeout(resolve,ms));}
-function digestBytes(bytes:Buffer):string{return createHash('sha256').update(bytes).digest('hex');}
 function dockerPipeHost(host:string):string{
   if(!host.startsWith('npipe:////./pipe/')||host.length>200||!/^[a-zA-Z0-9_.-]+$/.test(host.slice('npipe:////./pipe/'.length)))
     backendError('INVALID_INPUT','The Windows Docker host must be an explicit bounded named pipe.');
@@ -81,7 +81,7 @@ function assertImageReference(reference:string):void{
 }
 const SHA256=/^[a-f0-9]{64}$/i;
 export function windowsContainerConfigurationSha256(configuration:WindowsContainerApprovedBackendConfiguration):string{
-  return digestBytes(Buffer.from(stableJson(configuration),'utf8'));
+  return sha256Hex(Buffer.from(stableJson(configuration),'utf8'));
 }
 function assertApprovedConfiguration(options:WindowsContainerBackendOptions):WindowsContainerApprovedBackendConfiguration{
   const configuration=options.approvedConfiguration;

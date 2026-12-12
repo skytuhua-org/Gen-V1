@@ -2,7 +2,7 @@ import { afterEach, expect, it } from 'vitest';
 import { mkdtempSync, readdirSync, rmSync, existsSync, mkdirSync, writeFileSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createHash } from 'node:crypto';
+import { sha256Hex } from '../packages/core/hash.ts';
 import type { ResourceGrant } from '../packages/contracts/index.ts';
 import { validateImageBytes, storeGeneratedImages, storeThreadAttachment, GENERATED_IMAGE_MAX_DIMENSION, ATTACHMENT_MAX_BYTES } from '../packages/core/generated-images.ts';
 
@@ -50,7 +50,7 @@ it('rejects oversized bytes and over-limit dimensions', () => {
   expect(() => validateImageBytes(jpeg(16, GENERATED_IMAGE_MAX_DIMENSION + 1))).toThrowError(/4096/);
 });
 
-const provenance = { model: 'gpt-image-2', promptSha256: createHash('sha256').update('p').digest('hex'), size: '1024x1024', quality: 'high', background: 'auto', referenceIds: [] };
+const provenance = { model: 'gpt-image-2', promptSha256: sha256Hex('p'), size: '1024x1024', quality: 'high', background: 'auto', referenceIds: [] };
 const collect = () => { const grants: ResourceGrant[] = []; return { grants, put: (g: ResourceGrant) => { grants.push(g); }, remove: (id: string) => { const i = grants.findIndex(g => g.id === id); if (i >= 0) grants.splice(i, 1); } }; };
 
 it('stores generated images as read-only grants with provenance and deterministic ids', async () => {
@@ -62,7 +62,7 @@ it('stores generated images as read-only grants with provenance and deterministi
   const [first] = out;
   expect(first.grant).toMatchObject({ kind: 'attachment', writable: false, threadId: 't1' });
   expect(first.grant.provenance).toMatchObject({ kind: 'generated-image', generationId: 'gen-1', index: 0, model: 'gpt-image-2', quality: 'high' });
-  expect(first.image).toMatchObject({ format: 'png', width: 4, height: 4, sha256: createHash('sha256').update(png(4, 4)).digest('hex') });
+  expect(first.image).toMatchObject({ format: 'png', width: 4, height: 4, sha256: sha256Hex(png(4, 4)) });
   expect(existsSync(first.grant.path)).toBe(true);
   expect(readdirSync(join(dataDir, 'attachments', 't1'))).toHaveLength(2);
 });
@@ -110,7 +110,7 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
   const { grant, created } = await storeThreadAttachment({ dataDir }, 't1', 'cmd-9', 'My File.png', png());
   expect(created).toBe(true);
   expect(grant).toMatchObject({ id: 'cmd-9', kind: 'attachment', writable: false, label: 'My File.png' });
-  const uploadKey = createHash('sha256').update('cmd-9').digest('hex');
+  const uploadKey = sha256Hex('cmd-9');
   expect(grant.path.endsWith(join('t1', `${uploadKey}-My File.png`))).toBe(true);
   expect(grant.path).not.toContain('cmd-9');
   expect(readFileSync(grant.path)).toEqual(png());
@@ -127,7 +127,7 @@ it('storeThreadAttachment keeps the upload layout and duplicate detection', asyn
 
 it('preserves mismatched final bytes instead of overwriting or accepting a partial upload', async () => {
   const dataDir = tempDir();
-  const uploadKey = createHash('sha256').update('cmd-partial').digest('hex');
+  const uploadKey = sha256Hex('cmd-partial');
   const folder = join(dataDir, 'attachments', 't1');
   const finalPath = join(folder, `${uploadKey}-x.png`);
   mkdirSync(folder, { recursive: true });
@@ -139,7 +139,7 @@ it('preserves mismatched final bytes instead of overwriting or accepting a parti
 
 it('fails closed as a duplicate when an existing upload cannot be bounded and compared', async () => {
   const dataDir = tempDir();
-  const uploadKey = createHash('sha256').update('cmd-large').digest('hex');
+  const uploadKey = sha256Hex('cmd-large');
   mkdirSync(join(dataDir, 'attachments', 't1'), { recursive: true });
   writeFileSync(join(dataDir, 'attachments', 't1', `${uploadKey}-x.png`), Buffer.alloc(ATTACHMENT_MAX_BYTES + 1));
   await expect(storeThreadAttachment({ dataDir }, 't1', 'cmd-large', 'x.png', png())).rejects.toMatchObject({ code: 'DUPLICATE_COMMAND' });

@@ -3,6 +3,7 @@ import {Service,type ServiceOptions} from '../../packages/core/service.ts';
 import { networkProxyFetch } from '../../packages/core/network-proxy-transport.ts';
 import {accountResolver} from '../../packages/core/accounts.ts';
 import type {Store} from '../../packages/storage/store.ts';
+import { parseDurableStateJson, checkedDurableState, durableStateRow } from '../../packages/storage/durable-rows.ts';
 import {HarnessError,type Message,type RuntimeAdapter} from '../../packages/contracts/index.ts';
 import type {AttemptUsageInputV1} from '../../packages/contracts/token-efficiency.ts';
 import {createHermesRuntime} from '../../packages/runtime-hermes/index.ts';
@@ -33,19 +34,9 @@ import {fileURLToPath} from 'node:url';
 function invalidHermesEvidence(): never {
  throw new HarnessError('HERMES_SERVICE_STORE_INVALID', 'Durable Hermes service evidence is invalid.');
 }
-function parseHermesJson(body: string): unknown {
- try { return JSON.parse(body); }
- catch { invalidHermesEvidence(); }
-}
-function hermesRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
- const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
- return row === undefined ? null : {threadId: row.threadId, value: parseHermesJson(row.body)};
-}
-function checkedHermesEvidence<T>(schema: z.ZodType<T>, value: unknown): T {
- const parsed = schema.safeParse(value);
- if (!parsed.success) invalidHermesEvidence();
- return parsed.data as T;
-}
+const parseHermesJson = (body: string) => parseDurableStateJson(body, invalidHermesEvidence);
+const hermesRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidHermesEvidence);
+const checkedHermesEvidence = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidHermesEvidence);
 const hermesOutboxSchema = z.looseObject({messageId: z.string().optional()});
 function storedHermesOutboxMessageId(store: Store, inputId: string, threadId: string): string | null | undefined {
  const row = hermesRow(store, 'outbox', inputId);

@@ -58,6 +58,9 @@ const publishStepStateSchema = z.enum(['not-started', 'confirmed', 'not-applied'
 const publishStepSchema = z.strictObject({
   state: publishStepStateSchema,
   receiptId: identifier.optional(),
+  // The commit step records the head it produced so resume can prove no
+  // unreviewed commits entered the branch before the push.
+  head: oid.optional(),
   at: z.string().max(64).optional(),
   error: z
     .strictObject({ code: z.string().min(1).max(200), message: z.string().max(4000) })
@@ -79,6 +82,16 @@ export const publishOperationV1Schema = z.strictObject({
   }),
   result: z
     .strictObject({ url: z.string().max(2048), number: z.number().int().positive().max(Number.MAX_SAFE_INTEGER), head: oid, repo })
+    .optional(),
+  // Recovery retry generation per outcome envelope: same-id re-execution replays
+  // the sticky journal state, so a resolved not-applied step retries under the
+  // next generation. Absent means generation one, matching pre-recovery records.
+  attempts: z
+    .strictObject({
+      stage: z.number().int().positive().max(1000).optional(),
+      commit: z.number().int().positive().max(1000).optional(),
+      pr: z.number().int().positive().max(1000).optional(),
+    })
     .optional(),
 });
 export interface PublishOperationV1 extends z.infer<typeof publishOperationV1Schema> {}

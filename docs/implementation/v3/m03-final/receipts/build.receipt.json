@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "pnpm",
+    "build"
+  ],
+  "cwdIdentity": "C:\\m03-proof-run",
+  "executableIdentity": "C:\\hostedtoolcache\\node\\24.22.2\\x64\\pnpm.CMD (node v24.22.2)",
+  "startedAt": "2026-12-11T20:46:19.044Z",
+  "endedAt": "2026-12-11T20:46:20.581Z",
+  "exitCode": 0,
+  "termination": "NONE",
+  "status": "PASS",
+  "boundedLogRef": "docs/implementation/v3/m03-final/logs/build.log",
+  "logDigest": "2fe32517f8a0ac375466c3ba2d531328cd1865f0a2503e83f1aa404a9fd4f191"
+}

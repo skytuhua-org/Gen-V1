@@ -2,9 +2,9 @@ import { mkdir, writeFile, readFile, readdir } from "node:fs/promises";
 import { resolve, join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { spawnSync } from "node:child_process";
-import { createHash } from "node:crypto";
 import { DatabaseSync } from "node:sqlite";
 import { PDFDocument, StandardFonts } from "pdf-lib";
+import { sha256Hex } from "./hashing.ts";
 
 export interface FixtureManifest { version: 1; root: string; files: Record<string, string>; repository: string; database: string; pdf: string; sources: string[]; limitations: string[] }
 export async function createFixtures(destination: string): Promise<FixtureManifest> {
@@ -52,7 +52,7 @@ export async function createFixtures(destination: string): Promise<FixtureManife
       if (entry.name === ".git") continue;
       const name = path ? `${path}/${entry.name}` : entry.name;
       if (entry.isDirectory()) await inventory(name);
-      else files[name] = createHash("sha256").update(await readFile(join(root, name))).digest("hex");
+      else files[name] = sha256Hex(await readFile(join(root, name)));
     }
   }
   await inventory();

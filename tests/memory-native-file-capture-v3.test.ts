@@ -1,5 +1,4 @@
 import { describe, expect, it } from 'vitest';
-import { createHash } from 'node:crypto';
 import { readFileSync, realpathSync, renameSync, statSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ResourceGrant } from '../packages/contracts/index.ts';
@@ -8,10 +7,11 @@ import { registeredCapabilityFlags } from '../packages/core/capability-flags.ts'
 import { lexicalRecall } from '../packages/core/memory-retrieval.ts';
 import { digest } from '../packages/storage/store.ts';
 import { memoryFixture } from './project-memory-fixture.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const content = 'Use explicit transactions for project persistence.\nUTF-8 evidence: café, 東京.\n';
 const bytes = Buffer.from(content, 'utf8');
-const sourceDigest = createHash('sha256').update(bytes).digest('hex');
+const sourceDigest = sha256Hex(bytes);
 
 async function nativeFileFixture() {
   // This helper explicitly enables only its disposable ProjectMemory instance

@@ -1,12 +1,12 @@
-import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
 import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { packageOfflineQualityEvidence } from '../evals/token-efficiency/package-quality-evidence.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
-const hex = (value: string) => createHash('sha256').update(value).digest('hex');
+const hex = (value: string) => sha256Hex(value);
 const hashJson = (value: unknown) => hex(JSON.stringify(value));
 const commit = 'a'.repeat(40);
 

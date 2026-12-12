@@ -1,4 +1,4 @@
-import { authenticated, csrfToken, read } from "../api";
+import { getJson, postJson } from "../api";
 import { checkedResponse } from "../response-validation";
 import { projectFileResponseSchema, type ProjectFileResponse } from "../../../../packages/contracts/project-files";
 import {
@@ -19,13 +19,7 @@ export function readProjectFile(
 ): Promise<ProjectFileRead> {
 	const params = new URLSearchParams(query);
 	params.set("path", path);
-	return authenticated(() =>
-		fetch(base + "/file?" + params, {
-			credentials: "same-origin",
-			cache: "no-store",
-			signal,
-		}),
-	).then(read<unknown>).then(value=>checkedResponse(projectFileResponseSchema,value,"The project file response is invalid."));
+	return getJson<unknown>(base + "/file?" + params, signal).then((value) => checkedResponse(projectFileResponseSchema, value, "The project file response is invalid."));
 }
 
 export function readEditCapability(
@@ -34,15 +28,7 @@ export function readEditCapability(
 	signal: AbortSignal,
 ): Promise<ManualEditCapabilityV1> {
 	const params = new URLSearchParams(query);
-	return authenticated(() =>
-		fetch(base + "/file/edit-capability?" + params, {
-			credentials: "same-origin",
-			cache: "no-store",
-			signal,
-		}),
-	)
-		.then(read<unknown>)
-		.then((value) => manualEditCapabilityV1.parse(value));
+	return getJson<unknown>(base + "/file/edit-capability?" + params, signal).then((value) => manualEditCapabilityV1.parse(value));
 }
 
 export function saveFile(
@@ -50,18 +36,5 @@ export function saveFile(
 	input: ManualEditSaveRequestV1,
 	signal?: AbortSignal,
 ): Promise<ManualEditSaveResponseV1> {
-	return authenticated(() =>
-		fetch(base + "/file/save", {
-			method: "POST",
-			credentials: "same-origin",
-			headers: {
-				"Content-Type": "application/json",
-				"x-harness-csrf": csrfToken,
-			},
-			body: JSON.stringify(input),
-			signal,
-		}),
-	)
-		.then(read<unknown>)
-		.then((value) => manualEditSaveResponseV1.parse(value));
+	return postJson<unknown>(base + "/file/save", input, signal).then((value) => manualEditSaveResponseV1.parse(value));
 }

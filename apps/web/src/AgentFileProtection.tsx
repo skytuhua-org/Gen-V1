@@ -2,28 +2,20 @@ import {useEffect,useRef,useState} from 'react';
 import {Lock} from 'lucide-react';
 import {Modal} from '../../../packages/ui-shell/Modal';
 import {Select} from '../../../packages/ui-shell/Select';
-import {authenticated,csrfToken,read} from './api';
+import {authenticated,csrfToken,read,getJson} from './api';
 import {checkedResponse} from './response-validation';
 import {settingsOperation} from './settings-operations';
 import {parseAgentFilePolicyRules,AGENT_FILE_POLICY_DEFAULTS,agentFilePolicyResponseSchema,agentFilePolicySaveResponseSchema,type AgentFilePolicyResponse} from '../../../packages/contracts/agent-file-policy.ts';
 import './agent-file-protection.css';
+import { nextRequest } from './request-sequence';
+import { messageOf } from '../../../packages/ui-shell/format-utils';
 
 type PolicyState = AgentFilePolicyResponse;
 interface ScopeOption {id:string;label:string}
 
-const messageOf=(error:unknown)=>error instanceof Error?error.message:'The request could not be completed.';
-const loadPolicy=(scope:string,signal?:AbortSignal)=>authenticated(()=>fetch(`/api/agent-file-policy?scope=${encodeURIComponent(scope)}`,{credentials:'same-origin',cache:'no-store',...(signal?{signal}:{})})).then(read<unknown>).then(value=>checkedResponse(agentFilePolicyResponseSchema,value,'The agent file policy response is invalid.'));
+const loadPolicy=(scope:string,signal?:AbortSignal)=>getJson<unknown>(`/api/agent-file-policy?scope=${encodeURIComponent(scope)}`,signal).then(value=>checkedResponse(agentFilePolicyResponseSchema,value,'The agent file policy response is invalid.'));
 const putPolicy=(scope:string,baseRevision:number,rulesText:string,signal?:AbortSignal)=>authenticated(()=>fetch('/api/agent-file-policy',{method:'PUT',credentials:'same-origin',headers:{'Content-Type':'application/json','x-harness-csrf':csrfToken},body:JSON.stringify({scope,baseRevision,rulesText}),...(signal?{signal}:{})}));
 
-type RequestSequence={current:number};
-type RequestAbort={current:AbortController|null};
-const nextRequest=(sequence:RequestSequence,abort:RequestAbort)=>{
-  sequence.current+=1;
-  abort.current?.abort();
-  const controller=new AbortController();
-  abort.current=controller;
-  return {request:sequence.current,signal:controller.signal};
-};
 
 export function AgentFileProtection({projects,busy}:{projects:readonly ScopeOption[];busy:boolean}) {
   const scopes:ScopeOption[]=[{id:'global',label:'All local projects'},...projects];

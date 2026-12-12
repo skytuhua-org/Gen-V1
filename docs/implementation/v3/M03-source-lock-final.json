@@ -1,39 +1,39 @@
 {
   "schemaVersion": 3,
   "auditAncestorSha": "5d29dd2a33647e97272c4576b0be8d9d7b28f6c5",
-  "executionBaseSha": "548f7bf1a36458edc5103af0aa12f00ffe5ccb76",
+  "executionBaseSha": "a2e9c9c689f96359680b99bb63ca0af379667b2d",
   "inspectedPaths": [
     {
       "path": "apps/server/host.ts",
-      "blobSha": "3ab4d7bf0c20aea85eabbc505d28588463bf720c"
+      "blobSha": "4fa661c680f8332490e0a7d761cad19cad93b6be"
     },
     {
       "path": "apps/server/main.ts",
-      "blobSha": "e7a7103ad17e986e7fdb83f32439a7e488e28460"
+      "blobSha": "869a64bd1672c11efb21b2f6ec10cc6c5380fea8"
     },
     {
       "path": "packages/contracts/execution-profile.ts",
-      "blobSha": "a656682e50456915138bb91a1cccc452fb1045a5"
+      "blobSha": "089c67fa4b13021edca309df27386e5c147f92b2"
     },
     {
       "path": "packages/contracts/implementation-evidence.ts",
-      "blobSha": "2fd51eaf0147910f74197a9b9edecc837a1a2111"
+      "blobSha": "99205ab969abb4eb5a97ed1cfe73fc9f33ea4617"
     },
     {
       "path": "packages/core/execution-policy.ts",
-      "blobSha": "190f44e10e2db60e7a8af91e7cb5fe8980ee11c9"
+      "blobSha": "531ba0b1f13cebb9380f21813fecaef300cd1704"
     },
     {
       "path": "packages/core/package-screening.ts",
-      "blobSha": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599"
+      "blobSha": "ec10f961552279d9416bb57247bc32a848a7e9db"
     },
     {
       "path": "packages/core/project-trust.ts",
-      "blobSha": "404c11cf516dab897c67eb5e7605882317997ba4"
+      "blobSha": "3ff2940b8fff8916f309789e0df2ede122dadbe0"
     },
     {
       "path": "packages/core/secret-references.ts",
-      "blobSha": "d225e9d379b66777894caccfbb6a8f7f9c0837f8"
+      "blobSha": "861226ae059220684646b3abcdb42a3bd3b7529b"
     },
     {
       "path": "packages/core/trusted-module-resolution-preload.ts",
@@ -53,19 +53,19 @@
     },
     {
       "path": "packages/core/windows-appcontainer-approval-host.ts",
-      "blobSha": "5874891532490f6e4f9d6240a81d1d19901e74c1"
+      "blobSha": "eae215088f8abff702831e513d6cf47e55ff8330"
     },
     {
       "path": "packages/core/windows-appcontainer-approval-verifier.ts",
-      "blobSha": "4875e4b01160f0c25b838e1e7ba5094903aeba6c"
+      "blobSha": "486628fd11c960e4e5be7293aaf8d2a2107fc251"
     },
     {
       "path": "packages/core/windows-appcontainer-backend.ts",
-      "blobSha": "0b2168599ef9986fa8e6fc32420fdfb19dafa5ca"
+      "blobSha": "43e4b7185ae6fed7a0b6a655148f6b1664a943f1"
     },
     {
       "path": "packages/core/windows-appcontainer-host-config.ts",
-      "blobSha": "d5b1200b4ee63ffd3a3efad7d2d646fcb934ee8b"
+      "blobSha": "554576c99859815b62fd81b0779afd3477653d6c"
     },
     {
       "path": "packages/core/windows-appcontainer-install-custody.ts",
@@ -73,23 +73,23 @@
     },
     {
       "path": "packages/core/windows-appcontainer-launcher.cs",
-      "blobSha": "0176457394dc306826854da29948e0f5f12c1287"
+      "blobSha": "2ec7d1a70cdc120e55ad97eda6b1734b51408661"
     },
     {
       "path": "scripts/m03-final-evidence-controller.ts",
-      "blobSha": "9b622f4b99e327f8d67fbea3537f21f7c4daf05e"
+      "blobSha": "d266ae4195ea799ab1a67cfed973c6096ca72ee8"
     },
     {
       "path": "scripts/prove-windows-appcontainer-backend.ts",
-      "blobSha": "7ae627d97e7be7356b0636e70d4fa95cd33e0e11"
+      "blobSha": "33cddd5d302af2603f56e9ece4115b31725e042d"
     },
     {
       "path": "scripts/prove-windows-appcontainer-packaged.ts",
-      "blobSha": "a7bdf49bc7bd1e19a8cd41f3881071074b849e15"
+      "blobSha": "15e73abbfe629fcce2be6a306ffd5f4cf6b48d5c"
     },
     {
       "path": "scripts/windows-appcontainer-approval-tooling.ts",
-      "blobSha": "790b8648188520b85e154b74bbb6b5848e5fef5a"
+      "blobSha": "06450f3269f81cd37298f5e901807994f6e7872e"
     },
     {
       "path": "tests/debug-policy-v3.test.ts",
@@ -97,15 +97,15 @@
     },
     {
       "path": "tests/execution-boundary-v3.test.ts",
-      "blobSha": "d1647f206d182ec37a60a80a78d5d9f0a74fc2b1"
+      "blobSha": "b2c7785f71e968a807ba82bc3cb1e9170e227304"
     },
     {
       "path": "tests/execution-platform-proof-v3.test.ts",
-      "blobSha": "b1c8ccd803ca7317a3dd77ba04d1c38620c05358"
+      "blobSha": "0585253558a8d9013998a404d35b768654b2f4ba"
     },
     {
       "path": "tests/m03-final-evidence-controller.test.ts",
-      "blobSha": "0a15952abc252dc211e1c14816478d5b22726c7b"
+      "blobSha": "39e72d561876bc12f359ff1ebdd5eca0ebe8a53e"
     },
     {
       "path": "tests/m14-evidence-gates.test.ts",
@@ -113,7 +113,7 @@
     },
     {
       "path": "tests/package-screening-cache-v3.test.ts",
-      "blobSha": "a4de10b7e156acec0eb65e88c427ec05e4ab35e1"
+      "blobSha": "b4cb6bb5ba3adf2ff948dfebd2b9634d78bbffbe"
     },
     {
       "path": "tests/project-trust-custody-v3.test.ts",
@@ -137,15 +137,15 @@
     },
     {
       "path": "tests/secret-approval-lifetime-v3.test.ts",
-      "blobSha": "80b11bd6e3398c610c9140217496dd6b6bd45df4"
+      "blobSha": "1755eeaeff86018383e94f11820ccb8bafb45829"
     },
     {
       "path": "tests/secret-custody-v3.test.ts",
-      "blobSha": "ccbe2b4048a71252a9455b09256752b4915e982b"
+      "blobSha": "403d091110d8b36b7ae23fb4a34fc0921df51e91"
     },
     {
       "path": "tests/secret-redaction-json-v3.test.ts",
-      "blobSha": "a3a5e00b3cf82530001afea8d492fe1e04871b26"
+      "blobSha": "8d11c9cd8744ab06c4f65f850cf9778b59c3db72"
     },
     {
       "path": "tests/secret-resolution-races-v3.test.ts",
@@ -165,11 +165,11 @@
     },
     {
       "path": "tests/windows-appcontainer-approval-tooling.test.ts",
-      "blobSha": "e2b1d681e6f75e5108184ca470d5055d22b38127"
+      "blobSha": "ce520112c02c3b30a1e4fbbff598ccd318094631"
     },
     {
       "path": "tests/windows-appcontainer-backend.test.ts",
-      "blobSha": "5d9ea77159c38d59739b52112bdaffb061298ca7"
+      "blobSha": "1b349c26a3d4435cb2f4c121a2216211bb3761d3"
     },
     {
       "path": "tests/windows-appcontainer-host-wiring.test.ts",
@@ -183,7 +183,7 @@
   "publicContracts": [
     {
       "name": "M01.ImplementationEvidenceV3",
-      "version": "2fd51eaf0147910f74197a9b9edecc837a1a2111",
+      "version": "99205ab969abb4eb5a97ed1cfe73fc9f33ea4617",
       "testIds": [
         "tests/research-baseline.test.ts",
         "tests/m14-evidence-gates.test.ts"
@@ -191,7 +191,7 @@
     },
     {
       "name": "M03.ExecutionProfileV1",
-      "version": "a656682e50456915138bb91a1cccc452fb1045a5",
+      "version": "089c67fa4b13021edca309df27386e5c147f92b2",
       "testIds": [
         "tests/project-trust-v3.test.ts",
         "tests/execution-boundary-v3.test.ts"
@@ -199,7 +199,7 @@
     },
     {
       "name": "M03.ProjectTrustV1",
-      "version": "404c11cf516dab897c67eb5e7605882317997ba4",
+      "version": "3ff2940b8fff8916f309789e0df2ede122dadbe0",
       "testIds": [
         "tests/project-trust-v3.test.ts",
         "tests/project-trust-hardlinks-v3.test.ts",
@@ -209,7 +209,7 @@
     },
     {
       "name": "M03.SecretRefV1",
-      "version": "d225e9d379b66777894caccfbb6a8f7f9c0837f8",
+      "version": "861226ae059220684646b3abcdb42a3bd3b7529b",
       "testIds": [
         "tests/secret-custody-v3.test.ts",
         "tests/secret-approval-lifetime-v3.test.ts",
@@ -219,7 +219,7 @@
     },
     {
       "name": "M03.ExecutionPolicy",
-      "version": "190f44e10e2db60e7a8af91e7cb5fe8980ee11c9",
+      "version": "531ba0b1f13cebb9380f21813fecaef300cd1704",
       "testIds": [
         "tests/execution-boundary-v3.test.ts",
         "tests/execution-platform-proof-v3.test.ts",
@@ -228,7 +228,7 @@
     },
     {
       "name": "M03.PackageScreeningV1",
-      "version": "9f31d3ea10c94e5fd9dd42f41b10e4cf79833599",
+      "version": "ec10f961552279d9416bb57247bc32a848a7e9db",
       "testIds": [
         "tests/package-screening-cache-v3.test.ts"
       ]

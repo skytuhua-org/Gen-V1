@@ -1,5 +1,4 @@
 import { afterEach, expect, it, vi } from 'vitest';
-import { createHash } from 'node:crypto';
 import { mkdirSync, mkdtempSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { tmpdir } from 'node:os';
@@ -10,6 +9,7 @@ import { createHostTools, loadDomainTools } from '../packages/runtime-pi/tool-de
 import { hermesContextExposure, isBoundedContextRead } from '../packages/core/context-progressive-tools';
 import type { ResourceGrant, RuntimeAdapter } from '../packages/contracts';
 import { testEffectAuthenticator } from './fixtures/effect-authenticator.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const custody = vi.hoisted(() => ({ active: 0, read: [] as string[], afterRead: undefined as (() => void) | undefined, hold: undefined as Promise<void> | undefined }));
 // Portable host orchestration test. Resolution and file bytes are real; native
@@ -31,7 +31,7 @@ vi.mock('../packages/core/file-access.ts', async original => {
 
 const cleanup: Array<() => Promise<void>> = [];
 afterEach(async () => { custody.afterRead = undefined; custody.hold = undefined; custody.read.length = 0; for (const close of cleanup.splice(0)) await close(); });
-const hash = (value: string) => createHash('sha256').update(value).digest('hex');
+const hash = (value: string) => sha256Hex(value);
 type MapValue = { files: { path: string; exports?: { name: string; line: number }[]; imports?: string[]; omittedExports?: number; reason?: string; [key: string]: unknown }[]; exclusions: { path: string; reason: string }[]; localParseCache: { reusedFiles: number; parsedFiles: number }; mapDigest: string; readBytes: number; [key: string]: unknown };
 function fixture(files: Record<string, string>) {
   const directory = mkdtempSync(join(tmpdir(), 'm04-repo-map-')), root = join(directory, 'project'), store = new Store(join(directory, 'profile'));

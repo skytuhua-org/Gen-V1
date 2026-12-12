@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from "vitest";
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const sourceReads = vi.hoisted(() => [] as { path: string; bytes: number }[]);
 const hostSourceReadChunks = vi.hoisted(() => [] as number[]);
@@ -27,7 +28,6 @@ vi.mock("../packages/core/file-access.ts", async importOriginal => {
 });
 
 const { databaseJob } = await import("../packages/capabilities/database.ts");
-const { createHash } = await import("node:crypto");
 const { mkdtemp, readdir, readFile, rm, stat } = await import("node:fs/promises");
 const { tmpdir } = await import("node:os");
 const { join } = await import("node:path");
@@ -66,7 +66,7 @@ async function inspect(path: string, signal?: AbortSignal) {
 }
 
 async function sha256(path: string) {
-  return createHash("sha256").update(await readFile(path)).digest("hex");
+  return sha256Hex(await readFile(path));
 }
 
 async function snapshotCopyStarted(existing: Set<string>) {

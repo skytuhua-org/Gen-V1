@@ -1,11 +1,11 @@
 import {afterEach, beforeEach, expect, it, vi} from 'vitest';
-import {createHash} from 'node:crypto';
 import {mkdtemp,readFile,rm} from 'node:fs/promises';
 import {tmpdir} from 'node:os';
 import {join} from 'node:path';
 import type {DesktopSurface} from '../packages/desktop-contract/index.ts';
 import type {MemoryExport} from '../packages/contracts/project-memory.ts';
 import {createNativeExportFixture, nativeExportContractTests, nativeExportCapacityTests} from './fixtures/native-export-download.ts';
+import { sha256Hex } from '../packages/core/hash.ts';
 
 const value = (): MemoryExport => ({scope: {projectId: 'project:alpha', projectIdentity: 'a'.repeat(64), threadId: 'thread-a', accountId: null, bindingDigest: 'b'.repeat(64)}, redacted: true,
   items: [{id: 'memory-a', revision: 3, kind: 'CONSTRAINT', state: 'ACCEPTED', text: 'Use UTC. Literal <script> remains text.', sourceDigests: ['c'.repeat(64)]}], tombstones: []});
@@ -55,7 +55,7 @@ it('recovers a fully received interrupted save only at the exact user-selected t
     item.emit('updated', {}, 'progressing');
     item.received = 0;
     item.emit('done', {}, 'interrupted');
-    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(expected), sha256: createHash('sha256').update(expected).digest('hex')}});
+    expect(await pending).toEqual({result: {status: 'saved', admitted: true, filename: request.filename, bytes: Buffer.byteLength(expected), sha256: sha256Hex(expected)}});
     expect((await readFile(item.savePath)).toString('utf8')).toBe(expected);
   } finally {await rm(directory, {recursive: true, force: true});}
 });

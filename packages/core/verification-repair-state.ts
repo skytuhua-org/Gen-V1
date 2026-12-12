@@ -5,6 +5,7 @@ import {checkObservationV1Schema, visualObservationV1Schema, type CheckObservati
 import {verificationIntentSchema} from '../contracts/verification-workflow.ts';
 import {verificationRepairPlanSchema, type VerificationRepairPlan} from '../contracts/verification-repair.ts';
 import type {Store} from '../storage/store.ts';
+import { checkedDurableState, durableStateRow, durableStateRows } from '../storage/durable-rows.ts';
 import type {ManagedVerificationRecord} from './verification-workflow.ts';
 
 /* Durable verification-repair rows control bounded retry custody, budget
@@ -13,24 +14,10 @@ import type {ManagedVerificationRecord} from './verification-workflow.ts';
 function invalidVerificationRepairState(): never {
   throw new HarnessError('VERIFICATION_REPAIR_STORE_INVALID', 'Durable verification repair state is invalid.');
 }
-function checkedVerificationRepairState<T>(schema: z.ZodType<T>, value: unknown): T {
-  const parsed = schema.safeParse(value);
-  if (!parsed.success) invalidVerificationRepairState();
-  return parsed.data;
-}
-function verificationRepairJson(body: string): unknown {
-  try { return JSON.parse(body); } catch { invalidVerificationRepairState(); }
-}
-function verificationRepairRow(store: Store, kind: string, id: string): {threadId: string | null; value: unknown} | null {
-  const row = store.db.prepare('SELECT thread_id AS threadId, body FROM entities WHERE kind=? AND id=?').get(kind, id) as {threadId: string | null; body: string} | undefined;
-  return row === undefined ? null : {threadId: row.threadId, value: verificationRepairJson(row.body)};
-}
-function verificationRepairRows(store: Store, kind: string, threadId?: string): {id: string; threadId: string | null; value: unknown}[] {
-  const rows = (threadId === undefined
-    ? store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? ORDER BY rowid').all(kind)
-    : store.db.prepare('SELECT id, thread_id AS threadId, body FROM entities WHERE kind=? AND thread_id=? ORDER BY rowid').all(kind, threadId)) as {id: string; threadId: string | null; body: string}[];
-  return rows.map(row => ({id: row.id, threadId: row.threadId, value: verificationRepairJson(row.body)}));
-}
+const checkedVerificationRepairState = <T>(schema: z.ZodType<T>, value: unknown): T => checkedDurableState(schema, value, invalidVerificationRepairState);
+const verificationRepairRow = (store: Store, kind: string, id: string) => durableStateRow(store, kind, id, invalidVerificationRepairState);
+const verificationRepairRows = (store: Store, kind: string, threadId?: string) => durableStateRows(store, kind, invalidVerificationRepairState, threadId === undefined ? {} : { threadId });
+
 const verificationRepairThreadSchema = z.looseObject({
   id: z.string().min(1), epoch: z.number().int().nonnegative(), runId: z.string().nullable(), modelId: z.string().nullable(), accountId: z.string().nullable().optional(),
   projectId: z.string().nullable().optional(), workspaceId: z.string().nullable().optional(), kind: z.enum(['main', 'side', 'delegate']).optional(), sideParentId: z.string().nullable().optional(),
