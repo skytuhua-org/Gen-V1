@@ -332,7 +332,10 @@ describe('official Claude SDK runtime', () => {
       const cancelling = runtime.cancel(run()); barrier.resolve(); await cancelling;
       expect(await starting).toMatchObject({ code: 'OFFICIAL_RUN_ABORTED' });
       fake.events.push({ type: 'assistant', session_id: 'late', message: { content: [{ type: 'text', text: 'stale' }] } });
-      await new Promise(resolve => setTimeout(resolve, 10));
+      // Negative causal settlement: the abort is fully awaited and event dispatch is in-process
+      // microtask work, so draining past a macrotask boundary is the exact settle point - a
+      // wrongly accepted stale frame would already be causally visible.
+      await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
       expect(fake.accepted).toHaveLength(0);
       expect(events.filter(event => event.type === 'settled')).toHaveLength(1);
       expect(events.some(event => event.type === 'assistant.message')).toBe(false);
@@ -360,7 +363,9 @@ describe('official Claude SDK runtime', () => {
     const manifest = JSON.parse(await readFile(sessionPath, 'utf8'));
     expect(((Object.values(manifest.inputs)) as {observed?:boolean}[]).filter((input) => input.observed)).toHaveLength(1);
     fake.events.push({ type: 'result', subtype: 'success', session_id: fake.options.sessionId, user_message_uuids: [first.uuid], queued_turn_count: 1 });
-    await new Promise(resolve => setTimeout(resolve, 10));
+    // Negative causal settlement: result-frame handling is in-process microtask work on the
+    // test-controlled event push, so draining past a macrotask boundary is the exact settle point.
+    await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
     expect(events.some(event => event.type === 'settled')).toBe(false);
     const second = fake.accepted[1];
     fake.events.push({ type: 'result', subtype: 'success', session_id: fake.options.sessionId, user_message_uuids: [second.uuid], queued_turn_count: 0 });
