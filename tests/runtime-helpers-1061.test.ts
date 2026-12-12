@@ -96,18 +96,18 @@ describe('createHostTools',()=>{
   expect(full.map(tool=>tool.name)).not.toContain('agent_progress');
   expect(child.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
   expect(childEnabled.map(tool=>tool.name)).toEqual(PLANNING_CHILD_TOOL_NAMES);
-  expect(bytes(legacy)).toBe(28729);
+  expect(bytes(legacy)).toBe(28718);
   expect(bytes(legacy)-bytes(full)).toBe(625);
-  expect(bytes(full)).toBe(28104);
+  expect(bytes(full)).toBe(28093);
   expect(bytes(child)).toBe(5063);
-  expect(bytes(full)-bytes(child)).toBe(23041);
+  expect(bytes(full)-bytes(child)).toBe(23030);
  });
  it('uses an authority-matching side profile with only the completion tool',async()=>{
   const bytes=(tools:ReturnType<typeof createHostTools>)=>tools.reduce((total,tool)=>total+Buffer.byteLength(tool.description)+Buffer.byteLength(JSON.stringify(tool.parameters)),0);
   const domain=await loadDomainTools(),full=createHostTools(domain,async()=>null,[],{verificationWorkflow:false,profile:'full'}),side=createHostTools(domain,async()=>null,[],{profile:'side',verificationWorkflow:true});
   expect(side.map(tool=>tool.name)).toEqual(['task_finish']);
   expect(bytes(side)).toBe(368);
-  expect(bytes(full)-bytes(side)).toBe(27736);
+  expect(bytes(full)-bytes(side)).toBe(27725);
  });
  for(const [label,bad] of [
   ['uppercase name',[{name:'BadName',description:'d',parameters:{type:'object'}}]],
