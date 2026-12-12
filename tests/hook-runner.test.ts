@@ -1,4 +1,4 @@
-import {describe,it,expect} from 'vitest';
+import {describe,it,expect,vi} from 'vitest';
 import {HookRunner,type HookRunnerOptions} from '../packages/core/hook-runner.ts';
 import type {Hook,HooksDocument,HookRunRecord} from '../packages/contracts/hooks.ts';
 import type {runProcess} from '../packages/capabilities/process.ts';
@@ -126,14 +126,12 @@ describe('payload and ordering',()=>{
   const hooks=Array.from({length:6},(_,i)=>mkhook({id:'hook_'+i,event:'Stop'}));
   const{runner:r}=runner(hooks,{runProcess:fake});
   r.stop(payload({hook_event_name:'Stop'}));
-  await new Promise(done=>setTimeout(done,50));
-  expect(max).toBe(4);expect(resolvers).toHaveLength(4);
+  // Positive causal convergence: hook dispatch is in-process microtask work, so polling is exact.
+  await vi.waitFor(()=>{expect(max).toBe(4);expect(resolvers).toHaveLength(4);});
   for(const done of resolvers.splice(0))done();
-  await new Promise(done=>setTimeout(done,50));
-  expect(resolvers.length).toBeGreaterThan(0);
+  await vi.waitFor(()=>expect(resolvers.length).toBeGreaterThan(0));
   for(const done of resolvers.splice(0))done();
-  await new Promise(done=>setTimeout(done,50));
-  expect(r.lastRuns.size).toBe(6);
+  await vi.waitFor(()=>expect(r.lastRuns.size).toBe(6));
  });
  it('master off -> zero spawns',async()=>{
   let calls=0;
@@ -142,7 +140,9 @@ describe('payload and ordering',()=>{
   await r.pre('PreToolUse','k',payload(),signal());
   await r.post('k',payload(),signal());
   r.stop(payload({hook_event_name:'Stop'}));
-  await new Promise(done=>setTimeout(done,20));
+  // Negative causal settlement: dispatch decisions are in-process microtask work, so draining
+  // past a macrotask boundary is the exact settle point - a wrongful spawn would already be visible.
+  await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
   expect(calls).toBe(0);
  });
  it('lastRuns and onRecord track each run',async()=>{
