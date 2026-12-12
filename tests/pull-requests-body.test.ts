@@ -90,7 +90,8 @@ it('shows the exact source-bound check observation and keeps manual refresh expl
   expect(refreshed.some(query => query.includes('refresh=1'))).toBe(false);
   await page.getByRole('button', { name: 'Refresh' }).first().click();
   await expect.poll(() => refreshed.some(query => query.includes('refresh=1')), { timeout: 10000 }).toBe(true);
-  await page.waitForTimeout(200);
+  await browserExpect(page.getByRole('button', { name: 'Refresh' }).first()).toBeEnabled({ timeout: 10000 });
+  await page.evaluate(() => new Promise<void>(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   expect(refreshed).toHaveLength(2);
   expect(refreshed.filter(query => query.includes('refresh=1'))).toHaveLength(1);
   await page.close();
@@ -377,5 +378,34 @@ it('keeps focus on Create draft PR after a failed creation', async () => {
   await browserExpect(submit).toBeFocused({ timeout: 8000 });
   await browserExpect(page.locator('.pr-draft-form')).toHaveCount(1);
   expect(await titleInput.inputValue()).toBe('My draft');
+  await page.close();
+});
+
+it('does not steal focus back to Create draft PR when the user moves during a failed creation', async () => {
+  const page = await mount(false, []);
+  let releaseAction!: () => void;
+  const gate = new Promise<void>(resolve => { releaseAction = resolve; });
+  await page.route('**/api/actions**', async route => {
+    let operationId: string | undefined;
+    try { operationId = (route.request().postDataJSON() as { id?: string }).id; } catch { operationId = undefined; }
+    await gate;
+    await route.fulfill({ status: 409, contentType: 'application/json', body: JSON.stringify({ error: { code: 'ACTION_NOT_APPLIED', message: 'The action was not applied.', details: { state: 'not-applied', operationId } } }) });
+  });
+  const trigger = page.getByRole('button', { name: 'New draft PR', exact: true });
+  await browserExpect(trigger).toBeEnabled({ timeout: 8000 });
+  await trigger.click();
+  const titleInput = page.locator('.pr-draft-form input').first();
+  await titleInput.fill('My draft');
+  const submit = page.getByRole('button', { name: 'Create draft PR', exact: true });
+  await browserExpect(submit).toBeEnabled({ timeout: 8000 });
+  await submit.click();
+  await browserExpect(submit).toBeDisabled({ timeout: 8000 });
+  const linkInput = page.locator('.pr-link-form input');
+  await linkInput.focus();
+  releaseAction();
+  await browserExpect(page.locator('.error-text').filter({ hasText: 'The action was not applied.' })).toBeVisible({ timeout: 8000 });
+  await browserExpect(submit).toBeEnabled({ timeout: 8000 });
+  await browserExpect(linkInput).toBeFocused({ timeout: 8000 });
+  await browserExpect(submit).not.toBeFocused();
   await page.close();
 });
