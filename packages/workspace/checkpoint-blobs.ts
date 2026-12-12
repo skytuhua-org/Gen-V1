@@ -46,8 +46,10 @@ export class CheckpointBlobStore {
     const target = join(this.blobRoot, ref);
     await mkdir(this.blobRoot, { recursive: true });
     let previousHash: string | undefined;
+    let preIdentity: { dev: bigint; ino: bigint } | undefined;
     try {
-      await lstat(target);
+      const pre = await lstat(target, { bigint: true });
+      preIdentity = { dev: pre.dev, ino: pre.ino };
       const guard = [{ path: this.blobRoot, leaf: false }, { path: target, leaf: true, readOnly: true }];
       previousHash = await withPathGuard(guard, signal, async () => {
         const digest = sha256hex(await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1));
@@ -100,6 +102,20 @@ export class CheckpointBlobStore {
             // to the same immutable bytes; every other outcome stays a failure.
             const published = await readBoundFile(target, CHECKPOINT_V1_LIMITS.fileBytes + 1).catch(() => null);
             if (!published || sha256hex(published) !== ref) throw error;
+            // Content match alone is not proof of publication: when the failure
+            // was transient rather than a winning publisher (sharing violation,
+            // indexer lock), the visible object is still the pre-existing scanned
+            // inode this write does not own, and accepting it hands the collector's
+            // exact-inode sweep custody of this write's bytes. Accept only when the
+            // visible inode provably differs from the pre-existing one - a winner
+            // (or this write's own despite-the-error replacement) always installs
+            // a fresh inode.
+            if (preIdentity) {
+              const visible = await lstat(target, { bigint: true }).catch(() => null);
+              // A vanished target cannot prove a fresh install either - it is
+              // already outside every custody invariant this write could rely on.
+              if (!visible || (visible.dev === preIdentity.dev && visible.ino === preIdentity.ino)) throw error;
+            }
           }
         } finally {
           await rm(staging, { force: true });

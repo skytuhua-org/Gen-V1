@@ -101,3 +101,37 @@ it("cleans staged bytes and leaves the digest absent when publication fails", as
   expect(journal.readBlob(ref)).toBeNull();
   expect((await readdir(root)).filter(name => !name.startsWith("."))).toEqual([]);
 });
+
+// #4463 regression: when the replacement fails transiently and no winner installed
+// anything, the visible object is the pre-existing scanned inode the writer does
+// not own. Accepting it would hand the collector's exact-inode sweep custody of
+// this write's bytes - the write must fail honestly instead.
+it("rejects a transient replacement failure when the visible object is the pre-existing scanned inode", async () => {
+  const { store, journal } = await fixture();
+  const data = Buffer.from("synthetic collector-scanned bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref);
+  const { mkdirSync, writeFileSync: write } = await import("node:fs");
+  mkdirSync(root, { recursive: true });
+  write(target, data); // the planted orphan a collection pass may already have scanned
+  state.renameFailure = Object.assign(new Error("simulated transient sharing violation"), { code: "EPERM" });
+  expect(() => journal.writeBlob(data)).toThrow("simulated transient sharing violation");
+  // The pre-existing object is untouched - the failed write neither destroyed nor claimed it.
+  expect(await readFile(target)).toEqual(data);
+});
+
+// Positive control for the same hardening: when a winner genuinely installed a
+// fresh inode of the same verified bytes, accepting remains correct.
+it("accepts a digest-equal winner that installed a fresh inode over a pre-existing object", async () => {
+  const { store, journal } = await fixture();
+  const data = Buffer.from("synthetic winner-refreshed bytes"), ref = sha256hex(data), root = join(store.dataDir, "journal-blobs"), target = join(root, ref);
+  const { mkdirSync, writeFileSync: write, unlinkSync } = await import("node:fs");
+  mkdirSync(root, { recursive: true });
+  write(target, data); // pre-existing object
+  const { lstat } = await import("node:fs/promises");
+  const plantedIno = (await lstat(target, { bigint: true })).ino;
+  state.raceWinner = winnerTarget => { unlinkSync(winnerTarget); write(winnerTarget, data); };
+  state.renameFailure = Object.assign(new Error("simulated loser rename failure"), { code: "EPERM" });
+  expect(journal.writeBlob(data)).toBe(ref);
+  const visibleIno = (await lstat(target, { bigint: true })).ino;
+  expect(visibleIno).not.toBe(plantedIno);
+  expect(await readFile(target)).toEqual(data);
+});
