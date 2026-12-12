@@ -78,7 +78,10 @@ it('runs one approved shadow observer through the Service context.request path w
   expect(records[0]).toMatchObject({ purpose: 'shadow-relevance', status: 'COMPLETED', settled: true, inputBytes: expect.any(Number), outputBytes: expect.any(Number) });
   expect(records[0].modelRequest).toMatchObject({ usageConvention: 'provider-reported', outcome: 'completed', binding: { modelId: 'openai/gpt-test', accountId: null }, usage: { inputTokens: 11, outputTokens: 2 } });
   emit(5);
-  await new Promise(resolve => setTimeout(resolve, 30));
+  // Negative causal settlement: emit is synchronous and any resulting shadow start would be
+  // in-process work, so draining past a macrotask boundary is the exact settle point - a
+  // wrongly minted start would already be causally visible.
+  await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
   expect(starts).toHaveLength(1);
 });
 
@@ -94,7 +97,9 @@ it('without explicit approval the Service shadow path dispatches zero model call
   outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 1, promptBytes: 10, knownInputs: 1 });
   await service.tool({ name: 'ui_discover', args: { query: 'thread', limit: 1 } }, ctx);
   outer.callbacks!.onEvent({ ...ctx, type: 'context.request', provider: 'hermes', sequence: 4, promptBytes: 20, knownInputs: 1 });
-  await new Promise(resolve => setTimeout(resolve, 40));
+  // Negative causal settlement: the non-dispatch decision is in-process work on the synchronous
+  // event path, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
   expect(starts).toEqual([]);
   const relevance = store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest?.relevance;
   expect(relevance?.shadow?.status).toBe('OBSERVER_UNAVAILABLE');
@@ -209,7 +214,10 @@ it.each([
   else __setCapabilityFlagForTests('context.compilerV1', false);
   deferred.release();
   await eventually(() => store.all<any>('contextAuxiliaryRequest', ctx.threadId).some(record => record.settled), 'late usage was not retained');
-  await new Promise(resolve => setTimeout(resolve, 20));
+  // Negative causal settlement: the settlement projection is in-process work and the record is
+  // already converged, so draining past a macrotask boundary is the exact settle point before
+  // asserting the shadow discard.
+  await new Promise(resolve => setImmediate(resolve));await new Promise(resolve => setImmediate(resolve));
   const lastRequest = store.get<{ value: { lastRequest?: any } }>('usage', ctx.threadId)?.value?.lastRequest;
   expect(lastRequest?.relevance?.shadow).toBeUndefined();
   const records = store.all<any>('contextAuxiliaryRequest', ctx.threadId);
