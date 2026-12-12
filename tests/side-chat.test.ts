@@ -25,7 +25,8 @@ class ScriptedRuntime implements RuntimeAdapter {
 const cleanups:(()=>Promise<void>)[]=[];
 it('awaits adapter cleanup already started by normal side settlement',async()=>{
  let release!:()=>void;const gate=new Promise<void>(resolve=>{release=resolve;}),adapter=new ScriptedRuntime();adapter.dispose=async()=>{adapter.disposed++;await gate;};const x=await setup(()=>adapter),side=await x.createSide();await x.ask(side.id);await vi.waitFor(()=>expect(adapter.starts).toHaveLength(1));adapter.finish();await vi.waitFor(()=>expect(adapter.disposed).toBe(1));let done=false;const closing=x.service.dispose().then(()=>{done=true;});
- try{await new Promise(resolve=>setTimeout(resolve,20));expect(done).toBe(false);}finally{release();await closing;}
+ try{// Negative causal settlement: the service disposal continuation is in-process microtask work gated on the test-controlled adapter dispose, so draining past a macrotask boundary is the exact settle point.
+  await new Promise(resolve=>setImmediate(resolve));await new Promise(resolve=>setImmediate(resolve));expect(done).toBe(false);}finally{release();await closing;}
  expect(done).toBe(true);expect(adapter.disposed).toBe(1);
 });
 afterEach(async()=>{for(const cleanup of cleanups.splice(0))await cleanup();});
