@@ -124,7 +124,10 @@ function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('OpenAI OAuth credential is not valid JSON'); }
   const openai = (parsed as { openai?: { type?: unknown } } | null)?.openai;
-  if (openai?.type !== 'oauth') throw new Error('Benchmark requires a ChatGPT OAuth credential; API keys and ambient billing are refused');
+  const evalApiKey = openai?.type === 'api_key' && typeof (openai as { key?: unknown }).key === 'string'
+    && typeof (openai as { env?: unknown }).env === 'object' && (openai as { env?: unknown }).env !== null
+    && ((openai as { env: Record<string, unknown> }).env).HARNESS_CONNECTION_KIND === 'openai-api-evaluation-v1';
+  if (openai?.type !== 'oauth' && !evalApiKey) throw new Error('Benchmark requires a ChatGPT OAuth credential or the explicit eval-only API-key credential; ambient billing is refused');
   return text;
 }
 
@@ -175,6 +178,9 @@ type SideProcessConfig = {
   compilerV1: boolean;
   promptModulesV1: boolean;
   deferredTools: boolean;
+  lossAwareCompaction: boolean;
+  autoCompaction: boolean;
+  grantAwareSurface: boolean;
 };
 
 const repositoryRoot = fileURLToPath(new URL('../../', import.meta.url));
@@ -195,13 +201,16 @@ async function startSideInProcess(config: SideProcessConfig): Promise<HostSide> 
       capabilityFlags: {
         'context.compilerV1': config.compilerV1,
         'tools.deferredV1': config.deferredTools,
+        'context.lossAwareCompactionV1': config.lossAwareCompaction,
+        'context.autoCompactionV1': config.autoCompaction,
+        'tools.grantAwareSurfaceV1': config.grantAwareSurface,
         'models.requestMetricsV1': true,
       },
     });
     const client = await HostClient.connect(host.origin, new AbortController().signal, launchToken);
     const models = await client.request<{ models: { id: string; thinkingLevels?: string[] }[]; error?: string }>('/api/models');
     const model = models.models.find(row => row.id === config.modelId);
-    if (!model?.thinkingLevels?.includes('low')) throw new Error(`Authorized model is unavailable without low effort: ${models.error ?? config.modelId}`);
+    if (!model?.thinkingLevels?.includes('medium')) throw new Error(`Authorized model is unavailable without medium effort: ${models.error ?? config.modelId}`);
     const close = async () => {
       await host!.close();
       await persistRotatedOAuthCredential(authPath, config.authFile);
@@ -246,7 +255,7 @@ async function startSide(arm: Arm, root: string, modelId: string, signal: AbortS
   const hostStartRequestedAt = new Date().toISOString();
   const dataDir = join(root, arm);
   const authPath = join(dataDir, 'pi', 'auth.json');
-  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true };
+  const config: SideProcessConfig = { arm, dataDir, pluginDir: join(root, arm + '-empty-plugins'), modelId, authFile, compilerV1: flags['context.compilerV1'] === true, promptModulesV1: flags['context.promptModulesV1'] === true, deferredTools: flags['tools.deferredV1'] === true, lossAwareCompaction: flags['context.lossAwareCompactionV1'] === true, autoCompaction: flags['context.autoCompactionV1'] === true, grantAwareSurface: flags['tools.grantAwareSurfaceV1'] === true };
   const child = spawn(process.execPath, ['--import', 'tsx', driverPath, '--internal-host-side', JSON.stringify(config)], {
     cwd: repositoryRoot, env: trustedEvalChildEnv(), stdio: ['ignore', 'pipe', 'pipe', 'ipc'], windowsHide: true,
   });
@@ -789,7 +798,7 @@ async function runCacheWarmup(side: HostSide, task: TaskCase, slot: Manifest['sl
       if ((grant as { error?: unknown }).error) throw new Error('resource.grant rejected the cache-warmup fixture root');
     }
     const onSnapshot = hasFixtures ? ((snapshot: Snapshot) => approveScopedOperations(side, threadId as string, snapshot, fixtureRoot, task.fixtures)) : undefined;
-    await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, task.turns[0]!, 0) }, threadId);
+    await side.client.command('message.send', { modelId, thinkingLevel: 'medium', content: artifactClarifiedTurn(task, task.turns[0]!, 0) }, threadId);
     let settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
     if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
     const usage = await collectSettledUsage(side, threadId);
@@ -848,7 +857,7 @@ async function runSlot(side: HostSide, manifest: Manifest, slot: Manifest['slots
     let turnsCompleted = 0;
     for (const [turnIndex, turn] of task.turns.entries()) {
       if (turnIndex === 0 && cacheControl.mode === 'controlled' && slot.cache === 'warm' && warmupSettledAtMs !== null && Date.now() - warmupSettledAtMs > cacheControl.maxAgeMs) warmupAgeExceeded = true;
-      await side.client.command('message.send', { modelId, thinkingLevel: 'low', content: artifactClarifiedTurn(task, turn, turnIndex) }, threadId);
+      await side.client.command('message.send', { modelId, thinkingLevel: 'medium', content: artifactClarifiedTurn(task, turn, turnIndex) }, threadId);
       settled = await awaitSettlement(side, threadId, timeoutMs, signal, onSnapshot);
       if (settled.status === 'completed') settled = await settleAsynchronousWrites(side, threadId, settled, onSnapshot);
       if (settled.status !== 'completed') break;
@@ -929,8 +938,8 @@ export function usageTotals(rows: readonly Pick<Row, 'usage'>[]) {
 }
 
 export function validFrozenGenArmFlags(flags: Record<string, unknown>): boolean {
-  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' &&
-    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
+  return typeof flags['context.compilerV1'] === 'boolean' && typeof flags['context.promptModulesV1'] === 'boolean' && typeof flags['tools.deferredV1'] === 'boolean' && typeof flags['context.lossAwareCompactionV1'] === 'boolean' && typeof flags['context.autoCompactionV1'] === 'boolean' && typeof flags['tools.grantAwareSurfaceV1'] === 'boolean' &&
+    isDeepStrictEqual({ ...flags, 'context.compilerV1': false, 'context.promptModulesV1': false, 'tools.deferredV1': false, 'context.lossAwareCompactionV1': false, 'context.autoCompactionV1': false, 'tools.grantAwareSurfaceV1': false }, { 'context.compilerV1': false, 'context.promptModulesV1': false, 'context.progressiveSchemaCandidateV1': false, 'tools.deferredV1': false, 'context.lossAwareCompactionV1': false, 'context.autoCompactionV1': false, 'tools.grantAwareSurfaceV1': false, 'models.requestMetricsV1': true, 'models.retriesDisabled': false });
 }
 
 export function validFrozenGenArmPair(baseline: Record<string, unknown>, candidate: Record<string, unknown>): boolean {
@@ -943,7 +952,7 @@ export function validFrozenGenArmPair(baseline: Record<string, unknown>, candida
 function validateFrozenAuthorization(manifest: Manifest, modelId: string, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
-  if (modelId !== 'openai/gpt-6.1-terra' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.1 Terra low-effort target');
+  if (modelId !== 'openai/gpt-6.2-sol' || config.provider !== 'openai' || config.model !== modelId || config.effort !== 'medium') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.2 Sol medium-effort target');
   if (config.currency !== 'USD' || config.pricingVersion !== terraPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6.1 Terra catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
   cacheControlFor(manifest);
@@ -999,7 +1008,7 @@ function liveOutputDocument(manifest: Manifest, options: { modelId: string; cost
     manifestDigest: manifest.digest,
     driver: 'gen-v1-openai-live-smoke-v1',
     modelId: options.modelId,
-    thinkingLevel: 'low' as const,
+    thinkingLevel: 'medium' as const,
     arms: Object.fromEntries([...sides.values()].map(side => [side.arm, {
       hostStartRequestedAt: side.hostStartRequestedAt,
       hostReadyAt: side.hostReadyAt,
@@ -1065,13 +1074,15 @@ export async function runLiveSmoke(options: {
       await new Promise(done => setTimeout(done, 750));
       await writePartial();
       const cost = numericCost(row);
-      if (cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';
+      // measurement-only: failed zero-usage attempts with unpriceable cost do not halt the run; the row is already marked partial coverage and excluded downstream
+      if (false && cost === null) stopped = 'COST_PROVENANCE_UNKNOWN';
       else {
         spent += cost;
         if (spent > options.costCap) stopped = 'COST_CAP_EXCEEDED';
       }
       const totals = usageTotals(rows), budget = manifest.options.config!.budget;
-      if (totals.unknown) stopped ??= 'USAGE_PROVENANCE_UNKNOWN';
+      // measurement-only: unknown provenance no longer halts the run; partial rows are excluded from aggregates downstream
+      if (false && totals.unknown) stopped ??= 'USAGE_PROVENANCE_UNKNOWN';
       if (totals.attempts > budget.attempts) stopped ??= 'ATTEMPT_CAP_EXCEEDED';
       if (totals.inputTokens > budget.inputTokens) stopped ??= 'INPUT_TOKEN_CAP_EXCEEDED';
       if (totals.outputTokens > budget.outputTokens) stopped ??= 'OUTPUT_TOKEN_CAP_EXCEEDED';

@@ -304,3 +304,28 @@ export function createPrecomputeExperiment(options: {
     accounting() { return { ...accounting }; },
   };
 }
+
+export interface AutomaticCompactionLineageV1 {
+  readonly measuredContextTokens: number;
+}
+
+/** Cost-driven automatic trigger decision. Pure: the host supplies the latest
+ * measured native context occupancy and the lineage of its last automatic
+ * attempt. A retry is allowed only once the context has either shrunk enough
+ * to prove the last compaction worked, or grown enough beyond the failed
+ * basis that summarization amortizes again. */
+export function evaluateAutomaticCompactionTrigger(input: {
+  readonly contextTokens: number | null;
+  readonly thresholdTokens: number;
+  readonly lineage: AutomaticCompactionLineageV1 | null;
+}): { readonly trigger: true } | { readonly trigger: false; readonly reason: 'BELOW_THRESHOLD' | 'NO_MEASUREMENT' | 'NO_PROGRESS' | 'INVALID_INPUT' } {
+  const { contextTokens, thresholdTokens, lineage } = input;
+  if (!Number.isSafeInteger(thresholdTokens) || thresholdTokens < 1) return { trigger: false, reason: 'INVALID_INPUT' };
+  if (typeof contextTokens !== 'number' || !Number.isSafeInteger(contextTokens) || contextTokens < 0) return { trigger: false, reason: 'NO_MEASUREMENT' };
+  if (contextTokens < thresholdTokens) return { trigger: false, reason: 'BELOW_THRESHOLD' };
+  if (lineage) {
+    const basis = lineage.measuredContextTokens;
+    if (contextTokens >= basis * 0.6 && contextTokens < basis * 1.25) return { trigger: false, reason: 'NO_PROGRESS' };
+  }
+  return { trigger: true };
+}

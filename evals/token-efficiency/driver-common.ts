@@ -41,7 +41,11 @@ export async function writeJsonAtomic(path: string, value: unknown): Promise<voi
 
 // Account scope custody uses a computationally expensive KDF rather than a fast password-style hash.
 export function accountScopeDigest(key: string): string {
-  const access = (JSON.parse(key) as { openai?: { access?: unknown } }).openai?.access;
+  const cred = (JSON.parse(key) as { openai?: { access?: unknown; type?: unknown; key?: unknown } }).openai;
+  if (cred?.type === 'api_key' && typeof cred.key === 'string') {
+    return scryptSync('api-key:' + cred.key, 'openai-account-scope-v1', 32, { N: 16384, r: 8, p: 1 }).toString('hex');
+  }
+  const access = cred?.access;
   if (typeof access !== 'string') throw new Error('OAuth credential lacks an access token');
   const payload = JSON.parse(Buffer.from(access.split('.')[1] ?? '', 'base64url').toString('utf8')) as { iss?: unknown; sub?: unknown; aud?: unknown; client_id?: unknown; scope?: unknown };
   if (typeof payload.sub !== 'string' || !payload.sub) throw new Error('OAuth access token lacks a stable account subject');

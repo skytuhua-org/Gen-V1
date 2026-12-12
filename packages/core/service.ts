@@ -19,7 +19,7 @@ import {collectWorktreeGarbage} from '../workspace/worktree-gc.ts';
 import { storedWorkspaceBinding } from '../workspace/workspace-custody-state.ts';
 import {managedChildAllocationOperationArgs,managedChildAllocationOperationKind,managedChildProvisionManifestSchema,managedChildRepositoryGroupSchema} from '../contracts/managed-child-workspace.ts';
 import { stat, open, unlink, type FileHandle } from "node:fs/promises";
-import { openSync, closeSync, fstatSync, readSync, type BigIntStats } from 'node:fs';
+import { openSync, closeSync, fstatSync, readSync, appendFileSync, type BigIntStats } from 'node:fs';
 import { basename, relative, sep } from "node:path";
 import { Store, digest, compactionOwnerKey, type CompactionAttemptRecord } from "../storage/store.ts";
 import {PersonalResearchRepository} from '../research/repository.ts';
@@ -94,7 +94,7 @@ import { EditJournal, sha256hex, workspaceOwnerScope } from "../workspace/edit-j
 import { CheckpointService } from "../workspace/checkpoints.ts";
 import { ServiceRequestContext } from './service-request-context.ts';
 import { type RequestContextCustody, type RequestContextBasis, type RequestContextHooks, type RequestPreparationOptions, type RequestTextSource } from './request-custody.ts';
-import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment } from './context-compaction.ts';
+import { createCompactionCandidateRegistry, applyCompactionCandidate, createPrecomputeExperiment, evaluateAutomaticCompactionTrigger, type AutomaticCompactionLineageV1 } from './context-compaction.ts';
 import { ContextAuxiliaryCoordinator, type ContextAuxiliaryApproval, type ContextAuxiliaryJob, type ContextAuxiliaryPurpose } from './context-auxiliary.ts';
 import { readCompactionHostCut, prepareNativeCompaction, nativeCompactionEnvelope, requireNativeCompactionReceipt } from './native-compaction-protection.ts';
 import { automaticCompactionRefusalSchema } from '../contracts/native-compaction.ts';
@@ -245,6 +245,8 @@ export interface ServiceOptions {
     serviceSupervisor?:BackgroundWorkOptions['serviceSupervisor'];
   };
 }
+const AUTO_COMPACTION_THRESHOLD_TOKENS = 4000;
+
 export class Service {
   readonly sourceWorkbench: SourceWorkbench;
   readonly controlConsent: BrowserConsentHost;
@@ -280,6 +282,7 @@ export class Service {
   private readonly compactionRegistry = createCompactionCandidateRegistry();
   private readonly compactionInflight = new Map<string, Promise<void>>();
   private readonly compactionOutcomeStarts = new Map<string, {runId: string; epoch: number; beforeContextTokens: number | null}>();
+  private readonly automaticCompactionLineage = new Map<string, AutomaticCompactionLineageV1>();
   private readonly contextAuxiliary: ContextAuxiliaryCoordinator;
   private readonly precomputeExperiments = new Map<string, ReturnType<typeof createPrecomputeExperiment>>();
   private readonly nativeCompactionAdmissions = new Map<string, {request: NativeCompactionAdmissionV1; assertCurrent: () => void; attempted: boolean; accepted: boolean}>();
@@ -987,12 +990,27 @@ export class Service {
   private async applyLossAwareCompaction(command:HostCommand,thread:Thread) {
     const prev=this.compactionInflight.get(thread.id)??Promise.resolve();
     const run=prev.then(()=>this.applyLossAwareCompactionInner(command,thread));
+    run.catch(err=>{try{appendFileSync('C:/Users/Administrator/bench/compaction-failures.log',JSON.stringify({threadId:thread.id,message:err&&err.message?err.message:String(err),code:err&&err.code,stack:err&&err.stack?String(err.stack).slice(0,700):''})+'\n');}catch{}});
     const tail=run.then(()=>undefined,()=>undefined);
     this.compactionInflight.set(thread.id,tail);
     this.background(tail);
     tail.finally(()=>{
       if(this.compactionInflight.get(thread.id)!==tail)return;
       this.compactionInflight.delete(thread.id);
+      // Every compaction attempt rotates the thread epoch, which is part of the
+      // admission custody basis. Inputs prepared before the attempt can never
+      // admit again; release their stale claims exactly like the interrupted-
+      // recovery path so redelivery re-prepares the same unchanged content
+      // against the current basis instead of stranding the thread.
+      if(!this.closed)try{
+        this.store.internal('context.compaction.reprepare',thread.id,()=>{
+          for(const input of this.store.all<Outbox>('outbox',thread.id).filter(i=>i.status!=='handled'&&i.requestContextId)){
+            this.requestCustody.release(input.requestContextId!,'cancelled');
+            this.store.put('outbox',input.id,thread.id,{...input,requestContextId:undefined,status:'persisted'});
+          }
+          return{runId:null};
+        });
+      }catch{/* Repreparation cleanup is best-effort; redelivery revalidates custody regardless. */}
       if(!this.closed)this.background(this.deliverOutbox(thread.id));
     });
     return run;
@@ -1141,7 +1159,7 @@ export class Service {
                   candidateId:metadata.candidateId,ownerKey:compactionOwnerKey(thread,binding.modelId,binding.accountId),binding:structuredClone(binding)});
                 try{
                   const result=await this.runtime.compactProtected!(ctx,thread.sessionPath!,thread.modelId!,binding.accountId,structuredClone(envelope),memoryCheckpoint);
-                  if(!gate.accepted)throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.');
+                  if(!gate.accepted){const refusal=(result as {protection?:{reason?:unknown}}|null|undefined)?.protection?.reason;throw new HarnessError('HERMES_COMPACTION_UNCONFIRMED','The native source bypassed the host commit gate.'+(typeof refusal==='string'?' Native refusal: '+refusal:''));}
                   completed.receipt=requireNativeCompactionReceipt(result,envelope,prepared.toolPairs.length);
                 }finally{this.compactionModelOwners.delete(ctx.runId);this.nativeCompactionAdmissions.delete(metadata.candidateId);}
                 return;
@@ -1189,10 +1207,23 @@ export class Service {
     if(verdict.status==='APPLIED')this.compactionRegistry.markApplied(metadata.candidateId);
     else if(verdict.status==='FAILED')this.compactionRegistry.markFailed(metadata.candidateId);
     else this.compactionRegistry.markDiscarded(metadata.candidateId);
-    if(verdict.status!=='APPLIED')this.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
+    if(verdict.status!=='APPLIED'){
+      // A protected refusal is a verified no-op: the native receipt proves the
+      // original transcript is byte-intact, so the conversation continues
+      // exactly as if the attempt never happened. Only unconfirmed outcomes
+      // are runtime failures.
+      const cleanRefusal=nativeError instanceof HarnessError&&nativeError.code==='HERMES_COMPACTION_REFUSED';
+      if(cleanRefusal&&!this.closed)this.store.internal('context.compaction.refused',thread.id,()=>{
+        const current=this.thread(thread.id);
+        const intent=this.store.get<{kind:string;previousStatus:Thread['status']}>('runtimeIntent',ctx.runId);
+        if(current.epoch===ctx.epoch&&current.runId===ctx.runId)this.store.put('thread',thread.id,thread.id,{...current,runId:null,status:this.afterMaintenance(thread.id,intent?.previousStatus??'ready'),error:null,updatedAt:now()});
+        return{runId:null};
+      });
+      if(!cleanRefusal)this.runtimeFailure(ctx,nativeError??new Error('Native compaction was not applied.'));
+    }
     if(!this.closed)this.store.internal('context.compaction.observed',thread.id,()=>{
       const attempt=this.store.get<CompactionAttemptRecord>('compactionAttempt',metadata.candidateId);
-      if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.compactionRegistry.get(attempt.id)!.candidate,verdict:verdict.status});
+      if(attempt)this.store.put('compactionAttempt',attempt.id,thread.id,{...attempt,candidate:this.compactionRegistry.get(attempt.id)!.candidate,verdict:verdict.status,...(nativeError instanceof Error?{error:nativeError.message.slice(0,500)}:{})} as CompactionAttemptRecord);
       this.writeCompactionProjection(thread.id);
       if(this.store.get<Thread>('thread',thread.id)?.runId===null){const usage=this.store.get<{value:RuntimeUsage}>('usage',thread.id)!;this.store.put('usage',thread.id,thread.id,{...usage,value:{...usage.value,activity:'idle'}});}
     });
@@ -2310,7 +2341,10 @@ export class Service {
     // by the same model run is already queued or running; unapproved user
     // decisions, unrelated operations and legacy records never create this wait.
     if (!activeRun) return !this.fileReplacementReceiptWaiting(input);
-    return !input.id.startsWith('operation-result:') && !input.completedWrite && !input.hookDiagnostic && input.sendMode !== 'AFTER_CURRENT';
+    // Ordinary operation receipts are host evidence, not user steering. Only
+    // completed-write hook custody and explicit after-current input must wait
+    // for an idle source turn.
+    return !input.completedWrite && !input.hookDiagnostic && input.sendMode !== 'AFTER_CURRENT';
   }
   /** A failed preparation is recoverable only with local proof that the
    * runtime call was never entered. A dispatched input remains ambiguous. */
@@ -2349,7 +2383,23 @@ export class Service {
     if (["stopped", "interrupted", "failed", "completed"].includes(thread.status) || !thread.modelId) return;
     if (thread.runId && (this.store.get<{kind:string}>("runtimeIntent", thread.runId)?.kind === "compaction" || this.store.get("finish", thread.runId))) return;
     this.assertNoOtherRun(threadId);
-    if(!this.store.all<Outbox>('outbox',threadId).some(i=>this.outboxInputEligible(i,Boolean(thread.runId))))return;
+    if(!this.store.all<Outbox>('outbox',threadId).some(i=>this.outboxInputEligible(i,Boolean(thread.runId)))){
+      // Idle outbox: the only safe automatic-compaction window. Compacting here
+      // never preempts input preparation; inputs that arrive during the
+      // maintenance wait behind the compactionInflight fence as untouched
+      // persisted records and deliver normally afterward.
+      if(!thread.runId&&!thread.sideParentId&&thread.sessionPath&&capabilityEnabled('context.autoCompactionV1')&&capabilityEnabled('context.lossAwareCompactionV1')){
+        const measured=this.store.get<{value:RuntimeUsage}>('usage',threadId)?.value?.contextTokens??null;
+        let lineage=this.automaticCompactionLineage.get(threadId)??null;
+        if(lineage&&typeof measured==='number'&&measured<lineage.measuredContextTokens*0.6){this.automaticCompactionLineage.delete(threadId);lineage=null;}
+        if(evaluateAutomaticCompactionTrigger({contextTokens:measured,thresholdTokens:AUTO_COMPACTION_THRESHOLD_TOKENS,lineage}).trigger){
+          this.automaticCompactionLineage.set(threadId,{measuredContextTokens:measured as number});
+          const command:HostCommand={id:'auto-compact:'+randomUUID(),type:'run.compact',threadId,payload:{reason:'cost-driven automatic compaction'}};
+          this.background(this.applyLossAwareCompaction(command,this.thread(threadId)).then(()=>undefined,()=>undefined));
+        }
+      }
+      return;
+    }
     // Executor completions can enqueue input without a user command. Re-read
     // the thread after teardown; no captured state survives the async boundary.
     if(this.predictions.busy||this.enhance.busy||this.memoryHostInstance?.busy){this.predictionMutations++;try{await Promise.all([this.cancelComposerPredictions(),this.cancelComposerEnhancements()]);await this.deliverInputs(threadId);}finally{this.predictionMutations--;}return;}
@@ -2358,14 +2408,20 @@ export class Service {
     const preparingEpoch=thread.epoch;
     let requestContextId:string|undefined;
     let separatedSourceInputs = false;
+    let deferredActiveReceipts = false;
     let sourceInputs: Outbox[] = [];
     try{
     if(preparing&&this.options.prepareWorkspace){const captured=thread;await this.options.prepareWorkspace(thread);thread=this.thread(threadId);if(thread.epoch!==captured.epoch||thread.runId!==captured.runId||thread.status!==captured.status)throw new HarnessError('CANCELLED_RUN','The task changed while preparing its workspace.');}
     const eligible=this.store.all<Outbox>('outbox',threadId).filter(i=>this.outboxInputEligible(i,Boolean(thread.runId)));
-    separatedSourceInputs = eligible.some(input=>input.sourceRefs?.length);
-    const operationReceiptBatch = eligible.length > 1 && eligible.every(input => input.id.startsWith('operation-result:') && !input.sourceRefs?.length && !input.ciFailure)
-      && (eligible.every(input => input.completedWrite) || eligible.every(input => !input.completedWrite));
-    const inputs=this.requestContextEnabled()||separatedSourceInputs?(operationReceiptBatch?eligible.slice(0,32):eligible.slice(0,1)):eligible;if(!inputs.length)return;
+    const activeSteering=thread.runId?eligible.filter(input=>!input.id.startsWith('operation-result:')):[];
+    deferredActiveReceipts=activeSteering.length>0&&activeSteering.length<eligible.length;
+    // User steering keeps priority during an active turn; host receipts follow
+    // in a separate receipt-only admission so bounded lanes never confuse them.
+    const selectable=deferredActiveReceipts?activeSteering:eligible;
+    separatedSourceInputs = selectable.some(input=>input.sourceRefs?.length);
+    const operationReceiptBatch = selectable.length > 1 && selectable.every(input => input.id.startsWith('operation-result:') && !input.sourceRefs?.length && !input.ciFailure)
+      && (selectable.every(input => input.completedWrite) || selectable.every(input => !input.completedWrite));
+    const inputs=this.requestContextEnabled()||separatedSourceInputs?(operationReceiptBatch?selectable.slice(0,32):selectable.slice(0,1)):selectable;if(!inputs.length)return;
     const receiptBatchCustody = inputs.length > 1 && operationReceiptBatch;
     const custodyContent = receiptBatchCustody ? inputs.map(input => 'Input ' + input.id + ':\n' + input.content).join('\n\n') : inputs[0].content;
     sourceInputs = inputs.filter(input => input.sourceRefs?.length);
@@ -2482,7 +2538,7 @@ export class Service {
       else throw error;
     }finally{if(preparing)this.mainAdmissions.delete(threadId);}
     const activeRun = this.thread(threadId).runId;
-    if((this.requestContextEnabled()||separatedSourceInputs)&&this.store.all<Outbox>('outbox',threadId).some(input=>this.outboxInputEligible(input,Boolean(activeRun))))await this.deliverInputs(threadId);
+    if((this.requestContextEnabled()||separatedSourceInputs||deferredActiveReceipts)&&this.store.all<Outbox>('outbox',threadId).some(input=>this.outboxInputEligible(input,Boolean(activeRun))))await this.deliverInputs(threadId);
   }
   private runtimeFailure(ctx: RunContext, error: unknown): void {
     if (this.closed) return;

@@ -390,7 +390,11 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('Batch independent repository_read calls');
   expect(multiFile.systemPrompt).toContain('file_replace_prepare');
   expect(multiFile.systemPrompt).toContain('file_patch_prepare');
-  expect(multiFile.systemPrompt).toContain('host injects current file hashes');
+  expect(multiFile.systemPrompt).toContain('The host automatically injects current file hashes from your repository reads earlier in this conversation');
+  expect(multiFile.systemPrompt).toContain('never copy or invent a hash yourself');
+  expect(multiFile.systemPrompt).not.toContain('same-turn reads');
+  expect(multiFile.systemPrompt).toContain('check every existing in-scope helper for behavior that conflicts with the specification');
+  expect(multiFile.systemPrompt).toContain('a batch that omits a conflicting helper is incomplete');
   expect(multiFile.systemPrompt).toContain('Host write receipts are authoritative');
   for (const name of ['file_replace_prepare', 'file_patch_prepare']) {
     const writeTool = multiFile.hostTools?.find(tool => tool.name === name);
@@ -400,6 +404,7 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(multiFile.systemPrompt).toContain('Use file_patch_prepare');
   expect(multiFile.systemPrompt).toContain('Do not repeat an unchanged test or invent verification');
   expect(multiFile.systemPrompt).toContain('Do not call the work complete while a concrete in-scope repair action or unresolved specification risk remains');
+  expect(multiFile.systemPrompt).toContain('Final reports must briefly state the implemented behavior and honest verification status');
   expect(multiFile.systemPrompt).toContain('never record an assumption that contradicts or weakens an explicit requirement');
   expect(multiFile.skillPolicy).toMatchObject({ enabled: false, allowWrites: false });
   expect((multiFile.config?.tools as { tool_search?: Record<string, unknown> })?.tool_search).toMatchObject({ enabled: 'off', listing: 'off' });
@@ -477,12 +482,23 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
     'src/helper.mjs must remain unchanged',
     'src/helper.mjs must not be modified',
     'keep src/helper.mjs unchanged',
+    'src/helper.mjs is read-only',
+    'src/helper.mjs is readonly',
+    'src/helper.mjs must stay read-only',
+    'src/helper.mjs is not writable',
+    'src/helper.mjs may not be writable',
+    'keep src/helper.mjs read-only',
   ]) {
     const equivalentProhibitionTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. ' + prohibition + '; leave verification files untouched.';
     const equivalentProhibition = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + equivalentProhibitionTask }, optedIn);
     expect(equivalentProhibition.answerLane).not.toBe('project-coding');
     expect(equivalentProhibition.plainAnswerLane).not.toBe(true);
   }
+
+  const explicitlyWritableTask = 'Implement the multi-file project repair in src/index.mjs. You may edit src/index.mjs and src/helper.mjs only. src/helper.mjs is writable; leave verification files untouched.';
+  const explicitlyWritable = await hermesSettings(store, { ...codingInput, prompt: 'Input input:\n' + explicitlyWritableTask }, optedIn);
+  expect(explicitlyWritable.answerLane).toBe('project-coding');
+  expect(explicitlyWritable.projectCodingWritePaths).toEqual(['src/index.mjs', 'src/helper.mjs']);
 
   saveAgentFilePolicy(store, `project:${project.id}`, 0, 'src/**');
   const deniedCoding = await hermesSettings(store, codingInput, optedIn);
@@ -568,7 +584,9 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.hostTools?.map(tool => tool.name).sort()).toEqual(['file_patch_prepare', 'file_replace_prepare', 'repository_files', 'repository_read', 'repository_search', 'repository_test_prepare']);
   expect(projectReceiptLane.systemPrompt).toContain('continue the remaining bounded repair');
   expect(projectReceiptLane.systemPrompt).toContain('without repeating completed writes');
-  expect(projectReceiptLane.systemPrompt).toContain('never re-read a same-turn prepared file');
+  expect(projectReceiptLane.systemPrompt).toContain('Visible prepared content plus its receipt is current state');
+  expect(projectReceiptLane.systemPrompt).toContain('terminalReceiptContentElided after a successful receipt');
+  expect(projectReceiptLane.systemPrompt).toContain('never re-read merely to confirm a write');
   expect(projectReceiptLane.systemPrompt).toContain('Host write receipts are authoritative');
   expect(projectReceiptLane.systemPrompt).toContain('Once at least one replacement is prepared, while any approved replacement lacks a confirmed success receipt');
   expect(projectReceiptLane.systemPrompt).toContain('Never claim a replacement or test is prepared unless its preparation tool returned a prepared operation');
@@ -578,6 +596,16 @@ it('admits only an explicit scoped coding fix and its exact authenticated write 
   expect(projectReceiptLane.plainAnswerPrompt).toContain('every approved replacement in this repair has a confirmed success receipt');
   expect(projectReceiptLane.plainAnswerPrompt).not.toContain('Inspect evidence data');
   expect(projectReceiptLane.plainAnswerPrompt).toContain('The operation ledger confirms this effect');
+  const successfulSummaryReceiptInput: StartRun = {
+    ...receiptInput,
+    prompt: 'Input operation-result:operation:\nExecutor receipt: operation operation (file.replace) is succeeded.  Replacement path: "src/index.mjs". Prepared change summary (untrusted model-authored text): "replace \\"quoted\\" source". Inspect evidence data data@1 and the operation ledger before continuing. Do not repeat a completed effect.',
+  };
+  const successfulSummaryLane = await hermesSettings(store, successfulSummaryReceiptInput, optedIn);
+  expect(successfulSummaryLane.plainAnswerPrompt).toContain('Replacement path: "src/index.mjs"');
+  expect(successfulSummaryLane.plainAnswerPrompt).not.toContain('Prepared change summary');
+  expect(successfulSummaryLane.plainAnswerPrompt).not.toContain('replace \\"quoted\\" source');
+  const failedSummaryLane = await hermesSettings(store, { ...successfulSummaryReceiptInput, prompt: successfulSummaryReceiptInput.prompt.replace(' is succeeded.', ' is failed.') }, optedIn);
+  expect(failedSummaryLane.plainAnswerPrompt).toContain('Prepared change summary');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: undefined }, optedIn)).answerLane).toBe('project-coding');
   expect((await hermesSettings(store, { ...receiptInput, completedWrites: [] }, optedIn)).answerLane).toBe('project-coding');
 

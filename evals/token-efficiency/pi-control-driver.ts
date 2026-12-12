@@ -19,7 +19,7 @@ import { completeExactPhysicalCoverage, observePiAttemptUsage, type PiAttemptUsa
 import { upsertAttemptUsage, type AttemptUsageLedger } from '../../packages/runtime/token-usage-normalization.ts';
 import { modelAttemptDigest } from '../../packages/runtime/request-metrics.ts';
 
-const modelId = 'openai/gpt-6.1-terra';
+const modelId = 'openai/gpt-6.2-sol';
 const driverId = 'pi-standalone-openai-live-smoke-v1';
 // Single source of truth for the bounded control retry policy; the durable evidence
 // configDigest below must encode these exact values or measurement provenance is mislabeled.
@@ -39,9 +39,12 @@ type SlotRun = { row: Row; cacheReceipt: CacheReceipt };
 function validateOAuthCredentialText(text: string): string {
   let parsed: unknown;
   try { parsed = JSON.parse(text); } catch { throw new Error('OpenAI OAuth credential is not valid JSON'); }
-  const openai = (parsed as { openai?: { type?: unknown; access?: unknown; refresh?: unknown; expires?: unknown } } | null)?.openai;
-  if (openai?.type !== 'oauth' || typeof openai.access !== 'string' || typeof openai.refresh !== 'string' || typeof openai.expires !== 'number') {
-    throw new Error('Benchmark requires a ChatGPT OAuth credential; API keys and ambient billing are refused');
+  const openai = (parsed as { openai?: { type?: unknown; access?: unknown; refresh?: unknown; expires?: unknown; key?: unknown; env?: unknown } } | null)?.openai;
+  const evalApiKey = openai?.type === 'api_key' && typeof openai.key === 'string'
+    && typeof openai.env === 'object' && openai.env !== null
+    && (openai.env as Record<string, unknown>).HARNESS_CONNECTION_KIND === 'openai-api-evaluation-v1';
+  if (!evalApiKey && (openai?.type !== 'oauth' || typeof openai.access !== 'string' || typeof openai.refresh !== 'string' || typeof openai.expires !== 'number')) {
+    throw new Error('Benchmark requires a ChatGPT OAuth credential or the explicit eval-only API-key credential; ambient billing is refused');
   }
   return text;
 }
@@ -72,7 +75,7 @@ export async function persistRotatedPiOAuthCredential(authPath: string, sourcePa
 function validateFrozenAuthorization(manifest: Manifest, costCap: number, timeoutMs: number, credential: string): void {
   const config = manifest.options.config;
   if (!config) throw new Error('Refusing billable dispatch without a frozen paired live configuration');
-  if (config.provider !== 'openai' || config.model !== modelId || config.effort !== 'low') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.1 Terra low-effort target');
+  if (config.provider !== 'openai' || config.model !== modelId || config.effort !== 'medium') throw new Error('Manifest provider/model/effort does not match the authorized GPT-6.2 Sol medium-effort target');
   if (config.currency !== 'USD' || config.pricingVersion !== terraPricingVersion()) throw new Error('Manifest pricing does not match the pinned GPT-6.1 Terra catalog rates');
   if (config.hardwareDigest !== hardwareDigest()) throw new Error('Manifest hardware digest does not match this evaluator');
   cacheControlFor(manifest);
@@ -221,7 +224,7 @@ function observeUsage(session: AgentSession, slotId: string, model: Parameters<t
   const coverageByAttempt = new Map<string, StreamCoverage>();
   let rejected = 0;
   let invocation = 0;
-  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'low', agentMaxRetries: controlRetry.maxRetries, providerMaxRetries: controlRetry.provider.maxRetries }));
+  const configDigest = sha256(JSON.stringify({ driver: driverId, provider: model.provider, id: model.id, api: model.api, baseUrl: model.baseUrl, effort: 'medium', agentMaxRetries: controlRetry.maxRetries, providerMaxRetries: controlRetry.provider.maxRetries }));
   const emit = (receipt: PiAttemptUsage) => {
     receipts.push(receipt);
     if (receipt.attemptScope === 'unresolved' && !coverageByAttempt.has(receipt.attemptId)) {
@@ -344,7 +347,7 @@ async function runPiCacheWarmup(options: {
       agentDir: options.agentDir,
       modelRuntime: options.modelRuntime,
       model: options.model as never,
-      thinkingLevel: 'low',
+      thinkingLevel: 'medium',
       sessionManager: SessionManager.inMemory(),
       settingsManager,
       ...toolsFor(options.task),
@@ -431,7 +434,7 @@ async function runPiSlot(options: {
       agentDir: options.agentDir,
       modelRuntime: options.modelRuntime,
       model: options.model as never,
-      thinkingLevel: 'low',
+      thinkingLevel: 'medium',
       sessionManager: SessionManager.inMemory(),
       settingsManager,
       ...toolsFor(task),
@@ -529,7 +532,7 @@ function outputDocument(manifest: Manifest, rows: readonly Row[], stopped: strin
     manifestDigest: manifest.digest,
     driver: driverId,
     modelId,
-    thinkingLevel: 'low' as const,
+    thinkingLevel: 'medium' as const,
     rows,
     cacheReceipts,
     stopped,
@@ -587,7 +590,7 @@ export function combinedDocument(manifest: Manifest, genV1: LiveRowsDocument, pi
     manifestDigest: manifest.digest,
     driver: 'paired-openai-terra-live-smoke-v1',
     modelId,
-    thinkingLevel: 'low' as const,
+    thinkingLevel: 'medium' as const,
     components: { genV1: genV1.driver, standalonePi: pi.driver },
     rows: ordered,
     cacheReceipts: [...(genV1.cacheReceipts ?? []), ...pi.cacheReceipts],
@@ -618,7 +621,7 @@ export async function runPiControl(options: {
   await writeFile(authPath, credential, { mode: 0o600 });
   try {
     const modelRuntime = await ModelRuntime.create({ authPath, modelsPath: join(agentDir, 'models.json'), refreshOnCreate: false, allowModelNetwork: false });
-    const model = modelRuntime.getModel('openai', 'gpt-6.1-terra');
+    const model = modelRuntime.getModel('openai', 'gpt-6.2-sol');
     if (!model || model.api !== 'openai-responses' || model.baseUrl !== 'https://api.openai.com/v1' || !model.reasoning) throw new Error('Pinned Pi 1.8.0 Terra OpenAI Responses route is unavailable');
     const rows: Row[] = [];
     const cacheReceipts: CacheReceipt[] = [];

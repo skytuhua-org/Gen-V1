@@ -33,7 +33,7 @@ it('only projects minimal, current request observations under the host flag', as
   const observed = () => (store.get<{ value: { lastRequest?: unknown } }>('usage', ctx.threadId)?.value)?.lastRequest;
   const budget = createInferenceBudgetLedger(null).preview({ sequence: 4, inputIds: ['input'], phase: 'foreground' }, 13);
   const observedBudget = () => store.get<{ value: { inferenceBudget?: unknown } }>('usage', ctx.threadId)?.value?.inferenceBudget;
-  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false]);
+  expect(M04_FLAG_KEYS.map(key => capabilityEnabled(key))).toEqual([false, false, false, false, false]);
   emit(1);
   callbacks.onEvent({ ...ctx, type: 'context.budget', provider: 'hermes', budget });
   expect(observed()).toBeUndefined();

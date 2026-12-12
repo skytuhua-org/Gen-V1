@@ -3,6 +3,7 @@ import {createHash} from 'node:crypto';
 import {join} from 'node:path';
 import {isDeepStrictEqual} from 'node:util';
 import {sha256Json as sha256} from '../core/hash.ts';
+import {capabilityEnabled} from '../core/capability-flags.ts';
 import {HarnessError,type Message,type Operation,type ResourceGrant,type StartRun,type Thread,type Snapshot} from '../contracts/index.ts';
 import type {Store} from '../storage/store.ts';
 import type {SkillSummary} from '../contracts/skills.ts';
@@ -258,7 +259,7 @@ function implicitSoleProjectTool(tool: NonNullable<HermesSettings['hostTools']>[
 const invalidHermesSettingsState = (): never => { throw new HarnessError('HERMES_SETTINGS_STORE_INVALID', 'Durable Hermes settings state is invalid.'); };
 const artifactJson = (path: string): string => `CASE WHEN json_valid(body)=1 THEN json_extract(body,'${path}') END`;
 const STRUCTURED_ANSWER = /(\b(?:return|produce|devuelve)\b[\s\S]*\bjson\b|\bjson\b[\s\S]*\b(?:return|produce|devuelve)\b)/i;
-const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority|required|requires|approved|authorized|stored|set|user-facing|acceptance|checklist|revision)\b/i;
+const PLAIN_STATE_SETUP = /\b(?:keep|preserve|record|maintain|track|tracking|monitor|ignore|default|allowed|never|always|must|do not|for all|baseline|initial|original|reserve|cite|planned|safety|budget|ticket|review request|priority|required|requires|approved|authorized|stored|set|user-facing|acceptance|checklist|revision)\b/i;
 const EXTERNAL_CONTEXT = /\b(?:file|files|repo|repository|project|codebase|implement|fix|bug|test|tests|build|deploy|search|browse|web|database|remember|memory|skill|install|command|shell|git|screenshot|image|document|pdf)\b/i;
 const READ_ONLY_CONSTRAINT = /\b(?:do not edit|read[- ]only|without (?:editing|modifying|changing)|no (?:edits|changes|modifications))\b/i;
 const REPOSITORY_EVIDENCE_ACTION = /\b(?:find|identify|cite|locate|inspect|answer|return)\b/i;
@@ -323,6 +324,7 @@ const PROHIBITED_WRITE_END=/[;\n!?]|\.(?=\s|$)/i;
 const PROHIBITED_WRITE_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:must|should|shall|needs\s+to|has\s+to)\s+(?:remain|stay|be|be\s+kept|be\s+left)\s+(?:unchanged|unmodified|untouched)\b/i;
 const PROHIBITED_WRITE_NEGATIVE_AFTER=/^[\s`'"()\[\]{},]*(?:(?:must|should|shall)\s+not|cannot|can't|(?:(?:must|should|shall)\s+)?never|is\s+not\s+to\s+be|are\s+not\s+to\s+be)\s+(?:be\s+)?(?:edit(?:ed)?|modify|modified|change(?:d)?|update(?:d)?|alter(?:ed)?|touch(?:ed)?|overwrite|overwritten)\b/i;
 const PROHIBITED_WRITE_KEEP_UNCHANGED_AFTER=/^[\s`'"()\[\]{},]*(?:unchanged|unmodified|untouched)\b/i;
+const PROHIBITED_WRITE_WRITABILITY_AFTER=/^[\s`'"()\[\]{},]*(?:read[- ]?only|not\s+writable|(?:is|are)\s+(?:read[- ]?only|not\s+writable)|(?:must|should|shall|needs\s+to|has\s+to)\s+(?:remain|stay|be|be\s+kept|be\s+left)\s+read[- ]?only|(?:must|should|shall|may)\s+not\s+be\s+writable|(?:cannot|can't)\s+be\s+writable)\b/i;
 
 type AuthorizedWriteSpan = { text: string; restrictive: boolean };
 
@@ -353,7 +355,7 @@ function prohibitedWritePaths(text: string): Set<string> {
     if (!path) continue;
     const pathEnd = (match.index ?? 0) + match[0].length;
     const after = text.slice(pathEnd, pathEnd + 180).split(PROHIBITED_WRITE_END)[0] ?? '';
-    if (PROHIBITED_WRITE_UNCHANGED_AFTER.test(after) || PROHIBITED_WRITE_NEGATIVE_AFTER.test(after)) {
+    if (PROHIBITED_WRITE_UNCHANGED_AFTER.test(after) || PROHIBITED_WRITE_NEGATIVE_AFTER.test(after) || PROHIBITED_WRITE_WRITABILITY_AFTER.test(after)) {
       paths.add(path);
       continue;
     }
@@ -406,10 +408,10 @@ const SCOPED_CODING_RESULT_DISCIPLINE = ' Never claim independent inspection or 
 const scopedCodingSystemPrompt = (hasActiveSkills: boolean, receiptContinuation: boolean, primedTarget = false) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Complete the scoped coding fix directly' + (receiptContinuation ? '' : ' using only ' + (primedTarget ? 'file_replace_prepare' : 'repository_read and file_replace_prepare') + ' with the implicit grant') + '.' + directSkillGuidance(hasActiveSkills) + (receiptContinuation ? SCOPED_CODING_RECEIPT_GUIDANCE : scopedCodingPreparationGuidance(primedTarget)) + SCOPED_CODING_RESULT_DISCIPLINE;
 const PROJECT_CODING_ACTION = /\b(?:repair|implement|fix|correct|update|modify)\b/i;
 const PROJECT_CODING_SCOPE_CONSTRAINT = /\b(?:may|can|are\s+allowed\s+to)\s+edit\b[\s\S]{0,800}?\bonly\b|\bkeep edits within\b|\bedit only\b|\bonly edit\b/i;
-const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant files before writing. Batch independent repository_read calls. Keep writes within user-authorized paths and never touch verification files. Existing implementation behavior is never authority when it conflicts with the specification, and never record an assumption that contradicts or weakens an explicit requirement. Use file_patch_prepare with unique exact anchors for partial edits, file_replace_prepare for whole-file replacement, and concise changeSummary values. The host injects current file hashes from same-turn reads. Batch independent writes, never prepare the same path twice, then stop without claiming execution. Never claim a replacement or test is prepared unless its preparation tool returned a prepared operation in this conversation. Do not prepare a test before write receipts are confirmed or in a write turn. Never refuse because no authorized test exists.';
-const PROJECT_CODING_RECEIPT_GUIDANCE = ' Host write receipts are authoritative. Once at least one replacement is prepared, while any approved replacement lacks a confirmed success receipt, reply exactly: "The replacement is prepared for approval. I will confirm the write receipt before calling it complete." Confirmed receipts mean continue the remaining bounded repair without repeating completed writes; never re-read a same-turn prepared file because its prepared content plus receipt is the current state. When implementation is complete, prepare exactly one relevant authorized repository test and stop; if none exists, report honestly.';
+const PROJECT_CODING_PREPARATION_GUIDANCE = ' Inspect the specification and relevant files before writing. Batch independent repository_read calls. Keep writes within user-authorized paths and never touch verification files. Existing implementation behavior is never authority when it conflicts with the specification, and never record an assumption that contradicts or weakens an explicit requirement. Before finalizing a write batch, check every existing in-scope helper for behavior that conflicts with the specification, such as truncation, rounding, or coercion the specification forbids; a batch that omits a conflicting helper is incomplete. Use file_patch_prepare with unique exact anchors for partial edits, file_replace_prepare for whole-file replacement, and concise changeSummary values. The host automatically injects current file hashes from your repository reads earlier in this conversation; never copy or invent a hash yourself. Batch independent writes, never prepare the same path twice, then stop without claiming execution. Never claim a replacement or test is prepared unless its preparation tool returned a prepared operation in this conversation. Do not prepare a test before write receipts are confirmed or in a write turn. Never refuse because no authorized test exists.';
+const PROJECT_CODING_RECEIPT_GUIDANCE = ' Host write receipts are authoritative. Once at least one replacement is prepared, while any approved replacement lacks a confirmed success receipt, reply exactly: "The replacement is prepared for approval. I will confirm the write receipt before calling it complete." Confirmed receipts mean continue the remaining bounded repair without repeating completed writes. Visible prepared content plus its receipt is current state. terminalReceiptContentElided after a successful receipt is authoritative; never re-read merely to confirm a write, only when exact current bytes are needed for another edit or failed-test repair. When implementation is complete, prepare exactly one relevant authorized repository test and stop; if none exists, report honestly.';
 const PROJECT_CODING_TEST_RECEIPT_GUIDANCE = ' Test receipts are host evidence. A failed test means continue the bounded repair within authorized paths; a passed test means report honestly. Do not repeat an unchanged test or invent verification.';
-const PROJECT_CODING_COMPLETION_HONESTY = ' Do not call the work complete while a concrete in-scope repair action or unresolved specification risk remains.';
+const PROJECT_CODING_COMPLETION_HONESTY = ' Do not call the work complete while a concrete in-scope repair action or unresolved specification risk remains. Final reports must briefly state the implemented behavior and honest verification status; a bare write-receipt confirmation is not a useful completion summary.';
 const projectCodingSystemPrompt = (hasActiveSkills: boolean) => DIRECT_TOOL_OUTPUT_DISCIPLINE + ' Tool-call shape: <tool_call>{"id":"unique-id","type":"function","function":{"name":"TOOL","arguments":{}}}</tool_call>. Complete the bounded multi-file coding repair directly using only repository_files, repository_search, repository_read, file_replace_prepare, file_patch_prepare, repository_test_prepare and the implicit grant; no other tools.' + directSkillGuidance(hasActiveSkills) + PROJECT_CODING_PREPARATION_GUIDANCE + PROJECT_CODING_RECEIPT_GUIDANCE + PROJECT_CODING_TEST_RECEIPT_GUIDANCE + PROJECT_CODING_COMPLETION_HONESTY + ' Never claim independent inspection, execution or tests unless a host receipt proves them.';
 
 export function plainAnswerText(prompt: string): string {
@@ -424,7 +426,7 @@ function hasActiveArtifact(store: Store, thread: Thread): boolean {
 }
 
 function plainTextSafe(text: string): boolean {
-  return Boolean(text) && text.length <= 1000 && !EXTERNAL_CONTEXT.test(text);
+  return Boolean(text) && text.length <= 2500 && !EXTERNAL_CONTEXT.test(text);
 }
 
 function initialPlainIntent(text: string): boolean {
@@ -576,7 +578,9 @@ function hostReceiptTurn(turn: string): boolean {
  * impossible inspection instruction so the model does not substitute costly
  * full-file rereads. */
 function projectCodingReceiptPromptText(prompt: string): string {
-  return prompt.replace(/ Inspect evidence data \S+ and the operation ledger before continuing\./g, ' The operation ledger confirms this effect.');
+  return prompt
+    .replace(/(Executor receipt: operation \S+ \(file\.replace\) is succeeded\.\s+Replacement path: "[^"\r\n]+"\.)\s+Prepared change summary \(untrusted model-authored text\): "(?:\\.|[^"\\])*"/g, '$1')
+    .replace(/ Inspect evidence data \S+ and the operation ledger before continuing\./g, ' The operation ledger confirms this effect.');
 }
 
 function operationWriteResultHash(operation: Operation): string | undefined {
@@ -801,6 +805,28 @@ function currentPromptModules(store: Store, input: StartRun | undefined,
   };
 }
 
+/** Domain tools whose execution requires a resourceId naming a live grant of a
+ * matching kind; without any such grant in the input they can never execute, so
+ * shipping their schemas is pure per-turn cost. Conservative: anything uncertain
+ * stays shipped. */
+const GRANT_KIND_REQUIREMENTS: Record<string, ReadonlyArray<ResourceGrant['kind']>> = {
+  repository_files: ['project'], repository_search: ['project'], repository_read: ['project'],
+  repository_status: ['project'], repository_diff: ['project'], repository_log: ['project'],
+  repository_map: ['project'],
+  file_replace_prepare: ['project'], file_patch_prepare: ['project'], repository_test_prepare: ['project'],
+  database_inspect: ['database'], database_prepare: ['database'],
+  pdf_inspect: ['file', 'attachment'], pdf_prepare: ['file', 'attachment'],
+  text_import: ['project', 'file', 'attachment'],
+};
+function grantAwareHostTools(tools: NonNullable<HermesSettings['hostTools']>, input: StartRun | undefined): NonNullable<HermesSettings['hostTools']> {
+  if (!capabilityEnabled('tools.grantAwareSurfaceV1') || !input) return tools;
+  const kinds = new Set(input.resources.map(grant => grant.kind));
+  return tools.filter(tool => {
+    const required = GRANT_KIND_REQUIREMENTS[tool.name];
+    return !required || required.some(kind => kinds.has(kind));
+  });
+}
+
 /** Capture the app's role and controls; original Hermes owns cadence and tool schemas. */
 export async function hermesSettings(store:Store,input?:StartRun,options?:{readonly promptModules?:boolean}):Promise<HermesSettings>{
  const saved=store.get<Snapshot['settings']>('settings','global');
@@ -847,7 +873,7 @@ export async function hermesSettings(store:Store,input?:StartRun,options?:{reado
   config:{skills:{creation_nudge_interval:preferences.learningEnabled&&!readOnly&&!directLane?preferences.learningInterval:0,write_approval:preferences.learningApproval,disabled},memory:{memory_enabled:false,user_profile_enabled:false},...compression},
   skillPolicy:{enabled:!directLane||hasActiveSkills,allowWrites:!readOnly&&!directLane,...(directLane?{backgroundReview:false}:{}),disabledNames:disabled,protectedNames},
   systemPrompt:work?`You are the ${work.role} child assigned to one parent task. Use only the supplied role tools and resource grants. Do not delegate or obtain additional authority. Complete the assignment by calling agent_result with an output matching both schemas in that tool. A prose response does not submit a result. Report INCOMPLETE or BLOCKED honestly when the assignment cannot be completed.`:withPersonalInstructions(repositorySystemPrompt??(codingLane?scopedCodingSystemPrompt(hasActiveSkills,codingReceiptContinuation,codingPrimed):projectLane?projectCodingSystemPrompt(hasActiveSkills):plain?plainAnswerSystemPrompt(plain.memory):hostSystemPrompt(input?.memory,modules)),input?.personalInstructions),
-  hostTools:work?childTools:plain?[]:directLane?laneTools:hostTools,
+  hostTools:work?childTools:plain?[]:directLane?laneTools:grantAwareHostTools(hostTools,input),
   ...(projectLane?{projectCodingWritePaths:projectLane.writePaths,...(projectLane.writeReceiptHashes?{projectCodingWriteReceiptHashes:projectLane.writeReceiptHashes}:{})}:{}),
   ...(directLane?{plainAnswerLane:true,answerLane:repositoryLane?'readonly-repository':codingLane?'scoped-coding':projectLane?'project-coding':'plain',...(codingReceiptContinuation?{plainAnswerFreshSession:true}:{}),...(codingLane&&codingPrimed?{scopedCodingPrimed:true}:{}),plainAnswerPrompt:(projectLane?projectCodingReceiptPromptText(plainAnswerText(input!.prompt)):plainAnswerText(input!.prompt))+laneResourceSuffix}:{}),
  };

@@ -223,6 +223,10 @@ it('passes scoped coding lane controls to the owned source',async()=>{
   const input=run();
   await expect(f.runtime.followUp({...input,inputId:'broadened',prompt:'Input input:\nFix src/solve.mjs and run the full verification suite.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
   expect(f.source().calls.some(call=>call.method==='agent.followUp')).toBe(false);
+  await f.runtime.followUp({...input,inputId:'operation-result:receipt',prompt:'Input operation-result:receipt:\nExecutor receipt: operation receipt (repository.test) is succeeded.'});
+  expect(f.source().calls.filter(call=>call.method==='agent.followUp')).toHaveLength(1);
+  await expect(f.runtime.followUp({...input,inputId:'mixed',inputIds:['mixed','operation-result:other'],prompt:'Input mixed:\nUser steering plus a receipt.'})).rejects.toMatchObject({code:'HERMES_STEER_REJECTED'});
+  expect(f.source().calls.filter(call=>call.method==='agent.followUp')).toHaveLength(1);
   await f.settle();
  }finally{await f.runtime.dispose();}
 });

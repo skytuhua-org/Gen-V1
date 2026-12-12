@@ -81,12 +81,15 @@ def project_prepared_test(message):
     prefix = content[:4096]
     return bool(re.match(r'^\s*\{\s*"id"\s*:\s*"[^"]+"', prefix) and re.search(r'"kind"\s*:\s*"repository\.test"', prefix) and not re.search(r'"(?:success|error)"\s*:', prefix))
 STALE_PROJECT_READ_MIN_CHARS = 240
-FILE_REPLACE_SUCCESS_RECEIPT_PATH = re.compile(r'\(file\.replace\) is succeeded\.\s+Replacement path:\s*"([^"\r\n]+)"')
+FILE_REPLACE_TERMINAL_RECEIPT = re.compile(r'operation\s+([^\s]+)\s+\(file\.replace\)\s+is\s+(succeeded|failed|cancelled|unknown)\.\s+Replacement path:\s*"([^"\r\n]+)"')
 
-def successful_file_replace_receipt_paths(message):
+def terminal_file_replace_receipts(message):
     if not isinstance(message, dict) or message.get("role") != "user" or not isinstance(message.get("content"), str):
         return []
-    return FILE_REPLACE_SUCCESS_RECEIPT_PATH.findall(message["content"])
+    return FILE_REPLACE_TERMINAL_RECEIPT.findall(message["content"])
+
+def successful_file_replace_receipt_paths(message):
+    return [path for _operation, status, path in terminal_file_replace_receipts(message) if status == "succeeded"]
 
 def message_text_content(content):
     if isinstance(content, str):
@@ -142,7 +145,9 @@ def project_stale_read_elided_messages(messages):
     return rendered if changed else messages
 
 STATE_TOOL_CALL_NAMES = {"file_replace_prepare", "file_patch_prepare", "repository_test_prepare"}
+WRITE_STATE_TOOL_CALL_NAMES = {"file_replace_prepare", "file_patch_prepare"}
 STATE_TOOL_INTERNAL_ARGUMENTS = {"resourceId", "baseSha256"}
+STATE_TOOL_COMPACT_WRITE_MIN_CHARS = 240
 
 def state_tool_call_arguments(call):
     if not isinstance(call, dict):
@@ -161,18 +166,89 @@ def state_tool_call_arguments(call):
         return None
     return name, {key: value for key, value in arguments.items() if key not in STATE_TOOL_INTERNAL_ARGUMENTS}
 
+def state_call_key(call, message_index, call_index):
+    identity = call.get("id") if isinstance(call, dict) else None
+    return identity if isinstance(identity, str) and identity else str(message_index) + ":" + str(call_index)
+
+def write_operation_id(message):
+    if not isinstance(message, dict) or message.get("role") != "tool":
+        return None
+    content = message_text_content(message.get("content"))
+    try:
+        result = json.loads(content)
+    except Exception:
+        return None
+    if isinstance(result, dict) and result.get("kind") == "file.replace" and isinstance(result.get("id"), str):
+        return result["id"]
+    return None
+
+def write_payload_chars(arguments):
+    content = arguments.get("content")
+    total = len(content) if isinstance(content, str) else 0
+    edits = arguments.get("edits")
+    if isinstance(edits, list):
+        for edit in edits:
+            if isinstance(edit, dict):
+                for key in ("find", "replace"):
+                    value = edit.get(key)
+                    if isinstance(value, str):
+                        total += len(value)
+    return total
+
 def project_state_tool_call_rendered_messages(messages):
     if not isinstance(messages, list):
         return messages
+    write_calls = {}
+    for message_index, message in enumerate(messages):
+        if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("tool_calls"), list):
+            for call_index, call in enumerate(message["tool_calls"]):
+                parsed = state_tool_call_arguments(call)
+                if not parsed or parsed[0] not in WRITE_STATE_TOOL_CALL_NAMES:
+                    continue
+                key = state_call_key(call, message_index, call_index)
+                write_calls[key] = {"path": parsed[1].get("path"), "operationId": None, "settled": False, "settledIndex": None, "order": len(write_calls)}
+        elif isinstance(message, dict) and message.get("role") == "tool":
+            identity = message.get("tool_call_id")
+            if identity in write_calls:
+                write_calls[identity]["operationId"] = write_operation_id(message)
+        else:
+            for operation, status, path in terminal_file_replace_receipts(message):
+                target = None
+                for key, info in write_calls.items():
+                    if not info["settled"] and info["operationId"] == operation:
+                        target = key
+                        break
+                if target is None:
+                    candidates = [key for key, info in write_calls.items() if not info["settled"] and info["path"] == path]
+                    if len(candidates) == 1:
+                        target = candidates[0]
+                if target is not None and status == "succeeded":
+                    write_calls[target]["settled"] = True
+                    write_calls[target]["settledIndex"] = message_index
+    assistant_after = [False] * len(messages)
+    seen_assistant = False
+    for index in range(len(messages) - 1, -1, -1):
+        assistant_after[index] = seen_assistant
+        message = messages[index]
+        if isinstance(message, dict) and message.get("role") == "assistant":
+            seen_assistant = True
     rendered = []
     changed = False
-    for message in messages:
+    for message_index, message in enumerate(messages):
         if isinstance(message, dict) and message.get("role") == "assistant" and isinstance(message.get("tool_calls"), list):
             entries = []
-            for call in message["tool_calls"]:
+            for call_index, call in enumerate(message["tool_calls"]):
                 parsed = state_tool_call_arguments(call)
                 if parsed:
                     name, arguments = parsed
+                    info = write_calls.get(state_call_key(call, message_index, call_index))
+                    compaction_ready = info and info["settled"] and info["settledIndex"] is not None and assistant_after[info["settledIndex"]]
+                    if name in WRITE_STATE_TOOL_CALL_NAMES and compaction_ready and write_payload_chars(arguments) >= STATE_TOOL_COMPACT_WRITE_MIN_CHARS:
+                        # Keep exact successful write memory for the first post-receipt
+                        # turn, then make it lazy memory. Failed/cancelled/unknown
+                        # writes keep exact memory because re-reading cannot recover them.
+                        arguments = {key: value for key, value in arguments.items() if key not in {"content", "edits"}}
+                        arguments["terminalReceiptContentElided"] = True
                     entries.append(name + ": " + json.dumps(arguments, ensure_ascii=False, separators=(",", ":")))
             if entries:
                 addition = "Prepared state-changing tool-call arguments for continuity; host receipts determine whether they took effect:\n" + "\n".join(entries)
@@ -591,7 +667,10 @@ class Worker:
 
     @staticmethod
     def check_node(path):
-        info = os.lstat(path)
+        text = str(path)
+        if os.name == "nt" and os.path.isabs(text) and not text.startswith("\\\\?\\"):
+            text = "\\\\?\\" + text.replace("/", "\\")
+        info = os.lstat(text)
         if stat.S_ISLNK(info.st_mode) or getattr(info, "st_file_attributes", 0) & 0x400:
             raise PermissionError("The Hermes home contains a linked or reparse node")
         if stat.S_ISREG(info.st_mode) and info.st_nlink != 1:
@@ -699,7 +778,7 @@ class Worker:
             def compressed_scalar_schema(schema):
                 if not isinstance(schema, dict):
                     return None
-                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                allowed = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format", "description"}
                 if any(key not in allowed for key in schema):
                     return None
                 types = schema.get("type")
@@ -751,7 +830,7 @@ class Worker:
             def compressed_schema(schema, depth=0):
                 if not isinstance(schema, dict) or depth > 4:
                     return None
-                scalar_keys = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format"}
+                scalar_keys = {"type", "enum", "const", "minimum", "maximum", "minLength", "maxLength", "pattern", "format", "description"}
                 schema_type = schema.get("type")
                 if schema_type == "array":
                     if any(key not in scalar_keys | {"items", "minItems", "maxItems"} for key in schema):
@@ -836,7 +915,20 @@ class Worker:
 
             def compressed_format_messages_as_prompt(messages, *args, **kwargs):
                 projected = project_state_tool_call_rendered_messages(project_stale_read_elided_messages(messages))
-                return verbose_format_messages_as_prompt(projected, *args, **kwargs)
+                text = verbose_format_messages_as_prompt(projected, *args, **kwargs)
+                transcript_marker = "Conversation transcript:\n\n"
+                continuation_suffix = "\n\nContinue the conversation from the latest user request."
+                if transcript_marker in text and text.endswith(continuation_suffix):
+                    # A trailing continuation line is a mutable barrier in the
+                    # middle of the next serialized turn. Keep the instruction
+                    # in the stable transcript header so ordinary appended
+                    # turns preserve the provider prompt's exact prefix.
+                    return text[:-len(continuation_suffix)].replace(
+                        transcript_marker,
+                        "Conversation transcript (continue from the latest user request):\n\n",
+                        1,
+                    )
+                return text
 
             acp_client._format_messages_as_prompt = compressed_format_messages_as_prompt
             import agent.system_prompt as system_prompt

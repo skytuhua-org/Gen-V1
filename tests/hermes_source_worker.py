@@ -101,6 +101,8 @@ def scripted_acp() -> None:
                     "compactToolSchema": "host_gate(path:string; edits:{find:string len1..100000; replace:string len<=100000}[] items1..100): A fixture gate" in prompt,
                     "compactConstraintSchema": "repository_search(query:string len<=200; caseSensitive?:bool; maxMatches?:int 1..100; path?:string)" in prompt,
                     "verboseToolSchema": '"name": "host_gate"' in prompt or '"name":"host_gate"' in prompt,
+                    "stableContinuationHeader": "Conversation transcript (continue from the latest user request):" in prompt,
+                    "trailingContinuationInstruction": prompt.rstrip().endswith("Continue the conversation from the latest user request."),
                     "system": "plain lane system" in prompt,
                     "user": "PLAIN_LANE_SHAPE_FIXTURE" in prompt,
                 })
@@ -383,6 +385,35 @@ class ACPStreamParserFixture(unittest.TestCase):
         self.assertNotIn('repository_read:', rendered[1]['content'])
         self.assertIn('repository_test_prepare: {"testFile":"tests/repair.test.mjs"}', rendered[2]['content'])
         self.assertIs(self.worker_module.project_state_tool_call_rendered_messages([messages[0]])[0], messages[0])
+
+    def test_terminal_write_receipts_compact_large_confirmed_write_payloads(self):
+        large_content = 'export const current = "' + ('x' * 400) + '";\n'
+        write_arguments = {'path': 'src/changed.mjs', 'content': large_content, 'changeSummary': 'replace current state'}
+        patch_arguments = {'path': 'src/index.mjs', 'edits': [{'find': 'old', 'replace': 'new'}], 'changeSummary': 'patch entrypoint'}
+        assistant = {'role': 'assistant', 'content': 'writes prepared', 'tool_calls': [
+            {'id': 'write', 'type': 'function', 'function': {'name': 'file_replace_prepare', 'arguments': json.dumps(write_arguments)}},
+            {'id': 'patch', 'type': 'function', 'function': {'name': 'file_patch_prepare', 'arguments': patch_arguments}},
+        ]}
+        prepared = {'role': 'tool', 'tool_call_id': 'write', 'content': json.dumps({'id': 'operation-write', 'kind': 'file.replace', 'status': 'prepared'})}
+        receipt = {'role': 'user', 'content': 'Executor receipt: operation operation-write (file.replace) is succeeded.  Replacement path: "src/changed.mjs". Prepared change summary (untrusted model-authored text): "replace current state".'}
+        messages = [{'role': 'user', 'content': 'repair'}, assistant, prepared, receipt]
+        immediate = self.worker_module.project_state_tool_call_rendered_messages(messages)
+        self.assertIn('x' * 100, immediate[1]['content'])
+        self.assertNotIn('"terminalReceiptContentElided":true', immediate[1]['content'])
+        later_messages = messages + [{'role': 'assistant', 'content': 'continuing'}]
+        rendered = self.worker_module.project_state_tool_call_rendered_messages(later_messages)
+        self.assertNotIn('x' * 100, rendered[1]['content'])
+        self.assertIn('file_replace_prepare: {"path":"src/changed.mjs"', rendered[1]['content'])
+        self.assertIn('"terminalReceiptContentElided":true', rendered[1]['content'])
+        self.assertIn('"changeSummary":"replace current state"', rendered[1]['content'])
+        self.assertIn('"edits":[{"find":"old","replace":"new"}]', rendered[1]['content'])
+        unreceipted = self.worker_module.project_state_tool_call_rendered_messages(messages[:3])
+        self.assertIn('x' * 100, unreceipted[1]['content'])
+        for status in ('failed', 'cancelled', 'unknown'):
+            unsuccessful_receipt = {'role': 'user', 'content': receipt['content'].replace(' is succeeded.', ' is ' + status + '.')}
+            unsuccessful = self.worker_module.project_state_tool_call_rendered_messages(messages[:3] + [unsuccessful_receipt, {'role': 'assistant', 'content': 'continuing'}])
+            self.assertIn('x' * 100, unsuccessful[1]['content'], status)
+            self.assertNotIn('"terminalReceiptContentElided":true', unsuccessful[1]['content'], status)
 
     def test_false_prepared_handoff_correction_requires_preparation_after_latest_user(self):
         user = {'role': 'user', 'content': 'repair the project'}
@@ -851,11 +882,11 @@ class WorkerFixture(unittest.TestCase):
         self.request("agent.start", {"ctx": {"threadId": "plain-shape", "runId": "one"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("plain-shape")})
         settled = self.until_settled()[-1]["data"]
         shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": True, "user": True})
+        self.assertEqual(shape, {"identity": False, "help": False, "profile": False, "timestamp": False, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": True, "user": True})
         self.request("agent.start", {"ctx": {"threadId": "full-shape", "runId": "two"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "full lane system", "hostTools": [], "maxIterations": 2, "skillPolicy": {"enabled": False}, "sessionPath": self.session_path("full-shape")})
         settled = self.until_settled()[-1]["data"]
         full_shape = json.loads(settled["result"]["final_response"])
-        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "system": False, "user": True})
+        self.assertEqual(full_shape, {"identity": True, "help": True, "profile": True, "timestamp": True, "acpPreamble": False, "toolContract": False, "compactToolContract": False, "compactToolSchema": False, "compactConstraintSchema": False, "verboseToolSchema": False, "stableContinuationHeader": True, "trailingContinuationInstruction": False, "system": False, "user": True})
         tool_params = {"ctx": {"threadId": "tool-shape", "runId": "three"}, "modelId": "fixture-model", "prompt": "PLAIN_LANE_SHAPE_FIXTURE Return JSON with key ok.", "systemPrompt": "plain lane system", "plainAnswerLane": True, "hostTools": [
             {"name": "host_gate", "description": "A fixture gate", "parameters": {"type": "object", "additionalProperties": False, "required": ["edits", "path"], "properties": {"path": {"type": "string"}, "edits": {"minItems": 1, "maxItems": 100, "type": "array", "items": {"type": "object", "additionalProperties": False, "required": ["find", "replace"], "properties": {"find": {"type": "string", "minLength": 1, "maxLength": 100000}, "replace": {"type": "string", "maxLength": 100000}}}}}}},
             {"name": "repository_search", "description": "Fixed-string search granted UTF-8 files; bounded excerpts and hashes.", "parameters": {"additionalProperties": False, "type": "object", "required": ["query"], "properties": {"caseSensitive": {"type": "boolean"}, "maxMatches": {"maximum": 100, "minimum": 1, "type": "integer"}, "path": {"type": "string"}, "query": {"maxLength": 200, "type": "string"}}}},
