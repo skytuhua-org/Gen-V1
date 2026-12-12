@@ -1,6 +1,5 @@
 import { beforeAll, expect, it, vi } from 'vitest';
 import type { DesktopBridge } from '../packages/desktop-contract/index.ts';
-import { DESKTOP_CHANNELS } from '../packages/desktop-contract/index.ts';
 
 const ipc = vi.hoisted(() => ({ invoke: vi.fn(async (..._args: unknown[]) => {}), expose: vi.fn(), on: vi.fn(), remove: vi.fn() }));
 vi.mock('electron', () => ({ contextBridge: { exposeInMainWorld: ipc.expose }, ipcRenderer: { invoke: ipc.invoke, on: ipc.on, removeListener: ipc.remove } }));
