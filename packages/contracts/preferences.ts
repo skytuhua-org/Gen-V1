@@ -80,6 +80,7 @@ export const preferencesSchema = z.strictObject({
   personalInstructionsEnabled: z.boolean(),
   secretScan:z.boolean(),
   quickAskEnabled: z.boolean(),
+  keepAwakeTasks:z.boolean(),keepAwakeSchedules:z.boolean(),
 });
 export type UiPreferences = z.infer<typeof preferencesSchema>;
 export type PreferencePatch = Partial<Omit<UiPreferences, 'keybindings'>> & { keybindings?: Partial<UiPreferences['keybindings']> };
@@ -101,6 +102,7 @@ export const DEFAULT_PREFERENCES: UiPreferences = {
     threadSidebar1: 'Ctrl+1', threadSidebar2: 'Ctrl+2', threadSidebar3: 'Ctrl+3', threadSidebar4: 'Ctrl+4', threadSidebar5: 'Ctrl+5',
     threadSidebar6: 'Ctrl+6', threadSidebar7: 'Ctrl+7', threadSidebar8: 'Ctrl+8', threadSidebar9: 'Ctrl+9',
     threadNextUnread: 'Alt+Shift+U' },
+  keepAwakeTasks:false,keepAwakeSchedules:false,
 };
 const patchSchema = preferencesSchema.partial().extend({ keybindings: keybindings.partial().optional() }).strict();
 export function parsePreferencePatch(value: unknown): PreferencePatch { return patchSchema.parse(value); }
