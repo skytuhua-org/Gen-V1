@@ -169,11 +169,13 @@ export class PublishService {
     return this.saved(operation);
   }
 
-  private stepFrom(outcome: { state: 'confirmed' | 'not-applied' | 'uncertain' | 'revoked' }, receiptId?: string): PublishStep {
+  private stepFrom(outcome: { state: 'confirmed' | 'not-applied' | 'uncertain' | 'revoked'; reason?: { code: string; message: string } }, receiptId?: string): PublishStep {
     if (outcome.state === 'confirmed') return step('confirmed', { receiptId });
     if (outcome.state === 'not-applied') return step('not-applied');
     if (outcome.state === 'revoked') return step('uncertain', { error: { code: 'CAPABILITY_DENIED', message: 'The publish owner or access changed while the step ran.' } });
-    return step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+    // The uncertain step carries the underlying cause class when the dying
+    // write recorded one, so the recovery surface can say what interrupted it.
+    return step('uncertain', { error: outcome.reason ?? { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
   }
 
   /** Envelope id for a write attempt: a journal record that is not confirmed
@@ -225,14 +227,88 @@ export class PublishService {
     return typeof head === 'string' && /^(?:[a-f0-9]{40}|[a-f0-9]{64})$/.test(head) ? head : undefined;
   }
 
-  /** Read-only recovery inspection: transitions uncertain steps out of uncertain
-   * only where the durable journal proves the outcome. Never writes workspace or
-   * remote state; persists resolved step transitions and a recovered result. */
-  async inspectOperation(projectId: string, threadId: string): Promise<PublishOperationV1 | null> {
-    this.requireEnabled();
-    identifier.parse(projectId); identifier.parse(threadId);
-    const operation = await this.read(projectId, threadId);
-    if (!operation) return null;
+  /** External ground-truth resolution for steps the journal cannot narrate.
+   * Every rule is an exact proof — a commit is atomic at the ref update, a
+   * missing remote ref proves no push landed, and the provider API is the PR
+   * write truth. Anything less than proof leaves the step uncertain (R9).
+   * Read-only: probes never write workspace, remote, or provider state. */
+  private async probeResolve(projectId: string, threadId: string, operation: PublishOperationV1): Promise<boolean> {
+    let changed = false;
+    if (operation.steps.commit.state === 'uncertain') {
+      // A confirmed journal is write truth even when its adoption evidence is
+      // corrupt; physical probes never downgrade what the ledger asserts, so
+      // corrupt evidence stays uncertain for human judgment. Proofs apply only
+      // to envelopes the journal narrates as started or never recorded.
+      const commitJournal = this.outcomes.journaled(projectId, threadId, this.envelopeId(operation, 'commit'));
+      if (commitJournal?.status !== 'confirmed') {
+      try {
+        const status = await this.projects.gitStatus(projectId, threadId);
+        // No commit can have landed while the head never moved, whatever the
+        // interrupted spawn did before dying — including the pre-write git
+        // refusal a standard machine hits without provisioned identity.
+        if (status.head === operation.request.head) {
+          operation.steps.commit = step('not-applied');
+          changed = true;
+        }
+      } catch { /* probe inconclusive — the step stays uncertain */ }
+      }
+    }
+    if (operation.steps.push.state === 'uncertain' || operation.steps.pr.state === 'uncertain') {
+      const publishHead = operation.steps.commit.head ?? operation.request.head;
+      let branch: string | null = null;
+      try { branch = (await this.projects.gitStatus(projectId, threadId)).branch ?? null; } catch { /* inconclusive */ }
+      if (branch) {
+        try {
+        const ref = await this.github.probeRemoteRef(projectId, threadId, branch);
+        if (ref.state === 'found' && ref.sha === publishHead) {
+          // The push landed exactly. PR creation is provider truth: the API
+          // either records a pull request for the branch or it does not exist.
+          const pulls = await this.github.probePullRequests(projectId, threadId, branch);
+          if (pulls.state === 'found') {
+            const match = pulls.items.find((item) => item.headRefOid === publishHead && item.state === 'OPEN')
+              ?? pulls.items.find((item) => item.headRefOid === publishHead);
+            if (match) {
+              const repo = /github\.com\/([A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+?)\/pull\//.exec(match.url)?.[1];
+              if (repo) {
+                operation.steps.push = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+                operation.steps.pr = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+                operation.result = { url: match.url, number: match.number, head: publishHead, repo };
+                changed = true;
+              }
+            }
+            // A pull request at a different head means the branch was reused or
+            // the remote moved after the push: genuinely ambiguous, never guess.
+          } else if (pulls.state === 'missing') {
+            // Push is provider-verified; the PR write provably never landed.
+            // The resume re-enters creation, which re-verifies the exact ref
+            // before writing and treats the already-pushed ref as a no-op.
+            operation.steps.push = step('confirmed', { receiptId: this.envelopeId(operation, 'pr') });
+            operation.steps.pr = step('not-applied');
+            changed = true;
+          }
+        } else if (ref.state === 'missing') {
+          // No ref under the publish branch at all. The push write is atomic
+          // per ref, so it provably never landed — unless a pull request still
+          // records the branch, which means someone moved the remote state
+          // after the write and the truth is genuinely ambiguous.
+          const pulls = await this.github.probePullRequests(projectId, threadId, branch);
+          if (pulls.state === 'missing') {
+            operation.steps.push = step('not-applied');
+            operation.steps.pr = step('not-applied');
+            changed = true;
+          }
+        }
+        } catch { /* a probe that cannot run is inconclusive, never a failure */ }
+      }
+    }
+    return changed;
+  }
+
+  /** Every evidence source in one pass, shared by inspection and resume so a
+   * re-posted request evaluates exactly what inspection would: journal truth
+   * first, exact external proofs second, link presence last. Read-only on the
+   * world; the operation record itself reflects the transitions. */
+  private async resolveEvidence(projectId: string, threadId: string, operation: PublishOperationV1): Promise<boolean> {
     const resolve = (action: 'stage' | 'commit' | 'pr') => this.resolveEnvelope(projectId, threadId, this.envelopeId(operation, action));
     let changed = false;
     if (operation.steps.commit.state === 'uncertain') {
@@ -272,6 +348,9 @@ export class PublishService {
         }
       }
     }
+    if (operation.steps.commit.state === 'uncertain' || operation.steps.push.state === 'uncertain' || operation.steps.pr.state === 'uncertain') {
+      if (await this.probeResolve(projectId, threadId, operation)) changed = true;
+    }
     if (operation.steps.link.state === 'uncertain' && operation.result) {
       // The link is one atomic host record write: presence is exact evidence.
       const key = JSON.stringify([projectId, threadId, operation.result.repo, operation.result.number]);
@@ -279,7 +358,19 @@ export class PublishService {
       operation.steps.link = step(linked ? 'confirmed' : 'not-applied');
       changed = true;
     }
-    if (changed) this.saved(operation);
+    return changed;
+  }
+
+  /** Read-only recovery inspection: transitions uncertain steps out of uncertain
+   * only where the durable journal or exact external state proves the outcome.
+   * Never writes workspace or remote state; persists resolved step transitions
+   * and a recovered result. */
+  async inspectOperation(projectId: string, threadId: string): Promise<PublishOperationV1 | null> {
+    this.requireEnabled();
+    identifier.parse(projectId); identifier.parse(threadId);
+    const operation = await this.read(projectId, threadId);
+    if (!operation) return null;
+    if (await this.resolveEvidence(projectId, threadId, operation)) this.saved(operation);
     return operation;
   }
 
@@ -292,9 +383,14 @@ export class PublishService {
     const existing = storedPublishOperation(this.store, request.id);
     if (existing) {
       if (existing.owner.projectId !== projectId || existing.owner.threadId !== request.threadId || digest(existing.request) !== digest(request)) throw duplicate();
-      // Completed operations and operations with unresolved uncertain steps replay
-      // verbatim: recovery never retries an uncertain step blindly (R9).
-      if (Object.values(existing.steps).some(item => item.state === 'uncertain')) return existing;
+      // Operations with unresolved uncertain steps first pass through exact
+      // external-ground-truth resolution — git and provider state prove what
+      // the journal cannot narrate after an interruption. Only a step that no
+      // proof can move stays verbatim: recovery never retries blindly (R9).
+      if (Object.values(existing.steps).some(item => item.state === 'uncertain')) {
+        if (await this.resolveEvidence(projectId, request.threadId, existing)) this.saved(existing);
+        if (Object.values(existing.steps).some(item => item.state === 'uncertain')) return existing;
+      }
       // The link write is the final step; anything short of it is resumable.
       if (existing.steps.link.state === 'confirmed') return existing;
       // A crash mid-write leaves the journal started while the steps still read
@@ -318,16 +414,22 @@ export class PublishService {
             existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The commit outcome evidence is incomplete. Inspect before retrying.' } });
             adopted = true;
           }
-        } else if (commitJournal?.status === 'started' || stageJournal?.status === 'started') {
+        } else if ((commitJournal?.status === 'started' || stageJournal?.status === 'started') && existing.steps.commit.state === 'not-started') {
+          // The gate fires only for uninspected crash evidence: a step reading
+          // not-started never went through resolution for this generation,
+          // while not-applied is the proof state resolution already wrote.
           existing.steps.commit = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
           adopted = true;
         }
       }
-      if (existing.steps.push.state !== 'confirmed') {
+      if (existing.steps.push.state !== 'confirmed' || existing.steps.pr.state !== 'confirmed') {
         const prJournal = this.outcomes.journaled(projectId, request.threadId, this.envelopeId(existing, 'pr'));
-        if (prJournal?.status === 'started') {
-          existing.steps.push = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
-          existing.steps.pr = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+        if (prJournal?.status === 'started' && (existing.steps.push.state === 'not-started' || existing.steps.pr.state === 'not-started')) {
+          // Same generation-aware gate as the commit step, per step: a probe
+          // confirmed push stays confirmed — the re-push of an exact-existing
+          // ref writes nothing, so a creation-only crash cannot unprove it.
+          if (existing.steps.push.state === 'not-started') existing.steps.push = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
+          if (existing.steps.pr.state === 'not-started') existing.steps.pr = step('uncertain', { error: { code: 'ACTION_UNCERTAIN', message: 'The step outcome is uncertain. Inspect before retrying.' } });
           adopted = true;
         }
       }
@@ -452,6 +554,11 @@ export class PublishService {
         if (stageRecord?.status !== 'confirmed') {
           const stageId = this.writeId(operation, 'stage');
           if (stageId === null) return operation; // Another live host owns recovery; retry later.
+          // A resolved write re-entering execution reads not-started again only
+          // once the write is actually dispatched, so a crash inside this attempt
+          // is uninspected evidence for the next resume gate while a refused
+          // close-out preserves the proof state untouched.
+          if (operation.steps.commit.state === 'not-applied') this.setStep(operation, 'commit', step('not-started'));
           const staged = await this.outcomes.execute(projectId, {
             id: stageId,
             type: 'stage',
@@ -473,6 +580,7 @@ export class PublishService {
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
         const commitId = this.writeId(operation, 'commit');
         if (commitId === null) return operation; // Another live host owns recovery; retry later.
+        if (operation.steps.commit.state === 'not-applied') this.setStep(operation, 'commit', step('not-started'));
         const committed = await this.outcomes.execute(projectId, {
           id: commitId,
           type: 'commit',
@@ -487,9 +595,13 @@ export class PublishService {
         this.setStep(operation, 'commit', step('confirmed', { receiptId: committed.receipt.commandId, head: current.head }));
         if (current.gitWrite !== true) throw new HarnessError('PROJECT_READ_ONLY', 'The working copy is no longer writable.');
       } else if (operation.steps.commit.state !== 'confirmed') this.setStep(operation, 'commit', step('not-applied'));
-      if (operation.steps.push.state !== 'confirmed') {
+      if (operation.steps.push.state !== 'confirmed' || operation.steps.pr.state !== 'confirmed') {
+      // Same retry marker as the commit step; a probe-confirmed push is never
+      // reset because the re-push of an exact-existing ref writes nothing.
       const prId = this.writeId(operation, 'pr');
       if (prId === null) return operation; // Another live host owns recovery; retry later.
+      if (operation.steps.push.state === 'not-applied') this.setStep(operation, 'push', step('not-started'));
+      if (operation.steps.pr.state === 'not-applied') this.setStep(operation, 'pr', step('not-started'));
       const created = await this.outcomes.execute(projectId, {
         id: prId,
         type: 'create-pr',

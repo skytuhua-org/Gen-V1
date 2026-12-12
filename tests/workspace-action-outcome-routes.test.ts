@@ -166,7 +166,7 @@ it.each(['before write','after write'] as const)('keeps credential-bearing %s fa
  expect(response.json()).toMatchObject({
   state:phase==='after write'?'uncertain':'not-applied',
   error:{
-   code:phase==='after write'?'ACTION_UNCERTAIN':'REVISION_CHANGED',
+   code:phase==='after write'?'GIT_ERROR':'REVISION_CHANGED',
    details:{state:phase==='after write'?'uncertain':'not-applied',operationId:input.id},
   },
  });
@@ -211,7 +211,7 @@ it('confirms a discard through the actions route, replays it and rejects it whil
  const next=await f.projects.gitStatus(f.projectId,f.thread.id);
  const blocked=await app.inject({method:'POST',url,payload:{id:randomUUID(),type:'discard',threadId:f.thread.id,payload:{paths:['one.txt'],revision:next.revision,expectedHead:next.head}}});
  expect(blocked.statusCode).toBe(409);
- expect(blocked.json()).toMatchObject({error:{code:'ACTION_UNCERTAIN'}});
+ expect(blocked.json()).toMatchObject({error:{code:'RUN_ACTIVE'}});
  expect(await readFile(join(f.binding.path,'one.txt'),'utf8')).toBe('changed again\n');
  expect(trashed).toHaveLength(0);
 },60000);

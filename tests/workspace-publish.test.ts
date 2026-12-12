@@ -36,10 +36,11 @@ async function serviceFixture(options:{enabled?:boolean;status?:GitStatus[]|GitS
  const statuses=Array.isArray(options.status)?options.status:options.status?[options.status]:[status()];let index=0;
  const gitStatus=vi.fn(async()=>statuses[Math.min(index++,statuses.length-1)]!),projects={store,binding:vi.fn(async()=>({path:root})),gitStatus} as unknown as ProjectTools;
  const details=vi.fn(async()=>({repo:'example/fixture',item:{number:12,title:'Publish reviewed changes',url:createdPull.url,state:'OPEN'},head:next,revision:nextRevision,canReview:true}));
- const github={defaultBranch:vi.fn(async()=>({base:'main',note:undefined})),details} as unknown as GitHubTools;
+ const probeRemoteRef=vi.fn(async()=>({state:'unknown' as const})),probePullRequests=vi.fn(async()=>({state:'unknown' as const}));
+ const github={defaultBranch:vi.fn(async()=>({base:'main',note:undefined})),details,probeRemoteRef,probePullRequests} as unknown as GitHubTools;
  const outcomes={execute:vi.fn(async()=>confirmedReceipt('outcome')),journaled:vi.fn(()=>null),acquireRecoveryLease:vi.fn(()=>'acquired' as const),releaseRecoveryLease:vi.fn(()=>true)} as unknown as WorkspaceActionOutcomes;
  const enabled=options.enabled??true,publish=new PublishService(projects,github,outcomes,()=>enabled);
- return{store,projects,github,outcomes,publish,gitStatus,details};
+ return{store,projects,github,outcomes,publish,gitStatus,details,probeRemoteRef,probePullRequests};
 }
 
 // T03 contract shapes
@@ -130,9 +131,29 @@ it('skips the commit step on a clean tree and never retries an uncertain outcome
  execute.mockImplementation(async()=>({state:'uncertain' as const}));
  const operation=await publish.execute('project',validRequest);
  expect(operation.steps).toMatchObject({commit:{state:'not-applied'},push:{state:'uncertain'},pr:{state:'uncertain'},link:{state:'not-started'}});
+ // Genuinely ambiguous: the envelope journal says the write began and every
+ // external probe is inconclusive, so no proof exists in either direction.
+ vi.mocked(outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:pr')return{status:'started' as const,type:'project.create-pr'};
+  return null;
+ });
  const calls=execute.mock.calls.length;
  expect(await publish.execute('project',validRequest)).toMatchObject({id:'publish-1',steps:{push:{state:'uncertain'}}});
  expect(execute.mock.calls.length).toBe(calls);
+});
+it('carries the underlying cause class on an uncertain step error',async()=>{
+ const{publish,outcomes}=await runFixture();
+ // The write died after starting: the outcome is genuinely uncertain, but the
+ // dying write recorded the refusal class — the recovery surface must carry it
+ // so the user can act, instead of a bare unknown.
+ vi.mocked(outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  if(id==='publish-1:stage')return confirmedReceipt(id);
+  if(id==='publish-1:commit')return{state:'uncertain' as const,reason:{code:'GIT_ERROR',message:'The write was interrupted before its outcome could be confirmed. Inspect before retrying.'}};
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ const operation=await publish.execute('project',validRequest);
+ expect(operation.steps.commit).toMatchObject({state:'uncertain',error:{code:'GIT_ERROR'}});
 });
 it('rejects a changed revision before any write step or operation record',async()=>{
  const{publish,outcomes,store}=await serviceFixture({status:status({revision:'e'.repeat(64)})});
@@ -325,13 +346,113 @@ it('refuses the generation close-out without a write while another host holds th
  expect(resumed.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'}});
 });
 it('keeps a genuinely started outcome uncertain and never retries it',async()=>{
- const{publish,outcomes}=await uncertainFixture({status:'started',type:'project.commit'});
+ const{publish,outcomes,projects}=await uncertainFixture({status:'started',type:'project.commit'});
+ // Genuinely ambiguous: the journal says the write began and the head moved,
+ // so no proof can tell whether the landing commit was ours. Exact-proof
+ // resolution must leave the step uncertain forever rather than guess (R9).
+ vi.mocked(projects.gitStatus).mockImplementation(async()=>status({head:next,files:[]}));
  const inspected=await publish.inspectOperation('project','thread');
  expect(inspected?.steps.commit.state).toBe('uncertain');
  const replay=await publish.execute('project',validRequest);
  expect(replay.steps.commit.state).toBe('uncertain');
  const calls=vi.mocked(outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id);
  expect(calls.filter(id=>id.includes('~'))).toHaveLength(0);
+});
+it('resolves a started commit journal to not-applied when the head never moved and retries under a fresh generation',async()=>{
+ // The T10 verification case: the commit spawn failed pre-write (missing git
+ // identity on a standard machine), the journal stuck at started, and the head
+ // is byte-identical to the review. A commit is atomic at the ref update, so
+ // the write provably never landed — resolution must free the retry.
+ const{publish,outcomes,projects}=await uncertainFixture({status:'started',type:'project.commit'});
+ const inspected=await publish.inspectOperation('project','thread');
+ expect(inspected?.steps.commit.state).toBe('not-applied');
+ const staged=status({revision:stagedRevision,files:[file('src/app.ts',{index:'M',worktree:' ',staged:true}),file('notes.txt',{index:'A',worktree:' ',staged:true})]});
+ const statuses=[staged,staged,status({files:[],head:next,revision:nextRevision})];
+ let index=0;
+ vi.mocked(projects.gitStatus).mockImplementation(async()=>statuses[Math.min(index++,statuses.length-1)]!);
+ vi.mocked(outcomes.execute).mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.endsWith(':pr')?createdPull:{});
+ });
+ vi.mocked(outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:stage')return{status:'confirmed' as const,type:'project.stage',result:{revision:stagedRevision}};
+  if(id==='publish-1:commit')return{status:'started' as const,type:'project.commit'};
+  return null;
+ });
+ vi.mocked(outcomes.execute).mockClear();
+ const resumed=publishOperationV1Schema.parse(await publish.execute('project',validRequest));
+ const ids=vi.mocked(outcomes.execute).mock.calls.map(([,input])=>(input as {id:string}).id);
+ expect(ids).toEqual(['publish-1:commit:r2','publish-1:pr']);
+ expect(resumed.steps).toMatchObject({commit:{state:'confirmed'},push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}});
+});
+it('resolves kill-mid-push through provider truth and completes the link without re-pushing content',async()=>{
+ // Push landed exactly (remote ref == publish head) but no pull request exists:
+ // the push is confirmed by proof, the PR step re-enters creation under a fresh
+ // generation, and the already-pushed ref makes the re-push a no-op.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'confirmed',head},push:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'x'}},pr:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'x'}},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.probeRemoteRef).mockImplementation(async()=>({state:'found' as const,sha:head}));
+ vi.mocked(fixture.probePullRequests).mockImplementation(async()=>({state:'missing' as const}));
+ // The interrupted generation-one envelope sits started in the journal exactly
+ // as the kill left it; journal evidence alone can never resolve it.
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:pr')return{status:'started' as const,type:'project.create-pr'};
+  return null;
+ });
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps).toMatchObject({push:{state:'confirmed'},pr:{state:'not-applied'}});
+ // Resume: the create-pr envelope re-executes under generation r2 and completes.
+ const execute=vi.mocked(fixture.outcomes.execute);
+ execute.mockImplementation(async(_project:string,input:unknown)=>{
+  const id=(input as {id:string}).id;
+  return confirmedReceipt(id,id.includes(':pr')?createdPull:{});
+ });
+ vi.mocked(fixture.projects.gitStatus).mockImplementation(async()=>status({files:[],head}));
+ execute.mockClear();
+ const resumed=publishOperationV1Schema.parse(await fixture.publish.execute('project',validRequest));
+ const ids=execute.mock.calls.map(([,input])=>(input as {id:string}).id);
+ expect(ids).toEqual(['publish-1:pr:r2']);
+ expect(resumed.steps).toMatchObject({push:{state:'confirmed'},pr:{state:'confirmed'},link:{state:'confirmed'}});
+ expect(resumed.result).toMatchObject({number:12});
+});
+it('adopts a provider-verified pull request the interrupted operation never recorded',async()=>{
+ // Crash after the PR write landed but before the journal confirmed: the API
+ // records the exact pull request at the publish head — adopt it with proof.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'confirmed',head},push:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'x'}},pr:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'x'}},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.probeRemoteRef).mockImplementation(async()=>({state:'found' as const,sha:head}));
+ vi.mocked(fixture.probePullRequests).mockImplementation(async()=>({state:'found' as const,items:[{number:12,url:createdPull.url,headRefOid:head,state:'OPEN' as const}]}));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:pr')return{status:'started' as const,type:'project.create-pr'};
+  return null;
+ });
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps).toMatchObject({push:{state:'confirmed'},pr:{state:'confirmed'}});
+ expect(inspected?.result).toMatchObject({url:createdPull.url,number:12,head,repo:'example/fixture'});
+});
+it('keeps push uncertain when the remote moved after the write',async()=>{
+ // The remote ref exists but does not match the publish head: either the push
+ // never landed and someone else pushed, or it landed and was overwritten.
+ // Genuinely ambiguous — never guess in either direction.
+ const fixture=await serviceFixture();
+ fixture.store.internal('test.seed',null,()=>fixture.store.put('workspacePublish',validRequest.id,'thread',{
+  id:validRequest.id,owner:{projectId:'project',threadId:'thread'},createdAt:'2026-01-01T00:00:00.000Z',request:validRequest,
+  steps:{commit:{state:'confirmed',head},push:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'x'}},pr:{state:'uncertain',error:{code:'ACTION_UNCERTAIN',message:'x'}},link:{state:'not-started'}},
+ }));
+ vi.mocked(fixture.probeRemoteRef).mockImplementation(async()=>({state:'found' as const,sha:next}));
+ vi.mocked(fixture.outcomes.journaled).mockImplementation((_project:string,_thread:string,id:string)=>{
+  if(id==='publish-1:pr')return{status:'started' as const,type:'project.create-pr'};
+  return null;
+ });
+ const inspected=await fixture.publish.inspectOperation('project','thread');
+ expect(inspected?.steps.push.state).toBe('uncertain');
+ expect(inspected?.steps.pr.state).toBe('uncertain');
 });
 it('recovers a confirmed pull request outcome and result from the journal',async()=>{
  const fixture=await serviceFixture({status:[status({files:[]}),status({files:[],head:next,revision:nextRevision})]});
