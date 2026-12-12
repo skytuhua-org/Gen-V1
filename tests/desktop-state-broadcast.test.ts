@@ -27,8 +27,8 @@ it('publishes the power state in every desktop snapshot', () => {
   const snapshot = source.statements.find(node => ts.isFunctionDeclaration(node) && node.name?.text === 'snapshot');
   if (!snapshot) throw Error('Desktop snapshot builder is missing');
   const { outputText } = ts.transpileModule(snapshot.getText(source), { compilerOptions: { target: ts.ScriptTarget.ES2022 } });
-  const build = new Function('windows', 'info', 'backendError', 'layoutError', 'updateStatus', 'powerState', 'process', 'record', outputText + '\nreturn snapshot(record);');
-  const record = { id: 'main', browser: undefined, dockedBrowser: undefined };
-  const state = build(new Map(), () => ({ id: 'main' }), undefined, undefined, { state: 'idle', message: '' }, { state: 'holding', reason: 'tasks' }, { platform: 'linux' }, record) as { power: unknown };
+  const build = new Function('windows', 'info', 'backendError', 'layoutError', 'updateStatus', 'powerState', 'process', 'record', 'bookmarkRevision', 'bookmarks', 'BOOKMARK_LIMIT', 'bookmarkNotice', 'appZoom', 'zoomSequence', outputText + '\nreturn snapshot(record);');
+  const record = { id: 'main', browser: undefined, dockedBrowser: undefined, surface: { kind: 'main' } };
+  const state = build(new Map(), () => ({ id: 'main' }), undefined, undefined, { state: 'idle', message: '' }, { state: 'holding', reason: 'tasks' }, { platform: 'linux' }, record, 0, [], 50, undefined, 1, 0) as { power: unknown };
   expect(state.power).toEqual({ state: 'holding', reason: 'tasks' });
 });
