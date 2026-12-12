@@ -1,7 +1,7 @@
 import {join} from 'node:path';
 import {pathToFileURL} from 'node:url';
 import {pluginIdSchema,isPluginOperationName,pluginPathSchema,pluginSurfaceSchema,type PluginCompatibility,type PluginHostInstance,type PluginHostModule,type PluginManifest,type PluginSurface} from './contracts.ts';
-import {checkInstalledCompatibility,readPluginIndex,safeDirectory,validateVerifiedPluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
+import {checkInstalledCompatibility,isRetiredCompanyPlugin,readPluginIndex,safeDirectory,validateVerifiedPluginPackage,validGenVersion,verifyPluginPackage,versionCompatible,type ActivePlugin,type VerifiedPackage} from './installation.ts';
 export {installPluginPackage,removePlugin} from './installation.ts';
 
 interface LoadedPlugin {record:ActivePlugin;verified:VerifiedPackage;instance?:PluginHostInstance;pending:Set<AbortController>;closeConfirmed?:boolean}
@@ -63,10 +63,12 @@ export async function loadInstalledPlugins(root:string,genVersion:string):Promis
  // start is excluded and recorded as a failure; healthy plug-ins still load and
  // every plug-in's saved data is retained. Only an unreadable index is fatal.
  for(const record of await readPluginIndex(root)){
+  if(isRetiredCompanyPlugin(record.id))continue;
   let name=record.id;
   try{
    const verified=await verifyPluginPackage(join(root,record.id,record.version),record.digest);if(verified.manifest.id!==record.id||verified.manifest.version!==record.version)throw unavailable();
    name=verified.manifest.name;
+   if(isRetiredCompanyPlugin(record.id,name))continue;
    const entry:LoadedPlugin={record,verified,pending:new Set()};
    if(versionCompatible(verified.manifest,genVersion)){
     const dataDir=await safeDirectory(join(root,'data',record.id),true);

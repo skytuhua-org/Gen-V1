@@ -193,7 +193,7 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
  if(channel!==undefined&&channel!=='stable'&&channel!=='prerelease')throw Error('HARNESS_RELEASE_CHANNEL must be stable or prerelease.');
  if(signing!==undefined&&signing!=='azure')throw Error('HARNESS_WINDOWS_SIGNING must be azure or unset.');
  const root=dist.replaceAll('\\','/').replace(/\/$/,'');
- const win:{target:{target:string;arch:string[]}[];icon:string;signAndEditExecutable:boolean;azureSignOptions?:{publisherName:string;endpoint:string;codeSigningAccountName:string;certificateProfileName:string}}={target:[{target:'nsis',arch:['x64']}],icon:root+'/desktop-app/icon.ico',signAndEditExecutable:signing==='azure'};
+ const win:{target:{target:string;arch:string[]}[];icon:string;signAndEditExecutable:boolean;azureSignOptions?:{publisherName:string;endpoint:string;codeSigningAccountName:string;certificateProfileName:string}}={target:[{target:'nsis',arch:['x64']}],icon:root+'/desktop-app/icon.ico',signAndEditExecutable:true};
  if(signing==='azure'){
   const azure={publisherName:['HARNESS_WINDOWS_PUBLISHER_NAME',process.env.HARNESS_WINDOWS_PUBLISHER_NAME],endpoint:['HARNESS_AZURE_SIGNING_ENDPOINT',process.env.HARNESS_AZURE_SIGNING_ENDPOINT],codeSigningAccountName:['HARNESS_AZURE_SIGNING_ACCOUNT',process.env.HARNESS_AZURE_SIGNING_ACCOUNT],certificateProfileName:['HARNESS_AZURE_SIGNING_PROFILE',process.env.HARNESS_AZURE_SIGNING_PROFILE]} as const;
   const missing=Object.values(azure).filter(([,value])=>!value).map(([name])=>name);
@@ -208,5 +208,5 @@ export function desktopBuilderConfig(dist:string,channel=process.env.HARNESS_REL
   // Use the supported 7z payload for large file counts. Its temporary-tree copy
   // occurs during installation; the installed application launches directly.
   win,
-  nsis:{artifactName:'Gen-V1-Setup-${version}-win-x64.exe',oneClick:true,perMachine:false,allowElevation:false,packElevateHelper:false,useZip:false,differentialPackage:channel!==undefined,runAfterFinish:false,deleteAppDataOnUninstall:false,createDesktopShortcut:false,createStartMenuShortcut:true,include:root+'/desktop-installer/'+EXPLORER_INTEGRATION_NSH},compression:'normal' as const};
+  nsis:{artifactName:'Gen-V1-Setup-${version}-win-x64.exe',installerIcon:root+'/desktop-app/icon.ico',uninstallerIcon:root+'/desktop-app/icon.ico',installerHeaderIcon:root+'/desktop-app/icon.ico',oneClick:true,perMachine:false,allowElevation:false,packElevateHelper:false,useZip:false,differentialPackage:channel!==undefined,runAfterFinish:false,deleteAppDataOnUninstall:false,createDesktopShortcut:false,createStartMenuShortcut:true,include:root+'/desktop-installer/'+EXPLORER_INTEGRATION_NSH},compression:'normal' as const};
 }

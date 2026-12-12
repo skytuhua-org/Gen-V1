@@ -14,6 +14,7 @@ import {
   PanelRight,
   Pencil,
   Pin,
+  Settings,
   BellOff,
 } from 'lucide-react';
 import {displayThreadTitle} from './thread-title';
@@ -797,6 +798,23 @@ export function ShellSidebar({
         {pageControls}
       </nav>
       {navigation}
+      <div className="sidebar-footer">
+        <button
+          type="button"
+          className="sidebar-settings-button"
+          aria-label="Settings"
+          title={`Settings (${shortcutKeys(preferences.keybindings.openSettings)})`}
+          aria-keyshortcuts={ariaKeyShortcuts(['open-settings'], preferences.keybindings)}
+          onClick={() => {
+            settings();
+            if (mobile) close();
+          }}
+        >
+          <Settings size={15} aria-hidden="true" />
+          <span>Settings</span>
+          <kbd className="sidebar-settings-shortcut">{shortcutKeys(preferences.keybindings.openSettings)}</kbd>
+        </button>
+      </div>
     </aside>
   );
 }
