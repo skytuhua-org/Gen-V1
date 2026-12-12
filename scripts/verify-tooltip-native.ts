@@ -36,6 +36,7 @@ const fixture=taskFixture({root:'text',elements:{text:{type:'Text',props:{text:'
 fixture.data.push({id:planDataId('task-thread'),threadId:'task-thread',revision:1,provenance:PLANNING_PROVENANCE,createdAt:new Date().toISOString(),value:{version:1,title:'Tooltip evidence review',steps:[{id:'inspect',title:'Inspect tooltip transfer',status:'working',requirements:[{id:'one',label:'Observe warm transfer',completed:true}],agentIds:['reader']}],agents:[{id:'reader',commandId:'batch',taskId:'inspect',reportedPercent:null,createdAt:new Date().toISOString(),updatedAt:new Date().toISOString(),name:'Fixture investigator',task:'Review the supplied boundary',status:'completed',completedRequirementIds:['one'],requirements:[{id:'one',label:'Inspect the boundary'}]}]}});
 if(process.env.TIP05_THEME){fixture.settings.theme=process.env.TIP05_THEME as 'light'|'dark'|'system';}
 if(process.env.TIP05_MOTION){fixture.settings.preferences={...(fixture.settings.preferences??{}),motion:process.env.TIP05_MOTION as 'system'|'reduced'|'off'};}
+if(process.env.TIP05_UIFONTSIZE){fixture.settings.preferences={...(fixture.settings.preferences??{}),uiFontSize:Number(process.env.TIP05_UIFONTSIZE)};}
 // Second artifact instance for group-independence evidence: cloned ids per the
 // task-interface spec's two-artifact construction.
 const firstArtifact=fixture.artifacts[0];
@@ -53,7 +54,7 @@ const diagnostics:unknown[]=[];
 function observe(page:Page){page.on('console',message=>{if(message.type()==='error')diagnostics.push({time:Date.now(),window:page.url(),console:message.text()});});page.on('pageerror',error=>diagnostics.push({time:Date.now(),window:page.url(),error:error.message}));}
 
 async function startFilm(name:string):Promise<{stop:()=>Promise<void>;path:string}>{
- const tag=(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'');
+ const tag=(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'');
  const path=join(evidenceDir,tag+name+'.mp4');
  const proc=spawn('C:/ProgramData/chocolatey/bin/ffmpeg',['-y','-f','gdigrab','-framerate','30','-i','desktop','-pix_fmt','yuv420p','-c:v','libx264','-preset','veryfast',path],{stdio:['pipe','ignore','pipe']});
  proc.stderr?.on('data',()=>{});
@@ -204,7 +205,7 @@ try{
      return {left:box.left,right:box.right,top:box.top,bottom:box.bottom,innerWidth:window.innerWidth,innerHeight:window.innerHeight,overflows:box.left<0||box.top<0||box.right>window.innerWidth||box.bottom>window.innerHeight};
    });
    const pass=appearMs>=0&&kind==='pointer-cold'&&text==='View artifact source'&&placement!==null&&placement.overflows===false;
-   rows.push({id:'R-COLD',passed:pass,details:{appearMs,kind,text,placement,deviation:'filmed at 1600x1200 desktop, not 1920x1080'},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-cold.mp4'});
+   rows.push({id:'R-COLD',passed:pass,details:{appearMs,kind,text,placement,deviation:'filmed at 1600x1200 desktop, not 1920x1080'},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-cold.mp4'});
  }
 
  // ---------- ROW R-WARM: immediate peer transfer without animation ----------
@@ -231,7 +232,7 @@ try{
    const animations=state?state.animations:-1;
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-WARM',passed:transferMs>=0&&transferMs<350&&animations===0,details:{transferMs,animations,opening:state?.opening,text:state?.text},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-warm.mp4'});
+   rows.push({id:'R-WARM',passed:transferMs>=0&&transferMs<350&&animations===0,details:{transferMs,animations,opening:state?.opening,text:state?.text},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-warm.mp4'});
  }
 
  // ---------- ROW R-LEAVE: hide on genuine exit, internal gap warmth ----------
@@ -245,7 +246,7 @@ try{
    const afterExit=await tooltipState(artifactPage);
    await sleep(400);
    await film.stop();
-   rows.push({id:'R-LEAVE',passed:afterExit.present===false,details:{afterExit},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-leave.mp4'});
+   rows.push({id:'R-LEAVE',passed:afterExit.present===false,details:{afterExit},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-leave.mp4'});
  }
 
  // ---------- ROW R-KBD: keyboard focus produces keyboard-kind tooltip ----------
@@ -283,7 +284,7 @@ try{
    }
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-KBD',passed:focused&&kbdText==='View artifact source',details:{focused,presses,kbdKind,kbdText,kbdAppearMs},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-kbd.mp4'});
+   rows.push({id:'R-KBD',passed:focused&&kbdText==='View artifact source',details:{focused,presses,kbdKind,kbdText,kbdAppearMs},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-kbd.mp4'});
  }
 
  // ---------- ROW R-PIN: hover dispatches no command; click pins truthfully ----------
@@ -307,7 +308,7 @@ try{
    }
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-PIN',passed:result.hoverDidNotPin===true&&result.afterClickUnpin===true&&result.ariaPressed==='true',details:result,film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-pin.mp4'});
+   rows.push({id:'R-PIN',passed:result.hoverDidNotPin===true&&result.afterClickUnpin===true&&result.ariaPressed==='true',details:result,film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-pin.mp4'});
  }
 
  // ---------- ROW R-ESC: genuine Escape key behavior with open tooltip ----------
@@ -329,7 +330,7 @@ try{
    const windowStillThere=await artifactPage.evaluate(()=>document.hasFocus()).catch(()=>null);
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-ESC',passed:beforeEsc.present===true&&afterFirst.present===false,details:{beforeEsc,afterFirst,afterSecond,windowFocusAfterEscapes:windowStillThere},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-esc.mp4'});
+   rows.push({id:'R-ESC',passed:beforeEsc.present===true&&afterFirst.present===false,details:{beforeEsc,afterFirst,afterSecond,windowFocusAfterEscapes:windowStillThere},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-esc.mp4'});
  }
 
  // ---------- ROW R-TWO: tooltip group independence across two artifact windows ----------
@@ -343,7 +344,6 @@ try{
    // Establish warmth in artifact A: hover its pin control.
    await realMouseMove(30,1150);
    await sleep(700);
-   const pinA=await screenRect(artifactPage,'.artifact-secondary-tools button[aria-label="Unpin artifact"],.artifact-secondary-tools button[aria-label="Pin artifact"]').catch(()=>null);
    const srcA=await screenRect(artifactPage,sourceButton);
    await realMouseMove(srcA.x+srcA.width/2,srcA.y+srcA.height/2);
    await sleep(1200);
@@ -372,7 +372,7 @@ try{
    }
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-TWO',passed:kindB==='pointer-cold'&&kindB2==='pointer-warm',details:{groupA,groupB,crossArtifactOpening:kindB,withinBArtifactOpening:kindB2},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-two.mp4'});
+   rows.push({id:'R-TWO',passed:kindB==='pointer-cold'&&kindB2==='pointer-warm',details:{groupA,groupB,crossArtifactOpening:kindB,withinBArtifactOpening:kindB2},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-two.mp4'});
  }
 
  // ---------- ROW R-NVDA: assistive technology speech sequence observation ----------
@@ -399,7 +399,7 @@ try{
    const mentionsTooltip=speech.some(entry=>/artifact source/i.test(entry));
    await sleep(300);
    await film.stop();
-   rows.push({id:'R-NVDA',passed:speech.length>0&&mentionsTooltip,details:{speechCount:speech.length,speech:speech.slice(0,12),tooltipSpoken:mentionsTooltip,audioOutput:'NOT_RUN - no audio device exists on this VM (nvwave open fails); speech sequences captured at NVDA DEBUG/IO log level are the genuine pre-synth pipeline output'},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+'r-nvda.mp4'});
+   rows.push({id:'R-NVDA',passed:speech.length>0&&mentionsTooltip,details:{speechCount:speech.length,speech:speech.slice(0,12),tooltipSpoken:mentionsTooltip,audioOutput:'NOT_RUN - no audio device exists on this VM (nvwave open fails); speech sequences captured at NVDA DEBUG/IO log level are the genuine pre-synth pipeline output'},film:(process.env.TIP05_SIZE?process.env.TIP05_SIZE+'-':'')+(process.env.TIP05_THEME?process.env.TIP05_THEME+'-':'')+(process.env.TIP05_MOTION?process.env.TIP05_MOTION+'-':'')+(process.env.TIP05_UIFONTSIZE?'uisize'+process.env.TIP05_UIFONTSIZE+'-':'')+'r-nvda.mp4'});
  }
 
  console.log('ROWS',JSON.stringify(rows));

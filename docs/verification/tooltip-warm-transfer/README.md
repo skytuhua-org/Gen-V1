@@ -32,7 +32,7 @@ Both themes (default system-light and `dark`) produced identical PASS outcomes o
 
 **Motion-policy investigation**: the matrix was repeated with `preferences.motion` forced to `reduced` and to `off`. Outcomes were behaviorally identical in every row — see the finding recorded in NOT_RUN below. Those investigation films are retained out-of-band rather than in this directory to keep one consistent harness revision here.
 
-**Harness revision note**: all 24 films in this directory come from one consistent revision of `scripts/verify-tooltip-native.ts` (the two-artifact-capable revision in this PR), each of the three configurations (default, dark, narrow) passing 8/8 rows in the same run that produced its films.
+**Harness revision note**: all 32 films in this directory come from one consistent revision of `scripts/verify-tooltip-native.ts` (the two-artifact-capable revision in this PR), each of the three configurations (default, dark, narrow) passing 8/8 rows in the same run that produced its films.
 
 ## NVDA speech sequences (verbatim capture)
 
@@ -52,7 +52,7 @@ Accessible names, roles and states are truthful, including the pin toggle's pres
 - **1920x1080 DPI-fidelity rows** — physically impossible on this machine (see deviation above).
 - **NVDA audible speech output** — no audio device exists on this VM.
 - **Motion policies (reduced/off)** — investigated and recorded as a finding rather than evidence: the tooltip warmth/dwell/classification pipeline (`packages/ui-shell/tooltip-transfer.ts`) has no motion-policy input at all, so cold/warm/keyboard classification is policy-independent by design. Runs repeated with `preferences.motion` forced to `reduced` and `off` produced byte-identical behavioral outcomes (same classifications, same open-animation counts), confirming the preference does not reach the tooltip subsystem through this surface. Whether the open/close *animation* ought to respond to reduced motion is a product-design question for the frontend reviewer — recorded here, not adjudicated in verification.
-- **App zoom 125/150%** — not yet produced; rows ran at default 100% zoom. (Narrow/short viewport IS covered below.)
+- **App zoom 125/150%** — partially converted: the application's only zoom control is the interface font size preference, bounded 13-16px (`packages/contracts/preferences.ts`); the desktop shell exposes no webContents zoom factor at all. The full 8-row matrix passes at the maximum supported scale 16px (~123% of the 13px default) — films `uisize16-r-*.mp4` — so behavior is verified across the entire zoom range the app can actually express. The literal 150% point is unreachable in this product: recorded here as a spec-versus-product-ceiling gap for the lane owner, not as a tooltip defect. (Narrow/short viewport IS covered below.)
 - **ARIA-modal context separation, IME229 behavior, owner-revision replacement under native input** — browser-level suites cover these synthetically (green); native-input rows not yet produced. (Two-artifact independence IS covered natively: row R-TWO.)
 - **VoiceOver/macOS comparison** — out of this machine's reach entirely.
 
