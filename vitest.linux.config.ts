@@ -75,6 +75,7 @@ const linuxOnlyExcluded = [
   "tests/expanded-review-fixtures.test.ts",
   "tests/interactive-control-decisions-v6.test.ts",
   "tests/rename-recovery-v3.test.ts",
+  "tests/rename-recovery-crash-v3.test.ts",
 ];
 
 export default mergeConfig(
