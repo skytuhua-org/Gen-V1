@@ -207,11 +207,11 @@ export async function recoverCodeRename(input: { journalRoot: string; planId: st
   for (const record of journal.entries)
     if (!input.grantedRoots.some(root => inside(root, record.path)))
       throw new HarnessError("CAPABILITY_DENIED", "The recovery journal targets a file outside the granted roots.");
-  // A resolved journal recorded a completed apply; reconciliation reports it.
+  // A resolved journal recorded a completed apply or recovery; reconciliation reports it.
   if (journal.resolved)
     return renameRecoveryResultSchema.parse({
       planId: journal.planId,
-      state: journal.entries.some(record => record.disposition === "Conflict") ? "PARTIAL_RECOVERY_REQUIRED" : "APPLIED",
+      state: resolvedRenameState(journal.entries),
       entries: journal.entries.map(record => ({ path: record.path, disposition: record.disposition })),
     });
   // Recovery shares the workspace mutation lock with apply: a restore and
@@ -229,7 +229,7 @@ export async function recoverCodeRename(input: { journalRoot: string; planId: st
     if (live.resolved)
       return renameRecoveryResultSchema.parse({
         planId: live.planId,
-        state: live.entries.some(record => record.disposition === "Conflict") ? "PARTIAL_RECOVERY_REQUIRED" : "APPLIED",
+        state: resolvedRenameState(live.entries),
         entries: live.entries.map(record => ({ path: record.path, disposition: record.disposition })),
       });
     // Canonical write authority is required only once an unresolved journal
@@ -314,6 +314,12 @@ export async function recoverCodeRename(input: { journalRoot: string; planId: st
       entries,
     });
   });
+}
+
+function resolvedRenameState(entries: readonly { disposition: RenameRecoveryEntry["disposition"] }[]): RenameRecoveryResult["state"] {
+  if (entries.some(record => record.disposition === "Conflict")) return "PARTIAL_RECOVERY_REQUIRED";
+  if (entries.some(record => record.disposition === "Restored")) return "RECOVERED";
+  return "APPLIED";
 }
 
 function reconcile(plan: RenamePlanV1, journal: { entries: { path: string; preimage: string; postimage: string | null; backup: string; disposition: RenameRecoveryEntry["disposition"] }[] }, state: "PARTIAL_RECOVERY_REQUIRED", entries: RenameRecoveryEntry[]): RenameRecoveryResult {
