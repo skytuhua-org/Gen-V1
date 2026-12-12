@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { join, resolve } from 'node:path';
-import { defaultDataDir, defaultDesktopProfileDir, resolveDataDir } from '../packages/host-environment/index.ts';
+import { defaultDataDir, defaultDesktopProfileDir, defaultPluginDir, resolveDataDir, resolvePluginDir } from '../packages/host-environment/index.ts';
 
 describe('host environment data-directory resolution', () => {
   it('prefers an explicit HARNESS_DATA_DIR over every fallback', () => {
@@ -33,5 +33,10 @@ describe('host environment data-directory resolution', () => {
   it('accepts the desktop home provider shape (app.getPath) and the node homedir shape identically', () => {
     // Both providers are plain strings at the boundary; resolution is provider-agnostic.
     expect(resolveDataDir({}, 'C:/Users/test')).toBe(resolve(join('C:/Users/test', 'GenerativeHarness')));
+  });
+  it('resolves the plugin directory through the same chain with HARNESS_PLUGIN_DIR override', () => {
+    expect(resolvePluginDir({ HARNESS_PLUGIN_DIR: 'explicit-plugins' }, 'home-dir')).toBe(resolve('explicit-plugins'));
+    expect(resolvePluginDir({ LOCALAPPDATA: 'local-app-data' }, 'home-dir')).toBe(resolve(join('local-app-data', 'GenV1', 'plugins')));
+    expect(defaultPluginDir({}, 'home-dir')).toBe(join('home-dir', 'GenV1', 'plugins'));
   });
 });
